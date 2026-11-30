@@ -1200,6 +1200,7 @@ export function RunsView(): React.JSX.Element {
                       ? `Cannot delete while ${run.status} — cancel first`
                       : `Delete run '${run.id}'`
                   }
+                  disabled={run.status === 'running' || run.status === 'paused'}
                   onClose={() => removeRun(run.id)}
                 />
               </div>

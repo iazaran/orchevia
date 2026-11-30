@@ -1202,17 +1202,25 @@ impl Engine {
                 }
             }
             Ok(
-                RunOutcome::Paused
+                ref outcome @ (RunOutcome::Paused
                 | RunOutcome::SpendPaused(_)
                 | RunOutcome::UsagePaused { .. }
-                | RunOutcome::FeedbackPaused(_),
+                | RunOutcome::FeedbackPaused(_)),
             ) => {
                 if !simulated {
+                    use crate::notify::PauseReason;
+                    let reason = match outcome {
+                        RunOutcome::SpendPaused(_) => PauseReason::SpendLimit,
+                        RunOutcome::UsagePaused { .. } => PauseReason::AttemptLimit,
+                        RunOutcome::FeedbackPaused(_) => PauseReason::Feedback,
+                        _ => PauseReason::Approval,
+                    };
                     crate::notify::emit_event(
                         &self.db,
                         &crate::notify::NotifyEvent::ApprovalNeeded {
                             run_id: run_id.clone(),
                             workflow: workflow_name,
+                            reason,
                         },
                     );
                 }
@@ -6867,6 +6875,43 @@ async fn run_command_with_output(
         } else {
             started + timeout
         };
+        // A step that finished counts as finished, even when the deadline
+        // passed in the same poll: it is never killed and retried.
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let _ = child.wait().await;
+                // A normal exit leaves deliberately backgrounded descendants alone.
+                group.release();
+                stop_stdin(&stdin_task);
+                // Bounded drain: grandchildren can hold pipes open after the
+                // child dies; never wait on them forever.
+                let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                    let _ = tokio::join!(out_handle, err_handle);
+                })
+                .await;
+                let (stdout, stderr) = take_output(false);
+                return CommandOutcome::Completed {
+                    code: status.code(),
+                    stdout,
+                    stderr,
+                    timed_out: false,
+                    started: true,
+                };
+            }
+            // Still running: the deadline checks below decide.
+            Ok(None) => {}
+            Err(_) => {
+                stop_process_tree(&mut child, &mut group).await;
+                stop_stdin(&stdin_task);
+                return CommandOutcome::Completed {
+                    code: None,
+                    stdout: String::new(),
+                    stderr: "Failed to wait on child process.".to_string(),
+                    timed_out: false,
+                    started: true,
+                };
+            }
+        }
         if now >= absolute_ceiling && extend_on_output {
             stop_process_tree(&mut child, &mut group).await;
             stop_stdin(&stdin_task);
@@ -6912,40 +6957,7 @@ async fn run_command_with_output(
                 started: true,
             };
         }
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let _ = child.wait().await;
-                // A normal exit leaves deliberately backgrounded descendants alone.
-                group.release();
-                stop_stdin(&stdin_task);
-                // Bounded drain: grandchildren can hold pipes open after the
-                // child dies; never wait on them forever.
-                let _ = tokio::time::timeout(Duration::from_secs(2), async {
-                    let _ = tokio::join!(out_handle, err_handle);
-                })
-                .await;
-                let (stdout, stderr) = take_output(false);
-                return CommandOutcome::Completed {
-                    code: status.code(),
-                    stdout,
-                    stderr,
-                    timed_out: false,
-                    started: true,
-                };
-            }
-            Ok(None) => tokio::time::sleep(Duration::from_millis(25)).await,
-            Err(_) => {
-                stop_process_tree(&mut child, &mut group).await;
-                stop_stdin(&stdin_task);
-                return CommandOutcome::Completed {
-                    code: None,
-                    stdout: String::new(),
-                    stderr: "Failed to wait on child process.".to_string(),
-                    timed_out: false,
-                    started: true,
-                };
-            }
-        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }
 

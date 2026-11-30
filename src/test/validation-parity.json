@@ -15,6 +15,7 @@
     "command-script-templated",
     "command-script-dir-required",
     "command-script-misplaced",
+    "command-shell-run-data",
     "publish-unmarked",
     "publish-misplaced",
     "agent-session-group-invalid",
@@ -2915,6 +2916,92 @@
           "code": "github-artifacts-dir-invalid",
           "severity": "error",
           "nodeId": "drive"
+        }
+      ]
+    },
+    {
+      "name": "run data inside a shell script",
+      "workflow": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "unsafe",
+            "type": "command",
+            "config": {
+              "executable": "bash",
+              "args": ["-c", "echo {{node.start.output}}"]
+            }
+          },
+          {
+            "id": "login",
+            "type": "command",
+            "config": {
+              "executable": "/bin/sh",
+              "args": ["-lc", "git commit -m '{{ ticket.title }}'"]
+            }
+          },
+          {
+            "id": "safe",
+            "type": "command",
+            "config": {
+              "executable": "bash",
+              "args": ["-c", "echo \"$1\"", "orchevia", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "plain",
+            "type": "command",
+            "config": {
+              "executable": "echo",
+              "args": ["-c", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "unsafe"
+          },
+          {
+            "id": "e2",
+            "source": "unsafe",
+            "target": "login"
+          },
+          {
+            "id": "e3",
+            "source": "login",
+            "target": "safe"
+          },
+          {
+            "id": "e4",
+            "source": "safe",
+            "target": "plain"
+          },
+          {
+            "id": "e5",
+            "source": "plain",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "unsafe"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "login"
         }
       ]
     }

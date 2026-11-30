@@ -914,11 +914,12 @@ impl SqliteDb {
     }
 
     pub fn delete_workflow(&self, id: &str) -> DbResult<bool> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let active: bool = conn.query_row(
+        let tx = conn.transaction()?;
+        let active: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM runs WHERE workflow_id = ?1 AND status IN ('running', 'paused'))",
             params![id],
             |row| row.get(0),
@@ -928,7 +929,19 @@ impl SqliteDb {
                 "Workflow '{id}' has running or paused runs; cancel them before deleting."
             )));
         }
-        let changed = conn.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
+        let changed = tx.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
+        if changed > 0 {
+            // Its schedules and watchers can only fail from now on (v0.5.0).
+            for table in ["schedules", "watchers"] {
+                tx.execute(
+                    &format!(
+                        "DELETE FROM {table} WHERE json_extract(definition, '$.workflowId') = ?1"
+                    ),
+                    params![id],
+                )?;
+            }
+        }
+        tx.commit()?;
         Ok(changed > 0)
     }
 
@@ -3394,6 +3407,27 @@ mod automation_tests {
             last_status: None,
             deferred_slot: None,
         }
+    }
+
+    #[test]
+    fn deleting_a_workflow_removes_only_its_automations() {
+        let db = SqliteDb::open_in_memory().expect("open");
+        for id in ["wf-1", "wf-2"] {
+            db.upsert_workflow(&crate::workflow::Workflow::new(id, id))
+                .expect("upsert");
+        }
+        db.upsert_schedule(&schedule("mine")).expect("upsert");
+        let mut other = schedule("other");
+        other.workflow_id = "wf-2".into();
+        db.upsert_schedule(&other).expect("upsert");
+        assert!(db.delete_workflow("wf-1").expect("delete"));
+        let left: Vec<String> = db
+            .list_schedules()
+            .expect("list")
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(left, vec!["other".to_string()]);
     }
 
     #[test]

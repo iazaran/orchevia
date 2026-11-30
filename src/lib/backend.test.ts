@@ -4,6 +4,7 @@ import { createDefaultProfile } from './agents';
 import { createEmptyWorkflow } from './workflow';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
 import type { StoredNodeResult, StoredRun } from './workflow';
+import type { Schedule } from './scheduler';
 
 function analyticsBackend(
   rows: Partial<StoredNodeResult>[],
@@ -1688,4 +1689,28 @@ it('mock run stamps list every run in the window, newest first, like the core', 
   await expect(backend.runStamps('last week')).rejects.toThrow(
     "Invalid 'since' date; use RFC 3339.",
   );
+});
+
+it('removes a deleted workflow’s schedules and leaves the others', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  for (const id of ['wf-1', 'wf-2']) {
+    const workflow = createEmptyWorkflow(id);
+    workflow.id = id;
+    await backend.saveWorkflow(workflow);
+  }
+  const schedule = (id: string, workflowId: string): Schedule => ({
+    id,
+    name: id,
+    workflowId,
+    kind: { kind: 'interval' as const, everySecs: 3600 },
+    timezone: 'local',
+    enabled: false,
+    trusted: false,
+    missedPolicy: 'skip' as const,
+  });
+  await backend.saveSchedule(schedule('mine', 'wf-1'));
+  await backend.saveSchedule(schedule('other', 'wf-2'));
+  expect(await backend.deleteWorkflow('wf-1')).toBe(true);
+  expect((await backend.listSchedules()).map((s) => s.id)).toEqual(['other']);
 });

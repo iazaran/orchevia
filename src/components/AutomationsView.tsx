@@ -62,7 +62,10 @@ function workflowName(
   workflows: { id: string; name: string }[],
   workflowId: string,
 ): string {
-  return workflows.find((w) => w.id === workflowId)?.name ?? workflowId;
+  return (
+    workflows.find((w) => w.id === workflowId)?.name ??
+    'Deleted workflow (delete this automation)'
+  );
 }
 
 function oneHourFromNow(): string {
@@ -199,7 +202,11 @@ export function AutomationsView(): React.JSX.Element {
       });
   };
 
+  const [firing, setFiring] = useState<ReadonlySet<string>>(new Set());
   const fireNow = (id: string): void => {
+    // One start per press: a double-click never starts two runs.
+    if (firing.has(id)) return;
+    setFiring((current) => new Set(current).add(id));
     void getBackend()
       .fireScheduleNow(id)
       .then(() => {
@@ -208,6 +215,13 @@ export function AutomationsView(): React.JSX.Element {
       })
       .catch((err: unknown) => {
         setMessage(errorMessage(err), 'error');
+      })
+      .finally(() => {
+        setFiring((current) => {
+          const next = new Set(current);
+          next.delete(id);
+          return next;
+        });
       });
   };
 
@@ -502,7 +516,11 @@ export function AutomationsView(): React.JSX.Element {
                 <button className="btn" onClick={() => setEditingSchedule({ ...s })}>
                   Edit
                 </button>
-                <button className="btn btn-ghost" onClick={() => fireNow(s.id)}>
+                <button
+                  className="btn btn-ghost"
+                  disabled={firing.has(s.id)}
+                  onClick={() => fireNow(s.id)}
+                >
                   Run now
                 </button>
                 <button className="btn btn-ghost" onClick={() => showRisks(s.workflowId)}>
@@ -742,7 +760,10 @@ function ScheduleEditor({
     void getBackend()
       .schedulePreview(form.kind, form.timezone, 3)
       .then((slots) => {
-        setPreview(slots.length === 0 ? 'No upcoming slots.' : slots.join('\n'));
+        // In local time, as the schedule card shows it (the core answers in UTC).
+        setPreview(
+          slots.length === 0 ? 'No upcoming slots.' : slots.map(formatTime).join('\n'),
+        );
       })
       .catch((err: unknown) => {
         setPreview(errorMessage(err));

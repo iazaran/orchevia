@@ -526,6 +526,36 @@ pub struct ValidationIssue {
     pub edge_id: Option<String>,
 }
 
+const SHELL_RUN_DATA_MESSAGE: &str = "This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket's text or an agent's reply could run as commands. Pass it after the script instead (bash -c 'echo \"$1\"' orchevia \"{{node.x.output}}\") and read it as $1.";
+
+/// A shell's `-c` script holds `{{node.…}}` or `{{ticket.…}}`: text from a
+/// ticket or an agent would be parsed as shell. Values passed after the
+/// script (`bash -c '…"$1"…' orchevia "{{node.x.output}}"`) stay one argument.
+pub fn shell_script_with_run_data(node: &Node) -> bool {
+    const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
+    let exe = node.config.executable.as_deref().unwrap_or("").trim();
+    let base = exe.rsplit(['/', '\\']).next().unwrap_or(exe);
+    if !SHELLS.contains(&base) {
+        return false;
+    }
+    let args = &node.config.args;
+    args.iter().enumerate().any(|(i, arg)| {
+        let flags = arg.strip_prefix('-').unwrap_or("");
+        !arg.starts_with("--")
+            && !flags.is_empty()
+            && flags.chars().all(|c| c.is_ascii_alphabetic())
+            && flags.contains('c')
+            && args.get(i + 1).is_some_and(|script| holds_run_data(script))
+    })
+}
+
+fn holds_run_data(text: &str) -> bool {
+    text.match_indices("{{").any(|(at, _)| {
+        let rest = text[at + 2..].trim_start();
+        rest.starts_with("node.") || rest.starts_with("ticket.")
+    })
+}
+
 /// Every code [`validate_workflow`] can report. The TypeScript twin
 /// (`VALIDATION_CODES` in `src/lib/workflow.ts`) and the shared parity
 /// fixture (`src/test/validation-parity.json`) must list the same codes.
@@ -544,6 +574,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "command-script-templated",
     "command-script-dir-required",
     "command-script-misplaced",
+    "command-shell-run-data",
     "publish-unmarked",
     "publish-misplaced",
     "agent-session-group-invalid",
@@ -1106,6 +1137,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 }
                 if let Some(script) = node.config.script_file.as_deref() {
                     validate_script_file(wf, node, script, &mut issues);
+                }
+                if shell_script_with_run_data(node) {
+                    push_warning(
+                        &mut issues,
+                        "command-shell-run-data",
+                        SHELL_RUN_DATA_MESSAGE.to_string(),
+                        Some(node.id.clone()),
+                    );
                 }
                 if node.config.publishes.is_none()
                     && node.config.script_file.is_none()

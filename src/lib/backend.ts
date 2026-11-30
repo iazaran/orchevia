@@ -1196,6 +1196,13 @@ class MockBackend implements Backend {
       );
     }
     const removed = this.workflows.delete(id);
+    if (removed) {
+      // Its schedules and watchers go with it (mirrors the engine).
+      for (const [key, schedule] of this.schedules)
+        if (schedule.workflowId === id) this.schedules.delete(key);
+      for (const [key, watcher] of this.watchers)
+        if (watcher.workflowId === id) this.watchers.delete(key);
+    }
     for (const run of this.runs.filter((run) => run.workflowId === id)) {
       this.removeRunHistory(run.id);
     }

@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react';
+import { errorMessage } from '../lib/errors';
 import { useAppStore, type View } from '../store';
 import { Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
@@ -137,7 +138,18 @@ export function CommandPalette({
         icon: 'runs' as const,
         keywords: 'history result',
         run: () => {
-          void store().openRunInRuns(run.id);
+          void store()
+            .openRunInRuns(run.id)
+            .then((opened) => {
+              if (!opened)
+                store().pushUiNotice({
+                  content: 'That run is no longer in Runs.',
+                  variant: 'warn',
+                });
+            })
+            .catch((err: unknown) => {
+              store().pushUiNotice({ content: errorMessage(err), variant: 'error' });
+            });
         },
       })),
     ];

@@ -845,6 +845,7 @@ export const VALIDATION_CODES = [
   'command-script-templated',
   'command-script-dir-required',
   'command-script-misplaced',
+  'command-shell-run-data',
   'publish-unmarked',
   'publish-misplaced',
   'agent-session-group-invalid',
@@ -1325,6 +1326,32 @@ export function workflowNameOk(workflow: string): boolean {
  * backend re-validates authoritatively; both report the same codes for the
  * same workflow (pinned by the shared parity fixture).
  */
+const SHELL_RUN_DATA_MESSAGE =
+  'This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket\'s text or an agent\'s reply could run as commands. Pass it after the script instead (bash -c \'echo "$1"\' orchevia "{{node.x.output}}") and read it as $1.';
+
+/**
+ * A shell's `-c` script holds `{{node.…}}` or `{{ticket.…}}` (mirrors
+ * `shell_script_with_run_data`): values passed after the script stay one argument.
+ */
+export function shellScriptWithRunData(node: WorkflowNode): boolean {
+  const exe = (node.config.executable ?? '').trim();
+  const base = exe.split(/[/\\]/).at(-1) ?? exe;
+  if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return false;
+  const args = node.config.args ?? [];
+  return args.some((arg, i) => {
+    const flags = arg.startsWith('-') ? arg.slice(1) : '';
+    const script = args[i + 1];
+    return (
+      !arg.startsWith('--') &&
+      flags !== '' &&
+      /^[A-Za-z]+$/.test(flags) &&
+      flags.includes('c') &&
+      script !== undefined &&
+      /\{\{\s*(node|ticket)\./.test(script)
+    );
+  });
+}
+
 export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const push = (
@@ -1442,6 +1469,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
             `Command timeout must be between 1 second and 12 hours (${String(MAX_TIMEOUT_SECS)}).`,
             at,
           );
+        if (shellScriptWithRunData(node))
+          warning('command-shell-run-data', SHELL_RUN_DATA_MESSAGE, at);
         if (script !== undefined && script.trim() === '')
           error('command-script-required', 'Choose the script file this step runs.', at);
         else if (script !== undefined) {

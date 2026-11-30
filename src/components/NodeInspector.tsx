@@ -26,6 +26,8 @@ import { Notice, useNoticeMessage } from './Notice';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { Segmented } from './Segmented';
+import { CloseButton } from './CloseButton';
+import { confirmDialog } from './ConfirmDialog';
 import { workspaceFolder } from '../lib/outputs';
 import { cleanMemoryName } from '../lib/run-memory';
 
@@ -75,7 +77,8 @@ function useNodeConfig(
       nodes: workflow.nodes.map((n) => {
         if (n.id !== nodeId) return n;
         const updated = { ...n, config };
-        if (label === undefined) {
+        // A cleared label falls back to the step's kind everywhere it shows.
+        if (label === undefined || label.trim() === '') {
           delete updated.label;
         } else {
           updated.label = label;
@@ -1030,8 +1033,14 @@ export function NodeInspector(): React.JSX.Element | null {
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const abilities = useAppStore((s) => s.agentAbilities);
   const workspaceRoot = useAppStore((s) => s.workspaceRoot);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [agentPreview, setAgentPreview] = useState<string | null>(null);
+  // Each preview remembers its step: another step never shows it.
+  const [preview, setPreviewState] = useState<{ nodeId: string; text: string } | null>(
+    null,
+  );
+  const [agentPreview, setAgentPreviewState] = useState<{
+    nodeId: string;
+    text: string;
+  } | null>(null);
   const [detectingBranch, setDetectingBranch] = useState(false);
   // Why the last Command/Script file switch did not happen, for that step only.
   const [modeNote, setModeNote] = useState<{ nodeId: string; text: string } | null>(null);
@@ -1315,18 +1324,39 @@ export function NodeInspector(): React.JSX.Element | null {
                       );
                     }}
                   />
-                  <button
-                    className="btn btn-ghost"
-                    aria-label={`Remove input ${input.name}`}
-                    onClick={() => {
-                      updateActiveWorkflow({
-                        ...workflow,
-                        inputs: (workflow.inputs ?? []).filter((_, i) => i !== index),
+                  <CloseButton
+                    variant="ghost"
+                    label={`Remove input ${input.name}`}
+                    title={`Remove input ${input.name}`}
+                    onClose={() => {
+                      const removing = input.name;
+                      const settings =
+                        (input.default ?? '') !== '' ||
+                        (input.options ?? []).length > 0 ||
+                        (input.description ?? '') !== '';
+                      void (
+                        settings
+                          ? confirmDialog({
+                              title: `Remove the input '${removing}'?`,
+                              message:
+                                'Its default, choices and help text go with it. Steps that use it ask for a value that is no longer there.',
+                              confirmLabel: 'Remove input',
+                              danger: true,
+                            })
+                          : Promise.resolve(true)
+                      ).then((ok) => {
+                        if (!ok) return;
+                        const latest = useAppStore
+                          .getState()
+                          .workflows.find((w) => w.id === workflow.id)?.definition;
+                        const base = latest ?? workflow;
+                        updateActiveWorkflow({
+                          ...base,
+                          inputs: (base.inputs ?? []).filter((i) => i.name !== removing),
+                        });
                       });
                     }}
-                  >
-                    ✕
-                  </button>
+                  />
                 </div>
                 <details className="input-details">
                   <summary className="field-hint">
@@ -1458,6 +1488,15 @@ export function NodeInspector(): React.JSX.Element | null {
   const commandFolder = commandWorkingFolder(node.config, workflow.defaults);
   const scriptMode = node.type === 'command' && node.config.scriptFile !== undefined;
 
+  const setPreview = (text: string | null, nodeId = node.id): void => {
+    setPreviewState(text === null ? null : { nodeId, text });
+  };
+  const setAgentPreview = (text: string | null): void => {
+    setAgentPreviewState(text === null ? null : { nodeId: node.id, text });
+  };
+  const shownPreview = preview?.nodeId === node.id ? preview.text : null;
+  const shownAgentPreview = agentPreview?.nodeId === node.id ? agentPreview.text : null;
+
   /** Preview the real argv (a script runs as `<interpreter> <script> args…`). */
   const refreshPreview = (config = node.config): void => {
     if (node.type !== 'command') return;
@@ -1470,10 +1509,15 @@ export function NodeInspector(): React.JSX.Element | null {
       config,
       commandWorkingFolder(config, workflow.defaults),
     );
+    const nodeId = node.id;
     void getBackend()
       .previewCommand(executable, args)
-      .then(setPreview)
-      .catch(() => setPreview(null));
+      .then((text) => {
+        setPreview(text, nodeId);
+      })
+      .catch(() => {
+        setPreview(null, nodeId);
+      });
   };
 
   const switchCommandMode = (script: boolean): void => {
@@ -1661,10 +1705,10 @@ export function NodeInspector(): React.JSX.Element | null {
               patch(config, node.label);
             }}
           />
-          {preview !== null && preview !== '' && (
+          {shownPreview !== null && shownPreview !== '' && (
             <div className="field">
               <span className="field-label">Command preview</span>
-              <div className="log-block">{preview}</div>
+              <div className="log-block">{shownPreview}</div>
               <span className="field-hint">
                 Display only — execution never goes through a shell.
               </span>
@@ -2120,10 +2164,10 @@ export function NodeInspector(): React.JSX.Element | null {
             >
               Preview agent command
             </button>
-            {agentPreview !== null && agentPreview !== '' && (
+            {shownAgentPreview !== null && shownAgentPreview !== '' && (
               <>
                 <div className="log-block" style={{ marginTop: 8 }}>
-                  {agentPreview}
+                  {shownAgentPreview}
                 </div>
                 <span className="field-hint">
                   Shows the fresh profile command. Session IDs and selected handoff

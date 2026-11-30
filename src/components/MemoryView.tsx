@@ -20,6 +20,7 @@ export function MemoryView(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
   const activeWorkflowId = useAppStore((s) => s.activeWorkflowId);
   const playbookRequest = useRef(0);
+  const switching = useRef<{ dir: string; decision: Promise<boolean> } | null>(null);
   const [repoDir, setRepoDir] = useState(
     () =>
       workflows.find((w) => w.id === activeWorkflowId)?.definition.defaults?.repoDir ??
@@ -180,6 +181,41 @@ export function MemoryView(): React.JSX.Element {
     setDetected(null);
     setNote('');
     setMessage(null);
+  };
+
+  /**
+   * Switch repositories from the path field or the saved list. Edits not yet
+   * saved belong to the repository shown, so switching asks before dropping
+   * them; once dropped, typing on asks nothing more.
+   */
+  const changeRepo = (dir: string, then?: () => void): void => {
+    if (changedFields.length === 0 && note.trim() === '') {
+      chooseRepo(dir);
+      then?.();
+      return;
+    }
+    // Browse reports the folder twice (typed, then picked): one question.
+    let pending = switching.current;
+    if (pending === null || pending.dir !== dir) {
+      const entry = {
+        dir,
+        decision: confirmDialog({
+          title: 'Discard unsaved playbook changes?',
+          message: `Your edits to ${repoName !== '' ? `the ${repoName} playbook` : 'this playbook'} are not saved. Switching repositories drops them.`,
+          confirmLabel: 'Discard and switch',
+          danger: true,
+        }).finally(() => {
+          if (switching.current === entry) switching.current = null;
+        }),
+      };
+      switching.current = entry;
+      pending = entry;
+    }
+    void pending.decision.then((ok) => {
+      if (!ok) return;
+      chooseRepo(dir);
+      then?.();
+    });
   };
 
   /** The stored playbook of a repository: its scope, saved values and disabled fields. */
@@ -624,8 +660,9 @@ export function MemoryView(): React.JSX.Element {
                   value={savedRepos.includes(repoDir) ? repoDir : ''}
                   onChange={(e) => {
                     const directory = e.target.value;
-                    chooseRepo(directory);
-                    if (directory !== '') loadPlaybook(directory);
+                    changeRepo(directory, () => {
+                      if (directory !== '') loadPlaybook(directory);
+                    });
                   }}
                 >
                   <option value="">Choose a repository</option>
@@ -640,8 +677,14 @@ export function MemoryView(): React.JSX.Element {
               label="Playbook repository"
               value={repoDir}
               placeholder="/path/to/repository"
-              onChange={chooseRepo}
-              onPicked={loadPlaybook}
+              onChange={(dir) => {
+                changeRepo(dir);
+              }}
+              onPicked={(dir) => {
+                changeRepo(dir, () => {
+                  loadPlaybook(dir);
+                });
+              }}
             />
           </div>
           <div className="card-actions">

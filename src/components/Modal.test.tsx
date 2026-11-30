@@ -166,3 +166,25 @@ describe('dismissing and confirming', () => {
     expect(screen.getByRole('alertdialog', { name: 'Second?' })).toBeInTheDocument();
   });
 });
+
+it('tabs to a closed section’s summary and skips the fields hidden inside it', async () => {
+  const user = userEvent.setup();
+  render(
+    <Modal label="Start run" onClose={() => {}}>
+      <input aria-label="First" />
+      <details>
+        <summary>Limits</summary>
+        <input aria-label="Hidden" />
+      </details>
+      <button>Start run</button>
+    </Modal>,
+  );
+  expect(screen.getByLabelText('First')).toHaveFocus();
+  await user.tab();
+  expect(screen.getByText('Limits')).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Start run' })).toHaveFocus();
+  (screen.getByText('Limits').parentElement as HTMLDetailsElement).open = true;
+  await user.tab({ shift: true });
+  expect(screen.getByLabelText('Hidden')).toHaveFocus();
+});
