@@ -113,7 +113,11 @@ fn main() {
             // quit mid-run) can never resume safely: the child processes are
             // gone. Mark them failed so history stays truthful; their
             // unhandled feedback waits for a deliberate recovery.
-            let _ = db.close_interrupted_runs();
+            // Runs a quit or crash stopped are failed now; they still add their
+            // notes to the memory they continued.
+            for run_id in db.close_interrupted_runs().unwrap_or_default() {
+                let _ = orchevia_core::run_memory::record_finished_run(&db, &run_id);
+            }
             let db = Arc::new(db);
             // First-run onboarding: seed a safe sample workflow so a fresh
             // install opens with something runnable (uname/echo only).

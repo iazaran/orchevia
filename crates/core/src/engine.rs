@@ -1228,6 +1228,8 @@ impl Engine {
             }
             Err(_) => {
                 if !simulated {
+                    // A run the engine itself failed still adds its notes.
+                    self.remember_finished_run(&run_id);
                     crate::notify::emit_event(
                         &self.db,
                         &crate::notify::NotifyEvent::WorkflowFailed {
@@ -8494,6 +8496,23 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot.name, "Release notes");
         assert!(db.find_memory_by_name("release notes").unwrap().is_some());
+        assert!(!snapshot.text.is_empty());
+        // Lists name the memory but never carry its text.
+        let listed = db.list_runs(10).unwrap();
+        let in_list = listed.iter().find(|r| r.id == "mem-6").unwrap();
+        let listed_memory = in_list.execution.memory.as_ref().unwrap();
+        assert_eq!(listed_memory.name, "Release notes");
+        assert!(listed_memory.text.is_empty());
+        // Entries are dated when their run ended.
+        let first = db.get_run("mem-1").unwrap().unwrap();
+        let entries = db.list_memory_entries(&memory.id).unwrap();
+        assert_eq!(
+            entries[0].created_at,
+            first
+                .finished_at
+                .unwrap()
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        );
     }
 
     #[cfg(unix)]

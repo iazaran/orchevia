@@ -60,6 +60,7 @@
     "input-name-invalid",
     "input-duplicate",
     "input-settings-invalid",
+    "memory-name-invalid",
     "workflow-limits-invalid",
     "edge-label-unknown",
     "edge-label-misplaced",
@@ -3002,6 +3003,104 @@
           "code": "command-shell-run-data",
           "severity": "warning",
           "nodeId": "login"
+        }
+      ]
+    },
+    {
+      "name": "memory name with an unknown variable",
+      "workflow": {
+        "inputs": [
+          {
+            "name": "epic"
+          }
+        ],
+        "defaults": {
+          "memory": "Epic {{inputs.epic}}"
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "memory-name-invalid",
+          "severity": "warning"
+        }
+      ]
+    },
+    {
+      "name": "memory name from declared inputs",
+      "workflow": {
+        "inputs": [
+          {
+            "name": "epic"
+          }
+        ],
+        "defaults": {
+          "memory": "Epic {{input.epic}} · {{workflow.name}}"
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": []
+    },
+    {
+      "name": "memory name too long",
+      "workflow": {
+        "defaults": {
+          "memory": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "memory-name-invalid",
+          "severity": "warning"
         }
       ]
     }

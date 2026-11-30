@@ -556,6 +556,38 @@ fn holds_run_data(text: &str) -> bool {
     })
 }
 
+/// Why a workflow's memory name would not resolve, if it would not.
+pub fn memory_name_problem(wf: &Workflow, template: &str) -> Option<String> {
+    let template = template.trim();
+    if template.is_empty() {
+        return None;
+    }
+    if template.chars().any(char::is_control) {
+        return Some("The memory name must be on one line.".into());
+    }
+    let mut names = crate::prompt::referenced_variables(template);
+    names.sort();
+    for name in names {
+        let known = name == "workflow.name"
+            || name == "workflow.id"
+            || name
+                .strip_prefix("input.")
+                .is_some_and(|input| wf.inputs.iter().any(|i| i.name == input));
+        if !known {
+            return Some(format!(
+                "The memory name uses {{{{{name}}}}}: only {{{{input.<name>}}}} of a declared input, {{{{workflow.name}}}} and {{{{workflow.id}}}} fill it in, so runs would continue no memory."
+            ));
+        }
+    }
+    if !template.contains("{{") && template.chars().count() > crate::run_memory::MAX_NAME_CHARS {
+        return Some(format!(
+            "A memory name can be at most {} characters.",
+            crate::run_memory::MAX_NAME_CHARS
+        ));
+    }
+    None
+}
+
 /// Every code [`validate_workflow`] can report. The TypeScript twin
 /// (`VALIDATION_CODES` in `src/lib/workflow.ts`) and the shared parity
 /// fixture (`src/test/validation-parity.json`) must list the same codes.
@@ -619,6 +651,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "input-name-invalid",
     "input-duplicate",
     "input-settings-invalid",
+    "memory-name-invalid",
     "workflow-limits-invalid",
     "edge-label-unknown",
     "edge-label-misplaced",
@@ -1551,6 +1584,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     }
                 }
             }
+        }
+    }
+
+    // The memory runs continue: only inputs and the workflow's own name or
+    // id fill it in; anything else would leave every run without memory.
+    if let Some(template) = wf.defaults.as_ref().and_then(|d| d.memory.as_deref()) {
+        if let Some(message) = memory_name_problem(wf, template) {
+            push_warning(&mut issues, "memory-name-invalid", message, None);
         }
     }
 

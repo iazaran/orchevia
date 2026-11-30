@@ -2449,12 +2449,8 @@ pub fn remember_run(
     run_id: String,
     memory_name: String,
 ) -> Result<RememberedRun, String> {
-    let memory = state.db.ensure_memory(&memory_name)?;
-    let entry = orchevia_core::run_memory::remember_run(&state.db, &memory.id, &run_id)?;
-    let memory = state
-        .db
-        .get_memory(&memory.id)?
-        .ok_or_else(|| "That memory no longer exists.".to_string())?;
+    let (memory, entry) =
+        orchevia_core::run_memory::remember_run_by_name(&state.db, &run_id, &memory_name)?;
     Ok(RememberedRun { memory, entry })
 }
 

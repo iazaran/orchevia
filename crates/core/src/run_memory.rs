@@ -35,6 +35,10 @@ pub const KEEP_LATEST: usize = 2;
 const AGENT_EXCERPT_CHARS: usize = 600;
 const COMMAND_EXCERPT_CHARS: usize = 300;
 const DIGEST_LINE_CHARS: usize = 160;
+/// The newest run keeps at least this much when it is cut to fit.
+const MIN_NEWEST_CHARS: usize = 400;
+/// What one older run's line takes, at most (stamp, names and the digest).
+const DIGEST_ROOM: usize = DIGEST_LINE_CHARS + 80;
 const MAX_FILES: usize = 20;
 const MAX_LINKS: usize = 10;
 
@@ -70,6 +74,12 @@ pub struct Memory {
     pub created_at: String,
     #[serde(default)]
     pub updated_at: String,
+    /// Input only: the summary the editor loaded. A save whose summary is
+    /// unchanged from it keeps whatever the summary is now (a summarizer may
+    /// have folded runs in meanwhile); a changed summary over a newer one is
+    /// refused instead of undoing that compaction.
+    #[serde(default, skip_serializing)]
+    pub summary_base: Option<String>,
 }
 
 /// One run's notes in a memory.
@@ -246,9 +256,14 @@ pub fn scrub_secrets(text: &str) -> String {
             let known = PREFIXES
                 .iter()
                 .any(|p| word.starts_with(p) && word.len() >= p.len() + 12);
+            // A long unbroken run of letters and digits; names built from short
+            // words (`feature-pay-121-add-refund`, a UUID, a test name) stay.
             let opaque = word.len() >= 32
-                && word.chars().any(|c| c.is_ascii_digit())
-                && word.chars().any(|c| c.is_ascii_alphabetic());
+                && word.split(['-', '_']).any(|part| {
+                    part.len() >= 24
+                        && part.chars().any(|c| c.is_ascii_digit())
+                        && part.chars().any(|c| c.is_ascii_alphabetic())
+                });
             if known || (opaque && !is_sha) {
                 out.push_str("[redacted]");
             } else {
@@ -432,14 +447,17 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
     head(scrub_secrets(out.trim_end()).as_str(), MAX_ENTRY_CHARS)
 }
 
-fn entry_block(entry: &MemoryEntry) -> String {
+fn entry_header(entry: &MemoryEntry) -> String {
     format!(
-        "\n--- {} · {} · {}\n{}\n",
+        "\n--- {} · {} · {}\n",
         stamp(&entry.created_at),
         one_line(&entry.workflow_name),
-        entry.status,
-        entry.text.trim_end()
+        entry.status
     )
+}
+
+fn entry_block(entry: &MemoryEntry) -> String {
+    format!("{}{}\n", entry_header(entry), entry.text.trim_end())
 }
 
 /// One line about an entry: its inputs and its first step with what that
@@ -511,8 +529,8 @@ pub fn render(memory: &Memory, entries: &[MemoryEntry]) -> String {
     let mut digests: Vec<String> = Vec::new();
     let mut omitted = 0usize;
     let mut shortening = false;
-    // A note about left-out runs may follow; keep room for it.
-    let reserve = 80usize;
+    // Room for the note about left-out runs and the digests' heading.
+    let reserve = 120usize;
     for entry in open.iter().rev() {
         if !shortening {
             let block = entry_block(entry);
@@ -523,6 +541,24 @@ pub fn render(memory: &Memory, entries: &[MemoryEntry]) -> String {
                 continue;
             }
             shortening = true;
+            // The run this one continues is never only a line: cut it to fit,
+            // leaving room for a few older runs' lines when it can.
+            let header = entry_header(entry);
+            let room = remaining
+                .saturating_sub(reserve)
+                .saturating_sub(header.chars().count() + 1);
+            let older = (open.len() - 1).min(3) * DIGEST_ROOM;
+            let room = if room.saturating_sub(older) >= MIN_NEWEST_CHARS {
+                room - older
+            } else {
+                room
+            };
+            if full.is_empty() && room >= MIN_NEWEST_CHARS {
+                let block = format!("{header}{}\n", ends(entry.text.trim_end(), room));
+                remaining -= block.chars().count();
+                full.push(block);
+                continue;
+            }
         }
         let line = digest_line(entry);
         let size = line.chars().count();
@@ -657,6 +693,7 @@ fn memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Memory> {
         updated_at: row.get(7)?,
         entry_count: row.get(8)?,
         last_entry_at: row.get(9)?,
+        summary_base: None,
     })
 }
 
@@ -754,8 +791,30 @@ impl SqliteDb {
         }
         let stamp = now();
         {
-            let conn = self.connection().map_err(db_error)?;
-            let changed = conn
+            let mut conn = self.connection().map_err(db_error)?;
+            let tx = conn.transaction().map_err(db_error)?;
+            let current: Option<String> = tx
+                .query_row(
+                    "SELECT summary FROM memories WHERE id = ?1",
+                    params![memory.id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_error)?;
+            let mut summary = memory.summary.trim().to_string();
+            if let (Some(current), Some(base)) =
+                (current.as_deref(), memory.summary_base.as_deref())
+            {
+                if current.trim() != base.trim() {
+                    if summary == base.trim() {
+                        // Not edited here: keep what a summarizer wrote meanwhile.
+                        summary = current.trim().to_string();
+                    } else if summary != current.trim() {
+                        return Err("The summary changed since you opened it: a summarizer folded older runs in. Refresh to see it, then edit again.".into());
+                    }
+                }
+            }
+            let changed = tx
                 .execute(
                     "UPDATE memories SET name = ?2, name_key = ?3, summary = ?4, budget_chars = ?5, \
                      summarizer_profile_id = ?6, updated_at = ?7 WHERE id = ?1",
@@ -763,7 +822,7 @@ impl SqliteDb {
                         memory.id,
                         name,
                         name_key(&name),
-                        memory.summary.trim(),
+                        summary,
                         memory.budget_chars,
                         summarizer,
                         stamp
@@ -777,14 +836,14 @@ impl SqliteDb {
                 {
                     return Err("Invalid memory id.".into());
                 }
-                conn.execute(
+                tx.execute(
                     "INSERT INTO memories (id, name, name_key, summary, budget_chars, summarizer_profile_id, created_at, updated_at) \
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
                     params![
                         memory.id,
                         name,
                         name_key(&name),
-                        memory.summary.trim(),
+                        summary,
                         memory.budget_chars,
                         summarizer,
                         stamp
@@ -792,6 +851,7 @@ impl SqliteDb {
                 )
                 .map_err(db_error)?;
             }
+            tx.commit().map_err(db_error)?;
         }
         self.get_memory(&memory.id)?
             .ok_or_else(|| "The memory could not be saved.".to_string())
@@ -848,6 +908,20 @@ impl SqliteDb {
         status: &str,
         text: &str,
     ) -> Result<Option<MemoryEntry>, String> {
+        self.add_memory_entry_at(memory_id, run_id, workflow_name, status, text, &now())
+    }
+
+    /// [`Self::add_memory_entry`] dated `created_at` (when the run ended), so
+    /// a run added later still sits where it happened.
+    pub fn add_memory_entry_at(
+        &self,
+        memory_id: &str,
+        run_id: Option<&str>,
+        workflow_name: &str,
+        status: &str,
+        text: &str,
+        created_at: &str,
+    ) -> Result<Option<MemoryEntry>, String> {
         let text = head(text.trim(), MAX_ENTRY_CHARS);
         if text.is_empty() {
             return Err("A memory entry needs some text.".into());
@@ -870,7 +944,7 @@ impl SqliteDb {
             .execute(
                 "INSERT OR IGNORE INTO memory_entries (memory_id, run_id, workflow_name, status, text, folded, created_at) \
                  VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
-                params![memory_id, run_id, head(&one_line(workflow_name), 200), status, text, stamp],
+                params![memory_id, run_id, head(&one_line(workflow_name), 200), status, text, created_at],
             )
             .map_err(db_error)?;
         if inserted == 0 {
@@ -1013,6 +1087,8 @@ pub fn resolve_run_memory_name(
     if !missing.is_empty() || rendered.trim().is_empty() {
         return Ok(None);
     }
+    // A long input never refuses a scheduled run: the name is cut to fit.
+    let rendered: String = one_line(&rendered).chars().take(MAX_NAME_CHARS).collect();
     clean_name(&rendered).map(Some)
 }
 
@@ -1057,13 +1133,47 @@ pub fn remember_run(
         .ok_or_else(|| "This run's workflow is no longer recorded.".to_string())?;
     let rows = db.list_node_results(run_id).map_err(db_error)?;
     let text = build_entry(&workflow, &run, &rows);
-    db.add_memory_entry(
+    let ended = run
+        .finished_at
+        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .unwrap_or_else(now);
+    db.add_memory_entry_at(
         memory_id,
         Some(run_id),
         &workflow.name,
         run.status.as_str(),
         &text,
+        &ended,
     )
+}
+
+/// "Add to memory": checks the run first, so a run that cannot be added
+/// never leaves an empty memory behind, then adds it (creating the memory).
+pub fn remember_run_by_name(
+    db: &SqliteDb,
+    run_id: &str,
+    memory_name: &str,
+) -> Result<(Memory, Option<MemoryEntry>), String> {
+    let name = clean_name(memory_name)?;
+    let run = db
+        .get_run(run_id)
+        .map_err(db_error)?
+        .ok_or_else(|| format!("Unknown run '{run_id}'."))?;
+    if !matches!(
+        run.status,
+        crate::db::RunStatus::Succeeded | crate::db::RunStatus::Failed
+    ) {
+        return Err("Only a run that succeeded or failed can be remembered.".into());
+    }
+    if db.get_run_workflow(run_id).map_err(db_error)?.is_none() {
+        return Err("This run's workflow is no longer recorded.".into());
+    }
+    let memory = db.ensure_memory(&name)?;
+    let entry = remember_run(db, &memory.id, run_id)?;
+    let memory = db
+        .get_memory(&memory.id)?
+        .ok_or_else(|| "That memory no longer exists.".to_string())?;
+    Ok((memory, entry))
 }
 
 /// Memories a summarizer is folding right now: one compaction per memory at a
@@ -1186,6 +1296,7 @@ mod tests {
             last_entry_at: None,
             created_at: "2026-11-01T09:00:00Z".into(),
             updated_at: "2026-11-01T09:00:00Z".into(),
+            summary_base: None,
         }
     }
 
@@ -1250,6 +1361,28 @@ mod tests {
         assert!(!text.contains("2026-11-01"));
         assert!(text.contains("2026-11-12"));
         assert!(render(&memory(8_000, ""), &[]).contains("this is the first one"));
+    }
+
+    #[test]
+    fn the_newest_run_is_cut_to_fit_never_reduced_to_a_line() {
+        let entries = vec![
+            entry(1, 1, "Steps:\n- Older (command, succeeded):\n  ok"),
+            entry(
+                2,
+                2,
+                &format!(
+                    "Steps:\n- Big (AI step, succeeded):\n  start {} finish",
+                    "w".repeat(5_000)
+                ),
+            ),
+        ];
+        let text = render(&memory(MIN_BUDGET_CHARS, "Goal."), &entries);
+        assert!(text.chars().count() <= MIN_BUDGET_CHARS as usize);
+        assert!(text
+            .contains("--- 2026-11-02 10:15 UTC · Ticket to Draft PR · succeeded\nSteps:\n- Big"));
+        assert!(text.trim_end().ends_with("finish"));
+        assert!(text.contains("\n…\n"));
+        assert!(text.contains("- 2026-11-01 10:15 UTC · Ticket to Draft PR · succeeded: Older"));
     }
 
     #[test]
@@ -1376,6 +1509,18 @@ mod tests {
         assert!(!out.contains("AKIAABCD"));
         assert!(!out.contains("x9Y8z7"));
         assert!(out.contains("src/components/very-long-file-name-here.tsx"));
+        for kept in [
+            "feature-PAY-121-add-refund-endpoint-to-api",
+            "2026-11-30-weekly-digest-for-engineering",
+            "test_refund_endpoint_returns_402_when_declined",
+            "123e4567-e89b-12d3-a456-426614174000",
+        ] {
+            assert_eq!(scrub_secrets(kept), kept);
+        }
+        assert_eq!(
+            scrub_secrets("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.part"),
+            "[redacted].part"
+        );
     }
 
     #[test]
@@ -1441,6 +1586,21 @@ mod tests {
                 &format!("start {} end", "s".repeat(2_400)),
             ),
             folded,
+        ));
+        cases.push((
+            "newest run cut to fit".to_string(),
+            memory(MIN_BUDGET_CHARS, "Goal: one long run."),
+            vec![
+                entry(1, 1, "Steps:\n- Older (command, succeeded):\n  ok"),
+                entry(
+                    2,
+                    2,
+                    &format!(
+                        "Steps:\n- Big (AI step, succeeded):\n  start {} finish",
+                        "w".repeat(3_000)
+                    ),
+                ),
+            ],
         ));
         let mut unicode = memory(MIN_BUDGET_CHARS, "Résumé 🙂 so far");
         unicode.name = "  Épica   ☕ 42 ".into();
@@ -1537,6 +1697,67 @@ mod tests {
         let detail = db.memory_detail(&first.id).unwrap().unwrap();
         assert!(detail.preview.contains("Summary so far:\nGoal: ship."));
         assert!(detail.preview.contains("Did A"));
+    }
+
+    #[test]
+    fn a_stale_editor_never_undoes_a_compaction() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mut memory = db.ensure_memory("Epic").unwrap();
+        memory.summary = "Old summary".into();
+        let memory = db.save_memory(&memory).unwrap();
+        // A summarizer folds runs in while the page shows "Old summary".
+        db.apply_memory_compaction(&memory.id, "Old summary", "Folded summary", &[])
+            .unwrap();
+        let mut stale = memory.clone();
+        stale.summary_base = Some("Old summary".into());
+        stale.budget_chars = 4_000;
+        let saved = db.save_memory(&stale).unwrap();
+        assert_eq!(saved.summary, "Folded summary");
+        assert_eq!(saved.budget_chars, 4_000);
+        stale.summary = "My own edit".into();
+        assert!(db
+            .save_memory(&stale)
+            .unwrap_err()
+            .contains("changed since you opened it"));
+        stale.summary_base = Some("Folded summary".into());
+        assert_eq!(db.save_memory(&stale).unwrap().summary, "My own edit");
+    }
+
+    #[test]
+    fn deleting_a_summarizer_profile_clears_it_and_runs_are_checked_first() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let profile = crate::agents::AgentProfile {
+            id: "sum".into(),
+            name: "Summarizer".into(),
+            adapter: crate::agents::AdapterKind::Claude,
+            executable: None,
+            model: None,
+            effort: None,
+            extra_args: vec![],
+            skills: vec![],
+            working_dir_mode: crate::agents::WorkingDirMode::Inherit,
+            working_dir: None,
+            default_timeout_secs: 30,
+            role: None,
+            permission_level: Default::default(),
+            allowed_tools: vec![],
+            browser: None,
+        };
+        db.upsert_agent_profile(&profile).unwrap();
+        let mut memory = db.ensure_memory("Epic").unwrap();
+        memory.summarizer_profile_id = Some("sum".into());
+        db.save_memory(&memory).unwrap();
+        db.delete_agent_profile("sum").unwrap();
+        assert_eq!(
+            db.get_memory(&memory.id)
+                .unwrap()
+                .unwrap()
+                .summarizer_profile_id,
+            None
+        );
+        // An unknown run never leaves an empty memory behind.
+        assert!(remember_run_by_name(&db, "run-missing", "Never made").is_err());
+        assert!(db.find_memory_by_name("never made").unwrap().is_none());
     }
 
     #[cfg(unix)]

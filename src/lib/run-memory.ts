@@ -17,6 +17,10 @@ export const MEMORY_KEEP_LATEST = 2;
 const AGENT_EXCERPT_CHARS = 600;
 const COMMAND_EXCERPT_CHARS = 300;
 const DIGEST_LINE_CHARS = 160;
+/** The newest run keeps at least this much when it is cut to fit. */
+const MIN_NEWEST_CHARS = 400;
+/** What one older run's line takes, at most (stamp, names and the digest). */
+const DIGEST_ROOM = DIGEST_LINE_CHARS + 80;
 const MAX_FILES = 20;
 const MAX_LINKS = 10;
 
@@ -34,6 +38,12 @@ export interface Memory {
   lastEntryAt?: string;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Sent with a save only: the summary the editor loaded. An unchanged
+   * summary keeps what a summarizer wrote meanwhile; an edited one over a
+   * newer summary is refused.
+   */
+  summaryBase?: string;
 }
 
 /** One run's notes in a memory. */
@@ -176,7 +186,13 @@ export function scrubSecrets(text: string): string {
     const known = SECRET_PREFIXES.some(
       (prefix) => word.startsWith(prefix) && word.length >= prefix.length + 12,
     );
-    const opaque = word.length >= 32 && /[0-9]/.test(word) && /[A-Za-z]/.test(word);
+    // A long unbroken run of letters and digits; names built from short words
+    // (`feature-pay-121-add-refund`, a UUID, a test name) stay.
+    const opaque =
+      word.length >= 32 &&
+      word
+        .split(/[-_]/)
+        .some((part) => part.length >= 24 && /[0-9]/.test(part) && /[A-Za-z]/.test(part));
     return known || (opaque && !isSha) ? '[redacted]' : word;
   });
 }
@@ -292,8 +308,12 @@ export function buildMemoryEntry(
   return head(scrubSecrets(out.trimEnd()), MEMORY_MAX_ENTRY_CHARS);
 }
 
+function entryHeader(entry: MemoryEntry): string {
+  return `\n--- ${memoryStamp(entry.createdAt)} · ${oneLine(entry.workflowName)} · ${entry.status}\n`;
+}
+
 function entryBlock(entry: MemoryEntry): string {
-  return `\n--- ${memoryStamp(entry.createdAt)} · ${oneLine(entry.workflowName)} · ${entry.status}\n${entry.text.trimEnd()}\n`;
+  return `${entryHeader(entry)}${entry.text.trimEnd()}\n`;
 }
 
 /**
@@ -343,7 +363,8 @@ export function renderMemory(memory: Memory, entries: MemoryEntry[]): string {
   const digests: string[] = [];
   let omitted = 0;
   let shortening = false;
-  const reserve = 80;
+  // Room for the note about left-out runs and the digests' heading.
+  const reserve = 120;
   for (const entry of [...open].reverse()) {
     if (!shortening) {
       const block = entryBlock(entry);
@@ -354,6 +375,18 @@ export function renderMemory(memory: Memory, entries: MemoryEntry[]): string {
         continue;
       }
       shortening = true;
+      // The run this one continues is never only a line: cut it to fit,
+      // leaving room for a few older runs' lines when it can.
+      const header = entryHeader(entry);
+      const whole = Math.max(0, remaining - reserve - (count(header) + 1));
+      const older = Math.min(open.length - 1, 3) * DIGEST_ROOM;
+      const room = whole - older >= MIN_NEWEST_CHARS ? whole - older : whole;
+      if (full.length === 0 && room >= MIN_NEWEST_CHARS) {
+        const cut = `${header}${ends(entry.text.trimEnd(), room)}\n`;
+        remaining -= count(cut);
+        full.push(cut);
+        continue;
+      }
     }
     const line = digestLine(entry);
     const size = count(line);
@@ -429,6 +462,9 @@ export function resolveRunMemoryName(
     if (value.trim() !== '') vars[`input.${key}`] = oneLine(value);
   const result = renderPromptStrict(template, vars);
   if ('error' in result || result.rendered.trim() === '') return null;
-  const rendered = result.rendered;
+  // A long input never refuses a scheduled run: the name is cut to fit.
+  const rendered = chars(oneLine(result.rendered))
+    .slice(0, MEMORY_MAX_NAME_CHARS)
+    .join('');
   return cleanMemoryName(rendered);
 }

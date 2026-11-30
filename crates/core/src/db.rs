@@ -1244,8 +1244,14 @@ impl SqliteDb {
         let mut out = Vec::new();
         for row in rows {
             let (id, workflow_id, status, started_at, finished_at, inputs, execution) = row?;
+            let mut execution: RunExecution = serde_json::from_str(&execution)?;
+            // Lists show which memory a run continued, never its text (up to
+            // 32,000 characters a run): `get_run` and the engine keep it.
+            if let Some(memory) = execution.memory.as_mut() {
+                memory.text.clear();
+            }
             out.push(StoredRun {
-                execution: serde_json::from_str(&execution)?,
+                execution,
                 id,
                 workflow_id,
                 status: RunStatus::parse_status(&status),
@@ -2055,6 +2061,11 @@ impl SqliteDb {
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let changed = conn.execute("DELETE FROM agent_profiles WHERE id = ?1", params![id])?;
+        // A memory that summarized with it goes back to shortening older runs.
+        conn.execute(
+            "UPDATE memories SET summarizer_profile_id = NULL WHERE summarizer_profile_id = ?1",
+            params![id],
+        )?;
         Ok(changed > 0)
     }
 

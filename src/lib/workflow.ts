@@ -890,6 +890,7 @@ export const VALIDATION_CODES = [
   'input-name-invalid',
   'input-duplicate',
   'input-settings-invalid',
+  'memory-name-invalid',
   'workflow-limits-invalid',
   'edge-label-unknown',
   'edge-label-misplaced',
@@ -1326,6 +1327,25 @@ export function workflowNameOk(workflow: string): boolean {
  * backend re-validates authoritatively; both report the same codes for the
  * same workflow (pinned by the shared parity fixture).
  */
+/** Why a workflow's memory name would not resolve, or null. */
+export function memoryNameProblem(wf: Workflow, template: string): string | null {
+  const trimmed = template.trim();
+  if (trimmed === '') return null;
+  if (/\p{Cc}/u.test(trimmed)) return 'The memory name must be on one line.';
+  for (const name of [...referencedVariables(trimmed)].sort()) {
+    const input = name.startsWith('input.') ? name.slice('input.'.length) : null;
+    const known =
+      name === 'workflow.name' ||
+      name === 'workflow.id' ||
+      (input !== null && (wf.inputs ?? []).some((i) => i.name === input));
+    if (!known)
+      return `The memory name uses {{${name}}}: only {{input.<name>}} of a declared input, {{workflow.name}} and {{workflow.id}} fill it in, so runs would continue no memory.`;
+  }
+  if (!trimmed.includes('{{') && Array.from(trimmed).length > 80)
+    return 'A memory name can be at most 80 characters.';
+  return null;
+}
+
 const SHELL_RUN_DATA_MESSAGE =
   'This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket\'s text or an agent\'s reply could run as commands. Pass it after the script instead (bash -c \'echo "$1"\' orchevia "{{node.x.output}}") and read it as $1.';
 
@@ -1731,6 +1751,13 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP) can publish.',
         at,
       );
+  }
+
+  // The memory runs continue (mirrors `memory_name_problem`).
+  const memoryTemplate = wf.defaults?.memory;
+  if (memoryTemplate !== undefined) {
+    const problem = memoryNameProblem(wf, memoryTemplate);
+    if (problem !== null) warning('memory-name-invalid', problem);
   }
 
   const seenInputs = new Set<string>();

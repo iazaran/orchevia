@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
@@ -20,19 +20,34 @@ import { Notice, useNoticeMessage } from './Notice';
 
 /** A memory's editable settings, compared with what is saved. */
 interface Draft {
+  memoryId: string;
   name: string;
   summary: string;
   budget: string;
   summarizer: string;
+  /** The summary this draft started from, sent with a save. */
+  base: string;
 }
 
 function draftOf(memory: Memory): Draft {
   return {
+    memoryId: memory.id,
     name: memory.name,
     summary: memory.summary,
     budget: String(memory.budgetChars),
     summarizer: memory.summarizerProfileId ?? '',
+    base: memory.summary,
   };
+}
+
+/** Whether a draft holds edits not yet saved over `memory`. */
+function draftChanged(draft: Draft, memory: Memory): boolean {
+  return (
+    draft.name.trim() !== memory.name ||
+    draft.summary.trim() !== draft.base.trim() ||
+    draft.budget.trim() !== String(memory.budgetChars) ||
+    draft.summarizer !== (memory.summarizerProfileId ?? '')
+  );
 }
 
 function newMemoryId(): string {
@@ -50,6 +65,8 @@ export function RunMemoryView(): React.JSX.Element {
   const [memories, setMemories] = useState<Memory[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<MemoryDetail | null>(null);
+  // What the draft was compared with last, for reloads that keep edits.
+  const detailRef = useRef<MemoryDetail | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -62,10 +79,26 @@ export function RunMemoryView(): React.JSX.Element {
     setMemories(list);
     return list;
   }, []);
-  const loadDetail = useCallback(async (id: string): Promise<void> => {
+  /**
+   * Read a memory again. Edits in progress on it are kept (a refresh, a
+   * deleted note or a summary never throws them away); `fresh` starts over.
+   */
+  const loadDetail = useCallback(async (id: string, fresh = false): Promise<void> => {
     const next = await getBackend().getMemory(id);
+    const previous = detailRef.current;
+    detailRef.current = next;
     setDetail(next);
-    setDraft(next === null ? null : draftOf(next.memory));
+    setDraft((draft) =>
+      next === null
+        ? null
+        : !fresh &&
+            draft !== null &&
+            draft.memoryId === id &&
+            previous?.memory.id === id &&
+            draftChanged(draft, previous.memory)
+          ? draft
+          : draftOf(next.memory),
+    );
   }, []);
 
   useEffect(() => {
@@ -77,8 +110,17 @@ export function RunMemoryView(): React.JSX.Element {
         setMemories(list);
         // Runs and other pages ask for a memory by setting it before opening.
         const wanted = useAppStore.getState().pendingMemoryId;
-        const first = list.find((m) => m.id === wanted) ?? list[0];
-        if (wanted !== null) useAppStore.getState().setPendingMemoryId(null);
+        if (wanted !== null) {
+          useAppStore.getState().setPendingMemoryId(null);
+          // A run's memory chip never opens a different memory.
+          if (!list.some((m) => m.id === wanted)) {
+            setMessage('That memory was deleted.', 'warn');
+            return;
+          }
+          setSelectedId(wanted);
+          return;
+        }
+        const first = list[0];
         if (first !== undefined) setSelectedId(first.id);
       })
       .catch((err: unknown) => {
@@ -99,6 +141,7 @@ export function RunMemoryView(): React.JSX.Element {
       .getMemory(selectedId)
       .then((next) => {
         if (!alive) return;
+        detailRef.current = next;
         setDetail(next);
         setDraft(next === null ? null : draftOf(next.memory));
       })
@@ -126,10 +169,8 @@ export function RunMemoryView(): React.JSX.Element {
   const dirty =
     memory !== undefined &&
     draft !== null &&
-    (draft.name.trim() !== memory.name ||
-      draft.summary.trim() !== memory.summary.trim() ||
-      draft.budget.trim() !== String(memory.budgetChars) ||
-      draft.summarizer !== (memory.summarizerProfileId ?? ''));
+    draft.memoryId === memory.id &&
+    draftChanged(draft, memory);
   const pending: Memory | null =
     memory === undefined || draft === null
       ? null
@@ -137,6 +178,7 @@ export function RunMemoryView(): React.JSX.Element {
           ...memory,
           name: draft.name,
           summary: draft.summary,
+          summaryBase: draft.base,
           budgetChars: Number(draft.budget),
           ...(draft.summarizer === '' ? {} : { summarizerProfileId: draft.summarizer }),
         };
@@ -166,7 +208,7 @@ export function RunMemoryView(): React.JSX.Element {
       .saveMemory(pending)
       .then(async (saved) => {
         await loadList();
-        await loadDetail(saved.id);
+        await loadDetail(saved.id, true);
         setMessage(`Saved '${saved.name}'.`);
       })
       .catch((err: unknown) => {
@@ -258,7 +300,7 @@ export function RunMemoryView(): React.JSX.Element {
       .summarizeMemory(memory.id, profileId)
       .then(async () => {
         await loadList();
-        await loadDetail(memory.id);
+        await loadDetail(memory.id, true);
         setMessage('Older runs are folded into the summary. Review it below.');
       })
       .catch((err: unknown) => {
@@ -419,6 +461,7 @@ export function RunMemoryView(): React.JSX.Element {
                       </label>
                       <input
                         id="memory-name"
+                        disabled={summarizing}
                         className="input"
                         value={draft.name}
                         onChange={(e) => {
@@ -435,6 +478,7 @@ export function RunMemoryView(): React.JSX.Element {
                       </label>
                       <input
                         id="memory-budget"
+                        disabled={summarizing}
                         className="input"
                         type="number"
                         min={MEMORY_MIN_BUDGET_CHARS}
@@ -457,6 +501,7 @@ export function RunMemoryView(): React.JSX.Element {
                       </label>
                       <select
                         id="memory-summarizer"
+                        disabled={summarizing}
                         className="input"
                         value={draft.summarizer}
                         onChange={(e) => {
@@ -464,6 +509,12 @@ export function RunMemoryView(): React.JSX.Element {
                         }}
                       >
                         <option value="">Nobody: shorten older runs to one line</option>
+                        {draft.summarizer !== '' &&
+                          !profiles.some((p) => p.id === draft.summarizer) && (
+                            <option value={draft.summarizer}>
+                              A deleted profile (choose another)
+                            </option>
+                          )}
                         {profiles.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.name}
@@ -483,6 +534,7 @@ export function RunMemoryView(): React.JSX.Element {
                     </label>
                     <textarea
                       id="memory-summary"
+                      disabled={summarizing}
                       className="textarea"
                       rows={6}
                       value={draft.summary}
@@ -492,8 +544,9 @@ export function RunMemoryView(): React.JSX.Element {
                       }}
                     />
                     <span className="field-hint">
-                      Yours to edit. A summarizer rewrites it to include older runs; your
-                      words stay unless you change them.
+                      Yours to edit; runs read it first. A summarizer rewrites it to fold
+                      older runs in and keeps it within half the budget, so it may shorten
+                      what you wrote.
                     </span>
                   </div>
                   {memory.lastCompactionError !== undefined && (

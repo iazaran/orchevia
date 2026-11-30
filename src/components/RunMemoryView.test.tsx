@@ -130,6 +130,54 @@ describe('Memory page', () => {
   });
 });
 
+describe('Memory page edits', () => {
+  it('keeps unsaved edits when a run’s notes are deleted', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    useAppStore.setState({ profiles: [] });
+    const run = await finishedRun(backend);
+    const { memory } = await backend.rememberRun(run.id, 'Keep edits');
+    const user = userEvent.setup();
+    render(
+      <>
+        <RunMemoryView />
+        <ConfirmHost />
+      </>,
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Keep edits' }),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Summary'), 'Typed, not saved.');
+    await user.click(screen.getByRole('button', { name: 'Delete this run’s notes' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete notes' }));
+    await waitFor(async () =>
+      expect((await backend.getMemory(memory.id))?.entries).toEqual([]),
+    );
+    expect(
+      await screen.findByText(/No runs yet\. A run that continues/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Summary')).toHaveValue('Typed, not saved.');
+  });
+
+  it('says so when a run’s memory was deleted instead of opening another', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    useAppStore.setState({ profiles: [], pendingMemoryId: 'mem-gone' });
+    await backend.saveMemory({
+      id: 'mem-other',
+      name: 'Other',
+      summary: '',
+      budgetChars: 8_000,
+      entryCount: 0,
+      createdAt: '',
+      updatedAt: '',
+    });
+    render(<RunMemoryView />);
+    expect(await screen.findByText('That memory was deleted.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Other' })).toBeNull();
+  });
+});
+
 describe('Add to memory', () => {
   it('adds a finished run to a new memory, once', async () => {
     localStorage.clear();

@@ -204,4 +204,56 @@ describe('mock run memory', () => {
     expect(after?.entries.filter((e) => !e.folded).length).toBeLessThanOrEqual(3);
     expect(after?.preview.length).toBeLessThanOrEqual(2_000);
   });
+
+  it('never lets a stale editor undo a summary, and checks runs before making memories', async () => {
+    const backend = __setMockBackendForTests();
+    const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
+    const memory = await backend.saveMemory({
+      id: 'mem-stale',
+      name: 'Epic',
+      summary: 'Old summary',
+      budgetChars: 8_000,
+      summarizerProfileId: profile.id,
+      entryCount: 0,
+      createdAt: '',
+      updatedAt: '',
+    });
+    // A summarizer rewrote the summary while the page still showed the old one.
+    await backend.saveMemory({ ...memory, summary: 'Folded summary' });
+    const stale = { ...memory, summaryBase: 'Old summary', budgetChars: 4_000 };
+    const kept = await backend.saveMemory(stale);
+    expect(kept).toMatchObject({ summary: 'Folded summary', budgetChars: 4_000 });
+    await expect(
+      backend.saveMemory({ ...stale, summary: 'My own edit' }),
+    ).rejects.toThrow('changed since you opened it');
+    // Deleting the summarizer clears it.
+    await backend.deleteAgentProfile(profile.id);
+    expect(
+      (await backend.getMemory(memory.id))?.memory.summarizerProfileId,
+    ).toBeUndefined();
+    // An unknown run never leaves an empty memory behind.
+    await expect(backend.rememberRun('run-missing', 'Never made')).rejects.toThrow(
+      "Unknown run 'run-missing'.",
+    );
+    expect((await backend.listMemories()).map((m) => m.name)).toEqual(['Epic']);
+  });
+
+  it('lists runs with their memory name but not its text', async () => {
+    const backend = __setMockBackendForTests();
+    const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
+    const wf = workflow(profile.id);
+    await backend.saveWorkflow(wf);
+    const { runId } = await backend.runWorkflow(wf.id, { epic: 'PAY-7' });
+    await finish(backend, runId);
+    expect((await backend.getRun(runId))?.execution?.memory?.text).not.toBe('');
+    const listed = (await backend.listRuns(10)).find((r) => r.id === runId);
+    expect(listed?.execution?.memory).toMatchObject({ name: 'Epic PAY-7', text: '' });
+    // Dated when the run ended.
+    const run = await backend.getRun(runId);
+    const entry = (await backend.listMemories())[0];
+    const detail = await backend.getMemory(entry?.id ?? '');
+    expect(detail?.entries[0]?.createdAt).toBe(
+      new Date(run?.finishedAt ?? '').toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    );
+  });
 });

@@ -2990,14 +2990,14 @@ class MockBackend implements Backend {
     );
   }
   async listRuns(limit = 50): Promise<StoredRun[]> {
-    return this.runs.slice(0, limit);
+    return this.runs.slice(0, limit).map(withoutMemoryText);
   }
 
   async listActiveRuns(): Promise<StoredRun[]> {
     return this.runs
       .filter((run) => ['pending', 'running', 'paused'].includes(run.status))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-      .map((run) => ({ ...run }));
+      .map(withoutMemoryText);
   }
 
   async getRunResults(runId: string): Promise<StoredNodeResult[]> {
@@ -3296,6 +3296,9 @@ class MockBackend implements Backend {
 
   async deleteAgentProfile(id: string): Promise<boolean> {
     const removed = this.profiles.delete(id);
+    // A memory that summarized with it goes back to shortening older runs.
+    for (const memory of this.memories.values())
+      if (memory.summarizerProfileId === id) delete memory.summarizerProfileId;
     this.persist();
     return removed;
   }
@@ -3327,7 +3330,7 @@ class MockBackend implements Backend {
       new TextEncoder().encode(effectivePrompt).length > 120 * 1024
     ) {
       throw new Error(
-        `${ADAPTERS[profile.adapter].name} takes prompts as a command argument. Shorten the prompt or reduce the step's context character limit. The prompt must fit in 120 KiB.`,
+        `${ADAPTERS[profile.adapter].name} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in 120 KiB.`,
       );
     }
     // Mirrors agents.rs build_agent_command: Claude/Codex read the prompt from
@@ -4063,6 +4066,7 @@ class MockBackend implements Backend {
     workflowName: string,
     status: string,
     text: string,
+    createdAt: string,
   ): MemoryEntry | null {
     const memory = this.memories.get(memoryId);
     if (memory === undefined) throw new Error('That memory no longer exists.');
@@ -4077,7 +4081,7 @@ class MockBackend implements Backend {
       status,
       text,
       folded: false,
-      createdAt: stamp,
+      createdAt,
     };
     list.push(entry);
     // Past the cap the oldest folded entries go first (mirrors the engine).
@@ -4102,7 +4106,8 @@ class MockBackend implements Backend {
     this.persist();
     return entry;
   }
-  private rememberMockRun(memoryId: string, runId: string): MemoryEntry | null {
+  /** The run and its workflow, or why it cannot be remembered. */
+  private rememberableRun(runId: string): { run: StoredRun; workflow: Workflow } {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) throw new Error(`Unknown run '${runId}'.`);
     if (run.status !== 'succeeded' && run.status !== 'failed')
@@ -4110,8 +4115,24 @@ class MockBackend implements Backend {
     const workflow = this.runWorkflows.get(runId);
     if (workflow === undefined)
       throw new Error("This run's workflow is no longer recorded.");
+    return { run, workflow };
+  }
+  private rememberMockRun(memoryId: string, runId: string): MemoryEntry | null {
+    const { run, workflow } = this.rememberableRun(runId);
     const text = buildMemoryEntry(workflow, run, this.results.get(runId) ?? []);
-    return this.addMockMemoryEntry(memoryId, runId, workflow.name, run.status, text);
+    // Dated when the run ended, so a run added later sits where it happened.
+    const ended =
+      run.finishedAt === undefined
+        ? mockStamp()
+        : new Date(run.finishedAt).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    return this.addMockMemoryEntry(
+      memoryId,
+      runId,
+      workflow.name,
+      run.status,
+      text,
+      ended,
+    );
   }
   /** The browser preview has no CLI: older runs fold into a plain list. */
   private compactMockMemory(memoryId: string, profileId?: string): Memory {
@@ -4206,6 +4227,19 @@ class MockBackend implements Backend {
     if (other !== undefined && other.id !== memory.id)
       throw new Error(`A memory named '${other.name}' already exists.`);
     const existing = this.memories.get(memory.id);
+    let summary = memory.summary.trim();
+    const base = memory.summaryBase?.trim();
+    if (existing !== undefined && base !== undefined) {
+      const current = existing.summary.trim();
+      if (current !== base) {
+        // Not edited here: keep what a summarizer wrote meanwhile.
+        if (summary === base) summary = current;
+        else if (summary !== current)
+          throw new Error(
+            'The summary changed since you opened it: a summarizer folded older runs in. Refresh to see it, then edit again.',
+          );
+      }
+    }
     if (
       existing === undefined &&
       (memory.id.trim() === '' ||
@@ -4217,7 +4251,7 @@ class MockBackend implements Backend {
     const saved: Memory = {
       id: memory.id,
       name,
-      summary: memory.summary.trim(),
+      summary,
       budgetChars: memory.budgetChars,
       ...(summarizer === undefined || summarizer === ''
         ? {}
@@ -4247,7 +4281,10 @@ class MockBackend implements Backend {
     return next.length !== list.length;
   }
   async rememberRun(runId: string, memoryName: string): Promise<RememberedRun> {
-    const memory = this.ensureMockMemory(memoryName);
+    // The run first: one that cannot be added never leaves an empty memory.
+    const name = cleanMemoryName(memoryName);
+    this.rememberableRun(runId);
+    const memory = this.ensureMockMemory(name);
     const entry = this.rememberMockRun(memory.id, runId);
     return { memory: this.withCounts(memory), entry };
   }
@@ -4262,6 +4299,13 @@ class MockBackend implements Backend {
   async cancelQuit(): Promise<void> {
     // Nothing waits to quit in the browser preview.
   }
+}
+
+/** Lists name the memory a run continued, never its text (as the engine). */
+function withoutMemoryText(run: StoredRun): StoredRun {
+  const memory = run.execution?.memory;
+  if (run.execution === undefined || memory === undefined) return { ...run };
+  return { ...run, execution: { ...run.execution, memory: { ...memory, text: '' } } };
 }
 
 /** Seconds-precision UTC, as the engine stores memory times. */

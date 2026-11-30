@@ -987,7 +987,7 @@ pub fn build_text_agent_command(
         AdapterKind::Muse | AdapterKind::OpenCode | AdapterKind::Antigravity | AdapterKind::Gemini
     ) && prompt.len() > MAX_ARG_PROMPT_BYTES
     {
-        return Err(format!("{} takes prompts as a command argument. Shorten the prompt or reduce the step's context character limit. The prompt must fit in 120 KiB.", profile.adapter.display_name()));
+        return Err(format!("{} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in 120 KiB.", profile.adapter.display_name()));
     }
     let mut args: Vec<String> = Vec::new();
     let stdin = match profile.adapter {

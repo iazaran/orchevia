@@ -178,6 +178,16 @@ describe('run memory', () => {
     expect(out).not.toContain('AKIAABCD');
     expect(out).not.toContain('x9Y8z7');
     expect(out).toContain('src/components/very-long-file-name-here.tsx');
+    for (const kept of [
+      'feature-PAY-121-add-refund-endpoint-to-api',
+      '2026-11-30-weekly-digest-for-engineering',
+      'test_refund_endpoint_returns_402_when_declined',
+      '123e4567-e89b-12d3-a456-426614174000',
+    ])
+      expect(scrubSecrets(kept)).toBe(kept);
+    expect(scrubSecrets('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.part')).toBe(
+      '[redacted].part',
+    );
   });
 
   it('folds all but the newest two runs when they outgrow the budget', () => {

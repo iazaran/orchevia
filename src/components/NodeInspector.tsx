@@ -9,6 +9,7 @@ import {
   scriptPathFromPicked,
   setWorkflowDefaults,
   setWorkflowMemory,
+  memoryNameProblem,
   commandModeBlocker,
   isPublicationStep,
   toCommandMode,
@@ -2298,6 +2299,8 @@ function WorkflowMemoryField({
   } catch (error) {
     problem = errorMessage(error);
   }
+  // Saved, but runs would continue no memory: say why (validation warns too).
+  const warning = problem === null ? memoryNameProblem(workflow, value) : null;
   return (
     <div className="field">
       <label className="field-label" htmlFor="wf-memory">
@@ -2327,6 +2330,7 @@ function WorkflowMemoryField({
       </datalist>
       <span className="field-hint">
         {problem ??
+          warning ??
           'Runs continue this memory: AI steps read what earlier runs did, and each run adds its own notes when it ends. Use {{input.…}} for one memory per ticket or epic. The start form can pick another or none.'}
       </span>
     </div>
