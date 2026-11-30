@@ -600,6 +600,20 @@ pub fn memory_name_problem(wf: &Workflow, template: &str) -> Option<String> {
             ));
         }
     }
+    // `Notes {{` or `{{ my var }}` is not a placeholder: it stays as typed.
+    let filled: std::collections::HashMap<String, String> =
+        crate::prompt::referenced_variables(template)
+            .into_iter()
+            .map(|name| (name, "x".to_string()))
+            .collect();
+    if crate::prompt::render_prompt(template, &filled)
+        .0
+        .contains("{{")
+    {
+        return Some(
+            "The memory name has {{ that is not a variable such as {{input.<name>}}.".into(),
+        );
+    }
     if !template.contains("{{") && template.chars().count() > crate::run_memory::MAX_NAME_CHARS {
         return Some(format!(
             "A memory name can be at most {} characters.",

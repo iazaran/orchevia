@@ -219,6 +219,40 @@ describe('run memory', () => {
     expect(Array.from(section).length).toBeLessThanOrEqual(2_000);
   });
 
+  it('judges inputs by their words, keeps commit ids and never refuses a run name', () => {
+    const text = buildMemoryEntry(
+      { id: 'wf', name: 'Wf', nodes: [], edges: [] } as unknown as Workflow,
+      {
+        inputs: {
+          dbPassword: 'p1',
+          author: 'Ana',
+          ticketKey: 'PAY-1',
+          clientSecret: 's1',
+          tokenLimit: '9',
+        },
+      },
+      [],
+    );
+    expect(text).toContain('author = Ana');
+    expect(text).toContain('ticketKey = PAY-1');
+    expect(text).toContain('dbPassword = [redacted]');
+    expect(text).toContain('clientSecret = [redacted]');
+    expect(text).toContain('tokenLimit = [redacted]');
+    const tagged = 'app-0123456789abcdef0123456789abcdef01234567';
+    expect(scrubSecrets(tagged)).toBe(tagged);
+    expect(stripUrlCredentials('https://example.com?reviewer=a@corp.com')).toBe(
+      'https://example.com?reviewer=a@corp.com',
+    );
+    const wf = {
+      id: 'wf',
+      name: 'Wf',
+      defaults: { memory: 'Task {{input.title}}' },
+    } as Workflow;
+    expect(resolveRunMemoryName(wf, undefined, { title: 'Fix {{user}}\u0007 now' })).toBe(
+      'Task Fix { {user}} now',
+    );
+  });
+
   it('folds all but the newest two runs when they outgrow the budget', () => {
     const entries = [1, 2, 3, 4, 5].map((i) => entry(i, i, 'y'.repeat(1_500)));
     expect(memoryNeedsCompaction(memory(2_000), entries)).toBe(true);

@@ -159,6 +159,32 @@ describe('Memory page edits', () => {
     expect(screen.getByLabelText('Summary')).toHaveValue('Typed, not saved.');
   });
 
+  it('asks before + New memory drops unsaved edits', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    useAppStore.setState({ profiles: [], pendingMemoryId: null });
+    const run = await finishedRun(backend);
+    await backend.rememberRun(run.id, 'Ask first');
+    const user = userEvent.setup();
+    render(
+      <>
+        <RunMemoryView />
+        <ConfirmHost />
+      </>,
+    );
+    await screen.findByRole('heading', { name: 'Ask first' });
+    await user.type(screen.getByLabelText('Summary'), 'Unsaved.');
+    await user.click(
+      screen.getAllByRole('button', { name: '+ New memory' })[0] as HTMLElement,
+    );
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Discard unsaved changes?' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'New memory' })).toBeNull();
+    expect(screen.getByLabelText('Summary')).toHaveValue('Unsaved.');
+  });
+
   it('says so when a run’s memory was deleted instead of opening another', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();

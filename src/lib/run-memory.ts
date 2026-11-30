@@ -192,7 +192,13 @@ export function scrubSecrets(text: string): string {
       word.length >= 32 &&
       word
         .split(/[-_]/)
-        .some((part) => part.length >= 24 && /[0-9]/.test(part) && /[A-Za-z]/.test(part));
+        .some(
+          (part) =>
+            part.length >= 24 &&
+            !((part.length === 40 || part.length === 64) && /^[0-9a-f]+$/.test(part)) &&
+            /[0-9]/.test(part) &&
+            /[A-Za-z]/.test(part),
+        );
     return known || (opaque && !isSha) ? '[redacted]' : word;
   });
 }
@@ -206,7 +212,7 @@ export function stripUrlCredentials(text: string): string {
     if (at < 0) break;
     out += rest.slice(0, at + 3);
     const after = rest.slice(at + 3);
-    const match = /[/\s"']/.exec(after);
+    const match = /[/?#\s"']/.exec(after);
     const end = match === null ? after.length : match.index;
     const authority = after.slice(0, end);
     const i = authority.lastIndexOf('@');
@@ -221,21 +227,42 @@ export function stripControls(text: string): string {
   return text.replace(/[\p{Cc}]/gu, (c) => (c === '\n' || c === '\t' ? c : ' '));
 }
 
+/** The words of an input name: `dbPassword` and `db_password` read `db password`. */
+function nameWords(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w.toLowerCase());
+}
+
+/** Inputs whose values are never copied into a memory (mirrors Rust). */
 function sensitiveInput(name: string): boolean {
-  const lower = name.toLowerCase();
-  return [
+  const words = nameWords(name);
+  const single = new Set([
     'password',
     'passwd',
+    'pwd',
+    'passphrase',
     'secret',
+    'secrets',
     'token',
+    'tokens',
     'apikey',
-    'api_key',
-    'api-key',
     'credential',
+    'credentials',
     'auth',
+    'authorization',
     'cookie',
-    'private',
-  ].some((marker) => lower.includes(marker));
+    'cookies',
+    'privatekey',
+    'pat',
+  ]);
+  const pairs = ['api key', 'private key', 'access key', 'secret key', 'client secret'];
+  return (
+    words.some((w) => single.has(w)) ||
+    words.slice(1).some((w, i) => pairs.includes(`${words[i] ?? ''} ${w}`))
+  );
 }
 
 function cleanForMemory(text: string): string {
@@ -491,7 +518,12 @@ export function entriesToFold(entries: MemoryEntry[]): MemoryEntry[] {
 
 /** Characters a compacted summary may use: half the budget. */
 export function memorySummaryLimit(memory: Memory): number {
-  return Math.min(Math.floor(memory.budgetChars / 2), MEMORY_MAX_SUMMARY_CHARS);
+  const budget =
+    Math.min(
+      MEMORY_MAX_BUDGET_CHARS,
+      Math.max(MEMORY_MIN_BUDGET_CHARS, memory.budgetChars),
+    ) - count(AGENT_SECTION_HEADING);
+  return Math.min(Math.floor(budget / 2), MEMORY_MAX_SUMMARY_CHARS);
 }
 
 /** Shorten a summary to its limit (the browser preview's "summarizer"). */
@@ -521,8 +553,9 @@ export function resolveRunMemoryName(
     if (value.trim() !== '') vars[`input.${key}`] = oneLine(value);
   const result = renderPromptStrict(template, vars);
   if ('error' in result || result.rendered.trim() === '') return null;
-  // A long input never refuses a scheduled run: the name is cut to fit.
-  const rendered = chars(oneLine(result.rendered))
+  // What inputs bring never refuses a run: braces and control characters are
+  // neutralized and a long name is cut to fit.
+  const rendered = chars(oneLine(stripControls(result.rendered)).replaceAll('{{', '{ {'))
     .slice(0, MEMORY_MAX_NAME_CHARS)
     .join('');
   return cleanMemoryName(rendered);

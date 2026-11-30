@@ -3121,6 +3121,37 @@
           "severity": "warning"
         }
       ]
+    },
+    {
+      "name": "memory name with stray braces",
+      "workflow": {
+        "defaults": {
+          "memory": "Notes {{"
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "memory-name-invalid",
+          "severity": "warning"
+        }
+      ]
     }
   ]
 }

@@ -258,9 +258,16 @@ pub fn scrub_secrets(text: &str) -> String {
                 .any(|p| word.starts_with(p) && word.len() >= p.len() + 12);
             // A long unbroken run of letters and digits; names built from short
             // words (`feature-pay-121-add-refund`, a UUID, a test name) stay.
+            let commit_id = |part: &str| {
+                (part.len() == 40 || part.len() == 64)
+                    && part
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+            };
             let opaque = word.len() >= 32
                 && word.split(['-', '_']).any(|part| {
                     part.len() >= 24
+                        && !commit_id(part)
                         && part.chars().any(|c| c.is_ascii_digit())
                         && part.chars().any(|c| c.is_ascii_alphabetic())
                 });
@@ -292,7 +299,7 @@ pub fn strip_url_credentials(text: &str) -> String {
         let (before, after) = rest.split_at(at + 3);
         out.push_str(before);
         let end = after
-            .find(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
+            .find(|c: char| matches!(c, '/' | '?' | '#' | '"' | '\'') || c.is_whitespace())
             .unwrap_or(after.len());
         let authority = &after[..end];
         if let Some(i) = authority.rfind('@') {
@@ -320,24 +327,67 @@ pub fn strip_controls(text: &str) -> String {
         .collect()
 }
 
-/// Inputs whose values are never copied into a memory.
+/// The words of an input name: `dbPassword`, `db_password` and `DB-PASSWORD`
+/// all read `db password`.
+fn name_words(name: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut previous_lower = false;
+    for c in name.chars() {
+        if !c.is_ascii_alphanumeric() {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+            previous_lower = false;
+            continue;
+        }
+        if c.is_ascii_uppercase() && previous_lower && !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+        previous_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+        word.push(c.to_ascii_lowercase());
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// Inputs whose values are never copied into a memory: a word such as
+/// `password`, `token` or `secret`, or a pair such as `api key` (`author` and
+/// `ticketKey` are not).
 fn sensitive_input(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    [
+    const WORDS: &[&str] = &[
         "password",
         "passwd",
+        "pwd",
+        "passphrase",
         "secret",
+        "secrets",
         "token",
+        "tokens",
         "apikey",
-        "api_key",
-        "api-key",
         "credential",
+        "credentials",
         "auth",
+        "authorization",
         "cookie",
-        "private",
-    ]
-    .iter()
-    .any(|marker| name.contains(marker))
+        "cookies",
+        "privatekey",
+        "pat",
+    ];
+    const PAIRS: &[(&str, &str)] = &[
+        ("api", "key"),
+        ("private", "key"),
+        ("access", "key"),
+        ("secret", "key"),
+        ("client", "secret"),
+    ];
+    let words = name_words(name);
+    words.iter().any(|w| WORDS.contains(&w.as_str()))
+        || words
+            .windows(2)
+            .any(|pair| PAIRS.contains(&(pair[0].as_str(), pair[1].as_str())))
 }
 
 /// Everything a memory stores goes through this: control characters,
@@ -733,7 +783,11 @@ const MAX_COMPACTION_PROMPT_BYTES: usize = 90_000;
 
 /// Characters a compacted summary may use: half the budget.
 pub fn summary_limit(memory: &Memory) -> usize {
-    (memory.budget_chars as usize / 2).min(MAX_SUMMARY_CHARS)
+    let budget = memory
+        .budget_chars
+        .clamp(MIN_BUDGET_CHARS, MAX_BUDGET_CHARS) as usize
+        - AGENT_SECTION_HEADING.chars().count();
+    (budget / 2).min(MAX_SUMMARY_CHARS)
 }
 
 /// The summary a CLI replied with: fences and blank edges removed, and
@@ -1219,8 +1273,10 @@ pub fn resolve_run_memory_name(
     if !missing.is_empty() || rendered.trim().is_empty() {
         return Ok(None);
     }
-    // A long input never refuses a scheduled run: the name is cut to fit.
-    let rendered: String = one_line(&rendered).chars().take(MAX_NAME_CHARS).collect();
+    // What inputs bring never refuses a run: braces and control characters
+    // are neutralized and a long name is cut to fit.
+    let rendered = one_line(&strip_controls(&rendered)).replace("{{", "{ {");
+    let rendered: String = rendered.chars().take(MAX_NAME_CHARS).collect();
     clean_name(&rendered).map(Some)
 }
 
@@ -1367,6 +1423,7 @@ pub fn summarizer_profile(mut profile: crate::agents::AgentProfile) -> crate::ag
     profile.permission_level = PermissionLevel::CliSettings;
     profile.allowed_tools.clear();
     profile.browser = Some(false);
+    profile.extra_args = without_widening_args(&profile.extra_args);
     match profile.adapter {
         AdapterKind::Claude => profile.extra_args.extend([
             "--tools".to_string(),
@@ -1379,6 +1436,37 @@ pub fn summarizer_profile(mut profile: crate::agents::AgentProfile) -> crate::ag
         _ => {}
     }
     profile
+}
+
+/// A profile's own arguments minus those that widen what a CLI may do
+/// (permission bypass and modes, sandboxes, tool lists, MCP configs, browser).
+fn without_widening_args(args: &[String]) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut rest = args.iter().peekable();
+    while let Some(arg) = rest.next() {
+        let flag = arg.split('=').next().unwrap_or(arg);
+        if arg.starts_with("--dangerously") || matches!(flag, "--full-auto" | "--chrome" | "--yolo")
+        {
+            continue;
+        }
+        if matches!(flag, "--permission-mode" | "--sandbox" | "-s" | "--add-dir") {
+            if !arg.contains('=') {
+                rest.next();
+            }
+            continue;
+        }
+        if matches!(
+            flag,
+            "--mcp-config" | "--allowedTools" | "--allowed-tools" | "--tools"
+        ) {
+            while rest.peek().is_some_and(|next| !next.starts_with('-')) {
+                rest.next();
+            }
+            continue;
+        }
+        kept.push(arg.clone());
+    }
+    kept
 }
 
 /// After a run ended: fold older entries in, unless a compaction of this
@@ -1719,6 +1807,68 @@ mod tests {
     }
 
     #[test]
+    fn second_review_edges() {
+        // Inputs are judged by their words.
+        for (name, sensitive) in [
+            ("dbPassword", true),
+            ("api_key", true),
+            ("GITHUB-TOKEN", true),
+            ("clientSecret", true),
+            ("author", false),
+            ("ticketKey", false),
+            ("tokenLimit", true),
+            ("privateRepo", false),
+        ] {
+            assert_eq!(sensitive_input(name), sensitive, "{name}");
+        }
+        // Commit ids inside names stay.
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let tagged = format!("app-{sha}");
+        assert_eq!(scrub_secrets(&tagged), tagged);
+        // `?` and `#` end the host.
+        assert_eq!(
+            strip_url_credentials("https://example.com?reviewer=a@corp.com"),
+            "https://example.com?reviewer=a@corp.com"
+        );
+        // What an input brings never refuses a run.
+        let mut wf = Workflow::new("wf", "Wf");
+        wf.defaults = Some(crate::workflow::WorkflowDefaults {
+            repo_dir: None,
+            branch: None,
+            memory: Some("Task {{input.title}}".into()),
+        });
+        let inputs: HashMap<String, String> =
+            [("title".to_string(), "Fix {{user}}\u{7} now".to_string())].into();
+        assert_eq!(
+            resolve_run_memory_name(&wf, None, &inputs)
+                .unwrap()
+                .as_deref(),
+            Some("Task Fix { {user}} now")
+        );
+        // A summary at its limit reaches runs whole.
+        let m = memory(8_000, &"s".repeat(summary_limit(&memory(8_000, ""))));
+        assert!(!render(&m, &[]).contains("\n…\n"));
+    }
+
+    #[test]
+    fn the_summarizer_drops_arguments_that_widen_access() {
+        let args: Vec<String> = [
+            "--dangerously-bypass-approvals-and-sandbox",
+            "--sandbox",
+            "danger-full-access",
+            "--permission-mode=bypassPermissions",
+            "--mcp-config",
+            "a.json",
+            "b.json",
+            "--chrome",
+            "--verbose",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(without_widening_args(&args), vec!["--verbose".to_string()]);
+    }
+
+    #[test]
     fn the_summarizer_runs_without_tools_or_bypass() {
         let mut profile = crate::agents::AgentProfile {
             id: "s".into(),
@@ -1855,7 +2005,8 @@ mod tests {
         assert!(!needs_compaction(&m, &entries[..2]));
         let (prompt, ids) = compaction_prompt(&m, &entries).unwrap();
         assert_eq!(ids, vec![1, 2, 3]);
-        assert!(prompt.contains("at most 1000 characters"));
+        assert!(prompt.contains(&format!("at most {} characters", summary_limit(&m))));
+        assert!(summary_limit(&m) < 1_000);
         assert!(prompt.contains("(none yet)"));
         assert!(prompt.contains("2026-11-03"));
         assert!(!prompt.contains("2026-11-04"));

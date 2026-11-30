@@ -64,14 +64,24 @@ export function RunMemoryView(): React.JSX.Element {
   const openRunInRuns = useAppStore((s) => s.openRunInRuns);
   const [memories, setMemories] = useState<Memory[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedRef.current = selectedId;
+  }, [selectedId]);
   const [detail, setDetail] = useState<MemoryDetail | null>(null);
   // What the draft was compared with last, for reloads that keep edits.
   const detailRef = useRef<MemoryDetail | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // Read by async loads, which outlive the render that started them.
+  const draftRef = useRef<Draft | null>(null);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [summarizing, setSummarizing] = useState(false);
+  // The memory a summary is being written for (one at a time on this page).
+  const [summarizingId, setSummarizingId] = useState<string | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
 
   const loadList = useCallback(async (): Promise<Memory[]> => {
@@ -83,23 +93,45 @@ export function RunMemoryView(): React.JSX.Element {
    * Read a memory again. Edits in progress on it are kept (a refresh, a
    * deleted note or a summary never throws them away); `fresh` starts over.
    */
-  const loadDetail = useCallback(async (id: string, fresh = false): Promise<void> => {
-    const next = await getBackend().getMemory(id);
-    const previous = detailRef.current;
-    detailRef.current = next;
-    setDetail(next);
-    setDraft((draft) =>
-      next === null
-        ? null
-        : !fresh &&
-            draft !== null &&
-            draft.memoryId === id &&
-            previous?.memory.id === id &&
-            draftChanged(draft, previous.memory)
-          ? draft
-          : draftOf(next.memory),
-    );
-  }, []);
+  const loadDetail = useCallback(
+    async (id: string, fresh = false): Promise<void> => {
+      const next = await getBackend().getMemory(id);
+      // A memory you moved away from meanwhile never takes over the page.
+      if (selectedRef.current !== id) return;
+      const previous = detailRef.current;
+      detailRef.current = next;
+      setDetail(next);
+      if (next === null) {
+        setDraft(null);
+        return;
+      }
+      const kept =
+        !fresh &&
+        draftRef.current !== null &&
+        draftRef.current.memoryId === id &&
+        previous?.memory.id === id &&
+        draftChanged(draftRef.current, previous.memory);
+      if (!kept) {
+        setDraft(draftOf(next.memory));
+        return;
+      }
+      const current = draftRef.current;
+      if (current === null || next.memory.summary.trim() === current.base.trim()) return;
+      // A summarizer rewrote the summary under these edits: take the new
+      // summary when it was not edited here, else keep the edit and say that
+      // Save replaces the new summary.
+      if (current.summary.trim() === current.base.trim()) {
+        setDraft({ ...current, summary: next.memory.summary, base: next.memory.summary });
+      } else {
+        setDraft({ ...current, base: next.memory.summary });
+        setMessage(
+          'A summarizer changed the summary while you edited it. Save keeps your text and replaces it; Discard changes shows the new one.',
+          'warn',
+        );
+      }
+    },
+    [setMessage],
+  );
 
   useEffect(() => {
     let alive = true;
@@ -293,23 +325,30 @@ export function RunMemoryView(): React.JSX.Element {
   };
 
   const summarize = (): void => {
-    if (memory === undefined) return;
-    setSummarizing(true);
+    if (memory === undefined || summarizingId !== null) return;
+    const id = memory.id;
+    const name = memory.name;
+    setSummarizingId(id);
     const profileId = draft?.summarizer !== '' ? draft?.summarizer : undefined;
     void getBackend()
-      .summarizeMemory(memory.id, profileId)
+      .summarizeMemory(id, profileId)
       .then(async () => {
         await loadList();
-        await loadDetail(memory.id, true);
-        setMessage('Older runs are folded into the summary. Review it below.');
+        await loadDetail(id, true);
+        setMessage(
+          selectedRef.current === id
+            ? 'Older runs are folded into the summary. Review it below.'
+            : `Older runs of '${name}' are folded into its summary.`,
+        );
       })
       .catch((err: unknown) => {
         setMessage(errorMessage(err), 'error');
       })
       .finally(() => {
-        setSummarizing(false);
+        setSummarizingId(null);
       });
   };
+  const summarizing = summarizingId !== null && summarizingId === memory?.id;
 
   const openRun = (runId: string): void => {
     void openRunInRuns(runId)
@@ -336,7 +375,9 @@ export function RunMemoryView(): React.JSX.Element {
           <button
             className="btn btn-primary"
             onClick={() => {
-              setCreating(true);
+              void confirmLeave().then((ok) => {
+                if (ok) setCreating(true);
+              });
             }}
           >
             + New memory
@@ -578,7 +619,10 @@ export function RunMemoryView(): React.JSX.Element {
                     <button
                       className="btn"
                       disabled={
-                        summarizing || dirty || draft.summarizer === '' || open <= 2
+                        summarizingId !== null ||
+                        dirty ||
+                        draft.summarizer === '' ||
+                        open <= 2
                       }
                       title={
                         draft.summarizer === ''

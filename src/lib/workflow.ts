@@ -7,7 +7,7 @@ import type { RunExecution } from './run-controls';
  * `crates/core/src/workflow.rs`.
  */
 
-import { referencedVariables, WELL_KNOWN_ROLES } from './agents';
+import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
 import { validateToolRules } from './permissions';
 
 export const CURRENT_SCHEMA_VERSION = 6;
@@ -1341,6 +1341,11 @@ export function memoryNameProblem(wf: Workflow, template: string): string | null
     if (!known)
       return `The memory name uses {{${name}}}: only {{input.<name>}} of a declared input, {{workflow.name}} and {{workflow.id}} fill it in, so runs would continue no memory.`;
   }
+  // `Notes {{` or `{{ my var }}` is not a placeholder: it stays as typed.
+  const filled = Object.fromEntries(referencedVariables(trimmed).map((n) => [n, 'x']));
+  const rendered = renderPromptStrict(trimmed, filled);
+  if ('rendered' in rendered && rendered.rendered.includes('{{'))
+    return 'The memory name has {{ that is not a variable such as {{input.<name>}}.';
   if (!trimmed.includes('{{') && Array.from(trimmed).length > 80)
     return 'A memory name can be at most 80 characters.';
   return null;
