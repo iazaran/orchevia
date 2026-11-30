@@ -159,6 +159,25 @@ describe('Memory page edits', () => {
     expect(screen.getByLabelText('Summary')).toHaveValue('Typed, not saved.');
   });
 
+  it('keeps unsaved edits when you leave the page and come back', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    useAppStore.setState({ profiles: [], pendingMemoryId: null });
+    const run = await finishedRun(backend);
+    await backend.rememberRun(run.id, 'Come back');
+    const user = userEvent.setup();
+    const first = render(<RunMemoryView />);
+    await screen.findByRole('heading', { name: 'Come back' });
+    await user.type(screen.getByLabelText('Summary'), 'Half written.');
+    first.unmount();
+    render(<RunMemoryView />);
+    await screen.findByRole('heading', { name: 'Come back' });
+    await waitFor(() =>
+      expect(screen.getByLabelText('Summary')).toHaveValue('Half written.'),
+    );
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   it('asks before + New memory drops unsaved edits', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();

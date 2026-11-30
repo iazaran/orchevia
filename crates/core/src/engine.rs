@@ -5225,7 +5225,7 @@ fn resolve_pr_number(
     let from_inputs = || {
         inputs
             .get("prNumber")
-            .and_then(|s| s.trim().parse::<u64>().ok())
+            .and_then(|s| s.trim().trim_start_matches('#').parse::<u64>().ok())
             .filter(|n| *n > 0)
             .ok_or_else(|| {
                 "PR number is 0: provide inputs.prNumber (watchers pass it automatically)."
@@ -5253,9 +5253,14 @@ fn resolve_pr_number(
             number: from_inputs()?,
             body: body.clone(),
         },
-        // No number and no prNumber input: wait on the current commit.
+        // No number and no prNumber input: wait on the current commit. A
+        // prNumber that is not a number never falls back to the local commit.
         Op::WaitChecks { number } if *number == 0 => Op::WaitChecks {
-            number: from_inputs().unwrap_or(0),
+            number: if inputs.get("prNumber").is_none_or(|s| s.trim().is_empty()) {
+                0
+            } else {
+                from_inputs()?
+            },
         },
         Op::IssueDetails { number } if *number == 0 => Op::IssueDetails {
             number: from_issue_input()?,
@@ -8364,6 +8369,32 @@ mod tests {
             let metadata: serde_json::Value = serde_json::from_str(&row.structured_json).unwrap();
             assert_eq!(metadata["agentSession"]["reused"], false);
         }
+    }
+
+    #[test]
+    fn pr_numbers_accept_a_hash_and_never_fall_back_to_the_local_commit() {
+        use crate::workflow::GitHubOp as Op;
+        let inputs = |v: &str| -> HashMap<String, String> {
+            [("prNumber".to_string(), v.to_string())].into()
+        };
+        let wait = Op::WaitChecks { number: 0 };
+        assert!(matches!(
+            resolve_pr_number(&wait, &inputs("#42")).unwrap(),
+            Op::WaitChecks { number: 42 }
+        ));
+        assert!(matches!(
+            resolve_pr_number(&wait, &HashMap::new()).unwrap(),
+            Op::WaitChecks { number: 0 }
+        ));
+        assert!(matches!(
+            resolve_pr_number(&wait, &inputs(" ")).unwrap(),
+            Op::WaitChecks { number: 0 }
+        ));
+        assert!(resolve_pr_number(&wait, &inputs("forty-two")).is_err());
+        assert!(matches!(
+            resolve_pr_number(&Op::PrChecks { number: 0 }, &inputs("#7")).unwrap(),
+            Op::PrChecks { number: 7 }
+        ));
     }
 
     #[cfg(unix)]

@@ -52,7 +52,7 @@ registry release; provenance and removal criteria are in
    tokens into workflow fields — they would land in SQLite-backed run history.
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
    (“application restarted…”), never silently resumed mid-command. Closing the
-   window, the tray's Quit or ⌘Q while a run is running asks first (v0.5.0).
+   window or the tray's Quit while a run is running asks first (v0.5.0).
 7. **Run memory stays local and scrubbed.** Notes a run adds to a memory are
    built from its recorded results, with token-shaped text replaced before they
    are stored (credential-like inputs and `user:password@` in links included);

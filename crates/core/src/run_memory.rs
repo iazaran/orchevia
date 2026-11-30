@@ -36,7 +36,7 @@ const AGENT_EXCERPT_CHARS: usize = 600;
 const COMMAND_EXCERPT_CHARS: usize = 300;
 const DIGEST_LINE_CHARS: usize = 160;
 /// The newest run keeps at least this much when it is cut to fit.
-const MIN_NEWEST_CHARS: usize = 400;
+const MIN_NEWEST_CHARS: usize = 200;
 /// What one older run's line takes, at most (stamp, names and the digest).
 const DIGEST_ROOM: usize = DIGEST_LINE_CHARS + 80;
 const MAX_FILES: usize = 20;
@@ -381,6 +381,11 @@ fn sensitive_input(name: &str) -> bool {
         ("private", "key"),
         ("access", "key"),
         ("secret", "key"),
+        ("license", "key"),
+        ("signing", "key"),
+        ("encryption", "key"),
+        ("ssh", "key"),
+        ("deploy", "key"),
         ("client", "secret"),
     ];
     let words = name_words(name);
@@ -566,7 +571,15 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
     if out.is_empty() {
         out.push_str("No step reported anything.\n");
     }
-    head(clean_for_memory(out.trim_end()).as_str(), MAX_ENTRY_CHARS)
+    // A sensitive input's value is removed wherever a step echoed it.
+    let mut out = clean_for_memory(out.trim_end());
+    for (key, value) in &inputs {
+        let value = value.trim();
+        if sensitive_input(key) && value.chars().count() >= 3 {
+            out = out.replace(value, "[redacted]");
+        }
+    }
+    head(&out, MAX_ENTRY_CHARS)
 }
 
 fn entry_header(entry: &MemoryEntry) -> String {
@@ -730,6 +743,16 @@ pub fn needs_compaction(memory: &Memory, entries: &[MemoryEntry]) -> bool {
     let open = entries.iter().filter(|e| !e.folded).count();
     if open <= KEEP_LATEST {
         return false;
+    }
+    // Anything shortened or left out when runs read it means older runs
+    // should fold into the summary.
+    let rendered = render(memory, entries);
+    let all_whole = entries
+        .iter()
+        .filter(|e| !e.folded)
+        .all(|e| rendered.contains(entry_block(e).trim_end()));
+    if !all_whole {
+        return true;
     }
     let total: usize = memory.summary.chars().count()
         + entries
@@ -1206,6 +1229,18 @@ impl SqliteDb {
                 return Err("The memory's runs changed while they were being summarized. The next run tries again.".into());
             }
         }
+        // The newest two runs always stay as they are, even if one was
+        // deleted while the summarizer ran.
+        let open: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM memory_entries WHERE memory_id = ?1 AND folded = 0",
+                params![memory_id],
+                |r| r.get(0),
+            )
+            .map_err(db_error)?;
+        if !folded.is_empty() && open - (folded.len() as i64) < KEEP_LATEST as i64 {
+            return Err("The memory's runs changed while they were being summarized. The next run tries again.".into());
+        }
         tx.execute(
             "UPDATE memories SET summary = ?2, last_compaction_error = NULL, updated_at = ?3 WHERE id = ?1",
             params![memory_id, head(summary.trim(), MAX_SUMMARY_CHARS), now()],
@@ -1335,7 +1370,9 @@ fn remember_run_as(
         .get_run_workflow(run_id)
         .map_err(db_error)?
         .ok_or_else(|| "This run's workflow is no longer recorded.".to_string())?;
-    let rows = db.list_node_results(run_id).map_err(db_error)?;
+    // Results a feedback correction superseded are not what the run did.
+    let rows =
+        crate::run_controls::current_results(&db.list_node_results(run_id).map_err(db_error)?);
     let text = build_entry(&workflow, &run, &rows);
     let ended = run
         .finished_at
@@ -1422,8 +1459,16 @@ pub fn summarizer_profile(mut profile: crate::agents::AgentProfile) -> crate::ag
     use crate::agents::{AdapterKind, PermissionLevel};
     profile.permission_level = PermissionLevel::CliSettings;
     profile.allowed_tools.clear();
+    profile.skills.clear();
     profile.browser = Some(false);
-    profile.extra_args = without_widening_args(&profile.extra_args);
+    // A built-in CLI needs none of the profile's own arguments to write a
+    // summary, and any of them could widen what it may do. A custom CLI may
+    // need its arguments to run at all: only those that widen access go.
+    profile.extra_args = if profile.adapter == AdapterKind::Custom {
+        without_widening_args(&profile.extra_args)
+    } else {
+        Vec::new()
+    };
     match profile.adapter {
         AdapterKind::Claude => profile.extra_args.extend([
             "--tools".to_string(),
@@ -1445,7 +1490,8 @@ fn without_widening_args(args: &[String]) -> Vec<String> {
     let mut rest = args.iter().peekable();
     while let Some(arg) = rest.next() {
         let flag = arg.split('=').next().unwrap_or(arg);
-        if arg.starts_with("--dangerously") || matches!(flag, "--full-auto" | "--chrome" | "--yolo")
+        if arg.starts_with("--dangerously")
+            || matches!(flag, "--full-auto" | "--chrome" | "--no-chrome" | "--yolo")
         {
             continue;
         }
@@ -1544,7 +1590,7 @@ pub fn record_ending_run(
     compaction_due(db, &snapshot.id)
 }
 
-fn compaction_due(db: &SqliteDb, memory_id: &str) -> Result<Option<String>, String> {
+pub fn compaction_due(db: &SqliteDb, memory_id: &str) -> Result<Option<String>, String> {
     let Some((memory, entries)) = db.memory_with_entries(memory_id)? else {
         return Ok(None);
     };
@@ -1552,6 +1598,26 @@ fn compaction_due(db: &SqliteDb, memory_id: &str) -> Result<Option<String>, Stri
         return Ok(None);
     }
     Ok(needs_compaction(&memory, &entries).then_some(memory.id))
+}
+
+/// At startup, for a run a quit or crash stopped (now failed): its notes,
+/// replacing any added as it was ending with another status.
+pub fn record_interrupted_run(db: &SqliteDb, run_id: &str) -> Result<(), String> {
+    let Some(run) = db.get_run(run_id).map_err(db_error)? else {
+        return Ok(());
+    };
+    let Some(snapshot) = run.execution.memory.clone() else {
+        return Ok(());
+    };
+    {
+        let conn = db.connection().map_err(db_error)?;
+        conn.execute(
+            "DELETE FROM memory_entries WHERE memory_id = ?1 AND run_id = ?2 AND status <> ?3",
+            params![snapshot.id, run_id, run.status.as_str()],
+        )
+        .map_err(db_error)?;
+    }
+    record_finished_run(db, run_id).map(|_| ())
 }
 
 /// After a run ends: add its entry, then compact when the memory outgrew its
@@ -1848,6 +1914,74 @@ mod tests {
         // A summary at its limit reaches runs whole.
         let m = memory(8_000, &"s".repeat(summary_limit(&memory(8_000, ""))));
         assert!(!render(&m, &[]).contains("\n…\n"));
+    }
+
+    #[test]
+    fn third_review_edges() {
+        // Key names and values a step echoed are redacted.
+        let mut wf = Workflow::new("wf", "Wf");
+        wf.nodes = vec![Node {
+            id: "say".into(),
+            kind: NodeKind::Command,
+            position: Default::default(),
+            config: Default::default(),
+            label: Some("Say".into()),
+        }];
+        let run = StoredRun {
+            execution: Default::default(),
+            id: "r".into(),
+            workflow_id: "wf".into(),
+            status: crate::db::RunStatus::Succeeded,
+            started_at: chrono::Utc::now(),
+            finished_at: None,
+            inputs: [
+                ("license_key".to_string(), "LIC-9".to_string()),
+                ("password".to_string(), "pw1".to_string()),
+            ]
+            .into(),
+        };
+        let row = StoredNodeResult {
+            id: 1,
+            run_id: "r".into(),
+            node_id: "say".into(),
+            status: "succeeded".into(),
+            exit_code: Some(0),
+            stdout: "logged in with pw1 and LIC-9".into(),
+            stderr: String::new(),
+            error: None,
+            started_at: chrono::Utc::now(),
+            finished_at: None,
+            attempt: 1,
+            duration_ms: 0,
+            structured_json: "{}".into(),
+        };
+        let text = build_entry(&wf, &run, &[row]);
+        assert!(!text.contains("pw1") && !text.contains("LIC-9"), "{text}");
+        // Shortened runs call for a fold even below the raw size threshold.
+        let entries: Vec<MemoryEntry> = (1..=3)
+            .map(|i| entry(i, i as u32, &"t".repeat(700)))
+            .collect();
+        let m = memory(MIN_BUDGET_CHARS, "");
+        let rendered = render(&m, &entries);
+        if !rendered.contains(&"t".repeat(700)[..]) || rendered.contains("shortened") {
+            assert!(needs_compaction(&m, &entries));
+        }
+        // A fold never takes one of the newest two remaining runs.
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mem = db.ensure_memory("Boundary").unwrap();
+        let ids: Vec<i64> = ["a", "b", "c"]
+            .iter()
+            .map(|r| {
+                db.add_memory_entry(&mem.id, Some(r), "Wf", "succeeded", r)
+                    .unwrap()
+                    .unwrap()
+                    .id
+            })
+            .collect();
+        db.delete_memory_entry(&mem.id, ids[2]).unwrap();
+        assert!(db
+            .apply_memory_compaction(&mem.id, "", "S", &[ids[0]])
+            .is_err());
     }
 
     #[test]

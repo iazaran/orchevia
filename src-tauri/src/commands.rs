@@ -2463,11 +2463,18 @@ pub async fn summarize_memory(
     profile_id: Option<String>,
 ) -> Result<orchevia_core::run_memory::Memory, String> {
     let db = Arc::clone(&state.db);
-    tauri::async_runtime::spawn_blocking(move || {
-        orchevia_core::run_memory::compact(&db, &id, profile_id.as_deref())
+    let memory = tauri::async_runtime::spawn_blocking(move || {
+        let memory = orchevia_core::run_memory::compact(&db, &id, profile_id.as_deref())?;
+        // Runs that ended while this fold held the memory, or a backlog
+        // larger than one prompt, are folded in the background.
+        if let Ok(Some(due)) = orchevia_core::run_memory::compaction_due(&db, &id) {
+            std::thread::spawn(move || orchevia_core::run_memory::compact_after_run(&db, &due));
+        }
+        Ok::<_, String>(memory)
     })
     .await
-    .map_err(|e| format!("Summarizing failed to join: {e}"))?
+    .map_err(|e| format!("Summarizing failed to join: {e}"))??;
+    Ok(memory)
 }
 
 /// Save text the app shows (a run report) to a file the person picks in the
@@ -2518,12 +2525,22 @@ pub async fn save_text_as(
         .map_err(|e| format!("Cannot save there: {e}"))?;
     // Written beside the target first, so a full disk never leaves an
     // earlier report half overwritten.
-    let file_name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "report.md".into());
-    let temp = path.with_file_name(format!(".{file_name}.orchevia-saving"));
-    if let Err(e) = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, &path)) {
+    // A fresh, short name that no other file has (created exclusively).
+    let temp = path.with_file_name(format!(
+        ".orchevia-{}.tmp",
+        &Uuid::new_v4().simple().to_string()[..12]
+    ));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .and_then(|mut file| {
+            use std::io::Write;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temp, &path));
+    if let Err(e) = written {
         let _ = std::fs::remove_file(&temp);
         return Err(format!("Could not save the file: {e}"));
     }

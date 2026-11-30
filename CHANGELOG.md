@@ -56,8 +56,8 @@ and every page uses the whole window.
   24 px gutter. Before, pages stopped at 1,360 px and were centred. Grids add
   columns on wide windows, Home's kinds of work share their row, and an agent
   profile's status sits under its name so long names no longer wrap.
-- **Quitting asks first while runs are running.** Closing the window, the
-  tray's Quit or ⌘Q used to stop running steps without a word; the app now asks
+- **Quitting asks first while runs are running.** Closing the window or the
+  tray's Quit used to stop running steps without a word; the app now asks
   (closing again goes through, so a stuck window can still close).
 - **Save as .md** for run reports opens the system's Save dialog and says where
   the file went (the download it replaced did nothing in the desktop app); an
@@ -75,7 +75,10 @@ and every page uses the whole window.
 ### Fixed
 
 - After **Add** or **Duplicate**, pressing Delete or Backspace removed the step
-  selected before instead of the new one.
+  selected before instead of the new one. A step picked with the keyboard is
+  now the one the inspector shows and Delete removes.
+- **Wait for CI** accepts a PR number written as `#42`, and a `prNumber` that
+  is not a number fails the step instead of checking the local commit.
 - A step that finished in the last moment before its timeout was killed as
   timed out and retried.
 - The inspector could show another step's command preview.

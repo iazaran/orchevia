@@ -133,6 +133,18 @@ A read-only audit of 0.4.1 reported 20 items. Fixed:
 
 ## Notes for the next release
 
+- macOS ⌘Q: the default Quit menu item may terminate through Cocoa without
+  `ExitRequested`; a custom app-menu Quit that calls `request_quit` would make it
+  ask too (not verified on a Mac in this release).
+- Found by the second review outside this release's changes, left for later:
+  GitHub Actions runs matched by time when `gh` returns no dispatch id (native
+  and n8n export), Wait for CI polling past its deadline, OpenCode `PWD` for a
+  relative working folder, watcher input classification for `defaults.memory`,
+  n8n import/export edge cases (independent triggers, partial filters, branch
+  fallback, `sh -c` flattening and escaping), Files panel scope for changed
+  folder modes and dry runs, the image preview cache, the Draft default CLI
+  after a partial setup, and `deno.jsonc` comments in command detection.
+
 - Not changed from the audit: steps stopped by fail-fast still say "Cancelled by
   user." (needs a stop reason through six executors); a reached spend limit can
   pause at End with no agent work left; Refresh buttons have no busy state on

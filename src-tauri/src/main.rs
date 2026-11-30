@@ -116,7 +116,7 @@ fn main() {
             // Runs a quit or crash stopped are failed now; they still add their
             // notes to the memory they continued.
             for run_id in db.close_interrupted_runs().unwrap_or_default() {
-                let _ = orchevia_core::run_memory::record_finished_run(&db, &run_id);
+                let _ = orchevia_core::run_memory::record_interrupted_run(&db, &run_id);
             }
             let db = Arc::new(db);
             // First-run onboarding: seed a safe sample workflow so a fresh

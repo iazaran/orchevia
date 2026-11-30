@@ -50,6 +50,12 @@ function draftChanged(draft: Draft, memory: Memory): boolean {
   );
 }
 
+/**
+ * Unsaved edits per memory, kept while the app runs: leaving the page and
+ * coming back finds them where they were.
+ */
+const unsavedDrafts = new Map<string, Draft>();
+
 function newMemoryId(): string {
   return `mem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -76,6 +82,11 @@ export function RunMemoryView(): React.JSX.Element {
   const draftRef = useRef<Draft | null>(null);
   useEffect(() => {
     draftRef.current = draft;
+    if (draft === null) return;
+    const loaded = detailRef.current?.memory;
+    if (loaded?.id === draft.memoryId && draftChanged(draft, loaded))
+      unsavedDrafts.set(draft.memoryId, draft);
+    else unsavedDrafts.delete(draft.memoryId);
   }, [draft]);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -175,7 +186,10 @@ export function RunMemoryView(): React.JSX.Element {
         if (!alive) return;
         detailRef.current = next;
         setDetail(next);
-        setDraft(next === null ? null : draftOf(next.memory));
+        // Edits left unsaved on this memory come back, on the summary they
+        // started from (Save sorts out a summary changed meanwhile).
+        const unsaved = next === null ? undefined : unsavedDrafts.get(next.memory.id);
+        setDraft(next === null ? null : (unsaved ?? draftOf(next.memory)));
       })
       .catch((err: unknown) => {
         if (alive) setMessage(errorMessage(err), 'error');
@@ -406,8 +420,9 @@ export function RunMemoryView(): React.JSX.Element {
               A memory keeps what runs did: their inputs, what each step reported, the
               files agents changed and the links they opened. Runs that continue it hand
               it to every AI step, so an epic can move ticket by ticket, or a weekly
-              digest can skip what it covered last week. Everything stays on this
-              computer, and you can read, edit or delete any of it.
+              digest can skip what it covered last week. Orchevia keeps memories on this
+              computer, and you can read, edit or delete any of it; an AI step that reads
+              one sends it to its CLI like the rest of its prompt.
             </p>
           </div>
           <ol className="playbook-steps">
@@ -502,7 +517,7 @@ export function RunMemoryView(): React.JSX.Element {
                       </label>
                       <input
                         id="memory-name"
-                        disabled={summarizing}
+                        disabled={summarizing || busy}
                         className="input"
                         value={draft.name}
                         onChange={(e) => {
@@ -519,7 +534,7 @@ export function RunMemoryView(): React.JSX.Element {
                       </label>
                       <input
                         id="memory-budget"
-                        disabled={summarizing}
+                        disabled={summarizing || busy}
                         className="input"
                         type="number"
                         min={MEMORY_MIN_BUDGET_CHARS}
@@ -542,7 +557,7 @@ export function RunMemoryView(): React.JSX.Element {
                       </label>
                       <select
                         id="memory-summarizer"
-                        disabled={summarizing}
+                        disabled={summarizing || busy}
                         className="input"
                         value={draft.summarizer}
                         onChange={(e) => {
@@ -575,7 +590,7 @@ export function RunMemoryView(): React.JSX.Element {
                     </label>
                     <textarea
                       id="memory-summary"
-                      disabled={summarizing}
+                      disabled={summarizing || busy}
                       className="textarea"
                       rows={6}
                       value={draft.summary}

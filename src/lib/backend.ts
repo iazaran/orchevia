@@ -1073,8 +1073,10 @@ class MockBackend implements Backend {
       this.feedbackCounter = data.feedbackCounter ?? 1;
       this.recoveryRequests = new Map(data.recoveryRequests ?? []);
       this.counter = data.counter ?? this.runs.length + 1;
+      const interrupted: string[] = [];
       for (const run of this.runs)
         if (run.status === 'running') {
+          interrupted.push(run.id);
           run.status = 'failed';
           run.finishedAt = new Date().toISOString();
           this.closeOpenFeedback(
@@ -1111,6 +1113,8 @@ class MockBackend implements Backend {
       for (const m of data.memories ?? []) this.memories.set(m.id, m);
       this.memoryEntries = new Map(data.memoryEntries ?? []);
       this.memoryEntryCounter = data.memoryEntryCounter ?? 1;
+      // Runs a reload stopped still add their notes (as the engine at start).
+      for (const id of interrupted) this.recordMockRunMemory(id);
     } catch {
       // Corrupt dev storage: start fresh.
     }
@@ -4119,7 +4123,12 @@ class MockBackend implements Backend {
   }
   private rememberMockRun(memoryId: string, runId: string): MemoryEntry | null {
     const { run, workflow } = this.rememberableRun(runId);
-    const text = buildMemoryEntry(workflow, run, this.results.get(runId) ?? []);
+    // Results a feedback correction superseded are not what the run did.
+    const text = buildMemoryEntry(
+      workflow,
+      run,
+      currentResults(this.results.get(runId) ?? []),
+    );
     // Dated when the run ended, so a run added later sits where it happened.
     const ended =
       run.finishedAt === undefined
@@ -4141,7 +4150,10 @@ class MockBackend implements Backend {
     const chosen = profileId ?? memory.summarizerProfileId;
     if (chosen === undefined) throw new Error('Choose a profile to summarize with.');
     if (!this.profiles.has(chosen)) throw new Error(`Unknown Agent Profile '${chosen}'.`);
-    const entries = this.memoryEntries.get(memoryId) ?? [];
+    // Oldest first, as the engine reads them.
+    const entries = [...(this.memoryEntries.get(memoryId) ?? [])].sort(
+      (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id,
+    );
     const fold = entriesToFold(entries);
     if (fold.length === 0)
       throw new Error(

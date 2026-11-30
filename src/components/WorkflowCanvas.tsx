@@ -342,6 +342,17 @@ export function WorkflowCanvas({
   const previousDefinition = useRef(workflow.nodes);
   // The step last clicked on the canvas itself (not picked from a list).
   const canvasSelection = useRef<string | null>(null);
+  // A step selected with the keyboard (Tab, then Enter) is the app's
+  // selection too, so the outline, the inspector and Delete agree.
+  const onSelectionChange = useCallback(
+    ({ nodes: picked }: { nodes: { id: string }[] }) => {
+      const only = picked.length === 1 ? picked[0] : undefined;
+      if (only === undefined || only.id === useAppStore.getState().selectedNodeId) return;
+      canvasSelection.current = only.id;
+      selectNode(only.id);
+    },
+    [selectNode],
+  );
 
   // Reconcile external JSON/inspector edits while retaining transient drag positions.
   useEffect(() => {
@@ -757,6 +768,7 @@ export function WorkflowCanvas({
           canvasSelection.current = node.id;
           selectNode(node.id);
         }}
+        onSelectionChange={onSelectionChange}
         onEdgeClick={(_, edge) => {
           selectEdge(edge.id);
         }}

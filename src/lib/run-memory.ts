@@ -18,7 +18,7 @@ const AGENT_EXCERPT_CHARS = 600;
 const COMMAND_EXCERPT_CHARS = 300;
 const DIGEST_LINE_CHARS = 160;
 /** The newest run keeps at least this much when it is cut to fit. */
-const MIN_NEWEST_CHARS = 400;
+const MIN_NEWEST_CHARS = 200;
 /** What one older run's line takes, at most (stamp, names and the digest). */
 const DIGEST_ROOM = DIGEST_LINE_CHARS + 80;
 const MAX_FILES = 20;
@@ -258,7 +258,18 @@ function sensitiveInput(name: string): boolean {
     'privatekey',
     'pat',
   ]);
-  const pairs = ['api key', 'private key', 'access key', 'secret key', 'client secret'];
+  const pairs = [
+    'api key',
+    'private key',
+    'access key',
+    'secret key',
+    'license key',
+    'signing key',
+    'encryption key',
+    'ssh key',
+    'deploy key',
+    'client secret',
+  ];
   return (
     words.some((w) => single.has(w)) ||
     words.slice(1).some((w, i) => pairs.includes(`${words[i] ?? ''} ${w}`))
@@ -385,7 +396,14 @@ export function buildMemoryEntry(
   }
   if (links.length > 0) out += `Links: ${links.slice(0, MAX_LINKS).join(' ')}\n`;
   if (out === '') out = 'No step reported anything.\n';
-  return head(cleanForMemory(out.trimEnd()), MEMORY_MAX_ENTRY_CHARS);
+  // A sensitive input's value is removed wherever a step echoed it.
+  let cleaned = cleanForMemory(out.trimEnd());
+  for (const [key, value] of inputs) {
+    const trimmed = value.trim();
+    if (sensitiveInput(key) && Array.from(trimmed).length >= 3)
+      cleaned = cleaned.replaceAll(trimmed, '[redacted]');
+  }
+  return head(cleaned, MEMORY_MAX_ENTRY_CHARS);
 }
 
 function entryHeader(entry: MemoryEntry): string {
@@ -502,6 +520,10 @@ export function memoryAgentSection(memory: RunMemory): string {
 export function memoryNeedsCompaction(memory: Memory, entries: MemoryEntry[]): boolean {
   const open = entries.filter((entry) => !entry.folded);
   if (open.length <= MEMORY_KEEP_LATEST) return false;
+  // Anything shortened or left out when runs read it means older runs should
+  // fold into the summary.
+  const rendered = renderMemory(memory, entries);
+  if (!open.every((entry) => rendered.includes(entryBlock(entry).trimEnd()))) return true;
   const total =
     count(memory.summary) +
     open.reduce((sum, entry) => sum + count(entryBlock(entry)), 0);
