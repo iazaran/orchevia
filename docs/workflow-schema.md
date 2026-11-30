@@ -128,6 +128,21 @@ prefers Agent Profiles for AI work but honors a goal that explicitly excludes
 Agent nodes. Such a Command bypasses Agent Profiles and is flagged in preview.
 Accepting a generated workflow saves it for editing; it never runs the graph.
 
+## Memory (v0.5.0)
+
+- `defaults.memory` (optional string): the memory runs continue unless the start
+  form picks another or none. It may use `{{input.<name>}}` and
+  `{{workflow.name}}`/`{{workflow.id}}`; a name that needs a blank input
+  resolves to no memory.
+- `includeMemory` (AI steps, optional boolean): `false` leaves the run's memory
+  out of that step's prompt.
+- Run option `memory` (string): the memory for one run, by name; blank means
+  none, absent uses `defaults.memory`. The run records what it read in
+  `execution.memory` (`id`, `name`, `text`).
+
+Neither needs a schema bump: older workflows have no memory. See
+[run memory](./run-memory.md).
+
 ## Agent prompt variables
 
 Templates support `{{dotted.path}}` placeholders (no expressions, no eval):
@@ -150,7 +165,9 @@ Errors block execution; warnings don't. Current rules:
 - command nodes require a non-empty `executable` or a `scriptFile`; a
   `scriptFile` must not be blank or contain `{{`, a relative one needs a working
   folder (node `workingDir` or `defaults.repoDir`), and only Command nodes may
-  set it
+  set it; a shell (`bash`, `sh`, `zsh`…) whose `-c` script holds `{{node.…}}` or
+  `{{ticket.…}}` warns (`command-shell-run-data`): pass the value after the
+  script instead
 - agent nodes require an `agentProfileId` (or a well-known `agentRole`; other
   roles warn) and a non-empty `prompt`; `timeoutSecs` must be 1–43200 when set;
   `inputRefs` must reference existing nodes

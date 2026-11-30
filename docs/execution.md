@@ -226,6 +226,16 @@ Failed resumed turns bypass automatic retries; later group members start fresh.
 Selected completed-node handoffs have a combined excerpt budget; stored logs remain
 available. See [workflow cost controls](workflow-costs.md) for limits and examples.
 
+### Memory between runs (v0.5.0)
+
+A run that continues a memory captures its text at start (in
+`execution.memory`) and appends it, marked as context, to each AI step's prompt
+after handoffs and feedback, unless the step sets `includeMemory: false`. When
+the run succeeds or fails, its notes are added to the memory; a memory with a
+summarizer profile may then fold older notes into its summary in the background.
+Neither ever changes the run's status. Dry runs skip memory, and a recovery
+reuses the failed run's text. Details: [run memory](run-memory.md).
+
 ## Dry-run workflow tests
 
 Select **Dry run** in Workflows, review the inputs and edit the fixture JSON.
@@ -303,6 +313,13 @@ usage row (never a success marker) and pauses durably. Review the usage pause to
 extend the budget explicitly or continue without the guard; ordinary approval
 cannot clear it, and stale or duplicate continuations are rejected. Budget-limited
 reviews contribute no findings, approvals or publications for unfinished work.
+
+Inbox and desktop notices for a paused run say why it waits: an Approval step,
+the spend limit, the agent attempt budget or feedback (v0.5.0).
+
+A step's process is checked for exit before its deadline on every poll, so a step
+that finished just as its timeout arrived counts as finished, never as timed out
+and retried (v0.5.0).
 
 ## Reading a run (v0.2.0)
 

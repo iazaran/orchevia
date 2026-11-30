@@ -1,0 +1,86 @@
+# Memory between runs
+
+A memory carries what earlier runs did into later ones. Use it when one piece of
+work spans several runs: an epic delivered ticket by ticket, a weekly digest that
+should skip what it covered last week, or a review that should know which
+findings were already fixed. Memories are local, inspectable and editable, like
+every other record Orchevia keeps. They hold no vectors and no hidden profile.
+
+## Continue a memory
+
+- **When a run starts.** The start form has a **Memory** field. Pick a memory,
+  type a new name to start one, or leave it blank to run without memory.
+- **From the workflow.** Select the canvas background and set **Memory** in the
+  workflow settings. Every run continues it unless the start form picks another
+  one or none. Schedules and watchers use this default.
+- **One memory per ticket or epic.** The workflow's memory may use
+  `{{input.<name>}}` and `{{workflow.name}}`: `Epic {{input.epic}}` gives each
+  epic its own memory. When an input the name uses is blank, the run continues
+  no memory (never a shared `Epic`).
+- **From a finished run.** In Runs, **Add to memory** puts a run that succeeded
+  or failed into a memory (created if the name is new). A run is added at most
+  once per memory.
+
+Names are matched without regard to case or extra spaces. They are at most 80
+characters, on one line, and hold no `{{…}}` once filled in.
+
+## What AI steps read
+
+When a run starts, Orchevia captures what the memory says at that moment and
+keeps it with the run: retries, approvals, restarts and a recovery read the same
+text. Each AI step's prompt ends with a section marked as context:
+
+1. the memory's **summary**, if it has one (at most half the budget);
+2. the newest runs **in full**, as many as fit;
+3. older runs as **one line each**: date, workflow, status, inputs and the first
+   step's result;
+4. a count of runs left out, when even those lines do not fit.
+
+The whole section never exceeds the memory's **budget**: 2,000–32,000
+characters (about 500–8,000 tokens), 8,000 by default. To leave the memory out
+of one step, such as a quick check, clear **Include the run's memory** on that
+step (`includeMemory: false` in the workflow JSON). Dry runs never read or add
+to memory.
+
+## What a run adds
+
+When a run that continued a memory succeeds or fails, Orchevia adds its notes. A
+cancelled run, or one ended by rejecting an approval, adds nothing. The notes are
+built from what the run recorded, never written by an agent about itself:
+
+- the run's inputs;
+- each step that ran (its latest visit): its kind, status and exit code, and an
+  excerpt of what it reported (the start of an agent's reply, the end of a
+  command's output, an approval's note);
+- the files agents reported changing, and the `https://` links that came up.
+
+Before they are stored, notes are scrubbed of token-shaped text (`ghp_…`,
+`sk-…`, `xoxb-…`, AWS and Google keys, long opaque strings); Git commit ids are
+kept. Each run's notes are at most 6,000 characters, and a memory keeps its
+newest 200 runs, dropping runs already folded into the summary first.
+
+## Compaction
+
+A memory that grows past its budget is shortened when runs read it (older runs
+become one line each). To keep their substance instead, choose **Summarize older
+runs with** a profile. When a run pushes the memory past its budget, that CLI
+rewrites the summary to include the older runs (one short prompt on your plan,
+run in the background after the run ends), and those runs are marked **In the
+summary**: kept for reference, no longer sent to runs. The newest two runs always
+stay as they are. **Fold older runs in now** does the same on request.
+
+The summary is yours to edit. A compaction never overwrites an edit made while it
+ran; if one fails (the CLI is missing, signed out or replies with nothing), the
+memory shows why, runs keep reading it with older runs shortened, and nothing
+about the run changes.
+
+## Privacy and limits
+
+- Memory lives in the app's local database, next to workflows and runs. Clearing
+  run history keeps memories; deleting a memory removes its summary and notes,
+  never runs or workflows.
+- Agents read memory as part of their prompt, so it goes wherever the agent's
+  CLI sends prompts. Leave memory off for steps or workflows that handle data you
+  would not put in a prompt.
+- The summarizer uses the chosen profile's CLI and permission settings. Its
+  prompt asks it to write only the summary and not to use tools.

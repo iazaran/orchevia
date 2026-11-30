@@ -13,7 +13,10 @@ you set up in Claude Code and Codex, chosen once. 0.4 takes the same agents, rev
 approvals beyond code: content, research, media and data templates that work in their
 own workspace folder, a Files panel on every run, a Home page that starts from a goal,
 and a command palette. 0.4.1 turns Home into a dashboard (live runs, what needs you,
-what runs next, activity and usage) and gives every page one layout.
+what runs next, activity and usage) and gives every page one layout. 0.5 lets work
+continue across runs with memories that compact themselves, makes the setup wizard
+connect GitHub, MCP servers and the workspace in place, fills the window on every
+page, and fixes what a full audit of 0.4.1 found.
 
 ## Implemented
 
@@ -26,7 +29,8 @@ what runs next, activity and usage) and gives every page one layout.
 | Reuse           | 21 built-in templates for code, content, research, media and data (three with MCP), search and kind filters, JSON and n8n import, project playbooks with command detection, reviewed suggestions, generation history                                                                                                 |
 | Outputs         | Workspace folders for work without a repository, a Files panel with previews (documents, images, audio, video, PDF) on every run, media-tool detection (FFmpeg, ImageMagick, Pandoc, Python)                                                                                                                         |
 | Automation      | On-time local schedules/watchers, pause switches, requested-review scope, revision tracking, inbox, background mode                                                                                                                                                                                                  |
-| Onboarding      | Tool detection, setup wizard, install/auth guidance, setup check for every profile, system/light/dark themes                                                                                                                                                                                                         |
+| Memory          | Named memories that runs continue (per run or per workflow, `{{input.…}}` names), bounded prompt sections, run notes with scrubbing, automatic compaction by a summarizer profile, an editable Memory page                                                                                                           |
+| Onboarding      | Tool detection, a setup wizard that adds MCP servers, checks GitHub and sets the workspace in place, install/auth guidance, setup check for every profile, system/light/dark themes                                                                                                                                  |
 | Delivery        | Gated validation, tag-driven Linux/macOS installers launched before release, checksums, signed in-place updates (AppImage, macOS), apt repository, weekly CLI canary, project page with demo                                                                                                                         |
 
 ## Current priorities
@@ -40,6 +44,10 @@ These priorities improve existing capabilities. New features should follow a
 concrete use case, fit the existing architecture, and include tests and documentation.
 
 ## Next improvements to validate with real use
+
+- Memory in real epics: which budgets work, whether one-line digests or the
+  summarizer keep the right details, whether memory should also reach Command steps
+  (a `{{memory.text}}` variable), and whether teams want to export or share a memory.
 
 - Work beyond code with real users: which content, research, media and data templates
   people run, whether Codex's image tool in `codex exec` copies images into the
