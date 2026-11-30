@@ -243,15 +243,16 @@ export function EnvironmentView(): React.JSX.Element {
     target.focus({ preventScroll: true });
   };
 
-  // Another page asked for a section (the update banner's How to update).
+  // Another page asked for a section (the update banner's How to update),
+  // before this view opened or while it is open.
+  const pendingSection = useAppStore((s) => s.pendingEnvironmentSection);
   useEffect(() => {
-    const wanted = useAppStore.getState().pendingEnvironmentSection;
-    if (wanted === null) return;
+    if (pendingSection === null) return;
     useAppStore.getState().setPendingEnvironmentSection(null);
-    const target = document.getElementById(wanted);
+    const target = document.getElementById(pendingSection);
     target?.scrollIntoView({ block: 'start' });
     target?.focus({ preventScroll: true });
-  }, []);
+  }, [pendingSection]);
 
   const developerTools = tools.filter((tool) => tool.id === 'git' || tool.id === 'gh');
   const mediaTools = tools.filter((tool) => isMediaTool(tool.id));

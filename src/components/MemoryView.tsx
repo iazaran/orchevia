@@ -691,7 +691,12 @@ export function MemoryView(): React.JSX.Element {
             <button
               className="btn"
               disabled={busy || !repoDir.trim()}
-              onClick={() => loadPlaybook(repoDir)}
+              onClick={() => {
+                // Loading replaces the fields: unsaved edits are asked about first.
+                changeRepo(repoDir, () => {
+                  loadPlaybook(repoDir);
+                });
+              }}
             >
               {busy ? 'Working…' : 'Load playbook'}
             </button>

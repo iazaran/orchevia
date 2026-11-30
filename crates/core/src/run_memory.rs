@@ -284,6 +284,68 @@ pub fn scrub_secrets(text: &str) -> String {
     out
 }
 
+/// `https://user:secret@host/…` without the `user:secret@`.
+pub fn strip_url_credentials(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + 3);
+        out.push_str(before);
+        let end = after
+            .find(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
+            .unwrap_or(after.len());
+        let authority = &after[..end];
+        if let Some(i) = authority.rfind('@') {
+            out.push_str(&authority[i + 1..]);
+        } else {
+            out.push_str(authority);
+        }
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Control characters (a NUL from `find -print0`, terminal escapes) become
+/// spaces: a prompt holding them could not be passed to some CLIs.
+pub fn strip_controls(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' && c != '\t' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Inputs whose values are never copied into a memory.
+fn sensitive_input(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "apikey",
+        "api_key",
+        "api-key",
+        "credential",
+        "auth",
+        "cookie",
+        "private",
+    ]
+    .iter()
+    .any(|marker| name.contains(marker))
+}
+
+/// Everything a memory stores goes through this: control characters,
+/// credentials in links and token-shaped text are removed.
+fn clean_for_memory(text: &str) -> String {
+    scrub_secrets(&strip_url_credentials(&strip_controls(text)))
+}
+
 fn kind_label(kind: NodeKind) -> &'static str {
     match kind {
         NodeKind::Agent => "AI step",
@@ -329,7 +391,13 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
     if !inputs.is_empty() {
         let list = inputs
             .iter()
-            .map(|(key, value)| format!("{key} = {}", head(&one_line(value), 200)))
+            .map(|(key, value)| {
+                if sensitive_input(key) {
+                    format!("{key} = [redacted]")
+                } else {
+                    format!("{key} = {}", head(&one_line(&clean_for_memory(value)), 200))
+                }
+            })
             .collect::<Vec<_>>()
             .join(" · ");
         out.push_str(&format!("Inputs: {list}\n"));
@@ -364,10 +432,12 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
         if let Some(code) = row.exit_code.filter(|c| *c != 0) {
             status.push_str(&format!(", exit {code}"));
         }
-        let body = compact_lines(&row.stdout);
+        // Cleaned before excerpting, so a cut never leaves half a token.
+        let stdout = clean_for_memory(&row.stdout);
+        let body = compact_lines(&stdout);
         let excerpt = match kind {
             Some(NodeKind::Agent) => head(&body, AGENT_EXCERPT_CHARS),
-            Some(NodeKind::Approval) => head(&one_line(&row.stdout), 200),
+            Some(NodeKind::Approval) => head(&one_line(&stdout), 200),
             Some(NodeKind::Condition) => String::new(),
             _ => tail(&body, COMMAND_EXCERPT_CHARS),
         };
@@ -375,7 +445,7 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
             .error
             .as_deref()
             .filter(|e| !e.trim().is_empty() && row.status != "succeeded")
-            .map(|e| format!(" Error: {}", head(&one_line(e), 200)))
+            .map(|e| format!(" Error: {}", head(&one_line(&clean_for_memory(e)), 200)))
             .unwrap_or_default();
         let line = format!(
             "- {} ({}, {status}){}{error}",
@@ -388,7 +458,7 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
             }
         );
         steps.push(line);
-        links_in(&row.stdout, &mut links);
+        links_in(&stdout, &mut links);
         if let Ok(meta) = serde_json::from_str::<serde_json::Value>(&row.structured_json) {
             if let Some(list) = meta
                 .get("agentDigest")
@@ -397,6 +467,8 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
             {
                 for file in list {
                     let path = file.get("path").and_then(|p| p.as_str()).unwrap_or("");
+                    let path = strip_controls(path);
+                    let path = path.as_str();
                     let change = file.get("change").and_then(|c| c.as_str()).unwrap_or("");
                     if path.is_empty() {
                         continue;
@@ -412,7 +484,7 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
                 }
             }
             if let Some(url) = meta.get("url").and_then(|u| u.as_str()) {
-                links_in(url, &mut links);
+                links_in(&clean_for_memory(url), &mut links);
             }
         }
     }
@@ -444,7 +516,7 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
     if out.is_empty() {
         out.push_str("No step reported anything.\n");
     }
-    head(scrub_secrets(out.trim_end()).as_str(), MAX_ENTRY_CHARS)
+    head(clean_for_memory(out.trim_end()).as_str(), MAX_ENTRY_CHARS)
 }
 
 fn entry_header(entry: &MemoryEntry) -> String {
@@ -509,9 +581,11 @@ fn digest_line(entry: &MemoryEntry) -> String {
 /// What a run receives from a memory: the summary, the newest entries in
 /// full and older ones as one-line digests, never more than the budget.
 pub fn render(memory: &Memory, entries: &[MemoryEntry]) -> String {
-    let budget = memory
+    // The heading an AI step's section starts with counts too.
+    let full_budget = memory
         .budget_chars
         .clamp(MIN_BUDGET_CHARS, MAX_BUDGET_CHARS) as usize;
+    let budget = full_budget - AGENT_SECTION_HEADING.chars().count();
     let mut out = format!(
         "Memory \"{}\": notes Orchevia keeps between workflow runs, oldest first. Continue from them, and check details that matter before relying on them.\n",
         one_line(&memory.name)
@@ -571,7 +645,7 @@ pub fn render(memory: &Memory, entries: &[MemoryEntry]) -> String {
     }
     if omitted > 0 {
         out.push_str(&format!(
-            "\n({omitted} older run{} left out to stay within {budget} characters.)\n",
+            "\n({omitted} older run{} left out to stay within {full_budget} characters.)\n",
             if omitted == 1 { "" } else { "s" }
         ));
     }
@@ -592,11 +666,13 @@ pub fn render(memory: &Memory, entries: &[MemoryEntry]) -> String {
 
 /// The section an AI step's prompt ends with when its run continues a memory.
 pub fn agent_section(memory: &RunMemory) -> String {
-    format!(
-        "\n\nMemory from earlier runs (context only; this step's instructions above come first):\n{}",
-        memory.text
-    )
+    format!("{AGENT_SECTION_HEADING}{}", strip_controls(&memory.text))
 }
+
+/// What [`agent_section`] puts before the memory text; [`render`] leaves room
+/// for it, so the whole section stays within the budget.
+const AGENT_SECTION_HEADING: &str =
+    "\n\nMemory from earlier runs (context only; this step's instructions above come first):\n";
 
 /// Whether the memory's open entries no longer fit its budget in full, so a
 /// summarizer should fold the older ones into the summary.
@@ -621,7 +697,7 @@ pub fn compaction_prompt(memory: &Memory, entries: &[MemoryEntry]) -> Option<(St
     if open.len() <= KEEP_LATEST {
         return None;
     }
-    let fold = &open[..open.len() - KEEP_LATEST];
+    let candidates = &open[..open.len() - KEEP_LATEST];
     let limit = summary_limit(memory);
     let mut prompt = format!(
         "You keep the running summary of work that spans several workflow runs, recorded in a memory named \"{name}\". \
@@ -638,11 +714,22 @@ Current summary:\n{summary}\n\nRuns to fold in, oldest first:\n",
             memory.summary.trim()
         },
     );
-    for entry in fold {
-        prompt.push_str(&entry_block(entry));
+    // The oldest first, as many as a prompt can carry; the rest wait for the
+    // next fold.
+    let mut fold = Vec::new();
+    for entry in candidates {
+        let block = entry_block(entry);
+        if !fold.is_empty() && prompt.len() + block.len() > MAX_COMPACTION_PROMPT_BYTES {
+            break;
+        }
+        prompt.push_str(&block);
+        fold.push(entry.id);
     }
-    Some((prompt, fold.iter().map(|e| e.id).collect()))
+    Some((prompt, fold))
 }
+
+/// Bytes a compaction prompt may hold (the generator refuses 100,000).
+const MAX_COMPACTION_PROMPT_BYTES: usize = 90_000;
 
 /// Characters a compacted summary may use: half the budget.
 pub fn summary_limit(memory: &Memory) -> usize {
@@ -884,12 +971,42 @@ impl SqliteDb {
         rows.collect::<Result<Vec<_>, _>>().map_err(db_error)
     }
 
-    /// The memory, its entries and what the next run would receive.
-    pub fn memory_detail(&self, id: &str) -> Result<Option<MemoryDetail>, String> {
-        let Some(memory) = self.get_memory(id)? else {
+    /// A memory and its entries read together, so a compaction committing in
+    /// between can never pair an old summary with newly folded entries.
+    pub fn memory_with_entries(
+        &self,
+        id: &str,
+    ) -> Result<Option<(Memory, Vec<MemoryEntry>)>, String> {
+        let conn = self.connection().map_err(db_error)?;
+        let memory = conn
+            .query_row(
+                &format!("SELECT {MEMORY_COLUMNS} FROM memories m WHERE m.id = ?1"),
+                params![id],
+                memory_row,
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some(memory) = memory else {
             return Ok(None);
         };
-        let entries = self.list_memory_entries(id)?;
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT {ENTRY_COLUMNS} FROM memory_entries WHERE memory_id = ?1 ORDER BY created_at ASC, id ASC"
+            ))
+            .map_err(db_error)?;
+        let entries = stmt
+            .query_map(params![id], entry_row)
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(Some((memory, entries)))
+    }
+
+    /// The memory, its entries and what the next run would receive.
+    pub fn memory_detail(&self, id: &str) -> Result<Option<MemoryDetail>, String> {
+        let Some((memory, entries)) = self.memory_with_entries(id)? else {
+            return Ok(None);
+        };
         let preview = render(&memory, &entries);
         Ok(Some(MemoryDetail {
             memory,
@@ -1020,6 +1137,21 @@ impl SqliteDb {
             }
             Some(_) => {}
         }
+        // Every run it summarized is still there and not yet folded: notes
+        // deleted meanwhile never come back through the summary.
+        for id in folded {
+            let open: Option<i64> = tx
+                .query_row(
+                    "SELECT 1 FROM memory_entries WHERE memory_id = ?1 AND id = ?2 AND folded = 0",
+                    params![memory_id, id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_error)?;
+            if open.is_none() {
+                return Err("The memory's runs changed while they were being summarized. The next run tries again.".into());
+            }
+        }
         tx.execute(
             "UPDATE memories SET summary = ?2, last_compaction_error = NULL, updated_at = ?3 WHERE id = ?1",
             params![memory_id, head(summary.trim(), MAX_SUMMARY_CHARS), now()],
@@ -1102,8 +1234,10 @@ pub fn snapshot_for_run(
     let Some(name) = resolve_run_memory_name(workflow, requested, inputs)? else {
         return Ok(None);
     };
-    let memory = db.ensure_memory(&name)?;
-    let entries = db.list_memory_entries(&memory.id)?;
+    let created = db.ensure_memory(&name)?;
+    let (memory, entries) = db
+        .memory_with_entries(&created.id)?
+        .ok_or_else(|| "The memory could not be read.".to_string())?;
     Ok(Some(RunMemory {
         text: render(&memory, &entries),
         id: memory.id,
@@ -1117,10 +1251,24 @@ pub fn remember_run(
     memory_id: &str,
     run_id: &str,
 ) -> Result<Option<MemoryEntry>, String> {
-    let run = db
+    remember_run_as(db, memory_id, run_id, None)
+}
+
+/// [`remember_run`] for a run whose final status is `ending`, recorded
+/// before the run itself shows as finished.
+fn remember_run_as(
+    db: &SqliteDb,
+    memory_id: &str,
+    run_id: &str,
+    ending: Option<crate::db::RunStatus>,
+) -> Result<Option<MemoryEntry>, String> {
+    let mut run = db
         .get_run(run_id)
         .map_err(db_error)?
         .ok_or_else(|| format!("Unknown run '{run_id}'."))?;
+    if let Some(status) = ending {
+        run.status = status;
+    }
     if !matches!(
         run.status,
         crate::db::RunStatus::Succeeded | crate::db::RunStatus::Failed
@@ -1210,15 +1358,48 @@ pub fn compact(db: &SqliteDb, memory_id: &str, profile_id: Option<&str>) -> Resu
     compact_claimed(db, memory_id, profile_id)
 }
 
+/// The summarizer only writes text: no permission bypass, no browser, and
+/// for Claude Code no built-in tools or MCP servers, for Codex a read-only
+/// sandbox. Other CLIs follow their own settings. A scheduled run's
+/// compaction therefore never gets more than the CLI allows by itself.
+pub fn summarizer_profile(mut profile: crate::agents::AgentProfile) -> crate::agents::AgentProfile {
+    use crate::agents::{AdapterKind, PermissionLevel};
+    profile.permission_level = PermissionLevel::CliSettings;
+    profile.allowed_tools.clear();
+    profile.browser = Some(false);
+    match profile.adapter {
+        AdapterKind::Claude => profile.extra_args.extend([
+            "--tools".to_string(),
+            String::new(),
+            "--strict-mcp-config".to_string(),
+        ]),
+        AdapterKind::Codex => profile
+            .extra_args
+            .extend(["--sandbox".to_string(), "read-only".to_string()]),
+        _ => {}
+    }
+    profile
+}
+
 /// After a run ended: fold older entries in, unless a compaction of this
-/// memory is already running (it covers them). A failure is kept on the
-/// memory, never on the run.
+/// memory is already running. It looks again before it lets go, so runs that
+/// ended meanwhile and a backlog larger than one prompt are folded too. A
+/// failure is kept on the memory, never on the run.
 pub fn compact_after_run(db: &SqliteDb, memory_id: &str) {
     let Some(_guard) = CompactionGuard::claim(memory_id) else {
         return;
     };
-    if let Err(e) = compact_claimed(db, memory_id, None) {
-        let _ = db.set_memory_compaction_error(memory_id, Some(&e));
+    for _ in 0..4 {
+        if let Err(e) = compact_claimed(db, memory_id, None) {
+            let _ = db.set_memory_compaction_error(memory_id, Some(&e));
+            return;
+        }
+        let Ok(Some((memory, entries))) = db.memory_with_entries(memory_id) else {
+            return;
+        };
+        if memory.summarizer_profile_id.is_none() || !needs_compaction(&memory, &entries) {
+            return;
+        }
     }
 }
 
@@ -1235,9 +1416,10 @@ fn compact_claimed(
         .or_else(|| memory.summarizer_profile_id.clone())
         .ok_or_else(|| "Choose a profile to summarize with.".to_string())?;
     let profile = db
-        .get_effective_agent_profile(&profile_id)
+        .get_agent_profile(&profile_id)
         .map_err(db_error)?
         .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+    let profile = summarizer_profile(profile);
     let entries = db.list_memory_entries(memory_id)?;
     let Some((prompt, fold)) = compaction_prompt(&memory, &entries) else {
         return Err(format!(
@@ -1251,6 +1433,37 @@ fn compact_claimed(
     db.apply_memory_compaction(memory_id, &memory.summary, &summary, &fold)?;
     db.get_memory(memory_id)?
         .ok_or_else(|| "That memory no longer exists.".to_string())
+}
+
+/// A run about to finish as `status`: its entry is added first, so a run
+/// that starts once this one shows as finished already reads it. Returns the
+/// memory to compact, if it outgrew its budget and has a summarizer.
+pub fn record_ending_run(
+    db: &SqliteDb,
+    run_id: &str,
+    status: crate::db::RunStatus,
+) -> Result<Option<String>, String> {
+    let Some(run) = db.get_run(run_id).map_err(db_error)? else {
+        return Ok(None);
+    };
+    let Some(snapshot) = run.execution.memory.clone() else {
+        return Ok(None);
+    };
+    if db.get_memory(&snapshot.id)?.is_none() {
+        return Ok(None);
+    }
+    remember_run_as(db, &snapshot.id, run_id, Some(status))?;
+    compaction_due(db, &snapshot.id)
+}
+
+fn compaction_due(db: &SqliteDb, memory_id: &str) -> Result<Option<String>, String> {
+    let Some((memory, entries)) = db.memory_with_entries(memory_id)? else {
+        return Ok(None);
+    };
+    if memory.summarizer_profile_id.is_none() {
+        return Ok(None);
+    }
+    Ok(needs_compaction(&memory, &entries).then_some(memory.id))
 }
 
 /// After a run ends: add its entry, then compact when the memory outgrew its
@@ -1463,6 +1676,115 @@ mod tests {
         assert!(!text.contains("Start ("));
         assert!(text.contains("Files changed: src/pay.ts, src/new.ts (added)"));
         assert!(text.ends_with("Links: https://github.com/o/r/pull/12"));
+    }
+
+    #[test]
+    fn notes_drop_credentials_controls_and_sensitive_inputs() {
+        assert_eq!(
+            strip_url_credentials(
+                "see https://bob:hunter2@git.example.com/r.git and http://x.y/a@b"
+            ),
+            "see https://git.example.com/r.git and http://x.y/a@b"
+        );
+        assert_eq!(strip_controls("a\u{0}b\u{1b}[31mc\n\td"), "a b [31mc\n\td");
+        let wf = Workflow::new("wf", "Wf");
+        let run = StoredRun {
+            execution: Default::default(),
+            id: "r".into(),
+            workflow_id: "wf".into(),
+            status: crate::db::RunStatus::Succeeded,
+            started_at: chrono::Utc::now(),
+            finished_at: None,
+            inputs: [
+                ("db_password".to_string(), "short".to_string()),
+                ("repo".to_string(), "https://me:tok@host/x".to_string()),
+            ]
+            .into(),
+        };
+        let text = build_entry(&wf, &run, &[]);
+        assert!(text.contains("db_password = [redacted]"));
+        assert!(text.contains("repo = https://host/x"));
+        assert!(!text.contains("short") && !text.contains("tok@"));
+        // The section an AI step gets never exceeds the budget.
+        let entries: Vec<MemoryEntry> = (1..=9)
+            .map(|i| entry(i, i as u32, &"q".repeat(500)))
+            .collect();
+        let m = memory(MIN_BUDGET_CHARS, "Goal.");
+        let section = agent_section(&RunMemory {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            text: render(&m, &entries),
+        });
+        assert!(section.chars().count() <= MIN_BUDGET_CHARS as usize);
+    }
+
+    #[test]
+    fn the_summarizer_runs_without_tools_or_bypass() {
+        let mut profile = crate::agents::AgentProfile {
+            id: "s".into(),
+            name: "S".into(),
+            adapter: crate::agents::AdapterKind::Claude,
+            executable: None,
+            model: None,
+            effort: None,
+            extra_args: vec![],
+            skills: vec![],
+            working_dir_mode: crate::agents::WorkingDirMode::Inherit,
+            working_dir: None,
+            default_timeout_secs: 30,
+            role: None,
+            permission_level: crate::agents::PermissionLevel::FullAccess,
+            allowed_tools: vec!["Bash".into()],
+            browser: Some(true),
+        };
+        let claude = summarizer_profile(profile.clone());
+        assert_eq!(
+            claude.permission_level,
+            crate::agents::PermissionLevel::CliSettings
+        );
+        assert!(claude.allowed_tools.is_empty());
+        assert_eq!(claude.browser, Some(false));
+        assert_eq!(
+            claude.extra_args,
+            vec!["--tools", "", "--strict-mcp-config"]
+        );
+        let spec = crate::agents::build_text_agent_command(&claude, "sum", None).unwrap();
+        assert!(!spec
+            .args
+            .iter()
+            .any(|a| a.contains("bypass") || a.contains("dangerously")));
+        profile.adapter = crate::agents::AdapterKind::Codex;
+        let codex = summarizer_profile(profile);
+        assert_eq!(codex.extra_args, vec!["--sandbox", "read-only"]);
+        let spec = crate::agents::build_text_agent_command(&codex, "sum", None).unwrap();
+        assert!(!spec
+            .args
+            .iter()
+            .any(|a| a.contains("bypass") || a.contains("dangerously")));
+    }
+
+    #[test]
+    fn a_fold_is_dropped_when_its_runs_changed_and_stays_within_one_prompt() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let memory = db.ensure_memory("Epic").unwrap();
+        let a = db
+            .add_memory_entry(&memory.id, Some("a"), "Wf", "succeeded", "A")
+            .unwrap()
+            .unwrap();
+        db.delete_memory_entry(&memory.id, a.id).unwrap();
+        assert!(db
+            .apply_memory_compaction(&memory.id, "", "Summary with A", &[a.id])
+            .unwrap_err()
+            .contains("changed while they were being summarized"));
+        assert_eq!(db.get_memory(&memory.id).unwrap().unwrap().summary, "");
+        // A backlog larger than one prompt folds in batches.
+        let big: Vec<MemoryEntry> = (1..=40)
+            .map(|i| entry(i, (i % 28 + 1) as u32, &"b".repeat(5_000)))
+            .collect();
+        let (prompt, fold) = compaction_prompt(&memory, &big).unwrap();
+        assert!(prompt.len() <= MAX_COMPACTION_PROMPT_BYTES);
+        assert!(!fold.is_empty() && fold.len() < 38);
+        assert_eq!(fold[0], 1);
     }
 
     #[test]

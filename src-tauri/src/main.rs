@@ -361,6 +361,16 @@ fn main() {
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|_handle, event| match event {
+            // A quit the person asked for outside the app's own controls (⌘Q,
+            // the last window closing) asks first while runs are running. The
+            // app's own quit passes an exit code and is never held.
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => {
+                if ask_before_quitting(_handle) {
+                    api.prevent_exit();
+                }
+            }
             tauri::RunEvent::Exit => {
                 // Stop CLI process trees that are still running on quit.
                 orchevia_core::process::terminate_all_process_groups();

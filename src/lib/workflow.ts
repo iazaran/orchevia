@@ -1354,10 +1354,26 @@ const SHELL_RUN_DATA_MESSAGE =
  * `shell_script_with_run_data`): values passed after the script stay one argument.
  */
 export function shellScriptWithRunData(node: WorkflowNode): boolean {
-  const exe = (node.config.executable ?? '').trim();
-  const base = exe.split(/[/\\]/).at(-1) ?? exe;
+  const baseOf = (exe: string): string => {
+    const trimmed = exe.trim();
+    return trimmed.split(/[/\\]/).at(-1) ?? trimmed;
+  };
+  let base = baseOf(node.config.executable ?? '');
+  let args = node.config.args ?? [];
+  // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
+  if (base === 'env') {
+    let i = 0;
+    for (;;) {
+      const arg = args[i];
+      if (arg === undefined) return false;
+      if (arg === '-u' || arg === '--unset') i += 2;
+      else if (arg.startsWith('-') || arg.includes('=')) i += 1;
+      else break;
+    }
+    base = baseOf(args[i] ?? '');
+    args = args.slice(i + 1);
+  }
   if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return false;
-  const args = node.config.args ?? [];
   return args.some((arg, i) => {
     const flags = arg.startsWith('-') ? arg.slice(1) : '';
     const script = args[i + 1];

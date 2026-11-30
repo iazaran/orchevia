@@ -2516,6 +2516,16 @@ pub async fn save_text_as(
     let path = chosen
         .into_path()
         .map_err(|e| format!("Cannot save there: {e}"))?;
-    std::fs::write(&path, text).map_err(|e| format!("Could not save the file: {e}"))?;
+    // Written beside the target first, so a full disk never leaves an
+    // earlier report half overwritten.
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "report.md".into());
+    let temp = path.with_file_name(format!(".{file_name}.orchevia-saving"));
+    if let Err(e) = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, &path)) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("Could not save the file: {e}"));
+    }
     Ok(Some(path.to_string_lossy().into_owned()))
 }

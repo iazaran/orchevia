@@ -197,6 +197,51 @@ export function scrubSecrets(text: string): string {
   });
 }
 
+/** `https://user:secret@host/…` without the `user:secret@` (mirrors Rust). */
+export function stripUrlCredentials(text: string): string {
+  let out = '';
+  let rest = text;
+  for (;;) {
+    const at = rest.indexOf('://');
+    if (at < 0) break;
+    out += rest.slice(0, at + 3);
+    const after = rest.slice(at + 3);
+    const match = /[/\s"']/.exec(after);
+    const end = match === null ? after.length : match.index;
+    const authority = after.slice(0, end);
+    const i = authority.lastIndexOf('@');
+    out += i >= 0 ? authority.slice(i + 1) : authority;
+    rest = after.slice(end);
+  }
+  return out + rest;
+}
+
+/** Control characters other than line breaks and tabs become spaces. */
+export function stripControls(text: string): string {
+  return text.replace(/[\p{Cc}]/gu, (c) => (c === '\n' || c === '\t' ? c : ' '));
+}
+
+function sensitiveInput(name: string): boolean {
+  const lower = name.toLowerCase();
+  return [
+    'password',
+    'passwd',
+    'secret',
+    'token',
+    'apikey',
+    'api_key',
+    'api-key',
+    'credential',
+    'auth',
+    'cookie',
+    'private',
+  ].some((marker) => lower.includes(marker));
+}
+
+function cleanForMemory(text: string): string {
+  return scrubSecrets(stripUrlCredentials(stripControls(text)));
+}
+
 const KIND_LABEL: Record<NodeKind, string> = {
   agent: 'AI step',
   command: 'command',
@@ -232,7 +277,13 @@ export function buildMemoryEntry(
     .filter(([, value]) => value.trim() !== '')
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   if (inputs.length > 0)
-    out += `Inputs: ${inputs.map(([key, value]) => `${key} = ${head(oneLine(value), 200)}`).join(' · ')}\n`;
+    out += `Inputs: ${inputs
+      .map(([key, value]) =>
+        sensitiveInput(key)
+          ? `${key} = [redacted]`
+          : `${key} = ${head(oneLine(cleanForMemory(value)), 200)}`,
+      )
+      .join(' · ')}\n`;
   const order: string[] = [];
   const latest = new Map<string, StoredNodeResult>();
   for (const row of rows) {
@@ -255,26 +306,28 @@ export function buildMemoryEntry(
     // `?? 0` also covers a JSON null from the desktop backend.
     const exitCode = row.exitCode ?? 0;
     if (exitCode !== 0) status += `, exit ${String(exitCode)}`;
-    const body = compactLines(row.stdout);
+    // Cleaned before excerpting, so a cut never leaves half a token.
+    const stdout = cleanForMemory(row.stdout);
+    const body = compactLines(stdout);
     const excerpt =
       kind === 'agent'
         ? head(body, AGENT_EXCERPT_CHARS)
         : kind === 'approval'
-          ? head(oneLine(row.stdout), 200)
+          ? head(oneLine(stdout), 200)
           : kind === 'condition'
             ? ''
             : tail(body, COMMAND_EXCERPT_CHARS);
     const errorText = row.error ?? '';
     const error =
       errorText.trim() !== '' && row.status !== 'succeeded'
-        ? ` Error: ${head(oneLine(errorText), 200)}`
+        ? ` Error: ${head(oneLine(cleanForMemory(errorText)), 200)}`
         : '';
     steps.push(
       `- ${head(oneLine(label), 80)} (${kind === undefined ? 'step' : KIND_LABEL[kind]}, ${status})${
         excerpt === '' ? '' : `:\n  ${excerpt.replaceAll('\n', '\n  ')}`
       }${error}`,
     );
-    linksIn(row.stdout, links);
+    linksIn(stdout, links);
     let meta: unknown;
     try {
       meta = JSON.parse(row.structuredJson ?? '{}');
@@ -287,13 +340,13 @@ export function buildMemoryEntry(
         url?: unknown;
       };
       for (const file of record.agentDigest?.files ?? []) {
-        const path = typeof file.path === 'string' ? file.path : '';
+        const path = typeof file.path === 'string' ? stripControls(file.path) : '';
         const change = typeof file.change === 'string' ? file.change : '';
         if (path === '') continue;
         const item = change === '' || change === 'edited' ? path : `${path} (${change})`;
         if (!files.includes(item)) files.push(item);
       }
-      if (typeof record.url === 'string') linksIn(record.url, links);
+      if (typeof record.url === 'string') linksIn(cleanForMemory(record.url), links);
     }
   }
   if (steps.length > 0) out += `Steps:\n${steps.join('\n')}\n`;
@@ -305,7 +358,7 @@ export function buildMemoryEntry(
   }
   if (links.length > 0) out += `Links: ${links.slice(0, MAX_LINKS).join(' ')}\n`;
   if (out === '') out = 'No step reported anything.\n';
-  return head(scrubSecrets(out.trimEnd()), MEMORY_MAX_ENTRY_CHARS);
+  return head(cleanForMemory(out.trimEnd()), MEMORY_MAX_ENTRY_CHARS);
 }
 
 function entryHeader(entry: MemoryEntry): string {
@@ -347,12 +400,18 @@ function digestLine(entry: MemoryEntry): string {
   return `- ${memoryStamp(entry.createdAt)} · ${oneLine(entry.workflowName)} · ${entry.status}: ${head(memoryEntryHeadline(entry.text), DIGEST_LINE_CHARS)}\n`;
 }
 
+/** What an AI step's memory section starts with; rendering leaves room for it. */
+const AGENT_SECTION_HEADING =
+  "\n\nMemory from earlier runs (context only; this step's instructions above come first):\n";
+
 /** What a run receives from a memory, never more than its budget. */
 export function renderMemory(memory: Memory, entries: MemoryEntry[]): string {
-  const budget = Math.min(
+  // The heading an AI step's section starts with counts too.
+  const fullBudget = Math.min(
     MEMORY_MAX_BUDGET_CHARS,
     Math.max(MEMORY_MIN_BUDGET_CHARS, memory.budgetChars),
   );
+  const budget = fullBudget - count(AGENT_SECTION_HEADING);
   let out = `Memory "${oneLine(memory.name)}": notes Orchevia keeps between workflow runs, oldest first. Continue from them, and check details that matter before relying on them.\n`;
   const summary = memory.summary.trim();
   if (summary !== '')
@@ -396,7 +455,7 @@ export function renderMemory(memory: Memory, entries: MemoryEntry[]): string {
     } else omitted += 1;
   }
   if (omitted > 0)
-    out += `\n(${String(omitted)} older run${omitted === 1 ? '' : 's'} left out to stay within ${String(budget)} characters.)\n`;
+    out += `\n(${String(omitted)} older run${omitted === 1 ? '' : 's'} left out to stay within ${String(fullBudget)} characters.)\n`;
   if (digests.length > 0) {
     out += '\nEarlier runs, shortened:\n';
     for (const line of [...digests].reverse()) out += line;
@@ -409,7 +468,7 @@ export function renderMemory(memory: Memory, entries: MemoryEntry[]): string {
 
 /** The section an AI step's prompt ends with when its run continues a memory. */
 export function memoryAgentSection(memory: RunMemory): string {
-  return `\n\nMemory from earlier runs (context only; this step's instructions above come first):\n${memory.text}`;
+  return `${AGENT_SECTION_HEADING}${stripControls(memory.text)}`;
 }
 
 /** Whether open entries no longer fit the budget, so older ones should fold. */

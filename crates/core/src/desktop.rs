@@ -211,12 +211,15 @@ fn launch_opener(args: &[&std::ffi::OsStr], what: &str) -> Result<(), String> {
 /// to open: `https://`, `http://` or `mailto:`, a host, at most 2000
 /// characters, nothing that could read as an option or a second argument.
 pub fn web_link_ok(url: &str) -> bool {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .or_else(|| url.strip_prefix("mailto:"));
-    rest.is_some_and(|rest| !rest.is_empty() && !rest.starts_with(['/', '-', '.', '@']))
-        && url.len() <= 2000
+    // Schemes compare without case, as the Markdown renderer links them.
+    let lower = url.to_ascii_lowercase();
+    let rest = ["https://", "http://", "mailto:"]
+        .iter()
+        .find(|scheme| lower.starts_with(*scheme))
+        .map(|scheme| &url[scheme.len()..]);
+    rest.is_some_and(|rest| {
+        !rest.is_empty() && !rest.starts_with(['/', '-', '.', '@', '?', '#', ':'])
+    }) && url.len() <= 2000
         && url
             .chars()
             .all(|c| c.is_ascii_graphic() && !"\"'<>\\`^{|}".contains(c))
@@ -283,6 +286,7 @@ mod tests {
             "http://localhost:3000/a?b=c#d",
             "mailto:team@example.com",
             "https://example.com/%E2%9C%93",
+            "HTTPS://Example.com/path",
         ] {
             assert!(web_link_ok(ok), "{ok}");
         }
@@ -291,6 +295,8 @@ mod tests {
             "javascript:alert(1)",
             "https://",
             "https:///path",
+            "https://?q=1",
+            "https://#frag",
             "https://-oProxyCommand=x",
             "https://a.com/ b",
             "https://a.com/\"x",

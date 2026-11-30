@@ -4147,24 +4147,31 @@ class MockBackend implements Backend {
       throw new Error(
         `Nothing to fold in yet: the newest ${String(MEMORY_KEEP_LATEST)} runs always stay as they are.`,
       );
-    const lines = fold.map(
-      (e) =>
-        `- ${memoryStamp(e.createdAt)} · ${oneLine(e.workflowName)} · ${e.status}: ${memoryEntryHeadline(e.text)}`,
-    );
+    // Fold only the runs whose lines fit; older summary text gives way first.
+    const limit = memorySummaryLimit(memory);
+    const heading = 'Folded in by the browser preview (no agent ran):';
+    const lines: string[] = [];
+    const folded: MemoryEntry[] = [];
+    for (const e of fold) {
+      const line = `- ${memoryStamp(e.createdAt)} · ${oneLine(e.workflowName)} · ${e.status}: ${memoryEntryHeadline(e.text)}`;
+      const size = [heading, ...lines, line].join('\n').length;
+      if (folded.length > 0 && size > limit) break;
+      lines.push(line);
+      folded.push(e);
+    }
+    const added = [heading, ...lines].join('\n');
+    const room = limit - added.length - 1;
+    const previous = memory.summary.trim();
     const summary = limitSummary(
-      [
-        memory.summary.trim(),
-        'Folded in by the browser preview (no agent ran):',
-        ...lines,
-      ]
+      [room > 0 && previous !== '' ? limitSummary(previous, room) : '', added]
         .filter(Boolean)
         .join('\n'),
-      memorySummaryLimit(memory),
+      limit,
     );
     memory.summary = summary;
     delete memory.lastCompactionError;
     memory.updatedAt = mockStamp();
-    for (const e of fold) e.folded = true;
+    for (const e of folded) e.folded = true;
     this.persist();
     return this.withCounts(memory);
   }

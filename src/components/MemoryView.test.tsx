@@ -404,6 +404,10 @@ it('asks before switching repositories drops unsaved playbook edits', async () =
   await user.click(await screen.findByRole('button', { name: 'Cancel' }));
   expect(screen.getByLabelText('Test command')).toHaveValue('make check');
   expect(screen.getByLabelText('Playbook repository')).toHaveValue('/project');
+  // Load playbook replaces the fields too: it asks first.
+  await user.click(screen.getByRole('button', { name: 'Load playbook' }));
+  await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+  expect(screen.getByLabelText('Test command')).toHaveValue('make check');
   // Discarding switches and clears the form.
   await user.type(screen.getByLabelText('Playbook repository'), 'x');
   await user.click(await screen.findByRole('button', { name: 'Discard and switch' }));

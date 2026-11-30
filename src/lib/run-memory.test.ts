@@ -4,6 +4,7 @@ import {
   buildMemoryEntry,
   cleanMemoryName,
   entriesToFold,
+  memoryAgentSection,
   memoryEntryHeadline,
   memoryNameKey,
   memoryNeedsCompaction,
@@ -11,6 +12,8 @@ import {
   renderMemory,
   resolveRunMemoryName,
   scrubSecrets,
+  stripControls,
+  stripUrlCredentials,
   type Memory,
   type MemoryEntry,
 } from './run-memory';
@@ -188,6 +191,32 @@ describe('run memory', () => {
     expect(scrubSecrets('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.part')).toBe(
       '[redacted].part',
     );
+  });
+
+  it('drops credentials, control characters and sensitive inputs from notes', () => {
+    expect(
+      stripUrlCredentials(
+        'see https://bob:hunter2@git.example.com/r.git and http://x.y/a@b',
+      ),
+    ).toBe('see https://git.example.com/r.git and http://x.y/a@b');
+    expect(stripControls('a\u0000b\u001b[31mc\n\td')).toBe('a b [31mc\n\td');
+    const text = buildMemoryEntry(
+      { id: 'wf', name: 'Wf', nodes: [], edges: [] } as unknown as Workflow,
+      { inputs: { db_password: 'short', repo: 'https://me:tok@host/x' } },
+      [],
+    );
+    expect(text).toContain('db_password = [redacted]');
+    expect(text).toContain('repo = https://host/x');
+    expect(text).not.toContain('tok@');
+    // The section an AI step gets never exceeds the budget.
+    const entries = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => entry(i, i, 'q'.repeat(500)));
+    const m = memory(2_000, 'Goal.');
+    const section = memoryAgentSection({
+      id: m.id,
+      name: m.name,
+      text: renderMemory(m, entries),
+    });
+    expect(Array.from(section).length).toBeLessThanOrEqual(2_000);
   });
 
   it('folds all but the newest two runs when they outgrow the budget', () => {

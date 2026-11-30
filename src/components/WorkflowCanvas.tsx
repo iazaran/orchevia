@@ -340,6 +340,8 @@ export function WorkflowCanvas({
   );
 
   const previousDefinition = useRef(workflow.nodes);
+  // The step last clicked on the canvas itself (not picked from a list).
+  const canvasSelection = useRef<string | null>(null);
 
   // Reconcile external JSON/inspector edits while retaining transient drag positions.
   useEffect(() => {
@@ -348,10 +350,12 @@ export function WorkflowCanvas({
     setNodes((current) => {
       const known = new Map(current.map((n) => [n.id, n]));
       // React Flow deletes what *it* has selected, so its selection follows the
-      // app's: the highlighted step. A multi-selection that includes that step
-      // (shift-click, a selection box) is the person's own and stays.
+      // app's: the highlighted step. A multi-selection made on the canvas
+      // (shift-click, a selection box) around the step last clicked there is
+      // the person's own and stays; selecting from anywhere else resets it.
       const keepMulti =
         selectedNodeId !== null &&
+        canvasSelection.current === selectedNodeId &&
         current.some((n) => n.selected === true && n.id === selectedNodeId);
       return workflow.nodes.map((def) => {
         const existing = known.get(def.id);
@@ -359,9 +363,12 @@ export function WorkflowCanvas({
         const moved =
           oldDefinition?.position.x !== def.position.x ||
           oldDefinition.position.y !== def.position.y;
+        const selected = keepMulti
+          ? existing?.selected === true
+          : def.id === selectedNodeId;
         return {
           ...existing,
-          selected: keepMulti ? existing?.selected === true : def.id === selectedNodeId,
+          selected,
           id: def.id,
           type: 'orchevia',
           position: moved ? def.position : (existing?.position ?? def.position),
@@ -370,7 +377,8 @@ export function WorkflowCanvas({
             label: def.label ?? NODE_KIND_META[def.type].label,
             kind: def.type,
             detail: nodeDetail(def),
-            selected: def.id === selectedNodeId,
+            // Highlighted exactly when Delete would remove it.
+            selected,
             runStatus: overlay[def.id],
             issueSeverity: issues[def.id],
           },
@@ -746,6 +754,7 @@ export function WorkflowCanvas({
         }
         onConnect={onConnect}
         onNodeClick={(_, node) => {
+          canvasSelection.current = node.id;
           selectNode(node.id);
         }}
         onEdgeClick={(_, edge) => {

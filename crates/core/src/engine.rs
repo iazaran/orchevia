@@ -1159,6 +1159,11 @@ impl Engine {
             flags.remove(&run_id);
             match &result {
                 Ok(RunOutcome::Finished(status)) => {
+                    // Notes first: a run started once this one shows as
+                    // finished already reads them.
+                    if !simulated && matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
+                        self.remember_ending_run(&run_id, *status);
+                    }
                     let _ = self.db.finish_run(&run_id, *status);
                     let reason = match status {
                         RunStatus::Cancelled => Some("The run was cancelled before this feedback was handled."),
@@ -1184,6 +1189,9 @@ impl Engine {
                 Err(e) => {
                     let _ =
                         self.record_simple(&run_id, "run", "failed", None, Some(&e.to_string()));
+                    if !simulated {
+                        self.remember_ending_run(&run_id, RunStatus::Failed);
+                    }
                     let _ = self.db.finish_run(&run_id, RunStatus::Failed);
                     let _ = self.db.close_open_feedback(
                         &run_id,
@@ -1196,9 +1204,6 @@ impl Engine {
         match result {
             Ok(RunOutcome::Finished(status)) => {
                 if !simulated {
-                    if matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
-                        self.remember_finished_run(&run_id);
-                    }
                     self.emit_terminal(&workflow, &run_id, &workflow_name, scheduled, status);
                 }
             }
@@ -1228,8 +1233,6 @@ impl Engine {
             }
             Err(_) => {
                 if !simulated {
-                    // A run the engine itself failed still adds its notes.
-                    self.remember_finished_run(&run_id);
                     crate::notify::emit_event(
                         &self.db,
                         &crate::notify::NotifyEvent::WorkflowFailed {
@@ -1245,11 +1248,11 @@ impl Engine {
 
     /// Completion notifications: failures, successes (pref-gated), and
     /// actionable P0/P1 review findings extracted from agent outputs.
-    /// Add a finished run to the memory it continued, then let the memory's
-    /// summarizer fold older entries in the background when it outgrew its
-    /// budget. Failures are kept on the memory, never on the run.
-    fn remember_finished_run(&self, run_id: &str) {
-        let compaction = match crate::run_memory::record_finished_run(&self.db, run_id) {
+    /// Add a run that is ending as `status` to the memory it continued, then
+    /// let the memory's summarizer fold older entries in the background when
+    /// it outgrew its budget. Failures are kept on the memory, never on the run.
+    fn remember_ending_run(&self, run_id: &str, status: RunStatus) {
+        let compaction = match crate::run_memory::record_ending_run(&self.db, run_id, status) {
             Ok(compaction) => compaction,
             Err(e) => {
                 eprintln!("[orchevia] could not add run {run_id} to its memory: {e}");
@@ -8506,13 +8509,8 @@ mod tests {
         // Entries are dated when their run ended.
         let first = db.get_run("mem-1").unwrap().unwrap();
         let entries = db.list_memory_entries(&memory.id).unwrap();
-        assert_eq!(
-            entries[0].created_at,
-            first
-                .finished_at
-                .unwrap()
-                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-        );
+        let dated: chrono::DateTime<chrono::Utc> = entries[0].created_at.parse().unwrap();
+        assert!((first.finished_at.unwrap() - dated).num_seconds().abs() <= 2);
     }
 
     #[cfg(unix)]

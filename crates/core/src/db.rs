@@ -935,7 +935,7 @@ impl SqliteDb {
             for table in ["schedules", "watchers"] {
                 tx.execute(
                     &format!(
-                        "DELETE FROM {table} WHERE json_extract(definition, '$.workflowId') = ?1"
+                        "DELETE FROM {table} WHERE CASE WHEN json_valid(definition) THEN json_extract(definition, '$.workflowId') END = ?1"
                     ),
                     params![id],
                 )?;

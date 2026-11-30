@@ -533,12 +533,33 @@ const SHELL_RUN_DATA_MESSAGE: &str = "This step puts run data ({{node.…}} or {
 /// script (`bash -c '…"$1"…' orchevia "{{node.x.output}}"`) stay one argument.
 pub fn shell_script_with_run_data(node: &Node) -> bool {
     const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
-    let exe = node.config.executable.as_deref().unwrap_or("").trim();
-    let base = exe.rsplit(['/', '\\']).next().unwrap_or(exe);
-    if !SHELLS.contains(&base) {
+    let base = |exe: &str| {
+        let exe = exe.trim();
+        exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_string()
+    };
+    let mut exe = base(node.config.executable.as_deref().unwrap_or(""));
+    let mut args: &[String] = &node.config.args;
+    // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
+    if exe == "env" {
+        let mut i = 0;
+        while let Some(arg) = args.get(i) {
+            if arg == "-u" || arg == "--unset" {
+                i += 2;
+            } else if arg.starts_with('-') || arg.contains('=') {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        let Some(shell) = args.get(i) else {
+            return false;
+        };
+        exe = base(shell);
+        args = &args[i + 1..];
+    }
+    if !SHELLS.contains(&exe.as_str()) {
         return false;
     }
-    let args = &node.config.args;
     args.iter().enumerate().any(|(i, arg)| {
         let flags = arg.strip_prefix('-').unwrap_or("");
         !arg.starts_with("--")

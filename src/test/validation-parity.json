@@ -2961,6 +2961,14 @@
             }
           },
           {
+            "id": "wrapped",
+            "type": "command",
+            "config": {
+              "executable": "/usr/bin/env",
+              "args": ["-u", "HOME", "LANG=C", "bash", "-c", "echo {{node.start.output}}"]
+            }
+          },
+          {
             "id": "end",
             "type": "end"
           }
@@ -2989,6 +2997,11 @@
           {
             "id": "e5",
             "source": "plain",
+            "target": "wrapped"
+          },
+          {
+            "id": "e6",
+            "source": "wrapped",
             "target": "end"
           }
         ]
@@ -3003,6 +3016,11 @@
           "code": "command-shell-run-data",
           "severity": "warning",
           "nodeId": "login"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "wrapped"
         }
       ]
     },

@@ -92,17 +92,14 @@ export function allowedExternalUrl(url: string): boolean {
  * (mirrors `desktop::web_link_ok`).
  */
 export function webLinkOk(url: string): boolean {
-  const rest = url.startsWith('https://')
-    ? url.slice(8)
-    : url.startsWith('http://')
-      ? url.slice(7)
-      : url.startsWith('mailto:')
-        ? url.slice(7)
-        : null;
+  // Schemes compare without case, as the Markdown renderer links them.
+  const lower = url.toLowerCase();
+  const scheme = ['https://', 'http://', 'mailto:'].find((s) => lower.startsWith(s));
+  const rest = scheme === undefined ? null : url.slice(scheme.length);
   return (
     rest !== null &&
     rest !== '' &&
-    !/^[/\-.@]/.test(rest) &&
+    !/^[/\-.@?#:]/.test(rest) &&
     url.length <= 2000 &&
     /^[\x21-\x7e]+$/.test(url) &&
     !/["'<>\\`^{|}]/.test(url)

@@ -183,8 +183,12 @@ describe('mock run memory', () => {
     await expect(backend.summarizeMemory(memory.id)).rejects.toThrow(
       'Choose a profile to summarize with.',
     );
+    // A summary already at its limit gives way, so folded runs are in it.
+    await backend.saveMemory({ ...memory, summary: 'x'.repeat(4_000) });
     const compacted = await backend.summarizeMemory(memory.id, profile.id);
     expect(compacted.summary).toContain('Folded in by the browser preview');
+    expect(compacted.summary).toContain('Agent slice · succeeded');
+    expect(compacted.summary.length).toBeLessThanOrEqual(4_000);
     const detail = await backend.getMemory(memory.id);
     expect(detail?.entries.map((e) => e.folded)).toEqual([true, false, false]);
     await expect(backend.summarizeMemory(memory.id, profile.id)).rejects.toThrow(

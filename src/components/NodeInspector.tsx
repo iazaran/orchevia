@@ -1034,12 +1034,10 @@ export function NodeInspector(): React.JSX.Element | null {
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const abilities = useAppStore((s) => s.agentAbilities);
   const workspaceRoot = useAppStore((s) => s.workspaceRoot);
-  // Each preview remembers its step: another step never shows it.
-  const [preview, setPreviewState] = useState<{ nodeId: string; text: string } | null>(
-    null,
-  );
+  // Each preview remembers its workflow and step: no other step shows it.
+  const [preview, setPreviewState] = useState<{ key: string; text: string } | null>(null);
   const [agentPreview, setAgentPreviewState] = useState<{
-    nodeId: string;
+    key: string;
     text: string;
   } | null>(null);
   const [detectingBranch, setDetectingBranch] = useState(false);
@@ -1489,14 +1487,20 @@ export function NodeInspector(): React.JSX.Element | null {
   const commandFolder = commandWorkingFolder(node.config, workflow.defaults);
   const scriptMode = node.type === 'command' && node.config.scriptFile !== undefined;
 
-  const setPreview = (text: string | null, nodeId = node.id): void => {
-    setPreviewState(text === null ? null : { nodeId, text });
+  const previewKey = `${workflow.id}\n${node.id}`;
+  const setPreview = (text: string | null, key = previewKey): void => {
+    // A late answer for a step no longer shown is dropped.
+    setPreviewState((current) =>
+      text === null ? (current?.key === key ? null : current) : { key, text },
+    );
   };
-  const setAgentPreview = (text: string | null): void => {
-    setAgentPreviewState(text === null ? null : { nodeId: node.id, text });
+  const setAgentPreview = (text: string | null, key = previewKey): void => {
+    setAgentPreviewState((current) =>
+      text === null ? (current?.key === key ? null : current) : { key, text },
+    );
   };
-  const shownPreview = preview?.nodeId === node.id ? preview.text : null;
-  const shownAgentPreview = agentPreview?.nodeId === node.id ? agentPreview.text : null;
+  const shownPreview = preview?.key === previewKey ? preview.text : null;
+  const shownAgentPreview = agentPreview?.key === previewKey ? agentPreview.text : null;
 
   /** Preview the real argv (a script runs as `<interpreter> <script> args…`). */
   const refreshPreview = (config = node.config): void => {
@@ -1510,14 +1514,14 @@ export function NodeInspector(): React.JSX.Element | null {
       config,
       commandWorkingFolder(config, workflow.defaults),
     );
-    const nodeId = node.id;
+    const key = previewKey;
     void getBackend()
       .previewCommand(executable, args)
       .then((text) => {
-        setPreview(text, nodeId);
+        setPreview(text, key);
       })
       .catch(() => {
-        setPreview(null, nodeId);
+        setPreview(null, key);
       });
   };
 
@@ -2146,6 +2150,7 @@ export function NodeInspector(): React.JSX.Element | null {
                   setAgentPreview('Select a profile first.');
                   return;
                 }
+                const key = previewKey;
                 void getBackend()
                   .previewAgentCommand(
                     profileId,
@@ -2153,10 +2158,10 @@ export function NodeInspector(): React.JSX.Element | null {
                     node.config.workingDir ?? workflow.defaults?.repoDir,
                   )
                   .then((p) => {
-                    setAgentPreview(p.preview);
+                    setAgentPreview(p.preview, key);
                   })
                   .catch((err: unknown) => {
-                    setAgentPreview(null);
+                    setAgentPreview(null, key);
                     useAppStore
                       .getState()
                       .pushUiNotice({ content: errorMessage(err), variant: 'error' });

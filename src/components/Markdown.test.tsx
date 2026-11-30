@@ -98,6 +98,8 @@ it('opens a link in agent text in the browser after showing where it goes', asyn
 it('never opens a link that is not plain web or mail', () => {
   expect(webLinkOk('https://github.com/o/r')).toBe(true);
   expect(webLinkOk('mailto:a@b.c')).toBe(true);
+  expect(webLinkOk('HTTPS://Example.com/path')).toBe(true);
+  expect(webLinkOk('https://?q=1')).toBe(false);
   for (const bad of [
     'file:///etc/passwd',
     'javascript:alert(1)',
