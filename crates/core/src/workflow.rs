@@ -49,6 +49,10 @@ pub struct WorkflowDefaults {
     pub repo_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// The memory runs continue unless the start form picks another (v0.5.0).
+    /// May use `{{input.…}}` and `{{workflow.name}}`, e.g. `Epic {{input.epic}}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
 }
 
 /// A declared workflow input.
@@ -287,6 +291,10 @@ pub struct NodeConfig {
     /// is `false`; any other step only when it is `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publishes: Option<bool>,
+    /// AI steps only: `false` leaves the run's memory out of this step's
+    /// prompt (v0.5.0). Absent or `true` includes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_memory: Option<bool>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -2983,6 +2991,7 @@ mod integration_validation_tests {
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/tmp".into()),
             branch: None,
+            memory: None,
         });
         assert_eq!(
             branch_codes(&wf),
@@ -2992,12 +3001,14 @@ mod integration_validation_tests {
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/tmp".into()),
             branch: Some("feature/x".into()),
+            memory: None,
         });
         assert!(branch_codes(&wf).is_empty(), "{:?}", validate_workflow(&wf));
         // An invalid default is reported on the step that would use it.
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/tmp".into()),
             branch: Some("bad..name".into()),
+            memory: None,
         });
         assert_eq!(branch_codes(&wf), vec!["git-branch-invalid"]);
     }
@@ -3079,6 +3090,7 @@ mod integration_validation_tests {
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/repo".into()),
             branch: Some("feature/x".into()),
+            memory: None,
         });
         assert!(!validate_workflow(&wf)
             .iter()

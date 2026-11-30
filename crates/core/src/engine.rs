@@ -646,6 +646,9 @@ impl Engine {
         };
         let execution = RunExecution {
             workspace,
+            // The same memory text: a recovery continues what the failed run
+            // knew. Its own entry is added when it ends.
+            memory: source.execution.memory.clone(),
             options: source.execution.options.clone(),
             recovered_from: Some(source_id.into()),
             recovery_choices: choices.clone(),
@@ -1081,6 +1084,18 @@ impl Engine {
         } else {
             run_workspace(&self.db, workflow)
         };
+        // A dry run simulates steps, so it neither reads nor adds to memory.
+        let memory = if options.dry_run {
+            None
+        } else {
+            crate::run_memory::snapshot_for_run(
+                &self.db,
+                workflow,
+                options.memory.as_deref(),
+                &merged,
+            )
+            .map_err(EngineError::Validation)?
+        };
         // Checked and created together, so two starts at once cannot both pass.
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
         if workspace.is_some() {
@@ -1099,6 +1114,7 @@ impl Engine {
                 // alike; UI-only resolution would leave those paths raw.
                 resolved_limits: run_controls::resolve_limits(workflow.limits.as_ref(), options),
                 workspace,
+                memory,
                 ..RunExecution::default()
             },
         )?;
@@ -1179,6 +1195,9 @@ impl Engine {
         match result {
             Ok(RunOutcome::Finished(status)) => {
                 if !simulated {
+                    if matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
+                        self.remember_finished_run(&run_id);
+                    }
                     self.emit_terminal(&workflow, &run_id, &workflow_name, scheduled, status);
                 }
             }
@@ -1215,6 +1234,34 @@ impl Engine {
 
     /// Completion notifications: failures, successes (pref-gated), and
     /// actionable P0/P1 review findings extracted from agent outputs.
+    /// Add a finished run to the memory it continued, then let the memory's
+    /// summarizer fold older entries in the background when it outgrew its
+    /// budget. Failures are kept on the memory, never on the run.
+    fn remember_finished_run(&self, run_id: &str) {
+        let compaction = match crate::run_memory::record_finished_run(&self.db, run_id) {
+            Ok(compaction) => compaction,
+            Err(e) => {
+                eprintln!("[orchevia] could not add run {run_id} to its memory: {e}");
+                None
+            }
+        };
+        let Some(memory_id) = compaction else {
+            return;
+        };
+        let db = Arc::clone(&self.db);
+        let compact = move || {
+            if let Err(e) = crate::run_memory::compact(&db, &memory_id, None) {
+                let _ = db.set_memory_compaction_error(&memory_id, Some(&e));
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn_blocking(compact);
+            }
+            Err(_) => compact(),
+        }
+    }
+
     fn emit_terminal(
         &self,
         workflow: &Workflow,
@@ -3730,6 +3777,15 @@ async fn execute_agent_task(
     let correction = correction_context(db, &task.run_id, node_id, &context_rows);
     if let Some((_, section)) = &correction {
         rendered.push_str(section);
+    }
+    // What earlier runs did, when this run continues a memory.
+    if let Some(memory) = task
+        .execution
+        .memory
+        .as_ref()
+        .filter(|_| task.node.config.include_memory != Some(false))
+    {
+        rendered.push_str(&crate::run_memory::agent_section(memory));
     }
     let mut spec = match build_agent_command(&profile, &rendered, command_working_dir(task)) {
         Ok(spec) => spec,
@@ -7148,6 +7204,7 @@ mod tests {
         let defaults = Some(WorkflowDefaults {
             repo_dir: Some("/repo".to_string()),
             branch: Some("feature/x".to_string()),
+            memory: None,
         });
         let task = task_with_defaults(simple_node("g", NodeKind::Git, 0.0), defaults.clone());
         // Node dir empty + default set: falls back instead of erroring on emptiness.
@@ -7847,6 +7904,7 @@ mod tests {
         wf.defaults = Some(crate::workflow::WorkflowDefaults {
             repo_dir: Some(repo.to_string_lossy().into_owned()),
             branch: None,
+            memory: None,
         });
         run_to_end(&db, &engine, wf, "agent-repo").await;
         let rows = db.list_node_results("agent-repo").unwrap();
@@ -8292,6 +8350,141 @@ mod tests {
             let metadata: serde_json::Value = serde_json::from_str(&row.structured_json).unwrap();
             assert_eq!(metadata["agentSession"]["reused"], false);
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn runs_continue_a_memory_and_add_their_notes_when_they_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, engine) = harness();
+        db.upsert_agent_profile(&fake_session_profile(
+            dir.path(),
+            crate::agents::AdapterKind::Claude,
+        ))
+        .unwrap();
+        let mut wf = agent_workflow("session-profile");
+        wf.nodes[1].config.working_dir = Some(dir.path().to_string_lossy().into_owned());
+        wf.inputs = vec![crate::workflow::WorkflowInput {
+            name: "epic".into(),
+            ..Default::default()
+        }];
+        wf.defaults = Some(WorkflowDefaults {
+            repo_dir: None,
+            branch: None,
+            memory: Some("Epic {{input.epic}}".into()),
+        });
+        db.upsert_workflow(&wf).unwrap();
+        let inputs: HashMap<String, String> = [("epic".to_string(), "PAY-120".to_string())].into();
+        let stdin = dir.path().join("stdin");
+        let start = |run: &str, options: RunOptions| {
+            engine
+                .start_run_with_options(&wf, run, &inputs, &options)
+                .unwrap();
+        };
+
+        start("mem-1", RunOptions::default());
+        engine.execute(wf.clone(), "mem-1".into()).await;
+        assert_eq!(
+            db.get_run("mem-1").unwrap().unwrap().status,
+            RunStatus::Succeeded
+        );
+        let first = std::fs::read_to_string(&stdin).unwrap();
+        assert!(first.contains("Memory from earlier runs"));
+        assert!(first.contains("Memory \"Epic PAY-120\""));
+        assert!(first.contains("this is the first one"));
+        let memory = db.find_memory_by_name("epic pay-120").unwrap().unwrap();
+        let entries = db.list_memory_entries(&memory.id).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].run_id.as_deref(), Some("mem-1"));
+        assert_eq!(entries[0].status, "succeeded");
+        assert!(entries[0].text.starts_with(
+            "Inputs: epic = PAY-120\nSteps:\n- Agent (AI step, succeeded):\n  FINAL MATERIAL=no"
+        ));
+
+        // The next run reads what the first one did.
+        std::fs::remove_file(&stdin).unwrap();
+        start("mem-2", RunOptions::default());
+        engine.execute(wf.clone(), "mem-2".into()).await;
+        let second = std::fs::read_to_string(&stdin).unwrap();
+        assert!(second.contains("· Agent slice · succeeded\nInputs: epic = PAY-120"));
+        assert!(!second.contains("this is the first one"));
+        assert_eq!(db.list_memory_entries(&memory.id).unwrap().len(), 2);
+
+        // A blank choice in the start form runs without memory and adds nothing.
+        std::fs::remove_file(&stdin).unwrap();
+        start(
+            "mem-3",
+            RunOptions {
+                memory: Some(" ".into()),
+                ..RunOptions::default()
+            },
+        );
+        engine.execute(wf.clone(), "mem-3".into()).await;
+        assert!(!std::fs::read_to_string(&stdin)
+            .unwrap()
+            .contains("Memory from earlier runs"));
+        assert_eq!(db.list_memory_entries(&memory.id).unwrap().len(), 2);
+
+        // A step can leave the memory out of its own prompt.
+        let mut quiet = wf.clone();
+        quiet.nodes[1].config.include_memory = Some(false);
+        std::fs::remove_file(&stdin).unwrap();
+        engine
+            .start_run_with_options(&quiet, "mem-4", &inputs, &RunOptions::default())
+            .unwrap();
+        engine.execute(quiet, "mem-4".into()).await;
+        assert!(!std::fs::read_to_string(&stdin)
+            .unwrap()
+            .contains("Memory from earlier runs"));
+        assert_eq!(db.list_memory_entries(&memory.id).unwrap().len(), 3);
+
+        // Dry runs neither create nor add to memory.
+        engine
+            .start_run_with_options(
+                &wf,
+                "mem-dry",
+                &[("epic".to_string(), "DRY-1".to_string())].into(),
+                &RunOptions {
+                    dry_run: true,
+                    ..RunOptions::default()
+                },
+            )
+            .unwrap();
+        engine.execute(wf.clone(), "mem-dry".into()).await;
+        assert!(db.find_memory_by_name("Epic DRY-1").unwrap().is_none());
+
+        // A run without the input the name uses continues no memory.
+        engine
+            .start_run_with_options(&wf, "mem-5", &HashMap::new(), &RunOptions::default())
+            .unwrap();
+        assert!(db
+            .get_run("mem-5")
+            .unwrap()
+            .unwrap()
+            .execution
+            .memory
+            .is_none());
+        // A name from the start form wins over the workflow's.
+        engine
+            .start_run_with_options(
+                &wf,
+                "mem-6",
+                &inputs,
+                &RunOptions {
+                    memory: Some("Release notes".into()),
+                    ..RunOptions::default()
+                },
+            )
+            .unwrap();
+        let snapshot = db
+            .get_run("mem-6")
+            .unwrap()
+            .unwrap()
+            .execution
+            .memory
+            .unwrap();
+        assert_eq!(snapshot.name, "Release notes");
+        assert!(db.find_memory_by_name("release notes").unwrap().is_some());
     }
 
     #[cfg(unix)]
@@ -10642,6 +10835,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
             defaults: Some(WorkflowDefaults {
                 repo_dir: Some(repo.to_string_lossy().into_owned()),
                 branch: None,
+                memory: None,
             }),
             limits: None,
             inputs: vec![WorkflowInput {
@@ -10897,6 +11091,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
         let defaults = Some(WorkflowDefaults {
             repo_dir: Some("/repo".to_string()),
             branch: None,
+            memory: None,
         });
         let task = task_with_defaults(simple_node("c", NodeKind::Command, 0.0), defaults);
         assert_eq!(command_working_dir(&task), Some("/repo"));
@@ -10907,6 +11102,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
             Some(WorkflowDefaults {
                 repo_dir: Some("/repo".to_string()),
                 branch: None,
+                memory: None,
             }),
         );
         assert_eq!(command_working_dir(&task), Some("/elsewhere"));

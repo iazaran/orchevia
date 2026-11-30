@@ -193,6 +193,13 @@ pub struct SqliteDb {
 }
 
 impl SqliteDb {
+    /// The connection, for modules that keep their own tables (run memory).
+    pub(crate) fn connection(&self) -> DbResult<std::sync::MutexGuard<'_, Connection>> {
+        self.conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))
+    }
+
     pub fn open(path: &Path) -> DbResult<Self> {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -347,6 +354,33 @@ impl SqliteDb {
                updated_at TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS run_feedback_run ON run_feedback(run_id);",
+        )?;
+        // Run memory (v0.5.0). Entries outlive their runs: the run id is a
+        // reference, not a foreign key, so clearing run history keeps notes.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS memories (
+               id TEXT PRIMARY KEY,
+               name TEXT NOT NULL,
+               name_key TEXT NOT NULL UNIQUE,
+               summary TEXT NOT NULL DEFAULT '',
+               budget_chars INTEGER NOT NULL DEFAULT 8000,
+               summarizer_profile_id TEXT,
+               last_compaction_error TEXT,
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS memory_entries (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+               run_id TEXT,
+               workflow_name TEXT NOT NULL DEFAULT '',
+               status TEXT NOT NULL DEFAULT '',
+               text TEXT NOT NULL,
+               folded INTEGER NOT NULL DEFAULT 0,
+               created_at TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_memory_entries_memory ON memory_entries(memory_id);
+             CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_entries_run ON memory_entries(memory_id, run_id);",
         )?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS recovery_requests (request_id TEXT PRIMARY KEY, source_run_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, choices TEXT NOT NULL); CREATE TABLE IF NOT EXISTS recovery_results (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, node_id TEXT NOT NULL, visit INTEGER NOT NULL, definition TEXT NOT NULL, PRIMARY KEY(run_id,node_id,visit));")?;
         // Milestone 3 columns (idempotent for existing databases).

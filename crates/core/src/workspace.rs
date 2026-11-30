@@ -238,10 +238,12 @@ mod tests {
         let repo = WorkflowDefaults {
             repo_dir: Some("/repo".into()),
             branch: None,
+            memory: None,
         };
         let blank = WorkflowDefaults {
             repo_dir: Some("  ".into()),
             branch: None,
+            memory: None,
         };
         assert!(uses_workspace(&node(NodeKind::Agent, None), None));
         assert!(uses_workspace(

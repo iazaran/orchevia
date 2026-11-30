@@ -1849,6 +1849,7 @@ pub async fn generate_workflow(
     let defaults = repo.map(|r| orchevia_core::workflow::WorkflowDefaults {
         repo_dir: Some(r.dir),
         branch: r.branch,
+        memory: None,
     });
     let compiled = if let (Some(workflow), Some(request)) = (&base, &assistance) {
         orchevia_core::generation::compile_assistance_proposal(
@@ -2362,4 +2363,83 @@ mod tests {
             .expect("blanks skipped")
             .is_empty());
     }
+}
+
+// -- Run memory (v0.5.0) ----------------------------------------------------
+
+#[tauri::command]
+pub fn list_memories(
+    state: State<AppState>,
+) -> Result<Vec<orchevia_core::run_memory::Memory>, String> {
+    state.db.list_memories()
+}
+
+#[tauri::command]
+pub fn get_memory(
+    state: State<AppState>,
+    id: String,
+) -> Result<Option<orchevia_core::run_memory::MemoryDetail>, String> {
+    state.db.memory_detail(&id)
+}
+
+#[tauri::command]
+pub fn save_memory(
+    state: State<AppState>,
+    memory: orchevia_core::run_memory::Memory,
+) -> Result<orchevia_core::run_memory::Memory, String> {
+    state.db.save_memory(&memory)
+}
+
+#[tauri::command]
+pub fn delete_memory(state: State<AppState>, id: String) -> Result<bool, String> {
+    state.db.delete_memory(&id)
+}
+
+#[tauri::command]
+pub fn delete_memory_entry(
+    state: State<AppState>,
+    memory_id: String,
+    entry_id: i64,
+) -> Result<bool, String> {
+    state.db.delete_memory_entry(&memory_id, entry_id)
+}
+
+/// What remembering a run did: the memory (created if new) and the entry,
+/// or none when the run was already in it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RememberedRun {
+    memory: orchevia_core::run_memory::Memory,
+    entry: Option<orchevia_core::run_memory::MemoryEntry>,
+}
+
+#[tauri::command]
+pub fn remember_run(
+    state: State<AppState>,
+    run_id: String,
+    memory_name: String,
+) -> Result<RememberedRun, String> {
+    let memory = state.db.ensure_memory(&memory_name)?;
+    let entry = orchevia_core::run_memory::remember_run(&state.db, &memory.id, &run_id)?;
+    let memory = state
+        .db
+        .get_memory(&memory.id)?
+        .ok_or_else(|| "That memory no longer exists.".to_string())?;
+    Ok(RememberedRun { memory, entry })
+}
+
+/// Fold older entries into the summary now, with the memory's summarizer or
+/// the given profile. Runs the CLI on a blocking thread.
+#[tauri::command]
+pub async fn summarize_memory(
+    state: State<'_, AppState>,
+    id: String,
+    profile_id: Option<String>,
+) -> Result<orchevia_core::run_memory::Memory, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        orchevia_core::run_memory::compact(&db, &id, profile_id.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Summarizing failed to join: {e}"))?
 }

@@ -1,0 +1,346 @@
+[
+  {
+    "entries": [],
+    "expected": "Memory \"Epic PAY-120\": notes Orchevia keeps between workflow runs, oldest first. Continue from them, and check details that matter before relying on them.\n\nNo runs yet: this is the first one.",
+    "memory": {
+      "budgetChars": 8000,
+      "createdAt": "2026-11-01T09:00:00Z",
+      "entryCount": 0,
+      "id": "mem-1",
+      "name": "Epic PAY-120",
+      "summary": "",
+      "updatedAt": "2026-11-01T09:00:00Z"
+    },
+    "name": "empty"
+  },
+  {
+    "entries": [
+      {
+        "createdAt": "2026-11-01T10:15:00Z",
+        "folded": false,
+        "id": 1,
+        "memoryId": "mem-1",
+        "runId": "run-1",
+        "status": "succeeded",
+        "text": "Inputs: ticket = PAY-121\nSteps:\n- Plan (AI step, succeeded):\n  Did part 1.",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-02T10:15:00Z",
+        "folded": false,
+        "id": 2,
+        "memoryId": "mem-1",
+        "runId": "run-2",
+        "status": "succeeded",
+        "text": "Inputs: ticket = PAY-122\nSteps:\n- Plan (AI step, succeeded):\n  Did part 2.",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-03T10:15:00Z",
+        "folded": false,
+        "id": 3,
+        "memoryId": "mem-1",
+        "runId": "run-3",
+        "status": "succeeded",
+        "text": "Inputs: ticket = PAY-123\nSteps:\n- Plan (AI step, succeeded):\n  Did part 3.",
+        "workflowName": "Ticket to Draft PR"
+      }
+    ],
+    "expected": "Memory \"Epic PAY-120\": notes Orchevia keeps between workflow runs, oldest first. Continue from them, and check details that matter before relying on them.\n\nSummary so far:\nGoal: ship PAY-120.\n- Done: schema\n\n--- 2026-11-01 10:15 UTC · Ticket to Draft PR · succeeded\nInputs: ticket = PAY-121\nSteps:\n- Plan (AI step, succeeded):\n  Did part 1.\n\n--- 2026-11-02 10:15 UTC · Ticket to Draft PR · succeeded\nInputs: ticket = PAY-122\nSteps:\n- Plan (AI step, succeeded):\n  Did part 2.\n\n--- 2026-11-03 10:15 UTC · Ticket to Draft PR · succeeded\nInputs: ticket = PAY-123\nSteps:\n- Plan (AI step, succeeded):\n  Did part 3.",
+    "memory": {
+      "budgetChars": 8000,
+      "createdAt": "2026-11-01T09:00:00Z",
+      "entryCount": 0,
+      "id": "mem-1",
+      "name": "Epic PAY-120",
+      "summary": "Goal: ship PAY-120.\n- Done: schema",
+      "updatedAt": "2026-11-01T09:00:00Z"
+    },
+    "name": "summary and three runs"
+  },
+  {
+    "entries": [
+      {
+        "createdAt": "2026-11-01T10:15:00Z",
+        "folded": false,
+        "id": 1,
+        "memoryId": "mem-1",
+        "runId": "run-1",
+        "status": "succeeded",
+        "text": "Inputs: n = 1\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-02T10:15:00Z",
+        "folded": false,
+        "id": 2,
+        "memoryId": "mem-1",
+        "runId": "run-2",
+        "status": "succeeded",
+        "text": "Inputs: n = 2\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-03T10:15:00Z",
+        "folded": false,
+        "id": 3,
+        "memoryId": "mem-1",
+        "runId": "run-3",
+        "status": "succeeded",
+        "text": "Inputs: n = 3\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-04T10:15:00Z",
+        "folded": false,
+        "id": 4,
+        "memoryId": "mem-1",
+        "runId": "run-4",
+        "status": "succeeded",
+        "text": "Inputs: n = 4\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-05T10:15:00Z",
+        "folded": false,
+        "id": 5,
+        "memoryId": "mem-1",
+        "runId": "run-5",
+        "status": "succeeded",
+        "text": "Inputs: n = 5\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-06T10:15:00Z",
+        "folded": false,
+        "id": 6,
+        "memoryId": "mem-1",
+        "runId": "run-6",
+        "status": "succeeded",
+        "text": "Inputs: n = 6\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-07T10:15:00Z",
+        "folded": false,
+        "id": 7,
+        "memoryId": "mem-1",
+        "runId": "run-7",
+        "status": "succeeded",
+        "text": "Inputs: n = 7\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-08T10:15:00Z",
+        "folded": false,
+        "id": 8,
+        "memoryId": "mem-1",
+        "runId": "run-8",
+        "status": "succeeded",
+        "text": "Inputs: n = 8\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-09T10:15:00Z",
+        "folded": false,
+        "id": 9,
+        "memoryId": "mem-1",
+        "runId": "run-9",
+        "status": "succeeded",
+        "text": "Inputs: n = 9\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-10T10:15:00Z",
+        "folded": false,
+        "id": 10,
+        "memoryId": "mem-1",
+        "runId": "run-10",
+        "status": "succeeded",
+        "text": "Inputs: n = 10\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-11T10:15:00Z",
+        "folded": false,
+        "id": 11,
+        "memoryId": "mem-1",
+        "runId": "run-11",
+        "status": "succeeded",
+        "text": "Inputs: n = 11\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-12T10:15:00Z",
+        "folded": false,
+        "id": 12,
+        "memoryId": "mem-1",
+        "runId": "run-12",
+        "status": "succeeded",
+        "text": "Inputs: n = 12\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-13T10:15:00Z",
+        "folded": false,
+        "id": 13,
+        "memoryId": "mem-1",
+        "runId": "run-13",
+        "status": "succeeded",
+        "text": "Inputs: n = 13\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-14T10:15:00Z",
+        "folded": false,
+        "id": 14,
+        "memoryId": "mem-1",
+        "runId": "run-14",
+        "status": "succeeded",
+        "text": "Inputs: n = 14\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "workflowName": "Ticket to Draft PR"
+      }
+    ],
+    "expected": "Memory \"Epic PAY-120\": notes Orchevia keeps between workflow runs, oldest first. Continue from them, and check details that matter before relying on them.\n\n(10 older runs left out to stay within 2000 characters.)\n\nEarlier runs, shortened:\n- 2026-11-11 10:15 UTC · Ticket to Draft PR · succeeded: Steps:\n\n--- 2026-11-12 10:15 UTC · Ticket to Draft PR · succeeded\nInputs: n = 12\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n\n--- 2026-11-13 10:15 UTC · Ticket to Draft PR · succeeded\nInputs: n = 13\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n\n--- 2026-11-14 10:15 UTC · Ticket to Draft PR · succeeded\nInputs: n = 14\nSteps:\n- Work (command, failed, exit 2):\n  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+    "memory": {
+      "budgetChars": 2000,
+      "createdAt": "2026-11-01T09:00:00Z",
+      "entryCount": 0,
+      "id": "mem-1",
+      "name": "Epic PAY-120",
+      "summary": "",
+      "updatedAt": "2026-11-01T09:00:00Z"
+    },
+    "name": "tight budget"
+  },
+  {
+    "entries": [
+      {
+        "createdAt": "2026-11-01T10:15:00Z",
+        "folded": true,
+        "id": 1,
+        "memoryId": "mem-1",
+        "runId": "run-1",
+        "status": "succeeded",
+        "text": "Run 1",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-02T10:15:00Z",
+        "folded": true,
+        "id": 2,
+        "memoryId": "mem-1",
+        "runId": "run-2",
+        "status": "succeeded",
+        "text": "Run 2",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-03T10:15:00Z",
+        "folded": false,
+        "id": 3,
+        "memoryId": "mem-1",
+        "runId": "run-3",
+        "status": "succeeded",
+        "text": "Run 3",
+        "workflowName": "Ticket to Draft PR"
+      },
+      {
+        "createdAt": "2026-11-04T10:15:00Z",
+        "folded": false,
+        "id": 4,
+        "memoryId": "mem-1",
+        "runId": "run-4",
+        "status": "succeeded",
+        "text": "Run 4",
+        "workflowName": "Ticket to Draft PR"
+      }
+    ],
+    "expected": "Memory \"Epic PAY-120\": notes Orchevia keeps between workflow runs, oldest first. Continue from them, and check details that matter before relying on them.\n\nSummary so far:\nstart sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\n…\nssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss end\n\n--- 2026-11-03 10:15 UTC · Ticket to Draft PR · succeeded\nRun 3\n\n--- 2026-11-04 10:15 UTC · Ticket to Draft PR · succeeded\nRun 4",
+    "memory": {
+      "budgetChars": 2000,
+      "createdAt": "2026-11-01T09:00:00Z",
+      "entryCount": 0,
+      "id": "mem-1",
+      "name": "Epic PAY-120",
+      "summary": "start ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss end",
+      "updatedAt": "2026-11-01T09:00:00Z"
+    },
+    "name": "long summary and folded runs"
+  },
+  {
+    "entries": [
+      {
+        "createdAt": "2026-11-01T10:15:00Z",
+        "folded": false,
+        "id": 1,
+        "memoryId": "mem-1",
+        "runId": "run-1",
+        "status": "succeeded",
+        "text": "\n\nSteps:\n- 🙂 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "workflowName": "Tâche  ✨"
+      },
+      {
+        "createdAt": "2026-11-02T10:15:00Z",
+        "folded": false,
+        "id": 2,
+        "memoryId": "mem-1",
+        "runId": "run-2",
+        "status": "failed",
+        "text": "\n\nSteps:\n- 🙂 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "workflowName": "Tâche  ✨"
+      },
+      {
+        "createdAt": "2026-11-03T10:15:00Z",
+        "folded": false,
+        "id": 3,
+        "memoryId": "mem-1",
+        "runId": "run-3",
+        "status": "succeeded",
+        "text": "\n\nSteps:\n- 🙂 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "workflowName": "Tâche  ✨"
+      },
+      {
+        "createdAt": "2026-11-04T10:15:00Z",
+        "folded": false,
+        "id": 4,
+        "memoryId": "mem-1",
+        "runId": "run-4",
+        "status": "failed",
+        "text": "\n\nSteps:\n- 🙂 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "workflowName": "Tâche  ✨"
+      },
+      {
+        "createdAt": "2026-11-05T10:15:00Z",
+        "folded": false,
+        "id": 5,
+        "memoryId": "mem-1",
+        "runId": "run-5",
+        "status": "succeeded",
+        "text": "\n\nSteps:\n- 🙂 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "workflowName": "Tâche  ✨"
+      },
+      {
+        "createdAt": "2026-11-06T10:15:00Z",
+        "folded": false,
+        "id": 6,
+        "memoryId": "mem-1",
+        "runId": "run-6",
+        "status": "failed",
+        "text": "\n\nSteps:\n- 🙂 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "workflowName": "Tâche  ✨"
+      }
+    ],
+    "expected": "Memory \"Épica ☕ 42\": notes Orchevia keeps between workflow runs, oldest first. Continue from them, and check details that matter before relying on them.\n\nSummary so far:\nRésumé 🙂 so far\n\nEarlier runs, shortened:\n- 2026-11-01 10:15 UTC · Tâche ✨ · succeeded: Steps:\n- 2026-11-02 10:15 UTC · Tâche ✨ · failed: Steps:\n- 2026-11-03 10:15 UTC · Tâche ✨ · succeeded: Steps:\n\n--- 2026-11-04 10:15 UTC · Tâche ✨ · failed\n\n\nSteps:\n- 🙂 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\n\n--- 2026-11-05 10:15 UTC · Tâche ✨ · succeeded\n\n\nSteps:\n- 🙂 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\n\n--- 2026-11-06 10:15 UTC · Tâche ✨ · failed\n\n\nSteps:\n- 🙂 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "memory": {
+      "budgetChars": 2000,
+      "createdAt": "2026-11-01T09:00:00Z",
+      "entryCount": 0,
+      "id": "mem-1",
+      "name": "  Épica   ☕ 42 ",
+      "summary": "Résumé 🙂 so far",
+      "updatedAt": "2026-11-01T09:00:00Z"
+    },
+    "name": "unicode"
+  }
+]

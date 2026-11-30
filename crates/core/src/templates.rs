@@ -2409,6 +2409,7 @@ done
             workflow.defaults = Some(crate::workflow::WorkflowDefaults {
                 repo_dir: Some(repo.to_string_lossy().into_owned()),
                 branch: None,
+                memory: None,
             });
             for node in &mut workflow.nodes {
                 if node.kind == NodeKind::Ticket || node.kind == NodeKind::Mcp {

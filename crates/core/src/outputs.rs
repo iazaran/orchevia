@@ -628,6 +628,7 @@ mod tests {
             defaults: repo.map(|r| WorkflowDefaults {
                 repo_dir: Some(r.into()),
                 branch: None,
+                memory: None,
             }),
             limits: None,
             nodes,
