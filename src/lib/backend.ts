@@ -168,6 +168,7 @@ import {
 } from './scheduler';
 import {
   allowedExternalUrl,
+  webLinkOk,
   fetchUpdateCheck,
   isNewer,
   parseVersion,
@@ -351,6 +352,13 @@ export interface Backend {
   quitApp(): Promise<void>;
   /** Open one of Orchevia's own GitHub pages in the browser. */
   openExternalUrl(url: string): Promise<void>;
+  /** Open a web or mail link the person clicked and confirmed. */
+  openLink(url: string): Promise<void>;
+  /**
+   * Save text (a run report) where the person picks in the Save dialog.
+   * Resolves to the saved path, or null when they cancelled.
+   */
+  saveTextAs(suggestedName: string, text: string): Promise<string | null>;
   /** Ask GitHub for the latest release. */
   checkForUpdate(): Promise<UpdateCheck>;
   /** Announce a newer version once (Inbox + desktop when enabled). */
@@ -735,6 +743,12 @@ class TauriBackend implements Backend {
   }
   quitApp(): Promise<void> {
     return this.invoke('quit_app');
+  }
+  openLink(url: string): Promise<void> {
+    return this.invoke('open_link', { url });
+  }
+  saveTextAs(suggestedName: string, text: string): Promise<string | null> {
+    return this.invoke('save_text_as', { suggestedName, text });
   }
   openExternalUrl(url: string): Promise<void> {
     return this.invoke('open_external_url', { url });
@@ -3730,6 +3744,28 @@ class MockBackend implements Backend {
     throw new Error('Quit is available in the desktop app.');
   }
 
+  /** The browser preview downloads the file instead of asking where. */
+  async saveTextAs(suggestedName: string, text: string): Promise<string | null> {
+    if (text.length > 5_000_000)
+      throw new Error('This text is too large to save from here.');
+    const blob = new Blob([text], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = suggestedName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    return suggestedName;
+  }
+
+  async openLink(url: string): Promise<void> {
+    if (!webLinkOk(url))
+      throw new Error('Only web (http, https) and mail links can be opened.');
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
   async openExternalUrl(url: string): Promise<void> {
     if (!allowedExternalUrl(url))
       throw new Error("Only Orchevia's own GitHub pages can be opened.");
@@ -4212,7 +4248,8 @@ class MockBackend implements Backend {
     return this.compactMockMemory(id, profileId);
   }
   /** The browser preview has no window to close: nothing ever asks. */
-  onQuitRequested(): () => void {
+  onQuitRequested(handler: (running: number) => void): () => void {
+    void handler;
     return () => undefined;
   }
   async cancelQuit(): Promise<void> {

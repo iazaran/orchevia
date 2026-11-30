@@ -306,6 +306,8 @@ fn main() {
             commands::quit_app,
             commands::cancel_quit,
             commands::open_external_url,
+            commands::open_link,
+            commands::save_text_as,
             commands::record_update_notice,
             commands::list_watchers,
             commands::save_watcher,

@@ -858,6 +858,12 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     orchevia_core::desktop::open_external(&url)
 }
 
+/// Open a web or mail link the person clicked (and confirmed) in the app.
+#[tauri::command]
+pub fn open_link(url: String) -> Result<(), String> {
+    orchevia_core::desktop::open_web_link(&url)
+}
+
 /// Announce an available release once: Inbox entry, plus a desktop
 /// notification when system notifications are on.
 #[tauri::command]
@@ -2466,4 +2472,54 @@ pub async fn summarize_memory(
     })
     .await
     .map_err(|e| format!("Summarizing failed to join: {e}"))?
+}
+
+/// Save text the app shows (a run report) to a file the person picks in the
+/// system's Save dialog. The path never comes from the page. `None` when the
+/// dialog was cancelled.
+#[tauri::command]
+pub async fn save_text_as(
+    app: tauri::AppHandle,
+    suggested_name: String,
+    text: String,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if text.len() > 5_000_000 {
+        return Err("This text is too large to save from here.".into());
+    }
+    let mut name: String = suggested_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "-_. ".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(120)
+        .collect();
+    name = name.trim().trim_start_matches('.').to_string();
+    if name.is_empty() {
+        name = "report.md".into();
+    }
+    if !name.to_ascii_lowercase().ends_with(".md") {
+        name.push_str(".md");
+    }
+    let chosen = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_file_name(&name)
+            .add_filter("Markdown", &["md"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("The Save dialog failed: {e}"))?;
+    let Some(chosen) = chosen else {
+        return Ok(None);
+    };
+    let path = chosen
+        .into_path()
+        .map_err(|e| format!("Cannot save there: {e}"))?;
+    std::fs::write(&path, text).map_err(|e| format!("Could not save the file: {e}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
