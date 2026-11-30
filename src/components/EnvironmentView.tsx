@@ -54,7 +54,13 @@ function isMediaTool(id: string): boolean {
  * Where steps without a folder of their own run: `<root>/<Workflow name> (<id>)`,
  * `~/Documents/Orchevia` unless a folder is chosen here.
  */
-function WorkspaceSection(): React.JSX.Element {
+/** Where folderless steps run; Environment and the setup wizard both show it. */
+export function WorkspaceSection({
+  idPrefix = 'env',
+}: {
+  /** Keeps ids unique when the wizard shows it over Environment. */
+  idPrefix?: string;
+}): React.JSX.Element {
   const workspaceRoot = useAppStore((s) => s.workspaceRoot);
   const refreshWorkspaceRoot = useAppStore((s) => s.refreshWorkspaceRoot);
   const [saved, setSaved] = useState<string | null>(null);
@@ -99,8 +105,12 @@ function WorkspaceSection(): React.JSX.Element {
       });
   };
   return (
-    <section id="env-workspace" aria-labelledby="env-workspace-title" tabIndex={-1}>
-      <h2 id="env-workspace-title" className="section-title">
+    <section
+      id={`${idPrefix}-workspace`}
+      aria-labelledby={`${idPrefix}-workspace-title`}
+      tabIndex={-1}
+    >
+      <h2 id={`${idPrefix}-workspace-title`} className="section-title">
         Workspace
       </h2>
       <p className="field-hint section-hint">
@@ -122,7 +132,7 @@ function WorkspaceSection(): React.JSX.Element {
       )}
       <div>
         <DirPicker
-          id="workspace-root"
+          id={idPrefix === 'env' ? 'workspace-root' : `${idPrefix}-workspace-root`}
           label="Workspace folder (blank = Documents/Orchevia in your home folder)"
           value={value}
           placeholder={workspaceRoot ?? '/path/to/folder'}
@@ -611,7 +621,7 @@ function dismissedUpdates(): string[] {
  * from an older setup, and its tool list and check, each shown on request and
  * hidden again with the same button.
  */
-function McpServerCard({
+export function McpServerCard({
   server,
   onEdit,
   onDelete,
@@ -1151,17 +1161,20 @@ function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
   );
 }
 
-function McpEditor({
+export function McpEditor({
   initial,
   servers,
   onCancel,
   onSave,
+  idPrefix = 'mcp',
 }: {
   initial: McpServerConfig;
   /** Saved servers, so the setup list can leave out what is already set up. */
   servers: McpServerConfig[];
   onCancel: () => void;
   onSave: (s: McpServerConfig) => void;
+  /** Keeps field ids unique when the wizard shows the editor. */
+  idPrefix?: string;
 }): React.JSX.Element {
   const [form, setForm] = useState<McpServerConfig>(initial);
   const isNew = initial.name.trim() === '' && initial.command.trim() === '';
@@ -1222,11 +1235,11 @@ function McpEditor({
       </div>
       {preset !== undefined && <McpPresetGuide preset={preset} />}
       <div className="field">
-        <label className="field-label" htmlFor="mcp-name">
+        <label className="field-label" htmlFor={`${idPrefix}-name`}>
           Name
         </label>
         <input
-          id="mcp-name"
+          id={`${idPrefix}-name`}
           className="input"
           value={form.name}
           placeholder="My server"
@@ -1237,11 +1250,11 @@ function McpEditor({
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div className="field">
-          <label className="field-label" htmlFor="mcp-cmd">
+          <label className="field-label" htmlFor={`${idPrefix}-cmd`}>
             Command
           </label>
           <input
-            id="mcp-cmd"
+            id={`${idPrefix}-cmd`}
             className="input input-mono"
             value={form.command}
             placeholder="npx / uvx / docker / /path/to/server"
@@ -1251,11 +1264,11 @@ function McpEditor({
           />
         </div>
         <div className="field">
-          <label className="field-label" htmlFor="mcp-enabled">
+          <label className="field-label" htmlFor={`${idPrefix}-enabled`}>
             State
           </label>
           <select
-            id="mcp-enabled"
+            id={`${idPrefix}-enabled`}
             className="input"
             value={form.enabled ? 'on' : 'off'}
             onChange={(e) => {
@@ -1268,11 +1281,11 @@ function McpEditor({
         </div>
       </div>
       <div className="field">
-        <label className="field-label" htmlFor="mcp-args">
+        <label className="field-label" htmlFor={`${idPrefix}-args`}>
           Arguments (one per line, no secrets)
         </label>
         <LinesTextarea
-          id="mcp-args"
+          id={`${idPrefix}-args`}
           rows={Math.min(8, Math.max(2, form.args.length))}
           value={form.args}
           onChange={(args) => {
