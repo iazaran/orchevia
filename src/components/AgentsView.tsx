@@ -334,20 +334,22 @@ export function AgentsView(): React.JSX.Element {
             return (
               <div key={p.id} className="tool-card profile-card">
                 <div className="profile-head">
-                  <div>
+                  <div className="profile-title">
                     <h3 style={{ margin: 0 }}>{p.name}</h3>
                     <div className="profile-sub">
-                      {ADAPTER_LABELS[p.adapter]}
-                      {p.role !== undefined && p.role !== '' && ` · ${p.role} role`}
+                      <span>
+                        {ADAPTER_LABELS[p.adapter]}
+                        {p.role !== undefined && p.role !== '' && ` · ${p.role} role`}
+                      </span>
+                      <span
+                        className={`status-pill ${statusClass}`}
+                        title={effectiveExecutable(p)}
+                      >
+                        {statusText}
+                      </span>
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <span
-                      className={`status-pill ${statusClass}`}
-                      title={effectiveExecutable(p)}
-                    >
-                      {statusText}
-                    </span>
                     <button
                       className="btn btn-ghost"
                       style={{ padding: '4px 10px' }}

@@ -124,7 +124,7 @@ it('fills the sidebar theme switch with three equal options', () => {
   }
 });
 
-it('lines every page title and body up in one column, full width up to the page cap', () => {
+it('lines every page title and body up in one full-width column', () => {
   // v0.4.0 capped some panels at 760, 980 or 1100 px and left others full
   // width, so pages looked left-aligned on one screen and stretched on the next.
   const { container } = render(
@@ -135,11 +135,11 @@ it('lines every page title and body up in one column, full width up to the page 
     </div>,
   );
   const view = container.firstElementChild as HTMLElement;
-  // The title bar and the view use the same gutter, worked out once on .main:
-  // 24 px, or whatever centres a --page-max column on a wide window.
-  expect(rule('.main')).toContain(
-    '--page-gutter: max(24px, calc((100% - var(--page-max)) / 2))',
-  );
+  // The title bar and the view use the same gutter, set once on .main. No page
+  // is capped and centred any more: every one fills the window like Workflows.
+  expect(rule('.main')).toContain('--page-gutter: 24px');
+  expect(css).not.toContain('--page-max');
+  expect(css).not.toMatch(/\.workflow-topbar \{[^}]*padding/);
   expect(rule('.view')).toMatch(/padding: 24px var\(--page-gutter\) 32px/);
   expect(rule('.topbar')).toMatch(/padding: 12px var\(--page-gutter\)/);
   expect(rule('.update-banner')).toContain('var(--page-gutter)');

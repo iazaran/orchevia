@@ -297,8 +297,8 @@ textarea {
 }
 
 .main {
-  /* The page column's side padding (see .view). */
-  --page-gutter: max(24px, calc((100% - var(--page-max)) / 2));
+  /* The page column's side padding (see .view): the same on every page. */
+  --page-gutter: 24px;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -485,15 +485,14 @@ textarea {
    corner buttons) stay inside the view's scroll area instead of stretching
    the window below the app. */
 /*
- * One layout for every view (v0.4.1): the page title and the page body share
- * one column. It fills the window up to --page-max and is centred beyond it,
- * so no page sits against the left edge with empty space on the right. Cards,
- * panels, lists and tables use the column's full width; only running text
+ * One layout for every view (v0.5.0): the page title and the page body share
+ * one column that fills the window, as the Workflows editor always did, with
+ * the same 24 px gutter on every page. Cards, panels, lists and tables use the
+ * column's full width (grids add columns on wide windows); only running text
  * keeps a readable line length (--measure).
  */
 :root {
   --measure: 760px;
-  --page-max: 1360px;
 }
 .view {
   position: relative;
@@ -2448,15 +2447,23 @@ details[open] > .gen-summary::after {
   gap: 10px;
 }
 
-.profile-head .status-pill {
-  flex-shrink: 0;
-  margin-top: 2px;
+/* The name keeps the card's width; status sits with the CLI and role. */
+.profile-title {
+  min-width: 0;
 }
 
 .profile-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   font-size: 12px;
   color: var(--text-2);
-  margin-top: 2px;
+  margin-top: 4px;
+}
+
+.profile-sub .status-pill {
+  flex-shrink: 0;
 }
 
 .profile-facts {
@@ -2798,11 +2805,6 @@ details[open] > .gen-summary::after {
 
 /* The editor below is full-bleed, so its title bar keeps the plain gutter
    instead of the centred page column. */
-.topbar.workflow-topbar {
-  padding-left: 24px;
-  padding-right: 24px;
-}
-
 /* Editor actions retain their right edge when the header wraps. */
 .workflow-topbar .topbar-actions {
   justify-content: flex-end;
@@ -5675,10 +5677,10 @@ details[open] > .gen-summary::after {
   color: var(--accent);
 }
 
-/* Kinds of work. */
+/* Kinds of work: the five cards share the row, however wide the window. */
 .home-kinds {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 14px;
 }
 .home-kind {
