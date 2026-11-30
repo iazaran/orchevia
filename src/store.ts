@@ -73,6 +73,7 @@ export type View =
   | 'automations'
   | 'templates'
   | 'memory'
+  | 'runMemory'
   | 'usage';
 
 export interface WorkflowSaveState {
@@ -124,6 +125,9 @@ interface AppState {
    */
   pendingIntent: WorkflowIntent | null;
   setPendingIntent: (intent: WorkflowIntent | null) => void;
+  /** A memory the Memory page shows when it opens (from Runs or a run's chip). */
+  pendingMemoryId: string | null;
+  setPendingMemoryId: (id: string | null) => void;
   mcpServers: McpServerConfig[];
   githubState: GitHubState | null;
   schedules: Schedule[];
@@ -244,6 +248,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   templateQuery: '',
   setTemplateQuery: (templateQuery) => {
     set({ templateQuery });
+  },
+  pendingMemoryId: null,
+  setPendingMemoryId: (pendingMemoryId) => {
+    set({ pendingMemoryId });
   },
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {

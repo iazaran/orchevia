@@ -23,6 +23,7 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'automations', label: 'Automations', icon: 'automations' },
   { id: 'agents', label: 'Agents', icon: 'agents' },
   { id: 'memory', label: 'Playbooks', icon: 'playbooks' },
+  { id: 'runMemory', label: 'Memory', icon: 'memory' },
   { id: 'environment', label: 'Environment', icon: 'environment' },
   { id: 'usage', label: 'Usage & costs', icon: 'usage' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },

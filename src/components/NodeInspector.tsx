@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { ADAPTER_LABELS, referencedVariables } from '../lib/agents';
 import { parseCondition, renderCondition, type ConditionOp } from '../lib/conditions';
@@ -8,6 +8,7 @@ import {
   commandWorkingFolder,
   scriptPathFromPicked,
   setWorkflowDefaults,
+  setWorkflowMemory,
   commandModeBlocker,
   isPublicationStep,
   toCommandMode,
@@ -26,6 +27,7 @@ import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { Segmented } from './Segmented';
 import { workspaceFolder } from '../lib/outputs';
+import { cleanMemoryName } from '../lib/run-memory';
 
 /** Kinds of step that can publish (the rest only route or wait). */
 const WORKING_KINDS = new Set(['command', 'agent', 'git', 'github', 'ticket', 'mcp']);
@@ -1231,6 +1233,7 @@ export function NodeInspector(): React.JSX.Element | null {
             }
           />
         </div>
+        <WorkflowMemoryField workflow={workflow} onChange={updateActiveWorkflow} />
         <div className="field">
           <span className="field-label">Nodes</span>
           <span className="field-hint">
@@ -1867,6 +1870,23 @@ export function NodeInspector(): React.JSX.Element | null {
               can increase cost.
             </span>
           </div>
+          <label className="field-hint inspector-check">
+            <input
+              type="checkbox"
+              checked={node.config.includeMemory !== false}
+              onChange={(e) => {
+                const config = { ...node.config };
+                if (e.target.checked) delete config.includeMemory;
+                else config.includeMemory = false;
+                patch(config, node.label);
+              }}
+            />{' '}
+            Include the run’s memory
+          </label>
+          <span className="field-hint">
+            When a run continues a memory, this step’s prompt ends with what earlier runs
+            did. Turn it off for steps that do not need it, such as a quick check.
+          </span>
           <details>
             <summary>
               Context from completed nodes ({String(node.config.contextRefs?.length ?? 0)}{' '}
@@ -2200,5 +2220,71 @@ export function NodeInspector(): React.JSX.Element | null {
         </div>
       )}
     </aside>
+  );
+}
+
+/** The memory a workflow's runs continue unless the start form picks another. */
+function WorkflowMemoryField({
+  workflow,
+  onChange,
+}: {
+  workflow: Workflow;
+  onChange: (workflow: Workflow) => void;
+}): React.JSX.Element {
+  const [names, setNames] = useState<string[]>([]);
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getBackend()
+      .listMemories()
+      .then((list) => {
+        if (alive) setNames(list.map((m) => m.name));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const saved = workflow.defaults?.memory ?? '';
+  const value = draft ?? saved;
+  let problem: string | null = null;
+  try {
+    // Variables are filled in at run start; check what is left of the name.
+    if (value.trim() !== '' && !value.includes('{{')) cleanMemoryName(value);
+  } catch (error) {
+    problem = errorMessage(error);
+  }
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor="wf-memory">
+        Memory (optional)
+      </label>
+      <input
+        id="wf-memory"
+        className="input"
+        list="wf-memory-names"
+        value={value}
+        placeholder="e.g. Epic {{input.epic}}"
+        aria-invalid={problem !== null}
+        onChange={(e) => {
+          setDraft(e.target.value);
+        }}
+        onBlur={() => {
+          if (draft === null) return;
+          if (problem === null && draft.trim() !== saved.trim())
+            onChange(setWorkflowMemory(workflow, draft));
+          if (problem === null) setDraft(null);
+        }}
+      />
+      <datalist id="wf-memory-names">
+        {names.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+      <span className="field-hint">
+        {problem ??
+          'Runs continue this memory: AI steps read what earlier runs did, and each run adds its own notes when it ends. Use {{input.…}} for one memory per ticket or epic. The start form can pick another or none.'}
+      </span>
+    </div>
   );
 }

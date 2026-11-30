@@ -25,6 +25,31 @@ import {
   type WorkflowLimits,
 } from '../lib/workflow';
 import { JsonEditor } from './JsonEditor';
+import { memoryNameKey, resolveRunMemoryName, type Memory } from '../lib/run-memory';
+
+/** What the memory field means for this run, in one sentence. */
+function memoryHint(
+  workflow: Workflow,
+  value: string,
+  inputs: Record<string, string>,
+  memories: Memory[],
+): string {
+  let name: string | null;
+  try {
+    name = resolveRunMemoryName(workflow, value, inputs);
+  } catch (error) {
+    return errorMessage(error);
+  }
+  if (name === null)
+    return value.trim() === ''
+      ? 'No memory: this run starts fresh. Pick or type one to carry what earlier runs did into its AI steps.'
+      : 'No memory for these inputs: the name needs a value that is still blank.';
+  const key = memoryNameKey(name);
+  const found = memories.find((m) => memoryNameKey(m.name) === key);
+  if (found === undefined)
+    return `Starts the memory “${name}”: later runs that continue it read what this one did.`;
+  return `Continues “${found.name}” (${String(found.entryCount)} run${found.entryCount === 1 ? '' : 's'} so far): its AI steps read what they did, and this run’s notes are added when it ends.`;
+}
 
 /**
  * One floating start-run form for live and dry runs (v0.1.14). Inputs and
@@ -80,6 +105,20 @@ export function StartRunDialog({
   const [subagents, setSubagents] = useState('');
   const [spend, setSpend] = useState('');
   const [ignoreSaved, setIgnoreSaved] = useState(false);
+  const [memory, setMemory] = useState(workflow.defaults?.memory ?? '');
+  const [memories, setMemories] = useState<Memory[]>([]);
+  useEffect(() => {
+    let alive = true;
+    getBackend()
+      .listMemories()
+      .then((list) => {
+        if (alive) setMemories(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [setupIssues, setSetupIssues] = useState<ValidationIssue[]>([]);
   const [busy, setBusy] = useState(false);
@@ -124,6 +163,11 @@ export function StartRunDialog({
         if (subagents.trim() !== '') overrides.maxSubagents = Number(subagents);
         if (spend.trim() !== '') overrides.spendLimitUsd = Number(spend);
         if (ignoreSaved) overrides.ignoreSavedLimits = true;
+        // Throws on a name that cannot be one. Sent only when it differs from
+        // the workflow's own, so a blank choice means "no memory" for this run.
+        resolveRunMemoryName(workflow, memory, inputs);
+        if (memory.trim() !== (workflow.defaults?.memory ?? '').trim())
+          overrides.memory = memory.trim();
         options = overrides;
       }
       validateRunOptions(workflow, options);
@@ -264,6 +308,33 @@ export function StartRunDialog({
           </div>
         );
       })}
+      {!dryRun && (
+        <div className="field">
+          <label className="field-label" htmlFor="start-run-memory">
+            Memory (optional)
+          </label>
+          <input
+            id="start-run-memory"
+            className="input"
+            list="start-run-memories"
+            value={memory}
+            placeholder="None"
+            disabled={busy}
+            aria-describedby="start-run-memory-hint"
+            onChange={(e) => {
+              setMemory(e.target.value);
+            }}
+          />
+          <datalist id="start-run-memories">
+            {memories.map((m) => (
+              <option key={m.id} value={m.name} />
+            ))}
+          </datalist>
+          <span className="field-hint" id="start-run-memory-hint">
+            {memoryHint(workflow, memory, inputs, memories)}
+          </span>
+        </div>
+      )}
       {dryRun ? (
         <div className="field">
           <label className="field-label" htmlFor="run-fixtures">

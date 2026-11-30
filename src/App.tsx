@@ -9,6 +9,7 @@ import { ThemeToggle, useTheme } from './components/ThemeToggle';
 import { AutomationsView } from './components/AutomationsView';
 import { EnvironmentView } from './components/EnvironmentView';
 import { MemoryView } from './components/MemoryView';
+import { RunMemoryView } from './components/RunMemoryView';
 import { RunsView } from './components/RunsView';
 import { TemplatesView } from './components/TemplatesView';
 import { UsageView } from './components/UsageView';
@@ -31,6 +32,7 @@ const NAV: { id: View; label: string; icon: IconName }[] = [
   { id: 'templates', label: 'Templates', icon: 'templates' },
   { id: 'automations', label: 'Automations', icon: 'automations' },
   { id: 'memory', label: 'Playbooks', icon: 'playbooks' },
+  { id: 'runMemory', label: 'Memory', icon: 'memory' },
   { id: 'runs', label: 'Runs', icon: 'runs' },
   { id: 'environment', label: 'Environment', icon: 'environment' },
   { id: 'usage', label: 'Usage & costs', icon: 'usage' },
@@ -279,6 +281,7 @@ export function App(): React.JSX.Element {
           {view === 'automations' && <AutomationsView />}
           {view === 'inbox' && <InboxView />}
           {view === 'memory' && <MemoryView />}
+          {view === 'runMemory' && <RunMemoryView />}
           {view === 'runs' && <RunsView />}
           {view === 'environment' && <EnvironmentView />}
           {view === 'usage' && <UsageView />}

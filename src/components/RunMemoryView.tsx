@@ -1,0 +1,694 @@
+import { useCallback, useEffect, useState } from 'react';
+import { getBackend } from '../lib/backend';
+import { errorMessage } from '../lib/errors';
+import {
+  MEMORY_DEFAULT_BUDGET_CHARS,
+  MEMORY_MAX_BUDGET_CHARS,
+  MEMORY_MIN_BUDGET_CHARS,
+  memoryProblem,
+  type Memory,
+  type MemoryDetail,
+  type MemoryEntry,
+} from '../lib/run-memory';
+import { formatRelative, formatTime } from '../lib/time';
+import { useAppStore } from '../store';
+import { confirmDialog } from './ConfirmDialog';
+import { CloseButton } from './CloseButton';
+import { Modal } from './Modal';
+import { Notice, useNoticeMessage } from './Notice';
+
+/** A memory's editable settings, compared with what is saved. */
+interface Draft {
+  name: string;
+  summary: string;
+  budget: string;
+  summarizer: string;
+}
+
+function draftOf(memory: Memory): Draft {
+  return {
+    name: memory.name,
+    summary: memory.summary,
+    budget: String(memory.budgetChars),
+    summarizer: memory.summarizerProfileId ?? '',
+  };
+}
+
+function newMemoryId(): string {
+  return `mem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * Run memory (v0.5.0): named notebooks of what earlier runs did. Runs that
+ * continue one hand it to their AI steps and add their own notes when they
+ * end; older notes fold into an editable summary.
+ */
+export function RunMemoryView(): React.JSX.Element {
+  const profiles = useAppStore((s) => s.profiles);
+  const openRunInRuns = useAppStore((s) => s.openRunInRuns);
+  const [memories, setMemories] = useState<Memory[] | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<MemoryDetail | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [summarizing, setSummarizing] = useState(false);
+  const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
+
+  const loadList = useCallback(async (): Promise<Memory[]> => {
+    const list = await getBackend().listMemories();
+    setMemories(list);
+    return list;
+  }, []);
+  const loadDetail = useCallback(async (id: string): Promise<void> => {
+    const next = await getBackend().getMemory(id);
+    setDetail(next);
+    setDraft(next === null ? null : draftOf(next.memory));
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    getBackend()
+      .listMemories()
+      .then((list) => {
+        if (!alive) return;
+        setMemories(list);
+        // Runs and other pages ask for a memory by setting it before opening.
+        const wanted = useAppStore.getState().pendingMemoryId;
+        const first = list.find((m) => m.id === wanted) ?? list[0];
+        if (wanted !== null) useAppStore.getState().setPendingMemoryId(null);
+        if (first !== undefined) setSelectedId(first.id);
+      })
+      .catch((err: unknown) => {
+        if (alive) {
+          setMemories([]);
+          setMessage(errorMessage(err), 'error');
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [setMessage]);
+
+  useEffect(() => {
+    if (selectedId === null) return;
+    let alive = true;
+    getBackend()
+      .getMemory(selectedId)
+      .then((next) => {
+        if (!alive) return;
+        setDetail(next);
+        setDraft(next === null ? null : draftOf(next.memory));
+      })
+      .catch((err: unknown) => {
+        if (alive) setMessage(errorMessage(err), 'error');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selectedId, setMessage]);
+
+  const refresh = (): void => {
+    void loadList()
+      .then(async () => {
+        if (selectedId !== null) await loadDetail(selectedId);
+      })
+      .catch((err: unknown) => {
+        setMessage(errorMessage(err), 'error');
+      });
+  };
+
+  // A detail from an earlier selection is never shown for another one.
+  const shown = detail !== null && detail.memory.id === selectedId ? detail : null;
+  const memory = shown?.memory;
+  const dirty =
+    memory !== undefined &&
+    draft !== null &&
+    (draft.name.trim() !== memory.name ||
+      draft.summary.trim() !== memory.summary.trim() ||
+      draft.budget.trim() !== String(memory.budgetChars) ||
+      draft.summarizer !== (memory.summarizerProfileId ?? ''));
+  const pending: Memory | null =
+    memory === undefined || draft === null
+      ? null
+      : {
+          ...memory,
+          name: draft.name,
+          summary: draft.summary,
+          budgetChars: Number(draft.budget),
+          ...(draft.summarizer === '' ? {} : { summarizerProfileId: draft.summarizer }),
+        };
+  if (pending !== null && draft?.summarizer === '') delete pending.summarizerProfileId;
+  const problem = pending === null || !dirty ? null : memoryProblem(pending);
+
+  const confirmLeave = async (): Promise<boolean> =>
+    !dirty ||
+    confirmDialog({
+      title: 'Discard unsaved changes?',
+      message: 'Your edits to this memory are not saved.',
+      confirmLabel: 'Discard',
+      danger: true,
+    });
+
+  const select = (id: string): void => {
+    if (id === selectedId) return;
+    void confirmLeave().then((ok) => {
+      if (ok) setSelectedId(id);
+    });
+  };
+
+  const save = (): void => {
+    if (pending === null || problem !== null) return;
+    setBusy(true);
+    void getBackend()
+      .saveMemory(pending)
+      .then(async (saved) => {
+        await loadList();
+        await loadDetail(saved.id);
+        setMessage(`Saved '${saved.name}'.`);
+      })
+      .catch((err: unknown) => {
+        setMessage(errorMessage(err), 'error');
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
+  const create = (): void => {
+    const candidate: Memory = {
+      id: newMemoryId(),
+      name: newName,
+      summary: '',
+      budgetChars: MEMORY_DEFAULT_BUDGET_CHARS,
+      entryCount: 0,
+      createdAt: '',
+      updatedAt: '',
+    };
+    const issue = memoryProblem(candidate);
+    if (issue !== null) {
+      setMessage(issue, 'error');
+      return;
+    }
+    setBusy(true);
+    void getBackend()
+      .saveMemory(candidate)
+      .then(async (saved) => {
+        await loadList();
+        setSelectedId(saved.id);
+        setCreating(false);
+        setNewName('');
+        setMessage(
+          `Created '${saved.name}'. Pick it in the start form, or set it as a workflow’s memory.`,
+        );
+      })
+      .catch((err: unknown) => {
+        setMessage(errorMessage(err), 'error');
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
+  const remove = (): void => {
+    if (memory === undefined) return;
+    void confirmDialog({
+      title: `Delete the memory '${memory.name}'?`,
+      message: `Its summary and ${String(memory.entryCount)} run note${memory.entryCount === 1 ? '' : 's'} are deleted. Runs and workflows stay. A workflow that names this memory starts a new, empty one on its next run.`,
+      confirmLabel: 'Delete memory',
+      danger: true,
+    }).then(async (ok) => {
+      if (!ok) return;
+      try {
+        await getBackend().deleteMemory(memory.id);
+        const list = await loadList();
+        setSelectedId(list[0]?.id ?? null);
+        setMessage(`Deleted '${memory.name}'.`);
+      } catch (err) {
+        setMessage(errorMessage(err), 'error');
+      }
+    });
+  };
+
+  const removeEntry = (entry: MemoryEntry): void => {
+    void confirmDialog({
+      title: 'Delete this run’s notes?',
+      message: `The notes from ${entry.workflowName} (${formatTime(entry.createdAt)}) leave this memory. The run itself stays in Runs.`,
+      confirmLabel: 'Delete notes',
+      danger: true,
+    }).then(async (ok) => {
+      if (!ok) return;
+      try {
+        await getBackend().deleteMemoryEntry(entry.memoryId, entry.id);
+        await loadList();
+        await loadDetail(entry.memoryId);
+      } catch (err) {
+        setMessage(errorMessage(err), 'error');
+      }
+    });
+  };
+
+  const summarize = (): void => {
+    if (memory === undefined) return;
+    setSummarizing(true);
+    const profileId = draft?.summarizer !== '' ? draft?.summarizer : undefined;
+    void getBackend()
+      .summarizeMemory(memory.id, profileId)
+      .then(async () => {
+        await loadList();
+        await loadDetail(memory.id);
+        setMessage('Older runs are folded into the summary. Review it below.');
+      })
+      .catch((err: unknown) => {
+        setMessage(errorMessage(err), 'error');
+      })
+      .finally(() => {
+        setSummarizing(false);
+      });
+  };
+
+  const openRun = (runId: string): void => {
+    void openRunInRuns(runId)
+      .then((opened) => {
+        if (!opened) setMessage('That run is no longer in Runs.', 'warn');
+      })
+      .catch((err: unknown) => {
+        setMessage(errorMessage(err), 'error');
+      });
+  };
+
+  const entries = [...(shown?.entries ?? [])].reverse();
+  const open = (shown?.entries ?? []).filter((e) => !e.folded).length;
+  const previewLength = Array.from(shown?.preview ?? '').length;
+
+  return (
+    <>
+      <div className="topbar">
+        <h1>Memory</h1>
+        <span className="topbar-sub">
+          What earlier runs did, carried into the next ones.
+        </span>
+        <div className="topbar-actions">
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setCreating(true);
+            }}
+          >
+            + New memory
+          </button>
+          <button className="btn" onClick={refresh}>
+            Refresh
+          </button>
+        </div>
+      </div>
+      <div className="view memory-view">
+        {message !== null && (
+          <Notice
+            variant={messageVariant}
+            eventId={messageEvent}
+            onDismiss={() => {
+              setMessage(null);
+            }}
+          >
+            {message}
+          </Notice>
+        )}
+        <section className="playbook-intro" aria-labelledby="memory-intro-title">
+          <div>
+            <h2 id="memory-intro-title">Continue work across runs</h2>
+            <p>
+              A memory keeps what runs did: their inputs, what each step reported, the
+              files agents changed and the links they opened. Runs that continue it hand
+              it to every AI step, so an epic can move ticket by ticket, or a weekly
+              digest can skip what it covered last week. Everything stays on this
+              computer, and you can read, edit or delete any of it.
+            </p>
+          </div>
+          <ol className="playbook-steps">
+            <li>
+              <strong>Pick a memory when a run starts</strong>
+              <span>
+                Or give a workflow one in its settings, such as{' '}
+                <code>Epic {'{{input.epic}}'}</code>.
+              </span>
+            </li>
+            <li>
+              <strong>AI steps read it</strong>
+              <span>The newest runs in full, older ones shortened, within a budget.</span>
+            </li>
+            <li>
+              <strong>Older runs fold into a summary</strong>
+              <span>Automatically with a summarizer profile, or when you choose.</span>
+            </li>
+          </ol>
+        </section>
+
+        {memories === null ? (
+          <p className="field-hint">Loading memories…</p>
+        ) : memories.length === 0 ? (
+          <div className="empty-state">
+            <h2>No memories yet</h2>
+            <p>
+              Type a name in a run’s start form, give a workflow a memory, or create one
+              here.
+            </p>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                setCreating(true);
+              }}
+            >
+              + New memory
+            </button>
+          </div>
+        ) : (
+          <div className="memory-layout">
+            <nav className="memory-list" aria-label="Memories">
+              {memories.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`memory-list-item${m.id === selectedId ? ' selected' : ''}`}
+                  aria-current={m.id === selectedId ? 'true' : undefined}
+                  onClick={() => {
+                    select(m.id);
+                  }}
+                >
+                  <span className="memory-list-name">{m.name}</span>
+                  <span className="memory-list-meta">
+                    {m.entryCount} run{m.entryCount === 1 ? '' : 's'}
+                    {m.lastEntryAt !== undefined && (
+                      <span title={formatTime(m.lastEntryAt)}>
+                        {' '}
+                        · {formatRelative(m.lastEntryAt)}
+                      </span>
+                    )}
+                  </span>
+                  {m.summarizerProfileId !== undefined && (
+                    <span className="tag tag-blue">Auto-summary</span>
+                  )}
+                </button>
+              ))}
+            </nav>
+
+            {memory === undefined || draft === null ? (
+              <div className="run-details-empty">
+                <h2>Pick a memory</h2>
+                <p>See what its runs did and what the next run will read.</p>
+              </div>
+            ) : (
+              <div className="memory-detail">
+                <section className="card" aria-labelledby="memory-settings-title">
+                  <header className="card-head">
+                    <h2 id="memory-settings-title">{memory.name}</h2>
+                    <button
+                      className="btn btn-ghost danger-hover"
+                      disabled={busy}
+                      onClick={remove}
+                    >
+                      Delete memory
+                    </button>
+                  </header>
+                  <div className="memory-settings">
+                    <div className="field">
+                      <label className="field-label" htmlFor="memory-name">
+                        Name
+                      </label>
+                      <input
+                        id="memory-name"
+                        className="input"
+                        value={draft.name}
+                        onChange={(e) => {
+                          setDraft({ ...draft, name: e.target.value });
+                        }}
+                      />
+                      <span className="field-hint">
+                        Workflows and start forms find it by this name.
+                      </span>
+                    </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="memory-budget">
+                        Characters a run reads
+                      </label>
+                      <input
+                        id="memory-budget"
+                        className="input"
+                        type="number"
+                        min={MEMORY_MIN_BUDGET_CHARS}
+                        max={MEMORY_MAX_BUDGET_CHARS}
+                        step={500}
+                        value={draft.budget}
+                        onChange={(e) => {
+                          setDraft({ ...draft, budget: e.target.value });
+                        }}
+                      />
+                      <span className="field-hint">
+                        {String(MEMORY_MIN_BUDGET_CHARS)}–
+                        {String(MEMORY_MAX_BUDGET_CHARS)}; about four characters a token.
+                        Each AI step reads up to this much.
+                      </span>
+                    </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="memory-summarizer">
+                        Summarize older runs with
+                      </label>
+                      <select
+                        id="memory-summarizer"
+                        className="input"
+                        value={draft.summarizer}
+                        onChange={(e) => {
+                          setDraft({ ...draft, summarizer: e.target.value });
+                        }}
+                      >
+                        <option value="">Nobody: shorten older runs to one line</option>
+                        {profiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="field-hint">
+                        With a profile, a run that pushes the memory past its budget asks
+                        that CLI to fold the older runs into the summary (one short prompt
+                        on your plan).
+                      </span>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="memory-summary">
+                      Summary
+                    </label>
+                    <textarea
+                      id="memory-summary"
+                      className="textarea"
+                      rows={6}
+                      value={draft.summary}
+                      placeholder="The goal, decisions so far, what is open. Runs read this first."
+                      onChange={(e) => {
+                        setDraft({ ...draft, summary: e.target.value });
+                      }}
+                    />
+                    <span className="field-hint">
+                      Yours to edit. A summarizer rewrites it to include older runs; your
+                      words stay unless you change them.
+                    </span>
+                  </div>
+                  {memory.lastCompactionError !== undefined && (
+                    <Notice variant="warn">
+                      The last automatic summary failed: {memory.lastCompactionError}.
+                      Runs still read the memory, with older runs shortened.
+                    </Notice>
+                  )}
+                  {problem !== null && <p className="form-error">{problem}</p>}
+                  <div className="section-actions">
+                    <button
+                      className="btn btn-primary"
+                      disabled={!dirty || problem !== null || busy}
+                      onClick={save}
+                    >
+                      Save
+                    </button>
+                    {dirty && (
+                      <button
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => {
+                          setDraft(draftOf(memory));
+                        }}
+                      >
+                        Discard changes
+                      </button>
+                    )}
+                    <button
+                      className="btn"
+                      disabled={
+                        summarizing || dirty || draft.summarizer === '' || open <= 2
+                      }
+                      title={
+                        draft.summarizer === ''
+                          ? 'Choose a profile to summarize with first.'
+                          : open <= 2
+                            ? 'The newest two runs always stay as they are.'
+                            : dirty
+                              ? 'Save your changes first.'
+                              : undefined
+                      }
+                      onClick={summarize}
+                    >
+                      {summarizing ? 'Summarizing…' : 'Fold older runs in now'}
+                    </button>
+                  </div>
+                </section>
+
+                <details className="card memory-preview">
+                  <summary>
+                    What the next run reads{' '}
+                    <span className="field-hint">
+                      {previewLength.toLocaleString()} of{' '}
+                      {memory.budgetChars.toLocaleString()} characters
+                    </span>
+                  </summary>
+                  <meter
+                    className="memory-meter"
+                    min={0}
+                    max={memory.budgetChars}
+                    value={previewLength}
+                    aria-label="Memory size against its budget"
+                  />
+                  <pre className="log-block memory-preview-text">{shown?.preview}</pre>
+                </details>
+
+                <section aria-labelledby="memory-runs-title">
+                  <h2 id="memory-runs-title" className="section-title">
+                    Runs ({entries.length})
+                  </h2>
+                  {entries.length === 0 ? (
+                    <div className="empty-inline">
+                      No runs yet. A run that continues this memory adds its notes when it
+                      ends; Runs can also add a finished run.
+                    </div>
+                  ) : (
+                    <ol className="memory-entries">
+                      {entries.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className={`tool-card memory-entry${entry.folded ? ' is-folded' : ''}`}
+                        >
+                          <div className="memory-entry-head">
+                            <strong>{entry.workflowName}</strong>
+                            <span
+                              className={`status-pill status-${entry.status === 'succeeded' ? 'succeeded' : 'failed'}`}
+                            >
+                              {entry.status}
+                            </span>
+                            {entry.folded && (
+                              <span
+                                className="tag"
+                                title="Part of the summary: runs read the summary instead."
+                              >
+                                In the summary
+                              </span>
+                            )}
+                            <span
+                              className="field-hint memory-entry-time"
+                              title={formatTime(entry.createdAt)}
+                            >
+                              {formatRelative(entry.createdAt)}
+                            </span>
+                          </div>
+                          <CloseButton
+                            variant="card"
+                            label="Delete this run’s notes"
+                            title="Delete this run’s notes"
+                            onClose={() => {
+                              removeEntry(entry);
+                            }}
+                          />
+                          <details>
+                            <summary>
+                              {entry.text.split('\n').find((l) => l.trim() !== '') ??
+                                'Notes'}
+                            </summary>
+                            <pre className="log-block memory-entry-text">
+                              {entry.text}
+                            </pre>
+                          </details>
+                          {entry.runId !== undefined && (
+                            <button
+                              className="btn btn-ghost btn-inline"
+                              onClick={() => {
+                                if (entry.runId !== undefined) openRun(entry.runId);
+                              }}
+                            >
+                              Open the run <span aria-hidden="true">→</span>
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              </div>
+            )}
+          </div>
+        )}
+
+        {creating && (
+          <Modal
+            label="New memory"
+            onClose={() => {
+              setCreating(false);
+            }}
+            onBackdrop={() => {
+              setCreating(false);
+            }}
+            maxWidth={520}
+          >
+            <h2>New memory</h2>
+            <div className="field">
+              <label className="field-label" htmlFor="new-memory-name">
+                Name
+              </label>
+              <input
+                id="new-memory-name"
+                className="input"
+                value={newName}
+                placeholder="e.g. Epic PAY-120"
+                autoFocus
+                onChange={(e) => {
+                  setNewName(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') create();
+                }}
+              />
+              <span className="field-hint">
+                A run that names it in its start form continues it. A workflow can name it
+                in its settings, with {'{{input.…}}'} for one memory per ticket.
+              </span>
+            </div>
+            <div className="modal-actions">
+              <button
+                className="btn btn-ghost"
+                onClick={() => {
+                  setCreating(false);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={busy || newName.trim() === ''}
+                onClick={create}
+              >
+                Create memory
+              </button>
+            </div>
+          </Modal>
+        )}
+      </div>
+    </>
+  );
+}

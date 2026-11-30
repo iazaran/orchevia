@@ -45,6 +45,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
 import { Notice, useNoticeMessage } from './Notice';
+import { RememberRunButton, RunMemoryChip } from './RememberRun';
 import { PermissionDenials } from './PermissionDenials';
 import { permissionDeniedFrom } from '../lib/permissions';
 import { errorMessage } from '../lib/errors';
@@ -1243,6 +1244,7 @@ export function RunsView(): React.JSX.Element {
                     {activeRun.execution?.options.dryRun && (
                       <span className="status-pill status-paused">DRY RUN</span>
                     )}
+                    <RunMemoryChip run={activeRun} />
                   </div>
                   <RunFacts
                     run={activeRun}
@@ -1307,6 +1309,12 @@ export function RunsView(): React.JSX.Element {
                       Recover failed run
                     </button>
                   )}
+                  <RememberRunButton
+                    run={activeRun}
+                    onMessage={(text, variant) => {
+                      setMessage(text, variant);
+                    }}
+                  />
                   {activeRun.status === 'paused' && activeRun.execution?.spendPause && (
                     <button
                       className="btn btn-primary"

@@ -204,6 +204,11 @@ export interface NodeConfig {
    * `false`; any other step only when it is `true`. Mirrors `publishes`.
    */
   publishes?: boolean;
+  /**
+   * AI steps only: `false` leaves the run's memory out of this step's prompt
+   * (v0.5.0). Absent or `true` includes it. Mirrors `include_memory`.
+   */
+  includeMemory?: boolean;
 }
 
 export interface WorkflowNode {
@@ -305,6 +310,11 @@ export function validateWorkflowLimits(limits: WorkflowLimits): string | null {
 export interface WorkflowDefaults {
   repoDir?: string;
   branch?: string;
+  /**
+   * The memory runs continue unless the start form picks another (v0.5.0).
+   * May use `{{input.…}}` and `{{workflow.name}}`, e.g. `Epic {{input.epic}}`.
+   */
+  memory?: string;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -570,18 +580,33 @@ export function setWorkflowDefaults(
 ): Workflow {
   const repo = repoDir.trim();
   const br = branch.trim();
-  if (repo === '' && br === '') {
+  return withDefaults(workflow, {
+    ...(repo === '' ? {} : { repoDir: repo }),
+    ...(br === '' ? {} : { branch: br }),
+    ...(workflow.defaults?.memory === undefined
+      ? {}
+      : { memory: workflow.defaults.memory }),
+  });
+}
+
+/** Set (or clear, when blank) the memory a workflow's runs continue. */
+export function setWorkflowMemory(workflow: Workflow, memory: string): Workflow {
+  const { memory: _previous, ...rest } = workflow.defaults ?? {};
+  void _previous;
+  const trimmed = memory.trim();
+  return withDefaults(workflow, {
+    ...rest,
+    ...(trimmed === '' ? {} : { memory: trimmed }),
+  });
+}
+
+function withDefaults(workflow: Workflow, defaults: WorkflowDefaults): Workflow {
+  if (Object.keys(defaults).length === 0) {
     const next: Workflow = { ...workflow };
     delete next.defaults;
     return next;
   }
-  return {
-    ...workflow,
-    defaults: {
-      ...(repo === '' ? {} : { repoDir: repo }),
-      ...(br === '' ? {} : { branch: br }),
-    },
-  };
+  return { ...workflow, defaults };
 }
 
 /**
