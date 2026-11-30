@@ -442,20 +442,49 @@ fn entry_block(entry: &MemoryEntry) -> String {
     )
 }
 
-fn digest_line(entry: &MemoryEntry) -> String {
-    let first = entry
-        .text
+/// One line about an entry: its inputs and its first step with what that
+/// step reported, e.g. `ticket = PAY-121 — Plan (AI step, succeeded): Added…`.
+pub fn entry_headline(text: &str) -> String {
+    let lines: Vec<&str> = text
         .lines()
         .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with("Inputs:"))
-        .or_else(|| entry.text.lines().map(str::trim).find(|l| !l.is_empty()))
-        .unwrap_or("");
+        .filter(|line| !line.is_empty() && *line != "Steps:")
+        .collect();
+    let inputs = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("Inputs: "))
+        .map(str::to_string);
+    let step = lines
+        .iter()
+        .position(|line| line.starts_with("- "))
+        .map(|i| {
+            let mut step = lines[i].trim_start_matches("- ").to_string();
+            if let Some(next) = lines.get(i + 1).filter(|next| {
+                !next.starts_with("- ")
+                    && !next.starts_with("Files changed: ")
+                    && !next.starts_with("Links: ")
+            }) {
+                step.push(' ');
+                step.push_str(next);
+            }
+            step
+        });
+    let parts: Vec<String> = [inputs, step].into_iter().flatten().collect();
+    let headline = if parts.is_empty() {
+        lines.first().map(|l| l.to_string()).unwrap_or_default()
+    } else {
+        parts.join(" — ")
+    };
+    one_line(&headline)
+}
+
+fn digest_line(entry: &MemoryEntry) -> String {
     format!(
         "- {} · {} · {}: {}\n",
         stamp(&entry.created_at),
         one_line(&entry.workflow_name),
         entry.status,
-        head(&one_line(first), DIGEST_LINE_CHARS)
+        head(&entry_headline(&entry.text), DIGEST_LINE_CHARS)
     )
 }
 
@@ -1147,7 +1176,7 @@ mod tests {
                 entry(
                     i,
                     i as u32,
-                    &format!("Steps:\n- Run {i} did {}", "x".repeat(700)),
+                    &format!("Steps:\n- Run {i} did {}", "x".repeat(1_000)),
                 )
             })
             .collect();
@@ -1253,6 +1282,24 @@ mod tests {
         assert!(!text.contains("Start ("));
         assert!(text.contains("Files changed: src/pay.ts, src/new.ts (added)"));
         assert!(text.ends_with("Links: https://github.com/o/r/pull/12"));
+    }
+
+    #[test]
+    fn headlines_name_the_inputs_and_the_first_result() {
+        assert_eq!(
+            entry_headline("Inputs: ticket = PAY-121\nSteps:\n- Plan (AI step, succeeded):\n  Added retries.\n- Tests (command, succeeded):\n  ok"),
+            "ticket = PAY-121 — Plan (AI step, succeeded): Added retries."
+        );
+        assert_eq!(
+            entry_headline(
+                "Steps:\n- Check (command, failed, exit 1) Error: boom\nFiles changed: a.ts"
+            ),
+            "Check (command, failed, exit 1) Error: boom"
+        );
+        assert_eq!(
+            entry_headline("No step reported anything."),
+            "No step reported anything."
+        );
     }
 
     #[test]

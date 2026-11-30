@@ -5,6 +5,7 @@ import {
   MEMORY_DEFAULT_BUDGET_CHARS,
   MEMORY_MAX_BUDGET_CHARS,
   MEMORY_MIN_BUDGET_CHARS,
+  memoryEntryHeadline,
   memoryProblem,
   type Memory,
   type MemoryDetail,
@@ -607,10 +608,7 @@ export function RunMemoryView(): React.JSX.Element {
                             }}
                           />
                           <details>
-                            <summary>
-                              {entry.text.split('\n').find((l) => l.trim() !== '') ??
-                                'Notes'}
-                            </summary>
+                            <summary>{memoryEntryHeadline(entry.text)}</summary>
                             <pre className="log-block memory-entry-text">
                               {entry.text}
                             </pre>

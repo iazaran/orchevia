@@ -41,6 +41,7 @@ import {
   entriesToFold,
   limitSummary,
   memoryAgentSection,
+  memoryEntryHeadline,
   memoryNameKey,
   memoryNeedsCompaction,
   memoryProblem,
@@ -4055,10 +4056,7 @@ class MockBackend implements Backend {
       );
     const lines = fold.map(
       (e) =>
-        `- ${memoryStamp(e.createdAt)} · ${oneLine(e.workflowName)} · ${e.status}: ${oneLine(
-          e.text.split('\n').find((l) => l.trim() !== '' && !l.startsWith('Inputs:')) ??
-            '',
-        )}`,
+        `- ${memoryStamp(e.createdAt)} · ${oneLine(e.workflowName)} · ${e.status}: ${memoryEntryHeadline(e.text)}`,
     );
     const summary = limitSummary(
       [

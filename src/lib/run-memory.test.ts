@@ -4,6 +4,7 @@ import {
   buildMemoryEntry,
   cleanMemoryName,
   entriesToFold,
+  memoryEntryHeadline,
   memoryNameKey,
   memoryNeedsCompaction,
   memoryProblem,
@@ -149,6 +150,22 @@ describe('run memory', () => {
     expect(text).not.toContain('Lint');
     expect(text).toContain('Files changed: src/pay.ts, src/new.ts (added)');
     expect(text.endsWith('Links: https://github.com/o/r/pull/12')).toBe(true);
+  });
+
+  it('heads each run with its inputs and first result', () => {
+    expect(
+      memoryEntryHeadline(
+        'Inputs: ticket = PAY-121\nSteps:\n- Plan (AI step, succeeded):\n  Added retries.\n- Tests (command, succeeded):\n  ok',
+      ),
+    ).toBe('ticket = PAY-121 — Plan (AI step, succeeded): Added retries.');
+    expect(
+      memoryEntryHeadline(
+        'Steps:\n- Check (command, failed, exit 1) Error: boom\nFiles changed: a.ts',
+      ),
+    ).toBe('Check (command, failed, exit 1) Error: boom');
+    expect(memoryEntryHeadline('No step reported anything.')).toBe(
+      'No step reported anything.',
+    );
   });
 
   it('keeps commit ids and prose when scrubbing', () => {

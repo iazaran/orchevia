@@ -296,13 +296,35 @@ function entryBlock(entry: MemoryEntry): string {
   return `\n--- ${memoryStamp(entry.createdAt)} · ${oneLine(entry.workflowName)} · ${entry.status}\n${entry.text.trimEnd()}\n`;
 }
 
+/**
+ * One line about an entry: its inputs and its first step with what that step
+ * reported (mirrors `entry_headline`).
+ */
+export function memoryEntryHeadline(text: string): string {
+  const all = lines(text)
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && line !== 'Steps:');
+  const inputsLine = all.find((line) => line.startsWith('Inputs: '));
+  const inputs = inputsLine?.slice('Inputs: '.length);
+  const index = all.findIndex((line) => line.startsWith('- '));
+  let step: string | undefined;
+  if (index >= 0) {
+    step = (all[index] ?? '').replace(/^(- )+/, '');
+    const next = all[index + 1];
+    if (
+      next !== undefined &&
+      !next.startsWith('- ') &&
+      !next.startsWith('Files changed: ') &&
+      !next.startsWith('Links: ')
+    )
+      step += ` ${next}`;
+  }
+  const parts = [inputs, step].filter((part): part is string => part !== undefined);
+  return oneLine(parts.length === 0 ? (all[0] ?? '') : parts.join(' — '));
+}
+
 function digestLine(entry: MemoryEntry): string {
-  const all = lines(entry.text).map((line) => line.trim());
-  const first =
-    all.find((line) => line !== '' && !line.startsWith('Inputs:')) ??
-    all.find((line) => line !== '') ??
-    '';
-  return `- ${memoryStamp(entry.createdAt)} · ${oneLine(entry.workflowName)} · ${entry.status}: ${head(oneLine(first), DIGEST_LINE_CHARS)}\n`;
+  return `- ${memoryStamp(entry.createdAt)} · ${oneLine(entry.workflowName)} · ${entry.status}: ${head(memoryEntryHeadline(entry.text), DIGEST_LINE_CHARS)}\n`;
 }
 
 /** What a run receives from a memory, never more than its budget. */
