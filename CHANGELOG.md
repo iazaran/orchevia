@@ -18,9 +18,11 @@ and every page uses the whole window.
   one in its settings (`Epic {{input.epic}}` keeps one memory per epic or
   ticket, and a blank input means none). Every AI step of a run that continues
   it reads a bounded section with the summary, the newest runs in full and older
-  ones shortened to one line each. When the run ends, Orchevia adds its notes:
-  the inputs, each step's latest result, the files agents changed and the links
-  that came up, with tokens and keys scrubbed. Dry runs never read or write
+  ones shortened to one line each (the newest run is never reduced to a line).
+  When the run ends, Orchevia adds its notes: the inputs, each step's latest
+  result, the files agents changed and the links that came up, with tokens and
+  keys scrubbed. Validation warns when a workflow's memory name uses a variable
+  runs cannot fill in. Dry runs never read or write
   memory, a recovered run reads what the failed one read, and a step can leave
   the memory out of its own prompt.
 - **Automatic compaction.** Each memory has a budget (2,000–32,000 characters a

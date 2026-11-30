@@ -136,6 +136,9 @@ Accepting a generated workflow saves it for editing; it never runs the graph.
   resolves to no memory.
 - `includeMemory` (AI steps, optional boolean): `false` leaves the run's memory
   out of that step's prompt.
+- Validation warns (`memory-name-invalid`) when `defaults.memory` uses a
+  variable other than a declared input, `workflow.name` or `workflow.id`, spans
+  lines, or (without variables) exceeds 80 characters.
 - Run option `memory` (string): the memory for one run, by name; blank means
   none, absent uses `defaults.memory`. The run records what it read in
   `execution.memory` (`id`, `name`, `text`).
