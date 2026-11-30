@@ -1084,7 +1084,15 @@ impl Engine {
         } else {
             run_workspace(&self.db, workflow)
         };
-        // A dry run simulates steps, so it neither reads nor adds to memory.
+        // Checked and created together, so two starts at once cannot both pass.
+        let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
+        if workspace.is_some() {
+            self.ensure_workspace_free(workflow)?;
+        }
+        let _admitting = self.cancel.flags();
+        self.cancel.admit()?;
+        // Last before the run exists, so a start refused above never creates a
+        // memory. A dry run simulates steps: it neither reads nor adds to memory.
         let memory = if options.dry_run {
             None
         } else {
@@ -1096,13 +1104,6 @@ impl Engine {
             )
             .map_err(EngineError::Validation)?
         };
-        // Checked and created together, so two starts at once cannot both pass.
-        let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
-        if workspace.is_some() {
-            self.ensure_workspace_free(workflow)?;
-        }
-        let _admitting = self.cancel.flags();
-        self.cancel.admit()?;
         self.db.create_run_with_execution(
             run_id,
             workflow,
@@ -1257,11 +1258,7 @@ impl Engine {
             return;
         };
         let db = Arc::clone(&self.db);
-        let compact = move || {
-            if let Err(e) = crate::run_memory::compact(&db, &memory_id, None) {
-                let _ = db.set_memory_compaction_error(&memory_id, Some(&e));
-            }
-        };
+        let compact = move || crate::run_memory::compact_after_run(&db, &memory_id);
         match tokio::runtime::Handle::try_current() {
             Ok(handle) => {
                 handle.spawn_blocking(compact);

@@ -1066,9 +1066,57 @@ pub fn remember_run(
     )
 }
 
+/// Memories a summarizer is folding right now: one compaction per memory at a
+/// time, so two runs ending together never race on the same summary.
+static COMPACTING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Holds a memory's place in [`COMPACTING`] until dropped.
+struct CompactionGuard(String);
+
+impl CompactionGuard {
+    fn claim(memory_id: &str) -> Option<Self> {
+        let mut busy = COMPACTING.lock().unwrap_or_else(|e| e.into_inner());
+        if busy.iter().any(|id| id == memory_id) {
+            return None;
+        }
+        busy.push(memory_id.to_string());
+        Some(Self(memory_id.to_string()))
+    }
+}
+
+impl Drop for CompactionGuard {
+    fn drop(&mut self) {
+        let mut busy = COMPACTING.lock().unwrap_or_else(|e| e.into_inner());
+        busy.retain(|id| id != &self.0);
+    }
+}
+
 /// Fold older entries into the summary with the memory's summarizer (or
 /// `profile_id`), blocking until the CLI replies.
 pub fn compact(db: &SqliteDb, memory_id: &str, profile_id: Option<&str>) -> Result<Memory, String> {
+    let _guard = CompactionGuard::claim(memory_id).ok_or_else(|| {
+        "This memory is already being summarized. Try again in a moment.".to_string()
+    })?;
+    compact_claimed(db, memory_id, profile_id)
+}
+
+/// After a run ended: fold older entries in, unless a compaction of this
+/// memory is already running (it covers them). A failure is kept on the
+/// memory, never on the run.
+pub fn compact_after_run(db: &SqliteDb, memory_id: &str) {
+    let Some(_guard) = CompactionGuard::claim(memory_id) else {
+        return;
+    };
+    if let Err(e) = compact_claimed(db, memory_id, None) {
+        let _ = db.set_memory_compaction_error(memory_id, Some(&e));
+    }
+}
+
+fn compact_claimed(
+    db: &SqliteDb,
+    memory_id: &str,
+    profile_id: Option<&str>,
+) -> Result<Memory, String> {
     let memory = db
         .get_memory(memory_id)?
         .ok_or_else(|| "That memory no longer exists.".to_string())?;
@@ -1282,6 +1330,19 @@ mod tests {
         assert!(!text.contains("Start ("));
         assert!(text.contains("Files changed: src/pay.ts, src/new.ts (added)"));
         assert!(text.ends_with("Links: https://github.com/o/r/pull/12"));
+    }
+
+    #[test]
+    fn one_compaction_per_memory_at_a_time() {
+        let first = CompactionGuard::claim("mem-guard").expect("free");
+        assert!(CompactionGuard::claim("mem-guard").is_none());
+        assert!(CompactionGuard::claim("mem-other").is_some());
+        let db = SqliteDb::open_in_memory().unwrap();
+        assert!(compact(&db, "mem-guard", None)
+            .unwrap_err()
+            .contains("already being summarized"));
+        drop(first);
+        assert!(CompactionGuard::claim("mem-guard").is_some());
     }
 
     #[test]
