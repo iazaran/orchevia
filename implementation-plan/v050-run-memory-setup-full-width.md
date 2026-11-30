@@ -121,8 +121,7 @@ A read-only audit of 0.4.1 reported 20 items. Fixed:
 - Not changed from the audit: steps stopped by fail-fast still say "Cancelled by
   user." (needs a stop reason through six executors); a reached spend limit can
   pause at End with no agent work left; Refresh buttons have no busy state on
-  most pages; Automations' Risks result is unlabelled; "How to update" opens
-  Environment at the top; the autosave debounce is not flushed on quit; a cancel
+  most pages; Automations' Risks result is unlabelled; the autosave debounce is not flushed on quit; a cancel
   in the instant between start and execute can be missed.
 - macOS ⌘Q goes through `RunEvent::ExitRequested`, which does not ask yet.
 - Memory is not part of Playbooks export/import, and Command steps cannot read it

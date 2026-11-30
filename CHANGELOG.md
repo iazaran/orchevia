@@ -81,6 +81,8 @@ and every page uses the whole window.
   first. The JSON editor asks before closing with edits.
 - A run that is running or paused no longer offers a delete button that could
   only fail. Opening a deleted run from the command palette says so.
+- **How to update** on the update banner opens Environment at its Updates
+  section instead of the top.
 
 ## [0.4.1] - 2026-11-27
 
