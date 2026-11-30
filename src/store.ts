@@ -128,6 +128,9 @@ interface AppState {
   /** A memory the Memory page shows when it opens (from Runs or a run's chip). */
   pendingMemoryId: string | null;
   setPendingMemoryId: (id: string | null) => void;
+  /** A section Environment scrolls to when it opens (`env-updates`, …). */
+  pendingEnvironmentSection: string | null;
+  setPendingEnvironmentSection: (id: string | null) => void;
   mcpServers: McpServerConfig[];
   githubState: GitHubState | null;
   schedules: Schedule[];
@@ -252,6 +255,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   pendingMemoryId: null,
   setPendingMemoryId: (pendingMemoryId) => {
     set({ pendingMemoryId });
+  },
+  pendingEnvironmentSection: null,
+  setPendingEnvironmentSection: (pendingEnvironmentSection) => {
+    set({ pendingEnvironmentSection });
   },
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {

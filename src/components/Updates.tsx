@@ -106,6 +106,7 @@ export function UpdateBanner(): React.JSX.Element | null {
       <button
         className="btn btn-ghost"
         onClick={() => {
+          useAppStore.getState().setPendingEnvironmentSection('env-updates');
           setView('environment');
         }}
       >

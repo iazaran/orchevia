@@ -243,6 +243,16 @@ export function EnvironmentView(): React.JSX.Element {
     target.focus({ preventScroll: true });
   };
 
+  // Another page asked for a section (the update banner's How to update).
+  useEffect(() => {
+    const wanted = useAppStore.getState().pendingEnvironmentSection;
+    if (wanted === null) return;
+    useAppStore.getState().setPendingEnvironmentSection(null);
+    const target = document.getElementById(wanted);
+    target?.scrollIntoView({ block: 'start' });
+    target?.focus({ preventScroll: true });
+  }, []);
+
   const developerTools = tools.filter((tool) => tool.id === 'git' || tool.id === 'gh');
   const mediaTools = tools.filter((tool) => isMediaTool(tool.id));
   const agentTools = tools.filter(
