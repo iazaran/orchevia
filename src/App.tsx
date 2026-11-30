@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ViewErrorBoundary } from './components/ErrorBoundary';
 import { Notice, NoticeHost } from './components/Notice';
 import { AgentsView } from './components/AgentsView';
-import { ConfirmHost } from './components/ConfirmDialog';
+import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
 import { InboxView } from './components/InboxView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { ThemeToggle, useTheme } from './components/ThemeToggle';
@@ -99,6 +99,24 @@ export function App(): React.JSX.Element {
       alive = false;
     };
   }, []);
+
+  // Closing the window (or the tray's Quit) while runs are running asks first:
+  // quitting stops their steps.
+  useEffect(
+    () =>
+      getBackend().onQuitRequested((running) => {
+        void confirmDialog({
+          title: 'Quit Orchevia?',
+          message: `${String(running)} run${running === 1 ? ' is' : 's are'} still running. Quitting stops ${running === 1 ? 'it' : 'them'}; ${running === 1 ? 'it shows' : 'they show'} as failed and can be recovered. Paused runs and approvals wait safely.`,
+          confirmLabel: 'Quit and stop runs',
+          danger: true,
+        }).then((ok) => {
+          const backend = getBackend();
+          void (ok ? backend.quitApp() : backend.cancelQuit()).catch(() => undefined);
+        });
+      }),
+    [],
+  );
 
   useEffect(() => {
     void refreshAll().catch((err: unknown) => {

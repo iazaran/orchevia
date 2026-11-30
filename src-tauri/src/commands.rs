@@ -31,6 +31,9 @@ pub struct AppState {
     pub tray_available: Arc<std::sync::OnceLock<Option<bool>>>,
     /// The "still running" notice is shown once per session.
     pub background_notice_shown: Arc<std::sync::atomic::AtomicBool>,
+    /// A quit is waiting for the person to confirm stopping running runs; a
+    /// second close or tray Quit while it waits goes through.
+    pub quit_pending: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -42,6 +45,7 @@ impl AppState {
             engine,
             cancel,
             scheduler_wake: Arc::new(tokio::sync::Notify::new()),
+            quit_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tray_available: Arc::new(std::sync::OnceLock::new()),
             background_notice_shown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -826,6 +830,26 @@ fn no_running_runs(state: &State<'_, AppState>) -> Result<(), String> {
 #[tauri::command]
 pub fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
+}
+
+/// Runs whose processes a quit would stop (paused runs wait safely).
+pub fn running_run_count(db: &SqliteDb) -> usize {
+    db.list_active_runs()
+        .map(|runs| {
+            runs.iter()
+                .filter(|run| run.status == orchevia_core::db::RunStatus::Running)
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+/// The app asked to quit while runs were running: drop the pending quit so
+/// the next close asks again.
+#[tauri::command]
+pub fn cancel_quit(state: State<AppState>) {
+    state
+        .quit_pending
+        .store(false, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Open one of Orchevia's own GitHub pages (release notes, downloads).

@@ -49,6 +49,43 @@ fn background_mode(db: &SqliteDb) -> bool {
 }
 
 /// Bring the main window back (relaunch, tray menu, macOS dock click).
+/// Whether a quit has to wait for the person: runs are running and this is
+/// the first request. The app's window shows and asks; a second request
+/// while it asks goes through.
+fn ask_before_quitting(app: &tauri::AppHandle) -> bool {
+    use tauri::Emitter;
+    let state = app.state::<AppState>();
+    let running = commands::running_run_count(&state.db);
+    if running == 0
+        || state
+            .quit_pending
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+    {
+        return false;
+    }
+    show_main_window(app);
+    if app
+        .emit(
+            "orchevia://quit-requested",
+            serde_json::json!({ "running": running }),
+        )
+        .is_err()
+    {
+        state
+            .quit_pending
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        return false;
+    }
+    true
+}
+
+/// Tray Quit: ask first while runs are running.
+fn request_quit(app: &tauri::AppHandle) {
+    if !ask_before_quitting(app) {
+        app.exit(0);
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -167,7 +204,7 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app_handle, event| match event.id.as_ref() {
                     "show" => show_main_window(app_handle),
-                    "quit" => app_handle.exit(0),
+                    "quit" => request_quit(app_handle),
                     _ => {}
                 })
                 .build(app)?;
@@ -198,6 +235,10 @@ fn main() {
                             );
                         });
                     }
+                } else if ask_before_quitting(window.app_handle()) {
+                    // Closing quits: running steps would be killed, so the
+                    // app asks first.
+                    api.prevent_close();
                 }
             }
         })
@@ -263,6 +304,7 @@ fn main() {
             commands::schedule_preview,
             commands::desktop_info,
             commands::quit_app,
+            commands::cancel_quit,
             commands::open_external_url,
             commands::record_update_notice,
             commands::list_watchers,

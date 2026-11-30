@@ -134,6 +134,7 @@ function toFlowNodes(
   return wf.nodes.map((n: WorkflowNode) => ({
     id: n.id,
     type: 'orchevia',
+    selected: n.id === selectedId,
     position: n.position,
     // The toolbar cannot add Start or End, so the only one stays.
     deletable: !(
@@ -346,6 +347,12 @@ export function WorkflowCanvas({
     previousDefinition.current = workflow.nodes;
     setNodes((current) => {
       const known = new Map(current.map((n) => [n.id, n]));
+      // React Flow deletes what *it* has selected, so its selection follows the
+      // app's: the highlighted step. A multi-selection that includes that step
+      // (shift-click, a selection box) is the person's own and stays.
+      const keepMulti =
+        selectedNodeId !== null &&
+        current.some((n) => n.selected === true && n.id === selectedNodeId);
       return workflow.nodes.map((def) => {
         const existing = known.get(def.id);
         const oldDefinition = prior.find((n) => n.id === def.id);
@@ -354,6 +361,7 @@ export function WorkflowCanvas({
           oldDefinition.position.y !== def.position.y;
         return {
           ...existing,
+          selected: keepMulti ? existing?.selected === true : def.id === selectedNodeId,
           id: def.id,
           type: 'orchevia',
           position: moved ? def.position : (existing?.position ?? def.position),
@@ -532,7 +540,11 @@ export function WorkflowCanvas({
         label: NODE_KIND_META[kind].label,
       };
       const updated: Workflow = { ...workflow, nodes: [...workflow.nodes, wfNode] };
-      setNodes((current) => [...current, flowNode]);
+      // The new step is the one selected, for React Flow too (Delete removes it).
+      setNodes((current) => [
+        ...current.map((n) => (n.selected === true ? { ...n, selected: false } : n)),
+        { ...flowNode, selected: true },
+      ]);
       updateActiveWorkflow(updated);
       selectNode(id);
       revalidate(updated);
@@ -616,10 +628,11 @@ export function WorkflowCanvas({
     };
     const updated: Workflow = { ...workflow, nodes: [...workflow.nodes, copy] };
     setNodes((current) => [
-      ...current,
+      ...current.map((n) => (n.selected === true ? { ...n, selected: false } : n)),
       {
         id,
         type: 'orchevia',
+        selected: true,
         position: { ...copy.position },
         data: {
           label: copy.label ?? '',

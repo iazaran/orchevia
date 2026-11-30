@@ -86,3 +86,53 @@ it('shows how many runs are running next to Runs in the sidebar', async () => {
   const runs = screen.getByRole('button', { name: 'Runs, 2 running' });
   expect(runs.querySelector('.nav-live')).toHaveTextContent('2');
 });
+
+it('asks before a quit stops running runs, and can keep them running', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  let ask: ((running: number) => void) | null = null;
+  vi.spyOn(backend, 'onQuitRequested').mockImplementation((handler) => {
+    ask = handler;
+    return () => undefined;
+  });
+  const quit = vi.spyOn(backend, 'quitApp').mockResolvedValue(undefined);
+  const cancel = vi.spyOn(backend, 'cancelQuit');
+  useAppStore.setState({ view: 'home' });
+  render(<App />);
+  await screen.findByRole('heading', { name: /What do you want done/ });
+  act(() => {
+    ask?.(2);
+  });
+  const dialog = await screen.findByRole('alertdialog', { name: 'Quit Orchevia?' });
+  expect(dialog).toHaveTextContent('2 runs are still running.');
+  act(() => {
+    (
+      [...dialog.querySelectorAll('button')].find((b) =>
+        b.textContent.includes('Cancel'),
+      ) as HTMLButtonElement
+    ).click();
+  });
+  await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+  expect(quit).not.toHaveBeenCalled();
+  act(() => {
+    ask?.(1);
+  });
+  const again = await screen.findByRole('alertdialog', { name: 'Quit Orchevia?' });
+  expect(again).toHaveTextContent('1 run is still running.');
+  act(() => {
+    (
+      [...again.querySelectorAll('button')].find(
+        (b) => b.textContent === 'Quit and stop runs',
+      ) as HTMLButtonElement
+    ).click();
+  });
+  await vi.waitFor(() => expect(quit).toHaveBeenCalled());
+});

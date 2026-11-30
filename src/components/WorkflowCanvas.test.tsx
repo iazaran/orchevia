@@ -79,3 +79,45 @@ it('synchronizes added, removed and repositioned nodes from JSON edits', async (
     transform: 'translate(100px,200px)',
   });
 });
+
+it('selects a duplicated step for React Flow too, so Delete removes the copy', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const wf = createEmptyWorkflow('Duplicate then delete');
+  wf.nodes.push({
+    id: 'a',
+    type: 'command',
+    label: 'Original',
+    position: { x: 100, y: 300 },
+    config: { executable: 'echo' },
+  });
+  const update = vi.fn();
+  useAppStore.setState({
+    selectedNodeId: 'a',
+    selectedEdgeId: null,
+    validation: [],
+    overlayResults: [],
+    profiles: [],
+    updateActiveWorkflow: update,
+  });
+  const { container, rerender } = render(<WorkflowCanvas workflow={wf} />);
+  expect(container.querySelector('[data-id="a"]')).toHaveClass('selected');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Duplicate/ }));
+  const duplicated = update.mock.calls.at(-1)?.[0] as typeof wf;
+  const copy = duplicated.nodes.find((n) => n.label === 'Original copy');
+  expect(copy).toBeDefined();
+  // The store saves the copy, as the app does.
+  rerender(<WorkflowCanvas workflow={duplicated} />);
+  expect(useAppStore.getState().selectedNodeId).toBe(copy?.id);
+  expect(container.querySelector('[data-id="a"]')).not.toHaveClass('selected');
+  expect(container.querySelector(`[data-id="${copy?.id ?? ''}"]`)).toHaveClass(
+    'selected',
+  );
+});

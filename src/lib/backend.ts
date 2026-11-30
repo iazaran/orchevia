@@ -419,6 +419,13 @@ export interface Backend {
   rememberRun(runId: string, memoryName: string): Promise<RememberedRun>;
   /** Fold older entries into the summary now with the memory's summarizer. */
   summarizeMemory(id: string, profileId?: string): Promise<Memory>;
+  /**
+   * Called when closing the window or the tray's Quit would stop running runs:
+   * the app confirms, then quits with `quitApp` or calls `cancelQuit`. Returns
+   * the unsubscribe. The browser preview never quits, so it never calls.
+   */
+  onQuitRequested(handler: (running: number) => void): () => void;
+  cancelQuit(): Promise<void>;
 }
 
 /** What remembering a run did. */
@@ -851,6 +858,28 @@ class TauriBackend implements Backend {
   }
   summarizeMemory(id: string, profileId?: string): Promise<Memory> {
     return this.invoke('summarize_memory', { id, profileId: profileId ?? null });
+  }
+  onQuitRequested(handler: (running: number) => void): () => void {
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<{ running: number }>('orchevia://quit-requested', (event) => {
+          handler(event.payload.running);
+        }),
+      )
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }
+  cancelQuit(): Promise<void> {
+    return this.invoke('cancel_quit');
   }
 }
 
@@ -4181,6 +4210,13 @@ class MockBackend implements Backend {
   }
   async summarizeMemory(id: string, profileId?: string): Promise<Memory> {
     return this.compactMockMemory(id, profileId);
+  }
+  /** The browser preview has no window to close: nothing ever asks. */
+  onQuitRequested(): () => void {
+    return () => undefined;
+  }
+  async cancelQuit(): Promise<void> {
+    // Nothing waits to quit in the browser preview.
   }
 }
 
