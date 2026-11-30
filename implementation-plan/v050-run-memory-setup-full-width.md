@@ -116,6 +116,21 @@ A read-only audit of 0.4.1 reported 20 items. Fixed:
   delete disabled on live runs; input removal confirms when it has settings;
   blank labels removed; palette reports a missing run.
 
+### Review rounds
+
+- Round 1 (two reviewers): a stale Memory page could undo a compaction (now
+  `summaryBase`), the newest run could shrink to a line (now cut in the middle),
+  scrubbing removed branch and test names (now per word segment), run lists
+  carried memory text (now blanked in `list_run_rows`), deleted summarizer
+  profiles, entry dates, failed and interrupted runs, memory-name validation
+  (`memory-name-invalid`), Memory page drafts; the summarizer ran with the
+  profile's permissions (now `summarizer_profile`: no bypass, Claude `--tools ""
+  --strict-mcp-config`, Codex `--sandbox read-only`), credentials in inputs and
+  links, snapshot consistency (`memory_with_entries`), folds over deleted runs,
+  prompt-sized batches, notes recorded before the run shows as finished, ⌘Q
+  (`RunEvent::ExitRequested { code: None }`), atomic report saves, `env`-wrapped
+  shells, link schemes, canvas multi-selection, preview keys, Load playbook.
+
 ## Notes for the next release
 
 - Not changed from the audit: steps stopped by fail-fast still say "Cancelled by
@@ -123,7 +138,6 @@ A read-only audit of 0.4.1 reported 20 items. Fixed:
   pause at End with no agent work left; Refresh buttons have no busy state on
   most pages; Automations' Risks result is unlabelled; the autosave debounce is not flushed on quit; a cancel
   in the instant between start and execute can be missed.
-- macOS ⌘Q goes through `RunEvent::ExitRequested`, which does not ask yet.
 - Memory is not part of Playbooks export/import, and Command steps cannot read it
   (`{{memory.text}}` was left out to keep variables and validation unchanged).
 - The automatic compaction's CLI usage is not recorded in Usage & costs.

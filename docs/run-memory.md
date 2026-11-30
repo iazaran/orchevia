@@ -59,6 +59,8 @@ built from what the run recorded, never written by an agent about itself:
   command's output, an approval's note);
 - the files agents reported changing, and the `https://` links that came up.
 
+Inputs whose names look like credentials (`password`, `token`, `secret`, `key`,
+`auth`…) are recorded as `[redacted]`, and `user:password@` is removed from links.
 Before they are stored, notes are scrubbed of token-shaped text (`ghp_…`,
 `sk-…`, `xoxb-…`, AWS and Google keys, and any unbroken run of 24 or more
 letters and digits). Git commit ids, UUIDs and names made of short words, such
@@ -94,5 +96,8 @@ about the run changes.
 - Agents read memory as part of their prompt, so it goes wherever the agent's
   CLI sends prompts. Leave memory off for steps or workflows that handle data you
   would not put in a prompt.
-- The summarizer uses the chosen profile's CLI and permission settings. Its
-  prompt asks it to write only the summary and not to use tools.
+- The summarizer only writes text. It runs the chosen profile's CLI and model
+  without the profile's permission level or browser: Claude Code with no
+  built-in tools and no MCP servers (`--tools "" --strict-mcp-config`), Codex in
+  a read-only sandbox, other CLIs with their own settings. A backlog larger than
+  one prompt is folded in batches.

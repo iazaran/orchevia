@@ -29,7 +29,8 @@ and every page uses the whole window.
   run reads, 8,000 by default). Give it a summarizer profile and, once its runs
   outgrow the budget, that CLI folds the older ones into the summary (one short
   prompt on your plan), as AI tools compact a long conversation; the newest two
-  runs always stay as they are. Without one, older runs are shortened to a line.
+  runs always stay as they are. The summarizer only writes text: no permission
+  bypass, no tools or MCP servers for Claude Code, a read-only sandbox for Codex. Without one, older runs are shortened to a line.
   A failed summary is shown on the memory and never stops a run.
 - **Memory page.** Lists memories with their runs, an editable summary, the
   budget, the summarizer, what the next run reads, and **Fold older runs in
@@ -55,11 +56,12 @@ and every page uses the whole window.
   24 px gutter. Before, pages stopped at 1,360 px and were centred. Grids add
   columns on wide windows, Home's kinds of work share their row, and an agent
   profile's status sits under its name so long names no longer wrap.
-- **Quitting asks first while runs are running.** Closing the window or the
-  tray's Quit used to stop running steps without a word; the app now asks
+- **Quitting asks first while runs are running.** Closing the window, the
+  tray's Quit or ⌘Q used to stop running steps without a word; the app now asks
   (closing again goes through, so a stuck window can still close).
 - **Save as .md** for run reports opens the system's Save dialog and says where
-  the file went (the download it replaced did nothing in the desktop app).
+  the file went (the download it replaced did nothing in the desktop app); an
+  existing file is replaced only once the new one is fully written.
 - **Deleting a workflow** removes its schedules and watchers, which could only
   fail from then on; the confirmation says how many.
 - **Pause notices say why:** a spend limit, the agent attempt budget or

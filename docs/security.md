@@ -35,7 +35,7 @@ registry release; provenance and removal criteria are in
    with one (`bash` by default); that script then has the full permissions of
    your user. Script paths are never templated. Validation warns
    (`command-shell-run-data`) when `{{node.…}}` or `{{ticket.…}}` sits inside a
-   shell's `-c` script, where a ticket's text or an agent's reply would be parsed
+   shell's `-c` script (also started through `env`), where a ticket's text or an agent's reply would be parsed
    as shell; pass such values after the script and read them as `$1`.
 3. **Killing is real.** Cancel flips an atomic flag checked between nodes _and_ stops
    the in-flight child. On Linux and macOS each child leads its own process group;
@@ -52,11 +52,13 @@ registry release; provenance and removal criteria are in
    tokens into workflow fields — they would land in SQLite-backed run history.
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
    (“application restarted…”), never silently resumed mid-command. Closing the
-   window or the tray's Quit while a run is running asks first (v0.5.0).
+   window, the tray's Quit or ⌘Q while a run is running asks first (v0.5.0).
 7. **Run memory stays local and scrubbed.** Notes a run adds to a memory are
    built from its recorded results, with token-shaped text replaced before they
-   are stored; agents read them only in runs that continue that memory. See
-   [run memory](./run-memory.md).
+   are stored (credential-like inputs and `user:password@` in links included);
+   agents read them only in runs that continue that memory. A memory's
+   summarizer runs without its profile's permission level: Claude Code with no
+   tools or MCP servers, Codex read-only. See [run memory](./run-memory.md).
 
 ## Boundaries
 
