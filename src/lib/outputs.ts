@@ -109,6 +109,82 @@ export function fileKindOf(path: string): RunFileKind {
   return KINDS[name.slice(dot + 1).toLowerCase()] ?? 'other';
 }
 
+/** Folders never listed (mirrors Rust `SKIPPED_DIRS`). */
+const SKIPPED_DIRS = new Set([
+  'node_modules',
+  'target',
+  'dist',
+  'build',
+  'vendor',
+  'venv',
+  '__pycache__',
+  'coverage',
+  'Pods',
+  'DerivedData',
+  'htmlcov',
+  '_build',
+  'playwright-report',
+  'storybook-static',
+]);
+/** Lock files package managers rewrite on every install. */
+const LOCK_FILES = new Set([
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'bun.lock',
+  'bun.lockb',
+  'Cargo.lock',
+  'composer.lock',
+  'Gemfile.lock',
+  'poetry.lock',
+  'Pipfile.lock',
+  'uv.lock',
+  'deno.lock',
+  'pubspec.lock',
+  'Podfile.lock',
+  'mix.lock',
+  'flake.lock',
+  'gradle.lockfile',
+]);
+/** Leftovers of editors, downloads and compilers. */
+const SCRATCH_EXTENSIONS = new Set([
+  'tmp',
+  'temp',
+  'swp',
+  'swo',
+  'part',
+  'crdownload',
+  'pyc',
+  'pyo',
+]);
+const SYSTEM_FILES = new Set(['thumbs.db', 'desktop.ini']);
+
+/**
+ * Whether a changed file is worth listing, by its path inside the run
+ * folder: nothing hidden or in a dependency or build folder, no copy of your
+ * own file in `inputs/`, no lock file and no scratch leftover. Mirrors Rust
+ * `outputs::listed`. In a Git repository the desktop app also leaves out files
+ * that match the last commit and ignored files that are not documents, media
+ * or reports (Rust `outputs::kept_by_git`); the mock has no Git.
+ */
+export function isListedRunFile(relPath: string): boolean {
+  const parts = relPath.split('/').filter((part) => part !== '' && part !== '.');
+  const name = parts.pop();
+  if (name === undefined || name.startsWith('.')) return false;
+  if (parts.some((dir) => dir.startsWith('.') || SKIPPED_DIRS.has(dir))) return false;
+  if (parts[0] === 'inputs') return false;
+  if (
+    LOCK_FILES.has(name) ||
+    SYSTEM_FILES.has(name.toLowerCase()) ||
+    name.endsWith('~') ||
+    name.startsWith('~$')
+  )
+    return false;
+  const dot = name.lastIndexOf('.');
+  return dot <= 0 || !SCRATCH_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
+}
+
 /** Kinds the app opens with the default app (scripts never are). */
 export function canOpenFile(path: string): boolean {
   const kind = fileKindOf(path);

@@ -60,6 +60,7 @@ import {
 } from './run-memory';
 import {
   canOpenFile,
+  isListedRunFile,
   fileKindOf,
   MEDIA_TOOLS,
   MAX_WORKSPACE_ROOT_BYTES,
@@ -951,7 +952,7 @@ const MOCK_WORKSPACE_ROOT = '~/Documents/Orchevia';
 
 /** File names a prompt or command mentions (`post.md`, `out/cover.png`). */
 const MOCK_FILE_PATTERN =
-  /(?<![\w/.-])(?:[\w-]+\/)*[\w][\w.-]*\.(?:md|txt|csv|json|html|png|jpe?g|webp|svg|gif|mp4|webm|mov|mp3|wav|pdf|docx)(?![\w])/gi;
+  /(?<![\w/.~$-])(?:[\w-]+\/)*[\w][\w.-]*\.(?:md|txt|csv|json|html|png|jpe?g|webp|svg|gif|mp4|webm|mov|mp3|wav|pdf|docx)(?![\w~-]|\.\w)/gi;
 
 function mockFileText(name: string, step: string, author: string): string {
   if (name.toLowerCase().endsWith('.csv')) return 'item,value\nexample,1\n';
@@ -3148,9 +3149,12 @@ class MockBackend implements Backend {
 
   async listRunFiles(runId: string): Promise<RunFiles> {
     if (!this.runs.some((r) => r.id === runId)) throw new Error('Run not found.');
-    const files = [...(this.runFiles.get(runId) ?? [])].sort(
-      (a, b) => b.modifiedAt.localeCompare(a.modifiedAt) || a.path.localeCompare(b.path),
-    );
+    const files = (this.runFiles.get(runId) ?? [])
+      .filter((f) => isListedRunFile(f.relPath))
+      .sort(
+        (a, b) =>
+          b.modifiedAt.localeCompare(a.modifiedAt) || a.path.localeCompare(b.path),
+      );
     return {
       folders: [
         ...new Set([...this.mockRunFolders(runId), ...files.map((f) => f.folder)]),

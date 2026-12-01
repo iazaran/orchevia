@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import listing from '../test/run-file-listing.json';
 import {
   canOpenFile,
   fileKindOf,
+  isListedRunFile,
   formatBytes,
   previewDataUrl,
   workspaceFolder,
@@ -28,6 +30,14 @@ describe('run files', () => {
       ['.env', 'other'],
     ];
     for (const [name, kind] of cases) expect(fileKindOf(name), name).toBe(kind);
+  });
+
+  // Shared with `listing_skips_inputs_lock_files_and_leftovers` in
+  // crates/core/src/outputs.rs.
+  it('leaves out copies of inputs, lock files and leftovers like the desktop app', () => {
+    expect(listing.length).toBeGreaterThan(20);
+    for (const { path, listed } of listing)
+      expect(isListedRunFile(path), path).toBe(listed);
   });
 
   it('never offers to open scripts or programs', () => {

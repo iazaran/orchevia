@@ -1,6 +1,6 @@
 {
   "name": "orchevia",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "Orchevia — fast, local-first visual workflow orchestrator for developer AI agents and local CLI tools.",
   "type": "module",
@@ -33,7 +33,7 @@
     "tauri:build": "tauri build"
   },
   "dependencies": {
-    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@xyflow/react": "^12.12.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -41,8 +41,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@tauri-apps/api": "~2.12.5",
-    "@tauri-apps/cli": "~2.12.6",
+    "@tauri-apps/api": "~2.13.0",
+    "@tauri-apps/cli": "~2.13.0",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",

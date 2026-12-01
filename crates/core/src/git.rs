@@ -122,6 +122,280 @@ pub fn upstream_branch(dir: &str) -> Option<String> {
     Some(out.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// What Git says about a file in its work tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileState {
+    /// New, or different from the last commit or the index (a staged edit
+    /// counts even when the file on disk matches the commit again).
+    Changed,
+    /// Kept out of the repository by an ignore rule.
+    Ignored,
+    /// Tracked and the same as the last commit.
+    Unchanged,
+    /// Git gave no answer: a name it spells differently, a file inside
+    /// another repository, a call that failed or was cut short.
+    Unknown,
+}
+
+/// A name no repository is expected to ignore on its own, asked about to
+/// learn whether a new file in a folder would be ignored.
+const IGNORE_PROBE: &str = "orchevia-listing-probe";
+/// Path bytes per Git call, well under any argument limit, so the reply
+/// stays far below the captured-output cap.
+const PATHSPEC_BYTES: usize = 32 * 1024;
+
+/// `/`-separated relative path, or `None` for anything but plain UTF-8 names.
+fn rel_string(path: &std::path::Path) -> Option<String> {
+    path.components()
+        .map(|part| match part {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .map(|parts| parts.join("/"))
+}
+
+/// What Git says about each of `files` (absolute paths inside `dir`), in
+/// order. Only those files are asked about, so the answer stays small in any
+/// repository. `None` when `dir` is outside a work tree Git can read, or when
+/// a new file in `dir` would be ignored (an output folder the repository
+/// keeps out): Git has nothing useful to say there. Takes no optional locks,
+/// so a step committing at the same moment never waits; like any
+/// `git status`, Git may still run a file's clean filter (Git LFS) to compare it.
+pub fn file_states(dir: &std::path::Path, files: &[std::path::PathBuf]) -> Option<Vec<FileState>> {
+    if files.is_empty() || !inside_repository(dir) {
+        return None;
+    }
+    // Only Git's line ending is trimmed: a folder name may end in a space.
+    let top = git(dir.to_str()?, &["rev-parse", "--show-toplevel"], 10).ok()?;
+    let root = std::fs::canonicalize(top.strip_suffix('\n').unwrap_or(&top)).ok()?;
+    let root_str = root.to_str()?;
+    let probe = rel_string(&dir.strip_prefix(&root).ok()?.join(IGNORE_PROBE))?;
+    let spec = CommandSpec {
+        executable: "git".to_string(),
+        // `check-ignore` takes no `:(literal)`; a leading `./` keeps a
+        // folder named like `:(exclude)x` from reading as pathspec magic.
+        args: vec![
+            "check-ignore".into(),
+            "-q".into(),
+            "--".into(),
+            format!("./{probe}"),
+        ],
+        working_dir: Some(root_str.to_string()),
+        stdin: None,
+    };
+    if run_command(&spec, Some(Duration::from_secs(10)))
+        .ok()?
+        .exit_code
+        != Some(1)
+    {
+        return None;
+    }
+    // A name with a line break cannot travel in a line-based reply.
+    let rels: Vec<Option<String>> = files
+        .iter()
+        .map(|file| rel_string(file.strip_prefix(&root).ok()?).filter(|rel| !rel.contains('\n')))
+        .collect();
+    let mut states = vec![FileState::Unknown; files.len()];
+    // Which found files the index holds: one lookup each, read from stdin,
+    // so the cost follows the files found, not the size of the repository.
+    let mut tracked: Vec<(usize, &str)> = Vec::new();
+    let mut untracked: Vec<(usize, &str)> = Vec::new();
+    let found = rels
+        .iter()
+        .enumerate()
+        .filter_map(|(index, rel)| rel.as_deref().map(|rel| (index, rel)));
+    for batch in batches(found) {
+        let Some(held) = in_index(root_str, &batch) else {
+            continue;
+        };
+        for ((index, rel), held) in batch.into_iter().zip(held) {
+            match held {
+                Some(true) => tracked.push((index, rel)),
+                Some(false) => untracked.push((index, rel)),
+                None => {}
+            }
+        }
+    }
+    // Tracked files: changed when one status of the folder lists them.
+    if !tracked.is_empty() {
+        let scope = rel_string(dir.strip_prefix(&root).ok()?)?;
+        if let Some(changed) = changed_tracked(root_str, &scope) {
+            for (index, rel) in tracked {
+                if let Some(slot) = states.get_mut(index) {
+                    *slot = if changed.contains(rel) {
+                        FileState::Changed
+                    } else {
+                        FileState::Unchanged
+                    };
+                }
+            }
+        }
+    }
+    // Files the index does not hold: new, or ignored.
+    for batch in batches(untracked) {
+        classify_untracked(root_str, &batch, &mut states);
+    }
+    Some(states)
+}
+
+/// Indexed paths in batches of at most `PATHSPEC_BYTES`.
+fn batches<'a>(paths: impl IntoIterator<Item = (usize, &'a str)>) -> Vec<Vec<(usize, &'a str)>> {
+    let mut all: Vec<Vec<(usize, &str)>> = Vec::new();
+    let mut batch: Vec<(usize, &str)> = Vec::new();
+    let mut bytes = 0usize;
+    for (index, path) in paths {
+        batch.push((index, path));
+        bytes += path.len();
+        if bytes >= PATHSPEC_BYTES {
+            all.push(std::mem::take(&mut batch));
+            bytes = 0;
+        }
+    }
+    if !batch.is_empty() {
+        all.push(batch);
+    }
+    all
+}
+
+/// Why Git gave no list.
+enum NoAnswer {
+    /// The reply outgrew the captured-output cap.
+    TooLong,
+    Failed,
+}
+
+/// Git's stdout, unless it failed or was cut short.
+fn git_reply(root: &str, args: &[&str], stdin: Option<String>) -> Result<String, NoAnswer> {
+    let spec = CommandSpec {
+        executable: "git".to_string(),
+        args: args.iter().map(|s| (*s).to_string()).collect(),
+        working_dir: Some(root.to_string()),
+        stdin,
+    };
+    let result = run_command(&spec, Some(Duration::from_secs(15))).map_err(|_| NoAnswer::Failed)?;
+    if result.exit_code != Some(0) {
+        return Err(NoAnswer::Failed);
+    }
+    if result.stdout.ends_with("[truncated]") {
+        return Err(NoAnswer::TooLong);
+    }
+    Ok(result.stdout)
+}
+
+/// For each path, whether the index holds it (stage 0), or `None` when the
+/// reply is unclear.
+fn in_index(root: &str, batch: &[(usize, &str)]) -> Option<Vec<Option<bool>>> {
+    let input: String = batch.iter().map(|(_, rel)| format!(":0:{rel}\n")).collect();
+    let out = git_reply(
+        root,
+        &["cat-file", "--batch-check=%(objecttype)"],
+        Some(input),
+    )
+    .ok()?;
+    let lines: Vec<&str> = out.lines().collect();
+    if lines.len() != batch.len() {
+        return None;
+    }
+    Some(
+        lines
+            .into_iter()
+            .map(|line| match line {
+                "blob" => Some(true),
+                _ if line.ends_with(" missing") => Some(false),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+/// Tracked files under `scope` (relative to the root, empty for all) that
+/// differ from the last commit or the index. One status, no untracked walk.
+fn changed_tracked(root: &str, scope: &str) -> Option<std::collections::HashSet<String>> {
+    let spec = format!(":(literal){scope}");
+    let mut args = vec![
+        "--no-optional-locks",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=no",
+        "--no-renames",
+    ];
+    if !scope.is_empty() {
+        args.extend(["--", spec.as_str()]);
+    }
+    let out = git_reply(root, &args, None).ok()?;
+    Some(
+        out.split('\0')
+            .filter_map(|entry| entry.get(3..))
+            .filter(|path| !path.is_empty())
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+/// Mark files the index does not hold as new or ignored. A reply cut short is
+/// asked again in halves, so only the path behind it stays unknown.
+fn classify_untracked(root: &str, batch: &[(usize, &str)], states: &mut [FileState]) {
+    let specs: Vec<String> = batch
+        .iter()
+        .map(|(_, rel)| format!(":(literal){rel}"))
+        .collect();
+    let others = |ignored: bool| -> Result<Vec<String>, NoAnswer> {
+        let mut args = vec![
+            "ls-files",
+            "-z",
+            "--full-name",
+            "--others",
+            "--exclude-standard",
+        ];
+        if ignored {
+            args.push("--ignored");
+        }
+        args.push("--");
+        args.extend(specs.iter().map(String::as_str));
+        Ok(git_reply(root, &args, None)?
+            .split('\0')
+            .filter(|path| !path.is_empty())
+            .map(str::to_string)
+            .collect())
+    };
+    let (new, ignored) = match (others(false), others(true)) {
+        (Ok(new), Ok(ignored)) => (new, ignored),
+        (Err(NoAnswer::TooLong), _) | (_, Err(NoAnswer::TooLong)) => {
+            if batch.len() > 1 {
+                let (left, right) = batch.split_at(batch.len() / 2);
+                classify_untracked(root, left, states);
+                classify_untracked(root, right, states);
+            }
+            return;
+        }
+        _ => return,
+    };
+    let new: std::collections::HashSet<&str> = new.iter().map(String::as_str).collect();
+    let ignored_dirs: Vec<&str> = ignored
+        .iter()
+        .map(String::as_str)
+        .filter(|path| path.ends_with('/'))
+        .collect();
+    let ignored: std::collections::HashSet<&str> = ignored.iter().map(String::as_str).collect();
+    for (index, rel) in batch {
+        // Another repository inside this one is listed as a folder; its
+        // files stay unknown.
+        let state = if ignored.contains(rel) || ignored_dirs.iter().any(|dir| rel.starts_with(dir))
+        {
+            FileState::Ignored
+        } else if new.contains(rel) {
+            FileState::Changed
+        } else {
+            FileState::Unknown
+        };
+        if let Some(slot) = states.get_mut(*index) {
+            *slot = state;
+        }
+    }
+}
+
 pub fn discover_root(dir: &str) -> Option<String> {
     git(dir, &["rev-parse", "--show-toplevel"], 10)
         .ok()
@@ -512,6 +786,48 @@ mod tests {
         assert!(run(&["add", "a.txt"]).exit_code == Some(0));
         assert!(run(&["commit", "-m", "init"]).exit_code == Some(0));
         Some(dir)
+    }
+
+    #[test]
+    fn file_states_answer_each_file_in_batches() {
+        let Some(dir) = fresh_repo() else {
+            return;
+        };
+        let root = std::fs::canonicalize(dir.path()).expect("canonical");
+        std::fs::write(root.join(".gitignore"), "*.log\n").expect("write");
+        std::fs::write(root.join("a.txt"), "hello\n").expect("write");
+        let mut files = vec![root.join("a.txt"), root.join("x.log")];
+        std::fs::write(root.join("x.log"), "x").expect("write");
+        // Enough long names for several Git calls.
+        std::fs::create_dir_all(root.join("new")).expect("mkdir");
+        for i in 0..400 {
+            let file = root
+                .join("new")
+                .join(format!("{i:03}-{}.md", "n".repeat(100)));
+            std::fs::write(&file, "x").expect("write");
+            files.push(file);
+        }
+        files.push(root.join("missing.md"));
+        let states = file_states(&root, &files).expect("a repository answers");
+        assert_eq!(states.len(), files.len());
+        assert_eq!(states[0], FileState::Unchanged);
+        assert_eq!(states[1], FileState::Ignored);
+        assert!(states[2..402].iter().all(|s| *s == FileState::Changed));
+        assert_eq!(states[402], FileState::Unknown);
+        // A folder named like pathspec magic is still asked about.
+        let odd = root.join(":(exclude)new");
+        std::fs::create_dir_all(&odd).expect("mkdir");
+        std::fs::write(odd.join("a.md"), "x").expect("write");
+        assert_eq!(
+            file_states(&odd, &[odd.join("a.md")]),
+            Some(vec![FileState::Changed])
+        );
+        // Outside a repository there is nothing to go by.
+        let plain = tempfile::tempdir().expect("tempdir");
+        assert_eq!(
+            file_states(plain.path(), &[plain.path().join("a.md")]),
+            None
+        );
     }
 
     #[test]

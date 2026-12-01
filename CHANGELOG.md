@@ -6,6 +6,33 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
+The Files panel shows what a run made for you, and nothing else.
+
+### Changed
+
+- **Quieter run Files.** Runs → **Files** leaves out what nobody needs to see or
+  download: the copies of your own files that “Copy the file in” steps put in
+  `inputs/`, package-manager lock files, and editor, download and compiler
+  leftovers (`*.tmp`, `*.swp`, `*.part`, `*~`, Office `~$` lock files, `*.pyc`).
+  In a Git repository, files that match the last commit (a config file a Docker
+  step wrote again unchanged, or work the run committed) stay out, and so do
+  ignored logs, caches and build output; ignored documents, media and reports
+  (CSV, text, HTML, captions), such as a report in an ignored `reports/` folder, are
+  still listed. Each step's folder keeps its own rules, so an output folder kept
+  out of the repository lists as before, and so does anything Git cannot answer
+  for. A run that made nothing worth showing has no Files panel. Orchevia asks
+  Git only about the files it found and never takes Git's index lock, so a step
+  committing at the same moment never waits.
+
+### Dependencies
+
+- Tauri 2.13 (wry 0.58, tao 0.38, tauri-plugin-dialog 2.9, webkit2gtk-rs 3.0).
+  Linux builds still use WebKitGTK 4.1, libsoup 3 and GTK 3, so the packages to
+  install and the distributions that run Orchevia are unchanged.
+- npm packages refreshed (minimatch 11.0.10); `plist` 1.10.5 shipped in 0.5.0.
+
 ## [0.5.0] - 2026-11-30
 
 Runs remember what earlier runs did, setup connects everything in one place,
@@ -1536,7 +1563,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/iazaran/orchevia/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/iazaran/orchevia/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/iazaran/orchevia/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/iazaran/orchevia/compare/v0.3.3...v0.4.0

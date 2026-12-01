@@ -10,7 +10,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function runWritingFiles(): Promise<{ runId: string }> {
+async function runWritingFiles(
+  prompt = 'Write post.md and draw cover.png, then social.csv.',
+): Promise<{ runId: string }> {
   const backend = __setMockBackendForTests();
   const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
   const workflow: Workflow = {
@@ -26,7 +28,7 @@ async function runWritingFiles(): Promise<{ runId: string }> {
         position: { x: 0, y: 100 },
         config: {
           agentProfileId: profile.id,
-          prompt: 'Write post.md and draw cover.png, then social.csv.',
+          prompt,
         },
       },
       { id: 'end', type: 'end', position: { x: 0, y: 200 }, config: {} },
@@ -81,6 +83,51 @@ it('lists what a run made and previews documents and images', async () => {
       expect.stringMatching(/^data:image\/svg\+xml;base64,/),
     );
   });
+});
+
+it('leaves out copies of your own inputs and lock files', async () => {
+  const { runId } = await runWritingFiles(
+    'Read inputs/sales.csv, refresh package-lock.json, set video.mp4.part, draft.md~ and ~$brief.docx aside and write insights.md.',
+  );
+  const { getBackend } = await import('../lib/backend');
+  const listed = await getBackend().listRunFiles(runId);
+  expect(listed.files.map((f) => f.relPath)).toEqual(['insights.md']);
+  const run = await getBackend().getRun(runId);
+  if (run === null) throw new Error('run missing');
+  render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
+  const panel = await screen.findByRole('region', { name: 'Run files' });
+  expect(within(panel).getByText('1')).toBeInTheDocument();
+  expect(within(panel).queryByText('sales.csv')).toBeNull();
+});
+
+it('shows nothing for a finished run that only touched files not worth listing', async () => {
+  const { runId } = await runWritingFiles(
+    'Read inputs/talk.mp4 and update package-lock.json.',
+  );
+  const { getBackend } = await import('../lib/backend');
+  const run = await getBackend().getRun(runId);
+  if (run === null) throw new Error('run missing');
+  const { container } = render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
+  await waitFor(async () => {
+    expect((await getBackend().listRunFiles(runId)).files).toEqual([]);
+  });
+  expect(container).toBeEmptyDOMElement();
+});
+
+it('says so when a finished run’s folders were too large to look through', async () => {
+  const { runId } = await runWritingFiles('Read inputs/talk.mp4.');
+  const { getBackend } = await import('../lib/backend');
+  const backend = getBackend();
+  const run = await backend.getRun(runId);
+  if (run === null) throw new Error('run missing');
+  vi.spyOn(backend, 'listRunFiles').mockResolvedValue({
+    folders: ['/home/me/project'],
+    files: [],
+    truncated: true,
+  });
+  render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
+  const panel = await screen.findByRole('region', { name: 'Run files' });
+  expect(within(panel).getByText(/too many entries/)).toBeInTheDocument();
 });
 
 it('shows nothing for a run that made no files, and refuses other paths', async () => {
