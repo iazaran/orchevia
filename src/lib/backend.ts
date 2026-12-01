@@ -952,7 +952,7 @@ const MOCK_WORKSPACE_ROOT = '~/Documents/Orchevia';
 
 /** File names a prompt or command mentions (`post.md`, `out/cover.png`). */
 const MOCK_FILE_PATTERN =
-  /(?<![\w/.-])(?:[\w-]+\/)*[\w][\w.-]*\.(?:md|txt|csv|json|html|png|jpe?g|webp|svg|gif|mp4|webm|mov|mp3|wav|pdf|docx)(?![\w])/gi;
+  /(?<![\w/.~$-])(?:[\w-]+\/)*[\w][\w.-]*\.(?:md|txt|csv|json|html|png|jpe?g|webp|svg|gif|mp4|webm|mov|mp3|wav|pdf|docx)(?![\w~-]|\.\w)/gi;
 
 function mockFileText(name: string, step: string, author: string): string {
   if (name.toLowerCase().endsWith('.csv')) return 'item,value\nexample,1\n';

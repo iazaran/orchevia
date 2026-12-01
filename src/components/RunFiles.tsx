@@ -156,13 +156,19 @@ export function RunFilesPanel({
   if (listing === null) return null;
   if (listing.files.length === 0) {
     // A finished run that made nothing shows nothing; a run still going (or
-    // waiting) may write files, so it keeps a way to look again.
-    if (run.status !== 'running' && run.status !== 'paused') return null;
+    // waiting) may write files, so it keeps a way to look again. A look cut
+    // short (too many entries) never passes for an empty run.
+    if (run.status !== 'running' && run.status !== 'paused' && !listing.truncated)
+      return null;
     return (
       <section aria-label="Run files" className="tool-card run-files">
         <div className="run-files-head">
           <h3>Files</h3>
-          <span className="field-hint">Nothing written in this run’s folders yet.</span>
+          <span className="field-hint">
+            {listing.truncated
+              ? 'Nothing to show in the part of this run’s folders looked through; they hold too many entries to look through all of them.'
+              : 'Nothing written in this run’s folders yet.'}
+          </span>
           {refresh}
         </div>
       </section>

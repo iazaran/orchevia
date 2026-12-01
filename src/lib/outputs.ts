@@ -136,6 +136,12 @@ const LOCK_FILES = new Set([
   'poetry.lock',
   'Pipfile.lock',
   'uv.lock',
+  'deno.lock',
+  'pubspec.lock',
+  'Podfile.lock',
+  'mix.lock',
+  'flake.lock',
+  'gradle.lockfile',
 ]);
 /** Leftovers of editors, downloads and compilers. */
 const SCRATCH_EXTENSIONS = new Set([
@@ -155,8 +161,8 @@ const SYSTEM_FILES = new Set(['thumbs.db', 'desktop.ini']);
  * folder: nothing hidden or in a dependency or build folder, no copy of your
  * own file in `inputs/`, no lock file and no scratch leftover. Mirrors Rust
  * `outputs::listed`. In a Git repository the desktop app also leaves out files
- * that match the last commit and ignored files that are not documents or
- * media (Rust `outputs::kept_by_git`); the mock has no Git.
+ * that match the last commit and ignored files that are not documents, media
+ * or reports (Rust `outputs::kept_by_git`); the mock has no Git.
  */
 export function isListedRunFile(relPath: string): boolean {
   const parts = relPath.split('/').filter((part) => part !== '' && part !== '.');

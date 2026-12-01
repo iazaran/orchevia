@@ -27,12 +27,28 @@ the same content. Runs in a repository also touch ignored logs and caches, and
   ignored. That covers `out/`, `out/*` + `!out/.gitkeep`, Laravel's
   `storage/app/.gitignore` and folders under an ignored parent.
 - [x] `outputs::kept_by_git`: `Changed` and `Unknown` stay, `Unchanged` goes,
-  `Ignored` stays only for documents and media (Markdown, PDF, office
-  documents, images, audio, video). Failures fail open: a batch Git does not
-  answer, a name it spells differently (macOS NFC/NFD, non-UTF-8) and files in
-  another repository inside the folder are `Unknown`.
+  `Ignored` stays only for documents, media and reports (Markdown, PDF, office
+  documents, images, audio, video; `csv`, `tsv`, `html`, `htm`, `srt`, `vtt`).
+  Failures fail open: a batch Git does not answer, a name it spells
+  differently (macOS NFC/NFD, non-UTF-8) and files in another repository
+  inside the folder are `Unknown`. An ignored file wins over its staged
+  removal; a staged edit counts as changed even when the file on disk matches
+  the commit again.
+- [x] A batch whose reply hits the 256 KB cap (one literal path can match a
+  whole tracked folder) is asked again in halves, so only that path stays
+  `Unknown`. The probe is passed as `./<path>` because `check-ignore` takes no
+  `:(literal)`; the root keeps a trailing space in its name.
+- [x] Scopes (Codex review): `list_run_files` scans the outermost folders but
+  judges each file by the innermost step folder holding it
+  (`outputs::scan_in`): that folder's top-level `inputs/` (the copy step's
+  folder, as in the mock) and its own `file_states` call (its probe, its
+  repository: a linked worktree inside a checkout answers for itself).
 - [x] `outputs::scan` collects each folder's files and filters before the
-  300-file cap, so noise never pushes real files out of the listing.
+  300-file cap, so noise never pushes real files out of the listing. A
+  finished run whose listing is empty but cut short at the 50,000-entry walk
+  still shows the panel and says why.
+- [x] The mock's file-mention pattern now takes whole names, so `video.mp4.part`,
+  `draft.md~` and `~$brief.docx` are no longer recorded as finished files.
 - [x] Previews and Open keep their own checks; the new rules only shape the
   list.
 

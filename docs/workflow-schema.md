@@ -76,16 +76,19 @@ to see or download: the copies of your own files in `inputs/`, package-manager
 lock files (`package-lock.json`, `Cargo.lock`, `composer.lock` and the like),
 and editor, download and compiler leftovers (`*.tmp`, `*.swp`, `*.part`, `*~`,
 `~$*` Office lock files, `*.pyc`). In a Git repository Orchevia asks Git about
-the files it found: files that match the last commit (a step rewrote a config
-file without changing it, or the run committed its work) are left out, and so
-are ignored files (logs, caches, build output) unless they are documents or
-media (Markdown, PDF, office documents, images, audio, video), such as a report
-in an ignored `reports/` folder. Git is asked when you look, so committing a
-run's changes later also takes them off its list. A run folder where a new file
-would be ignored (an output folder kept out of the repository), files Git gives
-no answer for (inside another repository, or names it spells differently), and
-any listing Git fails to answer are shown as before. When nothing is left, a
-finished run shows no **Files** panel at all. A paused run (waiting for an
+the files it found: files that match the last commit and the index (a step
+rewrote a config file without changing it, or the run committed its work) are
+left out, and so are ignored files (logs, caches, build output) unless they are
+documents, media or reports (Markdown, PDF, office documents, images, audio,
+video, CSV, TSV, HTML, captions), such as a report in an ignored `reports/`
+folder. Git is asked when you look, so committing a run's changes later also
+takes them off its list. Each file follows the rules of the innermost folder a
+step works in: a step folder's own `inputs/`, and a step folder where a new file
+would be ignored (an output folder kept out of the repository), which is listed
+as before. So are files Git gives no answer for (inside another repository, or
+names it spells differently) and any batch Git fails to answer. When nothing is
+left, a finished run shows no **Files** panel at all, unless the folders held
+too many entries to look through all of them, which the panel then says. A paused run (waiting for an
 approval, feedback or a limit) keeps listing edits made while it waits, including
 your own edits in a repository folder; **Refresh** on the panel lists them again.
 A file counts when its modification time or its status change time falls inside

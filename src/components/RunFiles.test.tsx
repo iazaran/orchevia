@@ -87,7 +87,7 @@ it('lists what a run made and previews documents and images', async () => {
 
 it('leaves out copies of your own inputs and lock files', async () => {
   const { runId } = await runWritingFiles(
-    'Read inputs/sales.csv, refresh package-lock.json and write insights.md.',
+    'Read inputs/sales.csv, refresh package-lock.json, set video.mp4.part, draft.md~ and ~$brief.docx aside and write insights.md.',
   );
   const { getBackend } = await import('../lib/backend');
   const listed = await getBackend().listRunFiles(runId);
@@ -101,7 +101,9 @@ it('leaves out copies of your own inputs and lock files', async () => {
 });
 
 it('shows nothing for a finished run that only touched files not worth listing', async () => {
-  const { runId } = await runWritingFiles('Read inputs/talk.mp4 and update yarn.lock.');
+  const { runId } = await runWritingFiles(
+    'Read inputs/talk.mp4 and update package-lock.json.',
+  );
   const { getBackend } = await import('../lib/backend');
   const run = await getBackend().getRun(runId);
   if (run === null) throw new Error('run missing');
@@ -110,6 +112,22 @@ it('shows nothing for a finished run that only touched files not worth listing',
     expect((await getBackend().listRunFiles(runId)).files).toEqual([]);
   });
   expect(container).toBeEmptyDOMElement();
+});
+
+it('says so when a finished run’s folders were too large to look through', async () => {
+  const { runId } = await runWritingFiles('Read inputs/talk.mp4.');
+  const { getBackend } = await import('../lib/backend');
+  const backend = getBackend();
+  const run = await backend.getRun(runId);
+  if (run === null) throw new Error('run missing');
+  vi.spyOn(backend, 'listRunFiles').mockResolvedValue({
+    folders: ['/home/me/project'],
+    files: [],
+    truncated: true,
+  });
+  render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
+  const panel = await screen.findByRole('region', { name: 'Run files' });
+  expect(within(panel).getByText(/too many entries/)).toBeInTheDocument();
 });
 
 it('shows nothing for a run that made no files, and refuses other paths', async () => {

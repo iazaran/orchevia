@@ -1235,7 +1235,9 @@ pub fn workspace_root(state: State<AppState>) -> Result<String, String> {
         .ok_or_else(|| "No home folder: set a workspace folder in Environment.".to_string())
 }
 
-/// Files the run's steps created or changed, newest first (reads only).
+/// Files the run's steps created or changed, newest first. Reads only; in a
+/// Git repository it runs `git status` without optional locks, which (as
+/// any `git status`) may run a clean filter such as Git LFS to compare a file.
 #[tauri::command]
 pub async fn list_run_files(
     state: State<'_, AppState>,
