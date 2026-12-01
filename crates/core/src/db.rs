@@ -193,6 +193,13 @@ pub struct SqliteDb {
 }
 
 impl SqliteDb {
+    /// The connection, for modules that keep their own tables (run memory).
+    pub(crate) fn connection(&self) -> DbResult<std::sync::MutexGuard<'_, Connection>> {
+        self.conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))
+    }
+
     pub fn open(path: &Path) -> DbResult<Self> {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -347,6 +354,33 @@ impl SqliteDb {
                updated_at TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS run_feedback_run ON run_feedback(run_id);",
+        )?;
+        // Run memory (v0.5.0). Entries outlive their runs: the run id is a
+        // reference, not a foreign key, so clearing run history keeps notes.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS memories (
+               id TEXT PRIMARY KEY,
+               name TEXT NOT NULL,
+               name_key TEXT NOT NULL UNIQUE,
+               summary TEXT NOT NULL DEFAULT '',
+               budget_chars INTEGER NOT NULL DEFAULT 8000,
+               summarizer_profile_id TEXT,
+               last_compaction_error TEXT,
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS memory_entries (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+               run_id TEXT,
+               workflow_name TEXT NOT NULL DEFAULT '',
+               status TEXT NOT NULL DEFAULT '',
+               text TEXT NOT NULL,
+               folded INTEGER NOT NULL DEFAULT 0,
+               created_at TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_memory_entries_memory ON memory_entries(memory_id);
+             CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_entries_run ON memory_entries(memory_id, run_id);",
         )?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS recovery_requests (request_id TEXT PRIMARY KEY, source_run_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, choices TEXT NOT NULL); CREATE TABLE IF NOT EXISTS recovery_results (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, node_id TEXT NOT NULL, visit INTEGER NOT NULL, definition TEXT NOT NULL, PRIMARY KEY(run_id,node_id,visit));")?;
         // Milestone 3 columns (idempotent for existing databases).
@@ -880,11 +914,12 @@ impl SqliteDb {
     }
 
     pub fn delete_workflow(&self, id: &str) -> DbResult<bool> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let active: bool = conn.query_row(
+        let tx = conn.transaction()?;
+        let active: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM runs WHERE workflow_id = ?1 AND status IN ('running', 'paused'))",
             params![id],
             |row| row.get(0),
@@ -894,7 +929,19 @@ impl SqliteDb {
                 "Workflow '{id}' has running or paused runs; cancel them before deleting."
             )));
         }
-        let changed = conn.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
+        let changed = tx.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
+        if changed > 0 {
+            // Its schedules and watchers can only fail from now on (v0.5.0).
+            for table in ["schedules", "watchers"] {
+                tx.execute(
+                    &format!(
+                        "DELETE FROM {table} WHERE CASE WHEN json_valid(definition) THEN json_extract(definition, '$.workflowId') END = ?1"
+                    ),
+                    params![id],
+                )?;
+            }
+        }
+        tx.commit()?;
         Ok(changed > 0)
     }
 
@@ -1197,8 +1244,14 @@ impl SqliteDb {
         let mut out = Vec::new();
         for row in rows {
             let (id, workflow_id, status, started_at, finished_at, inputs, execution) = row?;
+            let mut execution: RunExecution = serde_json::from_str(&execution)?;
+            // Lists show which memory a run continued, never its text (up to
+            // 32,000 characters a run): `get_run` and the engine keep it.
+            if let Some(memory) = execution.memory.as_mut() {
+                memory.text.clear();
+            }
             out.push(StoredRun {
-                execution: serde_json::from_str(&execution)?,
+                execution,
                 id,
                 workflow_id,
                 status: RunStatus::parse_status(&status),
@@ -2008,6 +2061,11 @@ impl SqliteDb {
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let changed = conn.execute("DELETE FROM agent_profiles WHERE id = ?1", params![id])?;
+        // A memory that summarized with it goes back to shortening older runs.
+        conn.execute(
+            "UPDATE memories SET summarizer_profile_id = NULL WHERE summarizer_profile_id = ?1",
+            params![id],
+        )?;
         Ok(changed > 0)
     }
 
@@ -3360,6 +3418,27 @@ mod automation_tests {
             last_status: None,
             deferred_slot: None,
         }
+    }
+
+    #[test]
+    fn deleting_a_workflow_removes_only_its_automations() {
+        let db = SqliteDb::open_in_memory().expect("open");
+        for id in ["wf-1", "wf-2"] {
+            db.upsert_workflow(&crate::workflow::Workflow::new(id, id))
+                .expect("upsert");
+        }
+        db.upsert_schedule(&schedule("mine")).expect("upsert");
+        let mut other = schedule("other");
+        other.workflow_id = "wf-2".into();
+        db.upsert_schedule(&other).expect("upsert");
+        assert!(db.delete_workflow("wf-1").expect("delete"));
+        let left: Vec<String> = db
+            .list_schedules()
+            .expect("list")
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(left, vec!["other".to_string()]);
     }
 
     #[test]

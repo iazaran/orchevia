@@ -25,6 +25,7 @@ pub mod project_detect;
 pub mod prompt;
 pub mod review;
 pub mod run_controls;
+pub mod run_memory;
 pub mod schedule;
 pub mod scheduler;
 pub mod setup_check;

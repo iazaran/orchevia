@@ -45,6 +45,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
 import { Notice, useNoticeMessage } from './Notice';
+import { RememberRunButton, RunMemoryChip } from './RememberRun';
 import { PermissionDenials } from './PermissionDenials';
 import { permissionDeniedFrom } from '../lib/permissions';
 import { errorMessage } from '../lib/errors';
@@ -1199,6 +1200,7 @@ export function RunsView(): React.JSX.Element {
                       ? `Cannot delete while ${run.status} — cancel first`
                       : `Delete run '${run.id}'`
                   }
+                  disabled={run.status === 'running' || run.status === 'paused'}
                   onClose={() => removeRun(run.id)}
                 />
               </div>
@@ -1243,6 +1245,7 @@ export function RunsView(): React.JSX.Element {
                     {activeRun.execution?.options.dryRun && (
                       <span className="status-pill status-paused">DRY RUN</span>
                     )}
+                    <RunMemoryChip run={activeRun} />
                   </div>
                   <RunFacts
                     run={activeRun}
@@ -1307,6 +1310,12 @@ export function RunsView(): React.JSX.Element {
                       Recover failed run
                     </button>
                   )}
+                  <RememberRunButton
+                    run={activeRun}
+                    onMessage={(text, variant) => {
+                      setMessage(text, variant);
+                    }}
+                  />
                   {activeRun.status === 'paused' && activeRun.execution?.spendPause && (
                     <button
                       className="btn btn-primary"
@@ -1434,17 +1443,17 @@ export function RunsView(): React.JSX.Element {
                   };
                   const downloadReport = (): void => {
                     if (report === undefined) return;
-                    const blob = new Blob([report.stdout], {
-                      type: 'text/markdown',
-                    });
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.download = `${activeRun.workflowId}-${report.nodeId}-report.md`;
-                    document.body.appendChild(link);
-                    link.click();
-                    link.remove();
-                    URL.revokeObjectURL(url);
+                    void getBackend()
+                      .saveTextAs(
+                        `${workflowName}-${reportNode?.label ?? report.nodeId}-report.md`,
+                        report.stdout,
+                      )
+                      .then((path) => {
+                        if (path !== null) setMessage(`Saved the report to ${path}.`);
+                      })
+                      .catch((err: unknown) => {
+                        setActionError(errorMessage(err));
+                      });
                   };
                   return (
                     <>
@@ -1495,7 +1504,7 @@ export function RunsView(): React.JSX.Element {
                                 {copiedReport ? 'Copied ✓' : 'Copy'}
                               </button>
                               <button className="btn btn-ghost" onClick={downloadReport}>
-                                Download .md
+                                Save as .md…
                               </button>
                             </>
                           )}
@@ -1549,7 +1558,7 @@ export function RunsView(): React.JSX.Element {
                                 {copiedReport ? 'Copied ✓' : 'Copy'}
                               </button>
                               <button className="btn" onClick={downloadReport}>
-                                Download .md
+                                Save as .md…
                               </button>
                               <button
                                 className="btn btn-ghost"

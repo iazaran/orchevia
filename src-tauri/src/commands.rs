@@ -31,6 +31,9 @@ pub struct AppState {
     pub tray_available: Arc<std::sync::OnceLock<Option<bool>>>,
     /// The "still running" notice is shown once per session.
     pub background_notice_shown: Arc<std::sync::atomic::AtomicBool>,
+    /// A quit is waiting for the person to confirm stopping running runs; a
+    /// second close or tray Quit while it waits goes through.
+    pub quit_pending: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -42,6 +45,7 @@ impl AppState {
             engine,
             cancel,
             scheduler_wake: Arc::new(tokio::sync::Notify::new()),
+            quit_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tray_available: Arc::new(std::sync::OnceLock::new()),
             background_notice_shown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -828,10 +832,36 @@ pub fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Runs whose processes a quit would stop (paused runs wait safely).
+pub fn running_run_count(db: &SqliteDb) -> usize {
+    db.list_active_runs()
+        .map(|runs| {
+            runs.iter()
+                .filter(|run| run.status == orchevia_core::db::RunStatus::Running)
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+/// The app asked to quit while runs were running: drop the pending quit so
+/// the next close asks again.
+#[tauri::command]
+pub fn cancel_quit(state: State<AppState>) {
+    state
+        .quit_pending
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Open one of Orchevia's own GitHub pages (release notes, downloads).
 #[tauri::command]
 pub fn open_external_url(url: String) -> Result<(), String> {
     orchevia_core::desktop::open_external(&url)
+}
+
+/// Open a web or mail link the person clicked (and confirmed) in the app.
+#[tauri::command]
+pub fn open_link(url: String) -> Result<(), String> {
+    orchevia_core::desktop::open_web_link(&url)
 }
 
 /// Announce an available release once: Inbox entry, plus a desktop
@@ -1849,6 +1879,7 @@ pub async fn generate_workflow(
     let defaults = repo.map(|r| orchevia_core::workflow::WorkflowDefaults {
         repo_dir: Some(r.dir),
         branch: r.branch,
+        memory: None,
     });
     let compiled = if let (Some(workflow), Some(request)) = (&base, &assistance) {
         orchevia_core::generation::compile_assistance_proposal(
@@ -2362,4 +2393,156 @@ mod tests {
             .expect("blanks skipped")
             .is_empty());
     }
+}
+
+// -- Run memory (v0.5.0) ----------------------------------------------------
+
+#[tauri::command]
+pub fn list_memories(
+    state: State<AppState>,
+) -> Result<Vec<orchevia_core::run_memory::Memory>, String> {
+    state.db.list_memories()
+}
+
+#[tauri::command]
+pub fn get_memory(
+    state: State<AppState>,
+    id: String,
+) -> Result<Option<orchevia_core::run_memory::MemoryDetail>, String> {
+    state.db.memory_detail(&id)
+}
+
+#[tauri::command]
+pub fn save_memory(
+    state: State<AppState>,
+    memory: orchevia_core::run_memory::Memory,
+) -> Result<orchevia_core::run_memory::Memory, String> {
+    state.db.save_memory(&memory)
+}
+
+#[tauri::command]
+pub fn delete_memory(state: State<AppState>, id: String) -> Result<bool, String> {
+    state.db.delete_memory(&id)
+}
+
+#[tauri::command]
+pub fn delete_memory_entry(
+    state: State<AppState>,
+    memory_id: String,
+    entry_id: i64,
+) -> Result<bool, String> {
+    state.db.delete_memory_entry(&memory_id, entry_id)
+}
+
+/// What remembering a run did: the memory (created if new) and the entry,
+/// or none when the run was already in it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RememberedRun {
+    memory: orchevia_core::run_memory::Memory,
+    entry: Option<orchevia_core::run_memory::MemoryEntry>,
+}
+
+#[tauri::command]
+pub fn remember_run(
+    state: State<AppState>,
+    run_id: String,
+    memory_name: String,
+) -> Result<RememberedRun, String> {
+    let (memory, entry) =
+        orchevia_core::run_memory::remember_run_by_name(&state.db, &run_id, &memory_name)?;
+    Ok(RememberedRun { memory, entry })
+}
+
+/// Fold older entries into the summary now, with the memory's summarizer or
+/// the given profile. Runs the CLI on a blocking thread.
+#[tauri::command]
+pub async fn summarize_memory(
+    state: State<'_, AppState>,
+    id: String,
+    profile_id: Option<String>,
+) -> Result<orchevia_core::run_memory::Memory, String> {
+    let db = Arc::clone(&state.db);
+    let memory = tauri::async_runtime::spawn_blocking(move || {
+        let memory = orchevia_core::run_memory::compact(&db, &id, profile_id.as_deref())?;
+        // Runs that ended while this fold held the memory, or a backlog
+        // larger than one prompt, are folded in the background.
+        if let Ok(Some(due)) = orchevia_core::run_memory::compaction_due(&db, &id) {
+            std::thread::spawn(move || orchevia_core::run_memory::compact_after_run(&db, &due));
+        }
+        Ok::<_, String>(memory)
+    })
+    .await
+    .map_err(|e| format!("Summarizing failed to join: {e}"))??;
+    Ok(memory)
+}
+
+/// Save text the app shows (a run report) to a file the person picks in the
+/// system's Save dialog. The path never comes from the page. `None` when the
+/// dialog was cancelled.
+#[tauri::command]
+pub async fn save_text_as(
+    app: tauri::AppHandle,
+    suggested_name: String,
+    text: String,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if text.len() > 5_000_000 {
+        return Err("This text is too large to save from here.".into());
+    }
+    let mut name: String = suggested_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "-_. ".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(120)
+        .collect();
+    name = name.trim().trim_start_matches('.').to_string();
+    if name.is_empty() {
+        name = "report.md".into();
+    }
+    if !name.to_ascii_lowercase().ends_with(".md") {
+        name.push_str(".md");
+    }
+    let chosen = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_file_name(&name)
+            .add_filter("Markdown", &["md"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("The Save dialog failed: {e}"))?;
+    let Some(chosen) = chosen else {
+        return Ok(None);
+    };
+    let path = chosen
+        .into_path()
+        .map_err(|e| format!("Cannot save there: {e}"))?;
+    // Written beside the target first, so a full disk never leaves an
+    // earlier report half overwritten.
+    // A fresh, short name that no other file has (created exclusively).
+    let temp = path.with_file_name(format!(
+        ".orchevia-{}.tmp",
+        &Uuid::new_v4().simple().to_string()[..12]
+    ));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .and_then(|mut file| {
+            use std::io::Write;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temp, &path));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("Could not save the file: {e}"));
+    }
+    Ok(Some(path.to_string_lossy().into_owned()))
 }

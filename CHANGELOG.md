@@ -6,6 +6,91 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
+Runs remember what earlier runs did, setup connects everything in one place,
+and every page uses the whole window.
+
+### Added
+
+- **Memory between runs.** A memory is a named, local notebook of what runs
+  did, such as “Epic PAY-120”. Pick one when a run starts, or give a workflow
+  one in its settings (`Epic {{input.epic}}` keeps one memory per epic or
+  ticket, and a blank input means none). Every AI step of a run that continues
+  it reads a bounded section with the summary, the newest runs in full and older
+  ones shortened to one line each (the newest run is never reduced to a line).
+  When the run ends, Orchevia adds its notes: the inputs, each step's latest
+  result, the files agents changed and the links that came up, with tokens and
+  keys scrubbed. Validation warns when a workflow's memory name uses a variable
+  runs cannot fill in. Dry runs never read or write
+  memory, a recovered run reads what the failed one read, and a step can leave
+  the memory out of its own prompt.
+- **Automatic compaction.** Each memory has a budget (2,000–32,000 characters a
+  run reads, 8,000 by default). Give it a summarizer profile and, once its runs
+  outgrow the budget, that CLI folds the older ones into the summary (one short
+  prompt on your plan), as AI tools compact a long conversation; the newest two
+  runs always stay as they are. The summarizer only writes text: no permission
+  bypass, no tools or MCP servers for Claude Code, a read-only sandbox for Codex. Without one, older runs are shortened to a line.
+  A failed summary is shown on the memory and never stops a run.
+- **Memory page.** Lists memories with their runs, an editable summary, the
+  budget, the summarizer, what the next run reads, and **Fold older runs in
+  now**. Runs show the memory a run continued, and **Add to memory** puts any
+  finished run into one, so the next run knows what it did.
+- **Setup wizard does the setup.** A progress list you can jump through;
+  install commands with a Copy button; GitHub checked again in place; MCP
+  servers added from the 28 ready-made setups and checked without leaving the
+  wizard; the workspace folder and desktop alerts; and a last step that opens
+  the First Workflow, drafts a workflow from a sentence or browses the
+  templates. Agents, Environment and Automations keep the full settings.
+- **Links open.** Links in agent output, run reports and file previews open in
+  your browser or mail app after showing the address (http, https and mailto
+  only). Before, clicking them did nothing in the desktop app.
+- **A warning for run data inside a shell script.** `{{node.…}}` or
+  `{{ticket.…}}` inside a `bash -c` (or `sh`, `zsh`…) script would let a
+  ticket's text or an agent's reply run as commands; validation now says so
+  and shows how to pass the value as an argument instead.
+
+### Changed
+
+- **Every page fills the window**, like the Workflows editor, with the same
+  24 px gutter. Before, pages stopped at 1,360 px and were centred. Grids add
+  columns on wide windows, Home's kinds of work share their row, and an agent
+  profile's status sits under its name so long names no longer wrap.
+- **Quitting asks first while runs are running.** Closing the window or the
+  tray's Quit used to stop running steps without a word; the app now asks
+  (closing again goes through, so a stuck window can still close).
+- **Save as .md** for run reports opens the system's Save dialog and says where
+  the file went (the download it replaced did nothing in the desktop app); an
+  existing file is replaced only once the new one is fully written.
+- **Deleting a workflow** removes its schedules and watchers, which could only
+  fail from then on; the confirmation says how many.
+- **Pause notices say why:** a spend limit, the agent attempt budget or
+  feedback, instead of always “waits for approval”.
+- Removing a workflow input that has a default, choices or help text asks
+  first. A cleared step label falls back to the step's kind. Schedule previews
+  show local time. **Run now** starts one run per press.
+- Dependencies refreshed. Tauri's npm packages stay on 2.12 to match the Rust
+  crates until the dialog plugin supports Tauri 2.13.
+
+### Fixed
+
+- After **Add** or **Duplicate**, pressing Delete or Backspace removed the step
+  selected before instead of the new one. A step picked with the keyboard is
+  now the one the inspector shows and Delete removes.
+- **Wait for CI** accepts a PR number written as `#42`, and a `prNumber` that
+  is not a number fails the step instead of checking the local commit.
+- A step that finished in the last moment before its timeout was killed as
+  timed out and retried.
+- The inspector could show another step's command preview.
+- In dialogs, Tab skipped a closed section's heading and could land on fields
+  hidden inside it, so focus got stuck before Start run.
+- Playbooks dropped unsaved edits when the repository path changed; it now asks
+  first. The JSON editor asks before closing with edits.
+- A run that is running or paused no longer offers a delete button that could
+  only fail. Opening a deleted run from the command palette says so.
+- **How to update** on the update banner opens Environment at its Updates
+  section instead of the top.
+
 ## [0.4.1] - 2026-11-27
 
 Home becomes a dashboard, and every page uses the same layout.
@@ -1451,7 +1536,12 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/iazaran/orchevia/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/iazaran/orchevia/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/iazaran/orchevia/compare/v0.3.3...v0.4.0
+[0.3.3]: https://github.com/iazaran/orchevia/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/iazaran/orchevia/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/iazaran/orchevia/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/iazaran/orchevia/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/iazaran/orchevia/compare/v0.1.24...v0.2.0

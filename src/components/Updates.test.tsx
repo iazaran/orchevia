@@ -133,3 +133,19 @@ it('offers no in-place install for a release without a signed manifest', async (
   expect(await screen.findByText(/Quit Orchevia, open/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull();
 });
+
+it('opens Environment at its Updates section from the banner', async () => {
+  __setMockBackendForTests();
+  useAppStore.setState({
+    updateCheck: newer,
+    view: 'home',
+    pendingEnvironmentSection: null,
+  });
+  const user = userEvent.setup();
+  render(<UpdateBanner />);
+  await user.click(await screen.findByRole('button', { name: 'How to update' }));
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'environment',
+    pendingEnvironmentSection: 'env-updates',
+  });
+});

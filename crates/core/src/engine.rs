@@ -646,6 +646,9 @@ impl Engine {
         };
         let execution = RunExecution {
             workspace,
+            // The same memory text: a recovery continues what the failed run
+            // knew. Its own entry is added when it ends.
+            memory: source.execution.memory.clone(),
             options: source.execution.options.clone(),
             recovered_from: Some(source_id.into()),
             recovery_choices: choices.clone(),
@@ -1088,6 +1091,19 @@ impl Engine {
         }
         let _admitting = self.cancel.flags();
         self.cancel.admit()?;
+        // Last before the run exists, so a start refused above never creates a
+        // memory. A dry run simulates steps: it neither reads nor adds to memory.
+        let memory = if options.dry_run {
+            None
+        } else {
+            crate::run_memory::snapshot_for_run(
+                &self.db,
+                workflow,
+                options.memory.as_deref(),
+                &merged,
+            )
+            .map_err(EngineError::Validation)?
+        };
         self.db.create_run_with_execution(
             run_id,
             workflow,
@@ -1099,6 +1115,7 @@ impl Engine {
                 // alike; UI-only resolution would leave those paths raw.
                 resolved_limits: run_controls::resolve_limits(workflow.limits.as_ref(), options),
                 workspace,
+                memory,
                 ..RunExecution::default()
             },
         )?;
@@ -1142,6 +1159,11 @@ impl Engine {
             flags.remove(&run_id);
             match &result {
                 Ok(RunOutcome::Finished(status)) => {
+                    // Notes first: a run started once this one shows as
+                    // finished already reads them.
+                    if !simulated && matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
+                        self.remember_ending_run(&run_id, *status);
+                    }
                     let _ = self.db.finish_run(&run_id, *status);
                     let reason = match status {
                         RunStatus::Cancelled => Some("The run was cancelled before this feedback was handled."),
@@ -1167,6 +1189,9 @@ impl Engine {
                 Err(e) => {
                     let _ =
                         self.record_simple(&run_id, "run", "failed", None, Some(&e.to_string()));
+                    if !simulated {
+                        self.remember_ending_run(&run_id, RunStatus::Failed);
+                    }
                     let _ = self.db.finish_run(&run_id, RunStatus::Failed);
                     let _ = self.db.close_open_feedback(
                         &run_id,
@@ -1183,17 +1208,25 @@ impl Engine {
                 }
             }
             Ok(
-                RunOutcome::Paused
+                ref outcome @ (RunOutcome::Paused
                 | RunOutcome::SpendPaused(_)
                 | RunOutcome::UsagePaused { .. }
-                | RunOutcome::FeedbackPaused(_),
+                | RunOutcome::FeedbackPaused(_)),
             ) => {
                 if !simulated {
+                    use crate::notify::PauseReason;
+                    let reason = match outcome {
+                        RunOutcome::SpendPaused(_) => PauseReason::SpendLimit,
+                        RunOutcome::UsagePaused { .. } => PauseReason::AttemptLimit,
+                        RunOutcome::FeedbackPaused(_) => PauseReason::Feedback,
+                        _ => PauseReason::Approval,
+                    };
                     crate::notify::emit_event(
                         &self.db,
                         &crate::notify::NotifyEvent::ApprovalNeeded {
                             run_id: run_id.clone(),
                             workflow: workflow_name,
+                            reason,
                         },
                     );
                 }
@@ -1215,6 +1248,30 @@ impl Engine {
 
     /// Completion notifications: failures, successes (pref-gated), and
     /// actionable P0/P1 review findings extracted from agent outputs.
+    /// Add a run that is ending as `status` to the memory it continued, then
+    /// let the memory's summarizer fold older entries in the background when
+    /// it outgrew its budget. Failures are kept on the memory, never on the run.
+    fn remember_ending_run(&self, run_id: &str, status: RunStatus) {
+        let compaction = match crate::run_memory::record_ending_run(&self.db, run_id, status) {
+            Ok(compaction) => compaction,
+            Err(e) => {
+                eprintln!("[orchevia] could not add run {run_id} to its memory: {e}");
+                None
+            }
+        };
+        let Some(memory_id) = compaction else {
+            return;
+        };
+        let db = Arc::clone(&self.db);
+        let compact = move || crate::run_memory::compact_after_run(&db, &memory_id);
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn_blocking(compact);
+            }
+            Err(_) => compact(),
+        }
+    }
+
     fn emit_terminal(
         &self,
         workflow: &Workflow,
@@ -3731,6 +3788,15 @@ async fn execute_agent_task(
     if let Some((_, section)) = &correction {
         rendered.push_str(section);
     }
+    // What earlier runs did, when this run continues a memory.
+    if let Some(memory) = task
+        .execution
+        .memory
+        .as_ref()
+        .filter(|_| task.node.config.include_memory != Some(false))
+    {
+        rendered.push_str(&crate::run_memory::agent_section(memory));
+    }
     let mut spec = match build_agent_command(&profile, &rendered, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => {
@@ -5159,7 +5225,7 @@ fn resolve_pr_number(
     let from_inputs = || {
         inputs
             .get("prNumber")
-            .and_then(|s| s.trim().parse::<u64>().ok())
+            .and_then(|s| s.trim().trim_start_matches('#').parse::<u64>().ok())
             .filter(|n| *n > 0)
             .ok_or_else(|| {
                 "PR number is 0: provide inputs.prNumber (watchers pass it automatically)."
@@ -5187,9 +5253,14 @@ fn resolve_pr_number(
             number: from_inputs()?,
             body: body.clone(),
         },
-        // No number and no prNumber input: wait on the current commit.
+        // No number and no prNumber input: wait on the current commit. A
+        // prNumber that is not a number never falls back to the local commit.
         Op::WaitChecks { number } if *number == 0 => Op::WaitChecks {
-            number: from_inputs().unwrap_or(0),
+            number: if inputs.get("prNumber").is_none_or(|s| s.trim().is_empty()) {
+                0
+            } else {
+                from_inputs()?
+            },
         },
         Op::IssueDetails { number } if *number == 0 => Op::IssueDetails {
             number: from_issue_input()?,
@@ -6811,6 +6882,43 @@ async fn run_command_with_output(
         } else {
             started + timeout
         };
+        // A step that finished counts as finished, even when the deadline
+        // passed in the same poll: it is never killed and retried.
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let _ = child.wait().await;
+                // A normal exit leaves deliberately backgrounded descendants alone.
+                group.release();
+                stop_stdin(&stdin_task);
+                // Bounded drain: grandchildren can hold pipes open after the
+                // child dies; never wait on them forever.
+                let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                    let _ = tokio::join!(out_handle, err_handle);
+                })
+                .await;
+                let (stdout, stderr) = take_output(false);
+                return CommandOutcome::Completed {
+                    code: status.code(),
+                    stdout,
+                    stderr,
+                    timed_out: false,
+                    started: true,
+                };
+            }
+            // Still running: the deadline checks below decide.
+            Ok(None) => {}
+            Err(_) => {
+                stop_process_tree(&mut child, &mut group).await;
+                stop_stdin(&stdin_task);
+                return CommandOutcome::Completed {
+                    code: None,
+                    stdout: String::new(),
+                    stderr: "Failed to wait on child process.".to_string(),
+                    timed_out: false,
+                    started: true,
+                };
+            }
+        }
         if now >= absolute_ceiling && extend_on_output {
             stop_process_tree(&mut child, &mut group).await;
             stop_stdin(&stdin_task);
@@ -6856,40 +6964,7 @@ async fn run_command_with_output(
                 started: true,
             };
         }
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let _ = child.wait().await;
-                // A normal exit leaves deliberately backgrounded descendants alone.
-                group.release();
-                stop_stdin(&stdin_task);
-                // Bounded drain: grandchildren can hold pipes open after the
-                // child dies; never wait on them forever.
-                let _ = tokio::time::timeout(Duration::from_secs(2), async {
-                    let _ = tokio::join!(out_handle, err_handle);
-                })
-                .await;
-                let (stdout, stderr) = take_output(false);
-                return CommandOutcome::Completed {
-                    code: status.code(),
-                    stdout,
-                    stderr,
-                    timed_out: false,
-                    started: true,
-                };
-            }
-            Ok(None) => tokio::time::sleep(Duration::from_millis(25)).await,
-            Err(_) => {
-                stop_process_tree(&mut child, &mut group).await;
-                stop_stdin(&stdin_task);
-                return CommandOutcome::Completed {
-                    code: None,
-                    stdout: String::new(),
-                    stderr: "Failed to wait on child process.".to_string(),
-                    timed_out: false,
-                    started: true,
-                };
-            }
-        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }
 
@@ -7148,6 +7223,7 @@ mod tests {
         let defaults = Some(WorkflowDefaults {
             repo_dir: Some("/repo".to_string()),
             branch: Some("feature/x".to_string()),
+            memory: None,
         });
         let task = task_with_defaults(simple_node("g", NodeKind::Git, 0.0), defaults.clone());
         // Node dir empty + default set: falls back instead of erroring on emptiness.
@@ -7847,6 +7923,7 @@ mod tests {
         wf.defaults = Some(crate::workflow::WorkflowDefaults {
             repo_dir: Some(repo.to_string_lossy().into_owned()),
             branch: None,
+            memory: None,
         });
         run_to_end(&db, &engine, wf, "agent-repo").await;
         let rows = db.list_node_results("agent-repo").unwrap();
@@ -8292,6 +8369,179 @@ mod tests {
             let metadata: serde_json::Value = serde_json::from_str(&row.structured_json).unwrap();
             assert_eq!(metadata["agentSession"]["reused"], false);
         }
+    }
+
+    #[test]
+    fn pr_numbers_accept_a_hash_and_never_fall_back_to_the_local_commit() {
+        use crate::workflow::GitHubOp as Op;
+        let inputs = |v: &str| -> HashMap<String, String> {
+            [("prNumber".to_string(), v.to_string())].into()
+        };
+        let wait = Op::WaitChecks { number: 0 };
+        assert!(matches!(
+            resolve_pr_number(&wait, &inputs("#42")).unwrap(),
+            Op::WaitChecks { number: 42 }
+        ));
+        assert!(matches!(
+            resolve_pr_number(&wait, &HashMap::new()).unwrap(),
+            Op::WaitChecks { number: 0 }
+        ));
+        assert!(matches!(
+            resolve_pr_number(&wait, &inputs(" ")).unwrap(),
+            Op::WaitChecks { number: 0 }
+        ));
+        assert!(resolve_pr_number(&wait, &inputs("forty-two")).is_err());
+        assert!(matches!(
+            resolve_pr_number(&Op::PrChecks { number: 0 }, &inputs("#7")).unwrap(),
+            Op::PrChecks { number: 7 }
+        ));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn runs_continue_a_memory_and_add_their_notes_when_they_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, engine) = harness();
+        db.upsert_agent_profile(&fake_session_profile(
+            dir.path(),
+            crate::agents::AdapterKind::Claude,
+        ))
+        .unwrap();
+        let mut wf = agent_workflow("session-profile");
+        wf.nodes[1].config.working_dir = Some(dir.path().to_string_lossy().into_owned());
+        wf.inputs = vec![crate::workflow::WorkflowInput {
+            name: "epic".into(),
+            ..Default::default()
+        }];
+        wf.defaults = Some(WorkflowDefaults {
+            repo_dir: None,
+            branch: None,
+            memory: Some("Epic {{input.epic}}".into()),
+        });
+        db.upsert_workflow(&wf).unwrap();
+        let inputs: HashMap<String, String> = [("epic".to_string(), "PAY-120".to_string())].into();
+        let stdin = dir.path().join("stdin");
+        let start = |run: &str, options: RunOptions| {
+            engine
+                .start_run_with_options(&wf, run, &inputs, &options)
+                .unwrap();
+        };
+
+        start("mem-1", RunOptions::default());
+        engine.execute(wf.clone(), "mem-1".into()).await;
+        assert_eq!(
+            db.get_run("mem-1").unwrap().unwrap().status,
+            RunStatus::Succeeded
+        );
+        let first = std::fs::read_to_string(&stdin).unwrap();
+        assert!(first.contains("Memory from earlier runs"));
+        assert!(first.contains("Memory \"Epic PAY-120\""));
+        assert!(first.contains("this is the first one"));
+        let memory = db.find_memory_by_name("epic pay-120").unwrap().unwrap();
+        let entries = db.list_memory_entries(&memory.id).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].run_id.as_deref(), Some("mem-1"));
+        assert_eq!(entries[0].status, "succeeded");
+        assert!(entries[0].text.starts_with(
+            "Inputs: epic = PAY-120\nSteps:\n- Agent (AI step, succeeded):\n  FINAL MATERIAL=no"
+        ));
+
+        // The next run reads what the first one did.
+        std::fs::remove_file(&stdin).unwrap();
+        start("mem-2", RunOptions::default());
+        engine.execute(wf.clone(), "mem-2".into()).await;
+        let second = std::fs::read_to_string(&stdin).unwrap();
+        assert!(second.contains("· Agent slice · succeeded\nInputs: epic = PAY-120"));
+        assert!(!second.contains("this is the first one"));
+        assert_eq!(db.list_memory_entries(&memory.id).unwrap().len(), 2);
+
+        // A blank choice in the start form runs without memory and adds nothing.
+        std::fs::remove_file(&stdin).unwrap();
+        start(
+            "mem-3",
+            RunOptions {
+                memory: Some(" ".into()),
+                ..RunOptions::default()
+            },
+        );
+        engine.execute(wf.clone(), "mem-3".into()).await;
+        assert!(!std::fs::read_to_string(&stdin)
+            .unwrap()
+            .contains("Memory from earlier runs"));
+        assert_eq!(db.list_memory_entries(&memory.id).unwrap().len(), 2);
+
+        // A step can leave the memory out of its own prompt.
+        let mut quiet = wf.clone();
+        quiet.nodes[1].config.include_memory = Some(false);
+        std::fs::remove_file(&stdin).unwrap();
+        engine
+            .start_run_with_options(&quiet, "mem-4", &inputs, &RunOptions::default())
+            .unwrap();
+        engine.execute(quiet, "mem-4".into()).await;
+        assert!(!std::fs::read_to_string(&stdin)
+            .unwrap()
+            .contains("Memory from earlier runs"));
+        assert_eq!(db.list_memory_entries(&memory.id).unwrap().len(), 3);
+
+        // Dry runs neither create nor add to memory.
+        engine
+            .start_run_with_options(
+                &wf,
+                "mem-dry",
+                &[("epic".to_string(), "DRY-1".to_string())].into(),
+                &RunOptions {
+                    dry_run: true,
+                    ..RunOptions::default()
+                },
+            )
+            .unwrap();
+        engine.execute(wf.clone(), "mem-dry".into()).await;
+        assert!(db.find_memory_by_name("Epic DRY-1").unwrap().is_none());
+
+        // A run without the input the name uses continues no memory.
+        engine
+            .start_run_with_options(&wf, "mem-5", &HashMap::new(), &RunOptions::default())
+            .unwrap();
+        assert!(db
+            .get_run("mem-5")
+            .unwrap()
+            .unwrap()
+            .execution
+            .memory
+            .is_none());
+        // A name from the start form wins over the workflow's.
+        engine
+            .start_run_with_options(
+                &wf,
+                "mem-6",
+                &inputs,
+                &RunOptions {
+                    memory: Some("Release notes".into()),
+                    ..RunOptions::default()
+                },
+            )
+            .unwrap();
+        let snapshot = db
+            .get_run("mem-6")
+            .unwrap()
+            .unwrap()
+            .execution
+            .memory
+            .unwrap();
+        assert_eq!(snapshot.name, "Release notes");
+        assert!(db.find_memory_by_name("release notes").unwrap().is_some());
+        assert!(!snapshot.text.is_empty());
+        // Lists name the memory but never carry its text.
+        let listed = db.list_runs(10).unwrap();
+        let in_list = listed.iter().find(|r| r.id == "mem-6").unwrap();
+        let listed_memory = in_list.execution.memory.as_ref().unwrap();
+        assert_eq!(listed_memory.name, "Release notes");
+        assert!(listed_memory.text.is_empty());
+        // Entries are dated when their run ended.
+        let first = db.get_run("mem-1").unwrap().unwrap();
+        let entries = db.list_memory_entries(&memory.id).unwrap();
+        let dated: chrono::DateTime<chrono::Utc> = entries[0].created_at.parse().unwrap();
+        assert!((first.finished_at.unwrap() - dated).num_seconds().abs() <= 2);
     }
 
     #[cfg(unix)]
@@ -10642,6 +10892,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
             defaults: Some(WorkflowDefaults {
                 repo_dir: Some(repo.to_string_lossy().into_owned()),
                 branch: None,
+                memory: None,
             }),
             limits: None,
             inputs: vec![WorkflowInput {
@@ -10897,6 +11148,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
         let defaults = Some(WorkflowDefaults {
             repo_dir: Some("/repo".to_string()),
             branch: None,
+            memory: None,
         });
         let task = task_with_defaults(simple_node("c", NodeKind::Command, 0.0), defaults);
         assert_eq!(command_working_dir(&task), Some("/repo"));
@@ -10907,6 +11159,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
             Some(WorkflowDefaults {
                 repo_dir: Some("/repo".to_string()),
                 branch: None,
+                memory: None,
             }),
         );
         assert_eq!(command_working_dir(&task), Some("/elsewhere"));

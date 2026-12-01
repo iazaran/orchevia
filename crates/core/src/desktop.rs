@@ -207,6 +207,33 @@ fn launch_opener(args: &[&std::ffi::OsStr], what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A web or mail link from agent output or a report that the person chose
+/// to open: `https://`, `http://` or `mailto:`, a host, at most 2000
+/// characters, nothing that could read as an option or a second argument.
+pub fn web_link_ok(url: &str) -> bool {
+    // Schemes compare without case, as the Markdown renderer links them.
+    let lower = url.to_ascii_lowercase();
+    let rest = ["https://", "http://", "mailto:"]
+        .iter()
+        .find(|scheme| lower.starts_with(*scheme))
+        .map(|scheme| &url[scheme.len()..]);
+    rest.is_some_and(|rest| {
+        !rest.is_empty() && !rest.starts_with(['/', '-', '.', '@', '?', '#', ':'])
+    }) && url.len() <= 2000
+        && url
+            .chars()
+            .all(|c| c.is_ascii_graphic() && !"\"'<>\\`^{|}".contains(c))
+}
+
+/// Open a link the person clicked in Orchevia (agent output, a run report,
+/// a file preview) in the default browser or mail app.
+pub fn open_web_link(url: &str) -> Result<(), String> {
+    if !web_link_ok(url) {
+        return Err("Only web (http, https) and mail links can be opened.".into());
+    }
+    launch_opener(&[std::ffi::OsStr::new(url)], "link")
+}
+
 /// Open an allowed URL in the default browser without waiting for it.
 pub fn open_external(url: &str) -> Result<(), String> {
     if !allowed_external_url(url) {
@@ -251,6 +278,36 @@ pub fn desktop_info(tray_available: Option<bool>, updater_configured: bool) -> D
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_plain_web_and_mail_links_open() {
+        for ok in [
+            "https://github.com/o/r/pull/12",
+            "http://localhost:3000/a?b=c#d",
+            "mailto:team@example.com",
+            "https://example.com/%E2%9C%93",
+            "HTTPS://Example.com/path",
+        ] {
+            assert!(web_link_ok(ok), "{ok}");
+        }
+        for bad in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://",
+            "https:///path",
+            "https://?q=1",
+            "https://#frag",
+            "https://-oProxyCommand=x",
+            "https://a.com/ b",
+            "https://a.com/\"x",
+            "https://a.com/\n",
+            "ssh://host",
+            "",
+        ] {
+            assert!(!web_link_ok(bad), "{bad}");
+        }
+        assert!(!web_link_ok(&format!("https://a.com/{}", "x".repeat(2000))));
+    }
 
     #[test]
     fn only_appimages_and_mac_bundles_update_in_place() {

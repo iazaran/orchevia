@@ -54,12 +54,23 @@ impl Default for NotificationPrefs {
     }
 }
 
+/// Why a paused run waits for the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseReason {
+    Approval,
+    SpendLimit,
+    AttemptLimit,
+    Feedback,
+}
+
 /// Events the engine/scheduler can raise.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotifyEvent {
     ApprovalNeeded {
         run_id: String,
         workflow: String,
+        /// Why the run waits; each reads differently in the Inbox.
+        reason: PauseReason,
     },
     WorkflowFailed {
         run_id: String,
@@ -99,11 +110,31 @@ pub fn should_notify(prefs: &NotificationPrefs, event: &NotifyEvent) -> bool {
 
 pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
     match event {
-        NotifyEvent::ApprovalNeeded { run_id, workflow } => (
-            "Approval needed".to_string(),
-            format!("Workflow '{workflow}' waits for approval."),
-            Some(run_id.clone()),
-        ),
+        NotifyEvent::ApprovalNeeded {
+            run_id,
+            workflow,
+            reason,
+        } => {
+            let (title, body) = match reason {
+                PauseReason::Approval => (
+                    "Approval needed",
+                    format!("Workflow '{workflow}' waits for approval."),
+                ),
+                PauseReason::SpendLimit => (
+                    "Spend limit reached",
+                    format!("Workflow '{workflow}' paused at its spend limit. Raise the limit to continue, or cancel the run."),
+                ),
+                PauseReason::AttemptLimit => (
+                    "Agent attempt limit reached",
+                    format!("Workflow '{workflow}' used its agent attempts. Allow more to continue, or cancel the run."),
+                ),
+                PauseReason::Feedback => (
+                    "Feedback needs you",
+                    format!("Workflow '{workflow}' paused on your feedback. Review it to continue."),
+                ),
+            };
+            (title.to_string(), body, Some(run_id.clone()))
+        }
         NotifyEvent::WorkflowFailed {
             run_id, workflow, ..
         } => (
@@ -251,13 +282,34 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_says_why_it_waits() {
+        let body = |reason| {
+            render_event(&NotifyEvent::ApprovalNeeded {
+                run_id: "r".into(),
+                workflow: "Ship".into(),
+                reason,
+            })
+        };
+        assert_eq!(body(PauseReason::Approval).0, "Approval needed");
+        let (title, text, _) = body(PauseReason::SpendLimit);
+        assert_eq!(title, "Spend limit reached");
+        assert!(!text.contains("approval"));
+        assert_eq!(
+            body(PauseReason::AttemptLimit).0,
+            "Agent attempt limit reached"
+        );
+        assert_eq!(body(PauseReason::Feedback).0, "Feedback needs you");
+    }
+
+    #[test]
     fn approval_failure_findings_notify() {
         let prefs = NotificationPrefs::default();
         assert!(should_notify(
             &prefs,
             &NotifyEvent::ApprovalNeeded {
                 run_id: "r".into(),
-                workflow: "w".into()
+                workflow: "w".into(),
+                reason: PauseReason::Approval,
             }
         ));
         assert!(should_notify(

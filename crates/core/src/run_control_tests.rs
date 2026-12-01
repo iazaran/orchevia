@@ -906,6 +906,7 @@ async fn dry_runs_show_the_script_command_they_would_run_without_looking_it_up()
     wf.defaults = Some(crate::workflow::WorkflowDefaults {
         repo_dir: Some("/no/such/repo".into()),
         branch: None,
+        memory: None,
     });
     wf.nodes[1].config.executable = None;
     wf.nodes[1].config.script_file = Some("scripts/ci.sh".into());

@@ -717,3 +717,57 @@ it('edits the CI and issue GitHub operations', async () => {
   await user.selectOptions(screen.getByLabelText('Operation'), 'issueDetails');
   expect(screen.getByText(/\{\{ticket\.title\}\}/)).toBeInTheDocument();
 });
+
+it('sets the memory a workflow continues and lets an AI step leave it out', async () => {
+  const backend = __setMockBackendForTests();
+  const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
+  const workflow = createEmptyWorkflow('Memory settings');
+  workflow.defaults = { repoDir: '/repo' };
+  workflow.nodes.push({
+    id: 'agent',
+    type: 'agent',
+    position: { x: 0, y: 0 },
+    config: { agentProfileId: profile.id, prompt: 'Plan' },
+  });
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: null,
+    selectedEdgeId: null,
+    overlayRunId: null,
+    profiles: [profile],
+  });
+  const { rerender } = render(<NodeInspector />);
+  const field = screen.getByLabelText('Memory (optional)');
+  fireEvent.change(field, { target: { value: 'Epic {{input.epic}}' } });
+  fireEvent.blur(field);
+  await waitFor(async () =>
+    expect((await backend.getWorkflow(stored.id))?.definition.defaults).toEqual({
+      repoDir: '/repo',
+      memory: 'Epic {{input.epic}}',
+    }),
+  );
+  // A name that cannot be one is explained and never saved.
+  fireEvent.change(field, { target: { value: 'x'.repeat(81) } });
+  expect(screen.getByText(/at most 80 characters/)).toBeInTheDocument();
+  fireEvent.blur(field);
+  expect((await backend.getWorkflow(stored.id))?.definition.defaults?.memory).toBe(
+    'Epic {{input.epic}}',
+  );
+
+  act(() => {
+    useAppStore.setState({ selectedNodeId: 'agent' });
+  });
+  rerender(<NodeInspector />);
+  const include = screen.getByRole('checkbox', { name: 'Include the run’s memory' });
+  expect(include).toBeChecked();
+  fireEvent.click(include);
+  await waitFor(async () =>
+    expect(
+      (await backend.getWorkflow(stored.id))?.definition.nodes.find(
+        (n) => n.id === 'agent',
+      )?.config.includeMemory,
+    ).toBe(false),
+  );
+});

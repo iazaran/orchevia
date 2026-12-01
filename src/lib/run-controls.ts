@@ -6,6 +6,7 @@ import type {
   WorkflowEdge,
 } from './workflow';
 import type { FeedbackState } from './feedback';
+import type { RunMemory } from './run-memory';
 import {
   classifyEdgeLabel,
   MAX_ATTEMPTS_LIMIT,
@@ -34,6 +35,11 @@ export interface RunOptions {
   maxSubagents?: number | null;
   /** Explicitly ignore saved workflow limits for this run. */
   ignoreSavedLimits?: boolean;
+  /**
+   * The memory this run continues, by name (created on first use). Blank
+   * means none; absent uses the workflow's `defaults.memory` (v0.5.0).
+   */
+  memory?: string;
 }
 export type RecoveryChoice = 'reuse' | 'replay' | 'skip';
 export interface SpendPause {
@@ -66,6 +72,8 @@ export interface RunExecution {
   feedback?: FeedbackState;
   /** The workspace folder recorded when the run started (v0.4.0). */
   workspace?: string;
+  /** The memory this run continues, as it read when the run started. */
+  memory?: RunMemory;
 }
 export interface RecoveryNode {
   nodeId: string;
@@ -116,6 +124,8 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
     typeof options.ignoreSavedLimits !== 'boolean'
   )
     throw new Error('ignoreSavedLimits must be a boolean.');
+  if (options.memory !== undefined && typeof options.memory !== 'string')
+    throw new Error('memory must be a string.');
   if (!options.dryRun && Object.keys(options.fixtures ?? {}).length)
     throw new Error('Fixtures require Dry run.');
   if (
@@ -135,6 +145,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
           'maxToolCalls',
           'maxSubagents',
           'ignoreSavedLimits',
+          'memory',
         ].includes(key),
     )
   )

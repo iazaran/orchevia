@@ -1,8 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MarkdownText } from './Markdown';
 import { isMarkdown, renderMarkdown } from '../lib/markdown';
+import { __setMockBackendForTests } from '../lib/backend';
+import { webLinkOk } from '../lib/updates';
+import { ConfirmHost } from './ConfirmDialog';
 
 // Count parser calls while keeping the real implementations.
 vi.mock('../lib/markdown', async (importOriginal) => {
@@ -72,4 +75,38 @@ it('updates when the text changes and keeps collapsed previews without a raw tog
   view.rerender(<MarkdownText text={'plain log line'} />);
   expect(view.container.querySelector('.log-block')?.textContent).toBe('plain log line');
   expect(vi.mocked(renderMarkdown)).toHaveBeenCalledTimes(3);
+});
+
+it('opens a link in agent text in the browser after showing where it goes', async () => {
+  const backend = __setMockBackendForTests();
+  const open = vi.spyOn(backend, 'openLink').mockResolvedValue(undefined);
+  render(
+    <>
+      <MarkdownText text={'# Done\n\nOpened [PR 12](https://github.com/o/r/pull/12).'} />
+      <ConfirmHost />
+    </>,
+  );
+  fireEvent.click(screen.getByRole('link', { name: 'PR 12' }));
+  const dialog = await screen.findByRole('alertdialog', { name: 'Open this link?' });
+  expect(dialog).toHaveTextContent('https://github.com/o/r/pull/12');
+  fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+  await waitFor(() =>
+    expect(open).toHaveBeenCalledWith('https://github.com/o/r/pull/12'),
+  );
+});
+
+it('never opens a link that is not plain web or mail', () => {
+  expect(webLinkOk('https://github.com/o/r')).toBe(true);
+  expect(webLinkOk('mailto:a@b.c')).toBe(true);
+  expect(webLinkOk('HTTPS://Example.com/path')).toBe(true);
+  expect(webLinkOk('https://?q=1')).toBe(false);
+  for (const bad of [
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'https://',
+    'https://-oProxy',
+    'https://a.com/ b',
+    'https://a.com/"x',
+  ])
+    expect(webLinkOk(bad), bad).toBe(false);
 });

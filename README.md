@@ -41,18 +41,19 @@ made.
 - **Beyond code.** Templates for content, research, media and data work run in their
   own workspace folder, and each run shows the documents, images, audio and video it
   made, with previews.
+- **Continue work across runs.** A memory hands each AI step what earlier runs did
+  (inputs, results, files, links), within a budget, and folds older runs into an
+  editable summary when it grows. [How memory works](./docs/run-memory.md)
 - **Reuse and share.** Templates, Playbooks that detect your repository's commands, and
   **n8n import and export**.
 
-**New in 0.4:** a Home dashboard where you describe what you want done and see what is running, what needs you and this month's usage · a command
-palette (Ctrl/⌘ + K) · **Files** on every run with previews · eight templates for
-content, research, media and data (blog posts, launch kits, research reports,
-translations, images, social video cuts, spreadsheet insights, meeting actions) ·
-workspace folders for work without a repository · run inputs with help text, long text
-and choices · GitHub steps that wait for CI, run Actions workflows with their artifacts
-and read issues as tickets · Shortcut stories in Ticket steps · six more MCP setups
-(Shortcut, Firebase, Netlify, Lovable, mobile devices, Maestro) · FFmpeg, ImageMagick,
-Pandoc and Python detection.
+**New in 0.5:** **memory between runs**: pick a memory when a run starts (or give
+a workflow one, such as `Epic {{input.epic}}`) and every AI step knows what earlier
+runs did, with older runs folded into a summary automatically when it grows · a setup
+wizard that connects GitHub and MCP servers, picks the workspace and starts your
+first run without leaving it · every page uses the whole window · links in agent
+output open in your browser · quitting asks before it stops running runs · a warning
+when run data would be pasted into a shell script.
 [Changelog](./CHANGELOG.md)
 
 <img src="./docs/images/home.webp" alt="Orchevia's Home screen: a box asking what you want done with example goals, the setup steps left, five kinds of work (software, content and marketing, research, media and design, data and operations) and recent runs." width="100%" />
@@ -259,6 +260,11 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,
   Makefile, go.mod, pyproject.toml and more.
+- **Memory between runs.** Named, local memories that runs continue: each AI step
+  reads the summary, the newest runs in full and older ones in a line, within a
+  character budget; finished runs add their notes (tokens scrubbed), and a summarizer
+  profile can compact older runs automatically. Edit or delete any of it on the
+  Memory page.
 - **Run controls.** Dry runs with fixtures, agent-attempt budgets, an optional guard on
   CLI-reported spend, and recovery of failed runs from their original inputs.
 
@@ -294,8 +300,8 @@ passing test never merges anything unless you add that write step.
 | Choose a path or pause for a decision             | Condition / Human Approval | Condition or approval message        |
 
 More: [execution semantics](docs/execution.md), [agent profiles and permissions](docs/agents.md),
-[scheduling](docs/scheduling.md), [workflow costs](docs/workflow-costs.md) and the
-[workflow schema](docs/workflow-schema.md).
+[memory between runs](docs/run-memory.md), [scheduling](docs/scheduling.md),
+[workflow costs](docs/workflow-costs.md) and the [workflow schema](docs/workflow-schema.md).
 
 ## Orchevia and n8n
 

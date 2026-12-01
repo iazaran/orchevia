@@ -329,6 +329,7 @@ export function WorkflowsView(): React.JSX.Element {
     if (active === null) return;
     setJsonBase(active.definition);
     setJsonError(null);
+    setJsonEdited(false);
     setJsonModal(true);
     setJsonBusy(true);
     void getBackend()
@@ -344,6 +345,21 @@ export function WorkflowsView(): React.JSX.Element {
         setJsonError(errorMessage(err));
       })
       .finally(() => setJsonBusy(false));
+  };
+  /** Close the JSON editor, asking first when it holds edits not saved. */
+  const closeJson = (): void => {
+    if (!jsonEdited) {
+      setJsonModal(false);
+      return;
+    }
+    void confirmDialog({
+      title: 'Discard your JSON edits?',
+      message: 'The workflow keeps its saved definition.',
+      confirmLabel: 'Discard edits',
+      danger: true,
+    }).then((ok) => {
+      if (ok) setJsonModal(false);
+    });
   };
   const switchJsonMode = (mode: 'simple' | 'raw'): void => {
     setJsonBusy(true);
@@ -527,16 +543,25 @@ export function WorkflowsView(): React.JSX.Element {
     if (active === null) return;
     const name = active.name;
     const id = active.id;
+    const { schedules, watchers } = useAppStore.getState();
+    const automations =
+      schedules.filter((s) => s.workflowId === id).length +
+      watchers.filter((w) => w.workflowId === id).length;
     void confirmDialog({
       title: `Delete '${name}'?`,
-      message:
-        'Deleting removes this workflow and its run history. Cancel running or paused runs first.',
+      message: `Deleting removes this workflow and its run history${
+        automations > 0
+          ? `, and the ${String(automations)} schedule${automations === 1 ? '' : 's'} or watcher${automations === 1 ? '' : 's'} that run${automations === 1 ? 's' : ''} it`
+          : ''
+      }. Cancel running or paused runs first.`,
       confirmLabel: 'Delete',
       danger: true,
     }).then((ok) => {
       if (!ok) return;
       void deleteWorkflow(id)
-        .then(() => refreshWorkflows())
+        .then(() =>
+          Promise.all([refreshWorkflows(), useAppStore.getState().refreshAutomations()]),
+        )
         .catch((err: unknown) => {
           setRunMessage(errorMessage(err), 'error');
         });
@@ -871,6 +896,7 @@ export function WorkflowsView(): React.JSX.Element {
   const [jsonModal, setJsonModal] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [jsonText, setJsonText] = useState('');
+  const [jsonEdited, setJsonEdited] = useState(false);
   const [jsonError, setJsonError, , jsonErrorEvent] = useNoticeMessage('error');
   const [templateName, setTemplateName] = useState('');
   const [templateCategory, setTemplateCategory] = useState('general');
@@ -1860,11 +1886,11 @@ export function WorkflowsView(): React.JSX.Element {
         <Modal
           label="Edit workflow as JSON"
           onClose={() => {
-            setJsonModal(false);
+            closeJson();
           }}
           closeLabel="Close JSON editor"
           onBackdrop={() => {
-            setJsonModal(false);
+            closeJson();
           }}
           maxWidth={760}
         >
@@ -1907,6 +1933,7 @@ export function WorkflowsView(): React.JSX.Element {
                 value={jsonText}
                 onChange={(next) => {
                   setJsonText(next);
+                  setJsonEdited(true);
                   setJsonError(null);
                 }}
               />
@@ -1931,7 +1958,7 @@ export function WorkflowsView(): React.JSX.Element {
               <button
                 className="btn btn-ghost"
                 onClick={() => {
-                  setJsonModal(false);
+                  closeJson();
                 }}
               >
                 Cancel

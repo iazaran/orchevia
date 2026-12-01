@@ -46,9 +46,17 @@ folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Enviro
 
 ## Add the tools you need
 
-The setup wizard detects Git, GitHub CLI and the
-[supported agent CLIs](./agents.md#supported-clis). Install and authenticate each CLI yourself,
-then check it in **Environment**. Orchevia reads your login shell's `PATH`, so
+The setup wizard opens on the first start (and from **Setup wizard** in the
+sidebar). Its progress list lets you jump to any step, and each one does the
+setup in place: it detects Git, GitHub CLI and the
+[supported agent CLIs](./agents.md#supported-clis) with a copyable install command
+for each one missing, creates agent profiles for every role, asks what headless
+agents may do, lists what your own Claude Code and Codex bring, checks GitHub
+again, adds and checks MCP servers from the ready-made setups, sets the workspace
+folder and desktop alerts, and ends with a First Workflow, a workflow drafted from
+a sentence or the templates. Agents, Environment and Automations hold the full
+settings. Install and authenticate each CLI yourself, then check it in the wizard
+or in **Environment**. Orchevia reads your login shell's `PATH`, so
 CLIs installed with nvm, fnm, Homebrew or into `~/.local/bin` are found even when
 the app starts from your system menu. If you install a CLI while Orchevia is open,
 choose **Re-detect** in Environment. If a CLI is still not found, set its full

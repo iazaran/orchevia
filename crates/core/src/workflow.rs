@@ -49,6 +49,10 @@ pub struct WorkflowDefaults {
     pub repo_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// The memory runs continue unless the start form picks another (v0.5.0).
+    /// May use `{{input.…}}` and `{{workflow.name}}`, e.g. `Epic {{input.epic}}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
 }
 
 /// A declared workflow input.
@@ -287,6 +291,10 @@ pub struct NodeConfig {
     /// is `false`; any other step only when it is `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publishes: Option<bool>,
+    /// AI steps only: `false` leaves the run's memory out of this step's
+    /// prompt (v0.5.0). Absent or `true` includes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_memory: Option<bool>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -518,6 +526,103 @@ pub struct ValidationIssue {
     pub edge_id: Option<String>,
 }
 
+const SHELL_RUN_DATA_MESSAGE: &str = "This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket's text or an agent's reply could run as commands. Pass it after the script instead (bash -c 'echo \"$1\"' orchevia \"{{node.x.output}}\") and read it as $1.";
+
+/// A shell's `-c` script holds `{{node.…}}` or `{{ticket.…}}`: text from a
+/// ticket or an agent would be parsed as shell. Values passed after the
+/// script (`bash -c '…"$1"…' orchevia "{{node.x.output}}"`) stay one argument.
+pub fn shell_script_with_run_data(node: &Node) -> bool {
+    const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
+    let base = |exe: &str| {
+        let exe = exe.trim();
+        exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_string()
+    };
+    let mut exe = base(node.config.executable.as_deref().unwrap_or(""));
+    let mut args: &[String] = &node.config.args;
+    // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
+    if exe == "env" {
+        let mut i = 0;
+        while let Some(arg) = args.get(i) {
+            if arg == "-u" || arg == "--unset" {
+                i += 2;
+            } else if arg.starts_with('-') || arg.contains('=') {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        let Some(shell) = args.get(i) else {
+            return false;
+        };
+        exe = base(shell);
+        args = &args[i + 1..];
+    }
+    if !SHELLS.contains(&exe.as_str()) {
+        return false;
+    }
+    args.iter().enumerate().any(|(i, arg)| {
+        let flags = arg.strip_prefix('-').unwrap_or("");
+        !arg.starts_with("--")
+            && !flags.is_empty()
+            && flags.chars().all(|c| c.is_ascii_alphabetic())
+            && flags.contains('c')
+            && args.get(i + 1).is_some_and(|script| holds_run_data(script))
+    })
+}
+
+fn holds_run_data(text: &str) -> bool {
+    text.match_indices("{{").any(|(at, _)| {
+        let rest = text[at + 2..].trim_start();
+        rest.starts_with("node.") || rest.starts_with("ticket.")
+    })
+}
+
+/// Why a workflow's memory name would not resolve, if it would not.
+pub fn memory_name_problem(wf: &Workflow, template: &str) -> Option<String> {
+    let template = template.trim();
+    if template.is_empty() {
+        return None;
+    }
+    if template.chars().any(char::is_control) {
+        return Some("The memory name must be on one line.".into());
+    }
+    let mut names = crate::prompt::referenced_variables(template);
+    names.sort();
+    for name in names {
+        let known = name == "workflow.name"
+            || name == "workflow.id"
+            || name
+                .strip_prefix("input.")
+                .is_some_and(|input| wf.inputs.iter().any(|i| i.name == input));
+        if !known {
+            return Some(format!(
+                "The memory name uses {{{{{name}}}}}: only {{{{input.<name>}}}} of a declared input, {{{{workflow.name}}}} and {{{{workflow.id}}}} fill it in, so runs would continue no memory."
+            ));
+        }
+    }
+    // `Notes {{` or `{{ my var }}` is not a placeholder: it stays as typed.
+    let filled: std::collections::HashMap<String, String> =
+        crate::prompt::referenced_variables(template)
+            .into_iter()
+            .map(|name| (name, "x".to_string()))
+            .collect();
+    if crate::prompt::render_prompt(template, &filled)
+        .0
+        .contains("{{")
+    {
+        return Some(
+            "The memory name has {{ that is not a variable such as {{input.<name>}}.".into(),
+        );
+    }
+    if !template.contains("{{") && template.chars().count() > crate::run_memory::MAX_NAME_CHARS {
+        return Some(format!(
+            "A memory name can be at most {} characters.",
+            crate::run_memory::MAX_NAME_CHARS
+        ));
+    }
+    None
+}
+
 /// Every code [`validate_workflow`] can report. The TypeScript twin
 /// (`VALIDATION_CODES` in `src/lib/workflow.ts`) and the shared parity
 /// fixture (`src/test/validation-parity.json`) must list the same codes.
@@ -536,6 +641,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "command-script-templated",
     "command-script-dir-required",
     "command-script-misplaced",
+    "command-shell-run-data",
     "publish-unmarked",
     "publish-misplaced",
     "agent-session-group-invalid",
@@ -580,6 +686,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "input-name-invalid",
     "input-duplicate",
     "input-settings-invalid",
+    "memory-name-invalid",
     "workflow-limits-invalid",
     "edge-label-unknown",
     "edge-label-misplaced",
@@ -1099,6 +1206,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 if let Some(script) = node.config.script_file.as_deref() {
                     validate_script_file(wf, node, script, &mut issues);
                 }
+                if shell_script_with_run_data(node) {
+                    push_warning(
+                        &mut issues,
+                        "command-shell-run-data",
+                        SHELL_RUN_DATA_MESSAGE.to_string(),
+                        Some(node.id.clone()),
+                    );
+                }
                 if node.config.publishes.is_none()
                     && node.config.script_file.is_none()
                     && command_publishes(exe, &node.config.args)
@@ -1504,6 +1619,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     }
                 }
             }
+        }
+    }
+
+    // The memory runs continue: only inputs and the workflow's own name or
+    // id fill it in; anything else would leave every run without memory.
+    if let Some(template) = wf.defaults.as_ref().and_then(|d| d.memory.as_deref()) {
+        if let Some(message) = memory_name_problem(wf, template) {
+            push_warning(&mut issues, "memory-name-invalid", message, None);
         }
     }
 
@@ -2983,6 +3106,7 @@ mod integration_validation_tests {
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/tmp".into()),
             branch: None,
+            memory: None,
         });
         assert_eq!(
             branch_codes(&wf),
@@ -2992,12 +3116,14 @@ mod integration_validation_tests {
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/tmp".into()),
             branch: Some("feature/x".into()),
+            memory: None,
         });
         assert!(branch_codes(&wf).is_empty(), "{:?}", validate_workflow(&wf));
         // An invalid default is reported on the step that would use it.
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/tmp".into()),
             branch: Some("bad..name".into()),
+            memory: None,
         });
         assert_eq!(branch_codes(&wf), vec!["git-branch-invalid"]);
     }
@@ -3079,6 +3205,7 @@ mod integration_validation_tests {
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/repo".into()),
             branch: Some("feature/x".into()),
+            memory: None,
         });
         assert!(!validate_workflow(&wf)
             .iter()

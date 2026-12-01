@@ -7,6 +7,21 @@ import { CloseButton } from './CloseButton';
  * elsewhere. Pass `onBackdrop` only when clicking outside should close;
  * `onClose` renders the ✕ (omit it for forced-choice dialogs).
  */
+/** Inside a closed `<details>`, other than as its own summary: not visible. */
+function insideClosedDetails(element: HTMLElement): boolean {
+  let details = element.parentElement?.closest('details') ?? null;
+  let child: Element = element;
+  while (details !== null) {
+    if (!details.open) {
+      const summary = details.querySelector(':scope > summary');
+      if (!(child === summary || summary?.contains(child) === true)) return true;
+    }
+    child = details;
+    details = details.parentElement?.closest('details') ?? null;
+  }
+  return false;
+}
+
 export function Modal({
   label,
   onClose,
@@ -48,14 +63,17 @@ export function Modal({
     const focusable = (): HTMLElement[] =>
       [
         ...dialog.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]',
         ),
         ...document.querySelectorAll<HTMLElement>(
           '.notice-stack button:not(:disabled), .notice-stack a[href]',
         ),
-      ].filter((element) => !element.closest('[hidden], .notice-exiting'));
-    const field = dialog.querySelector<HTMLElement>(
-      'input:not(:disabled), textarea:not(:disabled), select:not(:disabled)',
+      ].filter(
+        (element) =>
+          !element.closest('[hidden], .notice-exiting') && !insideClosedDetails(element),
+      );
+    const field = focusable().find((element) =>
+      ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName),
     );
     (field ?? focusable()[0] ?? dialog).focus();
     const onKeyDown = (event: KeyboardEvent): void => {

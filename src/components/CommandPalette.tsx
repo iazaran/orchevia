@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react';
+import { errorMessage } from '../lib/errors';
 import { useAppStore, type View } from '../store';
 import { Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
@@ -23,6 +24,7 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'automations', label: 'Automations', icon: 'automations' },
   { id: 'agents', label: 'Agents', icon: 'agents' },
   { id: 'memory', label: 'Playbooks', icon: 'playbooks' },
+  { id: 'runMemory', label: 'Memory', icon: 'memory' },
   { id: 'environment', label: 'Environment', icon: 'environment' },
   { id: 'usage', label: 'Usage & costs', icon: 'usage' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
@@ -136,7 +138,18 @@ export function CommandPalette({
         icon: 'runs' as const,
         keywords: 'history result',
         run: () => {
-          void store().openRunInRuns(run.id);
+          void store()
+            .openRunInRuns(run.id)
+            .then((opened) => {
+              if (!opened)
+                store().pushUiNotice({
+                  content: 'That run is no longer in Runs.',
+                  variant: 'warn',
+                });
+            })
+            .catch((err: unknown) => {
+              store().pushUiNotice({ content: errorMessage(err), variant: 'error' });
+            });
         },
       })),
     ];

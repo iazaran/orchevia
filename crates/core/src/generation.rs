@@ -2080,6 +2080,7 @@ Good luck!"#;
             Some(WorkflowDefaults {
                 repo_dir: Some("/tmp".into()),
                 branch: None,
+                memory: None,
             }),
         )
         .expect("compile to blocked preview");
@@ -2725,6 +2726,7 @@ Good luck!"#;
         let defaults = Some(crate::workflow::WorkflowDefaults {
             repo_dir: Some("/home/u/repo".to_string()),
             branch: Some("feature/x".to_string()),
+            memory: None,
         });
         let preview = compile_proposal(&proposal, &role_map(), "wf-1", defaults).expect("compile");
         let stored = preview.workflow.defaults.expect("defaults");
@@ -2749,6 +2751,7 @@ Good luck!"#;
             Some(WorkflowDefaults {
                 repo_dir: Some("/tmp".into()),
                 branch: None,
+                memory: None,
             }),
         )
         .expect("compile");

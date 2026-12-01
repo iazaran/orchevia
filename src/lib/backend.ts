@@ -36,6 +36,29 @@ import {
 } from './templates';
 import { readLocal, writeLocal } from './storage';
 import {
+  buildMemoryEntry,
+  cleanMemoryName,
+  entriesToFold,
+  limitSummary,
+  memoryAgentSection,
+  memoryEntryHeadline,
+  memoryNameKey,
+  memoryNeedsCompaction,
+  memoryProblem,
+  memoryStamp,
+  memorySummaryLimit,
+  oneLine,
+  renderMemory,
+  resolveRunMemoryName,
+  MEMORY_DEFAULT_BUDGET_CHARS,
+  MEMORY_KEEP_LATEST,
+  MEMORY_MAX_ENTRIES,
+  type Memory,
+  type MemoryDetail,
+  type MemoryEntry,
+  type RunMemory,
+} from './run-memory';
+import {
   canOpenFile,
   fileKindOf,
   MEDIA_TOOLS,
@@ -145,6 +168,7 @@ import {
 } from './scheduler';
 import {
   allowedExternalUrl,
+  webLinkOk,
   fetchUpdateCheck,
   isNewer,
   parseVersion,
@@ -328,6 +352,13 @@ export interface Backend {
   quitApp(): Promise<void>;
   /** Open one of Orchevia's own GitHub pages in the browser. */
   openExternalUrl(url: string): Promise<void>;
+  /** Open a web or mail link the person clicked and confirmed. */
+  openLink(url: string): Promise<void>;
+  /**
+   * Save text (a run report) where the person picks in the Save dialog.
+   * Resolves to the saved path, or null when they cancelled.
+   */
+  saveTextAs(suggestedName: string, text: string): Promise<string | null>;
   /** Ask GitHub for the latest release. */
   checkForUpdate(): Promise<UpdateCheck>;
   /** Announce a newer version once (Inbox + desktop when enabled). */
@@ -380,6 +411,35 @@ export interface Backend {
   exportMemory(): Promise<string>;
   importMemory(json: string): Promise<number>;
   observeEdits(observations: EditObservation[]): Promise<Preference[]>;
+  // -- Run memory (v0.5.0) ---------------------------------------------------
+  /** Every memory, most recently used first. */
+  listMemories(): Promise<Memory[]>;
+  /** A memory, its entries (oldest first) and what the next run receives. */
+  getMemory(id: string): Promise<MemoryDetail | null>;
+  /** Create (new id) or update a memory's name, summary and settings. */
+  saveMemory(memory: Memory): Promise<Memory>;
+  deleteMemory(id: string): Promise<boolean>;
+  deleteMemoryEntry(memoryId: string, entryId: number): Promise<boolean>;
+  /**
+   * Add a finished run to a memory, created if the name is new. `entry` is
+   * null when the run was already in it.
+   */
+  rememberRun(runId: string, memoryName: string): Promise<RememberedRun>;
+  /** Fold older entries into the summary now with the memory's summarizer. */
+  summarizeMemory(id: string, profileId?: string): Promise<Memory>;
+  /**
+   * Called when closing the window or the tray's Quit would stop running runs:
+   * the app confirms, then quits with `quitApp` or calls `cancelQuit`. Returns
+   * the unsubscribe. The browser preview never quits, so it never calls.
+   */
+  onQuitRequested(handler: (running: number) => void): () => void;
+  cancelQuit(): Promise<void>;
+}
+
+/** What remembering a run did. */
+export interface RememberedRun {
+  memory: Memory;
+  entry: MemoryEntry | null;
 }
 
 function isTauri(): boolean {
@@ -684,6 +744,12 @@ class TauriBackend implements Backend {
   quitApp(): Promise<void> {
     return this.invoke('quit_app');
   }
+  openLink(url: string): Promise<void> {
+    return this.invoke('open_link', { url });
+  }
+  saveTextAs(suggestedName: string, text: string): Promise<string | null> {
+    return this.invoke('save_text_as', { suggestedName, text });
+  }
   openExternalUrl(url: string): Promise<void> {
     return this.invoke('open_external_url', { url });
   }
@@ -786,6 +852,49 @@ class TauriBackend implements Backend {
   observeEdits(observations: EditObservation[]): Promise<Preference[]> {
     return this.invoke('observe_edits', { observations });
   }
+  listMemories(): Promise<Memory[]> {
+    return this.invoke('list_memories');
+  }
+  getMemory(id: string): Promise<MemoryDetail | null> {
+    return this.invoke('get_memory', { id });
+  }
+  saveMemory(memory: Memory): Promise<Memory> {
+    return this.invoke('save_memory', { memory });
+  }
+  deleteMemory(id: string): Promise<boolean> {
+    return this.invoke('delete_memory', { id });
+  }
+  deleteMemoryEntry(memoryId: string, entryId: number): Promise<boolean> {
+    return this.invoke('delete_memory_entry', { memoryId, entryId });
+  }
+  rememberRun(runId: string, memoryName: string): Promise<RememberedRun> {
+    return this.invoke('remember_run', { runId, memoryName });
+  }
+  summarizeMemory(id: string, profileId?: string): Promise<Memory> {
+    return this.invoke('summarize_memory', { id, profileId: profileId ?? null });
+  }
+  onQuitRequested(handler: (running: number) => void): () => void {
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<{ running: number }>('orchevia://quit-requested', (event) => {
+          handler(event.payload.running);
+        }),
+      )
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }
+  cancelQuit(): Promise<void> {
+    return this.invoke('cancel_quit');
+  }
 }
 
 /** Display-only command line for the browser mock (the core shell-escapes). */
@@ -880,6 +989,10 @@ class MockBackend implements Backend {
   private notificationPrefs: NotificationPrefs | null = null;
   /** Inbox entries (newest id last); dev data and tests can seed them. */
   private notifications: Notification[] = [];
+  /** Run memory (v0.5.0). */
+  private memories = new Map<string, Memory>();
+  private memoryEntries = new Map<string, MemoryEntry[]>();
+  private memoryEntryCounter = 1;
   private counter = 1;
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -947,6 +1060,9 @@ class MockBackend implements Backend {
         watchers?: Watcher[];
         notificationPrefs?: NotificationPrefs;
         notifications?: Notification[];
+        memories?: Memory[];
+        memoryEntries?: [string, MemoryEntry[]][];
+        memoryEntryCounter?: number;
       };
       this.runs = data.runs ?? [];
       this.results = new Map(data.results ?? []);
@@ -957,8 +1073,10 @@ class MockBackend implements Backend {
       this.feedbackCounter = data.feedbackCounter ?? 1;
       this.recoveryRequests = new Map(data.recoveryRequests ?? []);
       this.counter = data.counter ?? this.runs.length + 1;
+      const interrupted: string[] = [];
       for (const run of this.runs)
         if (run.status === 'running') {
+          interrupted.push(run.id);
           run.status = 'failed';
           run.finishedAt = new Date().toISOString();
           this.closeOpenFeedback(
@@ -992,6 +1110,11 @@ class MockBackend implements Backend {
       for (const w of data.watchers ?? []) this.watchers.set(w.id, w);
       this.notificationPrefs = data.notificationPrefs ?? null;
       this.notifications = data.notifications ?? [];
+      for (const m of data.memories ?? []) this.memories.set(m.id, m);
+      this.memoryEntries = new Map(data.memoryEntries ?? []);
+      this.memoryEntryCounter = data.memoryEntryCounter ?? 1;
+      // Runs a reload stopped still add their notes (as the engine at start).
+      for (const id of interrupted) this.recordMockRunMemory(id);
     } catch {
       // Corrupt dev storage: start fresh.
     }
@@ -1026,6 +1149,13 @@ class MockBackend implements Backend {
           ...(this.notifications.length === 0
             ? {}
             : { notifications: this.notifications }),
+          ...(this.memories.size === 0
+            ? {}
+            : {
+                memories: [...this.memories.values()],
+                memoryEntries: [...this.memoryEntries.entries()],
+                memoryEntryCounter: this.memoryEntryCounter,
+              }),
         }),
       );
     } catch {
@@ -1070,6 +1200,13 @@ class MockBackend implements Backend {
       );
     }
     const removed = this.workflows.delete(id);
+    if (removed) {
+      // Its schedules and watchers go with it (mirrors the engine).
+      for (const [key, schedule] of this.schedules)
+        if (schedule.workflowId === id) this.schedules.delete(key);
+      for (const [key, watcher] of this.watchers)
+        if (watcher.workflowId === id) this.watchers.delete(key);
+    }
     for (const run of this.runs.filter((run) => run.workflowId === id)) {
       this.removeRunHistory(run.id);
     }
@@ -1154,6 +1291,26 @@ class MockBackend implements Backend {
     const workspace =
       runOptions.dryRun === true ? null : this.mockWorkspaceOf(wf.definition);
     if (workspace !== null) this.ensureMockWorkspaceFree(workflowId, wf.definition.name);
+    // A dry run simulates steps, so it neither reads nor adds to memory.
+    let memory: RunMemory | null = null;
+    if (runOptions.dryRun !== true) {
+      const name = resolveRunMemoryName(
+        wf.definition,
+        runOptions.memory,
+        effectiveInputs,
+      );
+      if (name !== null) {
+        const found = this.ensureMockMemory(name);
+        const entries = [...(this.memoryEntries.get(found.id) ?? [])].sort(
+          (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id,
+        );
+        memory = {
+          id: found.id,
+          name: found.name,
+          text: renderMemory(this.withCounts(found), entries),
+        };
+      }
+    }
     const runId = `run-mock-${String(this.counter++)}`;
     const run: StoredRun = {
       id: runId,
@@ -1165,6 +1322,7 @@ class MockBackend implements Backend {
         resolvedLimits: resolveLimits(wf.definition.limits, runOptions),
         consumedAgentAttempts: 0,
         ...(workspace === null ? {} : { workspace }),
+        ...(memory === null ? {} : { memory }),
       },
       status: 'running',
       startedAt: new Date().toISOString(),
@@ -1202,6 +1360,8 @@ class MockBackend implements Backend {
           runId,
           'The run was cancelled before this feedback was handled.',
         );
+      // A finished run adds its notes to the memory it continued.
+      if (status === 'succeeded' || status === 'failed') this.recordMockRunMemory(runId);
       this.persist();
     }
   }
@@ -1584,12 +1744,16 @@ class MockBackend implements Backend {
           );
           const rendered = renderPromptStrict(node.config.prompt ?? '', vars);
           if ('error' in rendered) throw new Error(rendered.error);
-          const prompt = composeAgentContext(
+          let prompt = composeAgentContext(
             rendered.rendered,
             node.config.contextRefs ?? [],
             node.config.contextMaxChars,
             rows,
           );
+          // What earlier runs did, when this run continues a memory.
+          const runMemory = run?.execution?.memory;
+          if (runMemory !== undefined && node.config.includeMemory !== false)
+            prompt += memoryAgentSection(runMemory);
           if (node.config.sessionGroup !== undefined) {
             const errors = validateSessionProfile(profile);
             if (errors.length) throw new Error(errors.join(' '));
@@ -1859,6 +2023,10 @@ class MockBackend implements Backend {
       recoveredFrom: runId,
       recoveryChoices: { ...choices },
       ...(workspace === undefined ? {} : { workspace }),
+      // The same memory text: a recovery continues what the failed run knew.
+      ...(source.execution?.memory === undefined
+        ? {}
+        : { memory: structuredClone(source.execution.memory) }),
       // Recovery is new execution under the same effective limits; reused
       // results are never re-charged.
       resolvedLimits: structuredClone(source.execution?.resolvedLimits ?? {}),
@@ -2826,14 +2994,14 @@ class MockBackend implements Backend {
     );
   }
   async listRuns(limit = 50): Promise<StoredRun[]> {
-    return this.runs.slice(0, limit);
+    return this.runs.slice(0, limit).map(withoutMemoryText);
   }
 
   async listActiveRuns(): Promise<StoredRun[]> {
     return this.runs
       .filter((run) => ['pending', 'running', 'paused'].includes(run.status))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-      .map((run) => ({ ...run }));
+      .map(withoutMemoryText);
   }
 
   async getRunResults(runId: string): Promise<StoredNodeResult[]> {
@@ -3132,6 +3300,9 @@ class MockBackend implements Backend {
 
   async deleteAgentProfile(id: string): Promise<boolean> {
     const removed = this.profiles.delete(id);
+    // A memory that summarized with it goes back to shortening older runs.
+    for (const memory of this.memories.values())
+      if (memory.summarizerProfileId === id) delete memory.summarizerProfileId;
     this.persist();
     return removed;
   }
@@ -3163,7 +3334,7 @@ class MockBackend implements Backend {
       new TextEncoder().encode(effectivePrompt).length > 120 * 1024
     ) {
       throw new Error(
-        `${ADAPTERS[profile.adapter].name} takes prompts as a command argument. Shorten the prompt or reduce the step's context character limit. The prompt must fit in 120 KiB.`,
+        `${ADAPTERS[profile.adapter].name} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in 120 KiB.`,
       );
     }
     // Mirrors agents.rs build_agent_command: Claude/Codex read the prompt from
@@ -3587,6 +3758,28 @@ class MockBackend implements Backend {
     throw new Error('Quit is available in the desktop app.');
   }
 
+  /** The browser preview downloads the file instead of asking where. */
+  async saveTextAs(suggestedName: string, text: string): Promise<string | null> {
+    if (text.length > 5_000_000)
+      throw new Error('This text is too large to save from here.');
+    const blob = new Blob([text], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = suggestedName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    return suggestedName;
+  }
+
+  async openLink(url: string): Promise<void> {
+    if (!webLinkOk(url))
+      throw new Error('Only web (http, https) and mail links can be opened.');
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
   async openExternalUrl(url: string): Promise<void> {
     if (!allowedExternalUrl(url))
       throw new Error("Only Orchevia's own GitHub pages can be opened.");
@@ -3833,6 +4026,310 @@ class MockBackend implements Backend {
     this.persist();
     return fresh;
   }
+
+  // -- Run memory (mirrors crates/core/src/run_memory.rs) -------------------
+  private withCounts(memory: Memory): Memory {
+    const entries = this.memoryEntries.get(memory.id) ?? [];
+    const last = entries
+      .map((e) => e.createdAt)
+      .sort()
+      .at(-1);
+    const { lastEntryAt: _last, ...rest } = memory;
+    void _last;
+    return {
+      ...structuredClone(rest),
+      entryCount: entries.length,
+      ...(last === undefined ? {} : { lastEntryAt: last }),
+    };
+  }
+  private findMemoryByName(name: string): Memory | undefined {
+    const key = memoryNameKey(name);
+    return [...this.memories.values()].find((m) => memoryNameKey(m.name) === key);
+  }
+  private ensureMockMemory(name: string): Memory {
+    const clean = cleanMemoryName(name);
+    const found = this.findMemoryByName(clean);
+    if (found !== undefined) return found;
+    const stamp = mockStamp();
+    const memory: Memory = {
+      id: `mem-${String(this.counter++)}-${Math.random().toString(36).slice(2, 8)}`,
+      name: clean,
+      summary: '',
+      budgetChars: MEMORY_DEFAULT_BUDGET_CHARS,
+      entryCount: 0,
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
+    this.memories.set(memory.id, memory);
+    this.persist();
+    return memory;
+  }
+  private addMockMemoryEntry(
+    memoryId: string,
+    runId: string,
+    workflowName: string,
+    status: string,
+    text: string,
+    createdAt: string,
+  ): MemoryEntry | null {
+    const memory = this.memories.get(memoryId);
+    if (memory === undefined) throw new Error('That memory no longer exists.');
+    const list = this.memoryEntries.get(memoryId) ?? [];
+    if (list.some((e) => e.runId === runId)) return null;
+    const stamp = mockStamp();
+    const entry: MemoryEntry = {
+      id: this.memoryEntryCounter++,
+      memoryId,
+      runId,
+      workflowName: oneLine(workflowName).slice(0, 200),
+      status,
+      text,
+      folded: false,
+      createdAt,
+    };
+    list.push(entry);
+    // Past the cap the oldest folded entries go first (mirrors the engine).
+    const excess = list.length - MEMORY_MAX_ENTRIES;
+    if (excess > 0) {
+      const drop = list
+        .filter((e) => e.id !== entry.id)
+        .sort(
+          (a, b) =>
+            Number(b.folded) - Number(a.folded) ||
+            a.createdAt.localeCompare(b.createdAt) ||
+            a.id - b.id,
+        )
+        .slice(0, excess)
+        .map((e) => e.id);
+      this.memoryEntries.set(
+        memoryId,
+        list.filter((e) => !drop.includes(e.id)),
+      );
+    } else this.memoryEntries.set(memoryId, list);
+    memory.updatedAt = stamp;
+    this.persist();
+    return entry;
+  }
+  /** The run and its workflow, or why it cannot be remembered. */
+  private rememberableRun(runId: string): { run: StoredRun; workflow: Workflow } {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) throw new Error(`Unknown run '${runId}'.`);
+    if (run.status !== 'succeeded' && run.status !== 'failed')
+      throw new Error('Only a run that succeeded or failed can be remembered.');
+    const workflow = this.runWorkflows.get(runId);
+    if (workflow === undefined)
+      throw new Error("This run's workflow is no longer recorded.");
+    return { run, workflow };
+  }
+  private rememberMockRun(memoryId: string, runId: string): MemoryEntry | null {
+    const { run, workflow } = this.rememberableRun(runId);
+    // Results a feedback correction superseded are not what the run did.
+    const text = buildMemoryEntry(
+      workflow,
+      run,
+      currentResults(this.results.get(runId) ?? []),
+    );
+    // Dated when the run ended, so a run added later sits where it happened.
+    const ended =
+      run.finishedAt === undefined
+        ? mockStamp()
+        : new Date(run.finishedAt).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    return this.addMockMemoryEntry(
+      memoryId,
+      runId,
+      workflow.name,
+      run.status,
+      text,
+      ended,
+    );
+  }
+  /** The browser preview has no CLI: older runs fold into a plain list. */
+  private compactMockMemory(memoryId: string, profileId?: string): Memory {
+    const memory = this.memories.get(memoryId);
+    if (memory === undefined) throw new Error('That memory no longer exists.');
+    const chosen = profileId ?? memory.summarizerProfileId;
+    if (chosen === undefined) throw new Error('Choose a profile to summarize with.');
+    if (!this.profiles.has(chosen)) throw new Error(`Unknown Agent Profile '${chosen}'.`);
+    // Oldest first, as the engine reads them.
+    const entries = [...(this.memoryEntries.get(memoryId) ?? [])].sort(
+      (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id,
+    );
+    const fold = entriesToFold(entries);
+    if (fold.length === 0)
+      throw new Error(
+        `Nothing to fold in yet: the newest ${String(MEMORY_KEEP_LATEST)} runs always stay as they are.`,
+      );
+    // Fold only the runs whose lines fit; older summary text gives way first.
+    const limit = memorySummaryLimit(memory);
+    const heading = 'Folded in by the browser preview (no agent ran):';
+    const lines: string[] = [];
+    const folded: MemoryEntry[] = [];
+    for (const e of fold) {
+      const line = `- ${memoryStamp(e.createdAt)} · ${oneLine(e.workflowName)} · ${e.status}: ${memoryEntryHeadline(e.text)}`;
+      const size = [heading, ...lines, line].join('\n').length;
+      if (folded.length > 0 && size > limit) break;
+      lines.push(line);
+      folded.push(e);
+    }
+    const added = [heading, ...lines].join('\n');
+    const room = limit - added.length - 1;
+    const previous = memory.summary.trim();
+    const summary = limitSummary(
+      [room > 0 && previous !== '' ? limitSummary(previous, room) : '', added]
+        .filter(Boolean)
+        .join('\n'),
+      limit,
+    );
+    memory.summary = summary;
+    delete memory.lastCompactionError;
+    memory.updatedAt = mockStamp();
+    for (const e of folded) e.folded = true;
+    this.persist();
+    return this.withCounts(memory);
+  }
+  /** After a run ends: add its entry, then compact like the engine would. */
+  private recordMockRunMemory(runId: string): void {
+    const run = this.runs.find((r) => r.id === runId);
+    const snapshot = run?.execution?.memory;
+    if (run === undefined || snapshot === undefined) return;
+    if (run.status !== 'succeeded' && run.status !== 'failed') return;
+    if (!this.memories.has(snapshot.id)) return;
+    try {
+      this.rememberMockRun(snapshot.id, runId);
+      const memory = this.memories.get(snapshot.id);
+      if (memory?.summarizerProfileId === undefined) return;
+      if (!memoryNeedsCompaction(memory, this.memoryEntries.get(memory.id) ?? [])) return;
+      try {
+        this.compactMockMemory(memory.id);
+      } catch (error) {
+        memory.lastCompactionError = errorMessage(error).slice(0, 500);
+        this.persist();
+      }
+    } catch {
+      // Mirrors the engine: a memory problem never changes the run.
+    }
+  }
+
+  async listMemories(): Promise<Memory[]> {
+    const lastUse = (m: Memory): string =>
+      (this.memoryEntries.get(m.id) ?? [])
+        .map((e) => e.createdAt)
+        .sort()
+        .at(-1) ?? m.updatedAt;
+    return [...this.memories.values()]
+      .sort(
+        (a, b) => lastUse(b).localeCompare(lastUse(a)) || a.name.localeCompare(b.name),
+      )
+      .map((m) => this.withCounts(m));
+  }
+  async getMemory(id: string): Promise<MemoryDetail | null> {
+    const memory = this.memories.get(id);
+    if (memory === undefined) return null;
+    const entries = [...(this.memoryEntries.get(id) ?? [])].sort(
+      (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id,
+    );
+    const withCounts = this.withCounts(memory);
+    return {
+      memory: withCounts,
+      entries: structuredClone(entries),
+      preview: renderMemory(withCounts, entries),
+    };
+  }
+  async saveMemory(memory: Memory): Promise<Memory> {
+    const problem = memoryProblem(memory);
+    if (problem !== null) throw new Error(problem);
+    const name = cleanMemoryName(memory.name);
+    const summarizer = memory.summarizerProfileId?.trim();
+    if (summarizer !== undefined && summarizer !== '' && !this.profiles.has(summarizer))
+      throw new Error(`Unknown Agent Profile '${summarizer}'.`);
+    const other = this.findMemoryByName(name);
+    if (other !== undefined && other.id !== memory.id)
+      throw new Error(`A memory named '${other.name}' already exists.`);
+    const existing = this.memories.get(memory.id);
+    let summary = memory.summary.trim();
+    const base = memory.summaryBase?.trim();
+    if (existing !== undefined && base !== undefined) {
+      const current = existing.summary.trim();
+      if (current !== base) {
+        // Not edited here: keep what a summarizer wrote meanwhile.
+        if (summary === base) summary = current;
+        else if (summary !== current)
+          throw new Error(
+            'The summary changed since you opened it: a summarizer folded older runs in. Refresh to see it, then edit again.',
+          );
+      }
+    }
+    if (
+      existing === undefined &&
+      (memory.id.trim() === '' ||
+        Array.from(memory.id).length > 80 ||
+        /\p{Cc}/u.test(memory.id))
+    )
+      throw new Error('Invalid memory id.');
+    const stamp = mockStamp();
+    const saved: Memory = {
+      id: memory.id,
+      name,
+      summary,
+      budgetChars: memory.budgetChars,
+      ...(summarizer === undefined || summarizer === ''
+        ? {}
+        : { summarizerProfileId: summarizer }),
+      ...(existing?.lastCompactionError === undefined
+        ? {}
+        : { lastCompactionError: existing.lastCompactionError }),
+      entryCount: 0,
+      createdAt: existing?.createdAt ?? stamp,
+      updatedAt: stamp,
+    };
+    this.memories.set(saved.id, saved);
+    this.persist();
+    return this.withCounts(saved);
+  }
+  async deleteMemory(id: string): Promise<boolean> {
+    this.memoryEntries.delete(id);
+    const removed = this.memories.delete(id);
+    this.persist();
+    return removed;
+  }
+  async deleteMemoryEntry(memoryId: string, entryId: number): Promise<boolean> {
+    const list = this.memoryEntries.get(memoryId) ?? [];
+    const next = list.filter((e) => e.id !== entryId);
+    this.memoryEntries.set(memoryId, next);
+    this.persist();
+    return next.length !== list.length;
+  }
+  async rememberRun(runId: string, memoryName: string): Promise<RememberedRun> {
+    // The run first: one that cannot be added never leaves an empty memory.
+    const name = cleanMemoryName(memoryName);
+    this.rememberableRun(runId);
+    const memory = this.ensureMockMemory(name);
+    const entry = this.rememberMockRun(memory.id, runId);
+    return { memory: this.withCounts(memory), entry };
+  }
+  async summarizeMemory(id: string, profileId?: string): Promise<Memory> {
+    return this.compactMockMemory(id, profileId);
+  }
+  /** The browser preview has no window to close: nothing ever asks. */
+  onQuitRequested(handler: (running: number) => void): () => void {
+    void handler;
+    return () => undefined;
+  }
+  async cancelQuit(): Promise<void> {
+    // Nothing waits to quit in the browser preview.
+  }
+}
+
+/** Lists name the memory a run continued, never its text (as the engine). */
+function withoutMemoryText(run: StoredRun): StoredRun {
+  const memory = run.execution?.memory;
+  if (run.execution === undefined || memory === undefined) return { ...run };
+  return { ...run, execution: { ...run.execution, memory: { ...memory, text: '' } } };
+}
+
+/** Seconds-precision UTC, as the engine stores memory times. */
+function mockStamp(): string {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 function mockInputDefaults(workflow: Workflow): Record<string, string> {

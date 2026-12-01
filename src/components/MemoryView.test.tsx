@@ -5,6 +5,7 @@ import { MemoryView } from './MemoryView';
 import { useAppStore } from '../store';
 import { __setMockBackendForTests } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
+import { ConfirmHost } from './ConfirmDialog';
 
 afterEach(() => {
   cleanup();
@@ -373,4 +374,45 @@ it('keeps a disabled value disabled when another field is saved', async () => {
     p.key.endsWith('testCommand'),
   );
   expect(test?.enabled).toBe(false);
+});
+
+it('asks before switching repositories drops unsaved playbook edits', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await backend.saveProjectPreference('/project', 'testCommand', 'make test', 'Verified');
+  useAppStore.setState({
+    workflows: [],
+    preferences: await backend.listPreferences(),
+    generations: [],
+    userTemplates: [],
+    profiles: [],
+  });
+  render(
+    <>
+      <MemoryView />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByLabelText('Saved repositories'), '/project');
+  const test = await screen.findByLabelText('Test command');
+  await waitFor(() => expect(test).toHaveValue('make test'));
+  await user.clear(test);
+  await user.type(test, 'make check');
+  // Typing in the path would drop the edit: keep it.
+  await user.type(screen.getByLabelText('Playbook repository'), 'x');
+  await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+  expect(screen.getByLabelText('Test command')).toHaveValue('make check');
+  expect(screen.getByLabelText('Playbook repository')).toHaveValue('/project');
+  // Load playbook replaces the fields too: it asks first.
+  await user.click(screen.getByRole('button', { name: 'Load playbook' }));
+  await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+  expect(screen.getByLabelText('Test command')).toHaveValue('make check');
+  // Discarding switches and clears the form.
+  await user.type(screen.getByLabelText('Playbook repository'), 'x');
+  await user.click(await screen.findByRole('button', { name: 'Discard and switch' }));
+  await waitFor(() =>
+    expect(screen.getByLabelText('Playbook repository')).toHaveValue('/projectx'),
+  );
+  expect(screen.getByLabelText('Test command')).toHaveValue('');
 });

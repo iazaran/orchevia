@@ -9,6 +9,7 @@ export type IconName =
   | 'templates'
   | 'automations'
   | 'playbooks'
+  | 'memory'
   | 'runs'
   | 'environment'
   | 'usage'
@@ -74,6 +75,13 @@ const PATHS: Record<IconName, React.JSX.Element> = {
       <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v14H7.5A2.5 2.5 0 0 0 5 19.5z" />
       <path d="M5 19.5A2.5 2.5 0 0 0 7.5 22H19v-5" />
       <path d="M9 7.5h6M9 11h4" />
+    </>
+  ),
+  memory: (
+    <>
+      <path d="M6 6.5h10.5a2 2 0 0 1 2 2V20H8a2 2 0 0 1-2-2z" />
+      <path d="M9 3.5h9.5a2 2 0 0 1 2 2V17" />
+      <path d="M9.5 11h5.5M9.5 14.5h3.5" />
     </>
   ),
   runs: (

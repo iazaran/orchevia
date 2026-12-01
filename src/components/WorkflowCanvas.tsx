@@ -134,6 +134,7 @@ function toFlowNodes(
   return wf.nodes.map((n: WorkflowNode) => ({
     id: n.id,
     type: 'orchevia',
+    selected: n.id === selectedId,
     position: n.position,
     // The toolbar cannot add Start or End, so the only one stays.
     deletable: !(
@@ -339,6 +340,19 @@ export function WorkflowCanvas({
   );
 
   const previousDefinition = useRef(workflow.nodes);
+  // The step last clicked on the canvas itself (not picked from a list).
+  const canvasSelection = useRef<string | null>(null);
+  // A step selected with the keyboard (Tab, then Enter) is the app's
+  // selection too, so the outline, the inspector and Delete agree.
+  const onSelectionChange = useCallback(
+    ({ nodes: picked }: { nodes: { id: string }[] }) => {
+      const only = picked.length === 1 ? picked[0] : undefined;
+      if (only === undefined || only.id === useAppStore.getState().selectedNodeId) return;
+      canvasSelection.current = only.id;
+      selectNode(only.id);
+    },
+    [selectNode],
+  );
 
   // Reconcile external JSON/inspector edits while retaining transient drag positions.
   useEffect(() => {
@@ -346,14 +360,26 @@ export function WorkflowCanvas({
     previousDefinition.current = workflow.nodes;
     setNodes((current) => {
       const known = new Map(current.map((n) => [n.id, n]));
+      // React Flow deletes what *it* has selected, so its selection follows the
+      // app's: the highlighted step. A multi-selection made on the canvas
+      // (shift-click, a selection box) around the step last clicked there is
+      // the person's own and stays; selecting from anywhere else resets it.
+      const keepMulti =
+        selectedNodeId !== null &&
+        canvasSelection.current === selectedNodeId &&
+        current.some((n) => n.selected === true && n.id === selectedNodeId);
       return workflow.nodes.map((def) => {
         const existing = known.get(def.id);
         const oldDefinition = prior.find((n) => n.id === def.id);
         const moved =
           oldDefinition?.position.x !== def.position.x ||
           oldDefinition.position.y !== def.position.y;
+        const selected = keepMulti
+          ? existing?.selected === true
+          : def.id === selectedNodeId;
         return {
           ...existing,
+          selected,
           id: def.id,
           type: 'orchevia',
           position: moved ? def.position : (existing?.position ?? def.position),
@@ -362,7 +388,8 @@ export function WorkflowCanvas({
             label: def.label ?? NODE_KIND_META[def.type].label,
             kind: def.type,
             detail: nodeDetail(def),
-            selected: def.id === selectedNodeId,
+            // Highlighted exactly when Delete would remove it.
+            selected,
             runStatus: overlay[def.id],
             issueSeverity: issues[def.id],
           },
@@ -532,7 +559,11 @@ export function WorkflowCanvas({
         label: NODE_KIND_META[kind].label,
       };
       const updated: Workflow = { ...workflow, nodes: [...workflow.nodes, wfNode] };
-      setNodes((current) => [...current, flowNode]);
+      // The new step is the one selected, for React Flow too (Delete removes it).
+      setNodes((current) => [
+        ...current.map((n) => (n.selected === true ? { ...n, selected: false } : n)),
+        { ...flowNode, selected: true },
+      ]);
       updateActiveWorkflow(updated);
       selectNode(id);
       revalidate(updated);
@@ -616,10 +647,11 @@ export function WorkflowCanvas({
     };
     const updated: Workflow = { ...workflow, nodes: [...workflow.nodes, copy] };
     setNodes((current) => [
-      ...current,
+      ...current.map((n) => (n.selected === true ? { ...n, selected: false } : n)),
       {
         id,
         type: 'orchevia',
+        selected: true,
         position: { ...copy.position },
         data: {
           label: copy.label ?? '',
@@ -733,8 +765,10 @@ export function WorkflowCanvas({
         }
         onConnect={onConnect}
         onNodeClick={(_, node) => {
+          canvasSelection.current = node.id;
           selectNode(node.id);
         }}
+        onSelectionChange={onSelectionChange}
         onEdgeClick={(_, edge) => {
           selectEdge(edge.id);
         }}

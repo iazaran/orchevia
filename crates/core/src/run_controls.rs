@@ -35,6 +35,10 @@ pub struct RunOptions {
     /// clearing). Overrides above still apply.
     #[serde(default)]
     pub ignore_saved_limits: bool,
+    /// The memory this run continues (v0.5.0), by name: created on first
+    /// use. Blank means none; absent uses the workflow's `defaults.memory`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -83,6 +87,9 @@ pub struct RunExecution {
     /// waiting, and its Files still look in the right place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
+    /// The memory this run continues, as it read when the run started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<crate::run_memory::RunMemory>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

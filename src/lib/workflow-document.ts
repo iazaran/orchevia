@@ -56,6 +56,7 @@ const configKeys = [
   'mcpTool',
   'mcpArgs',
   'publishes',
+  'includeMemory',
 ];
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -127,6 +128,7 @@ function configShape(value: unknown, raw = false): void {
   uintField(config, 'maxVisits', false, 4294967295);
   boolField(config, 'extendOnOutput');
   boolField(config, 'publishes');
+  boolField(config, 'includeMemory');
   for (const key of ['retry', 'condition', 'gitOp', 'githubOp', 'mcpArgs'])
     if (config[key] === null) Reflect.deleteProperty(config, key);
   if (config.retry !== undefined) {
@@ -256,6 +258,7 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
     const defaults = objectShape(value.defaults, 'defaults');
     stringField(defaults, 'repoDir');
     stringField(defaults, 'branch');
+    stringField(defaults, 'memory');
   }
   if (value.limits === null) delete value.limits;
   if (value.limits !== undefined) {

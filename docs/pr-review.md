@@ -92,7 +92,7 @@ Runs renders Markdown tables (including alignment), headings, nested numbered
 and bullet lists, inline code, fenced code blocks, emphasis and links. Ordered
 items stay in one list across blank lines, so repeated `1.` source markers count
 up normally. Tables scroll horizontally and long reports remain in bounded
-scroll regions. Raw output, Copy, Download .md and full report controls remain
+scroll regions. Raw output, Copy, Save as .md and full report controls remain
 available. Raw HTML is escaped; links permit only HTTP, HTTPS, mailto and anchors,
 with external links isolated from the app window.
 

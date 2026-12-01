@@ -33,7 +33,10 @@ registry release; provenance and removal criteria are in
    The UI preview is shell-escaped for _display only_. A Command node can
    explicitly invoke `bash`, `sh`, or another interpreter, or run a script file
    with one (`bash` by default); that script then has the full permissions of
-   your user. Script paths are never templated.
+   your user. Script paths are never templated. Validation warns
+   (`command-shell-run-data`) when `{{node.…}}` or `{{ticket.…}}` sits inside a
+   shell's `-c` script (also started through `env`), where a ticket's text or an agent's reply would be parsed
+   as shell; pass such values after the script and read them as `$1`.
 3. **Killing is real.** Cancel flips an atomic flag checked between nodes _and_ stops
    the in-flight child. On Linux and macOS each child leads its own process group;
    cancel, timeouts (default 10 min per command), MCP shutdown and app exit send
@@ -48,7 +51,14 @@ registry release; provenance and removal criteria are in
 5. **No secret storage.** There is no field, table, or log for credentials. Do not paste
    tokens into workflow fields — they would land in SQLite-backed run history.
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
-   (“application restarted…”), never silently resumed mid-command.
+   (“application restarted…”), never silently resumed mid-command. Closing the
+   window or the tray's Quit while a run is running asks first (v0.5.0).
+7. **Run memory stays local and scrubbed.** Notes a run adds to a memory are
+   built from its recorded results, with token-shaped text replaced before they
+   are stored (credential-like inputs and `user:password@` in links included);
+   agents read them only in runs that continue that memory. A memory's
+   summarizer runs without its profile's permission level: Claude Code with no
+   tools or MCP servers, Codex read-only. See [run memory](./run-memory.md).
 
 ## Boundaries
 
@@ -62,8 +72,9 @@ registry release; provenance and removal criteria are in
   `GET` to GitHub's releases API for this repository, shortly after launch and
   twice a day. It carries nothing about you or your work beyond what any HTTPS
   request does (IP address, user agent), and nothing installs automatically. Turn
-  it off in Environment → Updates. The app opens only this repository's pages in
-  your browser.
+  it off in Environment → Updates. The app opens this repository's pages in your
+  browser, and a link you click in agent output, a run report or a file preview
+  only after showing its address (`http`, `https` and `mailto` only; v0.5.0).
 - Ticket/PR text and imported workflows/templates are **untrusted input**. Future AI
   nodes must treat them as data, never as instructions.
 

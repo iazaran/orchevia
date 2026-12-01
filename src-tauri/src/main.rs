@@ -49,6 +49,43 @@ fn background_mode(db: &SqliteDb) -> bool {
 }
 
 /// Bring the main window back (relaunch, tray menu, macOS dock click).
+/// Whether a quit has to wait for the person: runs are running and this is
+/// the first request. The app's window shows and asks; a second request
+/// while it asks goes through.
+fn ask_before_quitting(app: &tauri::AppHandle) -> bool {
+    use tauri::Emitter;
+    let state = app.state::<AppState>();
+    let running = commands::running_run_count(&state.db);
+    if running == 0
+        || state
+            .quit_pending
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+    {
+        return false;
+    }
+    show_main_window(app);
+    if app
+        .emit(
+            "orchevia://quit-requested",
+            serde_json::json!({ "running": running }),
+        )
+        .is_err()
+    {
+        state
+            .quit_pending
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        return false;
+    }
+    true
+}
+
+/// Tray Quit: ask first while runs are running.
+fn request_quit(app: &tauri::AppHandle) {
+    if !ask_before_quitting(app) {
+        app.exit(0);
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -76,7 +113,11 @@ fn main() {
             // quit mid-run) can never resume safely: the child processes are
             // gone. Mark them failed so history stays truthful; their
             // unhandled feedback waits for a deliberate recovery.
-            let _ = db.close_interrupted_runs();
+            // Runs a quit or crash stopped are failed now; they still add their
+            // notes to the memory they continued.
+            for run_id in db.close_interrupted_runs().unwrap_or_default() {
+                let _ = orchevia_core::run_memory::record_interrupted_run(&db, &run_id);
+            }
             let db = Arc::new(db);
             // First-run onboarding: seed a safe sample workflow so a fresh
             // install opens with something runnable (uname/echo only).
@@ -167,7 +208,7 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app_handle, event| match event.id.as_ref() {
                     "show" => show_main_window(app_handle),
-                    "quit" => app_handle.exit(0),
+                    "quit" => request_quit(app_handle),
                     _ => {}
                 })
                 .build(app)?;
@@ -198,6 +239,10 @@ fn main() {
                             );
                         });
                     }
+                } else if ask_before_quitting(window.app_handle()) {
+                    // Closing quits: running steps would be killed, so the
+                    // app asks first.
+                    api.prevent_close();
                 }
             }
         })
@@ -263,7 +308,10 @@ fn main() {
             commands::schedule_preview,
             commands::desktop_info,
             commands::quit_app,
+            commands::cancel_quit,
             commands::open_external_url,
+            commands::open_link,
+            commands::save_text_as,
             commands::record_update_notice,
             commands::list_watchers,
             commands::save_watcher,
@@ -296,6 +344,13 @@ fn main() {
             commands::save_project_preference,
             commands::detect_project_commands,
             commands::list_preferences,
+            commands::list_memories,
+            commands::get_memory,
+            commands::save_memory,
+            commands::delete_memory,
+            commands::delete_memory_entry,
+            commands::remember_run,
+            commands::summarize_memory,
             commands::save_preference,
             commands::delete_preference,
             commands::reset_memory,
@@ -306,6 +361,16 @@ fn main() {
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|_handle, event| match event {
+            // A quit the person asked for outside the app's own controls (⌘Q,
+            // the last window closing) asks first while runs are running. The
+            // app's own quit passes an exit code and is never held.
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => {
+                if ask_before_quitting(_handle) {
+                    api.prevent_exit();
+                }
+            }
             tauri::RunEvent::Exit => {
                 // Stop CLI process trees that are still running on quit.
                 orchevia_core::process::terminate_all_process_groups();

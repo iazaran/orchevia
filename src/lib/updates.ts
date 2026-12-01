@@ -87,6 +87,25 @@ export function allowedExternalUrl(url: string): boolean {
   );
 }
 
+/**
+ * A web or mail link the person chose to open from agent output or a report
+ * (mirrors `desktop::web_link_ok`).
+ */
+export function webLinkOk(url: string): boolean {
+  // Schemes compare without case, as the Markdown renderer links them.
+  const lower = url.toLowerCase();
+  const scheme = ['https://', 'http://', 'mailto:'].find((s) => lower.startsWith(s));
+  const rest = scheme === undefined ? null : url.slice(scheme.length);
+  return (
+    rest !== null &&
+    rest !== '' &&
+    !/^[/\-.@?#:]/.test(rest) &&
+    url.length <= 2000 &&
+    /^[\x21-\x7e]+$/.test(url) &&
+    !/["'<>\\`^{|}]/.test(url)
+  );
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }

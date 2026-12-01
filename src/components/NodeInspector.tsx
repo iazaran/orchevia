@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { ADAPTER_LABELS, referencedVariables } from '../lib/agents';
 import { parseCondition, renderCondition, type ConditionOp } from '../lib/conditions';
@@ -8,6 +8,8 @@ import {
   commandWorkingFolder,
   scriptPathFromPicked,
   setWorkflowDefaults,
+  setWorkflowMemory,
+  memoryNameProblem,
   commandModeBlocker,
   isPublicationStep,
   toCommandMode,
@@ -25,7 +27,10 @@ import { Notice, useNoticeMessage } from './Notice';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { Segmented } from './Segmented';
+import { CloseButton } from './CloseButton';
+import { confirmDialog } from './ConfirmDialog';
 import { workspaceFolder } from '../lib/outputs';
+import { cleanMemoryName } from '../lib/run-memory';
 
 /** Kinds of step that can publish (the rest only route or wait). */
 const WORKING_KINDS = new Set(['command', 'agent', 'git', 'github', 'ticket', 'mcp']);
@@ -73,7 +78,8 @@ function useNodeConfig(
       nodes: workflow.nodes.map((n) => {
         if (n.id !== nodeId) return n;
         const updated = { ...n, config };
-        if (label === undefined) {
+        // A cleared label falls back to the step's kind everywhere it shows.
+        if (label === undefined || label.trim() === '') {
           delete updated.label;
         } else {
           updated.label = label;
@@ -1028,8 +1034,12 @@ export function NodeInspector(): React.JSX.Element | null {
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const abilities = useAppStore((s) => s.agentAbilities);
   const workspaceRoot = useAppStore((s) => s.workspaceRoot);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [agentPreview, setAgentPreview] = useState<string | null>(null);
+  // Each preview remembers its workflow and step: no other step shows it.
+  const [preview, setPreviewState] = useState<{ key: string; text: string } | null>(null);
+  const [agentPreview, setAgentPreviewState] = useState<{
+    key: string;
+    text: string;
+  } | null>(null);
   const [detectingBranch, setDetectingBranch] = useState(false);
   // Why the last Command/Script file switch did not happen, for that step only.
   const [modeNote, setModeNote] = useState<{ nodeId: string; text: string } | null>(null);
@@ -1231,6 +1241,7 @@ export function NodeInspector(): React.JSX.Element | null {
             }
           />
         </div>
+        <WorkflowMemoryField workflow={workflow} onChange={updateActiveWorkflow} />
         <div className="field">
           <span className="field-label">Nodes</span>
           <span className="field-hint">
@@ -1312,18 +1323,39 @@ export function NodeInspector(): React.JSX.Element | null {
                       );
                     }}
                   />
-                  <button
-                    className="btn btn-ghost"
-                    aria-label={`Remove input ${input.name}`}
-                    onClick={() => {
-                      updateActiveWorkflow({
-                        ...workflow,
-                        inputs: (workflow.inputs ?? []).filter((_, i) => i !== index),
+                  <CloseButton
+                    variant="ghost"
+                    label={`Remove input ${input.name}`}
+                    title={`Remove input ${input.name}`}
+                    onClose={() => {
+                      const removing = input.name;
+                      const settings =
+                        (input.default ?? '') !== '' ||
+                        (input.options ?? []).length > 0 ||
+                        (input.description ?? '') !== '';
+                      void (
+                        settings
+                          ? confirmDialog({
+                              title: `Remove the input '${removing}'?`,
+                              message:
+                                'Its default, choices and help text go with it. Steps that use it ask for a value that is no longer there.',
+                              confirmLabel: 'Remove input',
+                              danger: true,
+                            })
+                          : Promise.resolve(true)
+                      ).then((ok) => {
+                        if (!ok) return;
+                        const latest = useAppStore
+                          .getState()
+                          .workflows.find((w) => w.id === workflow.id)?.definition;
+                        const base = latest ?? workflow;
+                        updateActiveWorkflow({
+                          ...base,
+                          inputs: (base.inputs ?? []).filter((i) => i.name !== removing),
+                        });
                       });
                     }}
-                  >
-                    ✕
-                  </button>
+                  />
                 </div>
                 <details className="input-details">
                   <summary className="field-hint">
@@ -1455,6 +1487,21 @@ export function NodeInspector(): React.JSX.Element | null {
   const commandFolder = commandWorkingFolder(node.config, workflow.defaults);
   const scriptMode = node.type === 'command' && node.config.scriptFile !== undefined;
 
+  const previewKey = `${workflow.id}\n${node.id}`;
+  const setPreview = (text: string | null, key = previewKey): void => {
+    // A late answer for a step no longer shown is dropped.
+    setPreviewState((current) =>
+      text === null ? (current?.key === key ? null : current) : { key, text },
+    );
+  };
+  const setAgentPreview = (text: string | null, key = previewKey): void => {
+    setAgentPreviewState((current) =>
+      text === null ? (current?.key === key ? null : current) : { key, text },
+    );
+  };
+  const shownPreview = preview?.key === previewKey ? preview.text : null;
+  const shownAgentPreview = agentPreview?.key === previewKey ? agentPreview.text : null;
+
   /** Preview the real argv (a script runs as `<interpreter> <script> args…`). */
   const refreshPreview = (config = node.config): void => {
     if (node.type !== 'command') return;
@@ -1467,10 +1514,15 @@ export function NodeInspector(): React.JSX.Element | null {
       config,
       commandWorkingFolder(config, workflow.defaults),
     );
+    const key = previewKey;
     void getBackend()
       .previewCommand(executable, args)
-      .then(setPreview)
-      .catch(() => setPreview(null));
+      .then((text) => {
+        setPreview(text, key);
+      })
+      .catch(() => {
+        setPreview(null, key);
+      });
   };
 
   const switchCommandMode = (script: boolean): void => {
@@ -1658,10 +1710,10 @@ export function NodeInspector(): React.JSX.Element | null {
               patch(config, node.label);
             }}
           />
-          {preview !== null && preview !== '' && (
+          {shownPreview !== null && shownPreview !== '' && (
             <div className="field">
               <span className="field-label">Command preview</span>
-              <div className="log-block">{preview}</div>
+              <div className="log-block">{shownPreview}</div>
               <span className="field-hint">
                 Display only — execution never goes through a shell.
               </span>
@@ -1867,6 +1919,23 @@ export function NodeInspector(): React.JSX.Element | null {
               can increase cost.
             </span>
           </div>
+          <label className="field-hint inspector-check">
+            <input
+              type="checkbox"
+              checked={node.config.includeMemory !== false}
+              onChange={(e) => {
+                const config = { ...node.config };
+                if (e.target.checked) delete config.includeMemory;
+                else config.includeMemory = false;
+                patch(config, node.label);
+              }}
+            />{' '}
+            Include the run’s memory
+          </label>
+          <span className="field-hint">
+            When a run continues a memory, this step’s prompt ends with what earlier runs
+            did. Turn it off for steps that do not need it, such as a quick check.
+          </span>
           <details>
             <summary>
               Context from completed nodes ({String(node.config.contextRefs?.length ?? 0)}{' '}
@@ -2081,6 +2150,7 @@ export function NodeInspector(): React.JSX.Element | null {
                   setAgentPreview('Select a profile first.');
                   return;
                 }
+                const key = previewKey;
                 void getBackend()
                   .previewAgentCommand(
                     profileId,
@@ -2088,10 +2158,10 @@ export function NodeInspector(): React.JSX.Element | null {
                     node.config.workingDir ?? workflow.defaults?.repoDir,
                   )
                   .then((p) => {
-                    setAgentPreview(p.preview);
+                    setAgentPreview(p.preview, key);
                   })
                   .catch((err: unknown) => {
-                    setAgentPreview(null);
+                    setAgentPreview(null, key);
                     useAppStore
                       .getState()
                       .pushUiNotice({ content: errorMessage(err), variant: 'error' });
@@ -2100,10 +2170,10 @@ export function NodeInspector(): React.JSX.Element | null {
             >
               Preview agent command
             </button>
-            {agentPreview !== null && agentPreview !== '' && (
+            {shownAgentPreview !== null && shownAgentPreview !== '' && (
               <>
                 <div className="log-block" style={{ marginTop: 8 }}>
-                  {agentPreview}
+                  {shownAgentPreview}
                 </div>
                 <span className="field-hint">
                   Shows the fresh profile command. Session IDs and selected handoff
@@ -2200,5 +2270,74 @@ export function NodeInspector(): React.JSX.Element | null {
         </div>
       )}
     </aside>
+  );
+}
+
+/** The memory a workflow's runs continue unless the start form picks another. */
+function WorkflowMemoryField({
+  workflow,
+  onChange,
+}: {
+  workflow: Workflow;
+  onChange: (workflow: Workflow) => void;
+}): React.JSX.Element {
+  const [names, setNames] = useState<string[]>([]);
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getBackend()
+      .listMemories()
+      .then((list) => {
+        if (alive) setNames(list.map((m) => m.name));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const saved = workflow.defaults?.memory ?? '';
+  const value = draft ?? saved;
+  let problem: string | null = null;
+  try {
+    // Variables are filled in at run start; check what is left of the name.
+    if (value.trim() !== '' && !value.includes('{{')) cleanMemoryName(value);
+  } catch (error) {
+    problem = errorMessage(error);
+  }
+  // Saved, but runs would continue no memory: say why (validation warns too).
+  const warning = problem === null ? memoryNameProblem(workflow, value) : null;
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor="wf-memory">
+        Memory (optional)
+      </label>
+      <input
+        id="wf-memory"
+        className="input"
+        list="wf-memory-names"
+        value={value}
+        placeholder="e.g. Epic {{input.epic}}"
+        aria-invalid={problem !== null}
+        onChange={(e) => {
+          setDraft(e.target.value);
+        }}
+        onBlur={() => {
+          if (draft === null) return;
+          if (problem === null && draft.trim() !== saved.trim())
+            onChange(setWorkflowMemory(workflow, draft));
+          if (problem === null) setDraft(null);
+        }}
+      />
+      <datalist id="wf-memory-names">
+        {names.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+      <span className="field-hint">
+        {problem ??
+          warning ??
+          'Runs continue this memory: AI steps read what earlier runs did, and each run adds its own notes when it ends. Use {{input.…}} for one memory per ticket or epic. The start form can pick another or none.'}
+      </span>
+    </div>
   );
 }

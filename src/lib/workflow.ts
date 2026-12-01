@@ -7,7 +7,7 @@ import type { RunExecution } from './run-controls';
  * `crates/core/src/workflow.rs`.
  */
 
-import { referencedVariables, WELL_KNOWN_ROLES } from './agents';
+import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
 import { validateToolRules } from './permissions';
 
 export const CURRENT_SCHEMA_VERSION = 6;
@@ -204,6 +204,11 @@ export interface NodeConfig {
    * `false`; any other step only when it is `true`. Mirrors `publishes`.
    */
   publishes?: boolean;
+  /**
+   * AI steps only: `false` leaves the run's memory out of this step's prompt
+   * (v0.5.0). Absent or `true` includes it. Mirrors `include_memory`.
+   */
+  includeMemory?: boolean;
 }
 
 export interface WorkflowNode {
@@ -305,6 +310,11 @@ export function validateWorkflowLimits(limits: WorkflowLimits): string | null {
 export interface WorkflowDefaults {
   repoDir?: string;
   branch?: string;
+  /**
+   * The memory runs continue unless the start form picks another (v0.5.0).
+   * May use `{{input.…}}` and `{{workflow.name}}`, e.g. `Epic {{input.epic}}`.
+   */
+  memory?: string;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -570,18 +580,33 @@ export function setWorkflowDefaults(
 ): Workflow {
   const repo = repoDir.trim();
   const br = branch.trim();
-  if (repo === '' && br === '') {
+  return withDefaults(workflow, {
+    ...(repo === '' ? {} : { repoDir: repo }),
+    ...(br === '' ? {} : { branch: br }),
+    ...(workflow.defaults?.memory === undefined
+      ? {}
+      : { memory: workflow.defaults.memory }),
+  });
+}
+
+/** Set (or clear, when blank) the memory a workflow's runs continue. */
+export function setWorkflowMemory(workflow: Workflow, memory: string): Workflow {
+  const { memory: _previous, ...rest } = workflow.defaults ?? {};
+  void _previous;
+  const trimmed = memory.trim();
+  return withDefaults(workflow, {
+    ...rest,
+    ...(trimmed === '' ? {} : { memory: trimmed }),
+  });
+}
+
+function withDefaults(workflow: Workflow, defaults: WorkflowDefaults): Workflow {
+  if (Object.keys(defaults).length === 0) {
     const next: Workflow = { ...workflow };
     delete next.defaults;
     return next;
   }
-  return {
-    ...workflow,
-    defaults: {
-      ...(repo === '' ? {} : { repoDir: repo }),
-      ...(br === '' ? {} : { branch: br }),
-    },
-  };
+  return { ...workflow, defaults };
 }
 
 /**
@@ -820,6 +845,7 @@ export const VALIDATION_CODES = [
   'command-script-templated',
   'command-script-dir-required',
   'command-script-misplaced',
+  'command-shell-run-data',
   'publish-unmarked',
   'publish-misplaced',
   'agent-session-group-invalid',
@@ -864,6 +890,7 @@ export const VALIDATION_CODES = [
   'input-name-invalid',
   'input-duplicate',
   'input-settings-invalid',
+  'memory-name-invalid',
   'workflow-limits-invalid',
   'edge-label-unknown',
   'edge-label-misplaced',
@@ -1300,6 +1327,72 @@ export function workflowNameOk(workflow: string): boolean {
  * backend re-validates authoritatively; both report the same codes for the
  * same workflow (pinned by the shared parity fixture).
  */
+/** Why a workflow's memory name would not resolve, or null. */
+export function memoryNameProblem(wf: Workflow, template: string): string | null {
+  const trimmed = template.trim();
+  if (trimmed === '') return null;
+  if (/\p{Cc}/u.test(trimmed)) return 'The memory name must be on one line.';
+  for (const name of [...referencedVariables(trimmed)].sort()) {
+    const input = name.startsWith('input.') ? name.slice('input.'.length) : null;
+    const known =
+      name === 'workflow.name' ||
+      name === 'workflow.id' ||
+      (input !== null && (wf.inputs ?? []).some((i) => i.name === input));
+    if (!known)
+      return `The memory name uses {{${name}}}: only {{input.<name>}} of a declared input, {{workflow.name}} and {{workflow.id}} fill it in, so runs would continue no memory.`;
+  }
+  // `Notes {{` or `{{ my var }}` is not a placeholder: it stays as typed.
+  const filled = Object.fromEntries(referencedVariables(trimmed).map((n) => [n, 'x']));
+  const rendered = renderPromptStrict(trimmed, filled);
+  if ('rendered' in rendered && rendered.rendered.includes('{{'))
+    return 'The memory name has {{ that is not a variable such as {{input.<name>}}.';
+  if (!trimmed.includes('{{') && Array.from(trimmed).length > 80)
+    return 'A memory name can be at most 80 characters.';
+  return null;
+}
+
+const SHELL_RUN_DATA_MESSAGE =
+  'This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket\'s text or an agent\'s reply could run as commands. Pass it after the script instead (bash -c \'echo "$1"\' orchevia "{{node.x.output}}") and read it as $1.';
+
+/**
+ * A shell's `-c` script holds `{{node.…}}` or `{{ticket.…}}` (mirrors
+ * `shell_script_with_run_data`): values passed after the script stay one argument.
+ */
+export function shellScriptWithRunData(node: WorkflowNode): boolean {
+  const baseOf = (exe: string): string => {
+    const trimmed = exe.trim();
+    return trimmed.split(/[/\\]/).at(-1) ?? trimmed;
+  };
+  let base = baseOf(node.config.executable ?? '');
+  let args = node.config.args ?? [];
+  // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
+  if (base === 'env') {
+    let i = 0;
+    for (;;) {
+      const arg = args[i];
+      if (arg === undefined) return false;
+      if (arg === '-u' || arg === '--unset') i += 2;
+      else if (arg.startsWith('-') || arg.includes('=')) i += 1;
+      else break;
+    }
+    base = baseOf(args[i] ?? '');
+    args = args.slice(i + 1);
+  }
+  if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return false;
+  return args.some((arg, i) => {
+    const flags = arg.startsWith('-') ? arg.slice(1) : '';
+    const script = args[i + 1];
+    return (
+      !arg.startsWith('--') &&
+      flags !== '' &&
+      /^[A-Za-z]+$/.test(flags) &&
+      flags.includes('c') &&
+      script !== undefined &&
+      /\{\{\s*(node|ticket)\./.test(script)
+    );
+  });
+}
+
 export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const push = (
@@ -1417,6 +1510,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
             `Command timeout must be between 1 second and 12 hours (${String(MAX_TIMEOUT_SECS)}).`,
             at,
           );
+        if (shellScriptWithRunData(node))
+          warning('command-shell-run-data', SHELL_RUN_DATA_MESSAGE, at);
         if (script !== undefined && script.trim() === '')
           error('command-script-required', 'Choose the script file this step runs.', at);
         else if (script !== undefined) {
@@ -1677,6 +1772,13 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP) can publish.',
         at,
       );
+  }
+
+  // The memory runs continue (mirrors `memory_name_problem`).
+  const memoryTemplate = wf.defaults?.memory;
+  if (memoryTemplate !== undefined) {
+    const problem = memoryNameProblem(wf, memoryTemplate);
+    if (problem !== null) warning('memory-name-invalid', problem);
   }
 
   const seenInputs = new Set<string>();

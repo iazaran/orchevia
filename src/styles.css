@@ -297,8 +297,8 @@ textarea {
 }
 
 .main {
-  /* The page column's side padding (see .view). */
-  --page-gutter: max(24px, calc((100% - var(--page-max)) / 2));
+  /* The page column's side padding (see .view): the same on every page. */
+  --page-gutter: 24px;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -485,15 +485,14 @@ textarea {
    corner buttons) stay inside the view's scroll area instead of stretching
    the window below the app. */
 /*
- * One layout for every view (v0.4.1): the page title and the page body share
- * one column. It fills the window up to --page-max and is centred beyond it,
- * so no page sits against the left edge with empty space on the right. Cards,
- * panels, lists and tables use the column's full width; only running text
+ * One layout for every view (v0.5.0): the page title and the page body share
+ * one column that fills the window, as the Workflows editor always did, with
+ * the same 24 px gutter on every page. Cards, panels, lists and tables use the
+ * column's full width (grids add columns on wide windows); only running text
  * keeps a readable line length (--measure).
  */
 :root {
   --measure: 760px;
-  --page-max: 1360px;
 }
 .view {
   position: relative;
@@ -1510,6 +1509,200 @@ details[open] > .gen-summary::after {
   font-size: 0.92em;
 }
 
+/* Setup wizard: a progress list you can jump through, cards for each choice. */
+.wizard-progress {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+}
+.wizard-progress li {
+  position: relative;
+  min-width: 0;
+}
+.wizard-progress button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 6px 6px;
+  border: 0;
+  border-top: 3px solid var(--border);
+  border-radius: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wizard-progress button:hover {
+  color: var(--text-0);
+}
+.wizard-progress .is-done button {
+  border-top-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.wizard-progress .is-current button {
+  border-top-color: var(--accent);
+  color: var(--text-0);
+}
+.wizard-progress-dot {
+  align-self: flex-start;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-1);
+  font-size: 11px;
+  font-weight: 700;
+}
+.wizard-progress .is-done .wizard-progress-dot {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-1));
+  color: var(--accent);
+}
+.wizard-progress .is-current .wizard-progress-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.wizard-progress-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+.wizard-progress-text strong {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wizard-progress-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .wizard-progress-text span {
+    display: none;
+  }
+}
+.wizard-lead {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-1);
+  margin: 0 0 12px;
+}
+.wizard-points {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.wizard-points li {
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+  font-size: 13px;
+  color: var(--text-1);
+}
+.wizard-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.wizard-card .field-hint {
+  margin: 0;
+}
+.wizard-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.wizard .wizard-card h3,
+.wizard .wizard-card-head h3 {
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: normal;
+}
+.wizard-connect {
+  display: grid;
+  gap: 16px;
+}
+.wizard-mcp {
+  display: grid;
+  gap: 10px;
+}
+.wizard-mcp .field-hint {
+  margin: 0;
+}
+.wizard-mcp-editor {
+  padding: 14px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-l);
+  background: var(--bg-0);
+}
+.wizard-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+}
+.wizard-command code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.wizard-card .wizard-command {
+  margin-top: 0;
+}
+.wizard-start-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+}
+.wizard-start-grid .wizard-card textarea {
+  width: 100%;
+  resize: vertical;
+}
+.wizard-start-grid .wizard-card > .btn {
+  margin-top: auto;
+}
+/* Back / Next stay in reach while a long step scrolls. */
+.wizard-nav {
+  position: sticky;
+  bottom: -22px;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+  margin: 18px -24px -22px;
+  padding: 14px 24px 18px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--bg-1);
+}
+
 /* Live-run badge: pulsing dot for running/paused runs. */
 .live-badge {
   display: inline-flex;
@@ -2448,15 +2641,23 @@ details[open] > .gen-summary::after {
   gap: 10px;
 }
 
-.profile-head .status-pill {
-  flex-shrink: 0;
-  margin-top: 2px;
+/* The name keeps the card's width; status sits with the CLI and role. */
+.profile-title {
+  min-width: 0;
 }
 
 .profile-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   font-size: 12px;
   color: var(--text-2);
-  margin-top: 2px;
+  margin-top: 4px;
+}
+
+.profile-sub .status-pill {
+  flex-shrink: 0;
 }
 
 .profile-facts {
@@ -2798,11 +2999,6 @@ details[open] > .gen-summary::after {
 
 /* The editor below is full-bleed, so its title bar keeps the plain gutter
    instead of the centred page column. */
-.topbar.workflow-topbar {
-  padding-left: 24px;
-  padding-right: 24px;
-}
-
 /* Editor actions retain their right edge when the header wraps. */
 .workflow-topbar .topbar-actions {
   justify-content: flex-end;
@@ -5675,10 +5871,10 @@ details[open] > .gen-summary::after {
   color: var(--accent);
 }
 
-/* Kinds of work. */
+/* Kinds of work: the five cards share the row, however wide the window. */
 .home-kinds {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 14px;
 }
 .home-kind {
@@ -5884,4 +6080,131 @@ details[open] > .gen-summary::after {
 }
 [data-theme='light'] .filter-chip.active {
   border-color: var(--tab-selected-border);
+}
+
+/* Run memory (v0.5.0): a list of memories beside the one you look at. */
+.memory-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .memory-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.memory-list {
+  display: grid;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+}
+.memory-list-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-l);
+  background: var(--bg-1);
+  color: var(--text-0);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.memory-list-item:hover {
+  border-color: var(--border);
+}
+.memory-list-item.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-1));
+}
+.memory-list-name {
+  max-width: 100%;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.memory-list-meta {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.memory-detail {
+  min-width: 0;
+}
+.memory-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0 16px;
+}
+.memory-preview > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.memory-meter {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 12px 0 10px;
+}
+.memory-preview-text,
+.memory-entry-text {
+  max-height: 360px;
+  margin: 0;
+}
+.memory-entries {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.memory-entry {
+  display: grid;
+  gap: 8px;
+  padding-right: 44px;
+}
+.memory-entry.is-folded {
+  opacity: 0.78;
+}
+.memory-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.memory-entry-time {
+  margin-left: auto;
+}
+.memory-entry details > summary {
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-1);
+}
+.memory-entry details[open] > summary {
+  margin-bottom: 8px;
+}
+.memory-entry > .btn-inline {
+  justify-self: start;
+}
+/* A checkbox line in the inspector, with its hint under it. */
+.inspector-check {
+  display: block;
+  margin: 12px 0 2px;
+}
+.run-memory-chip {
+  border: 0;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.run-memory-chip:hover {
+  text-decoration: underline;
 }

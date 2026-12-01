@@ -5,6 +5,7 @@ import { OnboardingWizard } from './OnboardingWizard';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
 import { createDefaultProfile } from '../lib/agents';
+import { MCP_PRESETS } from '../lib/integrations';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -19,7 +20,7 @@ it('can start with only OpenCode installed', async () => {
   vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 3; i++)
+  for (let i = 0; i < 2; i++)
     await user.click(screen.getByRole('button', { name: 'Next' }));
   expect(screen.getByLabelText('Assistance CLI')).toHaveValue('opencode');
   expect(screen.getByLabelText('Assistance model')).toHaveValue('');
@@ -39,7 +40,7 @@ it('creates both reviewers even when their CLIs are unavailable', async () => {
   vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 3; i++)
+  for (let i = 0; i < 2; i++)
     await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.click(screen.getByRole('button', { name: 'Create recommended profiles' }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(8));
@@ -65,7 +66,7 @@ it('sets a configurable assistance profile', async () => {
   vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 3; i++)
+  for (let i = 0; i < 2; i++)
     await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.selectOptions(screen.getByLabelText('Assistance CLI'), 'codex');
   await user.clear(screen.getByLabelText('Assistance model'));
@@ -99,7 +100,7 @@ it('can choose an existing assistance profile and preserves all its settings', a
   vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 3; i++)
+  for (let i = 0; i < 2; i++)
     await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.selectOptions(
     screen.getByLabelText('Default workflow assistance profile'),
@@ -136,9 +137,9 @@ it('asks once in setup whether agents work without asking', async () => {
   vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 4; i++)
+  for (let i = 0; i < 3; i++)
     await user.click(screen.getByRole('button', { name: 'Next' }));
-  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('5/8: Permissions');
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('4/8: Permissions');
   expect(screen.getByText(/Not chosen yet/)).toBeInTheDocument();
   await user.click(
     screen.getByRole('radio', { name: /Let agents work without asking \(full access\)/ }),
@@ -175,9 +176,9 @@ it('asks after permissions what agents may use from the user’s own setup', asy
   vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 5; i++)
+  for (let i = 0; i < 4; i++)
     await user.click(screen.getByRole('button', { name: 'Next' }));
-  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('6/8: Abilities');
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('5/8: Abilities');
   // Nothing runs until the user asks.
   expect(detect).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
@@ -188,4 +189,116 @@ it('asks after permissions what agents may use from the user’s own setup', asy
   expect(
     screen.getByRole('switch', { name: 'Let workflow steps use my browser' }),
   ).toHaveAttribute('aria-checked', 'false');
+});
+
+it('jumps to any step from the progress list', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  useAppStore.setState({ profiles: [], tools: [], githubState: null });
+  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 6: Connect' }));
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('6/8: Connect');
+  expect(screen.getByRole('button', { name: 'Step 6: Connect' })).toHaveAttribute(
+    'aria-current',
+    'step',
+  );
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('5/8: Abilities');
+});
+
+it('adds an MCP server from a ready-made setup without leaving the wizard', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  useAppStore.setState({
+    profiles: [],
+    tools: [],
+    mcpServers: [],
+    githubState: { installed: true, authenticated: false },
+  });
+  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 6: Connect' }));
+  // GitHub: signed out, with the command to sign in and a way to look again.
+  expect(screen.getByText('Not signed in')).toBeInTheDocument();
+  expect(screen.getByText('gh auth login')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  const preset = MCP_PRESETS.find((p) => p.placeholder === undefined);
+  if (preset === undefined) throw new Error('needs a setup without a placeholder');
+  await user.click(screen.getByRole('button', { name: '+ Add an MCP server' }));
+  await user.click(screen.getByRole('button', { name: `Set up ${preset.name}` }));
+  expect(screen.getByLabelText('Name')).toHaveValue(preset.name);
+  await user.click(screen.getByRole('button', { name: 'Save server' }));
+  await waitFor(async () => expect(await backend.listMcpServers()).toHaveLength(1));
+  expect(await screen.findByRole('button', { name: 'Check server' })).toBeEnabled();
+  expect(screen.getByText(/Saved '.*'\. Choose Check server/)).toBeInTheDocument();
+});
+
+it('turns desktop alerts on from the Workspace step', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  useAppStore.setState({ profiles: [], tools: [], githubState: null });
+  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 7: Workspace' }));
+  expect(screen.getByLabelText(/Workspace folder/)).toBeInTheDocument();
+  const alerts = screen.getByRole('switch', {
+    name: 'Also send system desktop notifications',
+  });
+  await waitFor(() => expect(alerts).toBeEnabled());
+  await user.click(alerts);
+  await waitFor(async () =>
+    expect(await backend.getSetting('notifications.os')).toBe('1'),
+  );
+});
+
+it('creates and opens the First Workflow from the last step', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  useAppStore.setState({ profiles: [], tools: [], githubState: null, view: 'home' });
+  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  const onClose = vi.fn();
+  render(<OnboardingWizard onClose={onClose} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 8: Start' }));
+  // Drafting needs an agent profile first.
+  expect(screen.getByRole('button', { name: 'Draft a workflow' })).toBeDisabled();
+  const before = (await backend.listWorkflows()).length;
+  await user.click(screen.getByRole('button', { name: 'Create and open it' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  const workflows = await backend.listWorkflows();
+  expect(workflows).toHaveLength(before + 1);
+  expect(await backend.getSetting('onboarding.completed')).toBe('1');
+  expect(useAppStore.getState().view).toBe('workflows');
+  expect(useAppStore.getState().activeWorkflowId).toBe(
+    workflows.find((w) => w.name === 'First Workflow')?.id,
+  );
+});
+
+it('hands a goal to Workflows to draft', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  useAppStore.setState({
+    profiles: [createDefaultProfile('claude')],
+    tools: [],
+    githubState: null,
+    view: 'home',
+    pendingIntent: null,
+  });
+  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  const onClose = vi.fn();
+  render(<OnboardingWizard onClose={onClose} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 8: Start' }));
+  await user.type(screen.getByLabelText('What you want done'), 'Summarize my notes');
+  await user.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(useAppStore.getState().pendingIntent).toEqual({
+    kind: 'generate',
+    goal: 'Summarize my notes',
+  });
+  expect(useAppStore.getState().view).toBe('workflows');
 });
