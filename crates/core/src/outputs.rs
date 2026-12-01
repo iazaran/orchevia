@@ -7,7 +7,10 @@
 //! each Command or Agent step's own folder, the folder of a profile that sets
 //! its own, and the workflow's workspace folder when a step uses it. A file
 //! counts when it changed between the run's start and end. Hidden entries and
-//! dependency or build folders are never listed, read or opened.
+//! dependency or build folders are never listed, read or opened. Since 0.5.1
+//! a listing also leaves out what nobody needs to see: copies of your own
+//! files in `inputs/`, lock files, scratch leftovers and, in a Git
+//! repository, files Git ignores or that match the last commit.
 
 use crate::agents::WorkingDirMode;
 use crate::db::SqliteDb;
@@ -30,6 +33,36 @@ const SKIPPED_DIRS: &[&str] = &[
     "Pods",
     "DerivedData",
 ];
+/// Lock files package managers rewrite on every install.
+const LOCK_FILES: &[&str] = &[
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "Cargo.lock",
+    "composer.lock",
+    "Gemfile.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "uv.lock",
+];
+/// Leftovers of editors, downloads and compilers.
+const SCRATCH_EXTENSIONS: &[&str] = &[
+    "tmp",
+    "temp",
+    "swp",
+    "swo",
+    "part",
+    "crdownload",
+    "pyc",
+    "pyo",
+];
+/// Files the system writes on its own (compared in lower case).
+const SYSTEM_FILES: &[&str] = &["thumbs.db", "desktop.ini"];
+/// Where a "Copy the file in" step puts a copy of your own file.
+const INPUTS_DIR: &str = "inputs";
 /// How deep below a run folder files are looked for.
 const MAX_DEPTH: usize = 8;
 /// Entries visited in each run folder, so a home-folder repository stays
@@ -187,6 +220,74 @@ fn skipped_dir(name: &std::ffi::OsStr) -> bool {
     hidden(name) || SKIPPED_DIRS.iter().any(|skip| name == *skip)
 }
 
+/// Whether a changed file is worth listing, by its path inside the run
+/// folder: nothing hidden or in a dependency or build folder, no copy of your
+/// own file in `inputs/`, no lock file and no scratch leftover. Mirrors
+/// `isListedRunFile` in `src/lib/outputs.ts`.
+pub fn listed(rel: &Path) -> bool {
+    use std::path::Component;
+    let mut parts: Vec<&std::ffi::OsStr> = Vec::new();
+    for part in rel.components() {
+        match part {
+            Component::Normal(name) => parts.push(name),
+            Component::CurDir => {}
+            _ => return false,
+        }
+    }
+    let Some((name, dirs)) = parts.split_last() else {
+        return false;
+    };
+    if hidden(name) || dirs.iter().any(|dir| skipped_dir(dir)) {
+        return false;
+    }
+    if dirs.first().is_some_and(|dir| *dir == INPUTS_DIR) {
+        return false;
+    }
+    let name = name.to_string_lossy();
+    let lower = name.to_lowercase();
+    !(LOCK_FILES.contains(&name.as_ref())
+        || SYSTEM_FILES.contains(&lower.as_str())
+        || name.ends_with('~')
+        || name.starts_with("~$")
+        || SCRATCH_EXTENSIONS.contains(&extension(Path::new(name.as_ref())).as_str()))
+}
+
+/// What Git says changed in a run folder inside a repository.
+struct GitView {
+    root: PathBuf,
+    files: std::collections::HashSet<String>,
+    /// Untracked folders Git does not look into, ending in `/`.
+    folders: Vec<String>,
+}
+
+impl GitView {
+    fn of(folder: &Path) -> Option<Self> {
+        let (root, paths) = crate::git::work_tree_changes(folder)?;
+        let (folders, files): (Vec<String>, Vec<String>) =
+            paths.into_iter().partition(|path| path.ends_with('/'));
+        Some(Self {
+            root,
+            files: files.into_iter().collect(),
+            folders,
+        })
+    }
+
+    /// Whether Git sees the file as new or changed. A file Git ignores
+    /// (caches, logs, build output) or one that matches the last commit (a
+    /// step rewrote it without a change) is not something the run made.
+    fn shows(&self, path: &Path) -> bool {
+        let Ok(inside) = path.strip_prefix(&self.root) else {
+            return true;
+        };
+        let rel = inside
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        self.files.contains(&rel) || self.folders.iter().any(|dir| rel.starts_with(dir.as_str()))
+    }
+}
+
 /// The run's folders that exist now, canonical, without one nested in
 /// another (the outer one already covers it).
 pub fn run_folders(db: &SqliteDb, run_id: &str) -> Result<Vec<PathBuf>, String> {
@@ -291,11 +392,14 @@ fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<Sys
     meta.modified().is_ok_and(inside) || status_changed_at(meta).is_some_and(inside)
 }
 
-/// Files under `folders` modified in `[since, until]`, newest first.
+/// Files under `folders` modified in `[since, until]` that are worth listing
+/// (see `listed`; in a Git repository, only what Git sees as new or
+/// changed), newest first.
 pub fn scan(folders: &[PathBuf], since: SystemTime, until: Option<SystemTime>) -> RunFiles {
     let mut files: Vec<RunFile> = Vec::new();
     let mut truncated = false;
     for folder in folders {
+        let mut found: Vec<RunFile> = Vec::new();
         let mut visited = 0usize;
         let mut stack: Vec<(PathBuf, usize)> = vec![(folder.clone(), 0)];
         while let Some((dir, depth)) = stack.pop() {
@@ -333,11 +437,12 @@ pub fn scan(folders: &[PathBuf], since: SystemTime, until: Option<SystemTime>) -
                     continue;
                 };
                 let path = entry.path();
-                let rel = path
-                    .strip_prefix(folder)
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_else(|_| name.to_string_lossy().into_owned());
-                files.push(RunFile {
+                let inside = path.strip_prefix(folder).unwrap_or(Path::new(&name));
+                if !listed(inside) {
+                    continue;
+                }
+                let rel = inside.to_string_lossy().into_owned();
+                found.push(RunFile {
                     kind: kind_of(&path),
                     path: path.to_string_lossy().into_owned(),
                     folder: folder.to_string_lossy().into_owned(),
@@ -350,6 +455,13 @@ pub fn scan(folders: &[PathBuf], since: SystemTime, until: Option<SystemTime>) -
                 break;
             }
         }
+        // Git is asked only when the folder has something to list.
+        if !found.is_empty() {
+            if let Some(git) = GitView::of(folder) {
+                found.retain(|file| git.shows(Path::new(&file.path)));
+            }
+        }
+        files.append(&mut found);
     }
     files.sort_by(|a, b| {
         b.modified_at
@@ -617,6 +729,83 @@ mod tests {
         ] {
             assert!(!safe_to_open(Path::new(unsafe_name)), "{unsafe_name}");
         }
+    }
+
+    /// Shared with `src/lib/outputs.test.ts`.
+    #[test]
+    fn listing_skips_inputs_lock_files_and_leftovers() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            path: String,
+            listed: bool,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../../../src/test/run-file-listing.json")).unwrap();
+        assert!(cases.len() > 20);
+        for case in cases {
+            assert_eq!(listed(Path::new(&case.path)), case.listed, "{}", case.path);
+        }
+    }
+
+    fn git_in(dir: &Path, args: &[&str]) {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success(), "git {args:?}");
+    }
+
+    #[test]
+    fn in_a_repository_only_what_git_sees_as_new_or_changed_is_listed() {
+        let has_git = std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !has_git {
+            return;
+        }
+        let repo = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(repo.path()).unwrap();
+        git_in(&root, &["init", "-q", "-b", "main"]);
+        git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
+        git_in(&root, &["config", "user.name", "Orchevia Test"]);
+        std::fs::write(root.join(".gitignore"), "storage/\n*.log\nout/\n").unwrap();
+        std::fs::create_dir_all(root.join("docker")).unwrap();
+        std::fs::write(root.join("docker/default.conf"), "listen 80;\n").unwrap();
+        std::fs::write(root.join("app.php"), "<?php\n").unwrap();
+        git_in(&root, &["add", "."]);
+        git_in(&root, &["commit", "-q", "-m", "init"]);
+        let since = SystemTime::now() - Duration::from_secs(1);
+        // Rewritten without a change, as a Docker step does with its config.
+        std::fs::write(root.join("docker/default.conf"), "listen 80;\n").unwrap();
+        std::fs::write(root.join("app.php"), "<?php echo 1;\n").unwrap();
+        std::fs::write(root.join("review.md"), "# Review").unwrap();
+        std::fs::create_dir_all(root.join("storage/logs")).unwrap();
+        std::fs::write(root.join("storage/logs/app.md"), "cache").unwrap();
+        std::fs::write(root.join("test.log"), "ok").unwrap();
+        // Another repository inside: Git reports only its folder.
+        std::fs::create_dir_all(root.join("site")).unwrap();
+        git_in(&root.join("site"), &["init", "-q"]);
+        std::fs::write(root.join("site/index.md"), "# Site").unwrap();
+        let listed = scan(std::slice::from_ref(&root), since, None);
+        let mut names: Vec<_> = listed.files.iter().map(|f| f.rel_path.clone()).collect();
+        names.sort();
+        assert_eq!(names, ["app.php", "review.md", "site/index.md"]);
+
+        // A run folder Git ignores lists what changed in it.
+        std::fs::create_dir_all(root.join("out")).unwrap();
+        std::fs::write(root.join("out/report.pdf"), "%PDF").unwrap();
+        let listed = scan(&[root.join("out")], since, None);
+        assert_eq!(listed.files.len(), 1);
+        // So does a subfolder Git tracks, with paths from the run folder.
+        let listed = scan(&[root.join("docker")], since, None);
+        assert!(listed.files.is_empty());
+        std::fs::write(root.join("docker/new.conf"), "x").unwrap();
+        let listed = scan(&[root.join("docker")], since, None);
+        assert_eq!(listed.files.len(), 1);
+        assert_eq!(listed.files[0].rel_path, "new.conf");
     }
 
     fn workflow(nodes: Vec<Node>, repo: Option<&str>) -> Workflow {

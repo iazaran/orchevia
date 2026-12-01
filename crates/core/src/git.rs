@@ -122,6 +122,62 @@ pub fn upstream_branch(dir: &str) -> Option<String> {
     Some(out.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// What Git reports as new or changed in the work tree holding `dir`: the
+/// repository root (canonical) and paths relative to it, `/`-separated. An
+/// untracked folder Git does not look into (another repository) ends in `/`.
+/// Files Git ignores and tracked files that match the last commit are not in
+/// it. `None` when `dir` is outside a work tree, Git fails, the list was cut
+/// short, or `dir` itself is ignored: then there is nothing to go by. Takes
+/// no optional locks, so a step committing at the same moment never waits.
+pub fn work_tree_changes(dir: &std::path::Path) -> Option<(std::path::PathBuf, Vec<String>)> {
+    if !inside_repository(dir) {
+        return None;
+    }
+    let root = std::fs::canonicalize(discover_root(dir.to_str()?)?).ok()?;
+    let root_str = root.to_str()?;
+    let mut args = vec![
+        "--no-optional-locks".to_string(),
+        "status".into(),
+        "--porcelain=v1".into(),
+        "-z".into(),
+        "--untracked-files=all".into(),
+        "--no-renames".into(),
+    ];
+    let inside = dir.strip_prefix(&root).ok()?.to_str()?;
+    if !inside.is_empty() {
+        // Inside an ignored folder Git reports nothing at all.
+        let spec = CommandSpec {
+            executable: "git".to_string(),
+            args: vec![
+                "check-ignore".into(),
+                "-q".into(),
+                "--".into(),
+                inside.into(),
+            ],
+            working_dir: Some(root_str.to_string()),
+            stdin: None,
+        };
+        let checked = run_command(&spec, Some(Duration::from_secs(10))).ok()?;
+        if checked.exit_code != Some(1) {
+            return None;
+        }
+        args.push("--".into());
+        args.push(format!(":(literal){inside}"));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = git(root_str, &args, 15).ok()?;
+    if out.ends_with("[truncated]") {
+        return None;
+    }
+    let paths = out
+        .split('\0')
+        .filter_map(|entry| entry.get(3..))
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect();
+    Some((root, paths))
+}
+
 pub fn discover_root(dir: &str) -> Option<String> {
     git(dir, &["rev-parse", "--show-toplevel"], 10)
         .ok()
