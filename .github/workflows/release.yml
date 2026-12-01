@@ -163,11 +163,21 @@ jobs:
             bundle="target/$RELEASE_TARGET/release/bundle"
           fi
           mkdir -p release-artifacts
+          # Exactly one package at the top of its own folder. Since Tauri 2.13
+          # the AppImage bundler keeps its linuxdeploy tools, AppImages too,
+          # in appimage/tools/; v0.5.1 first shipped one of them by mistake.
+          one() {
+            local found
+            found=$(find "$1" -maxdepth 1 -type f -name "$2" -print)
+            if [ -z "$found" ] || [ "$(printf '%s\n' "$found" | wc -l)" -ne 1 ]; then
+              echo "::error::Expected exactly one $2 in $1, found: ${found:-none}" >&2
+              return 1
+            fi
+            printf '%s\n' "$found"
+          }
           if [ "$RUNNER_OS" = Linux ]; then
-            deb=$(find "$bundle" -type f -name '*.deb' -print -quit)
-            appimage=$(find "$bundle" -type f -name '*.AppImage' -print -quit)
-            test -n "$deb"
-            test -n "$appimage"
+            deb=$(one "$bundle/deb" '*.deb')
+            appimage=$(one "$bundle/appimage" '*.AppImage')
             cp "$deb" "release-artifacts/Orchevia-linux-$RELEASE_ARCH.deb"
             cp "$appimage" "release-artifacts/Orchevia-linux-$RELEASE_ARCH.AppImage"
             # The AppImage is its own update bundle; only its signature is extra.
@@ -185,8 +195,7 @@ jobs:
               binaries=$((binaries + 1))
             done < <(find "$app/Contents/MacOS" -type f -perm -u+x -print0)
             test "$binaries" -gt 0
-            dmg=$(find "$bundle/dmg" -type f -name '*.dmg' -print -quit)
-            test -n "$dmg"
+            dmg=$(one "$bundle/dmg" '*.dmg')
             cp "$dmg" "release-artifacts/Orchevia-macos-$RELEASE_ARCH.dmg"
             update=$(find "$bundle/macos" -maxdepth 1 -type f -name '*.app.tar.gz' -print -quit)
             if [ -n "$update" ]; then
@@ -242,6 +251,7 @@ jobs:
       - name: Checksums
         run: |
           cd release-artifacts
+          ls -la
           for file in Orchevia-linux-x86_64.deb Orchevia-linux-x86_64.AppImage \
             Orchevia-macos-arm64.dmg Orchevia-macos-x86_64.dmg; do
             test -s "$file"

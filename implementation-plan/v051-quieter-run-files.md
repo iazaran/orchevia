@@ -92,3 +92,16 @@ the same content. Runs in a repository also touch ignored logs and caches, and
   started with an empty home and its own D-Bus session, opened its database
   and kept running; the `gtk_widget_get_scale_factor` assertion they print
   also comes from 0.4.1 on Tauri 2.12.
+
+## Release follow-up
+
+The first v0.5.1 release run failed at **Checksums**: Linux staging used
+`find "$bundle" -name '*.AppImage' -print -quit`, and Tauri 2.13 keeps its
+linuxdeploy tools in `bundle/appimage/tools/` (2.12 kept them in
+`~/.cache/tauri`), so it staged `linuxdeploy-07333c6-x86_64.AppImage` with no
+signature beside it, and the release had 6 files instead of 9. Staging now
+takes exactly one `*.deb`, `*.AppImage` or `*.dmg` from the top of its own
+bundle folder (`one` in the Stage artifacts step), and
+`scripts/workflows.test.mjs` keeps a tool AppImage in the fixture. Tauri 2.13
+also signs the `.deb` (`.deb.sig`); it is not staged, since the updater
+manifest serves the AppImage.
