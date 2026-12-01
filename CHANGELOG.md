@@ -6,6 +6,15 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Fixed
+
+- **Release publishing.** Tauri 2.13 keeps its own linuxdeploy tools, which are
+  AppImages too, next to the Linux package, and the release workflow staged one
+  of them instead of Orchevia's AppImage. The checksum check stopped the
+  release, so the first v0.5.1 run published no files. Staging now takes
+  exactly one package from the top of each bundle folder and fails on any other
+  count, and the checksum step lists what it found.
+
 ## [0.5.1] - 2026-12-01
 
 The Files panel shows what a run made for you, and nothing else.

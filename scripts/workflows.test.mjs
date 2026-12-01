@@ -271,6 +271,10 @@ test('Linux staging requires both packages from the host bundle', () => {
       RELEASE_ARCH: 'x86_64',
       RELEASE_TARGET: '',
     };
+    // Tauri 2.13 keeps the bundler's own linuxdeploy AppImages beside the
+    // package; v0.5.1 first staged one of them instead of the app.
+    mkdirSync(join(bundle, 'appimage/tools'));
+    writeFileSync(join(bundle, 'appimage/tools/linuxdeploy-x86_64.AppImage'), 'tool');
     assert.notEqual(
       execute(stage, { cwd: dir, env }).status,
       0,
@@ -278,6 +282,7 @@ test('Linux staging requires both packages from the host bundle', () => {
     );
     writeFileSync(join(bundle, 'appimage/orchevia_0.1.17_amd64.AppImage'), 'appimage');
     writeFileSync(join(bundle, 'appimage/orchevia_0.1.17_amd64.AppImage.sig'), 'sig');
+    writeFileSync(join(bundle, 'deb/orchevia_0.1.17_amd64.deb.sig'), 'deb sig');
     assert.equal(execute(stage, { cwd: dir, env }).status, 0);
     assert.equal(
       readFileSync(
@@ -291,6 +296,9 @@ test('Linux staging requires both packages from the host bundle', () => {
       ['Orchevia-linux-x86_64.AppImage', 'appimage'],
     ])
       assert.equal(readFileSync(join(dir, 'release-artifacts', name), 'utf8'), content);
+    // Two packages of a kind leave no way to tell which one ships.
+    writeFileSync(join(bundle, 'appimage/other_0.1.17_amd64.AppImage'), 'other');
+    assert.notEqual(execute(stage, { cwd: dir, env }).status, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
