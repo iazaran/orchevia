@@ -75,12 +75,17 @@ Runs → **Files** lists what a run's steps created or changed in these folders
 to see or download: the copies of your own files in `inputs/`, package-manager
 lock files (`package-lock.json`, `Cargo.lock`, `composer.lock` and the like),
 and editor, download and compiler leftovers (`*.tmp`, `*.swp`, `*.part`, `*~`,
-`~$*` Office lock files, `*.pyc`). In a Git repository it lists only what Git
-sees as new or changed: files Git ignores (logs, caches, build output) and files
-that match the last commit (a step rewrote a config file without changing it,
-or the run committed its work) are left out. A run folder Git itself ignores is
-listed as a plain folder. When nothing is left, a finished run shows no
-**Files** panel at all. A paused run (waiting for an
+`~$*` Office lock files, `*.pyc`). In a Git repository Orchevia asks Git about
+the files it found: files that match the last commit (a step rewrote a config
+file without changing it, or the run committed its work) are left out, and so
+are ignored files (logs, caches, build output) unless they are documents or
+media (Markdown, PDF, office documents, images, audio, video), such as a report
+in an ignored `reports/` folder. Git is asked when you look, so committing a
+run's changes later also takes them off its list. A run folder where a new file
+would be ignored (an output folder kept out of the repository), files Git gives
+no answer for (inside another repository, or names it spells differently), and
+any listing Git fails to answer are shown as before. When nothing is left, a
+finished run shows no **Files** panel at all. A paused run (waiting for an
 approval, feedback or a limit) keeps listing edits made while it waits, including
 your own edits in a repository folder; **Refresh** on the panel lists them again.
 A file counts when its modification time or its status change time falls inside

@@ -10,7 +10,8 @@
 //! dependency or build folders are never listed, read or opened. Since 0.5.1
 //! a listing also leaves out what nobody needs to see: copies of your own
 //! files in `inputs/`, lock files, scratch leftovers and, in a Git
-//! repository, files Git ignores or that match the last commit.
+//! repository, files that match the last commit and ignored files that are
+//! not documents or media.
 
 use crate::agents::WorkingDirMode;
 use crate::db::SqliteDb;
@@ -252,39 +253,25 @@ pub fn listed(rel: &Path) -> bool {
         || SCRATCH_EXTENSIONS.contains(&extension(Path::new(name.as_ref())).as_str()))
 }
 
-/// What Git says changed in a run folder inside a repository.
-struct GitView {
-    root: PathBuf,
-    files: std::collections::HashSet<String>,
-    /// Untracked folders Git does not look into, ending in `/`.
-    folders: Vec<String>,
-}
-
-impl GitView {
-    fn of(folder: &Path) -> Option<Self> {
-        let (root, paths) = crate::git::work_tree_changes(folder)?;
-        let (folders, files): (Vec<String>, Vec<String>) =
-            paths.into_iter().partition(|path| path.ends_with('/'));
-        Some(Self {
-            root,
-            files: files.into_iter().collect(),
-            folders,
-        })
-    }
-
-    /// Whether Git sees the file as new or changed. A file Git ignores
-    /// (caches, logs, build output) or one that matches the last commit (a
-    /// step rewrote it without a change) is not something the run made.
-    fn shows(&self, path: &Path) -> bool {
-        let Ok(inside) = path.strip_prefix(&self.root) else {
-            return true;
-        };
-        let rel = inside
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
-        self.files.contains(&rel) || self.folders.iter().any(|dir| rel.starts_with(dir.as_str()))
+/// Whether Git's view of a file keeps it listed. New or changed files stay;
+/// files that match the last commit (a step wrote them again unchanged, or
+/// the run committed them) go. Ignored files go too, except documents and
+/// media: an ignored `reports/` folder still holds what a run is for, while
+/// logs, caches and build output do not. Without an answer a file stays.
+fn kept_by_git(kind: RunFileKind, state: crate::git::FileState) -> bool {
+    use crate::git::FileState;
+    match state {
+        FileState::Changed | FileState::Unknown => true,
+        FileState::Unchanged => false,
+        FileState::Ignored => matches!(
+            kind,
+            RunFileKind::Image
+                | RunFileKind::Video
+                | RunFileKind::Audio
+                | RunFileKind::Pdf
+                | RunFileKind::Markdown
+                | RunFileKind::Document
+        ),
     }
 }
 
@@ -393,13 +380,13 @@ fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<Sys
 }
 
 /// Files under `folders` modified in `[since, until]` that are worth listing
-/// (see `listed`; in a Git repository, only what Git sees as new or
-/// changed), newest first.
+/// (see `listed` and `kept_by_git`), newest first.
 pub fn scan(folders: &[PathBuf], since: SystemTime, until: Option<SystemTime>) -> RunFiles {
     let mut files: Vec<RunFile> = Vec::new();
     let mut truncated = false;
     for folder in folders {
         let mut found: Vec<RunFile> = Vec::new();
+        let mut paths: Vec<PathBuf> = Vec::new();
         let mut visited = 0usize;
         let mut stack: Vec<(PathBuf, usize)> = vec![(folder.clone(), 0)];
         while let Some((dir, depth)) = stack.pop() {
@@ -442,6 +429,7 @@ pub fn scan(folders: &[PathBuf], since: SystemTime, until: Option<SystemTime>) -
                     continue;
                 }
                 let rel = inside.to_string_lossy().into_owned();
+                paths.push(path.clone());
                 found.push(RunFile {
                     kind: kind_of(&path),
                     path: path.to_string_lossy().into_owned(),
@@ -455,11 +443,16 @@ pub fn scan(folders: &[PathBuf], since: SystemTime, until: Option<SystemTime>) -
                 break;
             }
         }
-        // Git is asked only when the folder has something to list.
-        if !found.is_empty() {
-            if let Some(git) = GitView::of(folder) {
-                found.retain(|file| git.shows(Path::new(&file.path)));
-            }
+        // Git is asked only about what was found, and only when there is
+        // something to list.
+        if let Some(states) = crate::git::file_states(folder, &paths) {
+            let mut states = states.into_iter();
+            found.retain(|file| {
+                kept_by_git(
+                    file.kind,
+                    states.next().unwrap_or(crate::git::FileState::Unknown),
+                )
+            });
         }
         files.append(&mut found);
     }
@@ -771,35 +764,58 @@ mod tests {
         git_in(&root, &["init", "-q", "-b", "main"]);
         git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
         git_in(&root, &["config", "user.name", "Orchevia Test"]);
-        std::fs::write(root.join(".gitignore"), "storage/\n*.log\nout/\n").unwrap();
+        std::fs::write(root.join(".gitignore"), "storage/\n*.log\nreports/\nout/\n").unwrap();
         std::fs::create_dir_all(root.join("docker")).unwrap();
         std::fs::write(root.join("docker/default.conf"), "listen 80;\n").unwrap();
         std::fs::write(root.join("app.php"), "<?php\n").unwrap();
+        // An output folder kept out with the placeholder idiom.
+        std::fs::create_dir_all(root.join("output")).unwrap();
+        std::fs::write(root.join("output/.gitignore"), "*\n!.gitignore\n").unwrap();
         git_in(&root, &["add", "."]);
         git_in(&root, &["commit", "-q", "-m", "init"]);
         let since = SystemTime::now() - Duration::from_secs(1);
         // Rewritten without a change, as a Docker step does with its config.
         std::fs::write(root.join("docker/default.conf"), "listen 80;\n").unwrap();
         std::fs::write(root.join("app.php"), "<?php echo 1;\n").unwrap();
-        std::fs::write(root.join("review.md"), "# Review").unwrap();
+        std::fs::write(root.join("review \"final\" résumé.md"), "# Review").unwrap();
+        // Committed by the run: the commit is the record.
+        std::fs::write(root.join("CHANGES.txt"), "done").unwrap();
+        git_in(&root, &["add", "CHANGES.txt"]);
+        git_in(&root, &["commit", "-q", "-m", "run"]);
+        // Ignored: logs and caches go, documents and media stay.
         std::fs::create_dir_all(root.join("storage/logs")).unwrap();
-        std::fs::write(root.join("storage/logs/app.md"), "cache").unwrap();
+        std::fs::write(root.join("storage/logs/app.txt"), "log").unwrap();
         std::fs::write(root.join("test.log"), "ok").unwrap();
-        // Another repository inside: Git reports only its folder.
+        std::fs::create_dir_all(root.join("reports")).unwrap();
+        std::fs::write(root.join("reports/audit.pdf"), "%PDF").unwrap();
+        // Another repository inside: Git does not answer for its files.
         std::fs::create_dir_all(root.join("site")).unwrap();
         git_in(&root.join("site"), &["init", "-q"]);
         std::fs::write(root.join("site/index.md"), "# Site").unwrap();
         let listed = scan(std::slice::from_ref(&root), since, None);
         let mut names: Vec<_> = listed.files.iter().map(|f| f.rel_path.clone()).collect();
         names.sort();
-        assert_eq!(names, ["app.php", "review.md", "site/index.md"]);
+        assert_eq!(
+            names,
+            [
+                "app.php",
+                "reports/audit.pdf",
+                "review \"final\" résumé.md",
+                "site/index.md",
+            ]
+        );
 
-        // A run folder Git ignores lists what changed in it.
-        std::fs::create_dir_all(root.join("out")).unwrap();
-        std::fs::write(root.join("out/report.pdf"), "%PDF").unwrap();
-        let listed = scan(&[root.join("out")], since, None);
+        // A run folder where new files are ignored lists everything in it,
+        // whether the folder keeps itself out or sits under an ignored one.
+        std::fs::write(root.join("output/data.csv"), "a,b").unwrap();
+        std::fs::write(root.join("output/run.log"), "x").unwrap();
+        let listed = scan(&[root.join("output")], since, None);
+        assert_eq!(listed.files.len(), 2);
+        std::fs::create_dir_all(root.join("out/charts")).unwrap();
+        std::fs::write(root.join("out/charts/data.csv"), "a,b").unwrap();
+        let listed = scan(&[root.join("out/charts")], since, None);
         assert_eq!(listed.files.len(), 1);
-        // So does a subfolder Git tracks, with paths from the run folder.
+        // A tracked subfolder: paths from the run folder, unchanged files out.
         let listed = scan(&[root.join("docker")], since, None);
         assert!(listed.files.is_empty());
         std::fs::write(root.join("docker/new.conf"), "x").unwrap();

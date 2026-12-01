@@ -122,60 +122,158 @@ pub fn upstream_branch(dir: &str) -> Option<String> {
     Some(out.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// What Git reports as new or changed in the work tree holding `dir`: the
-/// repository root (canonical) and paths relative to it, `/`-separated. An
-/// untracked folder Git does not look into (another repository) ends in `/`.
-/// Files Git ignores and tracked files that match the last commit are not in
-/// it. `None` when `dir` is outside a work tree, Git fails, the list was cut
-/// short, or `dir` itself is ignored: then there is nothing to go by. Takes
-/// no optional locks, so a step committing at the same moment never waits.
-pub fn work_tree_changes(dir: &std::path::Path) -> Option<(std::path::PathBuf, Vec<String>)> {
-    if !inside_repository(dir) {
+/// What Git says about a file in its work tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileState {
+    /// New, or different from the last commit or the index.
+    Changed,
+    /// Kept out of the repository by an ignore rule.
+    Ignored,
+    /// Tracked and the same as the last commit.
+    Unchanged,
+    /// Git gave no answer: a name it spells differently, a file inside
+    /// another repository, a call that failed or was cut short.
+    Unknown,
+}
+
+/// A name no repository is expected to ignore on its own, asked about to
+/// learn whether a new file in a folder would be ignored.
+const IGNORE_PROBE: &str = "orchevia-listing-probe";
+/// Pathspec bytes per Git call, well under any argument limit, so the reply
+/// stays far below the captured-output cap.
+const PATHSPEC_BYTES: usize = 32 * 1024;
+
+/// `/`-separated relative path, or `None` for anything but plain UTF-8 names.
+fn rel_string(path: &std::path::Path) -> Option<String> {
+    path.components()
+        .map(|part| match part {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .map(|parts| parts.join("/"))
+}
+
+/// What Git says about each of `files` (absolute paths inside `dir`), in
+/// order. Only those files are asked about, so the answer stays small in any
+/// repository. `None` when `dir` is outside a work tree Git can read, or when
+/// a new file in `dir` would be ignored (an output folder the repository
+/// keeps out): Git has nothing useful to say there. Takes no optional locks,
+/// so a step committing at the same moment never waits.
+pub fn file_states(dir: &std::path::Path, files: &[std::path::PathBuf]) -> Option<Vec<FileState>> {
+    if files.is_empty() || !inside_repository(dir) {
         return None;
     }
     let root = std::fs::canonicalize(discover_root(dir.to_str()?)?).ok()?;
     let root_str = root.to_str()?;
-    let mut args = vec![
-        "--no-optional-locks".to_string(),
-        "status".into(),
-        "--porcelain=v1".into(),
-        "-z".into(),
-        "--untracked-files=all".into(),
-        "--no-renames".into(),
-    ];
-    let inside = dir.strip_prefix(&root).ok()?.to_str()?;
-    if !inside.is_empty() {
-        // Inside an ignored folder Git reports nothing at all.
-        let spec = CommandSpec {
-            executable: "git".to_string(),
-            args: vec![
-                "check-ignore".into(),
-                "-q".into(),
-                "--".into(),
-                inside.into(),
-            ],
-            working_dir: Some(root_str.to_string()),
-            stdin: None,
-        };
-        let checked = run_command(&spec, Some(Duration::from_secs(10))).ok()?;
-        if checked.exit_code != Some(1) {
-            return None;
-        }
-        args.push("--".into());
-        args.push(format!(":(literal){inside}"));
-    }
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let out = git(root_str, &args, 15).ok()?;
-    if out.ends_with("[truncated]") {
+    let probe = rel_string(&dir.strip_prefix(&root).ok()?.join(IGNORE_PROBE))?;
+    let spec = CommandSpec {
+        executable: "git".to_string(),
+        args: vec!["check-ignore".into(), "-q".into(), "--".into(), probe],
+        working_dir: Some(root_str.to_string()),
+        stdin: None,
+    };
+    if run_command(&spec, Some(Duration::from_secs(10)))
+        .ok()?
+        .exit_code
+        != Some(1)
+    {
         return None;
     }
-    let paths = out
-        .split('\0')
-        .filter_map(|entry| entry.get(3..))
-        .filter(|path| !path.is_empty())
-        .map(str::to_string)
+    let rels: Vec<Option<String>> = files
+        .iter()
+        .map(|file| rel_string(file.strip_prefix(&root).ok()?))
         .collect();
-    Some((root, paths))
+    let mut states = vec![FileState::Unknown; files.len()];
+    let mut chunk: Vec<(usize, &str)> = Vec::new();
+    let mut bytes = 0usize;
+    for (index, rel) in rels.iter().enumerate() {
+        let Some(rel) = rel.as_deref() else {
+            continue;
+        };
+        chunk.push((index, rel));
+        bytes += rel.len();
+        if bytes >= PATHSPEC_BYTES {
+            classify(root_str, &chunk, &mut states);
+            chunk.clear();
+            bytes = 0;
+        }
+    }
+    if !chunk.is_empty() {
+        classify(root_str, &chunk, &mut states);
+    }
+    Some(states)
+}
+
+/// Fill in `states` for one batch of repository-relative paths.
+fn classify(root: &str, chunk: &[(usize, &str)], states: &mut [FileState]) {
+    let specs: Vec<String> = chunk
+        .iter()
+        .map(|(_, rel)| format!(":(literal){rel}"))
+        .collect();
+    let ask = |head: &[&str]| -> Option<Vec<String>> {
+        let mut args: Vec<&str> = head.to_vec();
+        args.push("--");
+        args.extend(specs.iter().map(String::as_str));
+        let out = git(root, &args, 15).ok()?;
+        if out.ends_with("[truncated]") {
+            return None;
+        }
+        Some(
+            out.split('\0')
+                .filter(|entry| !entry.is_empty())
+                .map(str::to_string)
+                .collect(),
+        )
+    };
+    let Some(status) = ask(&[
+        "--no-optional-locks",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignored=traditional",
+        "--no-renames",
+    ]) else {
+        return;
+    };
+    let tracked: std::collections::HashSet<String> = ask(&["ls-files", "-z", "--full-name"])
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let mut changed = std::collections::HashSet::new();
+    let mut ignored = std::collections::HashSet::new();
+    let mut ignored_dirs: Vec<&str> = Vec::new();
+    for entry in &status {
+        let (Some(code), Some(path)) = (entry.get(..2), entry.get(3..)) else {
+            continue;
+        };
+        match (code, path.ends_with('/')) {
+            ("!!", true) => ignored_dirs.push(path),
+            ("!!", false) => {
+                ignored.insert(path);
+            }
+            (_, false) => {
+                changed.insert(path);
+            }
+            // Another repository inside this one: its files stay unknown.
+            (_, true) => {}
+        }
+    }
+    for (index, rel) in chunk {
+        let state = if changed.contains(rel) {
+            FileState::Changed
+        } else if ignored.contains(rel) || ignored_dirs.iter().any(|dir| rel.starts_with(dir)) {
+            FileState::Ignored
+        } else if tracked.contains(*rel) {
+            FileState::Unchanged
+        } else {
+            FileState::Unknown
+        };
+        if let Some(slot) = states.get_mut(*index) {
+            *slot = state;
+        }
+    }
 }
 
 pub fn discover_root(dir: &str) -> Option<String> {
@@ -568,6 +666,40 @@ mod tests {
         assert!(run(&["add", "a.txt"]).exit_code == Some(0));
         assert!(run(&["commit", "-m", "init"]).exit_code == Some(0));
         Some(dir)
+    }
+
+    #[test]
+    fn file_states_answer_each_file_in_batches() {
+        let Some(dir) = fresh_repo() else {
+            return;
+        };
+        let root = std::fs::canonicalize(dir.path()).expect("canonical");
+        std::fs::write(root.join(".gitignore"), "*.log\n").expect("write");
+        std::fs::write(root.join("a.txt"), "hello\n").expect("write");
+        let mut files = vec![root.join("a.txt"), root.join("x.log")];
+        std::fs::write(root.join("x.log"), "x").expect("write");
+        // Enough long names for several Git calls.
+        std::fs::create_dir_all(root.join("new")).expect("mkdir");
+        for i in 0..400 {
+            let file = root
+                .join("new")
+                .join(format!("{i:03}-{}.md", "n".repeat(100)));
+            std::fs::write(&file, "x").expect("write");
+            files.push(file);
+        }
+        files.push(root.join("missing.md"));
+        let states = file_states(&root, &files).expect("a repository answers");
+        assert_eq!(states.len(), files.len());
+        assert_eq!(states[0], FileState::Unchanged);
+        assert_eq!(states[1], FileState::Ignored);
+        assert!(states[2..402].iter().all(|s| *s == FileState::Changed));
+        assert_eq!(states[402], FileState::Unknown);
+        // Outside a repository there is nothing to go by.
+        let plain = tempfile::tempdir().expect("tempdir");
+        assert_eq!(
+            file_states(plain.path(), &[plain.path().join("a.md")]),
+            None
+        );
     }
 
     #[test]

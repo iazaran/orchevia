@@ -154,8 +154,9 @@ const SYSTEM_FILES = new Set(['thumbs.db', 'desktop.ini']);
  * Whether a changed file is worth listing, by its path inside the run
  * folder: nothing hidden or in a dependency or build folder, no copy of your
  * own file in `inputs/`, no lock file and no scratch leftover. Mirrors Rust
- * `outputs::listed`; the desktop app also lists, in a Git repository, only
- * what Git sees as new or changed.
+ * `outputs::listed`. In a Git repository the desktop app also leaves out files
+ * that match the last commit and ignored files that are not documents or
+ * media (Rust `outputs::kept_by_git`); the mock has no Git.
  */
 export function isListedRunFile(relPath: string): boolean {
   const parts = relPath.split('/').filter((part) => part !== '' && part !== '.');

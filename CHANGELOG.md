@@ -16,12 +16,14 @@ The Files panel shows what a run made for you, and nothing else.
   download: the copies of your own files that “Copy the file in” steps put in
   `inputs/`, package-manager lock files, and editor, download and compiler
   leftovers (`*.tmp`, `*.swp`, `*.part`, `*~`, Office `~$` lock files, `*.pyc`).
-  In a Git repository it lists only what Git sees as new or changed, so ignored
-  logs, caches and build output stay out, and so do files that match the last
-  commit (a config file a Docker step wrote again unchanged, or work the run
-  committed). A finished run with nothing left to show has no Files panel.
-  Listing never takes Git's index lock, so a step committing at the same moment
-  never waits.
+  In a Git repository, files that match the last commit (a config file a Docker
+  step wrote again unchanged, or work the run committed) stay out, and so do
+  ignored logs, caches and build output; ignored documents and media, such as
+  a report in an ignored `reports/` folder, are still listed. A folder kept out
+  of the repository, and anything Git cannot answer for, lists as before. So a
+  run that made nothing worth showing has no Files panel. Orchevia asks Git
+  only about the files it found and never takes Git's index lock, so a step
+  committing at the same moment never waits.
 
 ### Dependencies
 
