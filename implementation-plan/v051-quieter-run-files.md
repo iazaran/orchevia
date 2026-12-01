@@ -81,5 +81,14 @@ the same content. Runs in a repository also touch ignored logs and caches, and
   walk included, tens of milliseconds for a usual run. The reply-cut-short
   split stays as a safety net; with these queries it is not reachable in
   practice, so it has no test.
-- The Tauri 2.13 move (webkit2gtk 3.0) from `pnpm deps:update` was left for its
-  own change; only npm updates within their ranges were taken.
+- (Done after all, at the owner's request.) Tauri 2.13 is in this release:
+  `tauri` 2.13, `tauri-build` 2.8, `tauri-plugin-dialog` 2.9, npm
+  `@tauri-apps/api`/`cli` `~2.13.0` and `plugin-dialog` `^2.9.0` (the 0.5.0
+  pin to 2.12 was for plugin-dialog 2.8, which could not resolve with 2.13).
+  webkit2gtk-rs 3.0 still links `webkit2gtk-4.1`, `javascriptcoregtk-4.1`,
+  `libsoup-3.0` and `gtk+-3.0`, and wry keeps the `v2_38` floor, so
+  `scripts/install-linux-deps.sh` and the docs are unchanged. No source change
+  was needed. The release `.deb` and AppImage were built locally and each
+  started with an empty home and its own D-Bus session, opened its database
+  and kept running; the `gtk_widget_get_scale_factor` assertion they print
+  also comes from 0.4.1 on Tauri 2.12.

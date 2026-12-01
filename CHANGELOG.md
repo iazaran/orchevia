@@ -28,8 +28,10 @@ The Files panel shows what a run made for you, and nothing else.
 
 ### Dependencies
 
-- npm packages refreshed within their ranges (minimatch 11.0.10). Tauri stays
-  on 2.12; `plist` 1.10.5 shipped in 0.5.0.
+- Tauri 2.13 (wry 0.58, tao 0.38, tauri-plugin-dialog 2.9, webkit2gtk-rs 3.0).
+  Linux builds still use WebKitGTK 4.1, libsoup 3 and GTK 3, so the packages to
+  install and the distributions that run Orchevia are unchanged.
+- npm packages refreshed (minimatch 11.0.10); `plist` 1.10.5 shipped in 0.5.0.
 
 ## [0.5.0] - 2026-11-30
 
