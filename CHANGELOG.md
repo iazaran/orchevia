@@ -6,6 +6,28 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
+The Files panel shows what a run made for you, and nothing else.
+
+### Changed
+
+- **Quieter run Files.** Runs → **Files** leaves out what nobody needs to see or
+  download: the copies of your own files that “Copy the file in” steps put in
+  `inputs/`, package-manager lock files, and editor, download and compiler
+  leftovers (`*.tmp`, `*.swp`, `*.part`, `*~`, Office `~$` lock files, `*.pyc`).
+  In a Git repository it lists only what Git sees as new or changed, so ignored
+  logs, caches and build output stay out, and so do files that match the last
+  commit (a config file a Docker step wrote again unchanged, or work the run
+  committed). A finished run with nothing left to show has no Files panel.
+  Listing never takes Git's index lock, so a step committing at the same moment
+  never waits.
+
+### Dependencies
+
+- npm packages refreshed within their ranges (minimatch 11.0.10). Tauri stays
+  on 2.12; `plist` 1.10.5 shipped in 0.5.0.
+
 ## [0.5.0] - 2026-11-30
 
 Runs remember what earlier runs did, setup connects everything in one place,
@@ -1536,7 +1558,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/iazaran/orchevia/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/iazaran/orchevia/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/iazaran/orchevia/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/iazaran/orchevia/compare/v0.3.3...v0.4.0
