@@ -34,6 +34,11 @@ const SKIPPED_DIRS: &[&str] = &[
     "coverage",
     "Pods",
     "DerivedData",
+    // Generated report sites: coverage, docs and test reports.
+    "htmlcov",
+    "_build",
+    "playwright-report",
+    "storybook-static",
 ];
 /// Lock files package managers rewrite on every install.
 const LOCK_FILES: &[&str] = &[
@@ -261,7 +266,7 @@ pub fn listed(rel: &Path) -> bool {
 }
 
 /// Text formats that are reports rather than logs or code.
-const REPORT_EXTENSIONS: &[&str] = &["csv", "tsv", "html", "htm", "srt", "vtt"];
+const REPORT_EXTENSIONS: &[&str] = &["csv", "tsv", "txt", "html", "htm", "srt", "vtt"];
 
 /// Whether Git's view of a file keeps it listed. New or changed files stay;
 /// files that match the last commit (a step wrote them again unchanged, or
@@ -848,8 +853,8 @@ mod tests {
         git_in(&root, &["add", "CHANGES.txt"]);
         git_in(&root, &["commit", "-q", "-m", "run"]);
         // Ignored: logs and caches go, documents and media stay.
-        std::fs::create_dir_all(root.join("storage/logs")).unwrap();
-        std::fs::write(root.join("storage/logs/app.txt"), "log").unwrap();
+        std::fs::create_dir_all(root.join("storage/framework/views")).unwrap();
+        std::fs::write(root.join("storage/framework/views/compiled.php"), "<?php").unwrap();
         std::fs::write(root.join("test.log"), "ok").unwrap();
         std::fs::create_dir_all(root.join("reports")).unwrap();
         std::fs::write(root.join("reports/audit.pdf"), "%PDF").unwrap();

@@ -16,12 +16,15 @@ the same content. Runs in a repository also touch ignored logs and caches, and
   `part`, `crdownload`, `pyc`, `pyo`; `*~`; `~$*`), no `Thumbs.db` or
   `desktop.ini`. Shared cases in `src/test/run-file-listing.json`.
 - [x] `git::file_states(dir, files)` answers, per found file, `Changed`,
-  `Ignored`, `Unchanged` or `Unknown`. It asks only about those files, in
-  batches of 32 KB of `:(literal)` pathspecs: `git --no-optional-locks status
-  --porcelain=v1 -z --untracked-files=all --ignored=traditional --no-renames`
-  and `git ls-files -z --full-name`. Absent from status but tracked means
-  unchanged. Replies stay small in any repository, so the 256 KB output cap
-  and the walk of a large untracked tree no longer switch filtering off.
+  `Ignored`, `Unchanged` or `Unknown`, asking only about those files in
+  batches of 32 KB: `git cat-file --batch-check=%(objecttype)` on stdin
+  (`:0:<path>`) for which the index holds; one `git --no-optional-locks status
+  --porcelain=v1 -z --untracked-files=no --no-renames -- :(literal)<folder>`
+  for which tracked files changed (the rest are unchanged); and
+  `git ls-files -z --full-name --others --exclude-standard [--ignored] --
+  :(literal)<path>…` for whether the others are new or ignored. Replies stay
+  small in any repository, so the 256 KB output cap no longer switches
+  filtering off.
 - [x] `None` (no Git filtering) when the folder is outside a work tree or
   `git check-ignore` says a new file there (`orchevia-listing-probe`) would be
   ignored. That covers `out/`, `out/*` + `!out/.gitkeep`, Laravel's
@@ -65,5 +68,18 @@ the same content. Runs in a repository also touch ignored logs and caches, and
 
 - Files inside a Git submodule, or a repository cloned inside a workspace
   folder, are listed by name rules only.
+- A whitelist-style `.gitignore` (`*`, `!*/`, `!*.py`) ignores the probe, so
+  the whole repository is listed by name rules only (fails open).
+- Files marked assume-unchanged or skip-worktree are absent from status and
+  read as unchanged when a step edits them.
+- The second Fable round measured the first per-file design at about 7 s for
+  10,000 touched files in a 60,000-file repository (pathspec matching scales
+  with the index). `file_states` now looks the found files up in the index
+  with `cat-file --batch-check` on stdin, takes changed tracked files from one
+  `status --untracked-files=no` of the step folder, and sorts the rest with
+  `ls-files --others [--ignored]`: about 1.1 s for 6,050 found files there,
+  walk included, tens of milliseconds for a usual run. The reply-cut-short
+  split stays as a safety net; with these queries it is not reachable in
+  practice, so it has no test.
 - The Tauri 2.13 move (webkit2gtk 3.0) from `pnpm deps:update` was left for its
   own change; only npm updates within their ranges were taken.

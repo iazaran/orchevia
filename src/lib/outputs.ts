@@ -121,6 +121,10 @@ const SKIPPED_DIRS = new Set([
   'coverage',
   'Pods',
   'DerivedData',
+  'htmlcov',
+  '_build',
+  'playwright-report',
+  'storybook-static',
 ]);
 /** Lock files package managers rewrite on every install. */
 const LOCK_FILES = new Set([

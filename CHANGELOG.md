@@ -19,7 +19,7 @@ The Files panel shows what a run made for you, and nothing else.
   In a Git repository, files that match the last commit (a config file a Docker
   step wrote again unchanged, or work the run committed) stay out, and so do
   ignored logs, caches and build output; ignored documents, media and reports
-  (CSV, HTML, captions), such as a report in an ignored `reports/` folder, are
+  (CSV, text, HTML, captions), such as a report in an ignored `reports/` folder, are
   still listed. Each step's folder keeps its own rules, so an output folder kept
   out of the repository lists as before, and so does anything Git cannot answer
   for. A run that made nothing worth showing has no Files panel. Orchevia asks
