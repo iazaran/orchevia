@@ -213,6 +213,12 @@ Errors block execution; warnings don't. Current rules:
   ≤ 200 characters; a `default` must be one of them), otherwise
   `input-settings-invalid`; a run started with a value outside an input's `options`
   is refused (`input-choice-invalid`)
+- inputs may carry `kind: "file"` or `kind: "folder"` (since 0.5.2): the start form
+  adds a Browse button, and the input takes neither `options` nor `multiline`
+  (`input-settings-invalid`). When a run starts, its value loses surrounding quotes,
+  a `file://` URI becomes its path and `~/` the home folder; a full path that names
+  nothing, or a folder where a file is asked for, refuses the run
+  (`input-path-missing`). Relative paths are left to the steps.
 - runs additionally require the referenced profile to exist and its CLI to be on
   `PATH` (checked at start; missing tools fail with `agent-cli-unavailable`)
 - unreachable-from-start nodes → warning; dead-end non-`end` nodes → warning

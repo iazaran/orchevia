@@ -36,7 +36,7 @@ once and trust it.
 
 ### More CLIs through the Custom CLI adapter
 
-**Agents → More coding CLIs** prefills a Custom CLI profile for each of these.
+**Agents → More AI CLIs** prefills a Custom CLI profile for each of these.
 Orchevia passes the extra arguments, then the prompt as the last argument; review
 the profile, save it and use **Check setup**.
 
@@ -49,10 +49,20 @@ the profile, save it and use **Check setup**.
 | Aider              | `aider`    | `--no-auto-commits --yes-always --message` | Commits stay with the workflow.                                  |
 | Goose              | `goose`    | `run --no-session -t`                      | Leave Model empty; choose it with `goose configure`.             |
 | Kiro CLI           | `kiro-cli` | `chat --no-interactive`                    | Tools it would ask about are refused unless `--trust-all-tools`. |
+| Ollama             | `ollama`   | `run gemma4 --hidethinking --nowordwrap`   | Local models, no account. Text only. Leave Model empty.          |
+| LLM                | `llm`      | `--no-stream`                              | One model through plugins and `llm keys set`. Text only.         |
+| Crush              | `crush`    | `run --quiet`                              | Acts without asking. Leave Model empty.                          |
+| Factory Droid      | `droid`    | `exec`                                     | Read-only; add `--auto low` to edit. Leave Model empty.          |
+| Mistral Vibe       | `vibe`     | `--max-turns 20 -p`                        | Add `--auto-approve` before `-p` to let it use every tool.       |
+| Kimi Code CLI      | `kimi`     | `-p`                                       | Print mode acts without asking.                                  |
+| Grok Build         | `grok`     | `--no-auto-update -p`                      | Add `--always-approve` before `-p` to let it use tools.          |
 
 A Custom CLI adds `--model <m>` before the extra arguments when Model is set, so
 leave Model empty for CLIs whose model flag belongs after a subcommand (Goose,
-Kiro CLI).
+Kiro CLI, Ollama, Crush, Factory Droid). Ollama and LLM only answer in text: they
+cannot read or write files, so use them for steps whose answer is the output, such
+as a draft, a summary or a translation of pasted text. These commands were checked
+against each project's documentation in December 2026.
 
 Every CLI starts with `PWD` set to the step's working folder. OpenCode reads its
 project folder from `PWD`; before 0.3.1 it could run in Orchevia's own folder.
@@ -68,22 +78,47 @@ skill selection remain available for Claude Code and Codex.
 
 A profile is a persisted, inspectable recipe for invoking one CLI:
 
-| Field                  | Meaning                                                                                                                                         |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Name                   | Human label, e.g. “Claude — Implementation”                                                                                                     |
-| Provider/CLI           | A built-in adapter or a custom CLI with an explicit executable                                                                                  |
-| Executable             | Blank = auto-detect the adapter default on `PATH`; or pin an explicit path                                                                      |
-| Model                  | Free-form, adapter-specific (e.g. `opus`); validated lightly since names evolve                                                                 |
-| Additional arguments   | Passed verbatim as argv (no shell); credential-like flags are rejected                                                                          |
-| Working directory mode | Per-node directory (blank uses the workflow's repository directory), fixed profile directory, or inherit (explicit opt-in)                      |
-| Default timeout        | 1–43200 s per run (12-hour cap; default 3600 s)                                                                                                 |
-| Skills                 | Optional Claude/Codex skill names; leave empty for automatic CLI selection                                                                      |
-| Permissions            | App default (the default), the CLI's settings, Allowed tools (Claude Code), or Full access; see [Tool permissions](#tool-permissions)           |
-| Role                   | Optional default mapping: `planning`, `implementation`, `fastReview`, `deepReview`, `workflowGenerator`, `workflowAssistance`, `generalPurpose` |
+| Field                  | Meaning                                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Name                   | Human label, e.g. “Claude — Implementation”                                                                                           |
+| Provider/CLI           | A built-in adapter or a custom CLI with an explicit executable                                                                        |
+| Executable             | Blank = auto-detect the adapter default on `PATH`; or pin an explicit path                                                            |
+| Model                  | Free-form, adapter-specific (e.g. `opus`); validated lightly since names evolve                                                       |
+| Additional arguments   | Passed verbatim as argv (no shell); credential-like flags are rejected                                                                |
+| Working directory mode | Per-node directory (blank uses the workflow's repository directory), fixed profile directory, or inherit (explicit opt-in)            |
+| Default timeout        | 1–43200 s per run (12-hour cap; default 3600 s)                                                                                       |
+| Skills                 | Optional Claude/Codex skill names; leave empty for automatic CLI selection                                                            |
+| Permissions            | App default (the default), the CLI's settings, Allowed tools (Claude Code), or Full access; see [Tool permissions](#tool-permissions) |
+| Role                   | Optional default mapping for template steps of one kind of work; see [Roles](#roles)                                                  |
 
 Manage profiles in the **Agents** tab: create, rename, reconfigure, **Test** (probes the
 CLI without running a workflow), or delete (workflows referencing it fail validation
 until remapped).
+
+## Roles
+
+A role names a kind of work, never a tool for it: any step can use any profile,
+so a Maker can make an image as well as code. Templates and generated workflows
+give each step to the profile for its role; you can pick another one for each
+role when you use a template, and for each step on the canvas.
+
+| Role (stored as)                           | Shown as                        | For                                                     |
+| ------------------------------------------ | ------------------------------- | ------------------------------------------------------- |
+| `planning`                                 | Planner                         | Plans, outlines, briefs and prompts                     |
+| `implementation`                           | Maker                           | Making what a step asks for: code, documents, files     |
+| `writer`                                   | Writer                          | Writing and translating: posts, copy, emails, captions  |
+| `researcher`                               | Researcher                      | Research on the web and in documents, with sources      |
+| `analyst`                                  | Analyst                         | Data and numbers with Python, and charts                |
+| `designer`                                 | Designer                        | Images, illustrations and other visual work             |
+| `fastReview` / `deepReview`                | Quick / Thorough reviewer       | A quick or a careful check: correctness, facts, numbers |
+| `workflowGenerator` / `workflowAssistance` | Workflow generator / assistance | Drafting and improving workflows                        |
+| `generalPurpose`                           | General purpose                 | Anything else                                           |
+
+Writer, Researcher, Analyst and Designer arrived in 0.5.2. Until a profile takes
+one of them, its steps use your Maker (`implementation`) profile, then your General
+purpose one, which is what those template steps used before; so a setup from an
+earlier version runs every template unchanged. **Agents → Profiles for every kind
+of work** adds the missing ones on the CLIs you have.
 
 ## Configure a profile
 
@@ -329,10 +364,14 @@ this before every run; approval gates let you review plans before implementation
 ## Recommended setup
 
 The wizard creates missing recommendations per adapter and role without replacing
-your profiles: Claude Opus for implementation and fast review, Claude Fable for
-planning, workflow generation, workflow assistance, and deep review, plus Codex gpt-6.1-sol for deep
-review. Recommendations use high effort, a 3600-second timeout, the workflow
-node directory, and CLI-selected skills. Missing CLIs remain unavailable.
+your profiles: Claude Opus as Maker, Quick reviewer, Writer and Analyst; Claude
+Fable as Planner, Researcher, Thorough reviewer, workflow generator and workflow
+assistant; Codex gpt-6.2-sol as a second Thorough reviewer; and Codex with its own
+default model as Designer, because its image tool makes real images. Each is named
+`<CLI> — <role>`, such as `Claude Code — Writer`. Recommendations use high effort, a
+3600-second timeout, the workflow node directory, and CLI-selected skills. When only
+some CLIs are installed, each role still uncovered gets a profile on the first one
+found. Missing CLIs remain unavailable.
 Generated steps may select an exact `profileName` in addition to their role;
 missing or duplicate profile names are reported rather than substituted.
 
@@ -346,8 +385,11 @@ profiles are preserved. You can change the profile on each assistance request.
 Importing a template into the library can preserve logical roles without choosing
 machine-local profiles. When you use the template, an explicit profile is kept;
 otherwise an enabled global manual/accepted role preference is used, then the
-first configured profile with that role in alphabetical name order. No matching
-role mapping blocks template use instead of silently choosing another CLI.
+first configured profile with that role in alphabetical name order, then (for
+Writer, Researcher, Analyst and Designer) the Maker or General purpose profile. The
+**Use** dialog shows the profile each kind of step will use and lets you choose any
+other; a kind of step with no profile at all waits for your choice instead of
+silently choosing another CLI.
 
 The creation notification lists the selected profiles. Select an AI Agent node to
 see its effective profile, CLI, model and effort in the inspector. A blank model

@@ -6,7 +6,7 @@
     <title>Orchevia — Your AI agents as one reviewable workflow</title>
     <meta
       name="description"
-      content="Orchevia is a free, open-source desktop app that runs Claude Code, Codex, Gemini CLI, Copilot CLI and other AI agents as visual workflows on your machine: code changes and reviews, blog posts and launch kits, research with sources, images and video cuts, with approvals, review rounds, memory between runs, 28 MCP setups and n8n import and export."
+      content="Orchevia is a free, open-source desktop app that runs Claude Code, Codex, Gemini CLI, Copilot CLI and other AI agents as visual workflows on your machine: code changes and reviews, blog posts and launch kits, research with sources, images and video cuts, with approvals, review rounds, memory between runs, files of any type, 44 MCP setups and n8n import and export."
     />
     <link rel="canonical" href="https://iazaran.github.io/orchevia/" />
     <meta name="robots" content="index, follow" />
@@ -65,7 +65,7 @@
         "url": "https://iazaran.github.io/orchevia/",
         "downloadUrl": "https://github.com/iazaran/orchevia/releases/latest",
         "image": "https://iazaran.github.io/orchevia/images/social-preview.jpg",
-        "softwareVersion": "0.5.1",
+        "softwareVersion": "0.5.2",
         "description": "Local-first desktop app for visual workflows with AI agents: code changes and reviews, content, research, media and data work, with MCP tools, Git and GitHub, CI waits, approvals, review history, memory between runs and n8n import and export."
       }
     </script>
@@ -1453,7 +1453,7 @@
       <div class="wrap" id="top">
         <div class="hero">
           <a class="pill" href="#new"
-            ><b>0.5</b> Memory between runs · setup that connects everything</a
+            ><b>0.5.2</b> Files of any type · a profile for every kind of work</a
           >
           <h1>
             Your AI agents,
@@ -1548,12 +1548,12 @@
         </div>
 
         <div class="stats reveal">
-          <div><strong class="grad">13</strong><span>coding CLIs ready to run</span></div>
+          <div><strong class="grad">20</strong><span>AI CLIs ready to run</span></div>
           <div>
-            <strong class="grad">22</strong><span>MCP setups with sign-in guides</span>
+            <strong class="grad">44</strong><span>MCP setups with sign-in guides</span>
           </div>
           <div>
-            <strong class="grad">13</strong><span>templates that run as shipped</span>
+            <strong class="grad">21</strong><span>templates that run as shipped</span>
           </div>
           <div>
             <strong class="grad">0</strong><span>accounts, API keys or telemetry</span>
@@ -1620,8 +1620,142 @@ Press ▶ Run demo to start.</pre>
         </section>
 
         <section class="block" id="new" aria-labelledby="new-h">
-          <p class="eyebrow">New in 0.5</p>
-          <h2 id="new-h">Runs that remember. Setup that connects.</h2>
+          <p class="eyebrow">New in 0.5.2</p>
+          <h2 id="new-h">Any file. Any profile. More agents and tools.</h2>
+          <p class="section-intro">
+            0.5.2 lets a workflow ask for a file of any type with a Browse button, names
+            every agent profile for the work it does rather than for code, and adds seven
+            AI CLIs and sixteen MCP setups for documents, media and research.
+          </p>
+          <div class="bento">
+            <article class="card wide reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge p" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M6 3.5h8l4 4V20.5H6zM14 3.5v4h4M9 13h6M9 16.5h4" />
+                </svg>
+              </div>
+              <h3>Browse for a file, any type</h3>
+              <p>
+                An input can ask for a file or a folder: the start form shows
+                <strong>Browse…</strong>, a link pasted from a file manager becomes its
+                path, and a run that names a missing file stops before it starts. The
+                templates read far more than Markdown and text.
+              </p>
+              <ul class="mini-map" aria-label="What the file templates read">
+                <li>
+                  <span>Translate a Document</span><b aria-hidden="true">→</b
+                  ><span>Word, PDF, HTML, EPUB, subtitles</span>
+                </li>
+                <li>
+                  <span>Spreadsheet Insights</span><b aria-hidden="true">→</b
+                  ><span>Excel, OpenDocument, JSON, CSV</span>
+                </li>
+                <li>
+                  <span>Meeting Notes to Actions</span><b aria-hidden="true">→</b
+                  ><span>a transcript file or pasted notes</span>
+                </li>
+                <li>
+                  <span>Social Video Cuts</span><b aria-hidden="true">→</b
+                  ><span>any video FFmpeg reads</span>
+                </li>
+              </ul>
+            </article>
+            <article class="card narrow reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge c" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M8 8.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16 11.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.5 20c.5-3.5 2.7-5.5 5.5-5.5s5 2 5.5 5.5M12.5 17c.6-1.9 1.9-3 3.5-3 2.8 0 5 2 5.5 6"
+                  />
+                </svg>
+              </div>
+              <h3>A profile for every kind of work</h3>
+              <p>
+                Names say the work, not the tool: a Maker can make an image as well as
+                code. The wizard and Agents add the ones you are missing.
+              </p>
+              <ul class="mini-map" aria-label="Roles for template steps">
+                <li>
+                  <span>Writer</span><b aria-hidden="true">→</b><span>posts, emails</span>
+                </li>
+                <li>
+                  <span>Researcher</span><b aria-hidden="true">→</b><span>sources</span>
+                </li>
+                <li>
+                  <span>Analyst</span><b aria-hidden="true">→</b><span>numbers</span>
+                </li>
+                <li>
+                  <span>Designer</span><b aria-hidden="true">→</b><span>images</span>
+                </li>
+              </ul>
+            </article>
+            <article class="card narrow reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge g" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 6.5h9M4 12h6M4 17.5h9M16 4.5l4 4-4 4M20 8.5h-6" />
+                </svg>
+              </div>
+              <h3>Pick who does each step</h3>
+              <p>
+                When you use a template, choose any profile for each kind of step: Claude
+                Opus can make the images and Codex can write the post. Every picker shows
+                the profile's CLI and model.
+              </p>
+            </article>
+            <article class="card wide reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge v" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </div>
+              <h3>Seven more AI CLIs, sixteen more MCP setups</h3>
+              <p>
+                Run a local model with <strong>Ollama</strong> (no account, nothing leaves
+                your computer), or LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code and
+                Grok Build. New setups turn any document into Markdown (MarkItDown),
+                convert it (Pandoc), make images and designs (Hugging Face, Canva,
+                Replicate), search and read the web (Exa, Firecrawl, Tavily, arXiv,
+                Wikipedia, Google Maps) and reach Todoist, monday.com, Zapier, Chrome
+                DevTools and Vercel. Notion now signs in through your browser.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section class="block" id="memory" aria-labelledby="memory-h">
+          <p class="eyebrow">In 0.5</p>
+          <h2 id="memory-h">Runs that remember. Setup that connects.</h2>
           <p class="section-intro">
             0.5 lets work continue across runs, an epic ticket by ticket, with a memory
             that stays within budget and compacts itself. The setup wizard now connects
@@ -1629,7 +1763,6 @@ Press ▶ Run demo to start.</pre>
           </p>
           <div class="bento">
             <article class="card wide reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge p" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -1661,7 +1794,6 @@ Press ▶ Run demo to start.</pre>
               />
             </article>
             <article class="card narrow reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -1696,7 +1828,6 @@ Press ▶ Run demo to start.</pre>
               </ul>
             </article>
             <article class="card narrow reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge c" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -1733,7 +1864,6 @@ Press ▶ Run demo to start.</pre>
               </ul>
             </article>
             <article class="card wide reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge g" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -1749,9 +1879,9 @@ Press ▶ Run demo to start.</pre>
               <h3>A setup wizard that does the setup</h3>
               <p>
                 Install commands to copy, agent profiles for every role, GitHub checked
-                again in place, MCP servers added and checked from 28 ready-made setups,
-                the workspace folder, desktop alerts and a first run, all without leaving
-                the wizard.
+                again in place, MCP servers added and checked from ready-made setups, the
+                workspace folder, desktop alerts and a first run, all without leaving the
+                wizard.
               </p>
               <img
                 src="./images/setup-wizard.webp"
@@ -1762,7 +1892,6 @@ Press ▶ Run demo to start.</pre>
               />
             </article>
             <article class="card third reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge v" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -1782,7 +1911,6 @@ Press ▶ Run demo to start.</pre>
               </p>
             </article>
             <article class="card third reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge a" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -1802,7 +1930,6 @@ Press ▶ Run demo to start.</pre>
               </p>
             </article>
             <article class="card third reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -2059,7 +2186,7 @@ Press ▶ Run demo to start.</pre>
 
         <section class="block" id="mcp" aria-labelledby="mcp-h">
           <p class="eyebrow">MCP connections</p>
-          <h2 id="mcp-h">28 ready-made MCP setups, credentials never stored</h2>
+          <h2 id="mcp-h">44 ready-made MCP setups, credentials never stored</h2>
           <p class="section-intro">
             Environment → <strong>+ New MCP server</strong> opens a searchable picker.
             Each setup fills in the command, explains the sign-in, writes the
@@ -2086,7 +2213,38 @@ Press ▶ Run demo to start.</pre>
                   >
                 </li>
                 <li>
-                  <span class="m" style="--c: #a78bfa">N</span>Notion<small>pages</small>
+                  <span class="m" style="--c: #a78bfa">N</span>Notion<small
+                    >browser sign-in</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #4f86ff">MD</span>MarkItDown · Pandoc<small
+                    >any document</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #fb7185">T</span>Todoist · monday.com ·
+                  Zapier<small>browser sign-in</small>
+                </li>
+              </ul>
+            </div>
+            <div class="card reveal">
+              <h3>Media &amp; design</h3>
+              <ul class="mcp-list">
+                <li>
+                  <span class="m" style="--c: #f59e0b">HF</span>Hugging Face<small
+                    >image Spaces</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #22d3ee">C</span>Canva<small
+                    >designs · every plan</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #8b5cf6">R</span>Replicate<small
+                    >image · video · audio</small
+                  >
                 </li>
               </ul>
             </div>
@@ -2150,6 +2308,11 @@ Press ▶ Run demo to start.</pre>
                     >UI test flows</small
                   >
                 </li>
+                <li>
+                  <span class="m" style="--c: #4f86ff">V</span>Vercel<small
+                    >deploys · errors</small
+                  >
+                </li>
               </ul>
             </div>
             <div class="card reveal">
@@ -2185,6 +2348,26 @@ Press ▶ Run demo to start.</pre>
                     >browser</small
                   >
                 </li>
+                <li>
+                  <span class="m" style="--c: #34d399">E</span>Exa<small
+                    >no account</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #f472b6">FT</span>Firecrawl · Tavily<small
+                    >crawl · research</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #a78bfa">aX</span>arXiv · Wikipedia<small
+                    >no account</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #fb7185">GM</span>Google Maps<small
+                    >places · routes</small
+                  >
+                </li>
               </ul>
             </div>
             <div class="card reveal">
@@ -2217,6 +2400,11 @@ Press ▶ Run demo to start.</pre>
                 <li>
                   <span class="m" style="--c: #f472b6">F</span>Figma<small
                     >desktop app</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #f59e0b">CD</span>Chrome DevTools<small
+                    >Lighthouse</small
                   >
                 </li>
               </ul>
@@ -2629,56 +2817,56 @@ Press ▶ Run demo to start.</pre>
               <p>Turn a channel into decisions, questions and action items.</p>
             </article>
             <article class="card">
-              <span class="tag new">New · Content</span>
+              <span class="tag">Content</span>
               <h3>Blog Post from a Brief</h3>
               <p>
                 Outline, draft, an editor's fact-check loop, your approval, social posts.
               </p>
             </article>
             <article class="card">
-              <span class="tag new">New · Content</span>
+              <span class="tag">Content</span>
               <h3>Product Launch Kit</h3>
               <p>
                 Positioning, then landing copy, email, posts and ads written in parallel.
               </p>
             </article>
             <article class="card">
-              <span class="tag new">New · Content</span>
+              <span class="tag">Content</span>
               <h3>Translate a Document</h3>
               <p>
-                One file per language, keeping formatting and your terms, each compared
-                with the original by a reviewer.
+                Word, PDF, HTML or subtitles into one file per language, keeping
+                formatting and your terms, each compared with the original by a reviewer.
               </p>
             </article>
             <article class="card">
-              <span class="tag new">New · Research</span>
+              <span class="tag">Research</span>
               <h3>Research Report with Sources</h3>
               <p>A cited report, then a second agent opens every source to check it.</p>
             </article>
             <article class="card">
-              <span class="tag new">New · Media</span>
+              <span class="tag">Media</span>
               <h3>Images from a Brief</h3>
               <p>Prompts you approve, then images from Codex's built-in image tool.</p>
             </article>
             <article class="card">
-              <span class="tag new">New · Media</span>
+              <span class="tag">Media</span>
               <h3>Social Video Cuts</h3>
               <p>9:16, 1:1 and 16:9 cuts and a thumbnail with FFmpeg, then captions.</p>
             </article>
             <article class="card">
-              <span class="tag new">New · Data</span>
+              <span class="tag">Data</span>
               <h3>Spreadsheet Insights</h3>
               <p>
-                Figures, charts and what to do next from a CSV, with the numbers
-                rechecked.
+                Figures, charts and what to do next from Excel, CSV or JSON, with the
+                numbers rechecked.
               </p>
             </article>
             <article class="card">
-              <span class="tag new">New · Data</span>
+              <span class="tag">Data</span>
               <h3>Meeting Notes to Actions</h3>
               <p>
-                A summary, decisions, action items with owners and dates, and a follow-up
-                email ready to send. Nothing is sent.
+                Notes or a transcript file become a summary, decisions, action items with
+                owners and dates, and a follow-up email. Nothing is sent.
               </p>
             </article>
           </div>
@@ -2971,7 +3159,7 @@ pnpm tauri dev</code></pre>
               Built in: Claude Code, Codex, Gemini CLI, Google Antigravity CLI, OpenCode
               and Muse Code. One click through the Custom CLI adapter: GitHub Copilot CLI,
               Cursor CLI, Qwen Code, Amp, Aider, Goose and Kiro CLI. Any local (stdio) MCP
-              server works; 28 have ready-made setups, and remote servers connect through
+              server works; 44 have ready-made setups, and remote servers connect through
               <code>mcp-remote</code>.
             </p>
           </details>

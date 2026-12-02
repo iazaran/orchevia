@@ -23,8 +23,8 @@
 </div>
 
 Orchevia is a free desktop app for running **Claude Code, Codex, Gemini CLI, GitHub
-Copilot CLI, Cursor CLI, OpenCode, Qwen Code, Google Antigravity CLI, Muse Code** and
-more on your machine. Build a visual workflow that plans a change, pauses for your
+Copilot CLI, Cursor CLI, OpenCode, Qwen Code, Google Antigravity CLI, Muse Code,
+Ollama** and more on your machine. Build a visual workflow that plans a change, pauses for your
 approval, runs your tests and asks two independent reviewers to check the diff, or one
 that drafts a blog post and has a second agent fact-check it, researches a question
 with sources, makes a set of images or cuts a video for every platform. Open Runs to
@@ -33,28 +33,36 @@ made.
 
 - **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
   no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 28 ready-made MCP setups — Google Workspace, Microsoft 365,
-  Slack, Notion, Jira, Shortcut, GitHub, Linear, Sentry and more — with sign-in steps and a check
-  that Orchevia can see your credentials, which never enter the app.
+- **Connect your stack.** 44 ready-made MCP setups — Google Workspace, Microsoft 365,
+  Slack, Notion, Jira, Shortcut, GitHub, Linear, Sentry, Canva, Hugging Face and more —
+  with sign-in steps and a check that Orchevia can see your credentials, which never
+  enter the app.
 - **Approve and give feedback.** Pause at an Approval step or give a running step
   feedback before a push or PR comment.
 - **Beyond code.** Templates for content, research, media and data work run in their
-  own workspace folder, and each run shows the documents, images, audio and video it
-  made, with previews.
+  own workspace folder, read the files you pick (Word, PDF, Excel, video and more),
+  and each run shows the documents, images, audio and video it made, with previews.
+- **A profile for every kind of work.** Maker, Writer, Researcher, Analyst, Designer,
+  Planner and reviewers are named for the work, not for code, and any step can use
+  any of them.
 - **Continue work across runs.** A memory hands each AI step what earlier runs did
   (inputs, results, files, links), within a budget, and folds older runs into an
   editable summary when it grows. [How memory works](./docs/run-memory.md)
 - **Reuse and share.** Templates, Playbooks that detect your repository's commands, and
   **n8n import and export**.
 
-**New in 0.5:** **memory between runs**: pick a memory when a run starts (or give
-a workflow one, such as `Epic {{input.epic}}`) and every AI step knows what earlier
-runs did, with older runs folded into a summary automatically when it grows · a setup
-wizard that connects GitHub and MCP servers, picks the workspace and starts your
-first run without leaving it · every page uses the whole window · links in agent
-output open in your browser · quitting asks before it stops running runs · a warning
-when run data would be pasted into a shell script.
-[Changelog](./CHANGELOG.md)
+**New in 0.5.2:** **files of any type**: a workflow input can ask for a file or a
+folder, with a **Browse…** button in the start form, and the templates read Word,
+PDF, Excel, OpenDocument, subtitles and video · **a profile for every kind of work**:
+Writer, Researcher, Analyst and Designer join Maker, Planner and the reviewers, the
+wizard and Agents add the ones you are missing, and a template's Use dialog lets each
+kind of step pick any profile · **seven more AI CLIs**, including Ollama for local
+models with no account · **sixteen more MCP setups** (44 in all), including MarkItDown,
+Pandoc, Hugging Face, Canva, Replicate, Exa and Zapier.
+
+**In 0.5:** memory between runs, with older runs folded into a summary when it grows ·
+a setup wizard that connects GitHub and MCP servers in place · every page uses the
+whole window. [Changelog](./CHANGELOG.md)
 
 <img src="./docs/images/home.webp" alt="Orchevia's Home screen: a box asking what you want done with example goals, the setup steps left, five kinds of work (software, content and marketing, research, media and design, data and operations) and recent runs." width="100%" />
 
@@ -176,7 +184,7 @@ CLI, model, effort and permission level. Missing CLIs show their install command
 <tr>
 <td width="50%" valign="top">
 
-**Connect tools in one form.** Pick one of 28 MCP setups: it fills in the command, shows
+**Connect tools in one form.** Pick one of 44 MCP setups: it fills in the command, shows
 how to sign in, writes the `export` lines for your shell and lists the tools to call.
 
 <img src="./docs/images/mcp-setups.webp" alt="The Add an MCP server picker with category filters including Apps and releases, and tiles for Google Workspace, Microsoft 365, Slack, Notion, Jira and Confluence, GitHub, GitLab, Linear and Shortcut with sign-in, read-only and Ticket steps badges." />
@@ -244,9 +252,10 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   rerun after it. Feedback that arrives after publishing is recorded, never applied.
 - **Integrations.** Safe Git operations (dirty or lossy states refused), GitHub through
   your own `gh` (draft PRs, waiting for CI, Actions runs with their artifacts, issues as
-  tickets, comments), and 28 ready-made MCP setups for Jira, Shortcut,
+  tickets, comments), and 44 ready-made MCP setups for Jira, Shortcut,
   Slack, Google Workspace, Microsoft 365, Notion, GitHub, Linear, Sentry, Firebase,
-  Netlify, Lovable, mobile devices, Maestro, docs and data tools, with **Check server**
+  Netlify, Vercel, Lovable, mobile devices, Maestro, Canva, Hugging Face, Replicate,
+  MarkItDown, Zapier, web research, docs and data tools, with **Check server**
   to test one before a workflow depends on it. Steps that push, open pull requests,
   comment, deploy or upload to an app store are marked as publishing.
 - **n8n import and export.** Commands, Git and GitHub steps, agents, conditions,
