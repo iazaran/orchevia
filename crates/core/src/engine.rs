@@ -908,9 +908,62 @@ impl Engine {
                 }
             }
         }
+        // A file or folder input is stored as a clean path: no quotes, no
+        // `file://`, and `~/` spelled out, so every step reads the same path.
+        let home = crate::workspace::home_dir();
+        for input in &workflow.inputs {
+            if input.path_kind().is_none() {
+                continue;
+            }
+            if let Some(value) = merged.get_mut(&input.name) {
+                let mut path = crate::workflow::normalize_path_input(value);
+                if let (Some(rest), Some(home)) = (path.strip_prefix("~/"), home.as_ref()) {
+                    path = home.join(rest).to_string_lossy().into_owned();
+                }
+                *value = path;
+            }
+        }
         let mut issues = validate_workflow(workflow);
         // Required inputs validate the effective value after caller overrides.
         for input in &workflow.inputs {
+            // A full path must name what the input asks for (v0.5.2); a
+            // relative one is for the steps to resolve in their own folder.
+            if let (Some(kind), Some(value), false) = (
+                input.path_kind(),
+                merged.get(&input.name).filter(|v| !v.is_empty()),
+                options.dry_run,
+            ) {
+                let path = std::path::Path::new(value);
+                let problem = if !path.is_absolute() {
+                    None
+                } else if !path.exists() {
+                    Some(format!(
+                        "Workflow input '{}' names a {kind} that is not there: {value}",
+                        input.name
+                    ))
+                } else if kind == "file" && !path.is_file() {
+                    Some(format!(
+                        "Workflow input '{}' asks for a file, but {value} is a folder.",
+                        input.name
+                    ))
+                } else if kind == "folder" && !path.is_dir() {
+                    Some(format!(
+                        "Workflow input '{}' asks for a folder, but {value} is a file.",
+                        input.name
+                    ))
+                } else {
+                    None
+                };
+                if let Some(message) = problem {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "input-path-missing".to_string(),
+                        message,
+                        severity: ValidationSeverity::Error,
+                        node_id: None,
+                        edge_id: None,
+                    });
+                }
+            }
             if input.required
                 && merged
                     .get(&input.name)
@@ -7960,6 +8013,72 @@ mod tests {
         engine
             .start_run(&wf, "tone-default", &empty_inputs())
             .expect("the default is a choice");
+    }
+
+    #[test]
+    fn file_and_folder_inputs_need_a_path_that_is_there() {
+        let (db, engine) = harness();
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("my notes.pdf");
+        std::fs::write(&doc, b"%PDF").unwrap();
+        let mut wf = agent_workflow("missing-profile");
+        wf.nodes.retain(|n| n.kind != NodeKind::Agent);
+        wf.edges = vec![edge("e0", "start", "end", None)];
+        wf.inputs.push(WorkflowInput {
+            name: "doc".into(),
+            kind: Some("file".into()),
+            ..Default::default()
+        });
+        wf.inputs.push(WorkflowInput {
+            name: "out".into(),
+            kind: Some("folder".into()),
+            ..Default::default()
+        });
+        db.upsert_workflow(&wf).unwrap();
+        let start = |id: &str, doc: &str, out: &str| {
+            let mut inputs = empty_inputs();
+            inputs.insert("doc".into(), doc.into());
+            inputs.insert("out".into(), out.into());
+            engine
+                .start_run(&wf, id, &inputs)
+                .map_err(|e| e.to_string())
+        };
+        let folder = dir.path().to_string_lossy().into_owned();
+        let missing = dir.path().join("gone.docx").to_string_lossy().into_owned();
+        let err = start("path-missing", &missing, &folder).unwrap_err();
+        assert!(
+            err.contains(&format!(
+                "Workflow input 'doc' names a file that is not there: {missing}"
+            )),
+            "{err}"
+        );
+        let err = start("path-swapped", &folder, &doc.to_string_lossy()).unwrap_err();
+        assert!(
+            err.contains("Workflow input 'doc' asks for a file, but"),
+            "{err}"
+        );
+        assert!(
+            err.contains("Workflow input 'out' asks for a folder, but"),
+            "{err}"
+        );
+        // A pasted file manager URI or quoted path is stored as the plain path.
+        let uri = format!("file://{}", doc.to_string_lossy().replace(' ', "%20"));
+        start("path-uri", &uri, &format!("'{folder}'")).expect("the file is there");
+        let run = db.get_run("path-uri").unwrap().unwrap();
+        assert_eq!(run.inputs["doc"], doc.to_string_lossy());
+        assert_eq!(run.inputs["out"], folder);
+        // Relative paths are for the steps to resolve; blank optional inputs pass.
+        start("path-relative", "notes/plan.md", "").expect("relative paths start");
+        // `~/` is spelled out from the home folder.
+        let home = crate::workspace::home_dir().unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("orchevia-input.txt"), "x").unwrap();
+        start("path-home", "~/orchevia-input.txt", "").expect("home paths start");
+        let run = db.get_run("path-home").unwrap().unwrap();
+        assert_eq!(
+            run.inputs["doc"],
+            home.join("orchevia-input.txt").to_string_lossy()
+        );
     }
 
     #[tokio::test]

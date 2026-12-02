@@ -229,15 +229,7 @@ pub struct AgentRole(pub String);
 
 impl AgentRole {
     pub fn well_known() -> Vec<String> {
-        vec![
-            "planning".to_string(),
-            "implementation".to_string(),
-            "fastReview".to_string(),
-            "deepReview".to_string(),
-            "workflowGenerator".to_string(),
-            "workflowAssistance".to_string(),
-            "generalPurpose".to_string(),
-        ]
+        crate::workflow::well_known_roles()
     }
 }
 

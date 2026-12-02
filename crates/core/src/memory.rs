@@ -345,6 +345,18 @@ pub fn resolve_role_defaults(
             map.entry(role.clone()).or_insert(profile.id.clone());
         }
     }
+    // A role no profile takes uses its fallback's profile (v0.5.2).
+    for role in crate::workflow::well_known_roles() {
+        if map.contains_key(&role) {
+            continue;
+        }
+        if let Some(id) = crate::workflow::role_fallbacks(&role)
+            .iter()
+            .find_map(|fallback| map.get(*fallback).cloned())
+        {
+            map.insert(role, id);
+        }
+    }
     map
 }
 
@@ -570,6 +582,28 @@ mod tests {
                 .map(String::as_str),
             Some("claude")
         );
+    }
+
+    #[test]
+    fn roles_beyond_code_fall_back_until_a_profile_takes_them() {
+        let profiles: Vec<crate::agents::AgentProfile> =
+            serde_json::from_value(serde_json::json!([
+              {"id":"maker","name":"Claude — Maker","adapter":"claude","role":"implementation"},
+              {"id":"any","name":"Claude — General purpose","adapter":"claude","role":"generalPurpose"},
+              {"id":"pen","name":"Claude — Writer","adapter":"claude","role":"writer"}
+            ]))
+            .unwrap();
+        let map = resolve_role_defaults(&profiles, &[]);
+        assert_eq!(map["writer"], "pen");
+        for role in ["researcher", "analyst", "designer"] {
+            assert_eq!(map[role], "maker", "{role}");
+        }
+        // Code roles never borrow another role's profile.
+        assert!(!map.contains_key("planning"));
+        assert!(!map.contains_key("deepReview"));
+        let only_general = resolve_role_defaults(&profiles[1..2], &[]);
+        assert_eq!(only_general["designer"], "any");
+        assert!(!only_general.contains_key("implementation"));
     }
 
     #[test]
