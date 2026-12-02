@@ -86,6 +86,8 @@ export interface LegacyMcpSetup {
   name: string;
   command: string;
   args: string[];
+  /** What else updating from it changes, shown before the update is saved. */
+  note?: string;
 }
 
 export const MCP_PRESETS: McpPreset[] = [
@@ -201,7 +203,7 @@ export const MCP_PRESETS: McpPreset[] = [
     readOnly: false,
     needs: 'Node.js',
     steps: [
-      'The first connection opens Notion sign-in in your browser; choose the pages it may use.',
+      'The first connection opens Notion sign-in in your browser. The server can then reach every page your Notion account can in the workspace you connect, not only pages shared with an integration.',
       'This is Notion’s hosted server. Its local server (@notionhq/notion-mcp-server with NOTION_TOKEN) is no longer maintained.',
     ],
     tools: [
@@ -212,7 +214,12 @@ export const MCP_PRESETS: McpPreset[] = [
     source: 'https://developers.notion.com/docs/mcp',
     // Until v0.5.2 the setup ran Notion's local server with NOTION_TOKEN.
     legacy: [
-      { name: 'Notion', command: 'npx', args: ['-y', '@notionhq/notion-mcp-server'] },
+      {
+        name: 'Notion',
+        command: 'npx',
+        args: ['-y', '@notionhq/notion-mcp-server'],
+        note: 'The hosted server names its tools differently (notion-search, notion-fetch), so MCP Tool steps that call API-post-search or another API-… tool need their tool chosen again. Its sign-in can reach every page your Notion account can in the workspace you connect, not only the pages shared with your integration.',
+      },
     ],
   },
   {
@@ -618,11 +625,13 @@ export const MCP_PRESETS: McpPreset[] = [
     command: 'npx',
     args: ['-y', 'mcp-remote', 'https://mcp.exa.ai/mcp'],
     env: [],
+    envOptional: ['EXA_API_KEY'],
     auth: 'none',
     readOnly: true,
     needs: 'Node.js',
     steps: [
-      'Works as is, with rate limits. For more, add --header "x-api-key: ${EXA_API_KEY}" after the URL and export EXA_API_KEY.',
+      'Works as is, with rate limits.',
+      'For higher limits, export EXA_API_KEY and add two argument lines after the URL: --header, then x-api-key:${EXA_API_KEY}',
     ],
     tools: [
       { name: 'web_search_exa', args: 'query, numResults' },
@@ -935,27 +944,6 @@ export const MCP_PRESETS: McpPreset[] = [
     source: 'https://developers.figma.com/docs/figma-mcp-server/',
   },
   {
-    id: 'chrome-devtools',
-    name: 'Chrome DevTools',
-    category: 'Local',
-    summary: 'Drive Chrome, read the console and network, and run Lighthouse audits.',
-    command: 'npx',
-    args: ['-y', 'chrome-devtools-mcp@latest', '--isolated', '--no-usage-statistics'],
-    env: [],
-    auth: 'none',
-    readOnly: false,
-    needs: 'Node.js LTS and Chrome',
-    steps: [
-      'Nothing to sign in to. --isolated uses a fresh profile each run; add --headless to hide the window.',
-    ],
-    tools: [
-      { name: 'navigate_page', args: 'url' },
-      { name: 'new_page', args: 'url' },
-      { name: 'lighthouse_audit', args: '' },
-    ],
-    source: 'https://github.com/ChromeDevTools/chrome-devtools-mcp',
-  },
-  {
     id: 'vercel',
     name: 'Vercel',
     category: 'Apps & releases',
@@ -1174,6 +1162,8 @@ export interface McpSetupUpdate {
   /** The server with the current setup's name and arguments. */
   updated: McpServerConfig;
   changes: McpSetupChange[];
+  /** What else the update changes (tool names, sign-in scope), if anything. */
+  note?: string;
 }
 
 /**
@@ -1189,7 +1179,8 @@ export function mcpSetupUpdate(server: McpServerConfig): McpSetupUpdate | null {
   const name = server.name.trim();
   const oldName =
     name !== preset.name && (preset.legacy ?? []).some((old) => old.name === name);
-  const oldSetup = legacySetup(preset, server) !== undefined;
+  const legacy = legacySetup(preset, server);
+  const oldSetup = legacy !== undefined;
   const changes: McpSetupChange[] = [];
   if (oldName) changes.push({ what: 'name', from: name, to: preset.name });
   if (oldSetup) {
@@ -1199,6 +1190,7 @@ export function mcpSetupUpdate(server: McpServerConfig): McpSetupUpdate | null {
   }
   if (changes.length === 0) return null;
   return {
+    ...(legacy?.note === undefined ? {} : { note: legacy.note }),
     preset,
     updated: {
       ...server,

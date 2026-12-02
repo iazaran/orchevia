@@ -33,7 +33,7 @@ made.
 
 - **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
   no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 44 ready-made MCP setups — Google Workspace, Microsoft 365,
+- **Connect your stack.** 43 ready-made MCP setups — Google Workspace, Microsoft 365,
   Slack, Notion, Jira, Shortcut, GitHub, Linear, Sentry, Canva, Hugging Face and more —
   with sign-in steps and a check that Orchevia can see your credentials, which never
   enter the app.
@@ -57,7 +57,7 @@ PDF, Excel, OpenDocument, subtitles and video · **a profile for every kind of w
 Writer, Researcher, Analyst and Designer join Maker, Planner and the reviewers, the
 wizard and Agents add the ones you are missing, and a template's Use dialog lets each
 kind of step pick any profile · **seven more AI CLIs**, including Ollama for local
-models with no account · **sixteen more MCP setups** (44 in all), including MarkItDown,
+models with no account · **fifteen more MCP setups** (43 in all), including MarkItDown,
 Pandoc, Hugging Face, Canva, Replicate, Exa and Zapier.
 
 **In 0.5:** memory between runs, with older runs folded into a summary when it grows ·
@@ -184,7 +184,7 @@ CLI, model, effort and permission level. Missing CLIs show their install command
 <tr>
 <td width="50%" valign="top">
 
-**Connect tools in one form.** Pick one of 44 MCP setups: it fills in the command, shows
+**Connect tools in one form.** Pick one of 43 MCP setups: it fills in the command, shows
 how to sign in, writes the `export` lines for your shell and lists the tools to call.
 
 <img src="./docs/images/mcp-setups.webp" alt="The Add an MCP server picker with category filters including Apps and releases, and tiles for Google Workspace, Microsoft 365, Slack, Notion, Jira and Confluence, GitHub, GitLab, Linear and Shortcut with sign-in, read-only and Ticket steps badges." />
@@ -252,7 +252,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   rerun after it. Feedback that arrives after publishing is recorded, never applied.
 - **Integrations.** Safe Git operations (dirty or lossy states refused), GitHub through
   your own `gh` (draft PRs, waiting for CI, Actions runs with their artifacts, issues as
-  tickets, comments), and 44 ready-made MCP setups for Jira, Shortcut,
+  tickets, comments), and 43 ready-made MCP setups for Jira, Shortcut,
   Slack, Google Workspace, Microsoft 365, Notion, GitHub, Linear, Sentry, Firebase,
   Netlify, Vercel, Lovable, mobile devices, Maestro, Canva, Hugging Face, Replicate,
   MarkItDown, Zapier, web research, docs and data tools, with **Check server**

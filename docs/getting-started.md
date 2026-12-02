@@ -87,7 +87,7 @@ Build) set up in one click under **Agents → More AI CLIs**. Profiles are named
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Environment → + New MCP server** and pick one of 44 setups, such as Google
+Open **Environment → + New MCP server** and pick one of 43 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Linear or Sentry. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow

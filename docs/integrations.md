@@ -213,7 +213,6 @@ project reference) cannot be saved until you replace it.
 |                 | Git                | `uvx mcp-server-git --repository /path/to/repo`                                                           | None                                                   |
 |                 | Memory graph       | `npx -y @modelcontextprotocol/server-memory`                                                              | Optional `MEMORY_FILE_PATH`                            |
 |                 | Figma              | `npx -y mcp-remote http://127.0.0.1:3845/mcp`                                                             | Figma desktop app with Dev Mode                        |
-|                 | Chrome DevTools    | `npx -y chrome-devtools-mcp@latest --isolated --no-usage-statistics`                                      | None (needs Chrome)                                    |
 | Apps & releases | Firebase           | `npx -y firebase-tools@latest mcp`                                                                        | `firebase login` once                                  |
 |                 | Netlify            | `npx -y @netlify/mcp`                                                                                     | `netlify login`, or `NETLIFY_PERSONAL_ACCESS_TOKEN`    |
 |                 | Vercel             | `npx -y mcp-remote https://mcp.vercel.com`                                                                | Browser                                                |

@@ -193,7 +193,7 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(44);
+    expect(MCP_PRESETS).toHaveLength(43);
     for (const category of MCP_CATEGORIES)
       expect(
         MCP_PRESETS.some((p) => p.category === category),
@@ -233,6 +233,14 @@ describe('MCP presets', () => {
         to: 'npx -y mcp-remote https://mcp.notion.com/mcp',
       },
     ]);
+    // The review says the tools are renamed and what the sign-in reaches.
+    expect(update?.note).toMatch(/notion-search.*chosen again/);
+    expect(update?.note).toMatch(/every page your Notion account can/);
+    // An update with nothing else to say carries no note.
+    expect(
+      mcpSetupUpdate({ ...old, name: 'Jira', command: 'uvx', args: ['mcp-atlassian'] })
+        ?.note,
+    ).toBeUndefined();
     // A local server the user changed stays theirs.
     expect(
       matchMcpPreset({ command: 'npx', args: ['-y', '@notionhq/notion-mcp-server@2'] }),

@@ -740,6 +740,11 @@ export function McpServerCard({
               ),
             )}
           </ul>
+          {update.note !== undefined && (
+            <p className="field-hint" style={{ margin: '0 0 8px' }}>
+              {update.note}
+            </p>
+          )}
           <p className="field-hint" style={{ margin: '0 0 8px' }}>
             Workflows keep using this server. After saving, choose Check server to see
             that the tools they call are still there.
@@ -958,7 +963,6 @@ const PRESET_MARKS: Record<string, string> = {
   shortcut: 'SC',
   markitdown: 'MD',
   'hugging-face': 'HF',
-  'chrome-devtools': 'CD',
   'google-maps': 'GM',
   arxiv: 'aX',
 };
