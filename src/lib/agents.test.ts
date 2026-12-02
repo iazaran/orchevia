@@ -20,6 +20,8 @@ import {
   permissionLevels,
   readPermissionDefault,
   withAppDefault,
+  CUSTOM_CLI_PRESETS,
+  profileFromPreset,
   profileOptionLabel,
   roleLabel,
   suggestedProfiles,
@@ -259,6 +261,24 @@ describe('recommendations', () => {
     expect(
       recommendedProfiles([profiles[4]!]).filter((p) => p.role === 'deepReview'),
     ).toHaveLength(1);
+  });
+});
+
+describe('more AI CLIs', () => {
+  it('prefills valid Custom CLI profiles, with the prompt last', () => {
+    const ids = CUSTOM_CLI_PRESETS.map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual(
+      expect.arrayContaining(['ollama', 'llm', 'crush', 'droid', 'vibe', 'kimi', 'grok']),
+    );
+    for (const preset of CUSTOM_CLI_PRESETS) {
+      const profile = profileFromPreset(preset);
+      expect(validateProfile(profile), preset.id).toEqual([]);
+      expect(profile.adapter).toBe('custom');
+      expect(preset.install).not.toMatch(/sudo/);
+    }
+    // Ollama needs no account and keeps the model in its own arguments.
+    expect(CUSTOM_CLI_PRESETS.find((p) => p.id === 'ollama')?.extraArgs[0]).toBe('run');
   });
 });
 

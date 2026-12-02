@@ -956,6 +956,11 @@ const PRESET_MARKS: Record<string, string> = {
   playwright: 'PW',
   'brave-search': 'BS',
   shortcut: 'SC',
+  markitdown: 'MD',
+  'hugging-face': 'HF',
+  'chrome-devtools': 'CD',
+  'google-maps': 'GM',
+  arxiv: 'aX',
 };
 
 /** A short mark for a setup tile: GitHub → GH, Slack → S. */

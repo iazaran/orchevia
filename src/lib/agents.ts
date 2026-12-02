@@ -50,7 +50,7 @@ export const ADAPTERS = {
   custom: {
     name: 'Custom CLI',
     executable: '',
-    notes: 'Your own coding CLI. Set the full binary path; prompt goes last.',
+    notes: 'Your own AI CLI. Set the full binary path; prompt goes last.',
   },
 } as const;
 
@@ -105,7 +105,7 @@ export const AGENT_INSTALL: Record<Exclude<AdapterKind, 'custom'>, string> = {
 };
 
 /**
- * More coding CLIs that run through the Custom CLI contract (extra arguments,
+ * More AI CLIs that run through the Custom CLI contract (extra arguments,
  * then the prompt as the last argument). Each one prefills a Custom profile
  * the user reviews before saving.
  */
@@ -182,6 +182,70 @@ export const CUSTOM_CLI_PRESETS: CustomCliPreset[] = [
     install: 'curl -fsSL https://cli.kiro.dev/install | bash',
     notes:
       'Runs kiro-cli chat without prompts; tools it would ask about are refused unless you add --trust-all-tools. Leave Model empty: the model flag would come before chat.',
+  },
+  // Checked against each project's docs in December 2026.
+  {
+    id: 'ollama',
+    name: 'Ollama (local models)',
+    executable: 'ollama',
+    extraArgs: ['run', 'gemma4', '--hidethinking', '--nowordwrap'],
+    install: 'curl -fsSL https://ollama.com/install.sh | sh',
+    notes:
+      'Runs a model on this computer: no account, nothing leaves it. Replace gemma4 with a model you pulled (ollama pull <model>) and leave Model empty. It answers in text only and cannot read or write files, so use it for drafts, summaries and translations whose answer is the step output.',
+  },
+  {
+    id: 'llm',
+    name: 'LLM',
+    executable: 'llm',
+    extraArgs: ['--no-stream'],
+    install: 'uv tool install llm',
+    notes:
+      'Asks one model and prints its answer: OpenAI, Anthropic, Gemini or local Ollama models through plugins (llm install llm-anthropic). Set keys with llm keys set first. Model works here. Text only: no files or commands.',
+  },
+  {
+    id: 'crush',
+    name: 'Crush',
+    executable: 'crush',
+    extraArgs: ['run', '--quiet'],
+    install: 'npm install -g @charmland/crush',
+    notes:
+      'Runs crush run with your configured provider (or a local Ollama or LM Studio model). It edits files and runs commands without asking, so use it in folders you trust. Leave Model empty: add -m provider/model after run instead.',
+  },
+  {
+    id: 'droid',
+    name: 'Factory Droid',
+    executable: 'droid',
+    extraArgs: ['exec'],
+    install: 'curl -fsSL https://app.factory.ai/cli | sh',
+    notes:
+      'Runs droid exec, which only reads by default. Add --auto low to let it edit files, medium for builds, tests and git. Sign in with droid first. Leave Model empty: the model flag belongs after exec.',
+  },
+  {
+    id: 'vibe',
+    name: 'Mistral Vibe',
+    executable: 'vibe',
+    extraArgs: ['--max-turns', '20', '-p'],
+    install: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash',
+    notes:
+      'Runs vibe -p with your Mistral sign-in or key (run vibe once first). It may edit files; tool calls that need approval are refused unless you add --auto-approve before -p. Model works here.',
+  },
+  {
+    id: 'kimi',
+    name: 'Kimi Code CLI',
+    executable: 'kimi',
+    extraArgs: ['-p'],
+    install: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
+    notes:
+      'Runs kimi -p after kimi login. Print mode edits files and runs commands without asking, so use it in folders you trust. Model works here.',
+  },
+  {
+    id: 'grok',
+    name: 'Grok Build',
+    executable: 'grok',
+    extraArgs: ['--no-auto-update', '-p'],
+    install: 'curl -fsSL https://x.ai/cli/install.sh | bash',
+    notes:
+      'Runs xAI’s grok -p after you sign in (grok login). Add --always-approve before -p to let it use tools without asking. Model works here; grok models lists them.',
   },
 ];
 
@@ -461,9 +525,25 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
   ],
   codex: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
   muse: [],
-  antigravity: [],
-  gemini: [],
-  opencode: [],
+  antigravity: [
+    'gemini-4-neon-xhigh',
+    'gemini-4-hydrogen-medium',
+    'gemini-3.8-flash-high',
+  ],
+  gemini: [
+    'auto',
+    'pro',
+    'flash',
+    'flash-lite',
+    'gemini-3.1-pro-preview',
+    'gemini-3.5-flash',
+  ],
+  opencode: [
+    'anthropic/claude-sonnet-5-5',
+    'anthropic/claude-opus-5-5',
+    'openai/gpt-6.2-sol',
+    'ollama/gemma3:4b',
+  ],
   custom: [],
 };
 
