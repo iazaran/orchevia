@@ -132,8 +132,13 @@ export function templateRoleSteps(
 ): { role: string; steps: string[] }[] {
   const out: { role: string; steps: string[] }[] = [];
   for (const node of template.workflow.nodes) {
-    const role = (node.config.agentRole ?? '').trim();
-    if (node.type !== 'agent' || role === '' || (node.config.agentProfileId ?? '') !== '')
+    // Keyed exactly as instantiation looks roles up.
+    const role = node.config.agentRole ?? '';
+    if (
+      node.type !== 'agent' ||
+      role.trim() === '' ||
+      (node.config.agentProfileId ?? '') !== ''
+    )
       continue;
     const label = node.label ?? node.id;
     const found = out.find((entry) => entry.role === role);

@@ -17,6 +17,7 @@ import {
   type UsagePause,
 } from '../lib/run-controls';
 import {
+  cleanPathInputs,
   inputChoiceProblem,
   inputPathKind,
   issueNodeLabel,
@@ -88,6 +89,8 @@ export function StartRunDialog({
     return { ...seeded, ...(initialInputs ?? {}) };
   });
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  // Paths the system picker returned, sent exactly as picked.
+  const [picked, setPicked] = useState<Record<string, string>>({});
   const [dryRun, setDryRun] = useState(initialDryRun);
   const [fixtures, setFixtures] = useState(() =>
     JSON.stringify(
@@ -148,12 +151,7 @@ export function StartRunDialog({
         return;
       }
       // Paths are sent as paths: no quotes, no file:// (the run does the same).
-      const values = { ...inputs };
-      for (const input of workflow.inputs ?? []) {
-        const value = values[input.name];
-        if (inputPathKind(input) !== null && value !== undefined)
-          values[input.name] = normalizePathInput(value);
-      }
+      const values = cleanPathInputs(workflow, inputs, picked);
       for (const input of workflow.inputs ?? []) {
         if (input.required && !values[input.name]?.trim())
           throw new Error(`Input '${input.name}' is required.`);
@@ -308,6 +306,7 @@ export function StartRunDialog({
                   onChange={(e) => setInput(input.name, e.target.value)}
                   onBlur={() => {
                     // A pasted file manager URI or quoted path becomes the path.
+                    if (picked[input.name] === value) return;
                     const clean = normalizePathInput(value);
                     if (clean !== value) setInput(input.name, clean);
                   }}
@@ -318,7 +317,10 @@ export function StartRunDialog({
                   value={value}
                   disabled={busy}
                   label={`Browse for ${input.label ?? input.name}`}
-                  onPicked={(path) => setInput(input.name, path)}
+                  onPicked={(path) => {
+                    setPicked((current) => ({ ...current, [input.name]: path }));
+                    setInput(input.name, path);
+                  }}
                 />
               </div>
             ) : isExpanded ? (
@@ -374,7 +376,12 @@ export function StartRunDialog({
             ))}
           </datalist>
           <span className="field-hint" id="start-run-memory-hint">
-            {memoryHint(workflow, memory, inputs, memories)}
+            {memoryHint(
+              workflow,
+              memory,
+              cleanPathInputs(workflow, inputs, picked),
+              memories,
+            )}
           </span>
         </div>
       )}

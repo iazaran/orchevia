@@ -155,6 +155,8 @@ export function normalizePathInput(value: string): string {
   if (!text.startsWith('file://')) return text;
   let rest = text.slice('file://'.length);
   if (rest.startsWith('localhost')) rest = rest.slice('localhost'.length);
+  // `file://server/share/a.pdf` names another computer: left as typed.
+  if (!rest.startsWith('/')) return text;
   let decoded: string;
   try {
     decoded = decodeURIComponent(rest);
@@ -163,6 +165,29 @@ export function normalizePathInput(value: string): string {
   }
   // `file:///C:/Users/me/a.txt` names `C:/Users/me/a.txt`.
   return /^\/[A-Za-z]:[/\\]/.test(decoded) ? decoded.slice(1) : decoded;
+}
+
+/**
+ * Run input values with every file or folder input's path cleaned. `exact`
+ * holds paths the system picker returned, kept as they are: a file name may
+ * really end in a space.
+ */
+export function cleanPathInputs(
+  workflow: Pick<Workflow, 'inputs'>,
+  values: Record<string, string>,
+  exact: Record<string, string> = {},
+): Record<string, string> {
+  const out = { ...values };
+  for (const input of workflow.inputs ?? []) {
+    const value = out[input.name];
+    if (
+      inputPathKind(input) !== null &&
+      value !== undefined &&
+      exact[input.name] !== value
+    )
+      out[input.name] = normalizePathInput(value);
+  }
+  return out;
 }
 
 /** Bounds mirror Rust `MAX_INPUT_*`. */

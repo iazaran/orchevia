@@ -87,10 +87,9 @@ import {
   type RunFeedback,
 } from './feedback';
 import {
+  cleanPathInputs,
   inputChoiceProblem,
-  inputPathKind,
   isPublicationStep,
-  normalizePathInput,
   type WorkflowNode,
 } from './workflow';
 import {
@@ -1263,6 +1262,9 @@ class MockBackend implements Backend {
     );
     if (structural.length) throw new Error(structural.map((i) => i.message).join(' '));
     const effectiveInputs = { ...mockInputDefaults(wf.definition), ...(inputs ?? {}) };
+    // A file or folder is a clean path before anything checks it (the
+    // desktop app also spells out `~` and refuses a full path that is not there).
+    Object.assign(effectiveInputs, cleanPathInputs(wf.definition, effectiveInputs));
     for (const input of wf.definition.inputs ?? []) {
       if (input.required && !(effectiveInputs[input.name] ?? '').trim())
         throw new Error(`Workflow input '${input.name}' is required.`);
@@ -1273,11 +1275,6 @@ class MockBackend implements Backend {
         (o) => o.trim() === (effectiveInputs[input.name] ?? '').trim(),
       );
       if (named !== undefined) effectiveInputs[input.name] = named.trim();
-      // A file or folder is stored as a clean path (the desktop app also
-      // spells out `~/` and refuses a full path that is not there).
-      const path = effectiveInputs[input.name];
-      if (inputPathKind(input) !== null && path !== undefined)
-        effectiveInputs[input.name] = normalizePathInput(path);
     }
     const contextIssues = validateWorkflowLocal(wf.definition).filter(
       (issue) =>
@@ -3345,7 +3342,6 @@ class MockBackend implements Backend {
         : promptTemplate,
     );
     if (
-      profile.adapter !== 'custom' &&
       !supportsProfileControls(profile.adapter) &&
       new TextEncoder().encode(effectivePrompt).length > 120 * 1024
     ) {

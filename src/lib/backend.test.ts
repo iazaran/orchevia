@@ -1378,6 +1378,32 @@ it('maps the roles for work beyond code to the Maker until they have a profile',
   }
 });
 
+it('exports and imports every built-in template, whatever roles it uses', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  for (const id of ['translate-document', 'research-report', 'image-set']) {
+    const json = await backend.exportTemplate(id, true);
+    const imported = await backend.importTemplate(json);
+    expect(
+      imported.workflow.nodes
+        .filter((n) => n.type === 'agent')
+        .map((n) => n.config.agentRole)
+        .filter((role) => role !== undefined),
+    ).not.toHaveLength(0);
+  }
+});
+
+it('refuses a required file input that is blank once cleaned', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Paths');
+  workflow.inputs = [{ name: 'doc', kind: 'file', required: true }];
+  await backend.saveWorkflow(workflow);
+  await expect(backend.runWorkflow(workflow.id, { doc: "''" })).rejects.toThrow(
+    "Workflow input 'doc' is required.",
+  );
+});
+
 it('stores a file input as a clean path when a run starts', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();

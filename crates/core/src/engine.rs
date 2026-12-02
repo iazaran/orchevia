@@ -916,9 +916,20 @@ impl Engine {
                 continue;
             }
             if let Some(value) = merged.get_mut(&input.name) {
+                // A full path that is there is kept exactly (the system
+                // picker's choice, even a name ending in a space).
+                if std::path::Path::new(value.as_str()).is_absolute()
+                    && std::path::Path::new(value.as_str()).exists()
+                {
+                    continue;
+                }
                 let mut path = crate::workflow::normalize_path_input(value);
-                if let (Some(rest), Some(home)) = (path.strip_prefix("~/"), home.as_ref()) {
-                    path = home.join(rest).to_string_lossy().into_owned();
+                if let Some(home) = home.as_ref() {
+                    if path == "~" {
+                        path = home.to_string_lossy().into_owned();
+                    } else if let Some(rest) = path.strip_prefix("~/") {
+                        path = home.join(rest).to_string_lossy().into_owned();
+                    }
                 }
                 *value = path;
             }
@@ -8073,12 +8084,19 @@ mod tests {
         let home = crate::workspace::home_dir().unwrap();
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(home.join("orchevia-input.txt"), "x").unwrap();
-        start("path-home", "~/orchevia-input.txt", "").expect("home paths start");
+        start("path-home", "~/orchevia-input.txt", "~").expect("home paths start");
         let run = db.get_run("path-home").unwrap().unwrap();
         assert_eq!(
             run.inputs["doc"],
             home.join("orchevia-input.txt").to_string_lossy()
         );
+        assert_eq!(run.inputs["out"], home.to_string_lossy());
+        // A picked file whose name ends in a space is that file, not its sibling.
+        let spaced = dir.path().join("notes.txt ");
+        std::fs::write(&spaced, "x").unwrap();
+        start("path-exact", &spaced.to_string_lossy(), "").expect("the file is there");
+        let run = db.get_run("path-exact").unwrap().unwrap();
+        assert_eq!(run.inputs["doc"], spaced.to_string_lossy());
     }
 
     #[tokio::test]

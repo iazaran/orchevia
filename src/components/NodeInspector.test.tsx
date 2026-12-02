@@ -682,6 +682,20 @@ it('edits an input’s label, help text, value kind and choices', async () => {
   expect(current()?.options).toEqual(['Friendly', 'Formal']);
   expect(current()).not.toHaveProperty('multiline');
   expect(screen.getByLabelText('Asks for')).toBeDisabled();
+  // An input saved with both a kind and choices can still be fixed here.
+  const clash = useAppStore
+    .getState()
+    .workflows.find((w) => w.id === stored.id)?.definition;
+  if (clash === undefined) throw new Error('workflow');
+  act(() => {
+    useAppStore.getState().updateActiveWorkflow({
+      ...clash,
+      inputs: [{ ...(clash.inputs?.[0] ?? { name: 'tone' }), kind: 'file' }],
+    });
+  });
+  expect(
+    screen.getByLabelText('Choices (one per line; blank allows any value)'),
+  ).toBeEnabled();
   // Clearing the help text removes the field rather than saving a blank.
   await user.clear(screen.getByLabelText('Help text'));
   expect(current()).not.toHaveProperty('description');

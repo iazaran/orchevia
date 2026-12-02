@@ -721,7 +721,8 @@ export function TemplatesView(): React.JSX.Element {
                 className="btn btn-primary"
                 disabled={
                   (needsRepository && useTarget.repoDir.trim() === '') ||
-                  unassignedRoles.length > 0
+                  unassignedRoles.length > 0 ||
+                  (useRoleMap === undefined && roleSteps.length > 0)
                 }
                 title={
                   needsRepository && useTarget.repoDir.trim() === ''

@@ -1457,7 +1457,10 @@ export function NodeInspector(): React.JSX.Element | null {
                     id={`input-options-${String(index)}`}
                     className="textarea"
                     rows={3}
-                    disabled={inputPathKind(input) !== null}
+                    // Still editable while an input has both, so the clash can be undone.
+                    disabled={
+                      inputPathKind(input) !== null && (input.options ?? []).length === 0
+                    }
                     value={input.options ?? []}
                     onChange={(lines) => {
                       setInput(

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import {
   createDefaultProfile,
@@ -475,12 +475,20 @@ export function OnboardingWizard({
         ? 'gpt-6.2-sol'
         : '');
 
+  // The saved choice fills the field until the user picks one here; a later
+  // profile refresh (re-detect, permissions) never overrides that pick.
+  const assistancePicked = useRef(false);
   useEffect(() => {
     let cancelled = false;
     void getBackend()
       .getSetting('workflow.assistanceProfileId')
       .then((id) => {
-        if (!cancelled && id !== null && profiles.some((p) => p.id === id))
+        if (
+          !cancelled &&
+          !assistancePicked.current &&
+          id !== null &&
+          profiles.some((p) => p.id === id)
+        )
           setAssistanceProfileId(id);
       })
       .catch((err: unknown) => {
@@ -562,6 +570,8 @@ export function OnboardingWizard({
         );
       } catch (err) {
         setMessage(errorMessage(err), 'error');
+        // What did save is listed now, so trying again adds only the rest.
+        await refreshAll().catch(() => undefined);
       } finally {
         setBusy(false);
       }
@@ -741,7 +751,10 @@ export function OnboardingWizard({
                 id="setup-assistance-profile"
                 className="input"
                 value={assistanceProfileId}
-                onChange={(e) => setAssistanceProfileId(e.target.value)}
+                onChange={(e) => {
+                  assistancePicked.current = true;
+                  setAssistanceProfileId(e.target.value);
+                }}
               >
                 <option value="">Configure a recommendation below</option>
                 {profiles.map((p) => (

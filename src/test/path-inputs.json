@@ -11,6 +11,8 @@
     ["'file:///home/me/a%20b.txt'", "/home/me/a b.txt"],
     ["file:///C:/Users/me/Sales%202026.xlsx", "C:/Users/me/Sales 2026.xlsx"],
     ["file:///home/me/100%.txt", "file:///home/me/100%.txt"],
+    ["file://nas/share/report.pdf", "file://nas/share/report.pdf"],
+    ["file://localhostfoo/x.pdf", "file://localhostfoo/x.pdf"],
     ["file:///home/me/%+1.txt", "file:///home/me/%+1.txt"],
     ["file:///home/me/%C3.txt", "file:///home/me/%C3.txt"],
     ["~/Documents/notes.md", "~/Documents/notes.md"],

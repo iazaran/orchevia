@@ -45,9 +45,11 @@ Feedback on 0.5.1:
   `generalPurpose`, applied in `resolve_role_defaults` and the mock's
   `roleMapDefault`. Those template steps used `implementation` before, so an
   existing setup instantiates every template unchanged.
-- [x] Templates: Blog Post, Launch Kit, Translate, captions and meeting summary
-  use `writer`; Research Report `researcher`; Spreadsheet Insights `analyst`;
-  Images from a Brief `designer`. Planning and review steps keep their roles.
+- [x] Templates: Blog Post, Launch Kit and Translate writing steps use
+  `writer`; Research Report `researcher`; Spreadsheet Insights `analyst`;
+  Images from a Brief `designer`. Only steps that used `implementation` moved,
+  so the fallback keeps every existing setup on the same profile; planning
+  steps (outlines, captions, the meeting summary) and reviews keep their roles.
 - [x] Labels (`ROLE_LABELS`): Planner, Maker, Quick reviewer, Thorough reviewer,
   Writer, Researcher, Analyst, Designer. Stored role ids are unchanged.
   Recommended names are `<CLI> — <label>`; the Designer recommendation is Codex
@@ -73,9 +75,9 @@ Feedback on 0.5.1:
   `gpt-6.1-terra`, `gpt-6-luna` (dropped `gpt-5.5`, retired for ChatGPT sign-in,
   and two names the docs do not list); Gemini CLI aliases; Antigravity slugs;
   OpenCode `provider/model`.
-- [x] Sixteen MCP setups (44): MarkItDown, Pandoc, Todoist, monday.com, Zapier;
+- [x] Fifteen MCP setups (43): MarkItDown, Pandoc, Todoist, monday.com, Zapier;
   Hugging Face, Canva, Replicate under a new **Media & design** category; Exa,
-  Firecrawl, Tavily, arXiv, Wikipedia, Google Maps; Chrome DevTools; Vercel.
+  Firecrawl, Tavily, arXiv, Wikipedia, Google Maps; Vercel.
   Hosted servers were checked for dynamic client registration, which
   `mcp-remote` needs. Tool argument names that are not published are left
   blank rather than guessed.
@@ -83,7 +85,32 @@ Feedback on 0.5.1:
   the local `@notionhq/notion-mcp-server` is no longer maintained. Servers
   saved from the old setup match its `legacy` entry and offer the update.
 
+### From the feature audit
+
+- [x] MCP Tool steps send each value as the type the tool's input schema asks
+  for (`mcp::coerce_arguments`, after one `tools/list` in the same session):
+  numbers, booleans, JSON lists and objects, and one plain value as a list of
+  one. Text, untyped properties and values that do not parse stay text.
+- [x] Chrome DevTools was dropped from the setups: every MCP Tool step starts a
+  fresh server and browser, so a page opened in one step is gone in the next.
+- [x] Ollama, LLM and Crush presets end with `--`, so a prompt starting with a
+  dash is not read as a flag; the profile editor warns when Model is set while
+  the first extra argument is a subcommand.
+- [x] Custom CLIs get the 120 KiB prompt check (Rust and mock).
+- [x] Draft inputs lose only the setting that cannot stay.
+- [x] The browser preview's workflow document import accepts every
+  well-known role; the mock cleans path inputs before the required check; the
+  Use dialog keys roles exactly as instantiation does; `~` alone is the home
+  folder.
+- [x] Wizard: a failed **Create recommended profiles** refreshes profiles
+  before a retry; a picked assistance profile survives profile refreshes.
+  Agents offers only roles no profile takes.
+
 ## Left out on purpose
+
+- A step folder inside a hidden or build folder of the workflow's repository
+  (`/r/.worktrees/x`) shows no files: the 0.5.1 walk skips hidden folders by
+  design. Changing which folders a run lists is its own change.
 
 - ElevenLabs (local server archived; hosted server has no dynamic client
   registration), HubSpot and Asana v2 (no dynamic client registration),

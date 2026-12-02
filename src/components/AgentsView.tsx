@@ -93,11 +93,13 @@ export function AgentsView(): React.JSX.Element {
 
   const toolById = (id: string): boolean => tools.some((t) => t.id === id && t.installed);
   // A profile for every kind of work templates do, on the CLIs installed here.
+  // Only roles no profile takes yet: a second reviewer on another CLI is a
+  // wizard recommendation, not something missing.
   const suggestions = suggestedProfiles(
     profiles,
     BUILTIN_ADAPTERS.filter((id) => toolById(id)),
     'claude',
-  );
+  ).filter((p) => !profiles.some((existing) => existing.role === p.role));
   const [addingSuggested, setAddingSuggested] = useState(false);
   const addSuggested = (): void => {
     setAddingSuggested(true);
@@ -902,10 +904,21 @@ function ProfileEditor({
           </select>
           {form.adapter === 'custom' && (
             <span className="field-hint">
-              Contract: your extra args first, prompt as the final argument, --model only
-              when set. Effort is ignored (CLI default applies).
+              Runs: the program, then --model when Model is set, then your extra
+              arguments, then the prompt as the final argument. Effort is ignored (CLI
+              default applies).
             </span>
           )}
+          {form.adapter === 'custom' &&
+            (form.model ?? '').trim() !== '' &&
+            form.extraArgs[0] !== undefined &&
+            !form.extraArgs[0].startsWith('-') && (
+              <span className="field-hint field-hint-warn" role="note">
+                --model comes before “{form.extraArgs[0]}”. CLIs whose model flag belongs
+                after a subcommand (Ollama, Crush, Factory Droid, Goose, Kiro CLI) need
+                Model empty: put the model in the extra arguments instead.
+              </span>
+            )}
         </div>
         <div className="field">
           <label className="field-label" htmlFor="prof-role">

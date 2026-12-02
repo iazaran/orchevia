@@ -100,7 +100,8 @@ impl WorkflowInput {
 /// A path as typed or pasted, cleaned the same way on both sides
 /// (`normalizePathInput` in `workflow.ts`): trimmed, one pair of surrounding
 /// quotes removed (file managers copy `'/my file.pdf'`), and a `file://` URI
-/// turned into its path. A URI that does not decode stays as it was.
+/// for this computer turned into its path. A URI that does not decode, or
+/// names another computer, stays as it was.
 pub fn normalize_path_input(value: &str) -> String {
     let mut text = value.trim();
     for quote in ['\'', '"'] {
@@ -113,6 +114,11 @@ pub fn normalize_path_input(value: &str) -> String {
         return text.to_string();
     };
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    // `file://server/share/a.pdf` names another computer: left as typed, so
+    // it never turns into a relative path on this one.
+    if !rest.starts_with('/') {
+        return text.to_string();
+    }
     let Some(decoded) = percent_decode(rest) else {
         return text.to_string();
     };

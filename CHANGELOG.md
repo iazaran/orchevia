@@ -36,11 +36,11 @@ and more AI CLIs and MCP setups.
   next to the seven from before. Model suggestions now cover Claude
   (Opus/Sonnet/Haiku 5.5, Fable 5.2), Codex (GPT-6.2 Sol and Astra), Gemini CLI,
   Antigravity and OpenCode.
-- **Sixteen more MCP setups (44 in all).** MarkItDown (PDF, Word, PowerPoint,
+- **Fifteen more MCP setups (43 in all).** MarkItDown (PDF, Word, PowerPoint,
   Excel, images and audio as Markdown) and Pandoc for documents; Hugging Face,
   Canva and Replicate in a new **Media & design** group; Exa (no account),
   Firecrawl, Tavily, arXiv, Wikipedia and Google Maps for research; Todoist,
-  monday.com and Zapier; Chrome DevTools and Vercel.
+  monday.com and Zapier; and Vercel.
 
 ### Changed
 
@@ -58,6 +58,25 @@ and more AI CLIs and MCP setups.
 - **Notion connects to Notion's hosted server** with browser sign-in. Its local
   server is no longer maintained; a server saved from the old setup is offered
   the update in Environment.
+- **MCP Tool values take the type the tool asks for.** Values are still typed
+  as text, but a tool whose input schema asks for a number, true/false, a list
+  or an object now gets `5`, `true`, `["a","b"]` or `{"k":1}` as that type,
+  and one plain value as a list of one. Before, every value arrived as text,
+  so tools with a count, a flag or a list of URLs could not be called.
+
+### Fixed
+
+- **Setup wizard.** Trying **Create recommended profiles** again after an
+  error no longer saves the profiles that did save a second time, and the
+  workflow assistance profile you picked no longer goes back to the saved one
+  when the wizard re-detects tools or changes permissions.
+- **Custom CLIs and long prompts.** A prompt over 120 KiB for a Custom CLI
+  profile now gets the same clear message as the other CLIs that take the
+  prompt as an argument, instead of failing to start.
+- **Drafted inputs.** A drafted workflow input with a setting that cannot be
+  kept loses only that setting, not its help text and choices as well.
+- **Importing workflows in the browser preview** accepts every role, as the
+  desktop app does.
 
 ### Dependencies
 

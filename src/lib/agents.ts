@@ -188,7 +188,7 @@ export const CUSTOM_CLI_PRESETS: CustomCliPreset[] = [
     id: 'ollama',
     name: 'Ollama (local models)',
     executable: 'ollama',
-    extraArgs: ['run', 'gemma4', '--hidethinking', '--nowordwrap'],
+    extraArgs: ['run', 'gemma4', '--hidethinking', '--nowordwrap', '--'],
     install: 'curl -fsSL https://ollama.com/install.sh | sh',
     notes:
       'Runs a model on this computer: no account, nothing leaves it. Replace gemma4 with a model you pulled (ollama pull <model>) and leave Model empty. It answers in text only and cannot read or write files, so use it for drafts, summaries and translations whose answer is the step output.',
@@ -197,7 +197,7 @@ export const CUSTOM_CLI_PRESETS: CustomCliPreset[] = [
     id: 'llm',
     name: 'LLM',
     executable: 'llm',
-    extraArgs: ['--no-stream'],
+    extraArgs: ['--no-stream', '--'],
     install: 'uv tool install llm',
     notes:
       'Asks one model and prints its answer: OpenAI, Anthropic, Gemini or local Ollama models through plugins (llm install llm-anthropic). Set keys with llm keys set first. Model works here. Text only: no files or commands.',
@@ -206,10 +206,10 @@ export const CUSTOM_CLI_PRESETS: CustomCliPreset[] = [
     id: 'crush',
     name: 'Crush',
     executable: 'crush',
-    extraArgs: ['run', '--quiet'],
+    extraArgs: ['run', '--quiet', '--'],
     install: 'npm install -g @charmland/crush',
     notes:
-      'Runs crush run with your configured provider (or a local Ollama or LM Studio model). It edits files and runs commands without asking, so use it in folders you trust. Leave Model empty: add -m provider/model after run instead.',
+      'Runs crush run with your configured provider (or a local Ollama or LM Studio model). It edits files and runs commands without asking, so use it in folders you trust. Leave Model empty: add -m provider/model after run instead. The closing -- keeps a prompt that starts with a dash from reading as a flag.',
   },
   {
     id: 'droid',
