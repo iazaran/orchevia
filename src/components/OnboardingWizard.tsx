@@ -611,7 +611,8 @@ export function OnboardingWizard({
             <ul className="wizard-points">
               <li>
                 <strong>Agents.</strong> Claude Code, Codex, Gemini CLI and others, each
-                with a role: planning, implementation, review.
+                with a kind of work: planning, making, writing, research, data, images or
+                review.
               </li>
               <li>
                 <strong>Connections.</strong> GitHub and MCP servers such as Jira, Slack
