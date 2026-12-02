@@ -8,7 +8,12 @@ import {
   AGENT_SETUP_GUIDE,
   AGENT_SIGN_IN,
   BUILTIN_ADAPTERS,
-  recommendedProfiles,
+  ROLE_FALLBACKS,
+  ROLE_LABELS,
+  ROLE_PURPOSES,
+  SUGGESTED_ROLES,
+  profileOptionLabel,
+  suggestedProfiles,
   supportsEffort,
   type AdapterKind,
   type AgentProfile,
@@ -467,7 +472,7 @@ export function OnboardingWizard({
     (assistanceAdapter === 'claude'
       ? 'fable'
       : assistanceAdapter === 'codex'
-        ? 'gpt-6.1-sol'
+        ? 'gpt-6.2-sol'
         : '');
 
   useEffect(() => {
@@ -492,37 +497,8 @@ export function OnboardingWizard({
       : profiles.find(
           (p) => p.role === 'workflowAssistance' && p.adapter === assistanceAdapter,
         );
-  const missingProfiles = (): AgentProfile[] => {
-    const recommended = recommendedProfiles(profiles).filter(
-      (p) => p.role !== 'workflowAssistance',
-    );
-    if (detectedAgents.length === 0) return recommended;
-    const usable = recommended.filter((p) =>
-      detectedAgents.some((id) => id === p.adapter),
-    );
-    const covered = new Set(
-      [...profiles, ...usable]
-        .filter((p) => detectedAgents.some((id) => id === p.adapter))
-        .map((p) => p.role),
-    );
-    for (const [role, label] of [
-      ['planning', 'Planning'],
-      ['implementation', 'Implementation'],
-      ['fastReview', 'Fast review'],
-      ['deepReview', 'Deep review'],
-      ['workflowGenerator', 'Workflow generator'],
-      ['generalPurpose', 'General purpose'],
-    ] as const) {
-      if (covered.has(role)) continue;
-      const adapter = detectedAgents[0] ?? assistanceAdapter;
-      usable.push({
-        ...createDefaultProfile(adapter),
-        name: `${ADAPTER_LABELS[adapter]} — ${label}`,
-        role,
-      });
-    }
-    return usable;
-  };
+  const missingProfiles = (): AgentProfile[] =>
+    suggestedProfiles(profiles, detectedAgents, assistanceAdapter);
   const needsProfiles = missingProfiles().length > 0 || existingAssistant === undefined;
 
   const installed = (id: string): boolean =>
@@ -729,26 +705,29 @@ export function OnboardingWizard({
           <>
             <p className="field-hint">
               AI Agent nodes <strong>require</strong> a profile — without one the workflow
-              fails validation. Templates, samples, and the generator expect these roles:
-              planning, implementation, fast + deep review, workflow generation and
-              assistance.
+              fails validation. Templates, samples and the generator ask for these kinds
+              of work. Each profile is named for its work, not for code: a Maker can make
+              a document or an image as well as code, and any step can use any profile.
             </p>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-              {[
-                'planning',
-                'implementation',
-                'fastReview',
-                'deepReview',
-                'workflowGenerator',
-                'workflowAssistance',
-              ].map((role) => {
+              {[...SUGGESTED_ROLES, 'workflowAssistance' as const].map((role) => {
                 const covered = profiles.some((p) => p.role === role);
+                const borrowed = covered
+                  ? undefined
+                  : (ROLE_FALLBACKS[role] ?? []).find((f) =>
+                      profiles.some((p) => p.role === f),
+                    );
                 return (
                   <span
                     key={role}
                     className={`status-pill ${covered ? 'status-succeeded' : 'status-paused'}`}
+                    title={
+                      borrowed === undefined
+                        ? ROLE_PURPOSES[role]
+                        : `${ROLE_PURPOSES[role]} Until a profile takes it, its steps use your ${ROLE_LABELS[borrowed]} profile.`
+                    }
                   >
-                    {covered ? '✓' : '·'} {role}
+                    {covered ? '✓' : '·'} {ROLE_LABELS[role]}
                   </span>
                 );
               })}
@@ -766,7 +745,7 @@ export function OnboardingWizard({
                 <option value="">Configure a recommendation below</option>
                 {profiles.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({p.adapter})
+                    {profileOptionLabel(p)}
                   </option>
                 ))}
               </select>

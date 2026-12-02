@@ -90,7 +90,7 @@ describe('agent profile permissions', () => {
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     // Cancelling the confirmation keeps the narrower setting.
     const confirm = await screen.findByRole('alertdialog');
-    expect(confirm).toHaveTextContent("Give 'Claude — Implementation' full access?");
+    expect(confirm).toHaveTextContent("Give 'Claude — Maker' full access?");
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('allowedTools');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
@@ -295,7 +295,7 @@ describe('agent profile browser', () => {
     expect(screen.getByText(/run Claude Code with --chrome/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     const confirm = await screen.findByRole('alertdialog');
-    expect(confirm).toHaveTextContent("Let 'Claude — Implementation' use your browser?");
+    expect(confirm).toHaveTextContent("Let 'Claude — Maker' use your browser?");
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect(await backend.listAgentProfiles()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
@@ -376,5 +376,64 @@ describe('agent profile browser', () => {
       expect(await backend.listAgentProfiles()).toHaveLength(1);
     });
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+});
+
+describe('profiles for every kind of work', () => {
+  it('offers the missing ones on the CLI found here, named for the work', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const maker = await backend.saveAgentProfile({
+      ...createDefaultProfile('claude'),
+      role: 'implementation',
+    });
+    useAppStore.setState({
+      profiles: await backend.listAgentProfiles(),
+      adapters: [],
+      tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+      knownFolders: [],
+    });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    expect(screen.getByText(/Claude Code · Maker role/)).toBeInTheDocument();
+    const section = screen.getByRole('region', {
+      name: 'Profiles for every kind of work',
+    });
+    expect(section).toHaveTextContent('Writer, Researcher, Analyst, Designer');
+    expect(screen.getByRole('region', { name: 'More AI CLIs' })).toBeInTheDocument();
+    await user.click(within(section).getByRole('button', { name: /^Add \d+ profiles$/ }));
+    await waitFor(async () => {
+      const names = (await backend.listAgentProfiles()).map((p) => p.name);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          maker.name,
+          'Claude Code — Writer',
+          'Claude Code — Researcher',
+          'Claude Code — Analyst',
+          'Claude Code — Designer',
+        ]),
+      );
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: 'Profiles for every kind of work' }),
+      ).toBeNull(),
+    );
+  });
+
+  it('names each role for its work in the profile editor', async () => {
+    __setMockBackendForTests();
+    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    const role = screen.getByLabelText('Role (default mapping)');
+    expect(within(role).getByRole('option', { name: 'Designer' })).toHaveValue(
+      'designer',
+    );
+    await user.selectOptions(role, 'designer');
+    expect(
+      screen.getByText(/Images, illustrations and other visual work\./),
+    ).toBeInTheDocument();
   });
 });

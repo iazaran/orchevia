@@ -632,7 +632,7 @@ it('marks a step as publishing, and keeps GitHub writes publishing by default', 
   expect(config('pr')?.publishes).toBeUndefined();
 });
 
-it('edits an input’s label, help text, long-text flag and choices', async () => {
+it('edits an input’s label, help text, value kind and choices', async () => {
   const user = (await import('@testing-library/user-event')).default.setup();
   const backend = __setMockBackendForTests();
   const workflow = createEmptyWorkflow('Details');
@@ -655,7 +655,7 @@ it('edits an input’s label, help text, long-text flag and choices', async () =
   await user.type(screen.getByLabelText('Label in the start form'), 'Tone');
   await user.type(screen.getByLabelText('Help text'), 'How it should sound');
   await user.click(screen.getByLabelText('Required'));
-  await user.click(screen.getByLabelText('Long text (a brief, notes, a list)'));
+  await user.selectOptions(screen.getByLabelText('Asks for'), 'long');
   const current = (): Record<string, unknown> | undefined =>
     useAppStore.getState().workflows.find((w) => w.id === stored.id)?.definition
       .inputs?.[0] as Record<string, unknown> | undefined;
@@ -666,13 +666,22 @@ it('edits an input’s label, help text, long-text flag and choices', async () =
     required: true,
     multiline: true,
   });
-  await user.click(screen.getByLabelText('Long text (a brief, notes, a list)'));
+  // A file input drops long text, and takes no choices.
+  await user.selectOptions(screen.getByLabelText('Asks for'), 'file');
+  expect(current()).toMatchObject({ kind: 'file' });
+  expect(current()).not.toHaveProperty('multiline');
+  expect(
+    screen.getByLabelText('Choices (one per line; blank allows any value)'),
+  ).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText('Asks for'), 'text');
+  expect(current()).not.toHaveProperty('kind');
   await user.type(
     screen.getByLabelText('Choices (one per line; blank allows any value)'),
     'Friendly{enter}Formal',
   );
   expect(current()?.options).toEqual(['Friendly', 'Formal']);
   expect(current()).not.toHaveProperty('multiline');
+  expect(screen.getByLabelText('Asks for')).toBeDisabled();
   // Clearing the help text removes the field rather than saving a blank.
   await user.clear(screen.getByLabelText('Help text'));
   expect(current()).not.toHaveProperty('description');

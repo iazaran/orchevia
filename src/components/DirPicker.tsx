@@ -1,10 +1,68 @@
 import { useState } from 'react';
 import { useDraftText } from './DraftText';
 
-function isDesktop(): boolean {
+export function isDesktop(): boolean {
   return (
     typeof window !== 'undefined' &&
     ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)
+  );
+}
+
+/**
+ * Browse… for a folder or a file with the system picker (Tauri dialog
+ * plugin). Files are never filtered by type: agents read far more than text.
+ * Renders nothing in the browser preview, where no native dialog exists.
+ */
+export function BrowseButton({
+  pick,
+  value,
+  onPicked,
+  disabled = false,
+  label,
+}: {
+  pick: 'folder' | 'file';
+  /** The current value; the picker opens there when it is a full path. */
+  value?: string;
+  onPicked: (path: string) => void;
+  disabled?: boolean;
+  /** Accessible name, e.g. "Browse for Document to translate". */
+  label?: string;
+}): React.JSX.Element | null {
+  const [busy, setBusy] = useState(false);
+  if (!isDesktop()) return null;
+  const browse = (): void => {
+    setBusy(true);
+    void (async () => {
+      try {
+        const { open } = await import('@tauri-apps/plugin-dialog');
+        const current = (value ?? '').trim();
+        const selected = await open({
+          directory: pick === 'folder',
+          multiple: false,
+          ...(current.startsWith('/') || /^[A-Za-z]:[\\/]/.test(current)
+            ? { defaultPath: current }
+            : {}),
+        });
+        if (typeof selected === 'string' && selected !== '') onPicked(selected);
+      } catch {
+        // No dialog available: the path can still be typed.
+      } finally {
+        setBusy(false);
+      }
+    })();
+  };
+  return (
+    <button
+      type="button"
+      className="btn"
+      style={{ whiteSpace: 'nowrap' }}
+      disabled={busy || disabled}
+      onClick={browse}
+      title={`Choose a ${pick} with the system picker`}
+      {...(label === undefined ? {} : { 'aria-label': label })}
+    >
+      {busy ? '…' : 'Browse…'}
+    </button>
   );
 }
 
@@ -34,28 +92,8 @@ export function DirPicker({
   /** Rewrite a picked path before it is stored (e.g. relative to a folder). */
   fromPicked?: (path: string) => string;
 }): React.JSX.Element {
-  const [busy, setBusy] = useState(false);
   // Callers store the path trimmed; keep a typed space (`My Repo`) visible.
   const [shown, setDraft] = useDraftText(value, (text) => text.trim());
-
-  const browse = (): void => {
-    setBusy(true);
-    void (async () => {
-      try {
-        const { open } = await import('@tauri-apps/plugin-dialog');
-        const selected = await open({ directory: pick === 'folder', multiple: false });
-        if (typeof selected === 'string' && selected !== '') {
-          const path = fromPicked ? fromPicked(selected) : selected;
-          onChange(path);
-          onPicked?.(path);
-        }
-      } catch {
-        // No dialog available (browser mock): user types the path.
-      } finally {
-        setBusy(false);
-      }
-    })();
-  };
 
   return (
     <div className="field">
@@ -73,17 +111,14 @@ export function DirPicker({
             onChange(e.target.value);
           }}
         />
-        {isDesktop() && (
-          <button
-            className="btn"
-            style={{ whiteSpace: 'nowrap' }}
-            disabled={busy}
-            onClick={browse}
-            title={`Choose a ${pick} with the system picker`}
-          >
-            {busy ? '…' : 'Browse…'}
-          </button>
-        )}
+        <BrowseButton
+          pick={pick}
+          onPicked={(selected) => {
+            const path = fromPicked ? fromPicked(selected) : selected;
+            onChange(path);
+            onPicked?.(path);
+          }}
+        />
       </div>
     </div>
   );

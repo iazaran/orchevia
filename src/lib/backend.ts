@@ -86,7 +86,13 @@ import {
   type FeedbackStatus,
   type RunFeedback,
 } from './feedback';
-import { inputChoiceProblem, isPublicationStep, type WorkflowNode } from './workflow';
+import {
+  inputChoiceProblem,
+  inputPathKind,
+  isPublicationStep,
+  normalizePathInput,
+  type WorkflowNode,
+} from './workflow';
 import {
   encodeDocument,
   decodeDocument,
@@ -122,6 +128,7 @@ import {
   resolveForRun,
   browserArgs,
   PERMISSION_DEFAULT_SETTING,
+  withRoleFallbacks,
   type AdapterInfo,
   type AgentProfile,
   type AppPermissionDefault,
@@ -1266,6 +1273,11 @@ class MockBackend implements Backend {
         (o) => o.trim() === (effectiveInputs[input.name] ?? '').trim(),
       );
       if (named !== undefined) effectiveInputs[input.name] = named.trim();
+      // A file or folder is stored as a clean path (the desktop app also
+      // spells out `~/` and refuses a full path that is not there).
+      const path = effectiveInputs[input.name];
+      if (inputPathKind(input) !== null && path !== undefined)
+        effectiveInputs[input.name] = normalizePathInput(path);
     }
     const contextIssues = validateWorkflowLocal(wf.definition).filter(
       (issue) =>
@@ -3835,7 +3847,7 @@ class MockBackend implements Backend {
         )?.[1];
       if (role) roles[role] = p.value;
     }
-    return roles;
+    return withRoleFallbacks(roles);
   }
   async listTemplates(): Promise<{
     builtin: WorkflowTemplate[];

@@ -18,13 +18,16 @@ import {
 } from '../lib/run-controls';
 import {
   inputChoiceProblem,
+  inputPathKind,
   issueNodeLabel,
+  normalizePathInput,
   validateWorkflowLimits,
   type ValidationIssue,
   type Workflow,
   type WorkflowLimits,
 } from '../lib/workflow';
 import { JsonEditor } from './JsonEditor';
+import { BrowseButton } from './DirPicker';
 import { memoryNameKey, resolveRunMemoryName, type Memory } from '../lib/run-memory';
 
 /** What the memory field means for this run, in one sentence. */
@@ -144,10 +147,17 @@ export function StartRunDialog({
         setSetupIssues(blocking);
         return;
       }
+      // Paths are sent as paths: no quotes, no file:// (the run does the same).
+      const values = { ...inputs };
       for (const input of workflow.inputs ?? []) {
-        if (input.required && !inputs[input.name]?.trim())
+        const value = values[input.name];
+        if (inputPathKind(input) !== null && value !== undefined)
+          values[input.name] = normalizePathInput(value);
+      }
+      for (const input of workflow.inputs ?? []) {
+        if (input.required && !values[input.name]?.trim())
           throw new Error(`Input '${input.name}' is required.`);
-        const choice = inputChoiceProblem(input, inputs[input.name] ?? '');
+        const choice = inputChoiceProblem(input, values[input.name] ?? '');
         if (choice !== null) throw new Error(choice);
       }
       let options: RunOptions;
@@ -165,13 +175,13 @@ export function StartRunDialog({
         if (ignoreSaved) overrides.ignoreSavedLimits = true;
         // Throws on a name that cannot be one. Sent only when it differs from
         // the workflow's own, so a blank choice means "no memory" for this run.
-        resolveRunMemoryName(workflow, memory, inputs);
+        resolveRunMemoryName(workflow, memory, values);
         if (memory.trim() !== (workflow.defaults?.memory ?? '').trim())
           overrides.memory = memory.trim();
         options = overrides;
       }
       validateRunOptions(workflow, options);
-      await onStart(inputs, options);
+      await onStart(values, options);
       onClose();
     })()
       .catch((e: unknown) => setError(errorMessage(e)))
@@ -218,8 +228,12 @@ export function StartRunDialog({
         const id = `start-run-input-${input.name}`;
         const hintId = `${id}-hint`;
         const options = input.options ?? [];
+        const pathKind = inputPathKind(input);
         const isExpanded =
-          input.multiline === true || expanded[input.name] === true || value.length > 80;
+          pathKind === null &&
+          (input.multiline === true ||
+            expanded[input.name] === true ||
+            value.length > 80);
         const described =
           input.description !== undefined && input.description.trim() !== ''
             ? { 'aria-describedby': hintId }
@@ -231,7 +245,7 @@ export function StartRunDialog({
                 {input.label ?? input.name}
                 {input.required ? ' (required)' : ''}
               </label>
-              {options.length === 0 && input.multiline !== true && (
+              {options.length === 0 && input.multiline !== true && pathKind === null && (
                 <button
                   className="btn btn-ghost btn-inline"
                   aria-expanded={isExpanded}
@@ -278,6 +292,35 @@ export function StartRunDialog({
                   </option>
                 ))}
               </select>
+            ) : pathKind !== null ? (
+              <div className="path-input-row">
+                <input
+                  id={id}
+                  className="input"
+                  value={value}
+                  placeholder={
+                    input.default !== undefined && input.default.trim() !== ''
+                      ? input.default
+                      : `Full path to the ${pathKind}`
+                  }
+                  disabled={busy}
+                  spellCheck={false}
+                  onChange={(e) => setInput(input.name, e.target.value)}
+                  onBlur={() => {
+                    // A pasted file manager URI or quoted path becomes the path.
+                    const clean = normalizePathInput(value);
+                    if (clean !== value) setInput(input.name, clean);
+                  }}
+                  {...described}
+                />
+                <BrowseButton
+                  pick={pathKind}
+                  value={value}
+                  disabled={busy}
+                  label={`Browse for ${input.label ?? input.name}`}
+                  onPicked={(path) => setInput(input.name, path)}
+                />
+              </div>
             ) : isExpanded ? (
               <textarea
                 id={id}

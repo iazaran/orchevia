@@ -1,0 +1,65 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  inputPathKind,
+  inputSettingsProblem,
+  inputValueKind,
+  normalizePathInput,
+  createEmptyWorkflow,
+} from './workflow';
+import { decodeDocument } from './workflow-document';
+
+const fixture = JSON.parse(readFileSync('src/test/path-inputs.json', 'utf8')) as {
+  cases: [string, string][];
+};
+
+describe('file and folder inputs (v0.5.2)', () => {
+  it('cleans pasted paths exactly like the desktop app', () => {
+    expect(fixture.cases.length).toBeGreaterThan(10);
+    for (const [input, expected] of fixture.cases)
+      expect(normalizePathInput(input), JSON.stringify(input)).toBe(expected);
+  });
+
+  it('reports the same settings problems as Rust', () => {
+    const base = { name: 'tone' };
+    expect(
+      inputSettingsProblem({ ...base, kind: 'file', description: 'Any.' }),
+    ).toBeNull();
+    expect(inputSettingsProblem({ ...base, kind: ' folder ' })).toBeNull();
+    expect(inputSettingsProblem({ ...base, kind: 'image' })).toBe(
+      "Input 'tone' asks for 'image'; use file, folder or leave it as text.",
+    );
+    expect(inputSettingsProblem({ ...base, kind: 'file', options: ['a.md'] })).toBe(
+      "Input 'tone' asks for a file, so it cannot also offer choices.",
+    );
+    expect(inputSettingsProblem({ ...base, kind: 'folder', multiline: true })).toBe(
+      "Input 'tone' asks for a folder, so it cannot also be long text.",
+    );
+  });
+
+  it('reads the kind the editor shows', () => {
+    expect(inputPathKind({ name: 'a', kind: 'file' })).toBe('file');
+    expect(inputPathKind({ name: 'a', kind: 'image' })).toBeNull();
+    expect(inputValueKind({ name: 'a' })).toBe('text');
+    expect(inputValueKind({ name: 'a', multiline: true })).toBe('long');
+    expect(inputValueKind({ name: 'a', kind: 'folder' })).toBe('folder');
+    expect(inputValueKind({ name: 'a', kind: 'image' })).toBe('unknown');
+  });
+
+  it('keeps the kind through a workflow document and refuses a wrong type', () => {
+    const workflow = {
+      ...createEmptyWorkflow('Docs'),
+      inputs: [{ name: 'doc', kind: 'file' }],
+    };
+    expect(decodeDocument(JSON.stringify(workflow), [], {}).inputs).toEqual([
+      { name: 'doc', kind: 'file' },
+    ]);
+    expect(() =>
+      decodeDocument(
+        JSON.stringify({ ...workflow, inputs: [{ name: 'doc', kind: 1 }] }),
+        [],
+        {},
+      ),
+    ).toThrow(/kind/);
+  });
+});

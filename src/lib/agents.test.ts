@@ -20,6 +20,13 @@ import {
   permissionLevels,
   readPermissionDefault,
   withAppDefault,
+  profileOptionLabel,
+  roleLabel,
+  suggestedProfiles,
+  withRoleFallbacks,
+  ROLE_LABELS,
+  ROLE_PURPOSES,
+  WELL_KNOWN_ROLES,
   type AdapterKind,
 } from './agents';
 
@@ -183,7 +190,7 @@ describe('prompt composition', () => {
 });
 
 describe('recommendations', () => {
-  it('matches the eight configured models and preserves custom profiles', () => {
+  it('matches the configured models and preserves custom profiles', () => {
     const profiles = recommendedProfiles([]);
     expect(profiles.map((p) => p.model)).toEqual([
       'opus',
@@ -192,9 +199,31 @@ describe('recommendations', () => {
       'fable',
       'fable',
       'fable',
-      'gpt-6.1-sol',
+      'gpt-6.2-sol',
       'opus',
+      'opus',
+      'fable',
+      'opus',
+      undefined,
     ]);
+    // Names say the kind of work, never that a profile is only for code.
+    expect(profiles.map((p) => p.name)).toEqual([
+      'Claude Code — Maker',
+      'Claude Code — Quick reviewer',
+      'Claude Code — Planner',
+      'Claude Code — Workflow generator',
+      'Claude Code — Thorough reviewer',
+      'Claude Code — Workflow assistance',
+      'Codex — Thorough reviewer',
+      'Claude — General purpose',
+      'Claude Code — Writer',
+      'Claude Code — Researcher',
+      'Claude Code — Analyst',
+      'Codex — Designer',
+    ]);
+    expect(profiles.every((p) => !/implement|code review|coding/i.test(p.name))).toBe(
+      true,
+    );
     expect(profiles.filter((p) => p.role === 'deepReview')).toHaveLength(2);
     expect(
       profiles.every(
@@ -230,6 +259,69 @@ describe('recommendations', () => {
     expect(
       recommendedProfiles([profiles[4]!]).filter((p) => p.role === 'deepReview'),
     ).toHaveLength(1);
+  });
+});
+
+describe('roles for every kind of work', () => {
+  it('labels and describes every well-known role', () => {
+    for (const role of WELL_KNOWN_ROLES) {
+      expect(ROLE_LABELS[role]).not.toBe('');
+      expect(ROLE_PURPOSES[role]).toMatch(/\.$/);
+    }
+    expect(roleLabel('writer')).toBe('Writer');
+    expect(roleLabel('custom-role')).toBe('custom-role');
+  });
+
+  it('falls back to the Maker until a profile takes a new role', () => {
+    expect(withRoleFallbacks({ implementation: 'maker', writer: 'pen' })).toEqual({
+      implementation: 'maker',
+      writer: 'pen',
+      researcher: 'maker',
+      analyst: 'maker',
+      designer: 'maker',
+    });
+    expect(withRoleFallbacks({ generalPurpose: 'any' })).toMatchObject({
+      designer: 'any',
+    });
+    // Code roles never borrow another role's profile.
+    expect(withRoleFallbacks({ implementation: 'maker' })).not.toHaveProperty(
+      'deepReview',
+    );
+  });
+
+  it('suggests a profile for each uncovered kind of work on the installed CLI', () => {
+    const maker = { ...createDefaultProfile('claude'), role: 'implementation' };
+    const suggested = suggestedProfiles([maker], ['claude'], 'claude');
+    expect(suggested.map((p) => p.role)).toEqual([
+      'fastReview',
+      'planning',
+      'workflowGenerator',
+      'deepReview',
+      'generalPurpose',
+      'writer',
+      'researcher',
+      'analyst',
+      'designer',
+    ]);
+    // Without Codex here, the designer runs on Claude Code with its default model.
+    expect(suggested.find((p) => p.role === 'designer')).toMatchObject({
+      adapter: 'claude',
+      name: 'Claude Code — Designer',
+    });
+    expect(suggestedProfiles([...suggested, maker], ['claude'], 'claude')).toEqual([]);
+  });
+
+  it('shows a profile with its CLI and model', () => {
+    expect(
+      profileOptionLabel({
+        ...createDefaultProfile('claude'),
+        name: 'Pen',
+        model: 'opus',
+      }),
+    ).toBe('Pen (Claude Code · opus)');
+    expect(profileOptionLabel({ ...createDefaultProfile('codex'), name: 'Art' })).toBe(
+      'Art (Codex)',
+    );
   });
 });
 

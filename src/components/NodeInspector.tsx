@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { getBackend } from '../lib/backend';
-import { ADAPTER_LABELS, referencedVariables } from '../lib/agents';
+import { ADAPTER_LABELS, profileOptionLabel, referencedVariables } from '../lib/agents';
 import { parseCondition, renderCondition, type ConditionOp } from '../lib/conditions';
 import {
   NODE_KIND_META,
@@ -11,6 +11,8 @@ import {
   setWorkflowMemory,
   memoryNameProblem,
   commandModeBlocker,
+  inputPathKind,
+  inputValueKind,
   isPublicationStep,
   toCommandMode,
   toScriptMode,
@@ -1292,7 +1294,8 @@ export function NodeInspector(): React.JSX.Element | null {
                 | 'description'
                 | 'required'
                 | 'multiline'
-                | 'options',
+                | 'options'
+                | 'kind',
             ): WorkflowInput =>
               Object.fromEntries(
                 Object.entries(input).filter(([k]) => k !== key),
@@ -1364,6 +1367,7 @@ export function NodeInspector(): React.JSX.Element | null {
                       ? ` · ${String(input.options.length)} choices`
                       : ''}
                     {input.multiline === true ? ' · long text' : ''}
+                    {input.kind !== undefined ? ` · ${input.kind.trim()}` : ''}
                     {input.required === true ? ' · required' : ''}
                   </summary>
                   <label className="field-label" htmlFor={`input-label-${String(index)}`}>
@@ -1404,21 +1408,45 @@ export function NodeInspector(): React.JSX.Element | null {
                     />
                     Required
                   </label>
-                  <label className="field-hint" style={{ display: 'flex', gap: 6 }}>
-                    <input
-                      type="checkbox"
-                      checked={input.multiline === true}
-                      disabled={(input.options ?? []).length > 0}
-                      onChange={(e) => {
-                        setInput(
-                          e.target.checked
-                            ? { ...input, multiline: true }
-                            : without('multiline'),
-                        );
-                      }}
-                    />
-                    Long text (a brief, notes, a list)
+                  <label className="field-label" htmlFor={`input-value-${String(index)}`}>
+                    Asks for
                   </label>
+                  <select
+                    id={`input-value-${String(index)}`}
+                    className="input"
+                    value={inputValueKind(input)}
+                    disabled={(input.options ?? []).length > 0}
+                    title={
+                      (input.options ?? []).length > 0
+                        ? 'An input with choices asks for one of them'
+                        : undefined
+                    }
+                    onChange={(e) => {
+                      const rest = Object.fromEntries(
+                        Object.entries(input).filter(
+                          ([k]) => k !== 'multiline' && k !== 'kind',
+                        ),
+                      ) as unknown as WorkflowInput;
+                      const next = e.target.value;
+                      setInput(
+                        next === 'long'
+                          ? { ...rest, multiline: true }
+                          : next === 'file' || next === 'folder'
+                            ? { ...rest, kind: next }
+                            : rest,
+                      );
+                    }}
+                  >
+                    <option value="text">Text</option>
+                    <option value="long">Long text (a brief, notes, a list)</option>
+                    <option value="file">A file (any type, with Browse)</option>
+                    <option value="folder">A folder (with Browse)</option>
+                    {inputValueKind(input) === 'unknown' && (
+                      <option value="unknown" disabled>
+                        Unknown: {input.kind}
+                      </option>
+                    )}
+                  </select>
                   <label
                     className="field-label"
                     htmlFor={`input-options-${String(index)}`}
@@ -1429,6 +1457,7 @@ export function NodeInspector(): React.JSX.Element | null {
                     id={`input-options-${String(index)}`}
                     className="textarea"
                     rows={3}
+                    disabled={inputPathKind(input) !== null}
                     value={input.options ?? []}
                     onChange={(lines) => {
                       setInput(
@@ -1459,7 +1488,8 @@ export function NodeInspector(): React.JSX.Element | null {
           </button>
           <span className="field-hint">
             The start form asks for these at ▶ Run time: a choice list for inputs with
-            choices, a text area for long text, and your help text under each field.
+            choices, a text area for long text, a Browse button for a file or folder, and
+            your help text under each field.
           </span>
         </div>
       </aside>
@@ -1799,7 +1829,7 @@ export function NodeInspector(): React.JSX.Element | null {
                 )}
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} ({p.adapter})
+                  {profileOptionLabel(p)}
                 </option>
               ))}
             </select>

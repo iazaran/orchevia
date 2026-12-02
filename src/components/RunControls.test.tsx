@@ -634,3 +634,72 @@ it('shows Choose… for a blank required choice instead of a choice it will not 
   expect(screen.getByLabelText('size (required)')).toHaveValue('');
   expect(screen.getByRole('option', { name: 'Choose…' })).toBeInTheDocument();
 });
+
+const pickFile = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: pickFile }));
+
+it('asks for a file with Browse and sends a pasted file URI as its path', async () => {
+  const workflow = createEmptyWorkflow('Translate');
+  workflow.inputs = [
+    {
+      name: 'file',
+      label: 'Document to translate',
+      kind: 'file',
+      required: true,
+      description: 'Any document.',
+    },
+    { name: 'notes', label: 'Notes', kind: 'file', default: '' },
+  ];
+  const start = vi.fn().mockResolvedValue(undefined);
+  const { unmount } = render(
+    <StartRunDialog
+      workflow={workflow}
+      initialDryRun={false}
+      onStart={start}
+      onClose={() => undefined}
+    />,
+  );
+  const field = screen.getByLabelText('Document to translate (required)');
+  expect(field.tagName).toBe('INPUT');
+  expect(field).toHaveAttribute('placeholder', 'Full path to the file');
+  // A path is one line: no Expand toggle, and no Browse in the browser preview.
+  expect(screen.queryByRole('button', { name: /Expand/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Browse/ })).toBeNull();
+  fireEvent.change(field, { target: { value: "'file:///home/me/My%20Report.docx'" } });
+  fireEvent.blur(field);
+  expect(field).toHaveValue('/home/me/My Report.docx');
+  fireEvent.change(field, { target: { value: 'file:///home/me/Sales%202026.xlsx' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  await waitFor(() =>
+    expect(start).toHaveBeenCalledWith(
+      { file: '/home/me/Sales 2026.xlsx', notes: '' },
+      {},
+    ),
+  );
+  unmount();
+
+  // In the desktop app, Browse opens the system picker for any file type.
+  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  try {
+    pickFile.mockResolvedValue('/home/me/Talk.mp4');
+    render(
+      <StartRunDialog
+        workflow={workflow}
+        initialDryRun={false}
+        onStart={start}
+        onClose={() => undefined}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Browse for Document to translate' }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText('Document to translate (required)')).toHaveValue(
+        '/home/me/Talk.mp4',
+      ),
+    );
+    expect(pickFile).toHaveBeenCalledWith({ directory: false, multiple: false });
+  } finally {
+    delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  }
+});

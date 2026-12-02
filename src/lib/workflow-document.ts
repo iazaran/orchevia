@@ -289,6 +289,7 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
       stringField(item, 'description');
       boolField(item, 'multiline');
       stringsField(item, 'options');
+      stringField(item, 'kind');
     }
   }
 }

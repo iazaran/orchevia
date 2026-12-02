@@ -1344,6 +1344,56 @@ it('resolves same-role profiles in native binary name order', async () => {
   expect((await backend.roleMapDefault()).fastReview).toBe(nativeFirst.id);
 });
 
+it('maps the roles for work beyond code to the Maker until they have a profile', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const maker = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    role: 'implementation',
+  });
+  const writer = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'Pen',
+    role: 'writer',
+  });
+  expect(await backend.roleMapDefault()).toEqual({
+    implementation: maker.id,
+    writer: writer.id,
+    researcher: maker.id,
+    analyst: maker.id,
+    designer: maker.id,
+  });
+  // So every built-in template still instantiates with only a Maker.
+  const map = await backend.roleMapDefault();
+  for (const id of ['translate-document', 'spreadsheet-insights', 'image-set']) {
+    const { workflow } = await backend.instantiateTemplate(id, true, {
+      ...map,
+      planning: maker.id,
+      deepReview: maker.id,
+    });
+    for (const node of workflow.nodes.filter((n) => n.type === 'agent'))
+      expect([maker.id, writer.id], `${id} ${node.id}`).toContain(
+        node.config.agentProfileId,
+      );
+  }
+});
+
+it('stores a file input as a clean path when a run starts', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Paths');
+  workflow.inputs = [{ name: 'doc', kind: 'file' }, { name: 'note' }];
+  await backend.saveWorkflow(workflow);
+  const { runId } = await backend.runWorkflow(workflow.id, {
+    doc: "'file:///home/me/A%20B.pdf'",
+    note: "'kept as typed'",
+  });
+  expect((await backend.getRun(runId))?.inputs).toEqual({
+    doc: '/home/me/A B.pdf',
+    note: "'kept as typed'",
+  });
+});
+
 it('runs the built-in ticket implementation with simulated ticket aliases', async () => {
   const backend = __setMockBackendForTests();
   const profile = createDefaultProfile('claude');
