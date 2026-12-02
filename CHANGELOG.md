@@ -66,6 +66,13 @@ and more AI CLIs and MCP setups.
 
 ### Fixed
 
+- **Ticket steps on the Jira & Confluence setup.** They sent the issue key as
+  `key` and `issueKey`, but that server's `jira_get_issue` asks for
+  `issue_key`, so loading a ticket failed. A Ticket step now sends the key
+  under the name the tool declares.
+- **Social Video Cuts** writes each cut to a new file and renames it into
+  place, so an earlier cut picked as the video is never cut down to nothing,
+  and it refuses to write through a link.
 - **Setup wizard.** Trying **Create recommended profiles** again after an
   error no longer saves the profiles that did save a second time, and the
   workflow assistance profile you picked no longer goes back to the saved one

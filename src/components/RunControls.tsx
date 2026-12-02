@@ -308,7 +308,10 @@ export function StartRunDialog({
                     // A pasted file manager URI or quoted path becomes the path.
                     if (picked[input.name] === value) return;
                     const clean = normalizePathInput(value);
-                    if (clean !== value) setInput(input.name, clean);
+                    if (clean === value) return;
+                    // Cleaned once: Start sends it as it now reads.
+                    setPicked((current) => ({ ...current, [input.name]: clean }));
+                    setInput(input.name, clean);
                   }}
                   {...described}
                 />

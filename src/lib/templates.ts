@@ -137,7 +137,8 @@ export function templateRoleSteps(
     if (
       node.type !== 'agent' ||
       role.trim() === '' ||
-      (node.config.agentProfileId ?? '') !== ''
+      // A blank id is no profile, as instantiation reads it.
+      (node.config.agentProfileId ?? '').trim() !== ''
     )
       continue;
     const label = node.label ?? node.id;

@@ -1052,6 +1052,9 @@ fn image_set() -> Template {
 /// `{{input.duration}}` seconds, scaled to cover `w`×`h` and cropped to it.
 /// Inputs reach the script as arguments, never inside its text, and the
 /// video must be a local file (a pasted URL would make FFmpeg connect to it).
+/// The cut is written to a fresh hidden part file and renamed into place, so
+/// an earlier cut picked as the input is never truncated, and no link is
+/// ever written through.
 fn video_cut(id: &str, x: f64, label: &str, w: u32, h: u32, file: &str) -> Node {
     let script = format!(
         r#"set -eu
@@ -1060,7 +1063,9 @@ if [ ! -f "$src" ]; then echo "No video file at $1" >&2; exit 1; fi
 if [ -L cuts ]; then echo "cuts is a link; refusing to write through it" >&2; exit 1; fi
 mkdir -p cuts
 if [ -L cuts/{file} ]; then echo "cuts/{file} is a link; refusing to write through it" >&2; exit 1; fi
-ffmpeg -hide_banner -loglevel error -y -ss "$2" -t "$3" -i "$src" -vf "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}" -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 23 -c:a aac -movflags +faststart cuts/{file}
+rm -f -- cuts/.part-{file}
+ffmpeg -hide_banner -loglevel error -n -ss "$2" -t "$3" -i "$src" -vf "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}" -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 23 -c:a aac -movflags +faststart cuts/.part-{file}
+mv -f -- cuts/.part-{file} cuts/{file}
 echo "Wrote cuts/{file}""#
     );
     let mut step = command(
@@ -1098,7 +1103,9 @@ if [ ! -f "$src" ]; then echo "No video file at $1" >&2; exit 1; fi
 if [ -L cuts ]; then echo "cuts is a link; refusing to write through it" >&2; exit 1; fi
 mkdir -p cuts
 if [ -L cuts/thumbnail.jpg ]; then echo "cuts/thumbnail.jpg is a link; refusing to write through it" >&2; exit 1; fi
-ffmpeg -hide_banner -loglevel error -y -ss "$2" -i "$src" -frames:v 1 -q:v 2 cuts/thumbnail.jpg
+rm -f -- cuts/.part-thumbnail.jpg
+ffmpeg -hide_banner -loglevel error -n -ss "$2" -i "$src" -frames:v 1 -q:v 2 cuts/.part-thumbnail.jpg
+mv -f -- cuts/.part-thumbnail.jpg cuts/thumbnail.jpg
 echo "Wrote cuts/thumbnail.jpg""#,
                 "orchevia",
                 "{{input.video}}",

@@ -106,7 +106,27 @@ Feedback on 0.5.1:
   before a retry; a picked assistance profile survives profile refreshes.
   Agents offers only roles no profile takes.
 
+### From the reviews
+
+- [x] Ticket steps send the Jira key under the name the tool's schema
+  declares (`issue_key` for mcp-atlassian), or under every common name when
+  the server lists no schema; `call_first_listed` hands the builder the
+  picked tool's schema.
+- [x] Video cuts: a fresh `.part-` file per output, `ffmpeg -n`, then `mv`.
+- [x] Coercion accepts integral floats for integers and finds list items in
+  `anyOf` / `oneOf`; `~//a` stays under home; dry runs never stat paths;
+  TypeScript trims paths and kinds with Unicode White_Space like Rust.
+- [x] Agents offers profiles only once a built-in CLI is found; editing a
+  server on an older setup says so above the current guide.
+
 ## Left out on purpose
+
+- MCP discovery has no budget of its own: a server that answers calls but
+  stalls on `tools/list` uses the step's timeout. Servers must answer
+  `tools/list`, so this waits for a real case.
+- Two runs copying different files of the same name into one folder at the
+  same moment could share a name; one run per workspace folder already
+  keeps this from happening there.
 
 - A step folder inside a hidden or build folder of the workflow's repository
   (`/r/.worktrees/x`) shows no files: the 0.5.1 walk skips hidden folders by

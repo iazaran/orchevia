@@ -917,8 +917,10 @@ impl Engine {
             }
             if let Some(value) = merged.get_mut(&input.name) {
                 // A full path that is there is kept exactly (the system
-                // picker's choice, even a name ending in a space).
-                if std::path::Path::new(value.as_str()).is_absolute()
+                // picker's choice, even a name ending in a space). Dry runs
+                // never look at the disk.
+                if !options.dry_run
+                    && std::path::Path::new(value.as_str()).is_absolute()
                     && std::path::Path::new(value.as_str()).exists()
                 {
                     continue;
@@ -928,6 +930,8 @@ impl Engine {
                     if path == "~" {
                         path = home.to_string_lossy().into_owned();
                     } else if let Some(rest) = path.strip_prefix("~/") {
+                        // `~//a` is `~/a`: an absolute rest would replace home.
+                        let rest = rest.trim_start_matches('/');
                         path = home.join(rest).to_string_lossy().into_owned();
                     }
                 }
@@ -8084,7 +8088,7 @@ mod tests {
         let home = crate::workspace::home_dir().unwrap();
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(home.join("orchevia-input.txt"), "x").unwrap();
-        start("path-home", "~/orchevia-input.txt", "~").expect("home paths start");
+        start("path-home", "~//orchevia-input.txt", "~").expect("home paths start");
         let run = db.get_run("path-home").unwrap().unwrap();
         assert_eq!(
             run.inputs["doc"],

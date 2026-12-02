@@ -125,9 +125,17 @@ export interface WorkflowInput {
 export const INPUT_KINDS = ['file', 'folder'] as const;
 export type InputPathKind = (typeof INPUT_KINDS)[number];
 
+/**
+ * Rust's `str::trim`: Unicode White_Space only. JavaScript's `trim` also
+ * removes U+FEFF and keeps U+0085, so paths and kinds use this instead.
+ */
+function trimLikeRust(text: string): string {
+  return text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+}
+
 /** `file` or `folder` when the input names a path (Rust `path_kind`). */
 export function inputPathKind(input: WorkflowInput): InputPathKind | null {
-  const kind = (input.kind ?? '').trim();
+  const kind = trimLikeRust(input.kind ?? '');
   return INPUT_KINDS.find((k) => k === kind) ?? null;
 }
 
@@ -145,10 +153,10 @@ export function inputValueKind(
  * A URI that does not decode stays as it was.
  */
 export function normalizePathInput(value: string): string {
-  let text = value.trim();
+  let text = trimLikeRust(value);
   for (const quote of ["'", '"']) {
     if (text.length >= 2 && text.startsWith(quote) && text.endsWith(quote)) {
-      text = text.slice(1, -1).trim();
+      text = trimLikeRust(text.slice(1, -1));
       break;
     }
   }
@@ -201,7 +209,7 @@ export function inputSettingsProblem(input: WorkflowInput): string | null {
   if (input.kind !== undefined) {
     const kind = inputPathKind(input);
     if (kind === null)
-      return `Input '${name}' asks for '${input.kind.trim()}'; use file, folder or leave it as text.`;
+      return `Input '${name}' asks for '${trimLikeRust(input.kind)}'; use file, folder or leave it as text.`;
     if ((input.options ?? []).length > 0)
       return `Input '${name}' asks for a ${kind}, so it cannot also offer choices.`;
     if (input.multiline === true)

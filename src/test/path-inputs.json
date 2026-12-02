@@ -18,6 +18,8 @@
     ["~/Documents/notes.md", "~/Documents/notes.md"],
     ["notes/plan.md", "notes/plan.md"],
     ["", ""],
-    ["''", ""]
+    ["''", ""],
+    ["﻿/home/me/a.txt", "﻿/home/me/a.txt"],
+    ["/home/me/a.txt", "/home/me/a.txt"]
   ]
 }

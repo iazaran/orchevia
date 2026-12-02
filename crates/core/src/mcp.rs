@@ -229,8 +229,17 @@ fn typed_value(
     let parsed = serde_json::from_str::<Value>(text.trim()).ok();
     let allows = |t: &str| types.contains(&t);
     match &parsed {
-        Some(Value::Number(n)) if allows("number") || (allows("integer") && !n.is_f64()) => {
-            return parsed;
+        Some(Value::Number(_)) if allows("number") => return parsed,
+        // JSON Schema counts 2.0 as an integer.
+        Some(Value::Number(n)) if allows("integer") => {
+            if n.is_i64() || n.is_u64() {
+                return parsed;
+            }
+            if let Some(f) = n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 9.0e15) {
+                // Below 2^53 the float is exact, so the cast is too.
+                #[allow(clippy::cast_possible_truncation)]
+                return Some(Value::from(f as i64));
+            }
         }
         Some(Value::Bool(_)) if allows("boolean") => return parsed,
         Some(Value::Array(_)) if allows("array") => return parsed,
@@ -238,8 +247,9 @@ fn typed_value(
         _ => {}
     }
     if allows("array") && !text.trim().is_empty() {
-        // One plain value is a list of one, typed like the list's items.
-        let items = property.get("items").map(schema_types).unwrap_or_default();
+        // One plain value is a list of one, typed like the list's items
+        // (the list's own, or those of the anyOf / oneOf choice that is a list).
+        let items = array_items(property).map(schema_types).unwrap_or_default();
         let item = if items.is_empty() || items.contains(&"string") {
             None
         } else {
@@ -252,9 +262,25 @@ fn typed_value(
     None
 }
 
+/// The `items` schema of a property that is a list, directly or as one of
+/// its `anyOf` / `oneOf` choices.
+fn array_items(property: &serde_json::Value) -> Option<&serde_json::Value> {
+    if let Some(items) = property.get("items") {
+        return Some(items);
+    }
+    ["anyOf", "oneOf"].iter().find_map(|key| {
+        property
+            .get(*key)
+            .and_then(serde_json::Value::as_array)?
+            .iter()
+            .find(|choice| schema_types(choice).contains(&"array"))
+            .and_then(array_items)
+    })
+}
+
 /// Call the first of `candidates` the server lists, in one session: start,
 /// list tools, pick, call. `arguments` builds the call's arguments for the
-/// tool picked. A server that cannot list its tools (or lists none) gets the
+/// tool picked, given its input schema when the server listed one. A server that cannot list its tools (or lists none) gets the
 /// `fallback` tool called anyway, if given; one that lists tools without any
 /// candidate gets an error naming them. Ticket steps use it to read Jira and
 /// Shortcut servers alike.
@@ -262,7 +288,9 @@ pub fn call_first_listed(
     config: &McpServerConfig,
     candidates: &[&str],
     fallback: Option<&str>,
-    arguments: impl FnOnce(&str) -> Result<serde_json::Value, String> + Send + 'static,
+    arguments: impl FnOnce(&str, Option<&serde_json::Value>) -> Result<serde_json::Value, String>
+        + Send
+        + 'static,
     timeout: Duration,
     cancel: &Arc<AtomicBool>,
 ) -> Result<McpCallResult, String> {
@@ -292,7 +320,11 @@ pub fn call_first_listed(
                 wanted.join(", ")
             )));
         };
-        let args = match arguments(&tool) {
+        let schema = listed
+            .iter()
+            .find(|t| t.name == tool)
+            .and_then(|t| t.input_schema.as_ref());
+        let args = match arguments(&tool, schema) {
             Ok(args) => args,
             Err(e) => return Ok(Err(e)),
         };
@@ -1026,7 +1058,7 @@ done
             &config,
             &["stories-get-by-id", "jira_get_issue"],
             None,
-            |tool| Ok(serde_json::json!({ "tool": tool })),
+            |tool, _| Ok(serde_json::json!({ "tool": tool })),
             Duration::from_secs(10),
             &cancel_flag(),
         )
@@ -1037,7 +1069,7 @@ done
             &config,
             &["stories-get-by-id"],
             None,
-            |_| Ok(serde_json::json!({})),
+            |_, _| Ok(serde_json::json!({})),
             Duration::from_secs(10),
             &cancel_flag(),
         );
@@ -1051,7 +1083,7 @@ done
             &config,
             &["stories-get-by-id"],
             Some("jira_get_issue"),
-            |_| Ok(serde_json::json!({})),
+            |_, _| Ok(serde_json::json!({})),
             Duration::from_secs(10),
             &cancel_flag(),
         );
@@ -1075,7 +1107,7 @@ done"#,
             &unlisted,
             &["stories-get-by-id"],
             Some("jira_get_issue"),
-            |tool| Ok(serde_json::json!({ "tool": tool })),
+            |tool, _| Ok(serde_json::json!({ "tool": tool })),
             Duration::from_secs(10),
             &cancel_flag(),
         )
@@ -1098,6 +1130,7 @@ done"#,
                 "options": {"type": "object"},
                 "either": {"anyOf": [{"type": "number"}, {"type": "string"}]},
                 "maybe": {"type": ["integer", "null"]},
+                "pages": {"anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "null"}]},
                 "free": {}
             }
         });
@@ -1111,6 +1144,7 @@ done"#,
             "options": "{\"depth\": 2}",
             "either": "3",
             "maybe": "4",
+            "pages": "7",
             "free": "[1]",
             "unknown": "1"
         });
@@ -1126,6 +1160,7 @@ done"#,
                 "options": {"depth": 2},
                 "either": "3",
                 "maybe": 4,
+                "pages": [7],
                 "free": "[1]",
                 "unknown": "1"
             })
@@ -1134,6 +1169,7 @@ done"#,
         let more = serde_json::json!({
             "urls": "[\"https://a.example\", \"https://b.example\"]",
             "limit": "1.5",
+            "maybe": "2.0",
             "exact": "yes",
             "options": "depth=2",
             "urls_blank": ""
@@ -1143,6 +1179,7 @@ done"#,
             serde_json::json!({
                 "urls": ["https://a.example", "https://b.example"],
                 "limit": "1.5",
+                "maybe": 2,
                 "exact": "yes",
                 "options": "depth=2",
                 "urls_blank": ""

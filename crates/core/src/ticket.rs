@@ -130,12 +130,12 @@ impl JiraMcpSource {
             let jira_key = jira_key.clone();
             let jira_tool = jira_tool.clone();
             let input = input.to_string();
-            move |tool: &str| {
+            move |tool: &str, schema: Option<&serde_json::Value>| {
                 if tool == jira_tool {
                     if jira_key.len() > 60 {
                         return Err("Ticket key is too long.".to_string());
                     }
-                    return Ok(serde_json::json!({ "key": jira_key, "issueKey": jira_key }));
+                    return Ok(jira_key_arguments(&jira_key, schema));
                 }
                 match story {
                     Some(id) => Ok(serde_json::json!({ "storyPublicId": id })),
@@ -166,6 +166,24 @@ impl JiraMcpSource {
         };
         Ok((ticket, result.tool))
     }
+}
+
+/// Names Jira servers give the issue key argument: mcp-atlassian's
+/// `issue_key` (the Jira & Confluence setup), then other servers' spellings.
+const JIRA_KEY_FIELDS: [&str; 4] = ["issue_key", "issueKey", "key", "issueIdOrKey"];
+
+/// The issue key under the name the tool's input schema declares; without a
+/// schema naming one, under every common name.
+fn jira_key_arguments(key: &str, schema: Option<&serde_json::Value>) -> serde_json::Value {
+    let declared = schema
+        .and_then(|s| s.get("properties"))
+        .and_then(serde_json::Value::as_object);
+    if let Some(field) =
+        declared.and_then(|props| JIRA_KEY_FIELDS.iter().find(|f| props.contains_key(**f)))
+    {
+        return serde_json::json!({ *field: key });
+    }
+    serde_json::json!({ "issue_key": key, "issueKey": key, "key": key })
 }
 
 /// A Shortcut story's number in a ticket input: `123`, `#123`, `sc-123`, or
@@ -416,6 +434,25 @@ fn snippet(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_issue_key_goes_under_the_name_the_tool_declares() {
+        let schema = |field: &str| serde_json::json!({"type": "object", "properties": {field: {"type": "string"}}});
+        // mcp-atlassian's jira_get_issue (the Jira & Confluence setup).
+        assert_eq!(
+            jira_key_arguments("DEV-1", Some(&schema("issue_key"))),
+            serde_json::json!({"issue_key": "DEV-1"})
+        );
+        assert_eq!(
+            jira_key_arguments("DEV-1", Some(&schema("issueKey"))),
+            serde_json::json!({"issueKey": "DEV-1"})
+        );
+        // A server that did not say: every common name.
+        assert_eq!(
+            jira_key_arguments("DEV-1", None),
+            serde_json::json!({"issue_key": "DEV-1", "issueKey": "DEV-1", "key": "DEV-1"})
+        );
+    }
 
     #[test]
     fn ticket_key_accepts_keys_and_jira_urls() {
