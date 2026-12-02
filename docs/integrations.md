@@ -130,8 +130,11 @@ provenance, and treats tool-level `isError` as node failure. Disabled or
 missing servers fail validation; imported workflows never auto-invoke.
 Generation discovers enabled servers' tool names and required argument keys
 before drafting; when discovery fails, the prompt asks for a setup gate
-instead of a fabricated MCP method. The node currently accepts string argument values, so complex
-schema inputs need manual handling.
+instead of a fabricated MCP method. Argument values are typed as text. Since 0.5.2 the
+step lists the server's tools first and sends each value as the type the tool's input
+schema asks for when it reads as one: `5` for a number, `true` for true/false,
+`["a","b"]` or a single value for a list, `{"key": 1}` for an object. Properties the
+schema allows as text, and values that do not read as the asked type, stay text.
 
 **Check server** (Environment, v0.2.0) checks one server when you click it: the
 program is found, it starts and completes the MCP handshake, it lists its tools, and
