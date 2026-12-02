@@ -140,7 +140,15 @@ pub fn call_tool(
     let server_name = config.name.clone();
     let result = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
         pipes.initialize()?;
-        pipes.call_tool(&tool_owned, &args_owned)
+        // The tool's own input schema says which values are numbers, lists
+        // or objects; a server that cannot list its tools gets text.
+        let listed = pipes.list_tools().unwrap_or_default();
+        let schema = listed
+            .iter()
+            .find(|t| t.name == tool_owned)
+            .and_then(|t| t.input_schema.as_ref());
+        let args = coerce_arguments(&args_owned, schema);
+        pipes.call_tool(&tool_owned, &args)
     });
     shutdown(child, group);
     let (is_error, text) =
@@ -152,6 +160,96 @@ pub fn call_tool(
         is_error,
         text,
     })
+}
+
+/// MCP Tool step values are text. A property the tool's input schema types
+/// as a number, an integer, true/false, a list or an object gets the value
+/// as that type when it reads as one (`5`, `true`, `["a","b"]`,
+/// `{"k":1}`), and a list also takes one plain value as its only item.
+/// Properties the schema allows as text, leaves untyped or does not name,
+/// and values that do not read as the type, stay the text they were.
+pub fn coerce_arguments(
+    arguments: &serde_json::Value,
+    schema: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    let (Some(args), Some(properties)) = (
+        arguments.as_object(),
+        schema
+            .and_then(|s| s.get("properties"))
+            .and_then(serde_json::Value::as_object),
+    ) else {
+        return arguments.clone();
+    };
+    let mut out = args.clone();
+    for (key, value) in &mut out {
+        let (Some(text), Some(property)) = (value.as_str(), properties.get(key)) else {
+            continue;
+        };
+        let types = schema_types(property);
+        if types.is_empty() || types.contains(&"string") {
+            continue;
+        }
+        if let Some(typed) = typed_value(text, &types, property) {
+            *value = typed;
+        }
+    }
+    serde_json::Value::Object(out)
+}
+
+/// The JSON types a schema property allows: `type` (one or a list), and the
+/// types of its `anyOf` / `oneOf` choices.
+fn schema_types(property: &serde_json::Value) -> Vec<&str> {
+    let mut types = Vec::new();
+    match property.get("type") {
+        Some(serde_json::Value::String(t)) => types.push(t.as_str()),
+        Some(serde_json::Value::Array(list)) => {
+            types.extend(list.iter().filter_map(serde_json::Value::as_str));
+        }
+        _ => {}
+    }
+    for key in ["anyOf", "oneOf"] {
+        for choice in property
+            .get(key)
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            types.extend(schema_types(choice));
+        }
+    }
+    types
+}
+
+fn typed_value(
+    text: &str,
+    types: &[&str],
+    property: &serde_json::Value,
+) -> Option<serde_json::Value> {
+    use serde_json::Value;
+    let parsed = serde_json::from_str::<Value>(text.trim()).ok();
+    let allows = |t: &str| types.contains(&t);
+    match &parsed {
+        Some(Value::Number(n)) if allows("number") || (allows("integer") && !n.is_f64()) => {
+            return parsed;
+        }
+        Some(Value::Bool(_)) if allows("boolean") => return parsed,
+        Some(Value::Array(_)) if allows("array") => return parsed,
+        Some(Value::Object(_)) if allows("object") => return parsed,
+        _ => {}
+    }
+    if allows("array") && !text.trim().is_empty() {
+        // One plain value is a list of one, typed like the list's items.
+        let items = property.get("items").map(schema_types).unwrap_or_default();
+        let item = if items.is_empty() || items.contains(&"string") {
+            None
+        } else {
+            typed_value(text, &items, &Value::Null)
+        };
+        return Some(Value::Array(vec![
+            item.unwrap_or_else(|| Value::String(text.to_string()))
+        ]));
+    }
+    None
 }
 
 /// Call the first of `candidates` the server lists, in one session: start,
@@ -984,6 +1082,111 @@ done"#,
         .expect("fallback");
         assert_eq!(fallback.tool, "jira_get_issue");
         assert_eq!(fallback.text, "called");
+    }
+
+    #[test]
+    fn values_take_the_type_the_tool_asks_for() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "limit": {"type": "integer"},
+                "score": {"type": "number"},
+                "exact": {"type": "boolean"},
+                "urls": {"type": "array", "items": {"type": "string"}},
+                "ids": {"type": "array", "items": {"type": "integer"}},
+                "options": {"type": "object"},
+                "either": {"anyOf": [{"type": "number"}, {"type": "string"}]},
+                "maybe": {"type": ["integer", "null"]},
+                "free": {}
+            }
+        });
+        let args = serde_json::json!({
+            "query": "42",
+            "limit": " 5 ",
+            "score": "0.5",
+            "exact": "true",
+            "urls": "https://example.com",
+            "ids": "7",
+            "options": "{\"depth\": 2}",
+            "either": "3",
+            "maybe": "4",
+            "free": "[1]",
+            "unknown": "1"
+        });
+        assert_eq!(
+            coerce_arguments(&args, Some(&schema)),
+            serde_json::json!({
+                "query": "42",
+                "limit": 5,
+                "score": 0.5,
+                "exact": true,
+                "urls": ["https://example.com"],
+                "ids": [7],
+                "options": {"depth": 2},
+                "either": "3",
+                "maybe": 4,
+                "free": "[1]",
+                "unknown": "1"
+            })
+        );
+        // A JSON list stays a list; what does not read as the type stays text.
+        let more = serde_json::json!({
+            "urls": "[\"https://a.example\", \"https://b.example\"]",
+            "limit": "1.5",
+            "exact": "yes",
+            "options": "depth=2",
+            "urls_blank": ""
+        });
+        assert_eq!(
+            coerce_arguments(&more, Some(&schema)),
+            serde_json::json!({
+                "urls": ["https://a.example", "https://b.example"],
+                "limit": "1.5",
+                "exact": "yes",
+                "options": "depth=2",
+                "urls_blank": ""
+            })
+        );
+        // No schema, or none with properties: the text as it was.
+        assert_eq!(coerce_arguments(&args, None), args);
+        assert_eq!(
+            coerce_arguments(&args, Some(&serde_json::json!({"type": "object"}))),
+            args
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_call_sends_values_typed_by_the_listed_schema() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // The server echoes the arguments it received.
+        let config = script_config(
+            &dir,
+            "typed",
+            r#"while IFS= read -r line; do
+  n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","capabilities":{}}}\n' "$n" ;;
+    *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"search","inputSchema":{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}}}}]}}\n' "$n" ;;
+    *'"method":"tools/call"'*)
+      case "$line" in
+        *'"limit":3'*) text=typed ;;
+        *) text=text ;;
+      esac
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"%s"}]}}\n' "$n" "$text" ;;
+  esac
+done"#,
+        );
+        let result = call_tool(
+            &config,
+            "search",
+            &serde_json::json!({"query": "cats", "limit": "3"}),
+            Duration::from_secs(10),
+            &cancel_flag(),
+        )
+        .expect("call");
+        assert_eq!(result.text, "typed");
     }
 
     #[cfg(unix)]
