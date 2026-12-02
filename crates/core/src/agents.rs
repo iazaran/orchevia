@@ -229,15 +229,7 @@ pub struct AgentRole(pub String);
 
 impl AgentRole {
     pub fn well_known() -> Vec<String> {
-        vec![
-            "planning".to_string(),
-            "implementation".to_string(),
-            "fastReview".to_string(),
-            "deepReview".to_string(),
-            "workflowGenerator".to_string(),
-            "workflowAssistance".to_string(),
-            "generalPurpose".to_string(),
-        ]
+        crate::workflow::well_known_roles()
     }
 }
 
@@ -984,7 +976,11 @@ pub fn build_text_agent_command(
     } = prepare(profile, rendered_prompt, node_working_dir)?;
     if matches!(
         profile.adapter,
-        AdapterKind::Muse | AdapterKind::OpenCode | AdapterKind::Antigravity | AdapterKind::Gemini
+        AdapterKind::Muse
+            | AdapterKind::OpenCode
+            | AdapterKind::Antigravity
+            | AdapterKind::Gemini
+            | AdapterKind::Custom
     ) && prompt.len() > MAX_ARG_PROMPT_BYTES
     {
         return Err(format!("{} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in 120 KiB.", profile.adapter.display_name()));
@@ -1306,6 +1302,14 @@ mod tests {
         };
         let error = build_agent_command(&profile, &"💬".repeat(32_000), None).unwrap_err();
         assert!(error.contains("prompt must fit in 120 KiB"), "{error}");
+        // A Custom CLI (Ollama, LLM…) gets the prompt as its last argument too.
+        let custom = AgentProfile {
+            adapter: AdapterKind::Custom,
+            executable: Some("ollama".into()),
+            ..claude_profile()
+        };
+        let error = build_agent_command(&custom, &"x".repeat(130 * 1024), None).unwrap_err();
+        assert!(error.contains("Custom CLI takes prompts"), "{error}");
     }
 
     #[test]

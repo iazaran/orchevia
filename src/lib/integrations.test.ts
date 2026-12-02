@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MCP_CATEGORIES,
   MCP_PRESETS,
   matchMcpPreset,
   mcpEnvSnippet,
   mcpSetupUpdate,
+  olderMcpSetup,
   presetsInUse,
   validateMcpServer,
 } from './integrations';
@@ -189,6 +191,64 @@ describe('MCP presets', () => {
       }),
     ).toBeNull();
     expect(mcpSetupUpdate({ ...old, command: 'my-jira', args: [] })).toBeNull();
+  });
+
+  it('offers a setup in every category, including media and design', () => {
+    expect(MCP_PRESETS).toHaveLength(43);
+    for (const category of MCP_CATEGORIES)
+      expect(
+        MCP_PRESETS.some((p) => p.category === category),
+        category,
+      ).toBe(true);
+    expect(
+      MCP_PRESETS.filter((p) => p.category === 'Media & design').map((p) => p.id),
+    ).toEqual(['hugging-face', 'canva', 'replicate']);
+    // Any file to Markdown, for agents reading documents of every kind.
+    expect(MCP_PRESETS.find((p) => p.id === 'markitdown')).toMatchObject({
+      command: 'uvx',
+      args: ['markitdown-mcp'],
+      auth: 'none',
+      readOnly: true,
+    });
+  });
+
+  it('moves a Notion server from the retired local package to the hosted one', () => {
+    const old = {
+      id: 'n',
+      name: 'Notion',
+      command: 'npx',
+      args: ['-y', '@notionhq/notion-mcp-server'],
+      enabled: true,
+    };
+    const update = mcpSetupUpdate(old);
+    expect(update?.preset.id).toBe('notion');
+    expect(update?.updated.args).toEqual([
+      '-y',
+      'mcp-remote',
+      'https://mcp.notion.com/mcp',
+    ]);
+    expect(update?.changes).toEqual([
+      {
+        what: 'command',
+        from: 'npx -y @notionhq/notion-mcp-server',
+        to: 'npx -y mcp-remote https://mcp.notion.com/mcp',
+      },
+    ]);
+    // The review says the tools are renamed and what the sign-in reaches.
+    expect(update?.note).toMatch(/notion-search.*chosen again/);
+    expect(update?.note).toMatch(/every page your Notion account can/);
+    // An update with nothing else to say carries no note.
+    expect(
+      mcpSetupUpdate({ ...old, name: 'Jira', command: 'uvx', args: ['mcp-atlassian'] })
+        ?.note,
+    ).toBeUndefined();
+    // The editor knows the server still runs the old setup.
+    expect(olderMcpSetup(old)?.note).toMatch(/notion-search/);
+    expect(olderMcpSetup(update?.updated ?? old)).toBeUndefined();
+    // A local server the user changed stays theirs.
+    expect(
+      matchMcpPreset({ command: 'npx', args: ['-y', '@notionhq/notion-mcp-server@2'] }),
+    ).toBeUndefined();
   });
 
   it('keeps every legacy setup unique and pointing at a real preset command', () => {

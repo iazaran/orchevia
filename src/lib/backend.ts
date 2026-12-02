@@ -86,7 +86,12 @@ import {
   type FeedbackStatus,
   type RunFeedback,
 } from './feedback';
-import { inputChoiceProblem, isPublicationStep, type WorkflowNode } from './workflow';
+import {
+  cleanPathInputs,
+  inputChoiceProblem,
+  isPublicationStep,
+  type WorkflowNode,
+} from './workflow';
 import {
   encodeDocument,
   decodeDocument,
@@ -122,6 +127,7 @@ import {
   resolveForRun,
   browserArgs,
   PERMISSION_DEFAULT_SETTING,
+  withRoleFallbacks,
   type AdapterInfo,
   type AgentProfile,
   type AppPermissionDefault,
@@ -1256,6 +1262,9 @@ class MockBackend implements Backend {
     );
     if (structural.length) throw new Error(structural.map((i) => i.message).join(' '));
     const effectiveInputs = { ...mockInputDefaults(wf.definition), ...(inputs ?? {}) };
+    // A file or folder is a clean path before anything checks it (the
+    // desktop app also spells out `~` and refuses a full path that is not there).
+    Object.assign(effectiveInputs, cleanPathInputs(wf.definition, effectiveInputs));
     for (const input of wf.definition.inputs ?? []) {
       if (input.required && !(effectiveInputs[input.name] ?? '').trim())
         throw new Error(`Workflow input '${input.name}' is required.`);
@@ -3333,7 +3342,6 @@ class MockBackend implements Backend {
         : promptTemplate,
     );
     if (
-      profile.adapter !== 'custom' &&
       !supportsProfileControls(profile.adapter) &&
       new TextEncoder().encode(effectivePrompt).length > 120 * 1024
     ) {
@@ -3835,7 +3843,7 @@ class MockBackend implements Backend {
         )?.[1];
       if (role) roles[role] = p.value;
     }
-    return roles;
+    return withRoleFallbacks(roles);
   }
   async listTemplates(): Promise<{
     builtin: WorkflowTemplate[];

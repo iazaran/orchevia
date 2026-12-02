@@ -122,3 +122,29 @@ export function instantiateTemplateLocal(
       .map((i) => i.message),
   };
 }
+
+/**
+ * The roles a template's Agent steps ask for, in step order, each with the
+ * labels of its steps: what the Use dialog offers a profile choice for.
+ */
+export function templateRoleSteps(
+  template: WorkflowTemplate,
+): { role: string; steps: string[] }[] {
+  const out: { role: string; steps: string[] }[] = [];
+  for (const node of template.workflow.nodes) {
+    // Keyed exactly as instantiation looks roles up.
+    const role = node.config.agentRole ?? '';
+    if (
+      node.type !== 'agent' ||
+      role.trim() === '' ||
+      // A blank id is no profile, as instantiation reads it.
+      (node.config.agentProfileId ?? '').trim() !== ''
+    )
+      continue;
+    const label = node.label ?? node.id;
+    const found = out.find((entry) => entry.role === role);
+    if (found === undefined) out.push({ role, steps: [label] });
+    else if (!found.steps.includes(label)) found.steps.push(label);
+  }
+  return out;
+}

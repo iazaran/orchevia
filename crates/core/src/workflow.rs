@@ -76,6 +76,84 @@ pub struct WorkflowInput {
     /// with any other value is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
+    /// What the value names (v0.5.2): `file` or `folder` give the start form
+    /// a Browse button, and a run refuses a full path that is not there.
+    /// Absent means text. A string, so an unknown kind is a validation
+    /// message rather than a document that cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// The kinds a workflow input may name (mirrored in `workflow.ts`).
+pub const INPUT_KINDS: [&str; 2] = ["file", "folder"];
+
+impl WorkflowInput {
+    /// `file` or `folder` when the input names a path on this computer.
+    pub fn path_kind(&self) -> Option<&str> {
+        self.kind
+            .as_deref()
+            .map(str::trim)
+            .filter(|kind| INPUT_KINDS.contains(kind))
+    }
+}
+
+/// A path as typed or pasted, cleaned the same way on both sides
+/// (`normalizePathInput` in `workflow.ts`): trimmed, one pair of surrounding
+/// quotes removed (file managers copy `'/my file.pdf'`), and a `file://` URI
+/// for this computer turned into its path. A URI that does not decode, or
+/// names another computer, stays as it was.
+pub fn normalize_path_input(value: &str) -> String {
+    let mut text = value.trim();
+    for quote in ['\'', '"'] {
+        if text.len() >= 2 && text.starts_with(quote) && text.ends_with(quote) {
+            text = text[1..text.len() - 1].trim();
+            break;
+        }
+    }
+    let Some(rest) = text.strip_prefix("file://") else {
+        return text.to_string();
+    };
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    // `file://server/share/a.pdf` names another computer: left as typed, so
+    // it never turns into a relative path on this one.
+    if !rest.starts_with('/') {
+        return text.to_string();
+    }
+    let Some(decoded) = percent_decode(rest) else {
+        return text.to_string();
+    };
+    // `file:///C:/Users/me/a.txt` names `C:/Users/me/a.txt`.
+    let bytes = decoded.as_bytes();
+    if bytes.len() >= 4
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+        && (bytes[3] == b'/' || bytes[3] == b'\\')
+    {
+        return decoded[1..].to_string();
+    }
+    decoded
+}
+
+/// `%XX` escapes as UTF-8; `None` for a bad escape or bytes that are not UTF-8.
+fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = bytes.get(i + 1..i + 3)?;
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            out.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// Bounds for input help text and choices (mirrored in `workflow.ts`).
@@ -86,6 +164,24 @@ pub const MAX_INPUT_OPTION_CHARS: usize = 200;
 /// Why an input's help text or choices cannot be saved, if they cannot.
 pub fn input_settings_problem(input: &WorkflowInput) -> Option<String> {
     let name = &input.name;
+    if let Some(kind) = input.kind.as_deref() {
+        let Some(kind) = input.path_kind() else {
+            return Some(format!(
+                "Input '{name}' asks for '{}'; use file, folder or leave it as text.",
+                kind.trim()
+            ));
+        };
+        if !input.options.is_empty() {
+            return Some(format!(
+                "Input '{name}' asks for a {kind}, so it cannot also offer choices."
+            ));
+        }
+        if input.multiline {
+            return Some(format!(
+                "Input '{name}' asks for a {kind}, so it cannot also be long text."
+            ));
+        }
+    }
     if input
         .description
         .as_deref()
@@ -1005,16 +1101,54 @@ pub fn can_reach(wf: &Workflow, from: &str, target: &str) -> bool {
 }
 
 /// Well-known agent roles for templates, proposals, and role defaults.
+/// `writer`, `researcher`, `analyst` and `designer` (v0.5.2) name work beyond
+/// code; mirrored by `WELL_KNOWN_ROLES` in `agents.ts`.
 pub fn well_known_roles() -> Vec<String> {
-    vec![
-        "planning".to_string(),
-        "implementation".to_string(),
-        "fastReview".to_string(),
-        "deepReview".to_string(),
-        "workflowGenerator".to_string(),
-        "workflowAssistance".to_string(),
-        "generalPurpose".to_string(),
+    [
+        "planning",
+        "implementation",
+        "fastReview",
+        "deepReview",
+        "writer",
+        "researcher",
+        "analyst",
+        "designer",
+        "workflowGenerator",
+        "workflowAssistance",
+        "generalPurpose",
     ]
+    .into_iter()
+    .map(str::to_string)
+    .collect()
+}
+
+/// The roles a role's steps use, in order, until a profile takes the role
+/// itself (mirrored by `ROLE_FALLBACKS` in `agents.ts`). The roles for work
+/// beyond code fall back to the one those template steps used before them,
+/// so a setup made before v0.5.2 runs every template unchanged.
+pub fn role_fallbacks(role: &str) -> &'static [&'static str] {
+    match role {
+        "writer" | "researcher" | "analyst" | "designer" => &["implementation", "generalPurpose"],
+        _ => &[],
+    }
+}
+
+/// What each role is for, as the generator is told (one line per role).
+pub fn role_purpose(role: &str) -> &'static str {
+    match role {
+        "planning" => "plans, outlines, briefs and prompts",
+        "implementation" => "makes what a step asks for: code, documents, files",
+        "fastReview" => "a quick check of work",
+        "deepReview" => "a thorough check: correctness, facts, numbers, sources",
+        "writer" => "writes and translates text: posts, copy, emails, captions",
+        "researcher" => "researches the web and documents and cites sources",
+        "analyst" => "works with data and numbers, runs Python, makes charts",
+        "designer" => "images, illustrations and other visual work",
+        "workflowGenerator" => "drafts workflows from a goal",
+        "workflowAssistance" => "arranges and improves workflows",
+        "generalPurpose" => "anything else",
+        _ => "",
+    }
 }
 
 pub fn is_known_role(role: &str) -> bool {
@@ -2873,6 +3007,20 @@ mod tests {
     }
 
     #[test]
+    fn pasted_paths_match_the_shared_cases() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/test/path-inputs.json")).unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let input = case[0].as_str().unwrap();
+            assert_eq!(
+                normalize_path_input(input),
+                case[1].as_str().unwrap(),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn input_help_text_and_choices_stay_bounded() {
         let check = |input: WorkflowInput| {
             let mut wf = linear_workflow();
@@ -2943,6 +3091,45 @@ mod tests {
         for (input, message) in cases {
             assert_eq!(check(input), [message]);
         }
+        // Path inputs (v0.5.2): file or folder, never with choices or long text.
+        assert!(check(WorkflowInput {
+            kind: Some("file".into()),
+            description: Some("Any document.".into()),
+            ..base()
+        })
+        .is_empty());
+        assert!(check(WorkflowInput {
+            kind: Some(" folder ".into()),
+            ..base()
+        })
+        .is_empty());
+        for (input, message) in [
+            (
+                WorkflowInput {
+                    kind: Some("image".into()),
+                    ..base()
+                },
+                "Input 'tone' asks for 'image'; use file, folder or leave it as text.",
+            ),
+            (
+                WorkflowInput {
+                    kind: Some("file".into()),
+                    options: vec!["a.md".into()],
+                    ..base()
+                },
+                "Input 'tone' asks for a file, so it cannot also offer choices.",
+            ),
+            (
+                WorkflowInput {
+                    kind: Some("folder".into()),
+                    multiline: true,
+                    ..base()
+                },
+                "Input 'tone' asks for a folder, so it cannot also be long text.",
+            ),
+        ] {
+            assert_eq!(check(input), [message]);
+        }
         // New fields stay out of saved JSON until used.
         let json = serde_json::to_string(&base()).unwrap();
         assert_eq!(json, r#"{"name":"tone","required":false}"#);
@@ -2952,6 +3139,12 @@ mod tests {
         .unwrap();
         assert!(full.multiline);
         assert_eq!(full.options, ["A"]);
+        let file: WorkflowInput = serde_json::from_str(r#"{"name":"doc","kind":"file"}"#).unwrap();
+        assert_eq!(file.path_kind(), Some("file"));
+        assert_eq!(
+            serde_json::to_string(&file).unwrap(),
+            r#"{"name":"doc","required":false,"kind":"file"}"#
+        );
     }
 
     #[test]

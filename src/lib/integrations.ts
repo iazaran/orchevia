@@ -15,6 +15,7 @@ export const MCP_SETUP_GUIDE =
 
 export type McpCategory =
   | 'Work & docs'
+  | 'Media & design'
   | 'Code & tickets'
   | 'Apps & releases'
   | 'Web & research'
@@ -29,6 +30,7 @@ export const TICKET_TOOLS = ['jira_get_issue', 'stories-get-by-id'] as const;
 
 export const MCP_CATEGORIES: McpCategory[] = [
   'Work & docs',
+  'Media & design',
   'Code & tickets',
   'Apps & releases',
   'Web & research',
@@ -84,6 +86,8 @@ export interface LegacyMcpSetup {
   name: string;
   command: string;
   args: string[];
+  /** What else updating from it changes, shown before the update is saved. */
+  note?: string;
 }
 
 export const MCP_PRESETS: McpPreset[] = [
@@ -191,23 +195,196 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'notion',
     name: 'Notion',
     category: 'Work & docs',
-    summary: 'Search pages and read them as Markdown.',
+    summary: 'Search pages and databases, read them, and create or update pages.',
     command: 'npx',
-    args: ['-y', '@notionhq/notion-mcp-server'],
-    env: ['NOTION_TOKEN'],
-    auth: 'env',
+    args: ['-y', 'mcp-remote', 'https://mcp.notion.com/mcp'],
+    env: [],
+    auth: 'oauth',
     readOnly: false,
     needs: 'Node.js',
     steps: [
-      'Create an internal integration in Notion, copy its secret and share the pages it may read with it.',
-      'Export NOTION_TOKEN in your shell profile and restart Orchevia.',
-      'Prefer OAuth? Use npx -y mcp-remote https://mcp.notion.com/mcp instead.',
+      'The first connection opens Notion sign-in in your browser. The server can then reach every page your Notion account can in the workspace you connect, not only pages shared with an integration.',
+      'This is Notion’s hosted server. Its local server (@notionhq/notion-mcp-server with NOTION_TOKEN) is no longer maintained.',
     ],
     tools: [
-      { name: 'API-post-search', args: 'query' },
-      { name: 'API-retrieve-page-markdown', args: 'page_id' },
+      { name: 'notion-search', args: 'query' },
+      { name: 'notion-fetch', args: 'id' },
+      { name: 'notion-create-pages', args: 'pages' },
     ],
-    source: 'https://github.com/makenotion/notion-mcp-server',
+    source: 'https://developers.notion.com/docs/mcp',
+    // Until v0.5.2 the setup ran Notion's local server with NOTION_TOKEN.
+    legacy: [
+      {
+        name: 'Notion',
+        command: 'npx',
+        args: ['-y', '@notionhq/notion-mcp-server'],
+        note: 'The hosted server names its tools differently (notion-search, notion-fetch), so MCP Tool steps that call API-post-search or another API-… tool need their tool chosen again. Its sign-in can reach every page your Notion account can in the workspace you connect, not only the pages shared with your integration.',
+      },
+    ],
+  },
+  {
+    id: 'markitdown',
+    name: 'MarkItDown',
+    category: 'Work & docs',
+    summary:
+      'Turn PDF, Word, PowerPoint, Excel, HTML, images and audio into Markdown an agent can read.',
+    command: 'uvx',
+    args: ['markitdown-mcp'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'uv',
+    steps: [
+      'Nothing to sign in to. Pass a file as a file:/// URI, e.g. file:///home/me/report.pdf.',
+    ],
+    tools: [{ name: 'convert_to_markdown', args: 'uri' }],
+    source: 'https://github.com/microsoft/markitdown/tree/main/packages/markitdown-mcp',
+  },
+  {
+    id: 'pandoc',
+    name: 'Pandoc converter',
+    category: 'Work & docs',
+    summary: 'Convert between Markdown, HTML, Word, OpenDocument, EPUB, LaTeX and PDF.',
+    command: 'uvx',
+    args: ['mcp-pandoc'],
+    env: [],
+    auth: 'none',
+    readOnly: false,
+    needs: 'uv and pandoc; TeX Live (xelatex) for PDF',
+    steps: [
+      'Install pandoc (apt install pandoc, brew install pandoc).',
+      'For PDF output also install TeX Live with xelatex.',
+    ],
+    tools: [
+      {
+        name: 'convert-contents',
+        args: 'contents or input_file, output_format, output_file',
+      },
+    ],
+    source: 'https://github.com/vivekVells/mcp-pandoc',
+  },
+  {
+    id: 'todoist',
+    name: 'Todoist',
+    category: 'Work & docs',
+    summary: 'Find, add, reschedule and complete tasks and projects.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://ai.todoist.net/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: ['The first connection opens Todoist sign-in in your browser.'],
+    tools: [
+      { name: 'find-tasks', args: 'searchText, projectId' },
+      { name: 'find-tasks-by-date', args: 'startDate, daysCount' },
+      { name: 'add-tasks', args: 'tasks' },
+    ],
+    source: 'https://github.com/todoist/todoist-mcp',
+  },
+  {
+    id: 'monday',
+    name: 'monday.com',
+    category: 'Work & docs',
+    summary: 'Read and update boards, items and updates.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.monday.com/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: ['The first connection opens monday.com sign-in in your browser.'],
+    tools: [
+      { name: 'get_board_schema', args: '' },
+      { name: 'get_board_items_by_name', args: '' },
+      { name: 'create_update', args: '' },
+    ],
+    source: 'https://github.com/mondaycom/mcp',
+  },
+  {
+    id: 'zapier',
+    name: 'Zapier',
+    category: 'Work & docs',
+    summary: 'Reach thousands of apps through the actions you enable in Zapier.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.zapier.com/api/v1/connect'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Zapier sign-in in your browser.',
+      'Enable the actions you want in Zapier; they become this server’s tools.',
+    ],
+    tools: [
+      { name: 'discover_zapier_actions', args: '' },
+      { name: 'enable_zapier_action', args: '' },
+    ],
+    source: 'https://docs.zapier.com/mcp/get-started/quickstart',
+  },
+  {
+    id: 'hugging-face',
+    name: 'Hugging Face',
+    category: 'Media & design',
+    summary:
+      'Search models, datasets and papers, and run Spaces such as FLUX image generation.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://huggingface.co/mcp?login'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Hugging Face sign-in in your browser.',
+      'To run Spaces such as image generators, turn on Dynamic Spaces at huggingface.co/settings/mcp.',
+    ],
+    tools: [
+      { name: 'dynamic_space', args: 'operation, space_name, parameters' },
+      { name: 'hub_repo_details', args: '' },
+    ],
+    source: 'https://github.com/huggingface/hf-mcp-server',
+  },
+  {
+    id: 'canva',
+    name: 'Canva',
+    category: 'Media & design',
+    summary: 'Generate, find, edit and export Canva designs as PDF, PNG, PPTX or MP4.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.canva.com/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js 22.16+',
+    steps: [
+      'The first connection opens Canva sign-in in your browser. Works on every Canva plan.',
+      'On a team plan an admin may need to allow the AI connector.',
+    ],
+    tools: [
+      { name: 'generate-design', args: '' },
+      { name: 'search-designs', args: '' },
+      { name: 'export-design', args: '' },
+    ],
+    source: 'https://www.canva.dev/docs/apps/mcp/tools/',
+  },
+  {
+    id: 'replicate',
+    name: 'Replicate',
+    category: 'Media & design',
+    summary: 'Find and run image, video and audio models. Runs are billed by Replicate.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.replicate.com/sse'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'Create a Replicate API token, then paste it on the sign-in page that opens in your browser; it stays with mcp-remote, never in Orchevia.',
+    ],
+    tools: [
+      { name: 'search_models', args: '' },
+      { name: 'create_predictions', args: '' },
+    ],
+    source: 'https://mcp.replicate.com/',
   },
   {
     id: 'jira',
@@ -441,6 +618,134 @@ export const MCP_PRESETS: McpPreset[] = [
     source: 'https://github.com/brave/brave-search-mcp-server',
   },
   {
+    id: 'exa',
+    name: 'Exa search',
+    category: 'Web & research',
+    summary: 'Web search with clean page text. Works without an account.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.exa.ai/mcp'],
+    env: [],
+    envOptional: ['EXA_API_KEY'],
+    auth: 'none',
+    readOnly: true,
+    needs: 'Node.js',
+    steps: [
+      'Works as is, with rate limits.',
+      'For higher limits, export EXA_API_KEY and add two argument lines after the URL: --header, then x-api-key:${EXA_API_KEY}',
+    ],
+    tools: [
+      { name: 'web_search_exa', args: 'query, numResults' },
+      { name: 'web_fetch_exa', args: 'urls' },
+    ],
+    source: 'https://github.com/exa-labs/exa-mcp-server',
+  },
+  {
+    id: 'firecrawl',
+    name: 'Firecrawl',
+    category: 'Web & research',
+    summary: 'Scrape, search, map and crawl websites into Markdown.',
+    command: 'npx',
+    args: ['-y', 'firecrawl-mcp'],
+    env: ['FIRECRAWL_API_KEY'],
+    auth: 'env',
+    readOnly: true,
+    needs: 'Node.js',
+    steps: ['Create a key at firecrawl.dev and export FIRECRAWL_API_KEY.'],
+    tools: [
+      { name: 'firecrawl_scrape', args: 'url, formats' },
+      { name: 'firecrawl_search', args: 'query, limit' },
+      { name: 'firecrawl_map', args: 'url' },
+    ],
+    source: 'https://github.com/firecrawl/firecrawl-mcp-server',
+  },
+  {
+    id: 'tavily',
+    name: 'Tavily',
+    category: 'Web & research',
+    summary: 'Search the web, extract pages and crawl sites for research steps.',
+    command: 'npx',
+    args: ['-y', 'tavily-mcp@latest'],
+    env: ['TAVILY_API_KEY'],
+    auth: 'env',
+    readOnly: true,
+    needs: 'Node.js 20+',
+    steps: ['Get a free key at tavily.com and export TAVILY_API_KEY.'],
+    tools: [
+      { name: 'tavily_search', args: 'query' },
+      { name: 'tavily_extract', args: 'urls' },
+      { name: 'tavily_crawl', args: 'url' },
+    ],
+    source: 'https://github.com/tavily-ai/tavily-mcp',
+  },
+  {
+    id: 'arxiv',
+    name: 'arXiv papers',
+    category: 'Web & research',
+    summary: 'Search arXiv, read papers as Markdown and export citations.',
+    command: 'uvx',
+    args: ['arxiv-mcp-server'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'uv',
+    steps: ['Nothing to sign in to. Papers it downloads stay in ~/.arxiv-mcp-server.'],
+    tools: [
+      { name: 'search_papers', args: 'query, categories' },
+      { name: 'download_paper', args: 'paper_id' },
+      { name: 'read_paper', args: 'paper_id' },
+    ],
+    source: 'https://github.com/blazickjp/arxiv-mcp-server',
+  },
+  {
+    id: 'wikipedia',
+    name: 'Wikipedia',
+    category: 'Web & research',
+    summary: 'Search and read Wikipedia articles and summaries.',
+    command: 'uvx',
+    args: ['wikipedia-mcp'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'uv',
+    steps: [
+      'Nothing to sign in to. Add --language de (or another code) for that Wikipedia.',
+    ],
+    tools: [
+      { name: 'search_wikipedia', args: 'query, limit' },
+      { name: 'get_article', args: 'title' },
+      { name: 'get_summary', args: 'title' },
+    ],
+    source: 'https://github.com/rudra-ravi/wikipedia-mcp',
+  },
+  {
+    id: 'google-maps',
+    name: 'Google Maps',
+    category: 'Web & research',
+    summary: 'Places, routes and weather from Google Maps.',
+    command: 'npx',
+    args: [
+      '-y',
+      'mcp-remote',
+      'https://mapstools.googleapis.com/mcp',
+      '--header',
+      'X-Goog-Api-Key: ${GOOGLE_MAPS_API_KEY}',
+    ],
+    env: ['GOOGLE_MAPS_API_KEY'],
+    auth: 'env',
+    readOnly: true,
+    needs: 'Node.js; a Google Cloud project with billing',
+    steps: [
+      'Enable the Maps Grounding Lite API in a Google Cloud project with billing.',
+      'Create an API key and export GOOGLE_MAPS_API_KEY.',
+    ],
+    tools: [
+      { name: 'search_places', args: 'text_query' },
+      { name: 'compute_routes', args: 'origin, destination, travel_mode' },
+      { name: 'lookup_weather', args: 'capabilities, location' },
+    ],
+    source: 'https://developers.google.com/maps/ai/grounding-lite/reference/mcp',
+  },
+  {
     id: 'cloudflare-docs',
     name: 'Cloudflare Docs',
     category: 'Web & research',
@@ -639,6 +944,25 @@ export const MCP_PRESETS: McpPreset[] = [
     source: 'https://developers.figma.com/docs/figma-mcp-server/',
   },
   {
+    id: 'vercel',
+    name: 'Vercel',
+    category: 'Apps & releases',
+    summary: 'Search Vercel docs, list deployments and read runtime errors.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.vercel.com'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: ['The first connection opens Vercel sign-in in your browser.'],
+    tools: [
+      { name: 'search_vercel_documentation', args: 'topic' },
+      { name: 'list_deployments', args: 'projectId' },
+      { name: 'get_runtime_errors', args: 'projectId' },
+    ],
+    source: 'https://vercel.com/docs/mcp/vercel-mcp',
+  },
+  {
     id: 'firebase',
     name: 'Firebase',
     category: 'Apps & releases',
@@ -796,6 +1120,17 @@ function legacySetup(
   );
 }
 
+/** The older setup a server still runs unchanged, if it matches one. */
+export function olderMcpSetup(
+  server: Pick<McpServerConfig, 'command' | 'args'>,
+): LegacyMcpSetup | undefined {
+  for (const preset of MCP_PRESETS) {
+    const old = legacySetup(preset, server);
+    if (old !== undefined) return old;
+  }
+  return undefined;
+}
+
 /**
  * The preset a saved server came from: the same command and the same package,
  * image or URL, or exactly a setup an earlier Orchevia version saved.
@@ -838,6 +1173,8 @@ export interface McpSetupUpdate {
   /** The server with the current setup's name and arguments. */
   updated: McpServerConfig;
   changes: McpSetupChange[];
+  /** What else the update changes (tool names, sign-in scope), if anything. */
+  note?: string;
 }
 
 /**
@@ -853,7 +1190,8 @@ export function mcpSetupUpdate(server: McpServerConfig): McpSetupUpdate | null {
   const name = server.name.trim();
   const oldName =
     name !== preset.name && (preset.legacy ?? []).some((old) => old.name === name);
-  const oldSetup = legacySetup(preset, server) !== undefined;
+  const legacy = legacySetup(preset, server);
+  const oldSetup = legacy !== undefined;
   const changes: McpSetupChange[] = [];
   if (oldName) changes.push({ what: 'name', from: name, to: preset.name });
   if (oldSetup) {
@@ -863,6 +1201,7 @@ export function mcpSetupUpdate(server: McpServerConfig): McpSetupUpdate | null {
   }
   if (changes.length === 0) return null;
   return {
+    ...(legacy?.note === undefined ? {} : { note: legacy.note }),
     preset,
     updated: {
       ...server,

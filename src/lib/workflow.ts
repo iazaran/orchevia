@@ -113,6 +113,89 @@ export interface WorkflowInput {
   multiline?: boolean | undefined;
   /** The values a run may use; anything else is refused at run start. */
   options?: string[] | undefined;
+  /**
+   * What the value names (v0.5.2): `file` or `folder` give the start form a
+   * Browse button, and a run refuses a full path that is not there. Absent
+   * means text. Any other string is a validation message (mirrors Rust).
+   */
+  kind?: string | undefined;
+}
+
+/** The kinds an input may name (Rust `INPUT_KINDS`). */
+export const INPUT_KINDS = ['file', 'folder'] as const;
+export type InputPathKind = (typeof INPUT_KINDS)[number];
+
+/**
+ * Rust's `str::trim`: Unicode White_Space only. JavaScript's `trim` also
+ * removes U+FEFF and keeps U+0085, so paths and kinds use this instead.
+ */
+function trimLikeRust(text: string): string {
+  return text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+}
+
+/** `file` or `folder` when the input names a path (Rust `path_kind`). */
+export function inputPathKind(input: WorkflowInput): InputPathKind | null {
+  const kind = trimLikeRust(input.kind ?? '');
+  return INPUT_KINDS.find((k) => k === kind) ?? null;
+}
+
+/** What the workflow editor shows an input asking for. */
+export function inputValueKind(
+  input: WorkflowInput,
+): 'text' | 'long' | InputPathKind | 'unknown' {
+  if (input.kind !== undefined) return inputPathKind(input) ?? 'unknown';
+  return input.multiline === true ? 'long' : 'text';
+}
+
+/**
+ * A path as typed or pasted (Rust `normalize_path_input`): trimmed, one pair
+ * of surrounding quotes removed, and a `file://` URI turned into its path.
+ * A URI that does not decode stays as it was.
+ */
+export function normalizePathInput(value: string): string {
+  let text = trimLikeRust(value);
+  for (const quote of ["'", '"']) {
+    if (text.length >= 2 && text.startsWith(quote) && text.endsWith(quote)) {
+      text = trimLikeRust(text.slice(1, -1));
+      break;
+    }
+  }
+  if (!text.startsWith('file://')) return text;
+  let rest = text.slice('file://'.length);
+  if (rest.startsWith('localhost')) rest = rest.slice('localhost'.length);
+  // `file://server/share/a.pdf` names another computer: left as typed.
+  if (!rest.startsWith('/')) return text;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rest);
+  } catch {
+    return text;
+  }
+  // `file:///C:/Users/me/a.txt` names `C:/Users/me/a.txt`.
+  return /^\/[A-Za-z]:[/\\]/.test(decoded) ? decoded.slice(1) : decoded;
+}
+
+/**
+ * Run input values with every file or folder input's path cleaned. `exact`
+ * holds paths the system picker returned, kept as they are: a file name may
+ * really end in a space.
+ */
+export function cleanPathInputs(
+  workflow: Pick<Workflow, 'inputs'>,
+  values: Record<string, string>,
+  exact: Record<string, string> = {},
+): Record<string, string> {
+  const out = { ...values };
+  for (const input of workflow.inputs ?? []) {
+    const value = out[input.name];
+    if (
+      inputPathKind(input) !== null &&
+      value !== undefined &&
+      exact[input.name] !== value
+    )
+      out[input.name] = normalizePathInput(value);
+  }
+  return out;
 }
 
 /** Bounds mirror Rust `MAX_INPUT_*`. */
@@ -123,6 +206,15 @@ export const MAX_INPUT_OPTION_CHARS = 200;
 /** Why an input's help text or choices cannot be saved (mirrors Rust). */
 export function inputSettingsProblem(input: WorkflowInput): string | null {
   const name = input.name;
+  if (input.kind !== undefined) {
+    const kind = inputPathKind(input);
+    if (kind === null)
+      return `Input '${name}' asks for '${trimLikeRust(input.kind)}'; use file, folder or leave it as text.`;
+    if ((input.options ?? []).length > 0)
+      return `Input '${name}' asks for a ${kind}, so it cannot also offer choices.`;
+    if (input.multiline === true)
+      return `Input '${name}' asks for a ${kind}, so it cannot also be long text.`;
+  }
   if (Array.from(input.description ?? '').length > MAX_INPUT_DESCRIPTION_CHARS)
     return `Input '${name}' help text must be at most ${String(MAX_INPUT_DESCRIPTION_CHARS)} characters.`;
   const options = input.options ?? [];

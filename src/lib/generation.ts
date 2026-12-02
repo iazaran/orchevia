@@ -126,16 +126,6 @@ export interface StoredGeneration {
   createdAt: string;
 }
 
-export const WELL_KNOWN_ROLES = [
-  'planning',
-  'implementation',
-  'fastReview',
-  'deepReview',
-  'workflowGenerator',
-  'workflowAssistance',
-  'generalPurpose',
-] as const;
-
 /**
  * Resolve which profile drafts a workflow for `adapter` without asking the
  * user to set anything up: prefer an explicit `workflowGenerator` profile for

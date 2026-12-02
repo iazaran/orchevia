@@ -361,7 +361,10 @@ it('runs a content template in the browser preview to the files it writes', asyn
   const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
   const blog = builtinTemplates().find((t) => t.id === 'blog-post')!;
   const roles = Object.fromEntries(
-    ['planning', 'implementation', 'deepReview'].map((role) => [role, profile.id]),
+    ['planning', 'implementation', 'writer', 'deepReview'].map((role) => [
+      role,
+      profile.id,
+    ]),
   );
   const { workflow } = instantiateTemplateLocal(blog, roles);
   await backend.saveWorkflow(workflow);

@@ -86,6 +86,10 @@
       "reason": "Checked when a run starts, against the value the run was given for an input with choices."
     },
     {
+      "code": "input-path-missing",
+      "reason": "Checked when a run starts: a file or folder input's full path must exist on this computer, which the browser cannot see."
+    },
+    {
       "code": "agent-role-unresolved",
       "reason": "Checked when a run starts: roles are fine in templates and drafts and only block a real run."
     },
@@ -2204,6 +2208,67 @@
           "code": "input-settings-invalid",
           "severity": "error"
         },
+        {
+          "code": "input-settings-invalid",
+          "severity": "error"
+        },
+        {
+          "code": "input-settings-invalid",
+          "severity": "error"
+        },
+        {
+          "code": "input-settings-invalid",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "name": "file and folder inputs",
+      "workflow": {
+        "inputs": [
+          {
+            "name": "doc",
+            "kind": "file",
+            "description": "Any document."
+          },
+          {
+            "name": "out",
+            "kind": "folder"
+          },
+          {
+            "name": "image",
+            "kind": "image"
+          },
+          {
+            "name": "picked",
+            "kind": "file",
+            "options": ["a.md"]
+          },
+          {
+            "name": "notes",
+            "kind": "folder",
+            "multiline": true
+          }
+        ],
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
         {
           "code": "input-settings-invalid",
           "severity": "error"

@@ -130,8 +130,11 @@ provenance, and treats tool-level `isError` as node failure. Disabled or
 missing servers fail validation; imported workflows never auto-invoke.
 Generation discovers enabled servers' tool names and required argument keys
 before drafting; when discovery fails, the prompt asks for a setup gate
-instead of a fabricated MCP method. The node currently accepts string argument values, so complex
-schema inputs need manual handling.
+instead of a fabricated MCP method. Argument values are typed as text. Since 0.5.2 the
+step lists the server's tools first and sends each value as the type the tool's input
+schema asks for when it reads as one: `5` for a number, `true` for true/false,
+`["a","b"]` or a single value for a list, `{"key": 1}` for an object. Properties the
+schema allows as text, and values that do not read as the asked type, stay text.
 
 **Check server** (Environment, v0.2.0) checks one server when you click it: the
 program is found, it starts and completes the MCP handshake, it lists its tools, and
@@ -179,7 +182,15 @@ project reference) cannot be saved until you replace it.
 | Work & docs     | Google Workspace   | `uvx workspace-mcp --tools gmail drive calendar docs sheets --read-only`                                  | `GOOGLE_OAUTH_CLIENT_ID`/`SECRET`, `USER_GOOGLE_EMAIL` |
 |                 | Microsoft 365      | `npx -y @softeria/ms-365-mcp-server --read-only`                                                          | One-time `--login` in a terminal                       |
 |                 | Slack              | `npx -y slack-mcp-server@latest --transport stdio --enabled-tools …`                                      | `SLACK_MCP_XOXP_TOKEN` or `SLACK_MCP_XOXB_TOKEN`       |
-|                 | Notion             | `npx -y @notionhq/notion-mcp-server`                                                                      | `NOTION_TOKEN`                                         |
+|                 | Notion             | `npx -y mcp-remote https://mcp.notion.com/mcp`                                                            | Browser                                                |
+|                 | MarkItDown         | `uvx markitdown-mcp`                                                                                      | None                                                   |
+|                 | Pandoc converter   | `uvx mcp-pandoc`                                                                                          | None (needs `pandoc`; TeX Live for PDF)                |
+|                 | Todoist            | `npx -y mcp-remote https://ai.todoist.net/mcp`                                                            | Browser                                                |
+|                 | monday.com         | `npx -y mcp-remote https://mcp.monday.com/mcp`                                                            | Browser                                                |
+|                 | Zapier             | `npx -y mcp-remote https://mcp.zapier.com/api/v1/connect`                                                 | Browser                                                |
+| Media & design  | Hugging Face       | `npx -y mcp-remote https://huggingface.co/mcp?login`                                                      | Browser                                                |
+|                 | Canva              | `npx -y mcp-remote https://mcp.canva.com/mcp`                                                             | Browser                                                |
+|                 | Replicate          | `npx -y mcp-remote https://mcp.replicate.com/sse`                                                         | Browser (paste your Replicate token there)             |
 | Code & tickets  | Jira & Confluence  | `uvx mcp-atlassian --read-only`                                                                           | `JIRA_URL`, `JIRA_USERNAME`, `JIRA_API_TOKEN`          |
 |                 | GitHub             | `docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server stdio --read-only …` | `GITHUB_PERSONAL_ACCESS_TOKEN`                         |
 |                 | GitLab             | `npx -y mcp-remote https://gitlab.com/api/v4/mcp`                                                         | Browser                                                |
@@ -192,6 +203,12 @@ project reference) cannot be saved until you replace it.
 |                 | Brave Search       | `npx -y @brave/brave-search-mcp-server --transport stdio`                                                 | `BRAVE_API_KEY`                                        |
 |                 | Cloudflare Docs    | `npx -y mcp-remote https://docs.mcp.cloudflare.com/mcp`                                                   | None                                                   |
 |                 | Playwright browser | `npx -y @playwright/mcp@latest --headless --isolated`                                                     | None                                                   |
+|                 | Exa search         | `npx -y mcp-remote https://mcp.exa.ai/mcp`                                                                | None (optional `EXA_API_KEY` header)                   |
+|                 | Firecrawl          | `npx -y firecrawl-mcp`                                                                                    | `FIRECRAWL_API_KEY`                                    |
+|                 | Tavily             | `npx -y tavily-mcp@latest`                                                                                | `TAVILY_API_KEY`                                       |
+|                 | arXiv papers       | `uvx arxiv-mcp-server`                                                                                    | None                                                   |
+|                 | Wikipedia          | `uvx wikipedia-mcp`                                                                                       | None                                                   |
+|                 | Google Maps        | `npx -y mcp-remote https://mapstools.googleapis.com/mcp --header X-Goog-Api-Key: ${GOOGLE_MAPS_API_KEY}`  | `GOOGLE_MAPS_API_KEY` (billing enabled)                |
 | Data & cloud    | Supabase           | `npx -y @supabase/mcp-server-supabase@latest --read-only --project-ref=…`                                 | `SUPABASE_ACCESS_TOKEN`                                |
 |                 | PostgreSQL         | `uvx postgres-mcp --access-mode=restricted`                                                               | `DATABASE_URI`                                         |
 |                 | Stripe             | `npx -y mcp-remote https://mcp.stripe.com --header Authorization:Bearer ${STRIPE_AGENT_API_KEY}`          | `STRIPE_AGENT_API_KEY`                                 |
@@ -201,14 +218,18 @@ project reference) cannot be saved until you replace it.
 |                 | Figma              | `npx -y mcp-remote http://127.0.0.1:3845/mcp`                                                             | Figma desktop app with Dev Mode                        |
 | Apps & releases | Firebase           | `npx -y firebase-tools@latest mcp`                                                                        | `firebase login` once                                  |
 |                 | Netlify            | `npx -y @netlify/mcp`                                                                                     | `netlify login`, or `NETLIFY_PERSONAL_ACCESS_TOKEN`    |
+|                 | Vercel             | `npx -y mcp-remote https://mcp.vercel.com`                                                                | Browser                                                |
 |                 | Lovable            | `npx -y mcp-remote https://mcp.lovable.dev --header Lovable-API-Key:${LOVABLE_API_KEY}`                   | `LOVABLE_API_KEY` (Business plan) or browser           |
 |                 | Mobile devices     | `npx -y @mobilenext/mobile-mcp@latest`                                                                    | None (a booted simulator or emulator)                  |
 |                 | Maestro            | `maestro mcp`                                                                                             | None; `MAESTRO_CLOUD_API_KEY` for cloud devices        |
 
 The commands, flags, variables and tool names were checked against each project's
-README or registry entry in November 2026. The earlier Google Docs and Gmail
-recipes became the single Google Workspace setup; servers you already saved keep
-working. If you use the `gws` CLI, `npx -y gws-mcp-server --read-only --services
+README or registry entry in November 2026, and the setups added in 0.5.2 in December 2026. The earlier Google Docs and Gmail recipes became the single Google Workspace
+setup; servers you already saved keep working. Notion's local server
+(`@notionhq/notion-mcp-server` with `NOTION_TOKEN`) is no longer maintained, so the
+Notion setup uses Notion's hosted server since 0.5.2; a server saved from the old
+setup offers **Review the update**. MarkItDown turns a document of almost any kind
+into Markdown for an MCP Tool step: pass the file as a `file:///…` URI. If you use the `gws` CLI, `npx -y gws-mcp-server --read-only --services
 docs,drive,gmail` still works as a blank server.
 
 Use the provider's own setup for agent-managed MCP, such as the [Slack MCP

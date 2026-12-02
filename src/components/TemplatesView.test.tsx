@@ -333,3 +333,114 @@ it('filters templates by kind and search, and content needs no repository', asyn
     'Blank: a new folder in /home/me/Documents/Orchevia',
   );
 });
+
+it('lets each kind of step pick its profile, falling back to the Maker', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  // A setup from before v0.5.2: a Maker, a planner and a reviewer, no Writer.
+  const maker = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'Claude Opus',
+    model: 'opus',
+    role: 'implementation',
+  });
+  const planner = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'Claude Fable',
+    model: 'fable',
+    role: 'planning',
+  });
+  const reviewer = await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    name: 'Codex',
+    role: 'deepReview',
+  });
+  const { builtin } = await backend.listTemplates();
+  useAppStore.setState({
+    builtinTemplates: builtin,
+    userTemplates: [],
+    templateDomain: 'all',
+    activeWorkflowId: null,
+    profiles: await backend.listAgentProfiles(),
+    agentPermissionDefault: 'fullAccess',
+    mcpServers: [],
+    knownFolders: [],
+    view: 'templates',
+  });
+  render(<TemplatesView />);
+  const user = userEvent.setup();
+  const card = screen
+    .getByRole('heading', { name: 'Blog Post from a Brief' })
+    .closest<HTMLElement>('.template-card');
+  if (!card) throw new Error('template card');
+  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Use template Blog Post from a Brief',
+  });
+  const picks = await within(dialog).findByRole('group', {
+    name: 'Profiles for this template',
+  });
+  // Writing steps use the Maker until a Writer profile exists.
+  const writer = within(picks).getByLabelText(/Writer · Write the draft/);
+  expect(writer).toHaveValue(maker.id);
+  expect(within(picks).getByLabelText(/Planner · Outline the post/)).toHaveValue(
+    planner.id,
+  );
+  expect(within(picks).getByLabelText(/Thorough reviewer/)).toHaveValue(reviewer.id);
+  expect(
+    within(picks).getAllByRole('option', { name: 'Claude Fable (Claude Code · fable)' }),
+  ).not.toHaveLength(0);
+  // Any profile can do any kind of work.
+  await user.selectOptions(writer, planner.id);
+  await user.click(within(dialog).getByRole('button', { name: 'Create workflow' }));
+  await waitFor(async () => {
+    const created = (await backend.listWorkflows()).find(
+      (w) => w.name === 'Blog Post from a Brief',
+    );
+    const profileOf = (id: string): string | undefined =>
+      created?.definition.nodes.find((n) => n.id.endsWith(id) || n.label === id)?.config
+        .agentProfileId;
+    expect(profileOf('Write the draft')).toBe(planner.id);
+    expect(profileOf('Outline the post')).toBe(planner.id);
+    expect(profileOf('Edit and fact-check')).toBe(reviewer.id);
+  });
+});
+
+it('waits for a profile choice when no profile can do a kind of step', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'Reviewer',
+    role: 'deepReview',
+  });
+  const { builtin } = await backend.listTemplates();
+  useAppStore.setState({
+    builtinTemplates: builtin,
+    userTemplates: [],
+    templateDomain: 'all',
+    profiles: await backend.listAgentProfiles(),
+    mcpServers: [],
+    knownFolders: [],
+  });
+  render(<TemplatesView />);
+  const user = userEvent.setup();
+  const card = screen
+    .getByRole('heading', { name: 'Translate a Document' })
+    .closest<HTMLElement>('.template-card');
+  if (!card) throw new Error('template card');
+  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Use template Translate a Document',
+  });
+  expect(dialog).toHaveTextContent(
+    'Document to translate (a file: Browse or paste a path)',
+  );
+  const writer = await within(dialog).findByLabelText(/Writer · Translate/);
+  expect(writer).toHaveValue('');
+  const create = within(dialog).getByRole('button', { name: 'Create workflow' });
+  expect(create).toBeDisabled();
+  expect(create).toHaveAttribute('title', 'Choose a profile for: Writer');
+  await user.selectOptions(writer, 'Reviewer (Claude Code)');
+  expect(create).toBeEnabled();
+});

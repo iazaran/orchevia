@@ -25,12 +25,19 @@ it('can start with only OpenCode installed', async () => {
   expect(screen.getByLabelText('Assistance CLI')).toHaveValue('opencode');
   expect(screen.getByLabelText('Assistance model')).toHaveValue('');
   await user.click(screen.getByRole('button', { name: 'Create recommended profiles' }));
-  await waitFor(async () => expect(await backend.listAgentProfiles()).toHaveLength(7));
-  expect(
-    (await backend.listAgentProfiles()).every(
-      (profile) => profile.adapter === 'opencode',
-    ),
-  ).toBe(true);
+  // One per kind of work, plus workflow assistance, all on the CLI found here.
+  await waitFor(async () => expect(await backend.listAgentProfiles()).toHaveLength(11));
+  const made = await backend.listAgentProfiles();
+  expect(made.every((profile) => profile.adapter === 'opencode')).toBe(true);
+  expect(made.map((profile) => profile.name)).toEqual(
+    expect.arrayContaining([
+      'OpenCode — Maker',
+      'OpenCode — Writer',
+      'OpenCode — Researcher',
+      'OpenCode — Analyst',
+      'OpenCode — Designer',
+    ]),
+  );
 });
 it('creates both reviewers even when their CLIs are unavailable', async () => {
   localStorage.clear();
@@ -43,7 +50,14 @@ it('creates both reviewers even when their CLIs are unavailable', async () => {
   for (let i = 0; i < 2; i++)
     await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.click(screen.getByRole('button', { name: 'Create recommended profiles' }));
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(8));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(12));
+  // Codex makes the images: its image tool makes real ones.
+  expect(save.mock.calls.map(([profile]) => profile)).toContainEqual(
+    expect.objectContaining({ name: 'Codex — Designer', role: 'designer' }),
+  );
+  expect(
+    save.mock.calls.find(([profile]) => profile.role === 'designer')?.[0],
+  ).not.toHaveProperty('model');
   expect(save.mock.calls.map(([profile]) => profile)).toContainEqual(
     expect.objectContaining({
       name: 'Claude — General purpose',

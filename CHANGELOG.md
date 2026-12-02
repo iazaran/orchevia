@@ -6,6 +6,94 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-02
+
+Files of any type with a Browse button, profiles named for the work they do,
+and more AI CLIs and MCP setups.
+
+### Added
+
+- **Browse for a file.** A workflow input can ask for a file or a folder
+  (Start step → input → **Asks for**). The start form then shows a **Browse…**
+  button that opens the system picker for any file type, and a pasted path in
+  quotes or a `file://` link from a file manager becomes the plain path. A run
+  spells out `~/` and refuses to start when a full path names nothing, instead
+  of failing at its first step.
+- **Profiles for every kind of work.** Writer, Researcher, Analyst and Designer
+  join the roles, and every role has a name that says the work rather than
+  code: Planner, Maker, Quick reviewer, Thorough reviewer. The setup wizard
+  and a new **Agents → Profiles for every kind of work** section add the
+  missing ones on the CLIs you have (Codex is the Designer, for its image
+  tool). Until you add them, writing, research, data and image steps keep
+  using your Maker (implementation) profile, so nothing changes for existing
+  setups.
+- **Pick the profile for each kind of step.** A template's **Use** dialog lists
+  each kind of step with the profile it will use, and any profile can take any
+  of them: Claude Opus can make the images, Codex can write the post. Profile
+  pickers show each profile's CLI and model.
+- **More AI CLIs.** Agents → **More AI CLIs** prefills Ollama (local models, no
+  account), LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code and Grok Build,
+  next to the seven from before. Model suggestions now cover Claude
+  (Opus/Sonnet/Haiku 5.5, Fable 5.2), Codex (GPT-6.2 Sol and Astra), Gemini CLI,
+  Antigravity and OpenCode.
+- **Fifteen more MCP setups (43 in all).** MarkItDown (PDF, Word, PowerPoint,
+  Excel, images and audio as Markdown) and Pandoc for documents; Hugging Face,
+  Canva and Replicate in a new **Media & design** group; Exa (no account),
+  Firecrawl, Tavily, arXiv, Wikipedia and Google Maps for research; Todoist,
+  monday.com and Zapier; and Vercel.
+
+### Changed
+
+- **Templates read any document.** Translate a Document takes Word, PDF, HTML,
+  OpenDocument, EPUB and subtitles as well as Markdown and text, and writes
+  each translation in the original's format, or Markdown for a PDF or Word
+  file. Spreadsheet Insights reads Excel, OpenDocument and JSON as well as CSV.
+  Social Video Cuts takes any video FFmpeg reads. Meeting Notes to Actions can
+  read a transcript file (subtitles, text, Word or PDF) instead of pasted notes.
+  All of them ask for the file with Browse.
+- **Templates give each step to the profile for its work.** Blog Post, Launch
+  Kit and Translate use the Writer; Research Report the Researcher; Spreadsheet
+  Insights the Analyst; Images from a Brief the Designer. The workflow
+  generator is told what each role is for, and that inputs can ask for a file.
+- **Notion connects to Notion's hosted server** with browser sign-in. Its local
+  server is no longer maintained; a server saved from the old setup is offered
+  the update in Environment.
+- **MCP Tool values take the type the tool asks for.** Values are still typed
+  as text, but a tool whose input schema asks for a number, true/false, a list
+  or an object now gets `5`, `true`, `["a","b"]` or `{"k":1}` as that type,
+  and one plain value as a list of one. Before, every value arrived as text,
+  so tools with a count, a flag or a list of URLs could not be called.
+
+### Fixed
+
+- **Ticket steps on the Jira & Confluence setup.** They sent the issue key as
+  `key` and `issueKey`, but that server's `jira_get_issue` asks for
+  `issue_key`, so loading a ticket failed. A Ticket step now sends the key
+  under the name the tool declares.
+- **Social Video Cuts** writes each cut to a new file and renames it into
+  place, so an earlier cut picked as the video is never cut down to nothing,
+  and it refuses to write through a link.
+- **Setup wizard.** Trying **Create recommended profiles** again after an
+  error no longer saves the profiles that did save a second time, and the
+  workflow assistance profile you picked no longer goes back to the saved one
+  when the wizard re-detects tools or changes permissions.
+- **Custom CLIs and long prompts.** A prompt over 120 KiB for a Custom CLI
+  profile now gets the same clear message as the other CLIs that take the
+  prompt as an argument, instead of failing to start.
+- **Drafted inputs.** A drafted workflow input with a setting that cannot be
+  kept loses only that setting, not its help text and choices as well.
+- **Importing workflows in the browser preview** accepts every role, as the
+  desktop app does.
+
+### Dependencies
+
+- Refreshed within their ranges (Vite 8.4.1, webkit2gtk-rs 3.1, rustls 0.23.47,
+  jiff 1.1).
+
+## [0.5.1] - 2026-12-01
+
+The Files panel shows what a run made for you, and nothing else.
+
 ### Fixed
 
 - **Release publishing.** Tauri 2.13 keeps its own linuxdeploy tools, which are
@@ -14,10 +102,6 @@ All notable changes are recorded here, following
   release, so the first v0.5.1 run published no files. Staging now takes
   exactly one package from the top of each bundle folder and fails on any other
   count, and the checksum step lists what it found.
-
-## [0.5.1] - 2026-12-01
-
-The Files panel shows what a run made for you, and nothing else.
 
 ### Changed
 
@@ -1572,7 +1656,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/iazaran/orchevia/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/iazaran/orchevia/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/iazaran/orchevia/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/iazaran/orchevia/compare/v0.4.0...v0.4.1

@@ -50,7 +50,7 @@ export const ADAPTERS = {
   custom: {
     name: 'Custom CLI',
     executable: '',
-    notes: 'Your own coding CLI. Set the full binary path; prompt goes last.',
+    notes: 'Your own AI CLI. Set the full binary path; prompt goes last.',
   },
 } as const;
 
@@ -105,7 +105,7 @@ export const AGENT_INSTALL: Record<Exclude<AdapterKind, 'custom'>, string> = {
 };
 
 /**
- * More coding CLIs that run through the Custom CLI contract (extra arguments,
+ * More AI CLIs that run through the Custom CLI contract (extra arguments,
  * then the prompt as the last argument). Each one prefills a Custom profile
  * the user reviews before saving.
  */
@@ -182,6 +182,70 @@ export const CUSTOM_CLI_PRESETS: CustomCliPreset[] = [
     install: 'curl -fsSL https://cli.kiro.dev/install | bash',
     notes:
       'Runs kiro-cli chat without prompts; tools it would ask about are refused unless you add --trust-all-tools. Leave Model empty: the model flag would come before chat.',
+  },
+  // Checked against each project's docs in December 2026.
+  {
+    id: 'ollama',
+    name: 'Ollama (local models)',
+    executable: 'ollama',
+    extraArgs: ['run', 'gemma4', '--hidethinking', '--nowordwrap', '--'],
+    install: 'curl -fsSL https://ollama.com/install.sh | sh',
+    notes:
+      'Runs a model on this computer: no account, nothing leaves it. Replace gemma4 with a model you pulled (ollama pull <model>) and leave Model empty. It answers in text only and cannot read or write files, so use it for drafts, summaries and translations whose answer is the step output.',
+  },
+  {
+    id: 'llm',
+    name: 'LLM',
+    executable: 'llm',
+    extraArgs: ['--no-stream', '--'],
+    install: 'uv tool install llm',
+    notes:
+      'Asks one model and prints its answer: OpenAI, Anthropic, Gemini or local Ollama models through plugins (llm install llm-anthropic). Set keys with llm keys set first. Model works here. Text only: no files or commands.',
+  },
+  {
+    id: 'crush',
+    name: 'Crush',
+    executable: 'crush',
+    extraArgs: ['run', '--quiet', '--'],
+    install: 'npm install -g @charmland/crush',
+    notes:
+      'Runs crush run with your configured provider (or a local Ollama or LM Studio model). It edits files and runs commands without asking, so use it in folders you trust. Leave Model empty: add -m provider/model after run instead. The closing -- keeps a prompt that starts with a dash from reading as a flag.',
+  },
+  {
+    id: 'droid',
+    name: 'Factory Droid',
+    executable: 'droid',
+    extraArgs: ['exec'],
+    install: 'curl -fsSL https://app.factory.ai/cli | sh',
+    notes:
+      'Runs droid exec, which only reads by default. Add --auto low to let it edit files, medium for builds, tests and git. Sign in with droid first. Leave Model empty: the model flag belongs after exec. Start prompts with a word: a prompt that begins with a dash can read as a flag.',
+  },
+  {
+    id: 'vibe',
+    name: 'Mistral Vibe',
+    executable: 'vibe',
+    extraArgs: ['--max-turns', '20', '-p'],
+    install: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash',
+    notes:
+      'Runs vibe -p with your Mistral sign-in or key (run vibe once first). It may edit files; tool calls that need approval are refused unless you add --auto-approve before -p. Model works here.',
+  },
+  {
+    id: 'kimi',
+    name: 'Kimi Code CLI',
+    executable: 'kimi',
+    extraArgs: ['-p'],
+    install: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
+    notes:
+      'Runs kimi -p after kimi login. Print mode edits files and runs commands without asking, so use it in folders you trust. Model works here.',
+  },
+  {
+    id: 'grok',
+    name: 'Grok Build',
+    executable: 'grok',
+    extraArgs: ['--no-auto-update', '-p'],
+    install: 'curl -fsSL https://x.ai/cli/install.sh | bash',
+    notes:
+      'Runs xAI’s grok -p after you sign in (grok login). Add --always-approve before -p to let it use tools without asking. Model works here; grok models lists them.',
   },
 ];
 
@@ -449,12 +513,37 @@ export function hasFullAccess(profile: AgentProfile): boolean {
  * the CLI itself (`claude --help`, `codex --help`).
  */
 export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
-  claude: ['opus', 'sonnet', 'haiku', 'fable', 'claude-opus-5-5', 'claude-fable-5-1'],
-  codex: ['gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-5.5', 'gpt-5-mini', 'gpt-6-astra'],
+  claude: [
+    'opus',
+    'sonnet',
+    'haiku',
+    'fable',
+    'claude-opus-5-5',
+    'claude-sonnet-5-5',
+    'claude-haiku-5-5',
+    'claude-fable-5-2',
+  ],
+  codex: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
   muse: [],
-  antigravity: [],
-  gemini: [],
-  opencode: [],
+  antigravity: [
+    'gemini-4-neon-xhigh',
+    'gemini-4-hydrogen-medium',
+    'gemini-3.8-flash-high',
+  ],
+  gemini: [
+    'auto',
+    'pro',
+    'flash',
+    'flash-lite',
+    'gemini-3.1-pro-preview',
+    'gemini-3.5-flash',
+  ],
+  opencode: [
+    'anthropic/claude-sonnet-5-5',
+    'anthropic/claude-opus-5-5',
+    'openai/gpt-6.2-sol',
+    'ollama/gemma3:4b',
+  ],
   custom: [],
 };
 
@@ -644,15 +733,93 @@ export function composeAgentContext(
   return out;
 }
 
+/** Mirrors Rust `well_known_roles`; the last four before the app's own are v0.5.2. */
 export const WELL_KNOWN_ROLES = [
   'planning',
   'implementation',
   'fastReview',
   'deepReview',
+  'writer',
+  'researcher',
+  'analyst',
+  'designer',
   'workflowGenerator',
   'workflowAssistance',
   'generalPurpose',
 ] as const;
+export type WellKnownRole = (typeof WELL_KNOWN_ROLES)[number];
+
+/**
+ * What people see for each role: names that say the kind of work, never
+ * that a profile is only for code (a Maker can make images as well as code).
+ */
+export const ROLE_LABELS: Record<WellKnownRole, string> = {
+  planning: 'Planner',
+  implementation: 'Maker',
+  fastReview: 'Quick reviewer',
+  deepReview: 'Thorough reviewer',
+  writer: 'Writer',
+  researcher: 'Researcher',
+  analyst: 'Analyst',
+  designer: 'Designer',
+  workflowGenerator: 'Workflow generator',
+  workflowAssistance: 'Workflow assistance',
+  generalPurpose: 'General purpose',
+};
+
+/** One line per role (Rust `role_purpose`). */
+export const ROLE_PURPOSES: Record<WellKnownRole, string> = {
+  planning: 'Plans, outlines, briefs and prompts.',
+  implementation: 'Makes what a step asks for: code, documents, files.',
+  fastReview: 'A quick check of work.',
+  deepReview: 'A thorough check: correctness, facts, numbers, sources.',
+  writer: 'Writes and translates text: posts, copy, emails, captions.',
+  researcher: 'Researches the web and documents and cites sources.',
+  analyst: 'Works with data and numbers, runs Python, makes charts.',
+  designer: 'Images, illustrations and other visual work.',
+  workflowGenerator: 'Drafts workflows from a goal.',
+  workflowAssistance: 'Arranges and improves workflows.',
+  generalPurpose: 'Anything else.',
+};
+
+function isWellKnownRole(role: string): role is WellKnownRole {
+  return (WELL_KNOWN_ROLES as readonly string[]).includes(role);
+}
+
+/** How a profile reads in a picker: its name, CLI and model. */
+export function profileOptionLabel(profile: AgentProfile): string {
+  const model = (profile.model ?? '').trim();
+  return `${profile.name} (${ADAPTER_LABELS[profile.adapter]}${model === '' ? '' : ` · ${model}`})`;
+}
+
+/** A role's label, or the role itself when it is not a well-known one. */
+export function roleLabel(role: string): string {
+  return isWellKnownRole(role) ? ROLE_LABELS[role] : role;
+}
+
+/**
+ * The roles a role's steps use until a profile takes the role itself
+ * (Rust `role_fallbacks`): work beyond code falls back to the role those
+ * template steps used before v0.5.2, so older setups run them unchanged.
+ */
+export const ROLE_FALLBACKS: Partial<Record<WellKnownRole, readonly WellKnownRole[]>> = {
+  writer: ['implementation', 'generalPurpose'],
+  researcher: ['implementation', 'generalPurpose'],
+  analyst: ['implementation', 'generalPurpose'],
+  designer: ['implementation', 'generalPurpose'],
+};
+
+/** A role map completed with fallbacks (Rust `resolve_role_defaults`). */
+export function withRoleFallbacks(map: Record<string, string>): Record<string, string> {
+  const out = { ...map };
+  for (const role of WELL_KNOWN_ROLES) {
+    if (Object.hasOwn(out, role)) continue;
+    const from = (ROLE_FALLBACKS[role] ?? []).find((f) => Object.hasOwn(out, f));
+    const id = from === undefined ? undefined : out[from];
+    if (id !== undefined) out[role] = id;
+  }
+  return out;
+}
 
 export function newProfileId(): string {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -664,9 +831,9 @@ export function createDefaultProfile(adapter: AdapterKind): AgentProfile {
     id: newProfileId(),
     name:
       adapter === 'claude'
-        ? 'Claude — Implementation'
+        ? 'Claude — Maker'
         : adapter === 'codex'
-          ? 'Codex — Deep Review'
+          ? 'Codex — Thorough reviewer'
           : ADAPTERS[adapter].name,
     adapter,
     extraArgs: [],
@@ -682,58 +849,111 @@ export function createDefaultProfile(adapter: AdapterKind): AgentProfile {
   };
 }
 
+/** What a recommended profile starts with; the user tunes it in Agents. */
+interface Recommendation {
+  adapter: AdapterKind;
+  role: WellKnownRole;
+  /** Unset: the CLI's own default model. */
+  model?: string;
+  effort?: string;
+  name?: string;
+}
+
+/**
+ * One profile per kind of work the templates do, named for the work and
+ * never for code alone: a Maker makes code, documents or images alike.
+ * Codex is the Designer because its image tool makes real images.
+ */
+const RECOMMENDATIONS: Recommendation[] = [
+  { adapter: 'claude', role: 'implementation', model: 'opus' },
+  { adapter: 'claude', role: 'fastReview', model: 'opus' },
+  { adapter: 'claude', role: 'planning', model: 'fable' },
+  { adapter: 'claude', role: 'workflowGenerator', model: 'fable' },
+  { adapter: 'claude', role: 'deepReview', model: 'fable' },
+  { adapter: 'claude', role: 'workflowAssistance', model: 'fable' },
+  { adapter: 'codex', role: 'deepReview', model: 'gpt-6.2-sol' },
+  {
+    adapter: 'claude',
+    role: 'generalPurpose',
+    name: 'Claude — General purpose',
+    model: 'opus',
+    effort: 'medium',
+  },
+  { adapter: 'claude', role: 'writer', model: 'opus' },
+  { adapter: 'claude', role: 'researcher', model: 'fable' },
+  { adapter: 'claude', role: 'analyst', model: 'opus' },
+  { adapter: 'codex', role: 'designer' },
+];
+
+/** A profile's name for a role on a CLI: `Claude Code — Writer`. */
+export function roleProfileName(adapter: AdapterKind, role: string): string {
+  return `${ADAPTER_LABELS[adapter]} — ${roleLabel(role)}`;
+}
+
 /** User-editable recommendations; existing adapter/role choices are never replaced. */
 export function recommendedProfiles(existing: AgentProfile[]): AgentProfile[] {
-  const recommendations: {
-    adapter: AdapterKind;
-    role: string;
-    label: string;
-    model: string;
-    effort?: string;
-    name?: string;
-  }[] = [
-    { adapter: 'claude', role: 'implementation', label: 'Implementation', model: 'opus' },
-    { adapter: 'claude', role: 'fastReview', label: 'Fast review', model: 'opus' },
-    { adapter: 'claude', role: 'planning', label: 'Planning', model: 'fable' },
-    {
-      adapter: 'claude',
-      role: 'workflowGenerator',
-      label: 'Workflow generator',
-      model: 'fable',
-    },
-    { adapter: 'claude', role: 'deepReview', label: 'Deep review', model: 'fable' },
-    {
-      adapter: 'claude',
-      role: 'workflowAssistance',
-      label: 'Workflow assistance',
-      model: 'fable',
-    },
-    { adapter: 'codex', role: 'deepReview', label: 'Deep review', model: 'gpt-6.1-sol' },
-    {
-      adapter: 'claude',
-      role: 'generalPurpose',
-      label: 'General purpose',
-      name: 'Claude — General purpose',
-      model: 'opus',
-      effort: 'medium',
-    },
-  ];
-  return recommendations
-    .filter(
-      (r) =>
-        !existing.some(
-          (p) =>
-            (p.adapter === r.adapter && p.role === r.role) ||
-            (r.name !== undefined && p.name === r.name),
-        ),
-    )
-    .map((r) => ({
-      ...createDefaultProfile(r.adapter),
-      name: r.name ?? `${ADAPTER_LABELS[r.adapter]} — ${r.label}`,
-      role: r.role,
-      model: r.model,
-      effort: r.effort ?? 'high',
-    }));
+  return RECOMMENDATIONS.filter(
+    (r) =>
+      !existing.some(
+        (p) =>
+          (p.adapter === r.adapter && p.role === r.role) ||
+          (r.name !== undefined && p.name === r.name),
+      ),
+  ).map((r) => ({
+    ...createDefaultProfile(r.adapter),
+    name: r.name ?? roleProfileName(r.adapter, r.role),
+    role: r.role,
+    ...(r.model === undefined ? {} : { model: r.model }),
+    effort: r.effort ?? 'high',
+  }));
+}
+
+/** The roles the setup wizard and Agents make sure some profile covers. */
+export const SUGGESTED_ROLES: readonly WellKnownRole[] = [
+  'planning',
+  'implementation',
+  'fastReview',
+  'deepReview',
+  'writer',
+  'researcher',
+  'analyst',
+  'designer',
+  'workflowGenerator',
+  'generalPurpose',
+];
+
+/**
+ * The profiles to offer for the CLIs installed here: the recommendations for
+ * those CLIs, then, for each suggested role still uncovered, one on the first
+ * installed CLI (`fallback` when none is detected, where every
+ * recommendation is offered as is). `roles` limits which roles count.
+ */
+export function suggestedProfiles(
+  existing: AgentProfile[],
+  installed: readonly AdapterKind[],
+  fallback: AdapterKind,
+  roles: readonly WellKnownRole[] = SUGGESTED_ROLES,
+): AgentProfile[] {
+  const recommended = recommendedProfiles(existing).filter(
+    (p) => p.role !== undefined && roles.some((role) => role === p.role),
+  );
+  if (installed.length === 0) return recommended;
+  const usable = recommended.filter((p) => installed.includes(p.adapter));
+  const covered = new Set(
+    [...existing, ...usable]
+      .filter((p) => installed.includes(p.adapter))
+      .map((p) => p.role),
+  );
+  const adapter = installed[0] ?? fallback;
+  for (const role of roles) {
+    if (covered.has(role)) continue;
+    usable.push({
+      ...createDefaultProfile(adapter),
+      name: roleProfileName(adapter, role),
+      role,
+    });
+  }
+  return usable;
 }
 
 /** Mirror of the Rust profile validation. Returns error strings. */

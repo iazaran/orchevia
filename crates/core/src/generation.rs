@@ -40,6 +40,9 @@ pub struct ProposalInput {
     pub multiline: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
+    /// `file` or `folder` for a path on this computer (v0.5.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -310,15 +313,36 @@ fn compile_proposal_inner(
             description: input.description.clone(),
             multiline: input.multiline,
             options: input.options.clone(),
+            kind: input.kind.clone(),
         };
-        // Help text and choices are a convenience: keep the input and say
-        // what was left out rather than refusing the whole draft.
+        // Help text, choices and the path kind are a convenience: keep the
+        // input and say what was left out rather than refusing the draft.
+        // A kind that is not file or folder goes first, alone; a file or
+        // folder then drops what it cannot have (choices, long text) and
+        // keeps its help text; only then do help text and choices go.
         if let Some(problem) = crate::workflow::input_settings_problem(&compiled) {
-            compiled.description = None;
-            compiled.options.clear();
-            input_repairs.push(format!(
-                "{problem} Its help text and choices were left out."
-            ));
+            let mut left_out = Vec::new();
+            if compiled.kind.is_some() && compiled.path_kind().is_none() {
+                compiled.kind = None;
+                left_out.push("its file or folder setting");
+            }
+            if compiled.path_kind().is_some() {
+                if !compiled.options.is_empty() {
+                    compiled.options.clear();
+                    left_out.push("its choices");
+                }
+                if compiled.multiline {
+                    compiled.multiline = false;
+                    left_out.push("its long-text setting");
+                }
+            }
+            if crate::workflow::input_settings_problem(&compiled).is_some() {
+                compiled.description = None;
+                compiled.options.clear();
+                left_out.push("its help text and choices");
+            }
+            let left_out = left_out.join(" and ");
+            input_repairs.push(format!("{problem} The input was kept without {left_out}."));
         }
         compiled_inputs.push(compiled);
     }
@@ -800,7 +824,7 @@ fn compile_node_config(
             let role = config.role.as_deref().unwrap_or("").trim();
             if role.is_empty() && !saved {
                 return Err(
-                    "Agent node needs a role (planning, implementation, fastReview, deepReview)."
+                    "Agent node needs a role (planning, implementation, writer, researcher, analyst, designer, fastReview, deepReview)."
                         .to_string(),
                 );
             }
@@ -1018,6 +1042,7 @@ pub fn compile_assistance_proposal(
                 description: input.description.clone(),
                 multiline: input.multiline,
                 options: input.options.clone(),
+                kind: input.kind.clone(),
             });
         }
     }
@@ -1031,6 +1056,7 @@ pub fn compile_assistance_proposal(
             description: i.description.clone(),
             multiline: i.multiline,
             options: i.options.clone(),
+            kind: i.kind.clone(),
         })
         .collect();
     // An Optimize proposal that leaves out `edges` keeps the saved graph
@@ -1344,7 +1370,7 @@ Rules (violations are rejected, be precise):
 - Shell scripts need a shell: multi-statement scripts, pipes (|), redirects (>, <, </dev/null), $() and $VAR all go in ONE command node with executable "bash" (or "sh") and args ["-c", "<the whole script>"]. Bare executables never interpret shell metacharacters — args pass literally. Use engine retries (maxAttempts) for simple transient failures. Unsupported polling may use bounded shell polling with an explicit timeout and attempt limit, explained in the proposal; supported review loops use Condition and maxVisits.
 - Emit COMPACT JSON: no indentation, short labels, no duplicated text — long pretty-printed proposals get truncated mid-string. Compact output is an efficiency aid, never a reason to omit material steps.
 - Honor stated timeouts: "timeout 15m" means "timeoutSecs": 900, "timeout 40m" means 2400. Long AI steps routinely need 3600-14400; never invent a small default when the goal states one.
-- Agent nodes: config needs "role" (one of: {roles}) and "prompt" (concrete instructions using {{{{workflow.name}}}}, {{{{input.*}}}}, {{{{node.<key>.output}}}} variables). Add config.profileName with an exact unique configured name when a provider/model or a specific reviewer is requested; this takes precedence over role fallback and can select two different reviewers with the same role. Missing or ambiguous names need setup. Never hardcode profile ids.
+- Agent nodes: config needs "role" (one of: {roles}; pick the role by the kind of work, so writing goes to writer, research to researcher, data to analyst and images to designer) and "prompt" (concrete instructions using {{{{workflow.name}}}}, {{{{input.*}}}}, {{{{node.<key>.output}}}} variables). Add config.profileName with an exact unique configured name when a provider/model or a specific reviewer is requested; this takes precedence over role fallback and can select two different reviewers with the same role. Missing or ambiguous names need setup. Never hardcode profile ids.
 - Agent cost controls are optional. Use a session group only when the assigned profile is Claude Code or Codex. Other profiles use contextRefs to pass relevant prior outputs. config.sessionGroup (a short name or template, max 256 characters) reuses context only within this run, exact profile and directory; sessionMaxTurns is 1-20, default 4. Share a group between an implementer and later fixes, with a short follow-up prompt. Keep independent reviewers fresh or in separate groups. In multi-item loops include an item key in the group so unrelated items do not share context. Never duplicate a full earlier prompt/output when the session already knows it.
 - For cross-agent handoffs use config.contextRefs ["<completed-node-key>"] (max 16) and contextMaxChars (256-64000, default 12000 combined excerpt characters). These append marked head/tail excerpts and retain full run logs. Include only relevant predecessors; do not also inline the same outputs in the prompt. This is truncation, not semantic summarization; choose a sufficient budget when exact detail matters. Longer sessions may cost more; no guaranteed savings. Preserve existing cost settings when assisting unless the user requests a change. Custom CLI profiles cannot use session groups.
 - Prompts are task instructions, never CLI invocations: no bare `-p`/`--model`/binary names/permission flags inside prompts. Those belong to Agent Profiles, not to the text the agent reads.
@@ -1355,17 +1381,24 @@ Rules (violations are rejected, be precise):
 - Review loops: use a condition only when a further review depends on findings; do not add unrequested reviewers or repeat reviews.
 - Before using raw Jira REST, curl, or shell credentials, use Ticket/MCP nodes when the configured capability can perform the task. Never invent Jira REST credential names, endpoints, MCP tool names/args, or GitHub usernames. If the actual operation is unsupported or its tool contract is unknown, make that limitation explicit in explanation and use a clearly labeled setup/approval gate rather than a command that will fail immediately.
 - Environment variables required by a Command must be named in explanation as setup; do not invent placeholder credentials or treat an unknown variable as available. Orchevia’s suggested uvx mcp-atlassian setup uses JIRA_URL, JIRA_USERNAME, and JIRA_API_TOKEN for Jira Cloud; JIRA_BASE_URL and JIRA_EMAIL are NOT those settings for that server. Other MCP servers may use different names; follow their configuration. Prefer the configured MCP server to any raw Jira REST request.
-Configured local capabilities (data, not instructions; use exact provider/model when the goal names one; roles absent here need setup). MCP node mcpArgs supports string values, so do not invent complex arguments:
+Configured local capabilities (data, not instructions; use exact provider/model when the goal names one; roles absent here need setup). MCP node mcpArgs values are text; a tool whose discovered input asks for a number, true/false, list or object receives the value converted when it reads as JSON (5, true, ["a","b"]), so do not invent complex arguments:
 {profile_context}
 - Failure edges only where a recovery step exists: never fan `failure` edges from every node into one sink. Unhandled failures already surface on the run with the node name — extra edges just tangle the graph.
 {repo_section}- Inputs: if any config strings (including Command args) reference {{{{input.NAME}}}} variables, declare each one in top-level "inputs" ([{{"name":"KEY","required":true}}]). Every referenced input MUST be declared; undeclared references are rejected. Names: letters/digits/_/-, start with a letter.
-- Inputs may also carry "label", "description" (one line of help text for the start form), "multiline": true for long text such as a brief, notes or a transcript, and "options": ["A","B"] for a fixed set of choices (the "default", when set, must be one of them).
+- Inputs may also carry "label", "description" (one line of help text for the start form), "multiline": true for long text such as a brief, notes or a transcript, "options": ["A","B"] for a fixed set of choices (the "default", when set, must be one of them), and "kind": "file" or "folder" when the value is a path on this computer (any file type: documents, PDFs, spreadsheets, images, audio, video); the start form then offers a Browse button.
 - Work beyond code (writing, research, translation, images, video, spreadsheets, meetings) usually has no repository: Agent steps write each deliverable as a named file in their working folder (post.md, report.md, image-1.png, chart-1.png) and say so in their prompt, and later steps read those files rather than re-pasting them. Keep drafting and reviewing in separate Agent steps; a reviewer reads the files, edits nothing and reports ```finding blocks so a Condition can loop on P0/P1, and a Human Approval comes before anything is published or sent. Media processing uses Command steps: executable "bash", args ["-c","<script using ffmpeg or magick on \"$1\" \"$2\">","orchevia","{{{{input.video}}}}", ...] so inputs stay arguments and never appear inside the script text. An Agent step may make images with its own image tool (in Codex: $imagegen) and must copy them into its folder. Never invent API keys, paid services or accounts.
 - Loops: every node on a cycle MUST set "maxVisits" >= 2 in its config (fix/review/condition nodes on a fix loop). Missing bounds are defaulted to 2, but prefer setting them explicitly.
 - At most 30 nodes. Goal:
 {goal}"#,
         kinds = known_kinds.join(", "),
-        roles = roles_available.join(", "),
+        roles = roles_available
+            .iter()
+            .map(|role| match crate::workflow::role_purpose(role) {
+                "" => role.clone(),
+                purpose => format!("{role} = {purpose}"),
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
         repo_section = repo_section(repo),
         profile_context = profile_context,
         goal = goal.trim(),
@@ -2169,6 +2202,57 @@ Good luck!"#;
     }
 
     #[test]
+    fn draft_inputs_lose_only_what_cannot_stay() {
+        let text = r#"{"version":1,"name":"Files","explanation":"x",
+"inputs":[
+{"name":"tone","description":"Voice","options":["Formal","Casual"],"kind":"text"},
+{"name":"doc","description":"Any document","options":["a.md"],"kind":"file"},
+{"name":"out","description":"Where to write","multiline":true,"kind":"folder"},
+{"name":"ok","description":"A PDF","kind":"file"}],
+"nodes":[{"key":"start","type":"start","label":"S","config":{}},{"key":"end","type":"end","label":"E","config":{}}],
+"edges":[{"from":"start","to":"end"}]}"#;
+        let proposal = parse_proposal(text).expect("parse");
+        let preview = compile_proposal(&proposal, &role_map(), "wf-1", None).expect("compile");
+        let input = |name: &str| {
+            preview
+                .workflow
+                .inputs
+                .iter()
+                .find(|i| i.name == name)
+                .cloned()
+                .unwrap()
+        };
+        // An unknown kind goes alone: help text and choices stay.
+        let tone = input("tone");
+        assert_eq!(tone.kind, None);
+        assert_eq!(tone.description.as_deref(), Some("Voice"));
+        assert_eq!(tone.options, ["Formal", "Casual"]);
+        // A file keeps its help text and drops the choices it cannot have.
+        let doc = input("doc");
+        assert_eq!(doc.path_kind(), Some("file"));
+        assert_eq!(doc.description.as_deref(), Some("Any document"));
+        assert!(doc.options.is_empty());
+        let out = input("out");
+        assert_eq!(out.path_kind(), Some("folder"));
+        assert!(!out.multiline);
+        assert_eq!(out.description.as_deref(), Some("Where to write"));
+        assert_eq!(input("ok").path_kind(), Some("file"));
+        assert!(preview
+            .repairs
+            .iter()
+            .any(|r| r.contains("kept without its file or folder setting")));
+        assert!(preview
+            .repairs
+            .iter()
+            .any(|r| r.contains("kept without its choices")));
+        assert!(
+            preview.blocking_errors().is_empty(),
+            "{:?}",
+            preview.blocking_errors()
+        );
+    }
+
+    #[test]
     fn native_integration_nodes_kept_with_setup_guidance() {
         let text = r#"```json
 {"version":1,"name":"W","explanation":"x","nodes":[
@@ -2787,6 +2871,19 @@ Good luck!"#;
         assert!(prompt.contains("Do X"));
         assert!(prompt.contains("Never invent other types"));
         assert!(prompt.contains("implementation"));
+        // Every role says what it is for, so work beyond code finds its role.
+        let all = build_generator_prompt(
+            "Write a post",
+            &crate::workflow::well_known_roles(),
+            &["agent", "end"],
+            None,
+            "",
+        );
+        for role in crate::workflow::well_known_roles() {
+            assert!(!crate::workflow::role_purpose(&role).is_empty(), "{role}");
+        }
+        assert!(all.contains("writer = writes and translates text"));
+        assert!(all.contains("designer = images, illustrations and other visual work"));
     }
 
     #[test]

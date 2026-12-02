@@ -81,10 +81,13 @@ keeps your Claude Code and Codex configuration in charge, and a refused tool the
 fails the step. If you skip it, the first run or template asks once. See
 [tool permissions](./agents.md#tool-permissions).
 
-More CLIs (GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp, Aider, Goose and Kiro
-CLI) set up in one click under **Agents → More coding CLIs**.
+More CLIs (GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI,
+Ollama for local models, LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code and Grok
+Build) set up in one click under **Agents → More AI CLIs**. Profiles are named for
+the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
+and any step can use any of them.
 
-Open **Environment → + New MCP server** and pick one of 28 setups, such as Google
+Open **Environment → + New MCP server** and pick one of 43 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Linear or Sentry. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow

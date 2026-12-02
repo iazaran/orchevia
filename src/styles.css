@@ -3864,6 +3864,9 @@ details[open] > .gen-summary::after {
   /* --warning is tuned for dark surfaces; darken it on light backgrounds. */
   color: #8a5a00;
 }
+[data-theme='light'] .field-hint-warn {
+  color: #8a5a00;
+}
 [data-theme='light'] .form-error {
   /* --danger is tuned for dark surfaces; darken it on light backgrounds. */
   color: #b4232a;
@@ -4955,6 +4958,35 @@ details[open] > .gen-summary::after {
 }
 .start-run-intro {
   margin: 0 0 8px;
+}
+/* Template Use dialog: one profile per kind of work (v0.5.2). */
+.role-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 4px 12px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+@media (max-width: 640px) {
+  .role-pick {
+    grid-template-columns: 1fr;
+  }
+}
+.role-suggestions {
+  margin: 4px 0 20px;
+}
+/* A field hint that warns (v0.5.2): a Custom CLI's Model before a subcommand. */
+.field-hint-warn {
+  color: var(--warning);
+}
+/* A file or folder input with its Browse button (v0.5.2). */
+.path-input-row {
+  display: flex;
+  gap: 8px;
+}
+.path-input-row .input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Templates (v0.4.0): search, kind filters and what a template needs. */

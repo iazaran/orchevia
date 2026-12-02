@@ -1,4 +1,4 @@
-import type { AgentProfile } from './agents';
+import { WELL_KNOWN_ROLES, type AgentProfile } from './agents';
 import {
   CURRENT_SCHEMA_VERSION,
   newId,
@@ -289,6 +289,7 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
       stringField(item, 'description');
       boolField(item, 'multiline');
       stringsField(item, 'options');
+      stringField(item, 'kind');
     }
   }
 }
@@ -553,15 +554,8 @@ export function decodeDocument(
     if (n.profileName !== undefined)
       config.agentProfileId = resolveName(n.profileName, profiles);
     else if (n.role !== undefined) {
-      if (
-        ![
-          'planning',
-          'implementation',
-          'fastReview',
-          'deepReview',
-          'workflowGenerator',
-        ].includes(n.role)
-      )
+      // Every well-known role, as Rust `is_known_role` accepts.
+      if (!(WELL_KNOWN_ROLES as readonly string[]).includes(n.role))
         throw new Error(`Unknown agent role '${n.role}'.`);
       const profile = roles[n.role];
       if (profile !== undefined) config.agentProfileId = profile;

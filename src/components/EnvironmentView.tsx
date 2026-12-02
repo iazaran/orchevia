@@ -8,6 +8,7 @@ import {
   matchMcpPreset,
   mcpEnvSnippet,
   mcpSetupUpdate,
+  olderMcpSetup,
   newMcpId,
   presetsInUse,
   validateMcpServer,
@@ -740,6 +741,11 @@ export function McpServerCard({
               ),
             )}
           </ul>
+          {update.note !== undefined && (
+            <p className="field-hint" style={{ margin: '0 0 8px' }}>
+              {update.note}
+            </p>
+          )}
           <p className="field-hint" style={{ margin: '0 0 8px' }}>
             Workflows keep using this server. After saving, choose Check server to see
             that the tools they call are still there.
@@ -956,6 +962,10 @@ const PRESET_MARKS: Record<string, string> = {
   playwright: 'PW',
   'brave-search': 'BS',
   shortcut: 'SC',
+  markitdown: 'MD',
+  'hugging-face': 'HF',
+  'google-maps': 'GM',
+  arxiv: 'aX',
 };
 
 /** A short mark for a setup tile: GitHub → GH, Slack → S. */
@@ -1244,6 +1254,15 @@ export function McpEditor({
           </button>
         )}
       </div>
+      {preset !== undefined && olderMcpSetup(form) !== undefined && (
+        <Notice inline variant="warn" style={{ marginBottom: 10 }}>
+          This server still runs the setup earlier versions offered (
+          <code>{[form.command, ...form.args].join(' ')}</code>). The guide below is for
+          the current {preset.name} setup.{' '}
+          {olderMcpSetup(form)?.note ??
+            'Its sign-in and tools may differ until you update it.'}
+        </Notice>
+      )}
       {preset !== undefined && <McpPresetGuide preset={preset} />}
       <div className="field">
         <label className="field-label" htmlFor={`${idPrefix}-name`}>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ADAPTER_LABELS } from '../lib/agents';
+import { ADAPTER_LABELS, profileOptionLabel, roleLabel } from '../lib/agents';
 import { getBackend } from '../lib/backend';
 import type { WorkflowTemplate } from '../lib/generation';
 import { confirmDialog } from './ConfirmDialog';
@@ -9,7 +9,12 @@ import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
 import { errorMessage } from '../lib/errors';
-import { setWorkflowDefaults, validateWorkflowLocal } from '../lib/workflow';
+import {
+  inputPathKind,
+  setWorkflowDefaults,
+  validateWorkflowLocal,
+} from '../lib/workflow';
+import { templateRoleSteps } from '../lib/templates';
 import { DirPicker } from './DirPicker';
 import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
@@ -143,6 +148,12 @@ export function TemplatesView(): React.JSX.Element {
     !(useTarget.builtin && useTarget.template.id === STARTER_TEMPLATE) &&
     useTarget.template.workflow.nodes.some((n) => n.type === 'agent');
   const expectedSetups = useTarget === null ? [] : expectedMcpSetups(useTarget.template);
+  // Who does each kind of step: the defaults, changeable before creating.
+  const roleSteps = useTarget === null ? [] : templateRoleSteps(useTarget.template);
+  const unassignedRoles =
+    useRoleMap === undefined
+      ? []
+      : roleSteps.filter(({ role }) => !profiles.some((p) => p.id === useRoleMap[role]));
 
   const openUse = (template: WorkflowTemplate, builtin: boolean): void => {
     const servers = useAppStore.getState().mcpServers.filter((s) => s.enabled);
@@ -170,9 +181,10 @@ export function TemplatesView(): React.JSX.Element {
   const instantiate = (): void => {
     if (useTarget === null) return;
     const { template, builtin, repoDir, mcpServerId } = useTarget;
+    const roleMap = useRoleMap;
     setUseTarget(null);
     void getBackend()
-      .instantiateTemplate(template.id, builtin)
+      .instantiateTemplate(template.id, builtin, roleMap)
       .then((preview) => {
         // The template works in the chosen repository; ticket and MCP steps
         // use the chosen server unless the template already names one.
@@ -639,16 +651,62 @@ export function TemplatesView(): React.JSX.Element {
                   {useTarget.template.workflow.inputs?.map((input) => (
                     <li key={input.name}>
                       {input.label ?? input.name}
-                      {(input.options ?? []).length > 0
-                        ? ` (choose: ${(input.options ?? []).join(', ')})`
-                        : input.default !== undefined && input.default.trim() !== ''
-                          ? ` (default: ${input.default})`
-                          : input.required === true
-                            ? ''
-                            : ' (optional)'}
+                      {inputPathKind(input) !== null
+                        ? ` (a ${inputPathKind(input) ?? 'file'}: Browse or paste a path${input.required === true ? '' : ', optional'})`
+                        : (input.options ?? []).length > 0
+                          ? ` (choose: ${(input.options ?? []).join(', ')})`
+                          : input.default !== undefined && input.default.trim() !== ''
+                            ? ` (default: ${input.default})`
+                            : input.required === true
+                              ? ''
+                              : ' (optional)'}
                     </li>
                   ))}
                 </ul>
+              </div>
+            )}
+            {useRoleMap !== undefined && roleSteps.length > 0 && (
+              <div className="field" role="group" aria-label="Profiles for this template">
+                <span className="field-label">Who does each kind of step</span>
+                {profiles.length === 0 ? (
+                  <p className="field-hint">
+                    No agent profile yet: add one under Agents (the setup wizard makes one
+                    for each kind of work), then use this template.
+                  </p>
+                ) : (
+                  roleSteps.map(({ role, steps }) => (
+                    <div key={role} className="role-pick">
+                      <label className="field-hint" htmlFor={`tpl-role-${role}`}>
+                        <strong>{roleLabel(role)}</strong> · {steps.join(', ')}
+                      </label>
+                      <select
+                        id={`tpl-role-${role}`}
+                        className="input"
+                        value={
+                          profiles.some((p) => p.id === useRoleMap[role])
+                            ? (useRoleMap[role] ?? '')
+                            : ''
+                        }
+                        onChange={(e) => {
+                          setUseRoleMap({ ...useRoleMap, [role]: e.target.value });
+                        }}
+                      >
+                        <option value="" disabled>
+                          Choose a profile…
+                        </option>
+                        {profiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {profileOptionLabel(p)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))
+                )}
+                <p className="field-hint">
+                  Any profile can do any kind of work: pick the CLI and model you want for
+                  each, and change a single step later on the canvas.
+                </p>
               </div>
             )}
             {useRoleMap !== undefined && (
@@ -661,11 +719,17 @@ export function TemplatesView(): React.JSX.Element {
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 className="btn btn-primary"
-                disabled={needsRepository && useTarget.repoDir.trim() === ''}
+                disabled={
+                  (needsRepository && useTarget.repoDir.trim() === '') ||
+                  unassignedRoles.length > 0 ||
+                  (useRoleMap === undefined && roleSteps.length > 0)
+                }
                 title={
                   needsRepository && useTarget.repoDir.trim() === ''
                     ? 'Choose the repository this workflow works in'
-                    : 'Create the workflow and open it on the canvas'
+                    : unassignedRoles.length > 0
+                      ? `Choose a profile for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
+                      : 'Create the workflow and open it on the canvas'
                 }
                 onClick={instantiate}
               >

@@ -13,7 +13,12 @@ import {
   MODEL_PRESETS,
   mergeModelSuggestions,
   WELL_KNOWN_ROLES,
+  BUILTIN_ADAPTERS,
+  ROLE_LABELS,
+  ROLE_PURPOSES,
   createDefaultProfile,
+  roleLabel,
+  suggestedProfiles,
   effectiveExecutable,
   effortLabel,
   hasFullAccess,
@@ -87,6 +92,37 @@ export function AgentsView(): React.JSX.Element {
   }, [reloadCustomModels]);
 
   const toolById = (id: string): boolean => tools.some((t) => t.id === id && t.installed);
+  // A profile for every kind of work templates do, on the CLIs installed here.
+  // Only roles no profile takes yet: a second reviewer on another CLI is a
+  // wizard recommendation, not something missing.
+  // Nothing until a built-in CLI is found here: profiles for CLIs that are
+  // missing would take the defaults from the ones that work.
+  const installedAgents = BUILTIN_ADAPTERS.filter((id) => toolById(id));
+  const suggestions =
+    installedAgents.length === 0
+      ? []
+      : suggestedProfiles(profiles, installedAgents, 'claude').filter(
+          (p) => !profiles.some((existing) => existing.role === p.role),
+        );
+  const [addingSuggested, setAddingSuggested] = useState(false);
+  const addSuggested = (): void => {
+    setAddingSuggested(true);
+    setMessage(null);
+    void (async () => {
+      try {
+        for (const profile of suggestions) await getBackend().saveAgentProfile(profile);
+        await refreshProfiles();
+        setMessage(
+          `Added ${suggestions.map((p) => p.name).join(', ')}. Change a model or effort with Edit.`,
+        );
+      } catch (err) {
+        setMessage(errorMessage(err), 'error');
+        await refreshProfiles();
+      } finally {
+        setAddingSuggested(false);
+      }
+    })();
+  };
 
   /** Enabled schedules and watchers whose workflow has a step with this profile. */
   const automationsUsingProfile = (profileId: string): string[] => {
@@ -339,7 +375,9 @@ export function AgentsView(): React.JSX.Element {
                     <div className="profile-sub">
                       <span>
                         {ADAPTER_LABELS[p.adapter]}
-                        {p.role !== undefined && p.role !== '' && ` · ${p.role} role`}
+                        {p.role !== undefined &&
+                          p.role !== '' &&
+                          ` · ${roleLabel(p.role)} role`}
                       </span>
                       <span
                         className={`status-pill ${statusClass}`}
@@ -470,6 +508,29 @@ export function AgentsView(): React.JSX.Element {
           })}
         </div>
 
+        {suggestions.length > 0 && editing === null && (
+          <section
+            aria-label="Profiles for every kind of work"
+            className="role-suggestions"
+          >
+            <h3 className="subsection-title">Profiles for every kind of work</h3>
+            <p className="field-hint">
+              Templates give each step to the profile for its kind of work. These have no
+              profile of their own yet:{' '}
+              <strong>
+                {[...new Set(suggestions.map((p) => roleLabel(p.role ?? '')))].join(', ')}
+              </strong>
+              . Names say the work, not the tool for it: any step can still use any
+              profile, so a Maker can make an image as well as code.
+            </p>
+            <button className="btn" disabled={addingSuggested} onClick={addSuggested}>
+              {addingSuggested
+                ? 'Adding…'
+                : `Add ${String(suggestions.length)} profile${suggestions.length === 1 ? '' : 's'}`}
+            </button>
+          </section>
+        )}
+
         {adapters.length > 0 && (
           <section aria-label="Detected adapters">
             <h2 className="section-title">AI CLIs on this computer</h2>
@@ -531,8 +592,8 @@ export function AgentsView(): React.JSX.Element {
           </section>
         )}
 
-        <section aria-label="More coding CLIs">
-          <h2 className="section-title">More coding CLIs</h2>
+        <section aria-label="More AI CLIs">
+          <h2 className="section-title">More AI CLIs</h2>
           <p className="field-hint section-hint">
             These run through the Custom CLI adapter: Orchevia passes the arguments below,
             then your prompt. Review the profile, save it, then use Check setup.
@@ -811,7 +872,7 @@ function ProfileEditor({
           onChange={(e) => {
             set({ name: e.target.value });
           }}
-          placeholder="Claude — Implementation"
+          placeholder="Claude — Writer"
         />
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -847,10 +908,21 @@ function ProfileEditor({
           </select>
           {form.adapter === 'custom' && (
             <span className="field-hint">
-              Contract: your extra args first, prompt as the final argument, --model only
-              when set. Effort is ignored (CLI default applies).
+              Runs: the program, then --model when Model is set, then your extra
+              arguments, then the prompt as the final argument. Effort is ignored (CLI
+              default applies).
             </span>
           )}
+          {form.adapter === 'custom' &&
+            (form.model ?? '').trim() !== '' &&
+            form.extraArgs[0] !== undefined &&
+            !form.extraArgs[0].startsWith('-') && (
+              <span className="field-hint field-hint-warn" role="note">
+                --model comes before “{form.extraArgs[0]}”. CLIs whose model flag belongs
+                after a subcommand (Ollama, Crush, Factory Droid, Goose, Kiro CLI) need
+                Model empty: put the model in the extra arguments instead.
+              </span>
+            )}
         </div>
         <div className="field">
           <label className="field-label" htmlFor="prof-role">
@@ -867,10 +939,21 @@ function ProfileEditor({
             <option value="">— No default role —</option>
             {WELL_KNOWN_ROLES.map((r) => (
               <option key={r} value={r}>
-                {r}
+                {ROLE_LABELS[r]}
               </option>
             ))}
+            {form.role !== undefined &&
+              form.role !== '' &&
+              !(WELL_KNOWN_ROLES as readonly string[]).includes(form.role) && (
+                <option value={form.role}>{form.role}</option>
+              )}
           </select>
+          <span className="field-hint">
+            {form.role !== undefined &&
+            (WELL_KNOWN_ROLES as readonly string[]).includes(form.role)
+              ? `${ROLE_PURPOSES[form.role as keyof typeof ROLE_PURPOSES]} Templates give their steps of this kind to this profile; any step can still pick it by name.`
+              : 'Templates give each step to the profile for its kind of work; any step can still pick a profile by name.'}
+          </span>
         </div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
