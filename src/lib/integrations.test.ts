@@ -5,6 +5,7 @@ import {
   matchMcpPreset,
   mcpEnvSnippet,
   mcpSetupUpdate,
+  olderMcpSetup,
   presetsInUse,
   validateMcpServer,
 } from './integrations';
@@ -241,6 +242,9 @@ describe('MCP presets', () => {
       mcpSetupUpdate({ ...old, name: 'Jira', command: 'uvx', args: ['mcp-atlassian'] })
         ?.note,
     ).toBeUndefined();
+    // The editor knows the server still runs the old setup.
+    expect(olderMcpSetup(old)?.note).toMatch(/notion-search/);
+    expect(olderMcpSetup(update?.updated ?? old)).toBeUndefined();
     // A local server the user changed stays theirs.
     expect(
       matchMcpPreset({ command: 'npx', args: ['-y', '@notionhq/notion-mcp-server@2'] }),

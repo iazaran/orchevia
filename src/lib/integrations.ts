@@ -1120,6 +1120,17 @@ function legacySetup(
   );
 }
 
+/** The older setup a server still runs unchanged, if it matches one. */
+export function olderMcpSetup(
+  server: Pick<McpServerConfig, 'command' | 'args'>,
+): LegacyMcpSetup | undefined {
+  for (const preset of MCP_PRESETS) {
+    const old = legacySetup(preset, server);
+    if (old !== undefined) return old;
+  }
+  return undefined;
+}
+
 /**
  * The preset a saved server came from: the same command and the same package,
  * image or URL, or exactly a setup an earlier Orchevia version saved.

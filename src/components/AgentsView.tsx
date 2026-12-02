@@ -95,11 +95,15 @@ export function AgentsView(): React.JSX.Element {
   // A profile for every kind of work templates do, on the CLIs installed here.
   // Only roles no profile takes yet: a second reviewer on another CLI is a
   // wizard recommendation, not something missing.
-  const suggestions = suggestedProfiles(
-    profiles,
-    BUILTIN_ADAPTERS.filter((id) => toolById(id)),
-    'claude',
-  ).filter((p) => !profiles.some((existing) => existing.role === p.role));
+  // Nothing until a built-in CLI is found here: profiles for CLIs that are
+  // missing would take the defaults from the ones that work.
+  const installedAgents = BUILTIN_ADAPTERS.filter((id) => toolById(id));
+  const suggestions =
+    installedAgents.length === 0
+      ? []
+      : suggestedProfiles(profiles, installedAgents, 'claude').filter(
+          (p) => !profiles.some((existing) => existing.role === p.role),
+        );
   const [addingSuggested, setAddingSuggested] = useState(false);
   const addSuggested = (): void => {
     setAddingSuggested(true);

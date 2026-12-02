@@ -421,6 +421,28 @@ describe('profiles for every kind of work', () => {
     );
   });
 
+  it('offers nothing until a built-in CLI is found here', () => {
+    localStorage.clear();
+    __setMockBackendForTests();
+    useAppStore.setState({
+      profiles: [
+        {
+          ...createDefaultProfile('custom'),
+          name: 'Ollama',
+          executable: 'ollama',
+          role: 'implementation',
+        },
+      ],
+      adapters: [],
+      tools: [],
+      knownFolders: [],
+    });
+    render(<AgentsView />);
+    expect(
+      screen.queryByRole('region', { name: 'Profiles for every kind of work' }),
+    ).toBeNull();
+  });
+
   it('names each role for its work in the profile editor', async () => {
     __setMockBackendForTests();
     useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });

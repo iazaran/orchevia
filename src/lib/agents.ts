@@ -218,7 +218,7 @@ export const CUSTOM_CLI_PRESETS: CustomCliPreset[] = [
     extraArgs: ['exec'],
     install: 'curl -fsSL https://app.factory.ai/cli | sh',
     notes:
-      'Runs droid exec, which only reads by default. Add --auto low to let it edit files, medium for builds, tests and git. Sign in with droid first. Leave Model empty: the model flag belongs after exec.',
+      'Runs droid exec, which only reads by default. Add --auto low to let it edit files, medium for builds, tests and git. Sign in with droid first. Leave Model empty: the model flag belongs after exec. Start prompts with a word: a prompt that begins with a dash can read as a flag.',
   },
   {
     id: 'vibe',

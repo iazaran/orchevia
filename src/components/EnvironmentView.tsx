@@ -8,6 +8,7 @@ import {
   matchMcpPreset,
   mcpEnvSnippet,
   mcpSetupUpdate,
+  olderMcpSetup,
   newMcpId,
   presetsInUse,
   validateMcpServer,
@@ -1253,6 +1254,15 @@ export function McpEditor({
           </button>
         )}
       </div>
+      {preset !== undefined && olderMcpSetup(form) !== undefined && (
+        <Notice inline variant="warn" style={{ marginBottom: 10 }}>
+          This server still runs the setup earlier versions offered (
+          <code>{[form.command, ...form.args].join(' ')}</code>). The guide below is for
+          the current {preset.name} setup.{' '}
+          {olderMcpSetup(form)?.note ??
+            'Its sign-in and tools may differ until you update it.'}
+        </Notice>
+      )}
       {preset !== undefined && <McpPresetGuide preset={preset} />}
       <div className="field">
         <label className="field-label" htmlFor={`${idPrefix}-name`}>
