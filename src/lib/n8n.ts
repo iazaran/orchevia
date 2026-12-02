@@ -976,7 +976,7 @@ export function fromN8n(value: unknown): N8nImport {
         config: { prompt: t(prompt || `Do the task described as "${n.name}".`) },
       };
       note(
-        'AI nodes became Agent steps for your Implementation profile; their model and tool sub-nodes were not converted. Give the CLI tools through its own MCP settings.',
+        'AI nodes became Agent steps for your Maker (implementation) profile; their model and tool sub-nodes were not converted. Give the CLI tools through its own MCP settings.',
       );
     } else {
       // Kept as a visible step that stops the run, so nothing after it runs
