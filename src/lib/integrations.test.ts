@@ -17,6 +17,24 @@ describe('mcp servers', () => {
     ).not.toHaveLength(0);
   });
 
+  it('words its errors like the core', () => {
+    // Rust `McpServerConfig::validate`.
+    expect(
+      validateMcpServer({
+        id: ' ',
+        name: '',
+        command: '',
+        args: ['a\nb'],
+        enabled: true,
+      }),
+    ).toEqual([
+      'MCP server id must not be empty.',
+      'MCP server name must not be empty.',
+      'MCP server command must not be empty.',
+      "MCP arg 'a\nb' contains invalid characters.",
+    ]);
+  });
+
   it('accepts a valid server', () => {
     expect(
       validateMcpServer({
@@ -194,7 +212,7 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(43);
+    expect(MCP_PRESETS).toHaveLength(55);
     for (const category of MCP_CATEGORIES)
       expect(
         MCP_PRESETS.some((p) => p.category === category),
@@ -202,7 +220,7 @@ describe('MCP presets', () => {
       ).toBe(true);
     expect(
       MCP_PRESETS.filter((p) => p.category === 'Media & design').map((p) => p.id),
-    ).toEqual(['hugging-face', 'canva', 'replicate']);
+    ).toEqual(['hugging-face', 'canva', 'replicate', 'miro', 'mermaid']);
     // Any file to Markdown, for agents reading documents of every kind.
     expect(MCP_PRESETS.find((p) => p.id === 'markitdown')).toMatchObject({
       command: 'uvx',

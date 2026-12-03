@@ -323,6 +323,53 @@ export const MCP_PRESETS: McpPreset[] = [
     source: 'https://docs.zapier.com/mcp/get-started/quickstart',
   },
   {
+    id: 'airtable',
+    name: 'Airtable',
+    category: 'Work & docs',
+    summary: 'Search bases, read tables and records, and add or update records.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.airtable.com/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Airtable sign-in in your browser; choose the bases it may use.',
+      'For reading only, sign in with an account that can only read those bases.',
+    ],
+    tools: [
+      { name: 'search_bases', args: 'query' },
+      { name: 'list_tables_for_base', args: 'baseId' },
+      { name: 'list_records_for_table', args: 'baseId, tableId' },
+      { name: 'create_records_for_table', args: 'baseId, tableId, records' },
+    ],
+    source: 'https://airtable.com/developers/agents/mcp/getting-started',
+  },
+  {
+    id: 'intercom',
+    name: 'Intercom',
+    category: 'Work & docs',
+    summary:
+      'Search conversations and contacts, and add internal notes (never customer replies).',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.intercom.com/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Intercom sign-in in your browser.',
+      'EU workspaces: change the address to https://mcp.eu.intercom.com/mcp. Australian workspaces are not supported.',
+    ],
+    tools: [
+      { name: 'search_conversations', args: 'query' },
+      { name: 'get_conversation', args: 'id' },
+      { name: 'search_contacts', args: 'query' },
+      { name: 'add_internal_note', args: 'conversation_id, body' },
+    ],
+    source: 'https://developers.intercom.com/docs/guides/mcp',
+  },
+  {
     id: 'hugging-face',
     name: 'Hugging Face',
     category: 'Media & design',
@@ -385,6 +432,48 @@ export const MCP_PRESETS: McpPreset[] = [
       { name: 'create_predictions', args: '' },
     ],
     source: 'https://mcp.replicate.com/',
+  },
+  {
+    id: 'miro',
+    name: 'Miro',
+    category: 'Media & design',
+    summary: 'Read boards, search their content and draw new diagrams on a board.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.miro.com/'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Miro sign-in in your browser; pick the team it may use.',
+      'On Enterprise plans an admin must turn on the Miro MCP server first.',
+    ],
+    tools: [
+      { name: 'content_search', args: 'query' },
+      { name: 'board_show', args: 'board_id' },
+      { name: 'canvas_read_as_svg', args: 'board_id' },
+      { name: 'canvas_create_from_svg', args: 'board_id, svg' },
+    ],
+    source: 'https://developers.miro.com/docs/mcp-intro',
+  },
+  {
+    id: 'mermaid',
+    name: 'Mermaid Chart',
+    category: 'Media & design',
+    summary:
+      'Check and render Mermaid diagrams, and save them to your Mermaid Chart account.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.mermaid.ai/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js; a free Mermaid Chart account',
+    steps: ['The first connection opens Mermaid Chart sign-in in your browser.'],
+    tools: [
+      { name: 'validate_and_render_mermaid_diagram', args: 'diagram' },
+      { name: 'create_mermaid_chart_diagram', args: 'title, code' },
+    ],
+    source: 'https://mermaid.ai/docs/ai/mcp-server',
   },
   {
     id: 'jira',
@@ -678,6 +767,27 @@ export const MCP_PRESETS: McpPreset[] = [
     source: 'https://github.com/tavily-ai/tavily-mcp',
   },
   {
+    id: 'perplexity',
+    name: 'Perplexity',
+    category: 'Web & research',
+    summary: 'Web search and answers with sources, including deep research.',
+    command: 'npx',
+    args: ['-y', '@perplexity-ai/mcp-server'],
+    env: ['PERPLEXITY_API_KEY'],
+    auth: 'env',
+    readOnly: true,
+    needs: 'Node.js 18+; a Perplexity API key (paid usage)',
+    steps: [
+      'Create an API key in your Perplexity API settings and export PERPLEXITY_API_KEY.',
+    ],
+    tools: [
+      { name: 'perplexity_search', args: 'query' },
+      { name: 'perplexity_ask', args: 'messages' },
+      { name: 'perplexity_research', args: 'messages' },
+    ],
+    source: 'https://github.com/perplexityai/modelcontextprotocol',
+  },
+  {
     id: 'arxiv',
     name: 'arXiv papers',
     category: 'Web & research',
@@ -857,6 +967,96 @@ export const MCP_PRESETS: McpPreset[] = [
     source: 'https://docs.stripe.com/mcp',
   },
   {
+    id: 'posthog',
+    name: 'PostHog',
+    category: 'Data & cloud',
+    summary:
+      'Read dashboards, insights, feature flags and errors, and run read-only queries.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.posthog.com/mcp?readonly=true'],
+    env: [],
+    auth: 'oauth',
+    readOnly: true,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens PostHog sign-in in your browser; US and EU projects both work.',
+      '?readonly=true keeps it to tools that read.',
+    ],
+    tools: [
+      { name: 'dashboards-get-all', args: '' },
+      { name: 'insight-query', args: 'insightId' },
+      { name: 'execute-sql', args: 'query' },
+      { name: 'feature-flag-get-all', args: '' },
+    ],
+    source: 'https://posthog.com/docs/model-context-protocol',
+  },
+  {
+    id: 'neon',
+    name: 'Neon',
+    category: 'Data & cloud',
+    summary: 'List projects and tables and run SQL in a read-only transaction.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.neon.tech/mcp?readonly=true'],
+    env: [],
+    auth: 'oauth',
+    readOnly: true,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Neon sign-in in your browser.',
+      'Neon recommends it for development and test databases, not production.',
+    ],
+    tools: [
+      { name: 'list_projects', args: '' },
+      { name: 'describe_table_schema', args: 'projectId, tableName' },
+      { name: 'run_sql', args: 'projectId, sql' },
+    ],
+    source: 'https://neon.com/docs/ai/neon-mcp-server',
+  },
+  {
+    id: 'mongodb',
+    name: 'MongoDB',
+    category: 'Data & cloud',
+    summary: 'Find, count and aggregate documents and read collection schemas.',
+    command: 'npx',
+    args: ['-y', 'mongodb-mcp-server@latest', '--readOnly'],
+    env: ['MDB_MCP_CONNECTION_STRING'],
+    auth: 'env',
+    readOnly: true,
+    needs: 'Node.js 20.19+ (22 or 24 recommended)',
+    steps: [
+      'Export MDB_MCP_CONNECTION_STRING with a read-only database user.',
+      '--readOnly allows only reads, connections and metadata.',
+    ],
+    tools: [
+      { name: 'find', args: 'database, collection, filter' },
+      { name: 'aggregate', args: 'database, collection, pipeline' },
+      { name: 'collection-schema', args: 'database, collection' },
+    ],
+    source: 'https://github.com/mongodb-js/mongodb-mcp-server',
+  },
+  {
+    id: 'grafana',
+    name: 'Grafana',
+    category: 'Data & cloud',
+    summary: 'Search dashboards, query Prometheus and Loki, and read alerts.',
+    command: 'uvx',
+    args: ['mcp-grafana', '--disable-write'],
+    env: ['GRAFANA_URL', 'GRAFANA_SERVICE_ACCOUNT_TOKEN'],
+    auth: 'env',
+    readOnly: true,
+    needs: 'uv (Python 3.10+)',
+    steps: [
+      'Export GRAFANA_URL and a GRAFANA_SERVICE_ACCOUNT_TOKEN with the Viewer role.',
+      '--disable-write keeps it to tools that read.',
+    ],
+    tools: [
+      { name: 'search_dashboards', args: 'query' },
+      { name: 'query_prometheus', args: 'datasourceUid, expr' },
+      { name: 'query_loki_logs', args: 'datasourceUid, logql' },
+    ],
+    source: 'https://github.com/grafana/mcp-grafana',
+  },
+  {
     id: 'filesystem',
     name: 'Filesystem',
     category: 'Local',
@@ -922,6 +1122,48 @@ export const MCP_PRESETS: McpPreset[] = [
       { name: 'read_graph', args: 'none' },
     ],
     source: 'https://github.com/modelcontextprotocol/servers/tree/main/src/memory',
+  },
+  {
+    id: 'obsidian',
+    name: 'Obsidian',
+    category: 'Local',
+    summary: 'Search, read and write the notes in your Obsidian vault.',
+    command: 'npx',
+    args: ['-y', 'obsidian-mcp-server'],
+    env: ['OBSIDIAN_API_KEY'],
+    envOptional: ['OBSIDIAN_BASE_URL', 'OBSIDIAN_READ_ONLY'],
+    auth: 'env',
+    readOnly: false,
+    needs: 'Node.js 24+; Obsidian running with the Local REST API plugin',
+    steps: [
+      'In Obsidian, install the Local REST API community plugin and turn on its non-encrypted (HTTP) server.',
+      'Export OBSIDIAN_API_KEY with the key the plugin shows.',
+      'Export OBSIDIAN_READ_ONLY=true to remove every tool that writes. This is a community server, not one made by Obsidian.',
+    ],
+    tools: [
+      { name: 'obsidian_search_notes', args: 'query' },
+      { name: 'obsidian_get_note', args: 'path' },
+      { name: 'obsidian_append_to_note', args: 'path, content' },
+    ],
+    source: 'https://github.com/cyanheads/obsidian-mcp-server',
+  },
+  {
+    id: 'time',
+    name: 'Time',
+    category: 'Local',
+    summary: 'The current time in any time zone, and conversions between zones.',
+    command: 'uvx',
+    args: ['mcp-server-time'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'uv (Python)',
+    steps: ['Add --local-timezone=Europe/Paris (any IANA name) to set your own zone.'],
+    tools: [
+      { name: 'get_current_time', args: 'timezone' },
+      { name: 'convert_time', args: 'source_timezone, time, target_timezone' },
+    ],
+    source: 'https://github.com/modelcontextprotocol/servers/tree/main/src/time',
   },
   {
     id: 'figma',
@@ -1008,6 +1250,28 @@ export const MCP_PRESETS: McpPreset[] = [
       { name: 'netlify-deploy-services-reader', args: 'operation, params' },
     ],
     source: 'https://docs.netlify.com/build/build-with-ai/netlify-mcp-server/',
+  },
+  {
+    id: 'webflow',
+    name: 'Webflow',
+    category: 'Apps & releases',
+    summary: 'Read and update sites, pages and CMS collections, and publish a site.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.webflow.com/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Webflow sign-in in your browser; choose the sites it may use.',
+      'Put a Human Approval before any step that publishes a site.',
+    ],
+    tools: [
+      { name: 'data_sites_tool', args: 'actions' },
+      { name: 'data_pages_tool', args: 'actions' },
+      { name: 'data_cms_tool', args: 'actions' },
+    ],
+    source: 'https://developers.webflow.com/mcp/reference/overview',
   },
   {
     id: 'lovable',
@@ -1272,14 +1536,15 @@ export function newMcpId(): string {
   return `mcp-${Date.now().toString(36)}${rand}`;
 }
 
+/** Mirror of Rust `McpServerConfig::validate`, word for word. */
 export function validateMcpServer(server: McpServerConfig): string[] {
   const errors: string[] = [];
-  if (server.id.trim() === '') errors.push('Server id must not be empty.');
-  if (server.name.trim() === '') errors.push('Server name must not be empty.');
-  if (server.command.trim() === '') errors.push('Server command must not be empty.');
+  if (server.id.trim() === '') errors.push('MCP server id must not be empty.');
+  if (server.name.trim() === '') errors.push('MCP server name must not be empty.');
+  if (server.command.trim() === '') errors.push('MCP server command must not be empty.');
   for (const arg of server.args) {
     if (arg.includes('\0') || arg.includes('\n')) {
-      errors.push(`Argument '${arg}' contains invalid characters.`);
+      errors.push(`MCP arg '${arg}' contains invalid characters.`);
     }
   }
   return errors;
