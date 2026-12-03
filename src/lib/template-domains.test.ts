@@ -21,6 +21,7 @@ it('puts every built-in in a domain shown on Home and Templates', () => {
     'blog-post',
     'launch-kit',
     'translate-document',
+    'write-after-questions',
   ]);
   expect(byDomain.get('media')).toEqual(['image-set', 'social-video-cuts']);
   expect(templateDomain('General')).toBe('other');
