@@ -114,6 +114,14 @@ Feedback on 0.5.2:
 - [x] The key hint under a question without options says Ctrl+Enter; with
   options it names the real range (1 to the option count). The review card is a
   labelled group.
+- [x] Second round: the pause declines only for answers recorded after the
+  newest row the scheduler read (`QuestionsPaused { seen }`), so answers to a
+  step held by a feedback correction no longer make the engine retry without
+  end. The 250 ms answer poll reads one `MAX(id)` and runs a full tick only
+  when a row was added or the run was cancelled.
+- [x] A preset profile reads as installed only when its own program was found
+  (as the core checks it), and "Answers saved" replaces "continues" while the
+  run is paused for an approval or a limit.
 
 ## Left out on purpose
 

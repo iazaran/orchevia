@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  answersSentText,
   reportFields,
   reportResult,
   runProgress,
@@ -271,5 +272,25 @@ describe('feedback rows and run progress', () => {
       row(5, 'review', 'x', 'running'),
     ]);
     expect(progress).toMatchObject({ done: 0, running: ['review'], toGo: 2 });
+  });
+});
+
+describe('answers sent', () => {
+  it('say the step goes on, or waits while the run is paused for something else', () => {
+    expect(answersSentText({ status: 'running' }, 'Draft')).toBe(
+      'Answers sent. Draft continues with them.',
+    );
+    expect(
+      answersSentText(
+        {
+          status: 'paused',
+          execution: { options: {}, questionsPause: { since: 'now' } },
+        },
+        'Draft',
+      ),
+    ).toBe('Answers sent. Draft continues with them.');
+    expect(
+      answersSentText({ status: 'paused', execution: { options: {} } }, 'Draft'),
+    ).toBe('Answers saved. Draft uses them once the run continues.');
   });
 });

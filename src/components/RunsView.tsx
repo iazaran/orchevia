@@ -23,6 +23,7 @@ import {
   type PlanCost,
 } from '../lib/usage';
 import {
+  answersSentText,
   isBookkeeping,
   reportFields,
   reportResult,
@@ -1326,7 +1327,10 @@ export function RunsView(): React.JSX.Element {
                       }
                       onAnswered={() => {
                         setMessage(
-                          `Answers sent. ${stepLabel(pending.nodeId, step?.label)} continues with them.`,
+                          answersSentText(
+                            activeRun,
+                            stepLabel(pending.nodeId, step?.label),
+                          ),
                         );
                         void refreshRunData();
                       }}

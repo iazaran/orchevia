@@ -140,22 +140,34 @@ export const CLI_PRESET_TOOL_PREFIX = 'cli-';
  */
 export function presetExecutable(
   preset: CustomCliPreset,
-  tools: readonly { id: string; installed: boolean; path?: string }[] = [],
+  tools: readonly DetectedTool[] = [],
 ): string {
   const path = tools.find((t) => t.id === presetToolId(preset) && t.installed)?.path;
-  const found = (path ?? '')
+  const found = programName(path);
+  const alternative = preset.alternatives.find((name) => name.toLowerCase() === found);
+  return alternative ?? preset.executable;
+}
+
+interface DetectedTool {
+  id: string;
+  installed: boolean;
+  path?: string;
+}
+
+/** The program name of a detected path, lower case and without `.exe`. */
+function programName(path: string | undefined): string | undefined {
+  if (path === undefined || path === '') return undefined;
+  return path
     .split(/[\\/]/)
     .pop()
     ?.replace(/\.(exe|cmd|bat)$/i, '')
     .toLowerCase();
-  const alternative = preset.alternatives.find((name) => name.toLowerCase() === found);
-  return alternative ?? preset.executable;
 }
 
 /** A Custom CLI profile prefilled from a preset, for the user to review. */
 export function profileFromPreset(
   preset: CustomCliPreset,
-  tools: readonly { id: string; installed: boolean; path?: string }[] = [],
+  tools: readonly DetectedTool[] = [],
 ): AgentProfile {
   return {
     ...createDefaultProfile('custom'),
@@ -748,11 +760,21 @@ export function profileToolId(profile: AgentProfile): string | null {
  */
 export function profileInstalled(
   profile: AgentProfile,
-  tools: readonly { id: string; installed: boolean }[],
+  tools: readonly DetectedTool[],
 ): boolean | null {
   const id = profileToolId(profile);
   const tool = id === null ? undefined : tools.find((t) => t.id === id);
-  return tool === undefined ? null : tool.installed;
+  if (tool === undefined) return null;
+  if (!tool.installed || !id?.startsWith(CLI_PRESET_TOOL_PREFIX)) return tool.installed;
+  // A preset is found under one of its names; the profile runs its own
+  // (the core checks that exact program).
+  const found = programName(tool.path);
+  const exe = effectiveExecutable(profile).toLowerCase();
+  if (found === undefined || found === exe) return true;
+  // Detection tries the preset's own name first: finding another means the
+  // own name is missing. A profile on another alternative is not checked.
+  const preset = CUSTOM_CLI_PRESETS.find((p) => presetToolId(p) === id);
+  return preset?.executable.toLowerCase() === exe ? false : null;
 }
 
 /**

@@ -1270,21 +1270,25 @@ impl Engine {
                         | RunOutcome::SpendPaused(_)
                         | RunOutcome::UsagePaused { .. }
                         | RunOutcome::FeedbackPaused(_)
-                        | RunOutcome::QuestionsPaused
+                        | RunOutcome::QuestionsPaused { .. }
                         | RunOutcome::Finished(RunStatus::Succeeded))
                 ) {
                 Ok(RunOutcome::Finished(RunStatus::Cancelled))
             } else {
                 result
             };
-            // Answers that arrived since the scheduler stopped are in the
-            // database already: keep going instead of pausing.
+            // Answers that arrived after the scheduler's last look are in the
+            // database already: keep going instead of pausing. Answers it saw
+            // and could not use yet (a step held by a feedback correction)
+            // wait for the run to resume, so this never spins.
             let result = match result {
-                Ok(RunOutcome::QuestionsPaused) => match self.db.pause_for_questions(&run_id) {
-                    Ok(true) => Ok(RunOutcome::QuestionsPaused),
-                    Ok(false) => continue,
-                    Err(e) => Err(EngineError::from(e)),
-                },
+                Ok(RunOutcome::QuestionsPaused { seen }) => {
+                    match self.db.pause_for_questions(&run_id, seen) {
+                        Ok(true) => Ok(RunOutcome::QuestionsPaused { seen }),
+                        Ok(false) => continue,
+                        Err(e) => Err(EngineError::from(e)),
+                    }
+                }
                 other => other,
             };
             flags.remove(&run_id);
@@ -1318,7 +1322,7 @@ impl Engine {
                     let _ = self.db.pause_for_usage(&run_id, *consumed, *limit);
                 }
                 // Written above, before the flag was removed.
-                Ok(RunOutcome::QuestionsPaused) => {}
+                Ok(RunOutcome::QuestionsPaused { .. }) => {}
                 Err(e) => {
                     let _ =
                         self.record_simple(&run_id, "run", "failed", None, Some(&e.to_string()));
@@ -1345,7 +1349,7 @@ impl Engine {
                 | RunOutcome::SpendPaused(_)
                 | RunOutcome::UsagePaused { .. }
                 | RunOutcome::FeedbackPaused(_)
-                | RunOutcome::QuestionsPaused),
+                | RunOutcome::QuestionsPaused { .. }),
             ) => {
                 if !simulated {
                     use crate::notify::PauseReason;
@@ -1353,7 +1357,7 @@ impl Engine {
                         RunOutcome::SpendPaused(_) => PauseReason::SpendLimit,
                         RunOutcome::UsagePaused { .. } => PauseReason::AttemptLimit,
                         RunOutcome::FeedbackPaused(_) => PauseReason::Feedback,
-                        RunOutcome::QuestionsPaused => PauseReason::Questions,
+                        RunOutcome::QuestionsPaused { .. } => PauseReason::Questions,
                         _ => PauseReason::Approval,
                     };
                     crate::notify::emit_event(
@@ -1545,6 +1549,7 @@ impl Engine {
 
         // Steps whose latest row asked a question wait for the answers.
         state.asking = crate::questions::open_questions(&rows);
+        let mut seen_rows = rows.iter().map(|r| r.id).max().unwrap_or(0);
 
         // Validation deliberately permits unreachable nodes as warnings.
         // Give them durable skips, resolving their edges into reachable
@@ -1576,6 +1581,7 @@ impl Engine {
             if !state.asking.is_empty() {
                 let rows = self.db.list_node_results(run_id)?;
                 state.asking = crate::questions::open_questions(&rows);
+                seen_rows = rows.iter().map(|r| r.id).max().unwrap_or(seen_rows);
             }
             // Ready nodes in definition order (deterministic scheduling).
             let mut ready: Vec<String> = workflow
@@ -1954,7 +1960,7 @@ impl Engine {
                 }
                 // Everything that could run has: the rest waits for answers.
                 if !state.asking.is_empty() {
-                    return Ok(RunOutcome::QuestionsPaused);
+                    return Ok(RunOutcome::QuestionsPaused { seen: seen_rows });
                 }
                 if all_terminal(&graph, &state) {
                     // Feedback that arrived just now is handled before the end.
@@ -1994,13 +2000,21 @@ impl Engine {
             // Await one completion. While a step waits for answers, look
             // again now and then: answers sent while other steps run make it
             // ready without waiting for them to finish (`join_next` is
-            // cancel safe).
+            // cancel safe). Only a new row or a cancel needs a full tick.
             let completed = if state.asking.is_empty() {
                 set.join_next().await
             } else {
-                match tokio::time::timeout(ANSWER_POLL, set.join_next()).await {
-                    Ok(completed) => completed,
-                    Err(_) => continue 'schedule,
+                loop {
+                    match tokio::time::timeout(ANSWER_POLL, set.join_next()).await {
+                        Ok(completed) => break completed,
+                        Err(_)
+                            if flag.load(Ordering::SeqCst)
+                                || self.db.last_result_id(run_id)? > seen_rows =>
+                        {
+                            continue 'schedule;
+                        }
+                        Err(_) => {}
+                    }
                 }
             };
             let (node_id, task_outcome) = match completed {
@@ -3286,7 +3300,11 @@ enum RunOutcome {
     /// Feedback needs the person before a checkpoint.
     FeedbackPaused(String),
     /// Nothing else can run while AI steps wait for answers (v0.5.3).
-    QuestionsPaused,
+    /// `seen` is the newest result row the scheduler read: answers recorded
+    /// after it are new and keep the run going.
+    QuestionsPaused {
+        seen: i64,
+    },
 }
 
 /// Part of the message a start gets while another run of the workflow is

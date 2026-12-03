@@ -1,4 +1,4 @@
-import type { StoredNodeResult, Workflow } from './workflow';
+import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 
 /** Kinds whose output is a routing decision ("true", an approval), never a report. */
 const ROUTING = new Set(['start', 'end', 'condition', 'approval']);
@@ -155,6 +155,19 @@ export function stepStatusText(status: string): string {
     default:
       return status;
   }
+}
+
+/**
+ * What sending answers did: the step goes on with them, or, while the run is
+ * paused for something else (an approval, a limit), they wait for it.
+ */
+export function answersSentText(
+  run: Pick<StoredRun, 'status' | 'execution'>,
+  step: string,
+): string {
+  return run.status === 'paused' && run.execution?.questionsPause === undefined
+    ? `Answers saved. ${step} uses them once the run continues.`
+    : `Answers sent. ${step} continues with them.`;
 }
 
 /** The timeline bar colour for a step status (one of the status-* pills). */

@@ -1420,27 +1420,31 @@ impl SqliteDb {
         )
     }
 
-    /// Whether answers wait to be used: a step's latest row is `answered`, so
-    /// the step has not run again since the person answered.
-    fn has_unused_answers(conn: &Connection, run_id: &str) -> rusqlite::Result<bool> {
+    /// Whether answers recorded after row `seen` wait to be used: a step's
+    /// latest row is `answered`, so the step has not run again since.
+    fn has_unused_answers(conn: &Connection, run_id: &str, seen: i64) -> rusqlite::Result<bool> {
         conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM node_results r WHERE r.run_id = ?1 AND r.status = ?2 \
+             AND r.id > ?4 \
              AND NOT EXISTS(SELECT 1 FROM node_results l WHERE l.run_id = r.run_id \
              AND l.node_id = r.node_id AND l.id > r.id AND l.status != ?3))",
             params![
                 run_id,
                 crate::questions::ANSWERED,
-                crate::questions::FEEDBACK_CHECK
+                crate::questions::FEEDBACK_CHECK,
+                seen
             ],
             |row| row.get(0),
         )
     }
 
     /// Pause a run whose remaining steps wait for answers (v0.5.3). `false`
-    /// when no question is open any more, or when answers arrived after the
-    /// scheduler stopped (they did not resume the run, which was running): the
-    /// run goes on and the answered step runs while the others still wait.
-    pub fn pause_for_questions(&self, run_id: &str) -> DbResult<bool> {
+    /// when no question is open any more, or when answers were recorded after
+    /// result row `seen`, the newest the scheduler read (they did not resume
+    /// the run, which was running): the run goes on and the answered step runs
+    /// while the others still wait. Answers the scheduler saw but could not
+    /// use yet do not stop the pause.
+    pub fn pause_for_questions(&self, run_id: &str, seen: i64) -> DbResult<bool> {
         let mut conn = self
             .conn
             .lock()
@@ -1456,7 +1460,7 @@ impl SqliteDb {
         let Some(value) = value else {
             return Err(DbError::NotFound(format!("Run {run_id} is not running.")));
         };
-        if !Self::has_open_questions(&tx, run_id)? || Self::has_unused_answers(&tx, run_id)? {
+        if !Self::has_open_questions(&tx, run_id)? || Self::has_unused_answers(&tx, run_id, seen)? {
             return Ok(false);
         }
         let mut execution: RunExecution = serde_json::from_str(&value)?;
@@ -2025,6 +2029,20 @@ impl SqliteDb {
             params![run_id, node_id, at.to_rfc3339()],
         )?;
         Ok(())
+    }
+
+    /// The newest result row id of a run, 0 when it has none: a cheap way to
+    /// tell whether anything was recorded since the scheduler last looked.
+    pub fn last_result_id(&self, run_id: &str) -> DbResult<i64> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        Ok(conn.query_row(
+            "SELECT COALESCE(MAX(id), 0) FROM node_results WHERE run_id = ?1",
+            params![run_id],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn list_node_results(&self, run_id: &str) -> DbResult<Vec<StoredNodeResult>> {

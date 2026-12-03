@@ -393,17 +393,13 @@ async fn cancelling_a_run_that_waits_for_answers_ends_it() {
     assert!(h.engine.claim_answers("q-cancel", asked.id, &[]).is_err());
 }
 
-/// Two steps ask; one is answered after the scheduler stopped but before the
-/// run paused. That answer did not resume anything (the run was running), so
-/// pausing now would leave the answered step waiting for the other step's
-/// answers: the run must go on instead.
-#[test]
-fn a_run_with_unused_answers_does_not_pause() {
-    let h = harness();
+/// A started run in which `write` and `side` both asked; returns the newest
+/// row id, as the scheduler would have read it, and `write`'s asking row id.
+fn two_steps_asking(h: &Harness, run_id: &str) -> (i64, i64) {
     let wf = writing_workflow(true, None, "0");
     h.db.upsert_workflow(&wf).expect("upsert");
     h.engine
-        .start_run_with_options(&wf, "q-race", &Default::default(), &RunOptions::default())
+        .start_run_with_options(&wf, run_id, &Default::default(), &RunOptions::default())
         .expect("start");
     let metadata = json!({"questions": {"round": 1, "intro": "", "items": [
         {"id": "tone", "header": "Tone", "question": "Which tone?", "options": [], "multiSelect": false}
@@ -411,7 +407,7 @@ fn a_run_with_unused_answers_does_not_pause() {
     .to_string();
     for node in ["write", "side"] {
         h.db.record_node_result(NewNodeResult {
-            run_id: "q-race",
+            run_id,
             node_id: node,
             status: ASKING,
             exit_code: Some(0),
@@ -424,16 +420,26 @@ fn a_run_with_unused_answers_does_not_pause() {
         })
         .expect("asking");
     }
-    let write = rows(&h, "q-race")
-        .into_iter()
+    let all = rows(h, run_id);
+    let write = all
+        .iter()
         .find(|r| r.node_id == "write")
         .expect("write row");
+    let seen = all.iter().map(|r| r.id).max().expect("rows");
+    (seen, write.id)
+}
+
+/// Two steps ask; one is answered after the scheduler stopped but before the
+/// run paused. That answer did not resume anything (the run was running), so
+/// pausing now would leave the answered step waiting for the other step's
+/// answers: the run must go on instead.
+#[test]
+fn a_run_with_unused_answers_does_not_pause() {
+    let h = harness();
+    let (seen, write) = two_steps_asking(&h, "q-race");
     // Answered while running: recorded, nothing to resume.
-    assert!(!h
-        .db
-        .answer_questions("q-race", write.id, &[])
-        .expect("answer"));
-    assert!(!h.db.pause_for_questions("q-race").expect("pause"));
+    assert!(!h.db.answer_questions("q-race", write, &[]).expect("answer"));
+    assert!(!h.db.pause_for_questions("q-race", seen).expect("pause"));
     assert_eq!(run_status(&h, "q-race"), RunStatus::Running);
     // Once the answered step ran again, the other step's questions pause it.
     h.db.record_node_result(NewNodeResult::simple(
@@ -444,8 +450,21 @@ fn a_run_with_unused_answers_does_not_pause() {
         None,
     ))
     .expect("rerun");
-    assert!(h.db.pause_for_questions("q-race").expect("pause"));
+    assert!(h.db.pause_for_questions("q-race", seen).expect("pause"));
     assert_eq!(run_status(&h, "q-race"), RunStatus::Paused);
+}
+
+/// Answers the scheduler already saw but could not use yet (the step was held
+/// by a feedback correction) do not keep the run from pausing for the other
+/// step's questions; declining would make the engine retry without end.
+#[test]
+fn answers_the_scheduler_saw_do_not_block_the_pause() {
+    let h = harness();
+    let (_, write) = two_steps_asking(&h, "q-held");
+    assert!(!h.db.answer_questions("q-held", write, &[]).expect("answer"));
+    let seen = rows(&h, "q-held").iter().map(|r| r.id).max().expect("rows");
+    assert!(h.db.pause_for_questions("q-held", seen).expect("pause"));
+    assert_eq!(run_status(&h, "q-held"), RunStatus::Paused);
 }
 
 /// Answers sent while a long parallel step runs are used at once: the asking
