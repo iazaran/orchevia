@@ -188,9 +188,13 @@ project reference) cannot be saved until you replace it.
 |                 | Todoist            | `npx -y mcp-remote https://ai.todoist.net/mcp`                                                            | Browser                                                |
 |                 | monday.com         | `npx -y mcp-remote https://mcp.monday.com/mcp`                                                            | Browser                                                |
 |                 | Zapier             | `npx -y mcp-remote https://mcp.zapier.com/api/v1/connect`                                                 | Browser                                                |
+|                 | Airtable           | `npx -y mcp-remote https://mcp.airtable.com/mcp`                                                          | Browser                                                |
+|                 | Intercom           | `npx -y mcp-remote https://mcp.intercom.com/mcp`                                                          | Browser                                                |
 | Media & design  | Hugging Face       | `npx -y mcp-remote https://huggingface.co/mcp?login`                                                      | Browser                                                |
 |                 | Canva              | `npx -y mcp-remote https://mcp.canva.com/mcp`                                                             | Browser                                                |
 |                 | Replicate          | `npx -y mcp-remote https://mcp.replicate.com/sse`                                                         | Browser (paste your Replicate token there)             |
+|                 | Miro               | `npx -y mcp-remote https://mcp.miro.com/`                                                                 | Browser                                                |
+|                 | Mermaid Chart      | `npx -y mcp-remote https://mcp.mermaid.ai/mcp`                                                            | Browser                                                |
 | Code & tickets  | Jira & Confluence  | `uvx mcp-atlassian --read-only`                                                                           | `JIRA_URL`, `JIRA_USERNAME`, `JIRA_API_TOKEN`          |
 |                 | GitHub             | `docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server stdio --read-only …` | `GITHUB_PERSONAL_ACCESS_TOKEN`                         |
 |                 | GitLab             | `npx -y mcp-remote https://gitlab.com/api/v4/mcp`                                                         | Browser                                                |
@@ -209,22 +213,31 @@ project reference) cannot be saved until you replace it.
 |                 | arXiv papers       | `uvx arxiv-mcp-server`                                                                                    | None                                                   |
 |                 | Wikipedia          | `uvx wikipedia-mcp`                                                                                       | None                                                   |
 |                 | Google Maps        | `npx -y mcp-remote https://mapstools.googleapis.com/mcp --header X-Goog-Api-Key: ${GOOGLE_MAPS_API_KEY}`  | `GOOGLE_MAPS_API_KEY` (billing enabled)                |
+|                 | Perplexity         | `npx -y @perplexity-ai/mcp-server`                                                                        | `PERPLEXITY_API_KEY`                                   |
 | Data & cloud    | Supabase           | `npx -y @supabase/mcp-server-supabase@latest --read-only --project-ref=…`                                 | `SUPABASE_ACCESS_TOKEN`                                |
 |                 | PostgreSQL         | `uvx postgres-mcp --access-mode=restricted`                                                               | `DATABASE_URI`                                         |
 |                 | Stripe             | `npx -y mcp-remote https://mcp.stripe.com --header Authorization:Bearer ${STRIPE_AGENT_API_KEY}`          | `STRIPE_AGENT_API_KEY`                                 |
+|                 | PostHog            | `npx -y mcp-remote https://mcp.posthog.com/mcp?readonly=true`                                             | Browser                                                |
+|                 | Neon               | `npx -y mcp-remote https://mcp.neon.tech/mcp?readonly=true`                                               | Browser                                                |
+|                 | MongoDB            | `npx -y mongodb-mcp-server@latest --readOnly`                                                             | `MDB_MCP_CONNECTION_STRING`                            |
+|                 | Grafana            | `uvx mcp-grafana --disable-write`                                                                         | `GRAFANA_URL`, `GRAFANA_SERVICE_ACCOUNT_TOKEN`         |
 | Local           | Filesystem         | `npx -y @modelcontextprotocol/server-filesystem --read-only /path/to/folder`                              | None                                                   |
 |                 | Git                | `uvx mcp-server-git --repository /path/to/repo`                                                           | None                                                   |
 |                 | Memory graph       | `npx -y @modelcontextprotocol/server-memory`                                                              | Optional `MEMORY_FILE_PATH`                            |
 |                 | Figma              | `npx -y mcp-remote http://127.0.0.1:3845/mcp`                                                             | Figma desktop app with Dev Mode                        |
+|                 | Obsidian           | `npx -y obsidian-mcp-server`                                                                              | `OBSIDIAN_API_KEY` (Local REST API plugin)             |
+|                 | Time               | `uvx mcp-server-time`                                                                                     | None                                                   |
 | Apps & releases | Firebase           | `npx -y firebase-tools@latest mcp`                                                                        | `firebase login` once                                  |
 |                 | Netlify            | `npx -y @netlify/mcp`                                                                                     | `netlify login`, or `NETLIFY_PERSONAL_ACCESS_TOKEN`    |
 |                 | Vercel             | `npx -y mcp-remote https://mcp.vercel.com`                                                                | Browser                                                |
 |                 | Lovable            | `npx -y mcp-remote https://mcp.lovable.dev --header Lovable-API-Key:${LOVABLE_API_KEY}`                   | `LOVABLE_API_KEY` (Business plan) or browser           |
 |                 | Mobile devices     | `npx -y @mobilenext/mobile-mcp@latest`                                                                    | None (a booted simulator or emulator)                  |
 |                 | Maestro            | `maestro mcp`                                                                                             | None; `MAESTRO_CLOUD_API_KEY` for cloud devices        |
+|                 | Webflow            | `npx -y mcp-remote https://mcp.webflow.com/mcp`                                                           | Browser                                                |
 
 The commands, flags, variables and tool names were checked against each project's
-README or registry entry in November 2026, and the setups added in 0.5.2 in December 2026. The earlier Google Docs and Gmail recipes became the single Google Workspace
+README or registry entry in November 2026, and the setups added in 0.5.2 and 0.5.3
+in December 2026. PostHog, Neon, MongoDB and Grafana open read-only. The earlier Google Docs and Gmail recipes became the single Google Workspace
 setup; servers you already saved keep working. Notion's local server
 (`@notionhq/notion-mcp-server` with `NOTION_TOKEN`) is no longer maintained, so the
 Notion setup uses Notion's hosted server since 0.5.2; a server saved from the old

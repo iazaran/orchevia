@@ -33,11 +33,12 @@ made.
 
 - **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
   no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 43 ready-made MCP setups — Google Workspace, Microsoft 365,
+- **Connect your stack.** 55 ready-made MCP setups — Google Workspace, Microsoft 365,
   Slack, Notion, Jira, Shortcut, GitHub, Linear, Sentry, Canva, Hugging Face and more —
   with sign-in steps and a check that Orchevia can see your credentials, which never
   enter the app.
-- **Approve and give feedback.** Pause at an Approval step or give a running step
+- **Approve, answer and give feedback.** Pause at an Approval step, answer the
+  questions an AI step asks before it starts, one at a time, or give a running step
   feedback before a push or PR comment.
 - **Beyond code.** Templates for content, research, media and data work run in their
   own workspace folder, read the files you pick (Word, PDF, Excel, video and more),
@@ -51,14 +52,19 @@ made.
 - **Reuse and share.** Templates, Playbooks that detect your repository's commands, and
   **n8n import and export**.
 
-**New in 0.5.2:** **files of any type**: a workflow input can ask for a file or a
-folder, with a **Browse…** button in the start form, and the templates read Word,
-PDF, Excel, OpenDocument, subtitles and video · **a profile for every kind of work**:
-Writer, Researcher, Analyst and Designer join Maker, Planner and the reviewers, the
-wizard and Agents add the ones you are missing, and a template's Use dialog lets each
-kind of step pick any profile · **seven more AI CLIs**, including Ollama for local
-models with no account · **fifteen more MCP setups** (43 in all), including MarkItDown,
-Pandoc, Hugging Face, Canva, Replicate, Exa and Zapier.
+**New in 0.5.3:** **answer the AI one question at a time**: an AI step can ask before
+it starts, as skills and plugins that interview you do, and Runs shows its questions
+as cards with choices, your own words or "let the AI decide", then a review before
+you send · **three templates that ask first**, including Use a Skill That Asks You
+First · **only the CLIs you have**: + New profile lists the AI CLIs found on this
+computer plus Custom CLI, and templates prefer profiles whose CLI is installed ·
+**six more AI CLIs** (Auggie, Cline, Junie, Rovo Dev, Qoder, Kilo) · **twelve more
+MCP setups** (55 in all), including Airtable, Miro, Perplexity, PostHog, Neon,
+MongoDB, Grafana and Obsidian.
+
+**In 0.5.2:** files of any type, with a **Browse…** button in the start form · a
+profile for every kind of work (Writer, Researcher, Analyst, Designer) · Ollama and
+six more AI CLIs · fifteen more MCP setups.
 
 **In 0.5:** memory between runs, with older runs folded into a summary when it grows ·
 a setup wizard that connects GitHub and MCP servers in place · every page uses the
@@ -184,7 +190,7 @@ CLI, model, effort and permission level. Missing CLIs show their install command
 <tr>
 <td width="50%" valign="top">
 
-**Connect tools in one form.** Pick one of 43 MCP setups: it fills in the command, shows
+**Connect tools in one form.** Pick one of 55 MCP setups: it fills in the command, shows
 how to sign in, writes the `export` lines for your shell and lists the tools to call.
 
 <img src="./docs/images/mcp-setups.webp" alt="The Add an MCP server picker with category filters including Apps and releases, and tiles for Google Workspace, Microsoft 365, Slack, Notion, Jira and Confluence, GitHub, GitLab, Linear and Shortcut with sign-in, read-only and Ticket steps badges." />
@@ -238,24 +244,32 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   timeouts and typed workflow inputs.
 - **Agent profiles.** Model, working directory and setup checks per profile for Claude
   Code, Codex, Gemini CLI, Google Antigravity CLI, OpenCode and Muse Code, plus
-  one-click Custom CLI setups for GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp,
-  Aider, Goose and Kiro CLI. Claude Code and Codex also support managed sessions and
-  structured run activity. [Supported CLI capabilities](./docs/agents.md#supported-clis)
+  one-click Custom CLI setups for twenty more, including GitHub Copilot CLI, Cursor
+  CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI, Ollama, Auggie, Cline, Junie, Rovo Dev,
+  Qoder and Kilo. + New profile offers the CLIs found on this computer. Claude Code
+  and Codex also support managed sessions and structured run activity.
+  [Supported CLI capabilities](./docs/agents.md#supported-clis)
 - **Readable runs.** Step cards built from what the CLI reported: files changed, test
   results from the runner's own exit code and summary, failed commands, the agent's
   task list and what it is doing now. Text the agent wrote about itself is labelled as
   its words. **Review rounds** shows fixed, still-open, new and reintroduced
   findings with severity changes.
+- **Questions before a step starts.** Turn on **Ask me questions before starting** and
+  an AI step can stop to ask what only you can decide (audience, scope, tone). Runs
+  shows the questions one at a time with their choices; you pick, type or leave one to
+  the AI, review and send, and the step continues with your answers, for up to the
+  rounds you allow. [How questions work](./docs/execution.md#questions-from-an-ai-step-v053)
 - **Feedback during a run.** Write a note on any step while the run is going. Before
   the run publishes, hits an approval or finishes, the step checks it against its work;
   if a change is needed it reruns with your note, and the steps that use its work
   rerun after it. Feedback that arrives after publishing is recorded, never applied.
 - **Integrations.** Safe Git operations (dirty or lossy states refused), GitHub through
   your own `gh` (draft PRs, waiting for CI, Actions runs with their artifacts, issues as
-  tickets, comments), and 43 ready-made MCP setups for Jira, Shortcut,
+  tickets, comments), and 55 ready-made MCP setups for Jira, Shortcut,
   Slack, Google Workspace, Microsoft 365, Notion, GitHub, Linear, Sentry, Firebase,
   Netlify, Vercel, Lovable, mobile devices, Maestro, Canva, Hugging Face, Replicate,
-  MarkItDown, Zapier, web research, docs and data tools, with **Check server**
+  MarkItDown, Zapier, Airtable, Miro, Perplexity, PostHog, Grafana, Obsidian, web
+  research, docs and data tools, with **Check server**
   to test one before a workflow depends on it. Steps that push, open pull requests,
   comment, deploy or upload to an app store are marked as publishing.
 - **n8n import and export.** Commands, Git and GitHub steps, agents, conditions,
@@ -264,7 +278,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 - **Local automation.** Durable schedules, PR review and feedback watchers with bot-loop
   guards, a notification inbox, and opt-in background mode. Schedules that write need a
   per-schedule trust opt-in.
-- **Templates and Playbooks.** Twenty-one built-in templates for code, content,
+- **Templates and Playbooks.** Twenty-four built-in templates for code, content,
   research, media and data (three use MCP), searchable by kind, versioned JSON import
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,
