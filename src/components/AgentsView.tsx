@@ -6,6 +6,11 @@ import {
   AGENT_INSTALL,
   AGENT_SIGN_IN,
   CUSTOM_CLI_PRESETS,
+  presetToolId,
+  switchProfileAdapter,
+  withUniqueName,
+  profileInstalled,
+  presetExecutable,
   profileFromPreset,
   supportsProfileControls,
   supportsEffort,
@@ -54,8 +59,18 @@ import {
   useSetupChecks,
 } from './SetupCheck';
 
-function emptyForm(adapter: AdapterKind): AgentProfile {
-  return createDefaultProfile(adapter);
+/** The observed field of each role a preference can set (Rust `preference_key`). */
+const ROLE_PREFERENCE_FIELDS: Partial<Record<string, string>> = {
+  planning: 'planningProfile',
+  implementation: 'implementationProfile',
+  fastReview: 'fastReviewProfile',
+  deepReview: 'deepReviewProfile',
+  workflowGenerator: 'generatorProfile',
+};
+
+/** A new profile for a CLI, named apart from the profiles already here. */
+function emptyForm(adapter: AdapterKind, existing: AgentProfile[]): AgentProfile {
+  return withUniqueName(createDefaultProfile(adapter), existing);
 }
 
 export function AgentsView(): React.JSX.Element {
@@ -71,7 +86,9 @@ export function AgentsView(): React.JSX.Element {
   const [editing, setEditing] = useState<AgentProfile | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const setupChecks = useSetupChecks();
-  const [newAdapter, setNewAdapter] = useState<AdapterKind>('claude');
+  // What + New profile creates: a CLI found here, a preset found here
+  // (`preset:<id>`), or Custom CLI, which is always offered.
+  const [newKind, setNewKind] = useState('');
   const [customModels, setCustomModels] = useState<
     Partial<Record<AdapterKind, string[]>>
   >({});
@@ -93,16 +110,46 @@ export function AgentsView(): React.JSX.Element {
 
   const toolById = (id: string): boolean => tools.some((t) => t.id === id && t.installed);
   // A profile for every kind of work templates do, on the CLIs installed here.
-  // Only roles no profile takes yet: a second reviewer on another CLI is a
-  // wizard recommendation, not something missing.
+  // Only roles no working profile takes yet: a second reviewer on another CLI
+  // is a wizard recommendation, not something missing, but a role held only
+  // by a profile whose CLI is gone is (v0.5.3).
   // Nothing until a built-in CLI is found here: profiles for CLIs that are
   // missing would take the defaults from the ones that work.
   const installedAgents = BUILTIN_ADAPTERS.filter((id) => toolById(id));
+  const installedPresets = CUSTOM_CLI_PRESETS.filter((preset) =>
+    toolById(presetToolId(preset)),
+  );
+  const newKinds: { value: string; label: string }[] = [
+    ...installedAgents.map((id) => ({ value: id, label: ADAPTER_LABELS[id] })),
+    ...installedPresets.map((preset) => ({
+      value: `preset:${preset.id}`,
+      label: preset.name,
+    })),
+  ];
+  const selectedKind = [...newKinds.map((k) => k.value), 'custom'].includes(newKind)
+    ? newKind
+    : (newKinds[0]?.value ?? 'custom');
+  const startNewProfile = (): void => {
+    const preset = CUSTOM_CLI_PRESETS.find((p) => `preset:${p.id}` === selectedKind);
+    setEditing(
+      preset !== undefined
+        ? withUniqueName(profileFromPreset(preset, tools), profiles)
+        : emptyForm(
+            selectedKind === 'custom' ? 'custom' : (selectedKind as AdapterKind),
+            profiles,
+          ),
+    );
+    setMessage(null);
+  };
   const suggestions =
     installedAgents.length === 0
       ? []
       : suggestedProfiles(profiles, installedAgents, 'claude').filter(
-          (p) => !profiles.some((existing) => existing.role === p.role),
+          (p) =>
+            !profiles.some(
+              (existing) =>
+                existing.role === p.role && profileInstalled(existing, tools) !== false,
+            ),
         );
   const [addingSuggested, setAddingSuggested] = useState(false);
   const addSuggested = (): void => {
@@ -185,22 +232,20 @@ export function AgentsView(): React.JSX.Element {
     // takes over a role from another profile, that is a repeated-edit signal.
     const previous = profiles.find((p) => p.role === profile.role && p.id !== profile.id);
     const initialRole = editing?.role;
+    // Only the roles a preference can set (Rust `preference_key`).
+    const field = ROLE_PREFERENCE_FIELDS[profile.role ?? ''];
     void getBackend()
       .saveAgentProfile(profile)
       .then(() => refreshProfiles())
       .then(() => {
         setEditing(null);
         setMessage(`Saved profile '${profile.name}'.`);
-        if (
-          profile.role !== undefined &&
-          profile.role !== '' &&
-          profile.role !== initialRole
-        ) {
+        if (field !== undefined && profile.role !== initialRole) {
           void getBackend()
             .observeEdits([
               {
                 scope: '*',
-                field: `${profile.role}Profile`,
+                field,
                 from: previous?.id ?? initialRole ?? '',
                 to: profile.id,
               },
@@ -279,26 +324,26 @@ export function AgentsView(): React.JSX.Element {
         <div className="topbar-actions">
           <select
             className="input"
-            aria-label="Adapter for new profile"
-            value={newAdapter}
+            aria-label="AI CLI for new profile"
+            title="AI CLIs found on this computer, and Custom CLI for any other program. Install one below, then choose Refresh."
+            value={selectedKind}
             onChange={(e) => {
-              setNewAdapter(e.target.value as AdapterKind);
+              setNewKind(e.target.value);
             }}
             style={{ width: 'auto' }}
           >
-            {ADAPTER_KINDS.map((id) => (
-              <option key={id} value={id}>
-                {ADAPTER_LABELS[id]}
-              </option>
-            ))}
+            {newKinds.length > 0 && (
+              <optgroup label="Found on this computer">
+                {newKinds.map((kind) => (
+                  <option key={kind.value} value={kind.value}>
+                    {kind.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
           </select>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              setEditing(emptyForm(newAdapter));
-              setMessage(null);
-            }}
-          >
+          <button className="btn btn-primary" onClick={startNewProfile}>
             + New profile
           </button>
           <button
@@ -540,6 +585,8 @@ export function AgentsView(): React.JSX.Element {
                   (a): a is typeof a & { id: Exclude<AdapterKind, 'custom'> } =>
                     a.id !== 'custom',
                 )
+                // Found ones first; the rest show how to install them.
+                .sort((a, b) => Number(toolById(b.id)) - Number(toolById(a.id)))
                 .map((a) => {
                   const installed = toolById(a.id);
                   const version = tools.find((t) => t.id === a.id)?.version;
@@ -573,7 +620,7 @@ export function AgentsView(): React.JSX.Element {
                         <button
                           className={`btn${installed && count === 0 ? ' btn-primary' : ''}`}
                           onClick={() => {
-                            setEditing(emptyForm(a.id));
+                            setEditing(emptyForm(a.id, profiles));
                             setMessage(null);
                           }}
                         >
@@ -596,18 +643,30 @@ export function AgentsView(): React.JSX.Element {
           <h2 className="section-title">More AI CLIs</h2>
           <p className="field-hint section-hint">
             These run through the Custom CLI adapter: Orchevia passes the arguments below,
-            then your prompt. Review the profile, save it, then use Check setup.
+            then your prompt. Review the profile, save it, then use Check setup. The ones
+            found on this computer come first and appear in the new-profile list.
           </p>
           <div className="tool-grid">
-            {CUSTOM_CLI_PRESETS.map((preset) => (
+            {[
+              ...installedPresets,
+              ...CUSTOM_CLI_PRESETS.filter((p) => !installedPresets.includes(p)),
+            ].map((preset) => (
               <div key={preset.id} className="tool-card cli-card">
                 <div className="cli-card-head">
                   <h3>{preset.name}</h3>
-                  <span className="tag">Custom CLI</span>
+                  {installedPresets.includes(preset) ? (
+                    <span className="status-pill status-succeeded">Installed</span>
+                  ) : (
+                    <span className="tag">Custom CLI</span>
+                  )}
                 </div>
                 <p className="field-hint">{preset.notes}</p>
                 <code className="cli-command">
-                  {[preset.executable, ...preset.extraArgs, '"<prompt>"'].join(' ')}
+                  {[
+                    presetExecutable(preset, tools),
+                    ...preset.extraArgs,
+                    '"<prompt>"',
+                  ].join(' ')}
                 </code>
                 <div className="install-line">
                   <code title={preset.install}>{preset.install}</code>
@@ -620,7 +679,9 @@ export function AgentsView(): React.JSX.Element {
                   <button
                     className="btn"
                     onClick={() => {
-                      setEditing(profileFromPreset(preset));
+                      setEditing(
+                        withUniqueName(profileFromPreset(preset, tools), profiles),
+                      );
                       setMessage(null);
                     }}
                   >
@@ -791,8 +852,19 @@ function ProfileEditor({
 }): React.JSX.Element {
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const appAbilities = useAppStore((s) => s.agentAbilities);
-  const isNew = useAppStore((s) => !s.profiles.some((p) => p.id === initial.id));
+  const profiles = useAppStore((s) => s.profiles);
+  const isNew = !profiles.some((p) => p.id === initial.id);
+  const tools = useAppStore((s) => s.tools);
   const [form, setForm] = useState<AgentProfile>(initial);
+  // CLIs found here, the profile's own CLI (even if it is missing now) and
+  // Custom CLI.
+  const adapterChoices = ADAPTER_KINDS.filter(
+    (id) =>
+      id === 'custom' ||
+      id === initial.adapter ||
+      id === form.adapter ||
+      tools.some((t) => t.id === id && t.installed),
+  );
   const [skillsResult, setSkillsResult] = useState<{
     adapter: AdapterKind;
     directory: string | undefined;
@@ -886,23 +958,24 @@ function ProfileEditor({
             value={form.adapter}
             onChange={(e) => {
               const adapter = e.target.value as AdapterKind;
-              const level = form.permissionLevel ?? 'appDefault';
-              set({
-                adapter,
-                skills: [],
-                effort: supportsEffort(adapter) ? form.effort : undefined,
-                // Keep only what the new CLI can express (agents.rs validation).
-                permissionLevel: permissionLevels(adapter).includes(level)
-                  ? level
-                  : 'appDefault',
-                allowedTools: adapter === 'claude' ? form.allowedTools : undefined,
-                browser: adapter === 'claude' ? form.browser : undefined,
-              });
+              setForm(
+                switchProfileAdapter(form, adapter, {
+                  isNew,
+                  knownModels: mergeModelSuggestions(
+                    MODEL_PRESETS[adapter],
+                    customModels[adapter] ?? [],
+                  ),
+                  existing: profiles,
+                }),
+              );
             }}
           >
-            {ADAPTER_KINDS.map((id) => (
+            {adapterChoices.map((id) => (
               <option key={id} value={id}>
                 {ADAPTER_LABELS[id]}
+                {id !== 'custom' && !tools.some((t) => t.id === id && t.installed)
+                  ? ' (not found here)'
+                  : ''}
               </option>
             ))}
           </select>

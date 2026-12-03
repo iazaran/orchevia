@@ -6,6 +6,14 @@ import { useAppStore } from '../store';
 import { AgentsView } from './AgentsView';
 import { ConfirmHost } from './ConfirmDialog';
 import { createDefaultProfile } from '../lib/agents';
+import type { ToolStatus } from '../lib/workflow';
+
+/** Claude Code and Codex found on this computer. */
+const FOUND_CLIS: ToolStatus[] = [
+  { id: 'claude', displayName: 'Claude Code', installed: true },
+  { id: 'codex', displayName: 'Codex', installed: true },
+  { id: 'gemini', displayName: 'Gemini CLI', installed: false },
+];
 
 describe('agent profile skills', () => {
   it('keeps usage reporting in Usage & costs rather than duplicating it in Agents', async () => {
@@ -13,7 +21,7 @@ describe('agent profile skills', () => {
     useAppStore.setState({
       profiles: [{ ...createDefaultProfile('claude'), name: 'Configured profile' }],
       adapters: [],
-      tools: [],
+      tools: FOUND_CLIS,
       knownFolders: [],
     });
     await act(async () => {
@@ -26,7 +34,12 @@ describe('agent profile skills', () => {
 
   it('saves a manually selected skill from the profile editor', async () => {
     const backend = __setMockBackendForTests();
-    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    useAppStore.setState({
+      profiles: [],
+      adapters: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+    });
     const user = userEvent.setup();
     render(<AgentsView />);
 
@@ -47,7 +60,12 @@ describe('agent profile permissions', () => {
   it('saves allowed tools and confirms before granting full access', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();
-    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    useAppStore.setState({
+      profiles: [],
+      adapters: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+    });
     const user = userEvent.setup();
     render(
       <>
@@ -102,10 +120,15 @@ describe('agent profile permissions', () => {
 
   it('offers Codex only the levels its CLI can express', async () => {
     __setMockBackendForTests();
-    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    useAppStore.setState({
+      profiles: [],
+      adapters: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+    });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.selectOptions(screen.getByLabelText('Adapter for new profile'), 'codex');
+    await user.selectOptions(screen.getByLabelText('AI CLI for new profile'), 'codex');
     await user.click(screen.getByRole('button', { name: '+ New profile' }));
     const options = Array.from(
       screen.getByLabelText<HTMLSelectElement>('Permissions').options,
@@ -124,7 +147,7 @@ describe('agent profile permissions', () => {
       profiles: [profile],
       agentPermissionDefault: 'fullAccess',
       adapters: [],
-      tools: [],
+      tools: FOUND_CLIS,
       knownFolders: [],
     });
     const user = userEvent.setup();
@@ -190,7 +213,7 @@ describe('agent setup check', () => {
     useAppStore.setState({
       profiles: [profile],
       adapters: [],
-      tools: [],
+      tools: FOUND_CLIS,
       knownFolders: [],
     });
     const user = userEvent.setup();
@@ -240,8 +263,14 @@ describe('CLI setup help', () => {
     const clis = screen.getByRole('region', { name: 'Detected adapters' });
     expect(within(clis).getByText('npm install -g @google/gemini-cli')).toBeVisible();
     expect(within(clis).getByText('0.170.0')).toBeVisible();
+    // Found CLIs come first.
     const buttons = within(clis).getAllByRole('button', { name: 'Create profile' });
-    await user.click(buttons[1] ?? buttons[0] ?? clis);
+    expect(
+      within(clis)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(['Codex', 'Gemini CLI']);
+    await user.click(buttons[0] ?? clis);
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     await waitFor(async () =>
       expect((await backend.listAgentProfiles())[0]?.adapter).toBe('codex'),
@@ -251,7 +280,12 @@ describe('CLI setup help', () => {
   it('prefills a Custom CLI profile from a preset', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();
-    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    useAppStore.setState({
+      profiles: [],
+      adapters: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+    });
     const user = userEvent.setup();
     render(<AgentsView />);
     await user.click(screen.getByRole('button', { name: 'Set up GitHub Copilot CLI' }));
@@ -274,7 +308,7 @@ describe('agent profile browser', () => {
     useAppStore.setState({
       profiles: [],
       adapters: [],
-      tools: [],
+      tools: FOUND_CLIS,
       knownFolders: [],
       agentAbilities: { browser: false },
     });
@@ -313,7 +347,7 @@ describe('agent profile browser', () => {
     useAppStore.setState({
       profiles: [],
       adapters: [],
-      tools: [],
+      tools: FOUND_CLIS,
       knownFolders: [],
       agentAbilities: { browser: false },
     });
@@ -339,7 +373,12 @@ describe('agent profile browser', () => {
 
   it('offers no browser choice for other CLIs and drops it when the CLI changes', async () => {
     __setMockBackendForTests();
-    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    useAppStore.setState({
+      profiles: [],
+      adapters: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+    });
     const user = userEvent.setup();
     render(<AgentsView />);
     await user.click(screen.getByRole('button', { name: '+ New profile' }));
@@ -356,7 +395,7 @@ describe('agent profile browser', () => {
     useAppStore.setState({
       profiles: [],
       adapters: [],
-      tools: [],
+      tools: FOUND_CLIS,
       knownFolders: [],
       agentAbilities: { browser: true },
     });
@@ -445,7 +484,12 @@ describe('profiles for every kind of work', () => {
 
   it('names each role for its work in the profile editor', async () => {
     __setMockBackendForTests();
-    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    useAppStore.setState({
+      profiles: [],
+      adapters: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+    });
     const user = userEvent.setup();
     render(<AgentsView />);
     await user.click(screen.getByRole('button', { name: '+ New profile' }));
@@ -457,5 +501,46 @@ describe('profiles for every kind of work', () => {
     expect(
       screen.getByText(/Images, illustrations and other visual work\./),
     ).toBeInTheDocument();
+  });
+});
+
+describe('new profile picker', () => {
+  it('offers only the CLIs found here, presets found here, and Custom CLI', async () => {
+    __setMockBackendForTests();
+    useAppStore.setState({
+      profiles: [],
+      adapters: [],
+      tools: [
+        ...FOUND_CLIS,
+        { id: 'cli-ollama', displayName: 'Ollama (local models)', installed: true },
+        { id: 'cli-grok', displayName: 'Grok Build', installed: false },
+      ],
+      knownFolders: [],
+    });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    const picker = screen.getByLabelText<HTMLSelectElement>('AI CLI for new profile');
+    expect(Array.from(picker.options).map((o) => o.textContent)).toEqual([
+      'Claude Code',
+      'Codex',
+      'Ollama (local models)',
+      'Custom CLI (any program)',
+    ]);
+    expect(picker).toHaveValue('claude');
+    // A found preset opens as a prefilled Custom CLI profile.
+    await user.selectOptions(picker, 'preset:ollama');
+    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    expect(screen.getByLabelText('Executable (required full path)')).toHaveValue(
+      'ollama',
+    );
+  });
+
+  it('keeps Custom CLI when no AI CLI is found yet', () => {
+    __setMockBackendForTests();
+    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    render(<AgentsView />);
+    const picker = screen.getByLabelText<HTMLSelectElement>('AI CLI for new profile');
+    expect(Array.from(picker.options).map((o) => o.value)).toEqual(['custom']);
+    expect(picker).toHaveValue('custom');
   });
 });

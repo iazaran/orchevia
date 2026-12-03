@@ -333,6 +333,19 @@ pub fn resolve_role_defaults(
     profiles: &[crate::agents::AgentProfile],
     preferences: &[Preference],
 ) -> std::collections::HashMap<String, String> {
+    resolve_role_defaults_with(profiles, preferences, |_| true)
+}
+
+/// Role defaults that prefer profiles whose CLI is on this computer
+/// (v0.5.3), in tiers: the person's accepted choices; a profile with the
+/// role whose CLI is `available`; that role's fallback among those; then a
+/// profile with the role whose CLI is missing, and its fallback. A role
+/// held only by a missing CLI no longer hides an installed one.
+pub fn resolve_role_defaults_with(
+    profiles: &[crate::agents::AgentProfile],
+    preferences: &[Preference],
+    available: impl Fn(&crate::agents::AgentProfile) -> bool,
+) -> std::collections::HashMap<String, String> {
     let ids: std::collections::HashSet<_> = profiles.iter().map(|p| p.id.as_str()).collect();
     let valid: Vec<_> = preferences
         .iter()
@@ -340,21 +353,24 @@ pub fn resolve_role_defaults(
         .cloned()
         .collect();
     let mut map = apply_to_roles(&valid, std::collections::HashMap::new());
-    for profile in profiles {
-        if let Some(role) = profile.role.as_ref().filter(|r| !r.trim().is_empty()) {
-            map.entry(role.clone()).or_insert(profile.id.clone());
+    let (ready, missing): (Vec<_>, Vec<_>) = profiles.iter().partition(|p| available(p));
+    for tier in [ready, missing] {
+        for profile in tier {
+            if let Some(role) = profile.role.as_ref().filter(|r| !r.trim().is_empty()) {
+                map.entry(role.clone()).or_insert(profile.id.clone());
+            }
         }
-    }
-    // A role no profile takes uses its fallback's profile (v0.5.2).
-    for role in crate::workflow::well_known_roles() {
-        if map.contains_key(&role) {
-            continue;
-        }
-        if let Some(id) = crate::workflow::role_fallbacks(&role)
-            .iter()
-            .find_map(|fallback| map.get(*fallback).cloned())
-        {
-            map.insert(role, id);
+        // A role no profile takes uses its fallback's profile (v0.5.2).
+        for role in crate::workflow::well_known_roles() {
+            if map.contains_key(&role) {
+                continue;
+            }
+            if let Some(id) = crate::workflow::role_fallbacks(&role)
+                .iter()
+                .find_map(|fallback| map.get(*fallback).cloned())
+            {
+                map.insert(role, id);
+            }
         }
     }
     map
@@ -604,6 +620,45 @@ mod tests {
         let only_general = resolve_role_defaults(&profiles[1..2], &[]);
         assert_eq!(only_general["designer"], "any");
         assert!(!only_general.contains_key("implementation"));
+    }
+
+    #[test]
+    fn role_defaults_prefer_profiles_whose_cli_is_installed() {
+        let profiles: Vec<crate::agents::AgentProfile> =
+            serde_json::from_value(serde_json::json!([
+              {"id":"gone","name":"Codex — Maker","adapter":"codex","role":"implementation"},
+              {"id":"here","name":"Claude — Maker","adapter":"claude","role":"implementation"},
+              {"id":"gone-pen","name":"Codex — Writer","adapter":"codex","role":"writer"},
+              {"id":"any","name":"Claude — General purpose","adapter":"claude","role":"generalPurpose"}
+            ]))
+            .unwrap();
+        let installed =
+            |p: &crate::agents::AgentProfile| p.adapter != crate::agents::AdapterKind::Codex;
+        let map = resolve_role_defaults_with(&profiles, &[], installed);
+        // An installed profile wins its role over one listed first.
+        assert_eq!(map["implementation"], "here");
+        // An installed fallback beats a missing profile with the role.
+        assert_eq!(map["writer"], "here");
+        // Nothing installed for a role: the missing profile still holds it.
+        let none = resolve_role_defaults_with(&profiles, &[], |_| false);
+        assert_eq!(none["implementation"], "gone");
+        assert_eq!(none["writer"], "gone-pen");
+        // The person's choice stands even when its CLI is missing.
+        let pref = Preference {
+            key: keys::IMPLEMENTATION_PROFILE.into(),
+            scope: "*".into(),
+            value: serde_json::json!("gone"),
+            source: "accepted".into(),
+            enabled: true,
+            note: String::new(),
+        };
+        let chosen = resolve_role_defaults_with(&profiles, &[pref], installed);
+        assert_eq!(chosen["implementation"], "gone");
+        // Without availability facts, the old order holds.
+        assert_eq!(
+            resolve_role_defaults(&profiles, &[])["implementation"],
+            "gone"
+        );
     }
 
     #[test]

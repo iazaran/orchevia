@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   createDefaultProfile,
+  profileInstalled,
+  resolveRoleDefaults,
+  switchProfileAdapter,
+  uniqueProfileName,
   recommendedProfiles,
   effectiveExecutable,
   MODEL_PRESETS,
@@ -21,6 +25,8 @@ import {
   readPermissionDefault,
   withAppDefault,
   CUSTOM_CLI_PRESETS,
+  presetExecutable,
+  presetToolId,
   profileFromPreset,
   profileOptionLabel,
   roleLabel,
@@ -279,6 +285,150 @@ describe('more AI CLIs', () => {
     }
     // Ollama needs no account and keeps the model in its own arguments.
     expect(CUSTOM_CLI_PRESETS.find((p) => p.id === 'ollama')?.extraArgs[0]).toBe('run');
+  });
+
+  it('runs a preset under the name it was found by', () => {
+    const cursor = CUSTOM_CLI_PRESETS.find((p) =>
+      p.alternatives.includes('cursor-agent'),
+    );
+    expect(cursor).toBeDefined();
+    if (cursor === undefined) return;
+    const found = (path: string): { id: string; installed: boolean; path: string }[] => [
+      { id: presetToolId(cursor), installed: true, path },
+    ];
+    expect(
+      profileFromPreset(cursor, found('/usr/local/bin/cursor-agent')).executable,
+    ).toBe('cursor-agent');
+    expect(presetExecutable(cursor, found('C:\\Tools\\Cursor-Agent.EXE'))).toBe(
+      'cursor-agent',
+    );
+    expect(presetExecutable(cursor, found(`/usr/bin/${cursor.executable}`))).toBe(
+      cursor.executable,
+    );
+    expect(profileFromPreset(cursor).executable).toBe(cursor.executable);
+    // The profile made this way still reads as installed.
+    expect(
+      profileInstalled(profileFromPreset(cursor, found('/x/cursor-agent')), [
+        { id: presetToolId(cursor), installed: true },
+      ]),
+    ).toBe(true);
+  });
+});
+
+describe('profile names and switching CLIs', () => {
+  it('never offers a name another profile uses', () => {
+    const codex = createDefaultProfile('codex');
+    expect(uniqueProfileName('Codex — Thorough reviewer', [codex])).toBe(
+      'Codex — Thorough reviewer (2)',
+    );
+    expect(
+      uniqueProfileName(' codex — thorough REVIEWER ', [
+        codex,
+        { id: 'x', name: 'Codex — Thorough reviewer (2)' },
+      ]),
+    ).toBe('codex — thorough REVIEWER (3)');
+    // A profile keeps its own name.
+    expect(uniqueProfileName(codex.name, [codex], codex.id)).toBe(codex.name);
+    // Suggestions are named apart from the profiles here and each other.
+    const existing = [
+      { ...createDefaultProfile('claude'), name: 'Claude Code — Writer' },
+    ];
+    const names = suggestedProfiles(existing, ['claude'], 'claude').map((p) => p.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).not.toContain('Claude Code — Writer');
+  });
+
+  it('keeps only what the new CLI can use when the CLI changes', () => {
+    const form = {
+      ...createDefaultProfile('claude'),
+      model: 'opus',
+      executable: '/opt/claude',
+      extraArgs: ['--verbose'],
+      skills: ['pdf'],
+      browser: true,
+    };
+    const moved = switchProfileAdapter(form, 'codex', {
+      isNew: true,
+      knownModels: ['gpt-6.2-sol'],
+      existing: [createDefaultProfile('codex')],
+    });
+    expect(moved).toMatchObject({ adapter: 'codex', extraArgs: [], skills: [] });
+    expect(moved.model).toBeUndefined();
+    expect(moved.executable).toBeUndefined();
+    expect(moved.browser).toBeUndefined();
+    // Its generated name follows the CLI, apart from the profiles here.
+    expect(moved.name).toBe('Codex — Maker');
+    const taken = switchProfileAdapter({ ...form, role: undefined }, 'codex', {
+      isNew: true,
+      knownModels: [],
+      existing: [createDefaultProfile('codex')],
+    });
+    expect(taken.name).toBe('Codex — Thorough reviewer (2)');
+    // A model the new CLI lists stays; a name the user typed stays.
+    const kept = switchProfileAdapter({ ...form, name: 'My maker' }, 'gemini', {
+      isNew: true,
+      knownModels: ['opus'],
+      existing: [],
+    });
+    expect(kept.model).toBe('opus');
+    expect(kept.name).toBe('My maker');
+    // A saved profile keeps its name.
+    expect(
+      switchProfileAdapter(form, 'codex', { isNew: false, knownModels: [], existing: [] })
+        .name,
+    ).toBe('Claude — Maker');
+  });
+});
+
+describe('role defaults on this computer', () => {
+  const tools = [
+    { id: 'claude', installed: true },
+    { id: 'codex', installed: false },
+    { id: 'cli-aider', installed: true },
+  ];
+  const make = (
+    id: string,
+    adapter: AdapterKind,
+    role: string,
+    executable?: string,
+  ): AgentProfile => ({
+    ...createDefaultProfile(adapter),
+    id,
+    role,
+    ...(executable === undefined ? {} : { executable }),
+  });
+
+  it('finds the tool that says whether a profile can run', () => {
+    expect(profileInstalled(make('a', 'claude', 'implementation'), tools)).toBe(true);
+    expect(profileInstalled(make('b', 'codex', 'deepReview'), tools)).toBe(false);
+    expect(profileInstalled(make('c', 'custom', 'writer', 'aider'), tools)).toBe(true);
+    // A program Agents does not look for is neither found nor missing.
+    expect(profileInstalled(make('d', 'custom', 'writer', 'my-cli'), tools)).toBeNull();
+    expect(
+      profileInstalled(make('e', 'claude', 'writer', '/opt/claude'), tools),
+    ).toBeNull();
+    // Nor is a CLI before Agents has looked for it.
+    expect(profileInstalled(make('f', 'gemini', 'writer'), tools)).toBeNull();
+  });
+
+  it('prefers installed profiles like the core', () => {
+    // Mirrors Rust `role_defaults_prefer_profiles_whose_cli_is_installed`.
+    const profiles = [
+      make('gone', 'codex', 'implementation'),
+      make('here', 'claude', 'implementation'),
+      make('gone-pen', 'codex', 'writer'),
+      make('any', 'claude', 'generalPurpose'),
+    ];
+    const installed = (p: AgentProfile): boolean => p.adapter !== 'codex';
+    const map = resolveRoleDefaults(profiles, {}, installed);
+    expect(map.implementation).toBe('here');
+    expect(map.writer).toBe('here');
+    const none = resolveRoleDefaults(profiles, {}, () => false);
+    expect(none.implementation).toBe('gone');
+    expect(none.writer).toBe('gone-pen');
+    expect(
+      resolveRoleDefaults(profiles, { implementation: 'gone' }, installed).implementation,
+    ).toBe('gone');
   });
 });
 

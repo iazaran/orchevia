@@ -1,5 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ADAPTER_LABELS, profileOptionLabel, roleLabel } from '../lib/agents';
+import {
+  ADAPTER_LABELS,
+  profileInstalled,
+  profileOptionLabel,
+  roleLabel,
+} from '../lib/agents';
 import { getBackend } from '../lib/backend';
 import type { WorkflowTemplate } from '../lib/generation';
 import { confirmDialog } from './ConfirmDialog';
@@ -102,10 +107,6 @@ export function TemplatesView(): React.JSX.Element {
   const setView = useAppStore((s) => s.setView);
 
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
-  const [setupNeeded, setSetupNeeded] = useState<{
-    name: string;
-    items: string[];
-  } | null>(null);
   const [useTarget, setUseTarget] = useState<{
     template: WorkflowTemplate;
     builtin: boolean;
@@ -206,11 +207,7 @@ export function TemplatesView(): React.JSX.Element {
         const remaining = validateWorkflowLocal(workflow)
           .filter((issue) => issue.severity === 'error')
           .map((issue) => issue.message);
-        setSetupNeeded(
-          remaining.length > 0
-            ? { name: template.name, items: [...new Set(remaining)] }
-            : null,
-        );
+        const setupItems = [...new Set(remaining)];
         const profiles = useAppStore.getState().profiles;
         const chosen = [
           ...new Set(
@@ -228,6 +225,22 @@ export function TemplatesView(): React.JSX.Element {
         return getBackend()
           .saveWorkflow(workflow)
           .then((stored) => {
+            // Shown app-wide: this page closes as the new workflow opens.
+            if (setupItems.length > 0)
+              useAppStore.getState().pushUiNotice({
+                variant: 'warn',
+                text: `Setup needed for ${template.name}: ${setupItems.join(' ')}`,
+                content: (
+                  <>
+                    <strong>Setup needed for {template.name}:</strong>
+                    <ul>
+                      {setupItems.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </>
+                ),
+              });
             if (details.length) {
               const fresh = preview.freshSessionSteps?.join(', ');
               useAppStore.getState().pushUiNotice({
@@ -436,16 +449,6 @@ export function TemplatesView(): React.JSX.Element {
               setImported(null);
             }}
           />
-        )}
-        {setupNeeded !== null && (
-          <Notice variant="warn" style={{ marginBottom: 12 }}>
-            <strong>Setup needed for {setupNeeded.name}:</strong>
-            <ul>
-              {setupNeeded.items.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </Notice>
         )}
         <div className="template-filters">
           <label className="sr-only" htmlFor="template-search">
@@ -697,6 +700,9 @@ export function TemplatesView(): React.JSX.Element {
                         {profiles.map((p) => (
                           <option key={p.id} value={p.id}>
                             {profileOptionLabel(p)}
+                            {profileInstalled(p, tools) === false
+                              ? ' — CLI not found here'
+                              : ''}
                           </option>
                         ))}
                       </select>
