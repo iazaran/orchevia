@@ -1068,6 +1068,7 @@ impl SqliteDb {
             r.execution.spend_pause.is_some()
                 || r.execution.usage_pause.is_some()
                 || r.execution.feedback.pause.is_some()
+                || r.execution.questions_pause.is_some()
         }) {
             return Ok(false);
         }
@@ -1078,7 +1079,7 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let tx = conn.transaction()?;
         let changed = tx.execute(
-            "UPDATE runs SET status = ?1, finished_at = ?2 WHERE id = ?3 AND status = 'paused' AND json_extract(execution_json, '$.spendPause') IS NULL AND json_extract(execution_json, '$.usagePause') IS NULL AND json_extract(execution_json, '$.feedback.pause') IS NULL",
+            "UPDATE runs SET status = ?1, finished_at = ?2 WHERE id = ?3 AND status = 'paused' AND json_extract(execution_json, '$.spendPause') IS NULL AND json_extract(execution_json, '$.usagePause') IS NULL AND json_extract(execution_json, '$.feedback.pause') IS NULL AND json_extract(execution_json, '$.questionsPause') IS NULL",
             params![
                 if approved { "running" } else { "failed" },
                 if approved { None } else { Some(&now) },
@@ -1402,6 +1403,161 @@ impl SqliteDb {
         value
             .map(|v| serde_json::from_str(&v).map_err(DbError::from))
             .transpose()
+    }
+
+    /// Whether a step of the run waits for answers: its latest row asked.
+    fn has_open_questions(conn: &Connection, run_id: &str) -> rusqlite::Result<bool> {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM node_results r WHERE r.run_id = ?1 AND r.status = ?2 \
+             AND NOT EXISTS(SELECT 1 FROM node_results l WHERE l.run_id = r.run_id \
+             AND l.node_id = r.node_id AND l.id > r.id AND l.status != ?3))",
+            params![
+                run_id,
+                crate::questions::ASKING,
+                crate::questions::FEEDBACK_CHECK
+            ],
+            |row| row.get(0),
+        )
+    }
+
+    /// Whether answers recorded after row `seen` wait to be used: a step's
+    /// latest row is `answered`, so the step has not run again since.
+    fn has_unused_answers(conn: &Connection, run_id: &str, seen: i64) -> rusqlite::Result<bool> {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM node_results r WHERE r.run_id = ?1 AND r.status = ?2 \
+             AND r.id > ?4 \
+             AND NOT EXISTS(SELECT 1 FROM node_results l WHERE l.run_id = r.run_id \
+             AND l.node_id = r.node_id AND l.id > r.id AND l.status != ?3))",
+            params![
+                run_id,
+                crate::questions::ANSWERED,
+                crate::questions::FEEDBACK_CHECK,
+                seen
+            ],
+            |row| row.get(0),
+        )
+    }
+
+    /// Pause a run whose remaining steps wait for answers (v0.5.3). `false`
+    /// when no question is open any more, or when answers were recorded after
+    /// result row `seen`, the newest the scheduler read (they did not resume
+    /// the run, which was running): the run goes on and the answered step runs
+    /// while the others still wait. Answers the scheduler saw but could not
+    /// use yet do not stop the pause.
+    pub fn pause_for_questions(&self, run_id: &str, seen: i64) -> DbResult<bool> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        let tx = conn.transaction()?;
+        let value: Option<String> = tx
+            .query_row(
+                "SELECT execution_json FROM runs WHERE id=?1 AND status='running'",
+                params![run_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(value) = value else {
+            return Err(DbError::NotFound(format!("Run {run_id} is not running.")));
+        };
+        if !Self::has_open_questions(&tx, run_id)? || Self::has_unused_answers(&tx, run_id, seen)? {
+            return Ok(false);
+        }
+        let mut execution: RunExecution = serde_json::from_str(&value)?;
+        let now = Utc::now().to_rfc3339();
+        execution.questions_pause =
+            Some(crate::run_controls::QuestionsPause { since: now.clone() });
+        tx.execute(
+            "UPDATE runs SET status='paused',finished_at=?1,execution_json=?2 WHERE id=?3",
+            params![now, serde_json::to_string(&execution)?, run_id],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Record the person's answers to an asking row (v0.5.3): the latest row
+    /// of its step, in a run that is running or paused. `true` when the run
+    /// was paused for answers and runs again now: the caller executes it.
+    pub fn answer_questions(
+        &self,
+        run_id: &str,
+        result_id: i64,
+        answers: &[crate::questions::Answer],
+    ) -> DbResult<bool> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        let tx = conn.transaction()?;
+        let run: Option<(String, String)> = tx
+            .query_row(
+                "SELECT status, execution_json FROM runs WHERE id=?1",
+                params![run_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((status, value)) = run else {
+            return Err(DbError::NotFound(run_id.into()));
+        };
+        if status != "running" && status != "paused" {
+            return Err(DbError::Io(
+                "This run is no longer waiting for answers.".into(),
+            ));
+        }
+        let asked: Option<(String, String, String)> = tx
+            .query_row(
+                "SELECT node_id, status, structured_json FROM node_results WHERE id=?1 AND run_id=?2",
+                params![result_id, run_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((node_id, row_status, structured)) = asked else {
+            return Err(DbError::Io(
+                "These questions are not part of this run.".into(),
+            ));
+        };
+        let later: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM node_results WHERE run_id=?1 AND node_id=?2 AND id>?3 AND status!=?4)",
+            params![run_id, node_id, result_id, crate::questions::FEEDBACK_CHECK],
+            |r| r.get(0),
+        )?;
+        if row_status != crate::questions::ASKING || later {
+            return Err(DbError::Io("These questions were already answered.".into()));
+        }
+        let round = serde_json::from_str::<serde_json::Value>(&structured)
+            .ok()
+            .and_then(|v| {
+                serde_json::from_value::<crate::questions::QuestionRound>(
+                    v.get("questions")?.clone(),
+                )
+                .ok()
+            })
+            .ok_or_else(|| DbError::Io("These questions could not be read.".into()))?;
+        let answers =
+            crate::questions::validate_answers(&round.items, answers).map_err(DbError::Io)?;
+        let now = Utc::now().to_rfc3339();
+        tx.execute(
+            "INSERT INTO node_results (run_id, node_id, status, stdout, stderr, started_at, finished_at, attempt, duration_ms, structured_json) \
+             VALUES (?1, ?2, ?3, '', '', ?4, ?4, 1, 0, ?5)",
+            params![
+                run_id,
+                node_id,
+                crate::questions::ANSWERED,
+                now,
+                serde_json::json!({"answers": answers, "questionsResultId": result_id}).to_string()
+            ],
+        )?;
+        let mut execution: RunExecution = serde_json::from_str(&value)?;
+        let resume = status == "paused" && execution.questions_pause.is_some();
+        if resume {
+            execution.questions_pause = None;
+            tx.execute(
+                "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1 WHERE id=?2",
+                params![serde_json::to_string(&execution)?, run_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(resume)
     }
 
     pub fn pause_for_spend(&self, run_id: &str, reported_usd: f64) -> DbResult<()> {
@@ -1873,6 +2029,20 @@ impl SqliteDb {
             params![run_id, node_id, at.to_rfc3339()],
         )?;
         Ok(())
+    }
+
+    /// The newest result row id of a run, 0 when it has none: a cheap way to
+    /// tell whether anything was recorded since the scheduler last looked.
+    pub fn last_result_id(&self, run_id: &str) -> DbResult<i64> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        Ok(conn.query_row(
+            "SELECT COALESCE(MAX(id), 0) FROM node_results WHERE run_id = ?1",
+            params![run_id],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn list_node_results(&self, run_id: &str) -> DbResult<Vec<StoredNodeResult>> {

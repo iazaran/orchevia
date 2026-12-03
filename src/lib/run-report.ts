@@ -1,4 +1,4 @@
-import type { StoredNodeResult, Workflow } from './workflow';
+import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 
 /** Kinds whose output is a routing decision ("true", an approval), never a report. */
 const ROUTING = new Set(['start', 'end', 'condition', 'approval']);
@@ -36,6 +36,8 @@ export function reportResult(
         row.stdout.trim() !== '' &&
         row.status !== 'skipped' &&
         !isBookkeeping(row) &&
+        row.status !== 'asking' &&
+        row.status !== 'answered' &&
         !ROUTING.has(nodes.get(row.nodeId)?.type ?? ''),
     )
     .reverse();
@@ -139,6 +141,35 @@ export function stepLabel(nodeId: string, label: string | undefined): string {
   return label ?? GUARD_LABELS[nodeId] ?? nodeId;
 }
 
+/** A step status in words; the engine's own names read as they are. */
+export function stepStatusText(status: string): string {
+  switch (status) {
+    case 'asking':
+      return 'asked you';
+    case 'answered':
+      return 'you answered';
+    case 'guardContinued':
+      return 'continued';
+    case 'guardPaused':
+      return 'paused';
+    default:
+      return status;
+  }
+}
+
+/**
+ * What sending answers did: the step goes on with them, or, while the run is
+ * paused for something else (an approval, a limit), they wait for it.
+ */
+export function answersSentText(
+  run: Pick<StoredRun, 'status' | 'execution'>,
+  step: string,
+): string {
+  return run.status === 'paused' && run.execution?.questionsPause === undefined
+    ? `Answers saved. ${step} uses them once the run continues.`
+    : `Answers sent. ${step} continues with them.`;
+}
+
 /** The timeline bar colour for a step status (one of the status-* pills). */
 export function timelineBarStatus(status: string): string {
   switch (status) {
@@ -150,7 +181,10 @@ export function timelineBarStatus(status: string): string {
     case 'guardPaused':
     case 'retrying':
     case 'correcting':
+    case 'asking':
       return 'paused';
+    case 'answered':
+      return 'succeeded';
     case 'skipped':
     case 'checked':
       return 'cancelled';
@@ -225,8 +259,9 @@ export function runProgress(
   for (const [id, status] of latest) {
     if (status === 'running' || status === 'retrying') running.push(work.get(id) ?? id);
   }
+  // A step that asked the person waits for them like an approval does.
   const waiting = [...latest]
-    .filter(([, status]) => status === 'paused')
+    .filter(([, status]) => status === 'paused' || status === 'asking')
     .map(([id]) => work.get(id) ?? id);
   const done = count(['succeeded', 'approved']);
   const failed = count(['failed']);

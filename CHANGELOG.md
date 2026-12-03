@@ -6,6 +6,64 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-03
+
+Answer an AI step's questions one at a time in Runs, see only the AI CLIs you
+have, and more AI CLIs, templates and MCP setups.
+
+### Added
+
+- **Questions before a step starts.** Turn on **Ask me questions before
+  starting** on an AI step, as for a skill or plugin that interviews you before
+  it works. When the AI needs choices only you can make, the run waits and Runs
+  shows its questions one at a time: pick an option with a click or its number
+  key, choose several where it allows, type your own answer, or **Let the AI
+  decide**. **Review & send** lists every answer with **Change**, and the step
+  runs again with your answers. A step asks up to three rounds by default
+  (**Question rounds**, 1 to 10); the last one is told to decide anything still
+  open. The run list, Home, the Inbox and a desktop notification say when a run
+  has questions for you, and each step card keeps the questions and answers.
+- **Three templates that ask first.** **Use a Skill That Asks You First** runs a
+  skill or plugin that interviews you, then plans and does the work; **Write
+  Anything After a Few Questions** asks about audience, tone and must-haves
+  before drafting, and a reviewer checks the draft against your answers; **Plan
+  a Feature With Your Answers** asks about scope and edge cases before the plan
+  you approve.
+- **Six more AI CLIs (26 in all).** Agents → **More AI CLIs** prefills Augment
+  Auggie, Cline, JetBrains Junie, Atlassian Rovo Dev, Qoder and Kilo.
+- **Twelve more MCP setups (55 in all).** Airtable and Intercom; Miro and
+  Mermaid Chart in **Media & design**; Perplexity; PostHog, Neon, MongoDB and
+  Grafana, which open read-only; Obsidian and Time (no account); and Webflow.
+
+### Changed
+
+- **+ New profile lists the CLIs you have.** It offers the AI CLIs found on this
+  computer, built-in or from More AI CLIs, and always Custom CLI for any other
+  program. A CLI found under its older program name (`cursor-agent`,
+  `qodercli`) is set up to run under that name.
+- **Templates prefer profiles that can run.** When several profiles take a kind
+  of work, templates and generated workflows use one whose CLI is installed, and
+  a template's role pickers mark a profile whose CLI is not found. A profile you
+  chose for a role stays chosen. Agents suggests a profile for a role that only
+  a missing CLI holds.
+- **Switching a profile's CLI** clears its program, extra arguments, skills and a
+  model the new CLI does not list, and an unsaved profile with a generated name
+  takes the new CLI's name.
+
+### Fixed
+
+- New profiles, suggested profiles and a second server from one MCP setup no
+  longer take a name another one already uses; they get "(2)", "(3)".
+- The "setup needed" list after using a template is shown again: it closed with
+  the Templates page.
+- Changing which profile takes the Workflow generator role was recorded under the
+  wrong preference, and changes to roles no preference sets were recorded at all.
+- Runs no longer opens the feedback form on a step that cannot take feedback,
+  and a slow, older feedback list no longer replaces a newer one.
+- The browser preview counted every agent row toward the attempt limit; it now
+  counts only dispatched attempts, like the app.
+- MCP server errors read the same in the browser preview as in the app.
+
 ## [0.5.2] - 2026-12-02
 
 Files of any type with a Browse button, profiles named for the work they do,
@@ -1656,7 +1714,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/iazaran/orchevia/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/iazaran/orchevia/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/iazaran/orchevia/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/iazaran/orchevia/compare/v0.4.1...v0.5.0

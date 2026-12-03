@@ -14,6 +14,8 @@ export const CURRENT_SCHEMA_VERSION = 6;
 
 /** Upper bound for any node/profile timeout (12 h). Mirrors Rust MAX_TIMEOUT_SECS. */
 export const MAX_TIMEOUT_SECS = 43200;
+/** The most question rounds an AI step may set (Rust `questions::MAX_ROUNDS`). */
+export const MAX_QUESTION_ROUNDS = 10;
 
 export type NodeKind =
   | 'start'
@@ -301,6 +303,13 @@ export interface NodeConfig {
    * (v0.5.0). Absent or `true` includes it. Mirrors `include_memory`.
    */
   includeMemory?: boolean;
+  /**
+   * AI steps only (v0.5.3): the step may ask the person running it
+   * questions; the run waits for the answers in Runs. Mirrors `ask_questions`.
+   */
+  askQuestions?: boolean;
+  /** Question rounds one visit may ask, 1–10 (default 3). Needs `askQuestions`. */
+  maxQuestionRounds?: number;
 }
 
 export interface WorkflowNode {
@@ -943,6 +952,7 @@ export const VALIDATION_CODES = [
   'agent-session-group-invalid',
   'agent-session-variable-invalid',
   'agent-session-turns-invalid',
+  'agent-question-rounds-invalid',
   'agent-context-limit-invalid',
   'agent-context-ref-invalid',
   'agent-profile-required',
@@ -1661,6 +1671,19 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
           error(
             'agent-session-turns-invalid',
             'Session max turns must be 1–20 and requires a session group.',
+            at,
+          );
+        const rounds = config.maxQuestionRounds;
+        if (
+          rounds !== undefined &&
+          (!Number.isInteger(rounds) ||
+            rounds < 1 ||
+            rounds > MAX_QUESTION_ROUNDS ||
+            config.askQuestions !== true)
+        )
+          error(
+            'agent-question-rounds-invalid',
+            `Question rounds must be 1–${String(MAX_QUESTION_ROUNDS)} and need Ask me questions turned on.`,
             at,
           );
         const contextRefs = config.contextRefs ?? [];

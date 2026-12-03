@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { uniqueName } from '../lib/unique-name';
 import { getBackend } from '../lib/backend';
 import type { ToolStatus } from '../lib/workflow';
 import {
@@ -24,6 +25,7 @@ import {
   AGENT_SETUP_GUIDE,
   AGENT_SIGN_IN,
   BUILTIN_ADAPTERS,
+  CLI_PRESET_TOOL_PREFIX,
 } from '../lib/agents';
 import { readLocal, writeLocal } from '../lib/storage';
 import { AgentAbilitiesPanel } from './AgentAbilities';
@@ -257,8 +259,13 @@ export function EnvironmentView(): React.JSX.Element {
 
   const developerTools = tools.filter((tool) => tool.id === 'git' || tool.id === 'gh');
   const mediaTools = tools.filter((tool) => isMediaTool(tool.id));
+  // Preset CLIs show only when found: Agents lists them all with install lines.
   const agentTools = tools.filter(
-    (tool) => tool.id !== 'git' && tool.id !== 'gh' && !isMediaTool(tool.id),
+    (tool) =>
+      tool.id !== 'git' &&
+      tool.id !== 'gh' &&
+      !isMediaTool(tool.id) &&
+      (tool.installed || !tool.id.startsWith(CLI_PRESET_TOOL_PREFIX)),
   );
 
   return (
@@ -1226,7 +1233,11 @@ export function McpEditor({
               ? { ...f, name: '', command: '', args: [] }
               : {
                   ...f,
-                  name: chosen.name,
+                  // A second server from one setup gets its own name.
+                  name: uniqueName(
+                    chosen.name,
+                    servers.filter((s) => s.id !== f.id).map((s) => s.name),
+                  ),
                   command: chosen.command,
                   args: [...chosen.args],
                 },

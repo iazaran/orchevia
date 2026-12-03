@@ -23,12 +23,14 @@ import {
   type PlanCost,
 } from '../lib/usage';
 import {
+  answersSentText,
   isBookkeeping,
   reportFields,
   reportResult,
   runProgress,
   stepCounts,
   stepLabel,
+  stepStatusText,
 } from '../lib/run-report';
 import { digestOf, summarizeStep, type StepSummary } from '../lib/step-summary';
 import type { RunFeedback } from '../lib/feedback';
@@ -50,6 +52,16 @@ import { PermissionDenials } from './PermissionDenials';
 import { permissionDeniedFrom } from '../lib/permissions';
 import { errorMessage } from '../lib/errors';
 import { countAgentAttempts, reportedSpend } from '../lib/run-controls';
+import {
+  allowedRounds,
+  answersOf,
+  ANSWERED,
+  ASKING,
+  isQuestionRow,
+  pendingQuestions,
+  roundOf,
+} from '../lib/questions';
+import { AskedQuestions, QuestionsPanel } from './StepQuestions';
 import type { StoredNodeResult, StoredRun } from '../lib/workflow';
 
 /** The UTC day a timestamp falls on, or '' when it does not parse. */
@@ -213,6 +225,9 @@ function RunFacts({
             ? String(consumed)
             : `${String(consumed)} of ${String(limit)}`}
           {run.execution?.usagePause !== undefined && ' · paused at budget'}
+          {run.status === 'paused' &&
+            run.execution?.questionsPause !== undefined &&
+            ' · waiting for your answers'}
         </dd>
       </div>
       {dry ? (
@@ -657,6 +672,13 @@ export function RunsView(): React.JSX.Element {
   const activeRun = runs.find((r) => r.id === activeRunId) ?? null;
   const results = activeRunId !== null ? (runResults[activeRunId] ?? []) : [];
   const pendingApproval = [...results].reverse().find((r) => r.status === 'paused');
+  // AI steps waiting for the person's answers (v0.5.3).
+  const waitingQuestions =
+    activeRun !== null &&
+    (activeRun.status === 'running' || activeRun.status === 'paused')
+      ? pendingQuestions(results)
+      : [];
+  const questionsPaused = activeRun?.execution?.questionsPause !== undefined;
   const stepNumber = new Map(results.map((r, index) => [r.id, index + 1]));
   const runWorkflow = snapshot?.runId === activeRunId ? snapshot.workflow : null;
   // Runs from before snapshots fall back to today's workflow, which may no
@@ -917,12 +939,17 @@ export function RunsView(): React.JSX.Element {
     };
   }, [activeRunId, selectedResults]);
 
-  // Feedback follows the selected run's results, like findings.
+  // Feedback follows the selected run's results, like findings. Only the
+  // latest request counts: a slower, older answer never replaces it.
+  const feedbackRequest = useRef(0);
   const loadFeedback = useCallback((runId: string): void => {
+    feedbackRequest.current += 1;
+    const request = feedbackRequest.current;
     void getBackend()
       .listRunFeedback(runId)
       .then((items) => {
-        if (mounted.current) setFeedbackState({ runId, items });
+        if (mounted.current && request === feedbackRequest.current)
+          setFeedbackState({ runId, items });
       })
       .catch(() => {
         // Keep what is shown for this run.
@@ -1164,6 +1191,10 @@ export function RunsView(): React.JSX.Element {
                       {run.execution?.options.dryRun && (
                         <span className="status-pill status-paused">DRY RUN</span>
                       )}
+                      {run.status === 'paused' &&
+                        run.execution?.questionsPause !== undefined && (
+                          <span className="status-pill status-asking">Questions</span>
+                        )}
                       {(run.status === 'running' || run.status === 'paused') && (
                         <span className="live-badge" aria-label="Live run">
                           <span className="live-dot" aria-hidden="true" />
@@ -1281,6 +1312,31 @@ export function RunsView(): React.JSX.Element {
                     </p>
                   )}
                 </header>
+                {waitingQuestions.map((pending) => {
+                  const step = runWorkflow?.nodes.find((n) => n.id === pending.nodeId);
+                  return (
+                    <QuestionsPanel
+                      key={pending.resultId}
+                      runId={activeRun.id}
+                      pending={pending}
+                      stepName={stepLabel(pending.nodeId, step?.label)}
+                      allowed={
+                        step === undefined
+                          ? null
+                          : allowedRounds(step.config.maxQuestionRounds)
+                      }
+                      onAnswered={() => {
+                        setMessage(
+                          answersSentText(
+                            activeRun,
+                            stepLabel(pending.nodeId, step?.label),
+                          ),
+                        );
+                        void refreshRunData();
+                      }}
+                    />
+                  );
+                })}
                 <div className="run-actions">
                   {(activeRun.status === 'running' || activeRun.status === 'paused') && (
                     <button
@@ -1347,10 +1403,28 @@ export function RunsView(): React.JSX.Element {
                       Review usage pause
                     </button>
                   )}
+                  {activeRun.status === 'paused' && questionsPaused && (
+                    <button
+                      className="btn btn-primary"
+                      disabled={waitingQuestions.length === 0}
+                      onClick={() => {
+                        const first = waitingQuestions[0];
+                        if (first === undefined) return;
+                        const panel = document.getElementById(
+                          `questions-${String(first.resultId)}`,
+                        );
+                        panel?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                        panel?.querySelector<HTMLElement>('.question-card')?.focus();
+                      }}
+                    >
+                      Answer questions
+                    </button>
+                  )}
                   {activeRun.status === 'paused' &&
                     activeRun.execution?.spendPause === undefined &&
                     activeRun.execution?.usagePause === undefined &&
-                    activeRun.execution?.feedback?.pause === undefined && (
+                    activeRun.execution?.feedback?.pause === undefined &&
+                    !questionsPaused && (
                       <>
                         <button
                           className="btn btn-primary"
@@ -1378,7 +1452,8 @@ export function RunsView(): React.JSX.Element {
                 {activeRun.status === 'paused' &&
                   activeRun.execution?.spendPause === undefined &&
                   activeRun.execution?.usagePause === undefined &&
-                  activeRun.execution?.feedback?.pause === undefined && (
+                  activeRun.execution?.feedback?.pause === undefined &&
+                  !questionsPaused && (
                     <div className="field" style={{ maxWidth: 560 }}>
                       <label className="field-label" htmlFor="approve-note">
                         Note (optional, stored with the decision)
@@ -1646,7 +1721,30 @@ export function RunsView(): React.JSX.Element {
                     const decided =
                       r.status === 'paused' &&
                       results.slice(index + 1).some((later) => later.nodeId === r.nodeId);
-                    const shownStatus = decided ? 'waited' : r.status;
+                    const shownStatus = decided ? 'waited' : stepStatusText(r.status);
+                    // A question round and its answers read as a list, not a log.
+                    const askedRound = r.status === ASKING ? roundOf(r) : null;
+                    const answeredRound =
+                      r.status === ANSWERED
+                        ? (() => {
+                            const source = resultMetadata(r).questionsResultId;
+                            const asked = results.find((row) => row.id === source);
+                            return asked === undefined ? null : roundOf(asked);
+                          })()
+                        : null;
+                    const laterAnswers =
+                      askedRound === null
+                        ? null
+                        : (() => {
+                            const answered = results.find(
+                              (row) =>
+                                row.status === ANSWERED &&
+                                resultMetadata(row).questionsResultId === r.id,
+                            );
+                            return answered === undefined
+                              ? null
+                              : (answersOf(answered) ?? []);
+                          })();
                     const meta = [
                       profile !== null ? `via ${profile}` : null,
                       r.exitCode !== undefined ? `exit ${String(r.exitCode)}` : null,
@@ -1670,11 +1768,13 @@ export function RunsView(): React.JSX.Element {
                     const shortOutput =
                       r.stdout.split('\n').length <= 4 && r.stdout.length <= 400;
                     const outputInView =
-                      node?.type === 'agent'
-                        ? !running || digest === null
-                        : node?.type === 'command'
-                          ? shortOutput && !running
-                          : true;
+                      askedRound !== null || r.status === ANSWERED
+                        ? false
+                        : node?.type === 'agent'
+                          ? !running || digest === null
+                          : node?.type === 'command'
+                            ? shortOutput && !running
+                            : true;
                     const showActivity =
                       context?.activity !== undefined &&
                       context.activity !== '' &&
@@ -1698,12 +1798,17 @@ export function RunsView(): React.JSX.Element {
                     const latestForStep =
                       [...results]
                         .reverse()
-                        .find((row) => row.nodeId === r.nodeId && !isBookkeeping(row))
-                        ?.id === r.id;
+                        .find(
+                          (row) =>
+                            row.nodeId === r.nodeId &&
+                            !isBookkeeping(row) &&
+                            !isQuestionRow(row.status),
+                        )?.id === r.id;
                     const canFeedback =
                       (activeRun.status === 'running' || activeRun.status === 'paused') &&
                       latestForStep &&
                       !isBookkeeping(r) &&
+                      !isQuestionRow(r.status) &&
                       r.status !== 'skipped' &&
                       workflowNode !== undefined &&
                       workflowNode.type !== 'start' &&
@@ -1803,7 +1908,16 @@ export function RunsView(): React.JSX.Element {
                           {!r.nodeId.startsWith('__') && (
                             <StepSummaryView summary={summary} />
                           )}
-                          {composing && runWorkflow !== null && (
+                          {askedRound !== null && (
+                            <AskedQuestions round={askedRound} answers={laterAnswers} />
+                          )}
+                          {answeredRound !== null && (
+                            <AskedQuestions
+                              round={answeredRound}
+                              answers={answersOf(r) ?? []}
+                            />
+                          )}
+                          {composing && canFeedback && runWorkflow !== null && (
                             <FeedbackComposer
                               runId={activeRun.id}
                               nodeId={r.nodeId}

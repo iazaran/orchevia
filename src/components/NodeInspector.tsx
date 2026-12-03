@@ -33,6 +33,7 @@ import { CloseButton } from './CloseButton';
 import { confirmDialog } from './ConfirmDialog';
 import { workspaceFolder } from '../lib/outputs';
 import { cleanMemoryName } from '../lib/run-memory';
+import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
 
 /** Kinds of step that can publish (the rest only route or wait). */
 const WORKING_KINDS = new Set(['command', 'agent', 'git', 'github', 'ticket', 'mcp']);
@@ -1952,6 +1953,58 @@ export function NodeInspector(): React.JSX.Element | null {
               can increase cost.
             </span>
           </div>
+          <label className="field-hint inspector-check">
+            <input
+              type="checkbox"
+              checked={node.config.askQuestions === true}
+              onChange={(e) => {
+                const config = { ...node.config };
+                if (e.target.checked) config.askQuestions = true;
+                else {
+                  delete config.askQuestions;
+                  delete config.maxQuestionRounds;
+                }
+                patch(config, node.label);
+              }}
+            />{' '}
+            Ask me questions before starting
+          </label>
+          <span className="field-hint">
+            For skills and plugins that interview you first. The step asks in Runs, waits
+            for your answers, then continues with them. Questions you leave open, it
+            decides and says what it assumed.
+          </span>
+          {node.config.askQuestions === true && (
+            <div className="field">
+              <label className="field-label" htmlFor="node-question-rounds">
+                Question rounds
+              </label>
+              <input
+                id="node-question-rounds"
+                className="input"
+                type="number"
+                min={1}
+                max={MAX_QUESTION_ROUNDS}
+                placeholder={String(DEFAULT_QUESTION_ROUNDS)}
+                value={node.config.maxQuestionRounds ?? ''}
+                onChange={(e) => {
+                  const config = { ...node.config };
+                  if (!e.target.value) delete config.maxQuestionRounds;
+                  else {
+                    const value = wholeNumber(e.target.value);
+                    if (value === null) return;
+                    config.maxQuestionRounds = value;
+                  }
+                  patch(config, node.label);
+                }}
+              />
+              <span className="field-hint">
+                How many times it may come back with more questions (default{' '}
+                {DEFAULT_QUESTION_ROUNDS}, at most {MAX_QUESTION_ROUNDS}). After the last
+                round it decides on its own.
+              </span>
+            </div>
+          )}
           <label className="field-hint inspector-check">
             <input
               type="checkbox"

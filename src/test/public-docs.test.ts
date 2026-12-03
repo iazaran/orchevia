@@ -3,6 +3,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeDocument } from '../lib/workflow-document';
 import { validateWorkflowLocal } from '../lib/workflow';
+import { BUILTIN_ADAPTERS, CUSTOM_CLI_PRESETS } from '../lib/agents';
+import { MCP_PRESETS } from '../lib/integrations';
+import { builtinTemplates } from '../lib/templates';
 
 const html = readFileSync('docs/index.html', 'utf8');
 const page = new DOMParser().parseFromString(html, 'text/html');
@@ -32,6 +35,41 @@ describe('public documentation', () => {
     expect(readme).not.toMatch(/\/releases\/download\/v/);
     expect(readme).toContain('sha256sum -c SHA256SUMS --ignore-missing');
     expect(readme).toContain('shasum -a 256 -c SHA256SUMS --ignore-missing');
+  });
+
+  it('states the numbers of AI CLIs, MCP setups and templates the app ships', () => {
+    const stats = new Map(
+      Array.from(page.querySelectorAll('.stats > div'), (stat) => [
+        stat.querySelector('span')?.textContent ?? '',
+        Number(stat.querySelector('strong')?.textContent),
+      ]),
+    );
+    const clis = BUILTIN_ADAPTERS.length + CUSTOM_CLI_PRESETS.length;
+    expect(stats.get('AI CLIs ready to run')).toBe(clis);
+    expect(stats.get('MCP setups with sign-in guides')).toBe(MCP_PRESETS.length);
+    expect(stats.get('templates that run as shipped')).toBe(builtinTemplates().length);
+    const mcp = `${String(MCP_PRESETS.length)} ready-made MCP setups`;
+    expect(page.querySelector('#mcp-h')?.textContent).toContain(mcp);
+    expect(readme).toContain(mcp);
+    expect(html).toContain(`${String(MCP_PRESETS.length)} MCP setups and n8n`);
+    expect(html).toContain(`${String(builtinTemplates().length)} templates for code`);
+    // Every number the page and README give is today's.
+    for (const stale of [/\b43 (ready-made )?MCP setups/, /\b21 templates/])
+      for (const text of [html, readme]) expect(text).not.toMatch(stale);
+  });
+
+  it('marks only the newest release as new', () => {
+    const version = (
+      JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
+    ).version;
+    const tagged = Array.from(page.querySelectorAll('.new-tag'), (tag) =>
+      tag.closest('section'),
+    );
+    expect(tagged.length).toBeGreaterThan(0);
+    for (const section of tagged)
+      expect(section?.querySelector('.eyebrow')?.textContent).toBe(`New in ${version}`);
+    expect(readme).toContain(`**New in ${version}:**`);
+    expect(readme.match(/\*\*New in /g)).toHaveLength(1);
   });
 
   it('gives macOS first-launch steps that work without notarization', () => {

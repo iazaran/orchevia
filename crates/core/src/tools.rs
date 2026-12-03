@@ -82,8 +82,41 @@ fn media_tools() -> Vec<ToolDefinition> {
     ]
 }
 
-/// Default registry: Git, GitHub CLI, the built-in agent adapters, then the
-/// media and document tools.
+/// The "More AI CLIs" presets, shared with the UI (`src/lib/cli-presets.json`).
+const CLI_PRESETS_JSON: &str = include_str!("../../../src/lib/cli-presets.json");
+
+/// Detected-tool ids of the presets start with this (`cli-copilot`).
+pub const CLI_PRESET_PREFIX: &str = "cli-";
+
+#[derive(Deserialize)]
+struct CliPresetEntry {
+    id: String,
+    name: String,
+    executable: String,
+    #[serde(default)]
+    alternatives: Vec<String>,
+}
+
+/// The preset CLIs, looked up on `PATH` so Agents offers only the ones
+/// installed here (v0.5.3). They are never started to read a version: some
+/// update themselves or open a session when run.
+fn cli_preset_tools() -> Vec<ToolDefinition> {
+    serde_json::from_str::<Vec<CliPresetEntry>>(CLI_PRESETS_JSON)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|preset| ToolDefinition {
+            id: format!("{CLI_PRESET_PREFIX}{}", preset.id),
+            display_name: preset.name,
+            executables: std::iter::once(preset.executable)
+                .chain(preset.alternatives)
+                .collect(),
+            version_args: Vec::new(),
+        })
+        .collect()
+}
+
+/// Default registry: Git, GitHub CLI, the built-in agent adapters, the
+/// media and document tools, then the preset AI CLIs.
 pub fn default_tools() -> Vec<ToolDefinition> {
     let developer_tools = [
         ToolDefinition {
@@ -112,6 +145,7 @@ pub fn default_tools() -> Vec<ToolDefinition> {
                 }),
         )
         .chain(media_tools())
+        .chain(cli_preset_tools())
         .collect()
 }
 
@@ -137,7 +171,12 @@ pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
 fn discover_one(def: &ToolDefinition) -> ToolStatus {
     for exe in &def.executables {
         if let Some(path) = find_executable(exe) {
-            let version = probe_version(&path, &def.version_args);
+            // No version arguments: found is enough, never run it.
+            let version = if def.version_args.is_empty() {
+                None
+            } else {
+                probe_version(&path, &def.version_args)
+            };
             return ToolStatus {
                 id: def.id.clone(),
                 display_name: def.display_name.clone(),
@@ -863,6 +902,40 @@ mod tests {
         assert!(statuses[0].path.is_some());
     }
 
+    #[test]
+    fn preset_clis_are_registered_and_never_run_for_a_version() {
+        let presets = cli_preset_tools();
+        assert!(presets.len() >= 14, "every shared preset parses");
+        let cursor = presets
+            .iter()
+            .find(|t| t.id == "cli-cursor")
+            .expect("cursor preset");
+        assert_eq!(cursor.executables, ["agent", "cursor-agent"]);
+        assert!(presets.iter().all(|t| t.version_args.is_empty()));
+        assert!(default_tools().iter().any(|t| t.id == "cli-ollama"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_without_version_arguments_is_found_without_running_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let marker = dir.path().join("ran");
+        let exe = dir.path().join("orchevia-preset-probe-xyz");
+        write_executable(
+            &exe,
+            &format!("#!/bin/sh\ntouch '{}'\necho 1.0\n", marker.display()),
+        );
+        let statuses = discover_tools(&[ToolDefinition {
+            id: "cli-probe".into(),
+            display_name: "Probe".into(),
+            executables: vec![exe.to_string_lossy().into_owned()],
+            version_args: Vec::new(),
+        }]);
+        assert!(statuses[0].installed);
+        assert!(statuses[0].version.is_none());
+        assert!(!marker.exists(), "found, never started");
+    }
+
     #[cfg(unix)]
     fn write_executable(path: &Path, body: &str) {
         use std::os::unix::fs::PermissionsExt;
@@ -912,7 +985,9 @@ mod tests {
         let tools = default_tools();
         assert_eq!(
             tools.len(),
-            2 + crate::agents::AdapterKind::BUILTIN.len() + MEDIA_TOOL_IDS.len()
+            2 + crate::agents::AdapterKind::BUILTIN.len()
+                + MEDIA_TOOL_IDS.len()
+                + cli_preset_tools().len()
         );
         let ids: Vec<&str> = tools.iter().map(|t| t.id.as_str()).collect();
         assert!(ids.contains(&"git"));

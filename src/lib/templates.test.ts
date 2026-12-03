@@ -20,9 +20,9 @@ it('creates independent workflow clones on repeated template use', () => {
   expect(first.nodes.map((n) => n.id)).not.toEqual(second.nodes.map((n) => n.id));
 });
 
-it('mirrors twenty-one portable templates, required commands and role setup', () => {
+it('mirrors twenty-four portable templates, required commands and role setup', () => {
   const templates = builtinTemplates();
-  expect(templates).toHaveLength(21);
+  expect(templates).toHaveLength(24);
   for (const template of templates) {
     const roles = Object.fromEntries(
       template.workflow.nodes.flatMap((n) =>
@@ -55,6 +55,26 @@ it('mirrors twenty-one portable templates, required commands and role setup', ()
       deepReview: 'deep',
     }).setupNeeded.length,
   ).toBeGreaterThan(0);
+});
+
+it('ships templates whose AI steps ask before they start', () => {
+  const asking = builtinTemplates()
+    .filter((t) => t.workflow.nodes.some((n) => n.config.askQuestions === true))
+    .map((t) => t.id);
+  expect(asking).toEqual([
+    'skill-asks-first',
+    'write-after-questions',
+    'feature-interview',
+  ]);
+  const skill = builtinTemplates().find((t) => t.id === 'skill-asks-first');
+  if (!skill) throw new Error('fixture');
+  // The asking step gets three rounds (the default); the work step one.
+  expect(
+    skill.workflow.nodes
+      .filter((n) => n.config.askQuestions === true)
+      .map((n) => n.config.maxQuestionRounds),
+  ).toEqual([undefined, 1]);
+  expect(skill.workflow.inputs?.map((i) => i.name)).toEqual(['request', 'skill']);
 });
 
 it('starts the first workflow without a repository or agent profile', () => {

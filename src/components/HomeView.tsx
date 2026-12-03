@@ -529,7 +529,11 @@ export function HomeView(): React.JSX.Element {
           <span className="home-feed-text">
             <span className="status-pill status-paused">Waiting</span>
             <strong>{nameOf(item.run)}</strong>
-            <span className="field-hint">Needs your decision to continue.</span>
+            <span className="field-hint">
+              {item.run.execution?.questionsPause !== undefined
+                ? 'Has questions for you.'
+                : 'Needs your decision to continue.'}
+            </span>
           </span>
           <button
             className="btn btn-primary"

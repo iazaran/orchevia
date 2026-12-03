@@ -1,7 +1,7 @@
 import type { StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
 import { reportedSpend, timelineEntries } from '../lib/run-controls';
 import { CLI_COST_EXPLANATION, formatDurationMs } from '../lib/usage';
-import { stepLabel, timelineBarStatus } from '../lib/run-report';
+import { stepLabel, stepStatusText, timelineBarStatus } from '../lib/run-report';
 
 export function RunTimeline({
   run,
@@ -103,7 +103,7 @@ export function RunTimeline({
                       : entry.durationMs === 0
                         ? '0ms'
                         : `${formatDurationMs(entry.durationMs)}${entry.offsetMs === null ? ' (position unknown)' : ''}`}{' '}
-                  · {entry.status}
+                  · {stepStatusText(entry.status)}
                 </span>
               </div>
             );

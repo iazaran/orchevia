@@ -469,6 +469,45 @@ shape as other fixtures; `stdout` carries the reply with its decision block).
 Corrections take the step's next fixture. A missing check fixture needs attention
 and runs nothing real.
 
+## Questions from an AI step (v0.5.3)
+
+Some skills and plugins interview you before they work: a brainstorming skill
+asks about the audience, a PRD skill about scope. A headless CLI cannot show
+those prompts, so an AI step can ask through Orchevia instead. Turn on **Ask me
+questions before starting** in the step's inspector (`config.askQuestions`), and
+optionally set **Question rounds** (`config.maxQuestionRounds`, 1 to 10,
+default 3).
+
+1. **Asking.** The step's prompt ends with a short protocol: when the AI needs
+   something only you can decide, it asks everything at once and ends its reply
+   with one `orchevia-questions` block (JSON with up to 12 questions, each with a
+   short header, the question, up to 8 options and `multiSelect`). That reply is
+   recorded as an `asking` row, not as a result: nothing after the step runs on
+   it and its text never reaches `{{node.<id>.output}}`.
+2. **Waiting.** Other ready work keeps running. Once nothing else runs, the run
+   pauses and Runs says it is waiting for your answers; Home says it has questions
+   for you, and the Inbox and a desktop notification point to it.
+3. **Answering.** Runs shows the questions one at a time. Pick an option with a
+   click or its number key, choose several where the question allows it, type
+   your own answer or more detail, or choose **Let the AI decide**. **Review &
+   send** lists every answer with **Change** buttons. Sending records an
+   `answered` row and continues the run; answers checked against the questions
+   (unknown ids, two choices for a single-choice question, text over 4,000
+   characters) are refused with the reason.
+4. **Continuing.** The step runs again with its earlier questions and your
+   answers in the prompt (a question you left reads "No answer: decide this
+   yourself"). It may ask another round until it has used its rounds; the last
+   attempt is told to decide anything still open, state its assumptions and do
+   the work, and a block it still writes is not read as questions.
+
+Each reply that asks is a real CLI call: it counts toward usage, spend and the
+agent attempt limit like any attempt, but it is not a failure and never uses a
+retry. Your answers cost nothing. A cancel ends a run that waits for answers. An
+Approval cannot continue it. Answers sent while other steps still run continue
+their step right away, and a step in a session group resumes the session it
+asked from. The step's card shows each round's questions and your answers. The **Use a Skill That Asks You First**, **Write Anything After a Few
+Questions** and **Plan a Feature With Your Answers** templates use this.
+
 ## Reading run output and findings
 
 Long stdout, stderr and agent activity use **Show full output** rather than a

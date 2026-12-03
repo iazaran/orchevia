@@ -43,6 +43,11 @@ folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Enviro
   installed, and template cards show ✕ for anything missing.
 - The research template allows your agent's web search; check that your profile
   permits it, or let Orchevia add the rule when it asks.
+- A skill or plugin that asks you questions before it works: start from **Use a
+  Skill That Asks You First**. The run waits while the AI asks, and Runs shows its
+  questions one at a time; choose, type or let the AI decide, review and send.
+  Any AI step can do this with **Ask me questions before starting**; see
+  [questions from an AI step](./execution.md#questions-from-an-ai-step-v053).
 
 ## Add the tools you need
 

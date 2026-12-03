@@ -12,6 +12,15 @@ in Orchevia itself.
 - If a CLI disappears later, profiles that use it are preserved and show
   **Unavailable**; workflows referencing them fail validation with
   `agent-cli-unavailable` instead of running half-configured.
+- **+ New profile** offers only the CLIs found on this computer, built-in or from
+  **More AI CLIs**, and always **Custom CLI** for any other program (v0.5.3). A
+  profile keeps its own CLI in the editor even after that CLI is gone, and
+  switching a profile to another CLI clears the program, arguments, skills and any
+  model the new CLI does not list.
+- When several profiles take the same role, templates and generated workflows use
+  one whose CLI is installed (v0.5.3); a profile you chose for a role in
+  Playbooks stays chosen. Template role pickers mark a profile whose CLI is not
+  found here.
 
 ## Supported CLIs
 
@@ -40,30 +49,37 @@ once and trust it.
 Orchevia passes the extra arguments, then the prompt as the last argument; review
 the profile, save it and use **Check setup**.
 
-| CLI                | Program    | Arguments before the prompt                 | Notes                                                            |
-| ------------------ | ---------- | ------------------------------------------- | ---------------------------------------------------------------- |
-| GitHub Copilot CLI | `copilot`  | `-s -p`                                     | Add `--allow-all-tools` to let it act without asking.            |
-| Cursor CLI         | `agent`    | `-p --output-format text`                   | Print mode can edit files. Older installs use `cursor-agent`.    |
-| Qwen Code          | `qwen`     | `-p`                                        | Add `--approval-mode yolo` to let it act without asking.         |
-| Amp                | `amp`      | `-x`                                        | Execute mode.                                                    |
-| Aider              | `aider`    | `--no-auto-commits --yes-always --message`  | Commits stay with the workflow.                                  |
-| Goose              | `goose`    | `run --no-session -t`                       | Leave Model empty; choose it with `goose configure`.             |
-| Kiro CLI           | `kiro-cli` | `chat --no-interactive`                     | Tools it would ask about are refused unless `--trust-all-tools`. |
-| Ollama             | `ollama`   | `run gemma4 --hidethinking --nowordwrap --` | Local models, no account. Text only. Leave Model empty.          |
-| LLM                | `llm`      | `--no-stream --`                            | One model through plugins and `llm keys set`. Text only.         |
-| Crush              | `crush`    | `run --quiet --`                            | Acts without asking. Leave Model empty.                          |
-| Factory Droid      | `droid`    | `exec`                                      | Read-only; add `--auto low` to edit. Leave Model empty.          |
-| Mistral Vibe       | `vibe`     | `--max-turns 20 -p`                         | Add `--auto-approve` before `-p` to let it use every tool.       |
-| Kimi Code CLI      | `kimi`     | `-p`                                        | Print mode acts without asking.                                  |
-| Grok Build         | `grok`     | `--no-auto-update -p`                       | Add `--always-approve` before `-p` to let it use tools.          |
+| CLI                | Program    | Arguments before the prompt                 | Notes                                                             |
+| ------------------ | ---------- | ------------------------------------------- | ----------------------------------------------------------------- |
+| GitHub Copilot CLI | `copilot`  | `-s -p`                                     | Add `--allow-all-tools` to let it act without asking.             |
+| Cursor CLI         | `agent`    | `-p --output-format text`                   | Print mode can edit files. Older installs use `cursor-agent`.     |
+| Qwen Code          | `qwen`     | `-p`                                        | Add `--approval-mode yolo` to let it act without asking.          |
+| Amp                | `amp`      | `-x`                                        | Execute mode.                                                     |
+| Aider              | `aider`    | `--no-auto-commits --yes-always --message`  | Commits stay with the workflow.                                   |
+| Goose              | `goose`    | `run --no-session -t`                       | Leave Model empty; choose it with `goose configure`.              |
+| Kiro CLI           | `kiro-cli` | `chat --no-interactive`                     | Tools it would ask about are refused unless `--trust-all-tools`.  |
+| Ollama             | `ollama`   | `run gemma4 --hidethinking --nowordwrap --` | Local models, no account. Text only. Leave Model empty.           |
+| LLM                | `llm`      | `--no-stream --`                            | One model through plugins and `llm keys set`. Text only.          |
+| Crush              | `crush`    | `run --quiet --`                            | Acts without asking. Leave Model empty.                           |
+| Factory Droid      | `droid`    | `exec`                                      | Read-only; add `--auto low` to edit. Leave Model empty.           |
+| Mistral Vibe       | `vibe`     | `--max-turns 20 -p`                         | Add `--auto-approve` before `-p` to let it use every tool.        |
+| Kimi Code CLI      | `kimi`     | `-p`                                        | Print mode acts without asking.                                   |
+| Grok Build         | `grok`     | `--no-auto-update -p`                       | Add `--always-approve` before `-p` to let it use tools.           |
+| Augment Auggie CLI | `auggie`   | `--print`                                   | Sign in with `auggie auth login`. Some enterprise plans block it. |
+| Cline CLI          | `cline`    | (none)                                      | Acts without asking; add `--plan` to plan only.                   |
+| JetBrains Junie    | `junie`    | (none)                                      | Run `junie` once to sign in, or export `JUNIE_API_KEY`.           |
+| Rovo Dev CLI       | `acli`     | `rovodev run`                               | Needs Rovo Dev credits. Add `--yolo` after `run` to skip asking.  |
+| Qoder CLI          | `qoder`    | `-p`                                        | Older installs use `qodercli`. Add `--yolo` to allow everything.  |
+| Kilo CLI           | `kilo`     | `run`                                       | Add `--auto` after `run` to let it act. Leave Model empty.        |
 
 A Custom CLI adds `--model <m>` before the extra arguments when Model is set, so
 leave Model empty for CLIs whose model flag belongs after a subcommand (Goose,
-Kiro CLI, Ollama, Crush, Factory Droid). The closing `--` on Ollama, LLM and Crush
+Kiro CLI, Ollama, Crush, Factory Droid, Rovo Dev, Kilo). The closing `--` on Ollama, LLM and Crush
 keeps a prompt that starts with a dash from reading as a flag. Ollama and LLM only answer in text: they
 cannot read or write files, so use them for steps whose answer is the output, such
 as a draft, a summary or a translation of pasted text. These commands were checked
-against each project's documentation in December 2026.
+against each project's documentation in December 2026; Auggie, Cline, Junie, Rovo
+Dev, Qoder and Kilo arrived in 0.5.3.
 
 Every CLI starts with `PWD` set to the step's working folder. OpenCode reads its
 project folder from `PWD`; before 0.3.1 it could run in Orchevia's own folder.

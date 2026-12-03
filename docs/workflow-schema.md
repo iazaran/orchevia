@@ -166,6 +166,22 @@ Accepting a generated workflow saves it for editing; it never runs the graph.
 Neither needs a schema bump: older workflows have no memory. See
 [run memory](./run-memory.md).
 
+## Questions before a step starts (v0.5.3)
+
+- `askQuestions` (AI steps, optional boolean): `true` lets the step ask the
+  person running it before it works. Its prompt then ends with the
+  `orchevia-questions` protocol; a reply ending with that block is recorded as
+  an `asking` row and the run waits for an `answered` row. See
+  [questions from an AI step](./execution.md#questions-from-an-ai-step-v053).
+- `maxQuestionRounds` (AI steps, optional integer 1–10, default 3): how many
+  rounds of questions one visit of the step may ask. Validation refuses
+  (`agent-question-rounds-invalid`) a value outside 1–10 or one set without
+  `askQuestions`.
+- Question rows never feed `{{node.<id>.output}}`, context references, memory
+  or reports; the step's next result does.
+
+No schema bump: older workflows never ask.
+
 ## Agent prompt variables
 
 Templates support `{{dotted.path}}` placeholders (no expressions, no eval):

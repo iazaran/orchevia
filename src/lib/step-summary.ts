@@ -4,6 +4,7 @@
 // (`agentDigest`), finding blocks and stored decisions. Text the agent wrote
 // about itself is returned separately so the page can label it.
 import type { StoredNodeResult, WorkflowNode } from './workflow';
+import { answersOf, isSkippedAnswer, roundOf } from './questions';
 
 export interface DigestFile {
   path: string;
@@ -614,6 +615,26 @@ export function summarizeStep(
     if (branch === 'true' || branch === 'false')
       facts.push({ kind: 'outcome', text: `Took the ${branch} branch`, tone: 'neutral' });
   }
+  // A question round (v0.5.3): what the step asked, then what came back.
+  const asked = row.status === 'asking' ? roundOf(row) : null;
+  if (asked !== null)
+    facts.push({
+      kind: 'outcome',
+      text: `Asked you ${plural(asked.items.length, 'question')} before starting (round ${String(asked.round)})`,
+      tone: 'warn',
+    });
+  if (row.status === 'answered') {
+    const answers = answersOf(row) ?? [];
+    const given = answers.filter((a) => !isSkippedAnswer(a)).length;
+    facts.push({
+      kind: 'outcome',
+      text:
+        given === 0
+          ? 'You left every question to the AI'
+          : `You answered ${String(given)} of ${String(answers.length)}${given < answers.length ? '; the AI decides the rest' : ''}`,
+      tone: 'ok',
+    });
+  }
   if (row.status === 'approved' || row.status === 'rejected') {
     facts.push({
       kind: 'outcome',
@@ -666,7 +687,9 @@ export function summarizeStep(
     purpose:
       row.status === 'checked'
         ? `Checks feedback ${checkedIds.map((id) => `#${String(id)}`).join(', ')} against this step's work, without changing it`
-        : stepPurpose(node, options.inputs ?? {}),
+        : row.status === 'answered'
+          ? 'Your answers, sent back to the step'
+          : stepPurpose(node, options.inputs ?? {}),
     doing: running
       ? (digest?.doing ??
         (node?.type === 'agent'

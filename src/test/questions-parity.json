@@ -1,0 +1,286 @@
+{
+  "history": [
+    {
+      "intro": "I looked at the folder.",
+      "items": [
+        {
+          "header": "Audience",
+          "id": "audience",
+          "options": [
+            {
+              "label": "Developers"
+            },
+            {
+              "label": "Executives"
+            }
+          ],
+          "question": "Who will read this?"
+        },
+        {
+          "id": "length",
+          "options": [
+            {
+              "label": "Short"
+            },
+            {
+              "label": "Long"
+            }
+          ],
+          "question": "How long?"
+        },
+        {
+          "header": "Avoid",
+          "id": "avoid",
+          "question": "Any words to avoid?"
+        }
+      ],
+      "round": 1
+    },
+    {
+      "items": [
+        {
+          "id": "title",
+          "question": "Which title?"
+        }
+      ],
+      "round": 2
+    }
+  ],
+  "historyAnswers": [
+    [
+      {
+        "choices": ["Developers"],
+        "id": "audience",
+        "text": "mostly backend"
+      },
+      {
+        "id": "length",
+        "text": "About 800 words"
+      },
+      {
+        "id": "avoid"
+      }
+    ],
+    []
+  ],
+  "historyText": "\n\n---\nYour questions in round 1 and the person's answers:\nWhat you wrote before asking:\nI looked at the folder.\n1. Audience — Who will read this?\n   Answer: Developers — mostly backend\n2. How long?\n   Answer: About 800 words\n3. Avoid — Any words to avoid?\n   No answer: decide this yourself and say what you assumed.\n\n---\nYour questions in round 2 and the person's answers:\n1. Which title?\n   No answer: decide this yourself and say what you assumed.",
+  "parse": [
+    {
+      "expected": {
+        "intro": "I read the brief. Before I write, a few things only you know.",
+        "questions": [
+          {
+            "header": "Audience",
+            "id": "audience",
+            "options": [
+              {
+                "description": "Technical detail is welcome",
+                "label": "Developers"
+              },
+              {
+                "label": "Executives"
+              }
+            ],
+            "question": "Who will read this?"
+          },
+          {
+            "header": "Channels",
+            "id": "channels",
+            "multiSelect": true,
+            "options": [
+              {
+                "label": "Blog"
+              },
+              {
+                "label": "Newsletter"
+              },
+              {
+                "label": "LinkedIn"
+              }
+            ],
+            "question": "Where will it be published?"
+          },
+          {
+            "id": "q3",
+            "question": "Any words to avoid?"
+          }
+        ]
+      },
+      "name": "object with options",
+      "reply": "I read the brief. Before I write, a few things only you know.\n\n```orchevia-questions\n{\"questions\": [{\"id\": \"audience\", \"header\": \"Audience\", \"question\": \"Who will read this?\", \"options\": [{\"label\": \"Developers\", \"description\": \"Technical detail is welcome\"}, {\"label\": \"Executives\"}], \"multiSelect\": false}, {\"id\": \"channels\", \"header\": \"Channels\", \"question\": \"Where will it be published?\", \"options\": [\"Blog\", \"Newsletter\", \"LinkedIn\"], \"multiSelect\": true}, {\"question\": \"Any words to avoid?\"}]}\n```"
+    },
+    {
+      "expected": {
+        "intro": "",
+        "questions": [
+          {
+            "id": "q1",
+            "question": "What is the deadline?"
+          },
+          {
+            "id": "q3",
+            "question": "Who approves it?"
+          }
+        ]
+      },
+      "name": "bare array of strings",
+      "reply": "```orchevia-questions\n[\"What is the deadline?\", \"  \", \"Who approves it?\"]\n```\n"
+    },
+    {
+      "expected": {
+        "intro": "Questions:",
+        "questions": [
+          {
+            "id": "q1",
+            "question": "What is the budget?"
+          },
+          {
+            "id": "q2",
+            "question": "Which markets?"
+          },
+          {
+            "id": "q3",
+            "question": "Who is the audience?"
+          }
+        ]
+      },
+      "name": "one question per line when not JSON",
+      "reply": "Questions:\n```orchevia-questions\n1. What is the budget?\n- Which markets?\n2) Who is the audience?\n\n```"
+    },
+    {
+      "expected": {
+        "intro": "```orchevia-questions\n[\"First?\"]\n```\nThen more.",
+        "questions": [
+          {
+            "id": "q1",
+            "question": "Second?"
+          }
+        ]
+      },
+      "name": "the last block wins",
+      "reply": "```orchevia-questions\n[\"First?\"]\n```\nThen more.\n```orchevia-questions\n[\"Second?\"]\n```"
+    },
+    {
+      "expected": null,
+      "name": "plain questions are not a block",
+      "reply": "Before I start:\n1. Who is it for?\n2. How long should it be?"
+    },
+    {
+      "expected": null,
+      "name": "an empty block asks nothing",
+      "reply": "Done.\n```orchevia-questions\n\n```"
+    },
+    {
+      "expected": {
+        "intro": "Intro",
+        "questions": [
+          {
+            "id": "q1",
+            "options": [
+              {
+                "label": "Yes"
+              },
+              {
+                "label": "No"
+              }
+            ],
+            "question": "Ready?"
+          }
+        ]
+      },
+      "name": "an unclosed block runs to the end",
+      "reply": "Intro\n```Orchevia-Questions\n{\"questions\":[{\"question\":\"Ready?\",\"options\":[\"Yes\",\"No\"]}]}"
+    },
+    {
+      "expected": {
+        "intro": "",
+        "questions": [
+          {
+            "header": "A header that is much longer than forty…",
+            "id": "same",
+            "options": [
+              {
+                "label": "1"
+              },
+              {
+                "label": "2"
+              },
+              {
+                "label": "3"
+              },
+              {
+                "label": "4"
+              },
+              {
+                "label": "5"
+              },
+              {
+                "label": "6"
+              },
+              {
+                "label": "7"
+              },
+              {
+                "label": "8"
+              }
+            ],
+            "question": "One?"
+          },
+          {
+            "id": "same-2",
+            "options": [
+              {
+                "label": "Only"
+              }
+            ],
+            "question": "Two?"
+          },
+          {
+            "id": "has-spaces",
+            "options": [
+              {
+                "description": "from value",
+                "label": "V"
+              }
+            ],
+            "question": "Three?"
+          },
+          {
+            "id": "q4",
+            "question": "Four?"
+          }
+        ]
+      },
+      "name": "limits, ids and options are tidied",
+      "reply": "```orchevia-questions\n{\"questions\": [{\"id\": \"same\", \"header\": \"A header that is much longer than forty characters allows\", \"question\": \"One?\", \"options\": [\"1\", \"2\", \"3\", \"4\", \"5\", \"6\", \"7\", \"8\", \"9\", \"10\", \" \", \"2\"]}, {\"id\": \"same\", \"question\": \"Two?\", \"options\": [{\"label\": \"Only\"}], \"multiSelect\": true}, {\"id\": \"has spaces!\", \"question\": \"Three?\", \"choices\": [{\"value\": \"V\", \"detail\": \"from value\"}], \"multiple\": true}, {\"id\": \"\", \"text\": \"Four?\"}, {\"question\": \"   \"}]}\n```"
+    },
+    {
+      "expected": {
+        "intro": "",
+        "questions": [
+          {
+            "id": "q1",
+            "options": [
+              {
+                "label": "Red"
+              },
+              {
+                "label": "Blue"
+              }
+            ],
+            "question": "Which colour?"
+          }
+        ]
+      },
+      "name": "a single object is one question",
+      "reply": "```orchevia-questions\n{\"question\":\"Which colour?\",\"options\":[\"Red\",\"Blue\"]}\n```"
+    },
+    {
+      "expected": null,
+      "name": "other fences are ignored",
+      "reply": "```json\n{\"questions\":[\"No?\"]}\n```"
+    }
+  ],
+  "protocolFirst": "\n\n---\nQuestions for the person running this step (round 1 of 3):\nIf you need something only the person can tell you (a choice, a preference, a fact you cannot find), ask instead of guessing. This includes the questions a skill or plugin would ask: this run cannot show AskUserQuestion or any interactive prompt, so ask here. Ask everything you need at once, then stop without starting the work. End your reply with exactly one block like this:\n```orchevia-questions\n{\"questions\":[{\"id\":\"audience\",\"header\":\"Audience\",\"question\":\"Who will read this?\",\"options\":[{\"label\":\"Developers\",\"description\":\"Technical detail is welcome\"},{\"label\":\"Executives\"}],\"multiSelect\":false}]}\n```\nEach question has a short header (at most 40 characters), the question, and 2 to 6 options when there are natural choices (the person can always type their own answer). Set multiSelect to true when several options can apply. At most 12 questions. If you need nothing more, do the work and leave the block out.",
+  "protocolLast": "\n\n---\nQuestions: you have asked all the questions this step allows. Do not ask more and do not wait for answers: decide anything still open yourself, say briefly what you assumed, and do the work."
+}

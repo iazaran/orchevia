@@ -444,3 +444,79 @@ it('waits for a profile choice when no profile can do a kind of step', async () 
   await user.selectOptions(writer, 'Reviewer (Claude Code)');
   expect(create).toBeEnabled();
 });
+
+it('keeps the setup a new workflow still needs in view after the page changes', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  for (const profile of recommendedProfiles([])) await backend.saveAgentProfile(profile);
+  const { builtin } = await backend.listTemplates();
+  useAppStore.setState({
+    builtinTemplates: builtin,
+    userTemplates: [],
+    activeWorkflowId: null,
+    profiles: await backend.listAgentProfiles(),
+    agentPermissionDefault: 'cliSettings',
+    mcpServers: [],
+    knownFolders: ['/somewhere'],
+    uiNotices: [],
+    view: 'templates',
+  });
+  render(<TemplatesView />);
+  const user = userEvent.setup();
+  const card = screen
+    .getByRole('heading', { name: 'Summarize a Web Page' })
+    .closest<HTMLElement>('.template-card');
+  if (!card) throw new Error('template card');
+  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Use template Summarize a Web Page',
+  });
+  await user.click(within(dialog).getByRole('button', { name: 'Create workflow' }));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  // The Templates page closes as the workflow opens: the warning is app-wide.
+  const notice = useAppStore
+    .getState()
+    .uiNotices.find((n) => n.text?.startsWith('Setup needed for Summarize a Web Page'));
+  expect(notice?.variant).toBe('warn');
+  expect(notice?.text).toMatch(/MCP/);
+});
+
+it('says which profiles cannot run here when picking them for a template', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const maker = { ...createDefaultProfile('claude'), name: 'Claude — Maker' };
+  const codex = { ...createDefaultProfile('codex'), role: 'implementation' };
+  await backend.saveAgentProfile(maker);
+  await backend.saveAgentProfile(codex);
+  const { builtin } = await backend.listTemplates();
+  useAppStore.setState({
+    builtinTemplates: builtin,
+    userTemplates: [],
+    activeWorkflowId: null,
+    profiles: await backend.listAgentProfiles(),
+    agentPermissionDefault: 'cliSettings',
+    mcpServers: [],
+    knownFolders: ['/somewhere'],
+    tools: [
+      { id: 'claude', displayName: 'Claude Code', installed: true },
+      { id: 'codex', displayName: 'Codex', installed: false },
+    ],
+    view: 'templates',
+  });
+  render(<TemplatesView />);
+  const user = userEvent.setup();
+  const card = screen
+    .getByRole('heading', { name: 'Blog Post from a Brief' })
+    .closest<HTMLElement>('.template-card');
+  if (!card) throw new Error('template card');
+  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  const dialog = await screen.findByRole('dialog', { name: /Use template Blog Post/ });
+  const [picker] = await within(dialog).findAllByRole('combobox', { name: /Writer/ });
+  if (!picker) throw new Error('role picker');
+  const labels = Array.from((picker as HTMLSelectElement).options).map(
+    (o) => o.textContent,
+  );
+  expect(labels.find((l) => l.startsWith('Codex'))).toMatch(/CLI not found here$/);
+  expect(labels.find((l) => l.startsWith('Claude — Maker'))).not.toMatch(/not found/);
+  useAppStore.setState({ tools: [] });
+});

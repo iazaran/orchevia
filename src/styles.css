@@ -6240,3 +6240,284 @@ details[open] > .gen-summary::after {
 .run-memory-chip:hover {
   text-decoration: underline;
 }
+
+/* Questions an AI step asked (v0.5.3): the answer form in Runs and the
+   record on a step's rows. */
+.status-asking {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+.status-answered {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.questions-panel {
+  margin: 14px 0 6px;
+  border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--border-card));
+  border-radius: var(--radius-l);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--warning) 9%, var(--bg-1)),
+    var(--bg-1) 140px
+  );
+  padding: 16px 18px 18px;
+  box-shadow: var(--shadow-s);
+  scroll-margin-top: 16px;
+}
+.questions-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.questions-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  font-weight: 700;
+  color: var(--bg-0);
+  background: var(--warning);
+}
+.questions-head-text h3 {
+  margin: 2px 0 4px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.questions-head-text .field-hint {
+  margin: 0;
+}
+.questions-intro {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid color-mix(in srgb, var(--warning) 60%, var(--border));
+  background: color-mix(in srgb, var(--bg-2) 45%, transparent);
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
+}
+.questions-intro summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.questions-intro-text {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  color: var(--text-1);
+}
+.questions-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 14px 0 10px;
+  padding: 0;
+}
+.questions-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.questions-step:hover {
+  border-color: var(--border);
+  color: var(--text-0);
+}
+.questions-step:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.questions-step-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--bg-3);
+  color: var(--text-1);
+}
+.questions-step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.questions-step.is-answered .questions-step-mark {
+  background: color-mix(in srgb, var(--success) 25%, var(--bg-2));
+  color: var(--success);
+}
+.questions-step.is-current {
+  border-color: var(--accent);
+  color: var(--text-0);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-1));
+}
+.questions-step.is-current .questions-step-mark {
+  background: var(--accent);
+  color: var(--bg-0);
+}
+.question-card {
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+  padding: 14px 16px;
+}
+.question-card:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.question-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.question-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  white-space: nowrap;
+}
+.question-text {
+  margin: 10px 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-0);
+  white-space: pre-wrap;
+}
+.question-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.question-option {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 34px 10px 12px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--bg-2) 40%, var(--bg-1));
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.question-option:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-card));
+}
+.question-option:focus-within {
+  box-shadow: var(--ring);
+}
+.question-option.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, var(--bg-1));
+}
+.question-option input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.question-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.question-option-label {
+  font-weight: 600;
+  color: var(--text-0);
+  overflow-wrap: anywhere;
+}
+.question-option-desc {
+  font-size: 12.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.question-option-key,
+.questions-nav-hint kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border-soft);
+  color: var(--text-2);
+}
+.question-option-key {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+}
+.questions-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.questions-nav-hint {
+  margin-left: auto;
+  margin-right: 4px;
+}
+.question-review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.question-review-list li {
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--bg-2) 40%, transparent);
+}
+.question-review-q {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  color: var(--text-1);
+}
+.question-review-a {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+  margin-top: 4px;
+  padding-left: 2px;
+  color: var(--text-0);
+  white-space: pre-wrap;
+}
+.asked-questions {
+  margin: 8px 0;
+}
+.asked-questions .questions-intro-text {
+  margin: 0 0 8px;
+}
+@media (max-width: 640px) {
+  .questions-nav-hint {
+    display: none;
+  }
+  .questions-nav .btn-primary {
+    margin-left: auto;
+  }
+}

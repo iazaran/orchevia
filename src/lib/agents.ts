@@ -7,7 +7,10 @@
  * templating for a responsive UI.
  */
 import { MAX_TIMEOUT_SECS, type StoredNodeResult, type Workflow } from './workflow';
+import { uniqueName } from './unique-name';
 import { validateToolRules } from './permissions';
+import { isQuestionRow } from './questions';
+import cliPresets from './cli-presets.json';
 import {
   BROWSER_FLAG,
   BROWSER_TOOL_RULE,
@@ -113,148 +116,63 @@ export interface CustomCliPreset {
   id: string;
   name: string;
   executable: string;
+  /** Other program names the same CLI installs under (older releases). */
+  alternatives: string[];
   extraArgs: string[];
   install: string;
   /** What the preset does and anything to know before the first run. */
   notes: string;
 }
 
-export const CUSTOM_CLI_PRESETS: CustomCliPreset[] = [
-  {
-    id: 'copilot',
-    name: 'GitHub Copilot CLI',
-    executable: 'copilot',
-    extraArgs: ['-s', '-p'],
-    install: 'npm install -g @github/copilot',
-    notes:
-      'Runs copilot -p and prints only the answer. Sign in with copilot first. Add --allow-all-tools to let it edit and run commands without asking.',
-  },
-  {
-    id: 'cursor',
-    name: 'Cursor CLI',
-    executable: 'agent',
-    extraArgs: ['-p', '--output-format', 'text'],
-    install: 'curl https://cursor.com/install -fsS | bash',
-    notes:
-      'Runs the Cursor agent in print mode, which can edit files. Sign in with agent login first. Older installs name the program cursor-agent.',
-  },
-  {
-    id: 'qwen',
-    name: 'Qwen Code',
-    executable: 'qwen',
-    extraArgs: ['-p'],
-    install: 'npm install -g @qwen-code/qwen-code',
-    notes:
-      'Runs qwen -p headlessly. Sign in or set a provider key in Qwen Code first. Add --approval-mode yolo to let it act without asking.',
-  },
-  {
-    id: 'amp',
-    name: 'Amp',
-    executable: 'amp',
-    extraArgs: ['-x'],
-    install: 'curl -fsSL https://ampcode.com/install.sh | bash',
-    notes: 'Runs amp in execute mode. Sign in with amp login first.',
-  },
-  {
-    id: 'aider',
-    name: 'Aider',
-    executable: 'aider',
-    extraArgs: ['--no-auto-commits', '--yes-always', '--message'],
-    install: 'python -m pip install aider-chat',
-    notes:
-      'Runs one aider message and leaves commits to the workflow. It answers yes to its own questions, so use it in repositories you trust.',
-  },
-  {
-    id: 'goose',
-    name: 'Goose',
-    executable: 'goose',
-    extraArgs: ['run', '--no-session', '-t'],
-    install:
-      'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash',
-    notes:
-      'Runs goose run with your configured provider. Leave Model empty and choose it with goose configure: the model flag would come before run.',
-  },
-  {
-    id: 'kiro',
-    name: 'Kiro CLI',
-    executable: 'kiro-cli',
-    extraArgs: ['chat', '--no-interactive'],
-    install: 'curl -fsSL https://cli.kiro.dev/install | bash',
-    notes:
-      'Runs kiro-cli chat without prompts; tools it would ask about are refused unless you add --trust-all-tools. Leave Model empty: the model flag would come before chat.',
-  },
-  // Checked against each project's docs in December 2026.
-  {
-    id: 'ollama',
-    name: 'Ollama (local models)',
-    executable: 'ollama',
-    extraArgs: ['run', 'gemma4', '--hidethinking', '--nowordwrap', '--'],
-    install: 'curl -fsSL https://ollama.com/install.sh | sh',
-    notes:
-      'Runs a model on this computer: no account, nothing leaves it. Replace gemma4 with a model you pulled (ollama pull <model>) and leave Model empty. It answers in text only and cannot read or write files, so use it for drafts, summaries and translations whose answer is the step output.',
-  },
-  {
-    id: 'llm',
-    name: 'LLM',
-    executable: 'llm',
-    extraArgs: ['--no-stream', '--'],
-    install: 'uv tool install llm',
-    notes:
-      'Asks one model and prints its answer: OpenAI, Anthropic, Gemini or local Ollama models through plugins (llm install llm-anthropic). Set keys with llm keys set first. Model works here. Text only: no files or commands.',
-  },
-  {
-    id: 'crush',
-    name: 'Crush',
-    executable: 'crush',
-    extraArgs: ['run', '--quiet', '--'],
-    install: 'npm install -g @charmland/crush',
-    notes:
-      'Runs crush run with your configured provider (or a local Ollama or LM Studio model). It edits files and runs commands without asking, so use it in folders you trust. Leave Model empty: add -m provider/model after run instead. The closing -- keeps a prompt that starts with a dash from reading as a flag.',
-  },
-  {
-    id: 'droid',
-    name: 'Factory Droid',
-    executable: 'droid',
-    extraArgs: ['exec'],
-    install: 'curl -fsSL https://app.factory.ai/cli | sh',
-    notes:
-      'Runs droid exec, which only reads by default. Add --auto low to let it edit files, medium for builds, tests and git. Sign in with droid first. Leave Model empty: the model flag belongs after exec. Start prompts with a word: a prompt that begins with a dash can read as a flag.',
-  },
-  {
-    id: 'vibe',
-    name: 'Mistral Vibe',
-    executable: 'vibe',
-    extraArgs: ['--max-turns', '20', '-p'],
-    install: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash',
-    notes:
-      'Runs vibe -p with your Mistral sign-in or key (run vibe once first). It may edit files; tool calls that need approval are refused unless you add --auto-approve before -p. Model works here.',
-  },
-  {
-    id: 'kimi',
-    name: 'Kimi Code CLI',
-    executable: 'kimi',
-    extraArgs: ['-p'],
-    install: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
-    notes:
-      'Runs kimi -p after kimi login. Print mode edits files and runs commands without asking, so use it in folders you trust. Model works here.',
-  },
-  {
-    id: 'grok',
-    name: 'Grok Build',
-    executable: 'grok',
-    extraArgs: ['--no-auto-update', '-p'],
-    install: 'curl -fsSL https://x.ai/cli/install.sh | bash',
-    notes:
-      'Runs xAI’s grok -p after you sign in (grok login). Add --always-approve before -p to let it use tools without asking. Model works here; grok models lists them.',
-  },
-];
+// Checked against each project's docs (December 2026). Shared with the core,
+// which looks for each executable so Agents lists the ones installed here.
+export const CUSTOM_CLI_PRESETS: CustomCliPreset[] = cliPresets;
+
+/** The detected-tool id of a preset (Rust `cli_preset_tools`). */
+export function presetToolId(preset: CustomCliPreset): string {
+  return `${CLI_PRESET_TOOL_PREFIX}${preset.id}`;
+}
+export const CLI_PRESET_TOOL_PREFIX = 'cli-';
+
+/**
+ * The preset program found here: an alternative name when detection found the
+ * CLI under it (`cursor-agent`, `qodercli`), else the preset's own.
+ */
+export function presetExecutable(
+  preset: CustomCliPreset,
+  tools: readonly DetectedTool[] = [],
+): string {
+  const path = tools.find((t) => t.id === presetToolId(preset) && t.installed)?.path;
+  const found = programName(path);
+  const alternative = preset.alternatives.find((name) => name.toLowerCase() === found);
+  return alternative ?? preset.executable;
+}
+
+interface DetectedTool {
+  id: string;
+  installed: boolean;
+  path?: string;
+}
+
+/** The program name of a detected path, lower case and without `.exe`. */
+function programName(path: string | undefined): string | undefined {
+  if (path === undefined || path === '') return undefined;
+  return path
+    .split(/[\\/]/)
+    .pop()
+    ?.replace(/\.(exe|cmd|bat)$/i, '')
+    .toLowerCase();
+}
 
 /** A Custom CLI profile prefilled from a preset, for the user to review. */
-export function profileFromPreset(preset: CustomCliPreset): AgentProfile {
+export function profileFromPreset(
+  preset: CustomCliPreset,
+  tools: readonly DetectedTool[] = [],
+): AgentProfile {
   return {
     ...createDefaultProfile('custom'),
     name: preset.name,
-    executable: preset.executable,
+    executable: presetExecutable(preset, tools),
     extraArgs: [...preset.extraArgs],
   };
 }
@@ -712,10 +630,10 @@ export function composeAgentContext(
   for (const [index, id] of refs.entries()) {
     if (seen.has(id)) throw new Error(`Duplicate context reference '${id}'.`);
     seen.add(id);
-    // A feedback check is not one of the step's results.
+    // A feedback check is not one of the step's results, nor is a question.
     const row = [...rows]
       .reverse()
-      .find((r) => r.nodeId === id && r.status !== 'checked');
+      .find((r) => r.nodeId === id && r.status !== 'checked' && !isQuestionRow(r.status));
     if (!row || !['succeeded', 'failed', 'cancelled', 'skipped'].includes(row.status))
       throw new Error(`Context reference '${id}' needs a completed node result.`);
     const chars = Array.from(
@@ -821,6 +739,68 @@ export function withRoleFallbacks(map: Record<string, string>): Record<string, s
   return out;
 }
 
+/**
+ * The detected-tool id that tells whether a profile's CLI is installed: the
+ * adapter's own, or a preset's when a Custom CLI runs one. Null when Agents
+ * does not look for the program (a CLI of the user's own).
+ */
+export function profileToolId(profile: AgentProfile): string | null {
+  const exe = effectiveExecutable(profile);
+  if (profile.adapter !== 'custom' && exe === ADAPTERS[profile.adapter].executable)
+    return profile.adapter;
+  const preset = CUSTOM_CLI_PRESETS.find(
+    (p) => p.executable === exe || p.alternatives.includes(exe),
+  );
+  return preset === undefined ? null : presetToolId(preset);
+}
+
+/**
+ * Whether a profile's CLI was found here; null when it is not looked for or
+ * not checked yet.
+ */
+export function profileInstalled(
+  profile: AgentProfile,
+  tools: readonly DetectedTool[],
+): boolean | null {
+  const id = profileToolId(profile);
+  const tool = id === null ? undefined : tools.find((t) => t.id === id);
+  if (tool === undefined) return null;
+  if (!tool.installed || !id?.startsWith(CLI_PRESET_TOOL_PREFIX)) return tool.installed;
+  // A preset is found under one of its names; the profile runs its own
+  // (the core checks that exact program).
+  const found = programName(tool.path);
+  const exe = effectiveExecutable(profile).toLowerCase();
+  if (found === undefined || found === exe) return true;
+  // Detection tries the preset's own name first: finding another means the
+  // own name is missing. A profile on another alternative is not checked.
+  const preset = CUSTOM_CLI_PRESETS.find((p) => presetToolId(p) === id);
+  return preset?.executable.toLowerCase() === exe ? false : null;
+}
+
+/**
+ * Role defaults that prefer profiles whose CLI is installed (Rust
+ * `resolve_role_defaults_with`): the person's choices; a profile with the
+ * role whose CLI is `available`; its fallback among those; then the
+ * profiles whose CLI is missing, and their fallbacks.
+ */
+export function resolveRoleDefaults(
+  profiles: readonly AgentProfile[],
+  chosen: Record<string, string>,
+  available: (profile: AgentProfile) => boolean,
+): Record<string, string> {
+  let map: Record<string, string> = { ...chosen };
+  const ready = profiles.filter((p) => available(p));
+  const missing = profiles.filter((p) => !available(p));
+  for (const tier of [ready, missing]) {
+    for (const p of tier) {
+      const role = (p.role ?? '').trim() === '' ? undefined : p.role;
+      if (role !== undefined && !Object.hasOwn(map, role)) map[role] = p.id;
+    }
+    map = withRoleFallbacks(map);
+  }
+  return map;
+}
+
 export function newProfileId(): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `prof-${Date.now().toString(36)}${rand}`;
@@ -890,6 +870,74 @@ export function roleProfileName(adapter: AdapterKind, role: string): string {
   return `${ADAPTER_LABELS[adapter]} — ${roleLabel(role)}`;
 }
 
+/**
+ * `name`, or `name (2)`, `name (3)`… when another profile already uses it
+ * (case and spaces ignored), so two profiles never read the same in a picker.
+ */
+export function uniqueProfileName(
+  name: string,
+  existing: readonly Pick<AgentProfile, 'id' | 'name'>[],
+  selfId?: string,
+): string {
+  return uniqueName(
+    name,
+    existing.filter((p) => p.id !== selfId).map((p) => p.name),
+  );
+}
+
+/** A new profile renamed if its name is taken (see `uniqueProfileName`). */
+export function withUniqueName(
+  profile: AgentProfile,
+  existing: readonly Pick<AgentProfile, 'id' | 'name'>[],
+): AgentProfile {
+  return { ...profile, name: uniqueProfileName(profile.name, existing, profile.id) };
+}
+
+/**
+ * A profile moved to another CLI, keeping only what that CLI can use: no
+ * skills, program, extra arguments or model the new CLI does not list, and
+ * only the effort and permission settings it supports (agents.rs
+ * validation). An unsaved profile still carrying its generated name is
+ * renamed for the new CLI.
+ */
+export function switchProfileAdapter(
+  form: AgentProfile,
+  adapter: AdapterKind,
+  options: {
+    isNew: boolean;
+    knownModels: readonly string[];
+    existing: readonly Pick<AgentProfile, 'id' | 'name'>[];
+  },
+): AgentProfile {
+  const level = form.permissionLevel ?? 'appDefault';
+  const model = (form.model ?? '').trim();
+  const role = (form.role ?? '').trim();
+  const generatedFor = (kind: AdapterKind): string[] => [
+    createDefaultProfile(kind).name,
+    ...(role === '' ? [] : [roleProfileName(kind, role)]),
+  ];
+  const plainName = form.name.trim().replace(/\s\(\d+\)$/, '');
+  const renamed =
+    options.isNew && (plainName === '' || generatedFor(form.adapter).includes(plainName));
+  const next: AgentProfile = {
+    ...form,
+    adapter,
+    skills: [],
+    effort: supportsEffort(adapter) ? form.effort : undefined,
+    permissionLevel: permissionLevels(adapter).includes(level) ? level : 'appDefault',
+    allowedTools: adapter === 'claude' ? form.allowedTools : undefined,
+    browser: adapter === 'claude' ? form.browser : undefined,
+    model: model !== '' && options.knownModels.includes(model) ? form.model : undefined,
+    // A program path and its arguments belong to the CLI they were set for.
+    executable: undefined,
+    extraArgs: [],
+  };
+  if (!renamed) return next;
+  const name =
+    role === '' ? createDefaultProfile(adapter).name : roleProfileName(adapter, role);
+  return { ...next, name: uniqueProfileName(name, options.existing, form.id) };
+}
+
 /** User-editable recommendations; existing adapter/role choices are never replaced. */
 export function recommendedProfiles(existing: AgentProfile[]): AgentProfile[] {
   return RECOMMENDATIONS.filter(
@@ -937,7 +985,15 @@ export function suggestedProfiles(
   const recommended = recommendedProfiles(existing).filter(
     (p) => p.role !== undefined && roles.some((role) => role === p.role),
   );
-  if (installed.length === 0) return recommended;
+  // Never a name a profile here (or an earlier suggestion) already uses.
+  const taken: Pick<AgentProfile, 'id' | 'name'>[] = [...existing];
+  const named = (list: AgentProfile[]): AgentProfile[] =>
+    list.map((p) => {
+      const unique = withUniqueName(p, taken);
+      taken.push(unique);
+      return unique;
+    });
+  if (installed.length === 0) return named(recommended);
   const usable = recommended.filter((p) => installed.includes(p.adapter));
   const covered = new Set(
     [...existing, ...usable]
@@ -953,7 +1009,7 @@ export function suggestedProfiles(
       role,
     });
   }
-  return usable;
+  return named(usable);
 }
 
 /** Mirror of the Rust profile validation. Returns error strings. */

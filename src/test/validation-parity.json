@@ -21,6 +21,7 @@
     "agent-session-group-invalid",
     "agent-session-variable-invalid",
     "agent-session-turns-invalid",
+    "agent-question-rounds-invalid",
     "agent-context-limit-invalid",
     "agent-context-ref-invalid",
     "agent-profile-required",
@@ -1079,6 +1080,104 @@
       ]
     },
     {
+      "name": "AI steps that ask questions",
+      "workflow": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "asks",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p1",
+              "prompt": "Plan it",
+              "askQuestions": true,
+              "maxQuestionRounds": 2
+            }
+          },
+          {
+            "id": "off",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p1",
+              "prompt": "Work",
+              "maxQuestionRounds": 3
+            }
+          },
+          {
+            "id": "too-many",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p1",
+              "prompt": "Work",
+              "askQuestions": true,
+              "maxQuestionRounds": 11
+            }
+          },
+          {
+            "id": "zero",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p1",
+              "prompt": "Work",
+              "askQuestions": true,
+              "maxQuestionRounds": 0
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "asks"
+          },
+          {
+            "id": "e2",
+            "source": "asks",
+            "target": "off"
+          },
+          {
+            "id": "e3",
+            "source": "off",
+            "target": "too-many"
+          },
+          {
+            "id": "e4",
+            "source": "too-many",
+            "target": "zero"
+          },
+          {
+            "id": "e5",
+            "source": "zero",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "agent-question-rounds-invalid",
+          "severity": "error",
+          "nodeId": "off"
+        },
+        {
+          "code": "agent-question-rounds-invalid",
+          "severity": "error",
+          "nodeId": "too-many"
+        },
+        {
+          "code": "agent-question-rounds-invalid",
+          "severity": "error",
+          "nodeId": "zero"
+        }
+      ]
+    },
+    {
       "name": "agent-only settings on other steps are refused",
       "workflow": {
         "nodes": [
@@ -1616,7 +1715,7 @@
             "config": {
               "gitOp": {
                 "op": "checkout",
-                "name": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+                "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
               }
             }
           },
@@ -2697,7 +2796,7 @@
       ]
     },
     {
-      "name": "a correction-round limit outside 1–5 is invalid",
+      "name": "a correction-round limit outside 1\u20135 is invalid",
       "workflow": {
         "limits": {
           "maxCorrectionRounds": 6
@@ -2874,7 +2973,7 @@
               "githubOp": {
                 "op": "runWorkflow",
                 "workflow": "build.yml",
-                "artifactsDir": "é:out"
+                "artifactsDir": "\u00e9:out"
               },
               "workingDir": "/repo"
             }
@@ -3134,7 +3233,7 @@
           }
         ],
         "defaults": {
-          "memory": "Epic {{input.epic}} · {{workflow.name}}"
+          "memory": "Epic {{input.epic}} \u00b7 {{workflow.name}}"
         },
         "nodes": [
           {

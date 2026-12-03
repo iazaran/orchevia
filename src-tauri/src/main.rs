@@ -261,6 +261,7 @@ fn main() {
             commands::continue_spend_run,
             commands::continue_usage_run,
             commands::continue_feedback_run,
+            commands::answer_step_questions,
             commands::mcp_check_server,
             commands::cancel_mcp_check,
             commands::submit_step_feedback,

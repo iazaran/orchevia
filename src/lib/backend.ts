@@ -10,6 +10,7 @@ import {
   reportedSpend,
   resolveLimits,
   countAgentAttempts,
+  DISPATCHED_STATUSES,
   adapterCapabilities,
   type AdapterCapabilities,
   type RunOptions,
@@ -35,6 +36,21 @@ import {
   validateTemplate,
 } from './templates';
 import { readLocal, writeLocal } from './storage';
+import {
+  allowedRounds,
+  ANSWERED,
+  ASKING,
+  FEEDBACK_CHECK,
+  isQuestionRow,
+  historySection,
+  parseQuestions,
+  protocolSection,
+  roundOf,
+  validateAnswers,
+  visitHistory,
+  type Answer,
+  type QuestionRound,
+} from './questions';
 import {
   buildMemoryEntry,
   cleanMemoryName,
@@ -112,6 +128,8 @@ import {
   ADAPTERS,
   ADAPTER_KINDS,
   BUILTIN_ADAPTERS,
+  CUSTOM_CLI_PRESETS,
+  presetToolId,
   supportsProfileControls,
   applySupportedSessions,
   claudeInputFormatArg,
@@ -127,7 +145,8 @@ import {
   resolveForRun,
   browserArgs,
   PERMISSION_DEFAULT_SETTING,
-  withRoleFallbacks,
+  profileInstalled,
+  resolveRoleDefaults,
   type AdapterInfo,
   type AgentProfile,
   type AppPermissionDefault,
@@ -258,6 +277,12 @@ export interface Backend {
   listRunFeedback(runId: string): Promise<RunFeedback[]>;
   /** Continue a run paused for feedback as it is. */
   continueFeedbackRun(runId: string, expectedPauseId: number): Promise<void>;
+  /**
+   * The person's answers to the questions an AI step asked (`resultId` is
+   * its asking row). Recorded at once; the run continues when it was
+   * waiting only for them (v0.5.3).
+   */
+  answerQuestions(runId: string, resultId: number, answers: Answer[]): Promise<void>;
   continueUsageRun(
     runId: string,
     expectedPauseId: number,
@@ -552,6 +577,9 @@ class TauriBackend implements Backend {
   }
   continueFeedbackRun(runId: string, expectedPauseId: number): Promise<void> {
     return this.invoke('continue_feedback_run', { runId, expectedPauseId });
+  }
+  answerQuestions(runId: string, resultId: number, answers: Answer[]): Promise<void> {
+    return this.invoke('answer_step_questions', { runId, resultId, answers });
   }
   usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
     return this.invoke('usage_summary', { filter: filter ?? null });
@@ -1245,6 +1273,12 @@ class MockBackend implements Backend {
         displayName: name,
         installed: false,
       })),
+      // Preset CLIs are only looked up, never started (Rust `cli_preset_tools`).
+      ...CUSTOM_CLI_PRESETS.map((preset) => ({
+        id: presetToolId(preset),
+        displayName: preset.name,
+        installed: false,
+      })),
     ];
   }
 
@@ -1404,6 +1438,11 @@ class MockBackend implements Backend {
       const graph = replayGraph(workflow, results);
       if (graph.error) throw new Error(graph.error);
       for (const id of graph.skipped) this.pushResult(runId, id, 'skipped', '');
+      // Everything that could run has: the rest waits for answers.
+      if (graph.ready.length === 0 && graph.asking.length > 0) {
+        this.pauseForQuestions(run);
+        return;
+      }
       // Feedback checkpoints, as in the engine: other ready work first, then
       // the waiting feedback, before any publishing step, approval or end.
       let nodeId = graph.ready[0];
@@ -1764,6 +1803,16 @@ class MockBackend implements Backend {
           const runMemory = run?.execution?.memory;
           if (runMemory !== undefined && node.config.includeMemory !== false)
             prompt += memoryAgentSection(runMemory);
+          // The questions this visit asked with their answers, then whether
+          // it may ask (more), as the engine writes them.
+          const history = visitHistory(rows, nodeId);
+          prompt += historySection(history);
+          let questionRound: number | null = null;
+          if (node.config.askQuestions === true) {
+            const allowed = allowedRounds(node.config.maxQuestionRounds);
+            prompt += protocolSection(history.length, allowed);
+            if (history.length < allowed) questionRound = history.length + 1;
+          }
           if (node.config.sessionGroup !== undefined) {
             const errors = validateSessionProfile(profile);
             if (errors.length) throw new Error(errors.join(' '));
@@ -1814,8 +1863,9 @@ class MockBackend implements Backend {
               })
               .find((entry) => entry.data.agentSession?.key === key);
             const prior = previous?.data.agentSession;
+            // A turn that asked questions continues in the same session.
             const reused =
-              previous?.row.status === 'succeeded' &&
+              (previous?.row.status === 'succeeded' || previous?.row.status === ASKING) &&
               prior?.usable === true &&
               prior.turn > 0 &&
               prior.turn < (node.config.sessionMaxTurns ?? 4);
@@ -1837,6 +1887,28 @@ class MockBackend implements Backend {
               ...resultMetadata(live),
               ...correction,
             });
+          // The mock asks on a step's first round only, so the answer form
+          // can be tried in the browser.
+          const reply =
+            questionRound === 1 ? mockQuestionsReply(node.label ?? nodeId) : null;
+          const asked = reply === null ? null : parseQuestions(reply);
+          if (reply !== null && asked !== null && questionRound !== null) {
+            const round: QuestionRound = {
+              round: questionRound,
+              ...(asked.intro === '' ? {} : { intro: asked.intro }),
+              items: asked.questions,
+            };
+            this.completeResult(
+              live,
+              ASKING,
+              `${reply}\n(browser mock, profile '${profile.name}')`,
+            );
+            live.structuredJson = JSON.stringify({
+              ...resultMetadata(live),
+              questions: round,
+            });
+            continue;
+          }
           this.recordMockFiles(runId, workflow, node, rendered.rendered, profile.name);
           this.completeResult(
             live,
@@ -2246,6 +2318,52 @@ class MockBackend implements Backend {
     this.pushResult(runId, GUARD_NODE, 'guardContinued', '');
     this.persist();
     void this.simulate(workflow, runId);
+  }
+
+  /** Mirrors `SqliteDb::answer_questions` and `Engine::claim_answers`. */
+  async answerQuestions(
+    runId: string,
+    resultId: number,
+    answers: Answer[],
+  ): Promise<void> {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) throw new Error(`unknown run: ${runId}`);
+    if (run.status !== 'running' && run.status !== 'paused')
+      throw new Error('This run is no longer waiting for answers.');
+    const rows = this.results.get(runId) ?? [];
+    const asked = rows.find((r) => r.id === resultId);
+    if (asked === undefined) throw new Error('These questions are not part of this run.');
+    if (
+      asked.status !== ASKING ||
+      rows.some(
+        (r) =>
+          r.nodeId === asked.nodeId && r.id > resultId && r.status !== FEEDBACK_CHECK,
+      )
+    )
+      throw new Error('These questions were already answered.');
+    const round = roundOf(asked);
+    if (round === null) throw new Error('These questions could not be read.');
+    const tidy = validateAnswers(round.items, answers);
+    const row = this.pushResult(runId, asked.nodeId, ANSWERED, '');
+    row.structuredJson = JSON.stringify({ answers: tidy, questionsResultId: resultId });
+    const resume = run.status === 'paused' && run.execution?.questionsPause !== undefined;
+    if (resume && run.execution) {
+      delete run.execution.questionsPause;
+      run.status = 'running';
+      delete run.finishedAt;
+    }
+    this.persist();
+    const workflow = this.runWorkflows.get(runId);
+    if (resume && workflow) void this.simulate(workflow, runId);
+  }
+
+  /** Mirrors `SqliteDb::pause_for_questions`. */
+  private pauseForQuestions(run: StoredRun): void {
+    const now = new Date().toISOString();
+    if (run.execution) run.execution.questionsPause = { since: now };
+    run.status = 'paused';
+    run.finishedAt = now;
+    this.persist();
   }
 
   /** Mirrors `has_waiting_feedback`. */
@@ -2690,9 +2808,7 @@ class MockBackend implements Backend {
         }
         if (
           dry ||
-          !['running', 'succeeded', 'failed', 'cancelled', 'retrying'].includes(
-            row.status,
-          ) ||
+          !DISPATCHED_STATUSES.includes(row.status) ||
           meta.notDispatched === true ||
           seenResults.has(row.id)
         )
@@ -2963,7 +3079,8 @@ class MockBackend implements Backend {
       run.status !== 'paused' ||
       run.execution?.spendPause !== undefined ||
       run.execution?.usagePause !== undefined ||
-      run.execution?.feedback?.pause !== undefined
+      run.execution?.feedback?.pause !== undefined ||
+      run.execution?.questionsPause !== undefined
     ) {
       throw new Error(`Run '${runId}' is not paused.`);
     }
@@ -3826,8 +3943,6 @@ class MockBackend implements Backend {
 
   async roleMapDefault(): Promise<Record<string, string>> {
     const roles: Record<string, string> = {};
-    for (const p of await this.listAgentProfiles())
-      if (p.role && !Object.hasOwn(roles, p.role)) roles[p.role] = p.id;
     for (const p of this.preferences.values()) {
       if (
         !p.enabled ||
@@ -3843,7 +3958,13 @@ class MockBackend implements Backend {
         )?.[1];
       if (role) roles[role] = p.value;
     }
-    return withRoleFallbacks(roles);
+    // Profiles whose CLI is installed come first, like the desktop app.
+    const tools = await this.detectTools();
+    return resolveRoleDefaults(
+      await this.listAgentProfiles(),
+      roles,
+      (profile) => profileInstalled(profile, tools) === true,
+    );
   }
   async listTemplates(): Promise<{
     builtin: WorkflowTemplate[];
@@ -4378,6 +4499,37 @@ export function mockTicketKey(input: string): string {
   return keys.at(-1) ?? trimmed;
 }
 
+/** What the mock AI asks on a step's first round (a reply as the engine reads it). */
+function mockQuestionsReply(step: string): string {
+  const block = {
+    questions: [
+      {
+        id: 'audience',
+        header: 'Audience',
+        question: `Who is "${step}" for?`,
+        options: [
+          { label: 'My team', description: 'People who know the background' },
+          { label: 'Customers', description: 'Plain words, no internal names' },
+          { label: 'Executives', description: 'Short, with the decision first' },
+        ],
+      },
+      {
+        id: 'formats',
+        header: 'Formats',
+        question: 'Which formats should the result include?',
+        options: [{ label: 'Summary' }, { label: 'Checklist' }, { label: 'Table' }],
+        multiSelect: true,
+      },
+      {
+        id: 'avoid',
+        header: 'Avoid',
+        question: 'Anything to leave out or avoid?',
+      },
+    ],
+  };
+  return `Before I start "${step}", a few choices only you can make (browser mock).\n\n\`\`\`orchevia-questions\n${JSON.stringify(block)}\n\`\`\``;
+}
+
 function mockVariables(
   workflow: Workflow,
   priorResults: StoredNodeResult[],
@@ -4392,8 +4544,11 @@ function mockVariables(
   }
   for (const [name, value] of Object.entries(inputs)) vars[`input.${name}`] = value;
   const visits = new Map<string, number>();
-  // A feedback check is a row about a step, not one of its results.
-  for (const r of priorResults.filter((row) => row.status !== 'checked')) {
+  // A feedback check is a row about a step, not one of its results; nor are
+  // the questions a step asked and their answers.
+  for (const r of priorResults.filter(
+    (row) => row.status !== 'checked' && !isQuestionRow(row.status),
+  )) {
     vars[`node.${r.nodeId}`] = r.stdout;
     vars[`node.${r.nodeId}.output`] = r.stdout;
     vars[`node.${r.nodeId}.status`] = r.status;

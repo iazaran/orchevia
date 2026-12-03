@@ -461,7 +461,11 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
     let mut order: Vec<&str> = Vec::new();
     let mut latest: HashMap<&str, &StoredNodeResult> = HashMap::new();
     for row in rows {
-        if row.status == "checked" || row.node_id.starts_with("__") || row.node_id == "run" {
+        if row.status == "checked"
+            || crate::questions::is_question_row(&row.status)
+            || row.node_id.starts_with("__")
+            || row.node_id == "run"
+        {
             continue;
         }
         if !latest.contains_key(row.node_id.as_str()) {
