@@ -5,6 +5,7 @@
  */
 import type { NodeKind, StoredNodeResult, StoredRun, Workflow } from './workflow';
 import { renderPromptStrict } from './agents';
+import { isQuestionRow } from './questions';
 
 export const MEMORY_MAX_NAME_CHARS = 80;
 export const MEMORY_MAX_SUMMARY_CHARS = 16_000;
@@ -325,7 +326,12 @@ export function buildMemoryEntry(
   const order: string[] = [];
   const latest = new Map<string, StoredNodeResult>();
   for (const row of rows) {
-    if (row.status === 'checked' || row.nodeId.startsWith('__') || row.nodeId === 'run')
+    if (
+      row.status === 'checked' ||
+      isQuestionRow(row.status) ||
+      row.nodeId.startsWith('__') ||
+      row.nodeId === 'run'
+    )
       continue;
     if (!latest.has(row.nodeId)) order.push(row.nodeId);
     latest.set(row.nodeId, row);

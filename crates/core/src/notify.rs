@@ -61,6 +61,8 @@ pub enum PauseReason {
     SpendLimit,
     AttemptLimit,
     Feedback,
+    /// An AI step asked questions (v0.5.3).
+    Questions,
 }
 
 /// Events the engine/scheduler can raise.
@@ -131,6 +133,10 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
                 PauseReason::Feedback => (
                     "Feedback needs you",
                     format!("Workflow '{workflow}' paused on your feedback. Review it to continue."),
+                ),
+                PauseReason::Questions => (
+                    "Questions for you",
+                    format!("Workflow '{workflow}' has questions for you. Answer them in Runs to continue."),
                 ),
             };
             (title.to_string(), body, Some(run_id.clone()))
@@ -299,6 +305,7 @@ mod tests {
             "Agent attempt limit reached"
         );
         assert_eq!(body(PauseReason::Feedback).0, "Feedback needs you");
+        assert_eq!(body(PauseReason::Questions).0, "Questions for you");
     }
 
     #[test]

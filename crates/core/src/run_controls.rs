@@ -90,6 +90,16 @@ pub struct RunExecution {
     /// The memory this run continues, as it read when the run started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<crate::run_memory::RunMemory>,
+    /// Paused because the steps left wait for the person's answers (v0.5.3).
+    /// Answering resumes the run; approving cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub questions_pause: Option<QuestionsPause>,
+}
+/// When a run paused for answers (see `RunExecution::questions_pause`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionsPause {
+    pub since: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -251,7 +261,7 @@ pub(crate) fn is_dispatched_record(status: &str, structured_json: &str) -> bool 
     let metadata = serde_json::from_str::<serde_json::Value>(structured_json).unwrap_or_default();
     matches!(
         status,
-        "running" | "succeeded" | "failed" | "retrying" | "cancelled" | "checked"
+        "running" | "succeeded" | "failed" | "retrying" | "cancelled" | "checked" | "asking"
     ) && metadata.get("reusedFrom").is_none()
         && metadata["simulated"] != true
         && metadata["notDispatched"] != true
@@ -610,6 +620,7 @@ pub fn reported_spend(
             || row.status == "running"
             || row.status == "paused"
             || row.status == "skipped"
+            || row.status == crate::questions::ANSWERED
         {
             continue;
         }

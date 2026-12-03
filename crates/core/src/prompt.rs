@@ -146,7 +146,11 @@ pub fn compose_agent_context(
         let row = rows
             .iter()
             .rev()
-            .find(|r| &r.node_id == id && r.status != "checked")
+            .find(|r| {
+                &r.node_id == id
+                    && r.status != "checked"
+                    && !crate::questions::is_question_row(&r.status)
+            })
             .filter(|r| {
                 matches!(
                     r.status.as_str(),

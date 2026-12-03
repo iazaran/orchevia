@@ -7,6 +7,7 @@ import type {
 } from './workflow';
 import type { FeedbackState } from './feedback';
 import type { RunMemory } from './run-memory';
+import { openQuestions } from './questions';
 import {
   classifyEdgeLabel,
   MAX_ATTEMPTS_LIMIT,
@@ -74,6 +75,12 @@ export interface RunExecution {
   workspace?: string;
   /** The memory this run continues, as it read when the run started. */
   memory?: RunMemory;
+  /** Paused because AI steps wait for the person's answers (v0.5.3). */
+  questionsPause?: QuestionsPause;
+}
+/** Mirrors `QuestionsPause`. */
+export interface QuestionsPause {
+  since: string;
 }
 export interface RecoveryNode {
   nodeId: string;
@@ -268,9 +275,26 @@ export function countAgentAttempts(workflow: Workflow, rows: StoredNodeResult[])
   return rows.filter((row) => agentIds.has(row.nodeId) && isNewExecution(row)).length;
 }
 
+/** Statuses of a row that dispatched a CLI process (`is_dispatched_record`). */
+export const DISPATCHED_STATUSES = [
+  'running',
+  'succeeded',
+  'failed',
+  'retrying',
+  'cancelled',
+  'checked',
+  'asking',
+];
+
+/** Mirrors `is_dispatched_record`: guard, skip and preflight rows never count. */
 function isNewExecution(row: StoredNodeResult): boolean {
   const data = resultMetadata(row);
-  return data.reusedFrom === undefined && data.simulated !== true;
+  return (
+    DISPATCHED_STATUSES.includes(row.status) &&
+    data.reusedFrom === undefined &&
+    data.simulated !== true &&
+    data.notDispatched !== true
+  );
 }
 
 export type Capability = 'enforced' | 'observed' | 'advisory' | 'unsupported';
@@ -356,7 +380,7 @@ export function reportedSpend(
   for (const row of rows) {
     if (
       !workflow.nodes.some((n) => n.id === row.nodeId && n.type === 'agent') ||
-      ['running', 'paused', 'skipped'].includes(row.status)
+      ['running', 'paused', 'skipped', 'answered'].includes(row.status)
     )
       continue;
     const data = resultMetadata(row);
@@ -654,9 +678,12 @@ export function replayGraph(
   ready: string[];
   skipped: string[];
   visits: Map<string, number>;
+  /** Steps waiting for the person's answers (v0.5.3). */
+  asking: string[];
   error: string | null;
 } {
   const nodes = new Map(workflow.nodes.map((n) => [n.id, n]));
+  const asking = openQuestions(rows);
   const edgesById = new Map(
     workflow.edges.map((edge, index) => [edge.id, { edge, index }]),
   );
@@ -1083,15 +1110,18 @@ export function replayGraph(
           (pending.get(n.id) ?? 0) === 0 &&
           taken.has(n.id) &&
           (visits.get(n.id) ?? 0) < maxVisits(n.id) &&
-          !(correction.gate?.gated.has(n.id) ?? false),
+          !(correction.gate?.gated.has(n.id) ?? false) &&
+          !asking.has(n.id),
       )
       .map((n) => n.id);
   // When nothing can run, release the waits no step can end any more (exits a
   // loop left waiting when it ended another way); a run still stuck fails.
   let ready = readyNodes();
+  // Steps waiting for answers hold the run (the engine pauses for them).
   while (
     error === null &&
     ready.length === 0 &&
+    asking.size === 0 &&
     workflow.nodes.some((n) => !terminal.has(n.id))
   ) {
     const waiting = workflow.nodes
@@ -1124,5 +1154,5 @@ export function replayGraph(
     releaseSettledExits();
     ready = readyNodes();
   }
-  return { ready, skipped: [...unrecorded], visits, error };
+  return { ready, skipped: [...unrecorded], visits, asking: [...asking], error };
 }

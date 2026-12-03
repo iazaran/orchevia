@@ -23,6 +23,7 @@ pub mod permissions;
 pub mod process;
 pub mod project_detect;
 pub mod prompt;
+pub mod questions;
 pub mod review;
 pub mod run_controls;
 pub mod run_memory;
@@ -51,5 +52,7 @@ pub mod workflow_document;
 mod cli_canary;
 #[cfg(test)]
 mod feedback_engine_tests;
+#[cfg(test)]
+mod questions_engine_tests;
 #[cfg(test)]
 mod run_control_tests;

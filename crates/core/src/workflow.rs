@@ -391,6 +391,16 @@ pub struct NodeConfig {
     /// prompt (v0.5.0). Absent or `true` includes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_memory: Option<bool>,
+    /// AI steps only (v0.5.3): the step may ask the person running it
+    /// questions. It ends a reply with a questions block; the run waits for
+    /// the answers in Runs, then the step runs again with them. Absent or
+    /// `false` never asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_questions: Option<bool>,
+    /// Question rounds one visit of the step may ask, 1–10 (default 3).
+    /// Needs `ask_questions`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_question_rounds: Option<u32>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -743,6 +753,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "agent-session-group-invalid",
     "agent-session-variable-invalid",
     "agent-session-turns-invalid",
+    "agent-question-rounds-invalid",
     "agent-context-limit-invalid",
     "agent-context-ref-invalid",
     "agent-profile-required",
@@ -1400,6 +1411,20 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         &mut issues,
                         "agent-session-turns-invalid",
                         "Session max turns must be 1–20 and requires a session group.".into(),
+                        Some(node.id.clone()),
+                    );
+                }
+                if node.config.max_question_rounds.is_some_and(|n| {
+                    !(1..=crate::questions::MAX_ROUNDS).contains(&n)
+                        || node.config.ask_questions != Some(true)
+                }) {
+                    push_error(
+                        &mut issues,
+                        "agent-question-rounds-invalid",
+                        format!(
+                            "Question rounds must be 1–{} and need Ask me questions turned on.",
+                            crate::questions::MAX_ROUNDS
+                        ),
                         Some(node.id.clone()),
                     );
                 }

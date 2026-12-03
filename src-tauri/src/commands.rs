@@ -275,6 +275,32 @@ pub async fn continue_feedback_run(
     Ok(())
 }
 
+/// The person's answers to the questions an AI step asked (v0.5.3). The run
+/// continues at once when it was waiting only for them.
+#[tauri::command]
+pub async fn answer_step_questions(
+    state: State<'_, AppState>,
+    run_id: String,
+    result_id: i64,
+    answers: Vec<orchevia_core::questions::Answer>,
+) -> Result<(), String> {
+    let workflow = state
+        .engine
+        .claim_answers(&run_id, result_id, &answers)
+        .map_err(|e| match e {
+            orchevia_core::engine::EngineError::Validation(message) => message,
+            other => other.to_string(),
+        })?;
+    if let Some(workflow) = workflow {
+        let db = Arc::clone(&state.db);
+        let cancel = state.cancel.clone();
+        tokio::spawn(async move {
+            Engine::new(db, cancel).execute(workflow, run_id).await;
+        });
+    }
+    Ok(())
+}
+
 /// Feedback on a step of a running or paused run, handled at its next
 /// checkpoint.
 #[tauri::command]
@@ -1457,9 +1483,11 @@ fn default_role_map(state: &State<AppState>) -> std::collections::HashMap<String
 }
 
 fn role_map_for_db(db: &SqliteDb) -> std::collections::HashMap<String, String> {
-    orchevia_core::memory::resolve_role_defaults(
+    // Profiles whose CLI is on this computer come first (v0.5.3).
+    orchevia_core::memory::resolve_role_defaults_with(
         &db.list_agent_profiles().unwrap_or_default(),
         &db.list_preferences().unwrap_or_default(),
+        |profile| orchevia_core::tools::find_executable(&profile.effective_executable()).is_some(),
     )
 }
 

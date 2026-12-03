@@ -165,6 +165,9 @@ set the full executable path in the profile or node, or install it and use Refre
 
 /// Default per-command timeout (generous; AI CLIs can run long).
 const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
+/// How often a run whose step waits for answers looks for them while other
+/// steps run (v0.5.3).
+const ANSWER_POLL: Duration = Duration::from_millis(250);
 /// Cap per stream kept in memory before truncation.
 const MAX_STREAM_CHARS: usize = 200_000;
 
@@ -235,6 +238,9 @@ enum TaskOutcome {
     UsageExhausted,
     /// Required work did not complete; stop without releasing failure edges.
     Incomplete,
+    /// An AI step asked the person questions (v0.5.3). Its visit goes on once
+    /// they answer; until then it neither finishes nor runs again.
+    Asking,
 }
 
 /// Terminal row statuses: they complete a node visit. `retrying` and `paused`
@@ -463,6 +469,8 @@ struct RunState {
     /// While a feedback correction's first steps run, the steps it reruns
     /// after them wait (see `Engine::reset_for_correction`).
     correction_gate: Option<CorrectionGate>,
+    /// AI steps waiting for the person's answers (`questions::open_questions`).
+    asking: HashSet<String>,
 }
 
 #[derive(Debug, Default)]
@@ -658,6 +666,7 @@ impl Engine {
             resolved_limits: source.execution.resolved_limits.clone(),
             consumed_agent_attempts: 0,
             usage_pause: None,
+            questions_pause: None,
             // A new run: its own cutoff and rounds. Unhandled feedback of
             // the failed run is carried over as pending. A reused publishing
             // step stands for what the failed run already published, so a
@@ -813,6 +822,49 @@ impl Engine {
             flags.insert(run_id.into(), Arc::new(AtomicBool::new(false)));
         }
         Ok(workflow)
+    }
+
+    /// The person's answers to an AI step's questions (v0.5.3). Recorded at
+    /// once; returns the workflow to execute when this resumes a run paused
+    /// for answers (`None` while other work runs or another pause holds it).
+    pub fn claim_answers(
+        &self,
+        run_id: &str,
+        result_id: i64,
+        answers: &[crate::questions::Answer],
+    ) -> Result<Option<Workflow>, EngineError> {
+        let workflow = self
+            .db
+            .get_run_workflow(run_id)?
+            .ok_or_else(|| EngineError::UnknownRun(run_id.into()))?;
+        let mut flags = self.cancel.flags();
+        self.cancel.admit()?;
+        let resume = self
+            .db
+            .answer_questions(run_id, result_id, answers)
+            .map_err(|e| match e {
+                DbError::Io(message) => EngineError::Validation(message),
+                DbError::NotFound(_) => EngineError::UnknownRun(run_id.into()),
+                other => EngineError::from(other),
+            })?;
+        if !resume {
+            return Ok(None);
+        }
+        flags.insert(run_id.into(), Arc::new(AtomicBool::new(false)));
+        Ok(Some(workflow))
+    }
+
+    /// Answer and, when that resumes the run, execute it to its next stop.
+    pub async fn answer_questions(
+        &self,
+        run_id: &str,
+        result_id: i64,
+        answers: &[crate::questions::Answer],
+    ) -> Result<(), EngineError> {
+        if let Some(workflow) = self.claim_answers(run_id, result_id, answers)? {
+            self.execute(workflow, run_id.into()).await;
+        }
+        Ok(())
     }
 
     /// Feedback on a step of a running or paused run. Stored at once; the
@@ -1206,8 +1258,8 @@ impl Engine {
             .flatten()
             .map(|r| r.execution.options.dry_run)
             .unwrap_or(true);
-        let result = self.execute_inner(&workflow, &run_id, &flag).await;
-        let result = {
+        let result = loop {
+            let result = self.execute_inner(&workflow, &run_id, &flag).await;
             // Publishing a pause, removing this execution's flag, and cancellation
             // share one lock with all continuations. No successor can be overwritten.
             let mut flags = self.cancel.flags();
@@ -1218,11 +1270,22 @@ impl Engine {
                         | RunOutcome::SpendPaused(_)
                         | RunOutcome::UsagePaused { .. }
                         | RunOutcome::FeedbackPaused(_)
+                        | RunOutcome::QuestionsPaused
                         | RunOutcome::Finished(RunStatus::Succeeded))
                 ) {
                 Ok(RunOutcome::Finished(RunStatus::Cancelled))
             } else {
                 result
+            };
+            // Answers that arrived since the scheduler stopped are in the
+            // database already: keep going instead of pausing.
+            let result = match result {
+                Ok(RunOutcome::QuestionsPaused) => match self.db.pause_for_questions(&run_id) {
+                    Ok(true) => Ok(RunOutcome::QuestionsPaused),
+                    Ok(false) => continue,
+                    Err(e) => Err(EngineError::from(e)),
+                },
+                other => other,
             };
             flags.remove(&run_id);
             match &result {
@@ -1254,6 +1317,8 @@ impl Engine {
                 Ok(RunOutcome::UsagePaused { consumed, limit }) => {
                     let _ = self.db.pause_for_usage(&run_id, *consumed, *limit);
                 }
+                // Written above, before the flag was removed.
+                Ok(RunOutcome::QuestionsPaused) => {}
                 Err(e) => {
                     let _ =
                         self.record_simple(&run_id, "run", "failed", None, Some(&e.to_string()));
@@ -1267,7 +1332,7 @@ impl Engine {
                     );
                 }
             }
-            result
+            break result;
         };
         match result {
             Ok(RunOutcome::Finished(status)) => {
@@ -1279,7 +1344,8 @@ impl Engine {
                 ref outcome @ (RunOutcome::Paused
                 | RunOutcome::SpendPaused(_)
                 | RunOutcome::UsagePaused { .. }
-                | RunOutcome::FeedbackPaused(_)),
+                | RunOutcome::FeedbackPaused(_)
+                | RunOutcome::QuestionsPaused),
             ) => {
                 if !simulated {
                     use crate::notify::PauseReason;
@@ -1287,6 +1353,7 @@ impl Engine {
                         RunOutcome::SpendPaused(_) => PauseReason::SpendLimit,
                         RunOutcome::UsagePaused { .. } => PauseReason::AttemptLimit,
                         RunOutcome::FeedbackPaused(_) => PauseReason::Feedback,
+                        RunOutcome::QuestionsPaused => PauseReason::Questions,
                         _ => PauseReason::Approval,
                     };
                     crate::notify::emit_event(
@@ -1476,6 +1543,9 @@ impl Engine {
             }
         }
 
+        // Steps whose latest row asked a question wait for the answers.
+        state.asking = crate::questions::open_questions(&rows);
+
         // Validation deliberately permits unreachable nodes as warnings.
         // Give them durable skips, resolving their edges into reachable
         // joins just like untaken branches. Replayed skips are already terminal
@@ -1501,6 +1571,12 @@ impl Engine {
             if flag.load(Ordering::SeqCst) && fail_fast.is_none() {
                 fail_fast = Some(FailFast::Cancelled);
             }
+            // Answers can arrive while other steps run: an answered step is
+            // ready again on the next tick.
+            if !state.asking.is_empty() {
+                let rows = self.db.list_node_results(run_id)?;
+                state.asking = crate::questions::open_questions(&rows);
+            }
             // Ready nodes in definition order (deterministic scheduling).
             let mut ready: Vec<String> = workflow
                 .nodes
@@ -1512,6 +1588,7 @@ impl Engine {
                         && state.taken.get(&n.id).copied().unwrap_or(false)
                         && state.visits.get(&n.id).copied().unwrap_or(0) < graph.max_visits(&n.id)
                         && !state.gated(&n.id)
+                        && !state.asking.contains(&n.id)
                 })
                 .map(|n| n.id.clone())
                 .collect();
@@ -1875,6 +1952,10 @@ impl Engine {
                         }
                     }
                 }
+                // Everything that could run has: the rest waits for answers.
+                if !state.asking.is_empty() {
+                    return Ok(RunOutcome::QuestionsPaused);
+                }
                 if all_terminal(&graph, &state) {
                     // Feedback that arrived just now is handled before the end.
                     if !self.db.claim_feedback_cutoff(run_id, None)? {
@@ -1910,8 +1991,18 @@ impl Engine {
                 return Ok(RunOutcome::Finished(RunStatus::Failed));
             }
 
-            // Await one completion.
-            let completed = set.join_next().await;
+            // Await one completion. While a step waits for answers, look
+            // again now and then: answers sent while other steps run make it
+            // ready without waiting for them to finish (`join_next` is
+            // cancel safe).
+            let completed = if state.asking.is_empty() {
+                set.join_next().await
+            } else {
+                match tokio::time::timeout(ANSWER_POLL, set.join_next()).await {
+                    Ok(completed) => completed,
+                    Err(_) => continue 'schedule,
+                }
+            };
             let (node_id, task_outcome) = match completed {
                 Some(Ok(pair)) => pair,
                 Some(Err(e)) => {
@@ -1931,6 +2022,10 @@ impl Engine {
             if matches!(task_outcome, TaskOutcome::UsageExhausted) {
                 continue;
             }
+            if matches!(task_outcome, TaskOutcome::Asking) {
+                state.asking.insert(node_id);
+                continue;
+            }
             if matches!(task_outcome, TaskOutcome::Incomplete) {
                 state.settle_gate(&node_id);
                 state.terminal.insert(node_id, NodeOutcome::Failed);
@@ -1947,6 +2042,7 @@ impl Engine {
                 // Handled above (durable pause, no routing); unreachable here.
                 TaskOutcome::UsageExhausted => continue,
                 TaskOutcome::Incomplete => continue,
+                TaskOutcome::Asking => continue,
             };
             // Record the visit for real executions (tasks already wrote rows).
             if outcome == NodeOutcome::Succeeded || outcome == NodeOutcome::Failed {
@@ -3189,6 +3285,8 @@ enum RunOutcome {
     },
     /// Feedback needs the person before a checkpoint.
     FeedbackPaused(String),
+    /// Nothing else can run while AI steps wait for answers (v0.5.3).
+    QuestionsPaused,
 }
 
 /// Part of the message a start gets while another run of the workflow is
@@ -3501,6 +3599,7 @@ async fn run_check_attempt(
         policy: None,
         extra_meta: None,
         check: Some(marker.clone()),
+        questions: None,
     })
     .await
 }
@@ -3627,6 +3726,7 @@ async fn execute_node_task(
                 policy: None,
                 extra_meta: None,
                 check: None,
+                questions: None,
             })
             .await
         }
@@ -3865,6 +3965,18 @@ async fn execute_agent_task(
     {
         rendered.push_str(&crate::run_memory::agent_section(memory));
     }
+    // The questions this visit asked with the person's answers, then whether
+    // the step may ask (more). Last, so the reply format is what it reads last.
+    let history = crate::questions::visit_history(&context_rows, node_id);
+    rendered.push_str(&crate::questions::history_section(&history));
+    let question_round = if task.node.config.ask_questions == Some(true) {
+        let allowed = crate::questions::allowed_rounds(task.node.config.max_question_rounds);
+        let asked = u32::try_from(history.len()).unwrap_or(u32::MAX);
+        rendered.push_str(&crate::questions::protocol_section(asked, allowed));
+        (asked < allowed).then_some(asked + 1)
+    } else {
+        None
+    };
     let mut spec = match build_agent_command(&profile, &rendered, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => {
@@ -3948,7 +4060,9 @@ async fn execute_agent_task(
         if let Some((row, value)) = previous {
             let session = &value["agentSession"];
             let count = session["turn"].as_u64().unwrap_or(0);
-            if row.status == "succeeded"
+            // A turn that asked the person questions continues in the same
+            // session once they answer (v0.5.3).
+            if (row.status == "succeeded" || row.status == crate::questions::ASKING)
                 && session["usable"].as_bool() == Some(true)
                 && count > 0
                 && count < u64::from(task.node.config.session_max_turns.unwrap_or(4))
@@ -4058,6 +4172,7 @@ async fn execute_agent_task(
         }),
         extra_meta: correction.map(|(meta, _)| meta),
         check: None,
+        questions: question_round,
     })
     .await;
     drop(group_guard);
@@ -5984,6 +6099,9 @@ struct RetryRequest<'a> {
     /// A feedback check: its marker is stored on the row from the start, and
     /// every row it writes closes as `checked`, never as a visit of the step.
     check: Option<serde_json::Value>,
+    /// An AI step that may ask the person questions: the round a reply with
+    /// a questions block records. Such an attempt closes as `asking`.
+    questions: Option<u32>,
 }
 
 /// The un-injected composed task prompt, used to build one current policy
@@ -6128,6 +6246,7 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
         policy,
         extra_meta,
         check,
+        questions,
     } = request;
     // A check's rows never route: whatever happens, they close as checks.
     let closing = |status: &'static str| -> &'static str {
@@ -6384,6 +6503,39 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                     });
                     return TaskOutcome::Incomplete;
                 }
+                // A reply that ends by asking the person is not a result:
+                // the visit waits for their answers (v0.5.3).
+                let asked = questions
+                    .filter(|_| code == Some(0) && check.is_none())
+                    .and_then(|round| {
+                        crate::questions::parse_questions(&stdout).map(|(intro, items)| {
+                            crate::questions::QuestionRound {
+                                round,
+                                intro,
+                                items,
+                            }
+                        })
+                    });
+                if let Some(round) = asked {
+                    metadata["questions"] = serde_json::json!(round);
+                    persist_command_result(
+                        db,
+                        live_id,
+                        NewNodeResult {
+                            run_id,
+                            node_id,
+                            status: crate::questions::ASKING,
+                            exit_code: code,
+                            stdout: &stdout,
+                            stderr: &stderr,
+                            error: None,
+                            attempt,
+                            duration_ms,
+                            structured_json: &metadata.to_string(),
+                        },
+                    );
+                    return TaskOutcome::Asking;
+                }
                 if code == Some(0) {
                     persist_command_result(
                         db,
@@ -6592,8 +6744,12 @@ fn build_vars(
     let mut visits: HashMap<String, u32> = HashMap::new();
     let rows = db.list_node_results(run_id)?;
     // A feedback check is a row about a step, not one of its results: it
-    // never becomes the step's output, status or severity.
-    for row in rows.iter().filter(|r| r.status != "checked") {
+    // never becomes the step's output, status or severity. Nor do questions
+    // a step asked and their answers.
+    for row in rows
+        .iter()
+        .filter(|r| r.status != "checked" && !crate::questions::is_question_row(&r.status))
+    {
         insert_row_vars(&mut vars, row);
         if is_terminal_status(&row.status)
             && matches!(
