@@ -130,6 +130,9 @@ interface AppState {
   /** Whether the setup wizard is open (first start, Home, Settings, Search). */
   wizardOpen: boolean;
   setWizardOpen: (open: boolean) => void;
+  /** Whether the keyboard shortcuts sheet is open (?, Search, Settings). */
+  shortcutsOpen: boolean;
+  setShortcutsOpen: (open: boolean) => void;
   /** A memory the Memory page shows when it opens (from Runs or a run's chip). */
   pendingMemoryId: string | null;
   setPendingMemoryId: (id: string | null) => void;
@@ -275,6 +278,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   wizardOpen: false,
   setWizardOpen: (wizardOpen) => {
     set({ wizardOpen });
+  },
+  shortcutsOpen: false,
+  setShortcutsOpen: (shortcutsOpen) => {
+    set({ shortcutsOpen });
   },
   mcpServers: [],
   githubState: null,

@@ -238,6 +238,7 @@ import {
   type ScanOptions,
   type WorkSignals,
 } from './personal';
+import { WHATS_NEW_SETTING } from './whats-new';
 import {
   emptyUsageSummary,
   emptyUsageCoverage,
@@ -3874,6 +3875,7 @@ class MockBackend implements Backend {
         'usage.planShare',
         WORKSPACE_ROOT_SETTING,
         PERSONAL_SETTING,
+        WHATS_NEW_SETTING,
       ].includes(key)
     )
       throw new Error(`Setting '${key}' is not user-configurable.`);

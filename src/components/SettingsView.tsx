@@ -150,6 +150,7 @@ export function GeneralSettings({
 }): React.JSX.Element {
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   const updateCheck = useAppStore((s) => s.updateCheck);
   const [profile, setProfile] = useState<PersonalProfile | null | undefined>(undefined);
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
@@ -236,6 +237,15 @@ export function GeneralSettings({
                 }}
               >
                 Guide
+              </button>
+              <button
+                className="btn btn-ghost"
+                onClick={() => {
+                  setShortcutsOpen(true);
+                }}
+                aria-keyshortcuts="Shift+?"
+              >
+                Keyboard shortcuts
               </button>
               <button
                 className="btn btn-ghost"

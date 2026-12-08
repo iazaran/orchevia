@@ -101,6 +101,16 @@ export function CommandPalette({
         },
       },
       {
+        id: 'action-shortcuts',
+        label: 'Keyboard shortcuts',
+        group: 'Action',
+        icon: 'command' as const,
+        keywords: 'keys hotkeys help',
+        run: () => {
+          store().setShortcutsOpen(true);
+        },
+      },
+      {
         id: 'action-wizard',
         label: 'Open setup (your work, your AI)',
         group: 'Action',

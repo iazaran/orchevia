@@ -1,0 +1,61 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { WhatsNew } from './WhatsNew';
+import { __setMockBackendForTests } from '../lib/backend';
+import { WHATS_NEW, WHATS_NEW_SETTING, showWhatsNew } from '../lib/whats-new';
+import { useAppStore } from '../store';
+import { version } from '../../package.json';
+
+describe('showWhatsNew', () => {
+  it('shows this release once, to people who used an earlier one', () => {
+    const current = WHATS_NEW.version;
+    expect(showWhatsNew(current, '0.6.0', false)).toBe(true);
+    expect(showWhatsNew(current, null, true)).toBe(true);
+    // A first start has the setup instead.
+    expect(showWhatsNew(current, null, false)).toBe(false);
+    expect(showWhatsNew(current, current, true)).toBe(false);
+    // A release without its own notes shows nothing rather than old news.
+    expect(showWhatsNew('9.9.9', '0.6.0', true)).toBe(false);
+  });
+
+  it('describes this release', () => {
+    expect(WHATS_NEW.version).toBe(version);
+  });
+});
+
+describe('WhatsNew', () => {
+  it('opens what an item talks about and stays closed once closed', async () => {
+    const backend = __setMockBackendForTests();
+    await backend.setSetting(WHATS_NEW_SETTING, '0.6.0');
+    useAppStore.setState({ view: 'home', shortcutsOpen: false });
+    const user = userEvent.setup();
+    const { unmount } = render(<WhatsNew />);
+    expect(
+      await screen.findByRole('heading', { name: `New in Orchevia ${version}` }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'See apps' }));
+    expect(useAppStore.getState().view).toBe('apps');
+    await user.click(screen.getByRole('button', { name: 'Show shortcuts' }));
+    expect(useAppStore.getState().shortcutsOpen).toBe(true);
+    await user.click(screen.getByRole('button', { name: "Close what's new" }));
+    expect(screen.queryByRole('heading', { name: /New in Orchevia/ })).toBeNull();
+    await waitFor(async () => {
+      expect(await backend.getSetting(WHATS_NEW_SETTING)).toBe(version);
+    });
+    unmount();
+    render(<WhatsNew />);
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: /New in Orchevia/ })).toBeNull();
+    });
+  });
+
+  it('stays out of the way on a first start', async () => {
+    __setMockBackendForTests();
+    useAppStore.setState({ runs: [] });
+    const { container } = render(<WhatsNew />);
+    await waitFor(() => {
+      expect(container).toBeEmptyDOMElement();
+    });
+  });
+});

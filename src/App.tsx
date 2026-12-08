@@ -17,6 +17,8 @@ import { UsageView } from './components/UsageView';
 import { WorkflowsView } from './components/WorkflowsView';
 import { HomeView } from './components/HomeView';
 import { CommandPalette } from './components/CommandPalette';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
+import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
 import { errorMessage } from './lib/errors';
@@ -53,7 +55,27 @@ export function App(): React.JSX.Element {
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const shortcutsOpen = useAppStore((s) => s.shortcutsOpen);
+  const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   useAutomaticUpdateChecks();
+  // Ctrl/⌘ + 1–5 open the sidebar pages, Ctrl/⌘ + , Settings, ? the list of
+  // keys. Like the palette, they wait while another dialog is open.
+  useEffect(() => {
+    const mac = /mac/i.test(navigator.platform);
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.repeat) return;
+      const action = shortcutFor(event, mac, isTypingTarget(event.target));
+      if (action === null) return;
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
+      event.preventDefault();
+      if (action.kind === 'shortcuts') useAppStore.getState().setShortcutsOpen(true);
+      else useAppStore.getState().setView(action.view);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
   // Ctrl/⌘ + K finds a view, workflow, template, run or action. Another open
   // dialog keeps the keys: the palette never opens over it.
   useEffect(() => {
@@ -283,6 +305,13 @@ export function App(): React.JSX.Element {
           <OnboardingWizard
             onClose={() => {
               setWizardOpen(false);
+            }}
+          />
+        )}
+        {shortcutsOpen && (
+          <ShortcutsDialog
+            onClose={() => {
+              setShortcutsOpen(false);
             }}
           />
         )}

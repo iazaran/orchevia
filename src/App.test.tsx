@@ -59,6 +59,42 @@ it('opens the command palette with Ctrl+K, never over another dialog', async () 
   expect(screen.getAllByRole('dialog', { name: 'Command palette' })).toHaveLength(1);
 });
 
+it('opens pages with Ctrl+1–5 and Ctrl+, and lists the keys with ?', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  useAppStore.setState({ view: 'home', shortcutsOpen: false });
+  render(<App />);
+  const goal = await screen.findByLabelText('Describe what you want done');
+  const press = (init: KeyboardEventInit, target: EventTarget = document): void => {
+    act(() => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+    });
+  };
+  press({ key: '2', ctrlKey: true });
+  expect(useAppStore.getState().view).toBe('workflows');
+  press({ key: ',', ctrlKey: true });
+  expect(useAppStore.getState().view).toBe('settings');
+  press({ key: '1', ctrlKey: true });
+  expect(useAppStore.getState().view).toBe('home');
+  // ? in a text field is just a character.
+  press({ key: '?', shiftKey: true }, goal);
+  expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+  press({ key: '?', shiftKey: true });
+  const sheet = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+  expect(sheet).toHaveTextContent('Ctrl+1');
+  // Page keys wait while a dialog is open.
+  press({ key: '3', ctrlKey: true });
+  expect(useAppStore.getState().view).toBe('home');
+});
+
 it('shows how many runs are running next to Runs in the sidebar', async () => {
   vi.stubGlobal(
     'ResizeObserver',
