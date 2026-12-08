@@ -22,13 +22,24 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'templates', label: 'Templates', icon: 'templates' },
   { id: 'runs', label: 'Runs', icon: 'runs' },
   { id: 'automations', label: 'Automations', icon: 'automations' },
-  { id: 'agents', label: 'Agents', icon: 'agents' },
+  { id: 'inbox', label: 'Inbox', icon: 'inbox' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+  { id: 'agents', label: 'AI agents', icon: 'agents' },
+  { id: 'environment', label: 'Connections & tools', icon: 'environment' },
   { id: 'memory', label: 'Playbooks', icon: 'playbooks' },
   { id: 'runMemory', label: 'Memory', icon: 'memory' },
-  { id: 'environment', label: 'Environment', icon: 'environment' },
   { id: 'usage', label: 'Usage & costs', icon: 'usage' },
-  { id: 'inbox', label: 'Inbox', icon: 'inbox' },
 ];
+
+/** Old page names people may still type. */
+const VIEW_KEYWORDS: Partial<Record<View, string>> = {
+  agents: 'agents profiles settings cli',
+  environment: 'environment mcp servers permissions tools updates settings',
+  memory: 'settings',
+  runMemory: 'settings',
+  usage: 'settings cost tokens',
+  settings: 'preferences theme general setup',
+};
 
 /** Every word of the query appears in the label, group or keywords. */
 export function paletteMatches(command: PaletteCommand, query: string): boolean {
@@ -71,6 +82,7 @@ export function CommandPalette({
         label: view.label,
         group: 'Go to',
         icon: view.icon,
+        keywords: VIEW_KEYWORDS[view.id] ?? '',
         run: () => {
           go(view.id);
         },
@@ -88,7 +100,7 @@ export function CommandPalette({
       },
       {
         id: 'action-wizard',
-        label: 'Open the setup wizard',
+        label: 'Open setup (your work, your AI)',
         group: 'Action',
         icon: 'check' as const,
         keywords: 'onboarding install sign in',

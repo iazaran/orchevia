@@ -271,9 +271,9 @@ export function EnvironmentView(): React.JSX.Element {
   return (
     <>
       <div className="topbar">
-        <h1>Environment</h1>
+        <h1>Connections &amp; tools</h1>
         <span className="topbar-sub">
-          What your agents may use, the MCP servers you connect, and your local tools.
+          What your AI may do and use, the apps you connect (MCP) and your local tools.
         </span>
         <div className="topbar-actions">
           <button className="btn btn-primary" onClick={newServer}>
@@ -325,7 +325,7 @@ export function EnvironmentView(): React.JSX.Element {
               ? '1 profile configured.'
               : `${String(profiles.length)} profiles configured.`}{' '}
             Choose once what Claude Code and Codex may do in a workflow step and what they
-            bring from your own setup. Fine-tune any profile in Agents.
+            bring from your own setup. Fine-tune any profile in AI agents.
           </p>
           <div className="section-actions">
             <button
@@ -334,7 +334,7 @@ export function EnvironmentView(): React.JSX.Element {
                 setView('agents');
               }}
             >
-              Agents <span aria-hidden="true">→</span>
+              AI agents <span aria-hidden="true">→</span>
             </button>
             <button
               className="btn btn-ghost"

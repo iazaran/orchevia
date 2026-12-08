@@ -1,4 +1,5 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { confirmDialog } from './components/ConfirmDialog';
@@ -135,4 +136,48 @@ it('asks before a quit stops running runs, and can keep them running', async () 
     ).click();
   });
   await vi.waitFor(() => expect(quit).toHaveBeenCalled());
+});
+
+it('keeps everyday pages in the sidebar and the rest under Settings', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  useAppStore.setState({ view: 'home' });
+  render(<App />);
+  await screen.findByRole('heading', { name: /What do you want done/ });
+  const sidebar = screen.getByRole('navigation', { name: 'Primary' });
+  for (const name of ['Home', 'Workflows', 'Templates', 'Runs', 'Automations'])
+    expect(within(sidebar).getByRole('button', { name })).toBeInTheDocument();
+  for (const name of ['Agents', 'Environment', 'Playbooks', 'Usage & costs'])
+    expect(within(sidebar).queryByRole('button', { name })).toBeNull();
+  const user = userEvent.setup();
+  await user.click(within(sidebar).getByRole('button', { name: 'Settings' }));
+  expect(screen.getByRole('heading', { level: 1, name: 'General' })).toBeInTheDocument();
+  const settings = screen.getByRole('navigation', { name: 'Settings' });
+  await user.click(within(settings).getByRole('button', { name: 'AI agents' }));
+  expect(
+    await screen.findByRole('heading', { level: 1, name: 'AI agents' }),
+  ).toBeInTheDocument();
+  // Every Settings page keeps the gear marked as the current place.
+  expect(within(sidebar).getByRole('button', { name: 'Settings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(within(settings).getByRole('button', { name: 'AI agents' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await user.click(within(settings).getByRole('button', { name: 'General' }));
+  await user.click(screen.getByRole('button', { name: 'Personalize' }));
+  expect(useAppStore.getState().wizardOpen).toBe(true);
+  expect(
+    await screen.findByRole('heading', { name: 'Make Orchevia yours' }),
+  ).toBeInTheDocument();
 });

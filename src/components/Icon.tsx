@@ -38,7 +38,26 @@ export type IconName =
   | 'pulse'
   | 'arrowRight'
   | 'alert'
-  | 'checkCircle';
+  | 'checkCircle'
+  | 'settings'
+  | 'more'
+  | 'users'
+  | 'briefcase'
+  | 'compass'
+  | 'megaphone'
+  | 'pen'
+  | 'book'
+  | 'chart'
+  | 'palette'
+  | 'target'
+  | 'headset'
+  | 'plane'
+  | 'dumbbell'
+  | 'store'
+  | 'factory'
+  | 'terminal'
+  | 'shield'
+  | 'wand';
 
 const PATHS: Record<IconName, React.JSX.Element> = {
   workflows: (
@@ -222,7 +241,135 @@ const PATHS: Record<IconName, React.JSX.Element> = {
   command: (
     <path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9H9zm0 0h6m-6 0v6m6-6V6.5A2.5 2.5 0 1 1 17.5 9H15zm0 0v6m0 0h-6m6 0v2.5a2.5 2.5 0 1 0 2.5-2.5H15zm-6 0v2.5A2.5 2.5 0 1 1 6.5 15H9z" />
   ),
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5" />
+      <circle cx="12" cy="12" r="6.6" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="5.5" cy="12" r="1.3" />
+      <circle cx="12" cy="12" r="1.3" />
+      <circle cx="18.5" cy="12" r="1.3" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="8.5" r="3.2" />
+      <path d="M3.5 19.5a5.5 5.5 0 0 1 11 0" />
+      <path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17 14.4a5.5 5.5 0 0 1 3.5 5.1" />
+    </>
+  ),
+  briefcase: (
+    <>
+      <rect x="3.5" y="7" width="17" height="12.5" rx="2" />
+      <path d="M9 7V5.2A1.2 1.2 0 0 1 10.2 4h3.6A1.2 1.2 0 0 1 15 5.2V7M3.5 12.5h17" />
+    </>
+  ),
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m15.5 8.5-2 5-5 2 2-5z" />
+    </>
+  ),
+  megaphone: (
+    <>
+      <path d="M4 10v4a1 1 0 0 0 1 1h2l8 4.5V4.5L7 9H5a1 1 0 0 0-1 1z" />
+      <path d="M7.5 15l1 4.5M18.5 9.5a3.5 3.5 0 0 1 0 5" />
+    </>
+  ),
+  pen: (
+    <>
+      <path d="M15.5 4.5l4 4L8 20H4v-4z" />
+      <path d="M13.5 6.5l4 4" />
+    </>
+  ),
+  book: (
+    <>
+      <path d="M12 6.5c-2-1.6-4.8-2-8-1.5v13c3.2-.5 6 0 8 1.5 2-1.5 4.8-2 8-1.5V5c-3.2-.5-6-.1-8 1.5z" />
+      <path d="M12 6.5v13" />
+    </>
+  ),
+  chart: (
+    <>
+      <path d="M4 19.5h16" />
+      <path d="M5.5 15l4.5-5 3.5 3 5-6.5" />
+      <path d="M15 6.5h3.5V10" />
+    </>
+  ),
+  palette: (
+    <>
+      <path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.4 0 2-1 1.6-2.1-.5-1.3.3-2.4 1.7-2.4H18a2.5 2.5 0 0 0 2.5-2.5A8.5 8.5 0 0 0 12 3.5z" />
+      <circle cx="7.8" cy="11" r="1.1" />
+      <circle cx="10.5" cy="7.3" r="1.1" />
+      <circle cx="15" cy="7.8" r="1.1" />
+    </>
+  ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="4.5" />
+      <circle cx="12" cy="12" r="0.9" />
+    </>
+  ),
+  headset: (
+    <>
+      <path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2" />
+      <rect x="3.5" y="13.5" width="4" height="5.5" rx="1.5" />
+      <rect x="16.5" y="13.5" width="4" height="5.5" rx="1.5" />
+      <path d="M18.5 19a3.5 3.5 0 0 1-3.5 2.5h-2" />
+    </>
+  ),
+  plane: (
+    <path d="M10.5 13.5 4 11l1.5-1.5 6.5.5 4.5-4.5a2 2 0 0 1 3 3L15 13l.5 6.5L14 21l-2.5-6.5-3 3V20L7 21l-1-3-3-1 1.5-1.5h2.5z" />
+  ),
+  dumbbell: (
+    <>
+      <path d="M8 12h8" />
+      <rect x="4.5" y="7.5" width="3.5" height="9" rx="1" />
+      <rect x="16" y="7.5" width="3.5" height="9" rx="1" />
+      <path d="M2.5 10.5v3M21.5 10.5v3" />
+    </>
+  ),
+  store: (
+    <>
+      <path d="M4 9.5 5.5 4.5h13L20 9.5" />
+      <path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0" />
+      <path d="M5.5 12v7.5h13V12M10 19.5v-4.5h4v4.5" />
+    </>
+  ),
+  factory: (
+    <>
+      <path d="M3.5 20V10l5 3V10l5 3V5.5h3l1 7.5h3V20z" />
+      <path d="M7.5 16.5h2M12 16.5h2" />
+    </>
+  ),
+  terminal: (
+    <>
+      <rect x="3" y="4.5" width="18" height="15" rx="2" />
+      <path d="m7 9.5 3 2.5-3 2.5M12.5 15h4.5" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 3.5 19 6v5.5c0 4.3-3 7.5-7 9-4-1.5-7-4.7-7-9V6z" />
+      <path d="m9 12 2.2 2.2L15.5 10" />
+    </>
+  ),
+  wand: (
+    <>
+      <path d="m4 20 11-11M13 7l2-2 4 4-2 2" />
+      <path d="M8 3.5v3M6.5 5h3M18.5 14.5v3M17 16h3" />
+    </>
+  ),
 };
+
+/** Whether a name read from data (a catalog, a setting) is a drawn icon. */
+export function isIconName(name: string): name is IconName {
+  return Object.hasOwn(PATHS, name);
+}
 
 export function Icon({
   name,

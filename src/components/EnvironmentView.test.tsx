@@ -125,13 +125,15 @@ it('puts every section action in a row under its explanation', () => {
   render(<EnvironmentView />);
   const newServer = screen.getByRole('button', { name: '+ New MCP server' });
   expect(newServer.parentElement).toHaveClass('topbar-actions');
-  for (const name of ['MCP setup guide', 'Agents', 'Export diagnostics bundle']) {
+  for (const name of ['MCP setup guide', 'AI agents', 'Export diagnostics bundle']) {
     const row = screen.getByRole('button', { name }).parentElement as HTMLElement;
     expect(row, name).toHaveClass('section-actions');
     expect(row.previousElementSibling, name).toHaveClass('section-hint');
   }
-  // The arrow is decoration: the button is announced as "Agents".
-  expect(screen.getByRole('button', { name: 'Agents' })).toHaveTextContent('Agents →');
+  // The arrow is decoration: the button is announced as "AI agents".
+  expect(screen.getByRole('button', { name: 'AI agents' })).toHaveTextContent(
+    'AI agents →',
+  );
 });
 
 it('names the server when listing its tools fails', async () => {

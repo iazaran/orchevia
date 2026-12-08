@@ -60,7 +60,7 @@ pub fn record_update_notice(db: &SqliteDb, version: &str) -> Result<bool, String
     }
     let title = format!("Orchevia {normalized} is available");
     let body = format!(
-        "You have {current}. Open Environment → Updates to download it; your workflows and history are kept."
+        "You have {current}. Open Settings → Connections & tools → Updates to download it; your workflows and history are kept."
     );
     db.push_notification("update", &title, &body, None)
         .map_err(|e| e.to_string())?;

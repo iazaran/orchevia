@@ -51,7 +51,7 @@ export function PermissionDenials({
       title: 'Let agents work without asking?',
       message: `Claude Code and Codex profiles that follow the app default get full access: they can run any command, change any file and call any MCP tool without asking.${
         switching.length > 0 ? ` '${profile.name}' switches to the app default.` : ''
-      } Change it anytime in Environment → Agent permissions.`,
+      } Change it anytime in Settings → Connections & tools → Agent permissions.`,
       confirmLabel: 'Allow full access',
       danger: true,
     }).then(async (ok) => {
@@ -147,7 +147,7 @@ export function PermissionDenials({
       {profile === undefined ? (
         <p className="field-hint">
           The step&apos;s Agent Profile no longer exists. Add the rules to the profile you
-          use in Agents.
+          use in Settings → AI agents.
         </p>
       ) : pending.length === 0 ? (
         <p className="field-hint">

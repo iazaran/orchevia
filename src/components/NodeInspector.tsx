@@ -1847,7 +1847,7 @@ export function NodeInspector(): React.JSX.Element | null {
                 if (node.config.agentRole)
                   return `Role '${node.config.agentRole}' is unresolved. Select an Agent Profile before running; no default is active.`;
                 return profiles.length === 0
-                  ? 'No profile selected — create one in Agents before running.'
+                  ? 'No profile selected — create one in Settings → AI agents before running.'
                   : 'No profile selected. Choose an Agent Profile before running; no default is active.';
               })()}
             </span>

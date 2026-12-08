@@ -1,0 +1,149 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { Icon, type IconName } from './Icon';
+
+export interface MenuItem {
+  id: string;
+  label: string;
+  onSelect: () => void;
+  icon?: IconName;
+  title?: string;
+  disabled?: boolean;
+  /** Destructive: red on hover, after a divider. */
+  danger?: boolean;
+}
+
+/**
+ * A button that opens a short list of actions: the place for what most
+ * people rarely need. Arrow keys, Home and End move between items, Escape
+ * and Tab close it, and choosing an item gives focus back to the button
+ * first, so a dialog the item opens returns focus there when it closes.
+ */
+export function MenuButton({
+  label,
+  items,
+  disabled,
+  className = 'btn btn-ghost',
+  children,
+}: {
+  /** The button's accessible name, e.g. "More workflow actions". */
+  label: string;
+  items: MenuItem[];
+  disabled?: boolean;
+  className?: string;
+  children?: React.ReactNode;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  const enabled = (): HTMLButtonElement[] =>
+    Array.from(
+      list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [],
+    ).filter((item) => !item.disabled);
+
+  useEffect(() => {
+    if (!open) return;
+    list.current
+      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+      ?.focus();
+    const onPointer = (event: MouseEvent): void => {
+      const target = event.target as Node | null;
+      if (
+        target !== null &&
+        !list.current?.contains(target) &&
+        !button.current?.contains(target)
+      )
+        setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+    };
+  }, [open]);
+
+  const close = (): void => {
+    setOpen(false);
+    button.current?.focus();
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent): void => {
+    const items = enabled();
+    const index = items.findIndex((item) => item === document.activeElement);
+    const move = (next: number): void => {
+      event.preventDefault();
+      items[(next + items.length) % items.length]?.focus();
+    };
+    if (event.key === 'ArrowDown') move(index + 1);
+    else if (event.key === 'ArrowUp') move(index - 1);
+    else if (event.key === 'Home') move(0);
+    else if (event.key === 'End') move(items.length - 1);
+    else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === 'Tab') setOpen(false);
+  };
+
+  return (
+    <span className="menu-anchor">
+      <button
+        ref={button}
+        type="button"
+        className={className}
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        disabled={disabled}
+        onClick={() => {
+          setOpen((v) => !v);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' && !open) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        {children ?? <Icon name="more" size={17} />}
+      </button>
+      {open && (
+        <div
+          ref={list}
+          id={id}
+          className="menu-list"
+          role="menu"
+          aria-label={label}
+          onKeyDown={onKeyDown}
+        >
+          {items.map((item, i) => (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={`menu-item${item.danger === true ? ' is-danger' : ''}${
+                item.danger === true && i > 0 && items[i - 1]?.danger !== true
+                  ? ' has-divider'
+                  : ''
+              }`}
+              title={item.title}
+              disabled={item.disabled}
+              onClick={() => {
+                close();
+                item.onSelect();
+              }}
+            >
+              <span className="menu-item-icon" aria-hidden="true">
+                {item.icon !== undefined && <Icon name={item.icon} size={15} />}
+              </span>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
