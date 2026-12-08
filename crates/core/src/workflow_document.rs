@@ -341,7 +341,7 @@ pub fn export_document(
         let profile = match node.config.agent_profile_id.as_ref() {
             Some(id) => Some(profiles.iter().find(|p| &p.id == id).ok_or_else(|| {
                 format!(
-                    "Agent Profile '{id}' is missing. Use Advanced JSON or configure it in Agents."
+                    "Agent Profile '{id}' is missing. Use Advanced JSON or configure it in Settings → AI agents."
                 )
             })?),
             None => None,

@@ -3,7 +3,7 @@
  * generation/templates/memory).
  */
 
-import type { AgentProfile } from './agents';
+import { BUILTIN_ADAPTERS, type AdapterKind, type AgentProfile } from './agents';
 import {
   commandArgv,
   isValidInputName,
@@ -294,4 +294,102 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): string {
     if (!proposed.nodes.some((n) => n.id === old.id))
       add(`removed step: ${old.id}`, old, null);
   return changes.length === 0 ? 'No changes proposed.' : JSON.stringify(changes, null, 2);
+}
+
+/**
+ * Who drafts a workflow: one exact profile, or a new profile on a built-in
+ * CLI the person has no profile for yet. One choice in one picker: what is
+ * shown is what drafts (v0.6.0 fixes a second, hidden profile override that
+ * could draft with Codex while the picker said Claude).
+ */
+export type DrafterChoice =
+  | { kind: 'profile'; id: string }
+  | { kind: 'new'; adapter: Exclude<AdapterKind, 'custom'> };
+
+export const DRAFTER_STORAGE_KEY = 'orchevia.genDrafter.v1';
+
+export function drafterValue(choice: DrafterChoice): string {
+  return choice.kind === 'profile' ? `profile:${choice.id}` : `new:${choice.adapter}`;
+}
+
+export function parseDrafter(value: string | null): DrafterChoice | null {
+  if (value === null) return null;
+  if (value.startsWith('profile:') && value.length > 'profile:'.length)
+    return { kind: 'profile', id: value.slice('profile:'.length) };
+  const adapter = value.startsWith('new:') ? value.slice('new:'.length) : '';
+  const builtin = BUILTIN_ADAPTERS.find((a) => a === adapter);
+  return builtin === undefined ? null : { kind: 'new', adapter: builtin };
+}
+
+/**
+ * A picked or saved drafter that is still one of the picker's entries: its
+ * profile still exists, or its CLI still has no profile. Otherwise null, so a
+ * deleted profile or a CLI that got one since never drafts unseen.
+ */
+export function liveDrafter(
+  value: string | null,
+  profiles: readonly Pick<AgentProfile, 'id' | 'adapter'>[],
+): DrafterChoice | null {
+  const choice = parseDrafter(value);
+  if (choice === null) return null;
+  const live =
+    choice.kind === 'profile'
+      ? profiles.some((p) => p.id === choice.id)
+      : !profiles.some((p) => p.adapter === choice.adapter);
+  return live ? choice : null;
+}
+
+/** The picker's entries: every profile, then each built-in CLI with none. */
+export function drafterOptions(
+  profiles: readonly Pick<AgentProfile, 'id' | 'adapter'>[],
+): DrafterChoice[] {
+  return [
+    ...profiles.map((p): DrafterChoice => ({ kind: 'profile', id: p.id })),
+    ...BUILTIN_ADAPTERS.filter((a) => !profiles.some((p) => p.adapter === a)).map(
+      (adapter): DrafterChoice => ({ kind: 'new', adapter }),
+    ),
+  ];
+}
+
+/**
+ * The drafter the picker starts on: for assistance, the saved assistance
+ * profile; then the person's last pick; then a profile made for this work on
+ * an installed CLI; then a new profile on the first installed CLI; then any
+ * profile; then a new Claude Code profile.
+ */
+export function defaultDrafter(
+  profiles: readonly Pick<AgentProfile, 'id' | 'adapter' | 'role'>[],
+  installed: readonly AdapterKind[],
+  mode: 'generate' | 'assist',
+  saved: { last?: string | null; assistance?: string | null } = {},
+): DrafterChoice {
+  if (mode === 'assist' && saved.assistance != null) {
+    const choice = liveDrafter(`profile:${saved.assistance}`, profiles);
+    if (choice !== null) return choice;
+  }
+  const last = liveDrafter(saved.last ?? null, profiles);
+  if (last !== null) return last;
+  const roles =
+    mode === 'assist'
+      ? ['workflowAssistance', 'workflowGenerator']
+      : ['workflowGenerator'];
+  for (const role of roles) {
+    const fit =
+      profiles.find((p) => p.role === role && installed.includes(p.adapter)) ??
+      profiles.find((p) => p.role === role);
+    if (fit !== undefined) return { kind: 'profile', id: fit.id };
+  }
+  const first = installed.find(
+    (a): a is Exclude<AdapterKind, 'custom'> => a !== 'custom',
+  );
+  if (first !== undefined) {
+    const onIt = profiles.find((p) => p.adapter === first);
+    return onIt !== undefined
+      ? { kind: 'profile', id: onIt.id }
+      : { kind: 'new', adapter: first };
+  }
+  const any = profiles[0];
+  return any !== undefined
+    ? { kind: 'profile', id: any.id }
+    : { kind: 'new', adapter: 'claude' };
 }

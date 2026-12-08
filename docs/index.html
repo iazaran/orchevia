@@ -6,7 +6,7 @@
     <title>Orchevia — Your AI agents as one reviewable workflow</title>
     <meta
       name="description"
-      content="Orchevia is a free, open-source desktop app that runs Claude Code, Codex, Gemini CLI, Copilot CLI and other AI agents as visual workflows on your machine: code changes and reviews, blog posts and launch kits, research with sources, images and video cuts, with approvals, review rounds, questions you answer one at a time, memory between runs, files of any type, 55 MCP setups and n8n import and export."
+      content="Orchevia is a free, open-source desktop app that runs Claude Code, Codex, Gemini CLI, Copilot CLI and other AI agents as visual workflows on your machine, set up for your work: code changes and reviews, videos, trips, weekly briefings, specs, customer replies and training plans, with short results and tables, approvals, review rounds, questions you answer one at a time, memory between runs, files of any type, 74 MCP setups and n8n import and export."
     />
     <link rel="canonical" href="https://iazaran.github.io/orchevia/" />
     <meta name="robots" content="index, follow" />
@@ -18,7 +18,7 @@
     />
     <meta
       property="og:description"
-      content="Code, content, research and media workflows on your own machine: plan, approve, cross-review and see every file a run made. Uses the AI subscriptions you already have."
+      content="Tell it what you do and it sets up your AI and the workflows for your job: code, content, travel, briefings, specs and more, on your own machine, with a short result first. Uses the AI subscriptions you already have."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://iazaran.github.io/orchevia/" />
@@ -65,7 +65,7 @@
         "url": "https://iazaran.github.io/orchevia/",
         "downloadUrl": "https://github.com/iazaran/orchevia/releases/latest",
         "image": "https://iazaran.github.io/orchevia/images/social-preview.jpg",
-        "softwareVersion": "0.5.3",
+        "softwareVersion": "0.6.0",
         "description": "Local-first desktop app for visual workflows with AI agents: code changes and reviews, content, research, media and data work, with MCP tools, Git and GitHub, CI waits, approvals, review history, memory between runs and n8n import and export."
       }
     </script>
@@ -1453,7 +1453,7 @@
       <div class="wrap" id="top">
         <div class="hero">
           <a class="pill" href="#new"
-            ><b>0.5.3</b> Answer the AI one question at a time · only the CLIs you have</a
+            ><b>0.6.0</b> Set up for your work · short results with tables</a
           >
           <h1>
             Your AI agents,
@@ -1461,9 +1461,10 @@
           </h1>
           <p class="lead">
             Orchevia runs Claude Code, Codex, Gemini CLI, Copilot CLI and other agents as
-            a visual workflow on your machine. Ship a reviewed pull request, a
-            fact-checked blog post, a research report with sources, a set of images or
-            social video cuts, and see every file each run made.
+            a visual workflow on your machine. Tell it what you do and it sets up your AI
+            and the workflows for your job: a reviewed pull request, a YouTube script, a
+            trip plan with a budget, a weekly briefing, a fact-checked post. Every run
+            starts with a short result.
           </p>
           <div class="cta">
             <a class="btn primary" href="#install" data-download-cta>Download Orchevia</a>
@@ -1509,6 +1510,7 @@
               <span class="chip agent"><i></i>Antigravity CLI</span>
               <span class="chip agent"><i></i>Muse Code</span>
               <span class="chip agent"><i></i>Aider</span>
+              <span class="chip agent"><i></i>Devin CLI</span>
               <span class="chip mcp"><i></i>Google Workspace</span>
               <span class="chip mcp"><i></i>Microsoft 365</span>
               <span class="chip mcp"><i></i>Slack</span>
@@ -1517,6 +1519,8 @@
               <span class="chip mcp"><i></i>Linear</span>
               <span class="chip mcp"><i></i>Shortcut</span>
               <span class="chip mcp"><i></i>Sentry</span>
+              <span class="chip mcp"><i></i>Trello</span>
+              <span class="chip mcp"><i></i>Square</span>
               <span class="chip"><i></i>GitHub</span>
               <span class="chip"><i></i>GitLab</span>
               <span class="chip"><i></i>n8n</span>
@@ -1530,6 +1534,7 @@
               <span aria-hidden="true" class="chip agent"><i></i>Antigravity CLI</span>
               <span aria-hidden="true" class="chip agent"><i></i>Muse Code</span>
               <span aria-hidden="true" class="chip agent"><i></i>Aider</span>
+              <span aria-hidden="true" class="chip agent"><i></i>Devin CLI</span>
               <span aria-hidden="true" class="chip mcp"><i></i>Google Workspace</span>
               <span aria-hidden="true" class="chip mcp"><i></i>Microsoft 365</span>
               <span aria-hidden="true" class="chip mcp"><i></i>Slack</span>
@@ -1540,6 +1545,8 @@
               <span aria-hidden="true" class="chip mcp"><i></i>Linear</span>
               <span aria-hidden="true" class="chip mcp"><i></i>Shortcut</span>
               <span aria-hidden="true" class="chip mcp"><i></i>Sentry</span>
+              <span aria-hidden="true" class="chip mcp"><i></i>Trello</span>
+              <span aria-hidden="true" class="chip mcp"><i></i>Square</span>
               <span aria-hidden="true" class="chip"><i></i>GitHub</span>
               <span aria-hidden="true" class="chip"><i></i>GitLab</span>
               <span aria-hidden="true" class="chip"><i></i>n8n</span>
@@ -1548,12 +1555,12 @@
         </div>
 
         <div class="stats reveal">
-          <div><strong class="grad">26</strong><span>AI CLIs ready to run</span></div>
+          <div><strong class="grad">32</strong><span>AI CLIs ready to run</span></div>
           <div>
-            <strong class="grad">55</strong><span>MCP setups with sign-in guides</span>
+            <strong class="grad">74</strong><span>MCP setups with sign-in guides</span>
           </div>
           <div>
-            <strong class="grad">24</strong><span>templates that run as shipped</span>
+            <strong class="grad">31</strong><span>templates that run as shipped</span>
           </div>
           <div>
             <strong class="grad">0</strong><span>accounts, API keys or telemetry</span>
@@ -1620,8 +1627,178 @@ Press ▶ Run demo to start.</pre>
         </section>
 
         <section class="block" id="new" aria-labelledby="new-h">
-          <p class="eyebrow">New in 0.5.3</p>
-          <h2 id="new-h">The AI asks. You answer, one question at a time.</h2>
+          <p class="eyebrow">New in 0.6.0</p>
+          <h2 id="new-h">Set up for your work, not only for code.</h2>
+          <p class="section-intro">
+            A YouTuber, a travel agent, a coach, a CPO or a salon owner gets the same
+            start as a developer: 0.6.0 asks what you do, sets up the AI you already pay
+            for and adds the workflows that fit, then opens every run with a short result.
+          </p>
+          <div class="bento">
+            <article class="card wide reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge p" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20.5c1.5-4 4.5-6 8-6s6.5 2 8 6"
+                  />
+                </svg>
+              </div>
+              <h3>A setup that asks what you do</h3>
+              <p>
+                Pick your kind of work, or let Orchevia read your local AI CLI history
+                only if you ask, and confirm the guess in a short form. Setup then makes
+                AI profiles for the subscription you have (Claude, ChatGPT, Gemini,
+                Copilot, Cursor), explains what a CLI is and how to install it, adds
+                ready-made workflows for your job and suggests the apps to connect.
+              </p>
+              <ul class="mini-map" aria-label="What setup does">
+                <li>
+                  <span>Your work</span><b aria-hidden="true">→</b
+                  ><span>roles, tasks and apps, or a local guess</span>
+                </li>
+                <li>
+                  <span>Your AI</span><b aria-hidden="true">→</b
+                  ><span>profiles for the plan you pay for</span>
+                </li>
+                <li>
+                  <span>Workflows</span><b aria-hidden="true">→</b
+                  ><span>ready-made ones, plus ideas your AI can build</span>
+                </li>
+                <li>
+                  <span>Apps</span><b aria-hidden="true">→</b
+                  ><span>connections and free tools for your job</span>
+                </li>
+              </ul>
+            </article>
+            <article class="card narrow reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge c" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 5.5h16v13H4zM4 10h16M10 10v8.5" />
+                </svg>
+              </div>
+              <h3>Short results with tables</h3>
+              <p>
+                A run's last AI step ends with the outcome in bold, what matters in a few
+                points and a table when it compares or lists things. Runs shows it first;
+                the full reply is one click away.
+              </p>
+            </article>
+            <article class="card narrow reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge g" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M6 3.5h8l4 4V20.5H6zM14 3.5v4h4M9 12.5h6M9 15.5h4" />
+                </svg>
+              </div>
+              <h3>Seven everyday templates</h3>
+              <p>Short, cheap runs of one to three AI steps, each with files you keep.</p>
+              <ul class="mini-map" aria-label="New templates">
+                <li><span>YouTube Video Kit</span></li>
+                <li><span>Content Calendar for a Month</span></li>
+                <li><span>Trip Itinerary and Budget</span></li>
+                <li><span>Weekly Briefing · Product Spec</span></li>
+                <li><span>Customer Reply Drafts · Training Plan</span></li>
+              </ul>
+            </article>
+            <article class="card narrow reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge v" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M12 3.5l1.8 4.7 4.7 1.8-4.7 1.8L12 16.5l-1.8-4.7L5.5 10l4.7-1.8z"
+                  />
+                </svg>
+              </div>
+              <h3>The AI you pick drafts</h3>
+              <p>
+                Generate and Assist have one <strong>Who drafts it</strong> choice: a
+                profile or the AI CLI you use. Pick Claude and Claude drafts, never
+                another profile.
+              </p>
+            </article>
+            <article class="card narrow reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge p" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+                  />
+                </svg>
+              </div>
+              <h3>Simple pages, Settings behind a gear</h3>
+              <p>
+                The sidebar keeps Home, Workflows, Templates, Runs and Automations. AI
+                agents, connections, Playbooks, memory and usage live under Settings.
+              </p>
+            </article>
+            <article class="card wide reveal">
+              <span class="new-tag">New</span>
+              <div class="icon-badge c" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </div>
+              <h3>Six more AI CLIs, nineteen more MCP setups</h3>
+              <p>
+                Prefilled profiles for <strong>Continue</strong>,
+                <strong>Letta Code</strong>, <strong>Pi</strong>, <strong>Hermes</strong>,
+                <strong>Devin</strong> and <strong>OpenClaw</strong>. New setups reach
+                ClickUp, Trello, Calendly, Granola, Fireflies, Excel workbooks, Attio,
+                Pipedrive, Klaviyo, Google Analytics, Square, Xero, Strava, YouTube
+                transcripts and Apify, and Kiwi.com flights, Airbnb search, Open-Meteo
+                weather and DuckDuckGo need no account.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section class="block" id="questions" aria-labelledby="questions-h">
+          <p class="eyebrow">In 0.5.3</p>
+          <h2 id="questions-h">The AI asks. You answer, one question at a time.</h2>
           <p class="section-intro">
             Skills and plugins that ask a lot before they start no longer need a chat
             window: 0.5.3 shows their questions in Runs as cards you answer one by one,
@@ -1630,7 +1807,6 @@ Press ▶ Run demo to start.</pre>
           </p>
           <div class="bento">
             <article class="card wide reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge p" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -1671,7 +1847,6 @@ Press ▶ Run demo to start.</pre>
               </ul>
             </article>
             <article class="card narrow reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge c" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -1697,7 +1872,6 @@ Press ▶ Run demo to start.</pre>
               </ul>
             </article>
             <article class="card narrow reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge g" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -1718,7 +1892,6 @@ Press ▶ Run demo to start.</pre>
               </p>
             </article>
             <article class="card wide reveal">
-              <span class="new-tag">New</span>
               <div class="icon-badge v" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
@@ -2305,12 +2478,12 @@ Press ▶ Run demo to start.</pre>
 
         <section class="block" id="mcp" aria-labelledby="mcp-h">
           <p class="eyebrow">MCP connections</p>
-          <h2 id="mcp-h">55 ready-made MCP setups, credentials never stored</h2>
+          <h2 id="mcp-h">74 ready-made MCP setups, credentials never stored</h2>
           <p class="section-intro">
-            Environment → <strong>+ New MCP server</strong> opens a searchable picker.
-            Each setup fills in the command, explains the sign-in, writes the
-            <code>export</code> lines for your shell and checks that Orchevia can see
-            them. Values never enter Orchevia.
+            Settings → Connections &amp; tools → <strong>+ New MCP server</strong> opens a
+            searchable picker. Each setup fills in the command, explains the sign-in,
+            writes the <code>export</code> lines for your shell and checks that Orchevia
+            can see them. Values never enter Orchevia.
           </p>
           <div class="mcp-groups">
             <div class="card reveal">
@@ -2348,6 +2521,52 @@ Press ▶ Run demo to start.</pre>
                 <li>
                   <span class="m" style="--c: #34d399">A</span>Airtable · Intercom<small
                     >browser sign-in</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #6ea8fe">C</span>ClickUp · Trello ·
+                  Calendly<small>browser sign-in</small>
+                </li>
+                <li>
+                  <span class="m" style="--c: #f472b6">G</span>Granola · Fireflies ·
+                  Excel<small>meetings · workbooks</small>
+                </li>
+              </ul>
+            </div>
+            <div class="card reveal">
+              <h3>Business &amp; sales</h3>
+              <ul class="mcp-list">
+                <li>
+                  <span class="m" style="--c: #a78bfa">CRM</span>Attio · Pipedrive<small
+                    >browser sign-in</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #34d399">$</span>Square · Xero<small
+                    >payments · invoices</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #f59e0b">GA</span>Google Analytics ·
+                  Klaviyo<small>read-only reports</small>
+                </li>
+              </ul>
+            </div>
+            <div class="card reveal">
+              <h3>Travel &amp; sports</h3>
+              <ul class="mcp-list">
+                <li>
+                  <span class="m" style="--c: #22d3ee">K</span>Kiwi.com flights<small
+                    >no account</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #fb7185">A</span>Airbnb search ·
+                  Open-Meteo<small>stays · weather, no account</small>
+                </li>
+                <li>
+                  <span class="m" style="--c: #f97316">S</span>Strava<small
+                    >activities, read-only</small
                   >
                 </li>
               </ul>
@@ -2859,9 +3078,9 @@ Press ▶ Run demo to start.</pre>
               <div>
                 <h3>Start from a template</h3>
                 <p>
-                  24 templates for code, content, research, media and data, each replayed
-                  end to end in the test suite. Search them, filter by kind, see what each
-                  needs, and share your own as JSON or n8n.
+                  31 templates for code, business, content, research, media and data, each
+                  replayed end to end in the test suite. Search them, filter by kind, see
+                  what each needs, and share your own as JSON or n8n.
                 </p>
               </div>
             </div>
@@ -2872,9 +3091,10 @@ Press ▶ Run demo to start.</pre>
           <p class="eyebrow">Templates</p>
           <h2 id="workflows-h">Start with a workflow you already do</h2>
           <p class="section-intro">
-            24 templates for code, content, research, media and data. Use one, choose a
-            repository or let it work in its own folder, and run it. Every template asks
-            for what it needs when it runs, and every run lists the files it made.
+            31 templates for code, business, content, research, media and data. Use one,
+            choose a repository or let it work in its own folder, and run it. Every
+            template asks for what it needs when it runs, and every run lists the files it
+            made.
           </p>
           <div class="shot-pair">
             <figure class="shot reveal">
@@ -3155,15 +3375,16 @@ Press ▶ Run demo to start.</pre>
           <ol class="steps">
             <li><strong>Install</strong>Download the app for macOS or Linux below.</li>
             <li>
-              <strong>Try it</strong>Templates → First Workflow → Dry run. No agent
-              needed.
+              <strong>Set up</strong>Say what you do and pick the AI you subscribe to;
+              setup adds your AI profiles and the workflows that fit.
             </li>
             <li>
-              <strong>Add an agent</strong>Agents → Create profile for the CLI you use,
-              then Check setup.
+              <strong>Try it</strong>Run a workflow, fill in the short form and read the
+              result in Runs. Templates → First Workflow needs no agent.
             </li>
             <li>
-              <strong>Connect tools</strong>Environment → + New MCP server → pick a setup.
+              <strong>Connect tools</strong>Settings → Connections &amp; tools → + New MCP
+              server → pick a setup.
             </li>
             <li>
               <strong>Run real work</strong>Use Implement a Task or Ticket to Draft PR on

@@ -10,6 +10,7 @@ import {
   type WorkflowNode,
 } from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
+import type { GenerationPreview } from '../lib/generation';
 import { useAppStore } from '../store';
 vi.mock('./WorkflowCanvas', () => ({ WorkflowCanvas: () => null }));
 vi.mock('./NodeInspector', () => ({ NodeInspector: () => null }));
@@ -133,7 +134,8 @@ it('keeps malformed JSON in the editor without saving a crashing shape', async (
   const save = vi.spyOn(backend, 'saveWorkflow');
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'JSON' }));
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
   const editor = screen.getByLabelText<HTMLTextAreaElement>('Workflow JSON');
   await waitFor(() => expect(editor.value).toContain('"version": 1'));
   await user.clear(editor);
@@ -183,7 +185,8 @@ it('observes concrete command edits saved through the JSON editor', async () => 
   const observe = vi.spyOn(backend, 'observeEdits');
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'JSON' }));
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
   const editor = screen.getByLabelText<HTMLTextAreaElement>('Workflow JSON');
   await waitFor(() => expect(editor.value).toContain('make old'));
   const text = editor.value.replace('make old', 'make test');
@@ -208,7 +211,8 @@ it('opens simple JSON and preserves the definition through advanced conversion',
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'JSON' }));
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
   const editor = screen.getByLabelText<HTMLTextAreaElement>('Workflow JSON');
   await waitFor(() => expect(editor.value).toContain('"version": 1'));
   expect(editor.value).not.toContain('position');
@@ -294,7 +298,7 @@ it('reviews local CLI assistance before replacing the current workflow and never
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '✦ Assist' }));
   await user.type(
-    screen.getByLabelText('Developer instructions (optional)'),
+    screen.getByLabelText('What to improve (optional)'),
     'Keep approvals and simplify labels',
   );
   await user.click(screen.getByRole('button', { name: 'Preview improvements' }));
@@ -453,7 +457,8 @@ it('flushes an editor draft before saving it as a template', async () => {
       .updateActiveWorkflow({ ...stored.definition, name: 'Current edited name' }),
   );
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Save as template' }));
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Save as template' }));
   await user.click(screen.getByRole('button', { name: 'Save template' }));
   await waitFor(async () => expect((await backend.listTemplates()).user).toHaveLength(1));
   expect((await backend.listTemplates()).user[0]?.workflow.name).toBe(
@@ -492,7 +497,8 @@ async function saveAsTemplateWith(node: WorkflowNode): Promise<{
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Save as template' }));
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Save as template' }));
   const issues = (await backend.validateWorkflow(workflow)).filter(
     (i) => i.severity === 'error',
   );
@@ -617,4 +623,116 @@ it('handles a palette request while Workflows is already open', async () => {
     ).toHaveLength(1),
   );
   expect(useAppStore.getState().pendingIntent).toBeNull();
+});
+
+function emptyPreview(
+  workflow: ReturnType<typeof createEmptyWorkflow>,
+): GenerationPreview {
+  return {
+    generationId: 'drafter',
+    proposalName: workflow.name,
+    explanation: '',
+    workflow,
+    issues: [],
+    unavailable: [],
+    riskLabels: [],
+    riskyNodes: [],
+    blocking: [],
+    repairs: [],
+    setupNeeded: [],
+    unmappedRoles: [],
+  };
+}
+
+it('drafts with exactly the AI picked under Who drafts it, in Assist too', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const codex = await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    name: 'Codex assistant',
+    role: 'workflowAssistance',
+  });
+  const claude = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'Claude writer',
+    role: 'writer',
+  });
+  await backend.setSetting('workflow.assistanceProfileId', codex.id);
+  const original = createEmptyWorkflow('Assist me');
+  const stored = await backend.saveWorkflow(original);
+  const generate = vi
+    .spyOn(backend, 'generateWorkflow')
+    .mockResolvedValue(emptyPreview(structuredClone(original)));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [codex, claude],
+    tools: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '✦ Assist' }));
+  const picker = screen.getByLabelText('Who drafts it');
+  // The saved assistance profile is shown first…
+  await waitFor(() => expect(picker).toHaveValue(`profile:${codex.id}`));
+  // …and the one picked is the one that drafts.
+  await user.selectOptions(picker, `profile:${claude.id}`);
+  await user.click(screen.getByRole('button', { name: 'Preview improvements' }));
+  await waitFor(() => expect(generate).toHaveBeenCalled());
+  expect((generate.mock.calls[0] as unknown[] | undefined)?.[0]).toBe(claude.id);
+});
+
+it('sets up a profile on a CLI picked without one, and remembers the pick', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const claude = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'Claude generator',
+    role: 'workflowGenerator',
+  });
+  const generate = vi
+    .spyOn(backend, 'generateWorkflow')
+    .mockResolvedValue(emptyPreview(createEmptyWorkflow('Drafted')));
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [claude],
+    tools: [{ id: 'codex', displayName: 'Codex', installed: true }],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  const view = render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  const picker = screen.getByLabelText('Who drafts it');
+  expect(picker).toHaveValue(`profile:${claude.id}`);
+  expect(within(picker).getByRole('option', { name: 'Codex' })).toBeInTheDocument();
+  expect(
+    within(picker).getByRole('option', { name: 'Gemini CLI — not installed' }),
+  ).toBeInTheDocument();
+  await user.selectOptions(picker, 'new:codex');
+  await user.type(screen.getByLabelText('Describe what you want to do'), 'Plan my week');
+  await user.click(
+    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
+      'button',
+      { name: '✦ Generate' },
+    ),
+  );
+  await waitFor(() => expect(generate).toHaveBeenCalled());
+  const made = (await backend.listAgentProfiles()).find((p) => p.adapter === 'codex');
+  expect(made).toMatchObject({
+    name: 'Codex — Workflow generator',
+    role: 'workflowGenerator',
+  });
+  expect((generate.mock.calls[0] as unknown[] | undefined)?.[0]).toBe(made?.id);
+  view.unmount();
+  // The next draft starts on the same AI.
+  useAppStore.setState({ profiles: await backend.listAgentProfiles() });
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  expect(screen.getByLabelText('Who drafts it')).toHaveValue(`profile:${made?.id ?? ''}`);
 });

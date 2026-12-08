@@ -1,8 +1,9 @@
 # From your first run to a reusable workflow
 
-Orchevia connects the developer tools you already use into a visible sequence.
-Start with a small local command, then add your agent, tests, and approval gates.
-You choose when to run and where a human decision belongs.
+Orchevia connects the AI tools you already use into a visible sequence, for code
+and for everyday work: a YouTube script, a trip plan, a weekly briefing, customer
+replies. Setup asks what you do and prepares the rest; you choose when to run and
+where a human decision belongs.
 
 ## Start without an AI account
 
@@ -14,13 +15,14 @@ You choose when to run and where a human decision belongs.
    **Show on canvas** to see the graph saved with the run.
 
 To try Simple JSON, paste [hello-workflow.json](./examples/hello-workflow.json)
-into a new workflow's **JSON** editor.
+into a new workflow's **More → Edit as JSON** editor.
 
 Contributors can use `pnpm dev` to explore the UI. That browser demo simulates
 commands; `pnpm tauri dev` and the installed desktop app execute them.
 
 Orchevia opens on **Home**: type what you want done and choose **Draft a
-workflow**, or pick a kind of work. Home also shows what is running (with each
+workflow**, or pick a kind of work. **For you** lists the workflows and ideas that
+fit the work you told setup about. Home also shows what is running (with each
 run's current step), what needs you (approvals, failures, findings), what runs
 next, the last two weeks of runs and this month's usage; every figure opens the
 page it comes from. **Ctrl/⌘ + K** finds any view, workflow, template or recent
@@ -28,17 +30,22 @@ run from anywhere.
 
 ## Work beyond code
 
-Content, research, media and data templates need no repository. Open
-**Templates**, filter by kind, and use one such as **Blog Post from a Brief**,
-**Research Report with Sources**, **Images from a Brief** or **Social Video
-Cuts**. Leave **Project folder** empty: the workflow then works in its own
-folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Environment →
+Business, content, research, media and data templates need no repository. Open
+**Templates**, filter by kind, and use one such as **YouTube Video Kit**, **Trip
+Itinerary and Budget**, **Weekly Briefing from Your Notes**, **Customer Reply
+Drafts**, **Training Plan**, **Blog Post from a Brief** or **Research Report with
+Sources**. Leave **Project folder** empty: the workflow then works in its own
+folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Settings → Connections & tools →
 **Workspace**). Each run lists what it made under **Files**, with previews, and
 **Open** hands a document, image or video to its usual app.
 
+The Report at the top of a finished run shows the short result the last AI step
+ended with: the outcome in bold, what matters in a few points and a table when it
+compares or lists things. **Open full report** shows the whole reply.
+
 - Images use your agent's own image tool: Codex makes real images on a ChatGPT
   plan with no API key; other agents draw SVG illustrations instead.
-- Video templates run FFmpeg on your machine. Environment → Local tools → **Media
+- Video templates run FFmpeg on your machine. Settings → Connections & tools → Local tools → **Media
   and documents** shows whether FFmpeg, ImageMagick, Pandoc and Python are
   installed, and template cards show ✕ for anything missing.
 - The research template allows your agent's web search; check that your profile
@@ -51,26 +58,39 @@ folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Enviro
 
 ## Add the tools you need
 
-The setup wizard opens on the first start (and from **Setup wizard** in the
-sidebar). Its progress list lets you jump to any step, and each one does the
-setup in place: it detects Git, GitHub CLI and the
-[supported agent CLIs](./agents.md#supported-clis) with a copyable install command
-for each one missing, creates agent profiles for every role, asks what headless
-agents may do, lists what your own Claude Code and Codex bring, checks GitHub
-again, adds and checks MCP servers from the ready-made setups, sets the workspace
-folder and desktop alerts, and ends with a First Workflow, a workflow drafted from
-a sentence or the templates. Agents, Environment and Automations hold the full
-settings. Install and authenticate each CLI yourself, then check it in the wizard
-or in **Environment**. Orchevia reads your login shell's `PATH`, so
-CLIs installed with nvm, fnm, Homebrew or into `~/.local/bin` are found even when
-the app starts from your system menu. If you install a CLI while Orchevia is open,
-choose **Re-detect** in Environment. If a CLI is still not found, set its full
-executable path in the relevant profile.
+Setup opens on the first start (and again from **Settings → General → Open
+setup** or the command palette). Its steps run left to right, and you can jump to
+any of them:
 
-In **Agents**, create a profile for your installed CLI. Keep the model blank to
+1. **Your work.** Pick what you do (developer, CTO, CPO, YouTuber, travel agent or
+   tour leader, coach, a local business and more), what you want help with and
+   the apps you use. **Suggest from my history** is optional: only when you ask, it
+   reads your past requests to Claude Code, Codex and Gemini CLI (and your terminal
+   history if you tick it) on this computer, counts their topics and suggests your
+   answers. Nothing is sent anywhere; only the answers you confirm are saved.
+2. **Your AI.** Pick the AI you already pay for (Claude, ChatGPT, Gemini, Copilot,
+   Cursor, Meta AI). If its CLI is not installed, setup explains what a CLI is,
+   shows the install command and how to sign in, and checks again.
+3. **Workflows.** Setup creates AI profiles named for your work and adds the
+   ready-made workflows that fit, wired to those profiles, plus ideas your AI can
+   turn into a workflow in a few minutes.
+4. **Safety, apps and done.** Decide once what headless agents may do, connect
+   the apps you use (and free tools for your work, such as flights and weather for
+   travel), and finish on a workflow to run.
+
+Settings (the gear at the bottom of the sidebar) holds the full pages: **AI
+agents**, **Connections & tools**, Playbooks, Memory and Usage & costs. Install
+and authenticate each CLI yourself, then check it in setup or in **Settings →
+Connections & tools**. Orchevia reads your login shell's `PATH`, so CLIs
+installed with nvm, fnm, Homebrew or into `~/.local/bin` are found even when the
+app starts from your system menu. If you install a CLI while Orchevia is open,
+choose **Re-detect** in Settings → Connections & tools. If a CLI is still not
+found, set its full executable path in the relevant profile.
+
+In **Settings → AI agents**, create a profile for your installed CLI. Keep the model blank to
 use its default, or choose a model supported by that CLI and account. Profiles
 hold reusable model, effort, working-directory, and optional skill settings.
-**Check setup** on a profile (or **Check every profile** in Environment and at
+**Check setup** on a profile (or **Check every profile** in Settings → Connections & tools and at
 the end of the setup wizard) sends one short prompt in a temporary folder. It
 shows whether the CLI is installed, signed in, can read a file and, at the
 profile's permission level, can edit one without asking, with the fix for
@@ -79,7 +99,7 @@ other prompt. Test a small agent step before relying on models or skills in a
 larger automation.
 
 Headless agents cannot ask for permission while a step runs, so decide once what
-they may do: the wizard's **Permissions** step or **Environment → Agent
+they may do: the wizard's **Permissions** step or **Settings → Connections & tools → Agent
 permissions**. **Let agents work without asking** gives Claude Code and Codex full
 access, so steps are never refused a tool; **Follow each CLI's own settings**
 keeps your Claude Code and Codex configuration in charge, and a refused tool then
@@ -87,21 +107,21 @@ fails the step. If you skip it, the first run or template asks once. See
 [tool permissions](./agents.md#tool-permissions).
 
 More CLIs (GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI,
-Ollama for local models, LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code and Grok
-Build) set up in one click under **Agents → More AI CLIs**. Profiles are named for
+Ollama for local models, LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code, Grok
+Build, Continue, Letta Code, Pi, Hermes, Devin, OpenClaw and more) set up in one click under **Settings → AI agents → More AI CLIs**. Profiles are named for
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Environment → + New MCP server** and pick one of 43 setups, such as Google
+Open **Settings → Connections & tools → + New MCP server** and pick one of 74 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
-Jira, GitHub, Linear or Sentry. Each one shows how to sign in and which variables
+Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow
 [integrations](./integrations.md#connection-recipes) for details. Try **Templates →
 Summarize a Web Page** with the Fetch setup: it needs no account.
 
 ## Make your first development flow
 
-Choose **Samples… → Plan → Implement → Review**. Assign profiles, set your
+Choose **More → Samples… → Plan → Implement → Review**. Assign profiles, set your
 repository directory, and read every prompt before running. Use a sequence such as:
 
 ```text
@@ -133,7 +153,8 @@ Cancellation stops the active child; it does not undo file edits or external wri
 
 ## Draft a workflow from a goal
 
-Choose **Generate** (or **Draft a workflow** on Home), select your CLI, and
+Choose **Generate** (or **Draft a workflow** on Home), pick **Who drafts it** (one
+of your profiles or an installed AI CLI; that AI is the one that drafts), and
 provide the repository and inputs when the work needs one. A concrete goal works
 better than a general request:
 
@@ -173,7 +194,7 @@ Unsupported integration operations may need Command nodes or manual steps.
 
 | Symptom                             | Next step                                                                                                  |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| CLI missing in the desktop app      | Check Environment, the app's PATH, or the profile's absolute executable path.                              |
+| CLI missing in the desktop app      | Check Settings → Connections & tools, the app's PATH, or the profile's absolute executable path.           |
 | Model or skill rejected             | Check your CLI's help and account, then try its default model with a small prompt.                         |
 | Git step refuses a dirty repository | Inspect and preserve the changes before retrying; do not discard them to bypass the guard.                 |
 | PR checks are pending or failed     | Inspect the check results under Runs; retrieving them does not wait for CI to complete or approve a merge. |

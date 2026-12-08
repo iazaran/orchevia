@@ -5,7 +5,8 @@ import { AgentsView } from './components/AgentsView';
 import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
 import { InboxView } from './components/InboxView';
 import { OnboardingWizard } from './components/OnboardingWizard';
-import { ThemeToggle, useTheme } from './components/ThemeToggle';
+import { useTheme } from './components/ThemeToggle';
+import { GeneralSettings, SettingsNav, isSettingsView } from './components/SettingsView';
 import { AutomationsView } from './components/AutomationsView';
 import { EnvironmentView } from './components/EnvironmentView';
 import { MemoryView } from './components/MemoryView';
@@ -25,17 +26,13 @@ import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
 import { BrandMark, Icon, type IconName } from './components/Icon';
 
+/** The everyday pages; the rest live under Settings (the gear below). */
 const NAV: { id: View; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'workflows', label: 'Workflows', icon: 'workflows' },
-  { id: 'agents', label: 'Agents', icon: 'agents' },
   { id: 'templates', label: 'Templates', icon: 'templates' },
-  { id: 'automations', label: 'Automations', icon: 'automations' },
-  { id: 'memory', label: 'Playbooks', icon: 'playbooks' },
-  { id: 'runMemory', label: 'Memory', icon: 'memory' },
   { id: 'runs', label: 'Runs', icon: 'runs' },
-  { id: 'environment', label: 'Environment', icon: 'environment' },
-  { id: 'usage', label: 'Usage & costs', icon: 'usage' },
+  { id: 'automations', label: 'Automations', icon: 'automations' },
 ];
 
 export function App(): React.JSX.Element {
@@ -53,7 +50,8 @@ export function App(): React.JSX.Element {
         .length,
   );
   const { theme, setTheme } = useTheme();
-  const [wizardOpen, setWizardOpen] = useState(false);
+  const wizardOpen = useAppStore((s) => s.wizardOpen);
+  const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
   useAutomaticUpdateChecks();
   // Ctrl/⌘ + K finds a view, workflow, template, run or action. Another open
@@ -89,9 +87,9 @@ export function App(): React.JSX.Element {
     const check = async (): Promise<void> => {
       try {
         const done = await getBackend().getSetting('onboarding.completed');
-        if (alive && done !== '1') setWizardOpen(true);
+        if (alive) useAppStore.getState().setWizardOpen(done !== '1');
       } catch {
-        if (alive) setWizardOpen(false);
+        if (alive) useAppStore.getState().setWizardOpen(false);
       }
     };
     void check();
@@ -228,17 +226,6 @@ export function App(): React.JSX.Element {
         <div className="sidebar-foot">
           {loading ? 'Loading…' : 'No accounts · no telemetry'}
         </div>
-        <div className="sidebar-extra">
-          <ThemeToggle theme={theme} setTheme={setTheme} />
-          <button
-            className="btn btn-ghost"
-            onClick={() => {
-              setWizardOpen(true);
-            }}
-          >
-            Setup wizard
-          </button>
-        </div>
         <button
           className={`nav-btn${view === 'inbox' ? ' active' : ''}`}
           onClick={() => {
@@ -258,6 +245,24 @@ export function App(): React.JSX.Element {
               {unread}
             </span>
           )}
+        </button>
+        <button
+          className={`nav-btn${isSettingsView(view) ? ' active' : ''}`}
+          onClick={() => {
+            setView('settings');
+          }}
+          title={
+            collapsed
+              ? 'Settings'
+              : 'AI agents, connections, playbooks, memory, usage and theme'
+          }
+          aria-label="Settings"
+          aria-current={isSettingsView(view) ? 'page' : undefined}
+        >
+          <span className="nav-icon" aria-hidden="true">
+            <Icon name="settings" />
+          </span>
+          <span className="nav-btn-label">Settings</span>
         </button>
       </nav>
       <main className="main" id="main-content" tabIndex={-1} aria-busy={loading}>
@@ -291,7 +296,9 @@ export function App(): React.JSX.Element {
             }}
           />
         )}
+        {isSettingsView(view) && <SettingsNav current={view} />}
         <ViewErrorBoundary key={view}>
+          {view === 'settings' && <GeneralSettings theme={theme} setTheme={setTheme} />}
           {view === 'home' && <HomeView />}
           {view === 'workflows' && <WorkflowsView />}
           {view === 'agents' && <AgentsView />}

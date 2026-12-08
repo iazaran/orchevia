@@ -6,6 +6,70 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
+Setup made for your work, short results with tables, seven everyday templates,
+Settings behind a gear, and more AI CLIs and MCP setups.
+
+### Added
+
+- **Setup that asks what you do.** The setup opens with your kind of work
+  (developer, CTO, CPO, YouTuber, travel agent or tour leader, coach, a local
+  business and more), what you want help with and the apps you use. If you ask,
+  **Suggest from my history** reads your past requests to Claude Code, Codex and
+  Gemini CLI (and, if you tick it, your terminal history) on this computer and
+  counts their topics to guess it; nothing is sent anywhere, and only the
+  answers you confirm are saved. It then makes AI profiles for the
+  subscription you have (Claude, ChatGPT, Gemini, Copilot, Cursor or Meta AI),
+  explains what a CLI is with the install command and the sign-in for yours,
+  adds the ready-made workflows that fit (wired to those profiles, and to your
+  project folder for the code ones if you choose it), and lists
+  ideas your own AI can turn into a workflow in a few minutes. Open it again
+  from **Settings → General** or the command palette.
+- **For you on Home.** The workflows and ideas that fit your work, one click from
+  a draft.
+- **Short results.** A run's last AI step (the one that leads to the end, with
+  no other step right after it and no step reading its reply) is asked to end
+  with a `## Result` section: the outcome in bold, at most five points and a
+  Markdown table when it compares or lists things. Runs shows that part first
+  in the Report; **Open full report** keeps the whole reply. Steps whose output
+  a condition or a later step reads keep their exact prompt.
+- **Seven everyday templates.** **YouTube Video Kit** (research, script with
+  B-roll cues, titles, description, thumbnails), **Content Calendar for a
+  Month** (pillars, calendar.csv and every caption), **Trip Itinerary and
+  Budget** (sourced research, day-by-day plan, budget.csv), **Weekly Briefing
+  from Your Notes** (paste notes or pick a file), **Product Spec from an Idea**
+  (asks you first, then a team review), **Customer Reply Drafts** (triage table
+  and ready-to-paste replies) and **Training Plan** (week by week, checked for
+  load and recovery). Templates has a new **Business & daily work** kind.
+- **Six more AI CLIs (32 in all).** More AI CLIs prefills Continue, Letta Code,
+  Pi, Hermes Agent, Devin CLI and OpenClaw.
+- **Nineteen more MCP setups (74 in all).** ClickUp, Trello, Calendly, Granola,
+  Fireflies and Excel workbooks; a new **Business & sales** group with Attio,
+  Pipedrive, Klaviyo (read-only), Google Analytics (read-only), Square and Xero;
+  a new **Travel & sports** group with Kiwi.com flights, Airbnb search and
+  Open-Meteo weather (no account) and Strava; YouTube transcripts, DuckDuckGo
+  search and Apify. Setup suggests the free ones that fit your work.
+
+### Changed
+
+- **Settings behind a gear.** The sidebar keeps Home, Workflows, Templates, Runs
+  and Automations; **Settings** holds General (theme, your work, setup), **AI
+  agents**, **Connections & tools**, Playbooks, Memory and Usage & costs, with
+  tabs at the top. Messages that pointed to Agents or Environment now say where
+  to look in Settings.
+- **Generate and Assist** have one **Who drafts it** choice: one of your
+  profiles or an installed AI CLI. Generate remembers your last choice.
+- **Workflows toolbar.** Samples, Save as template, Import / Export, Edit as
+  JSON, Usage limits and Delete moved into a **More** menu you can use with the
+  keyboard.
+- **Setup steps** show one active indicator instead of a bar and an outline.
+
+### Fixed
+
+- Choosing Claude to draft a workflow could still draft with a Codex profile:
+  the chosen AI is now always the one that drafts.
+
 ## [0.5.3] - 2026-12-03
 
 Answer an AI step's questions one at a time in Runs, see only the AI CLIs you
@@ -1714,7 +1778,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/iazaran/orchevia/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/iazaran/orchevia/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/iazaran/orchevia/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/iazaran/orchevia/compare/v0.5.0...v0.5.1

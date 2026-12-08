@@ -19,7 +19,7 @@ import {
   setWorkflowDefaults,
   validateWorkflowLocal,
 } from '../lib/workflow';
-import { templateRoleSteps } from '../lib/templates';
+import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
 import { DirPicker } from './DirPicker';
 import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
@@ -35,24 +35,6 @@ import {
 } from '../lib/template-domains';
 
 const STARTER_TEMPLATE = 'first-workflow';
-
-/**
- * Software templates work in a repository: commands, Git, GitHub or agents
- * that edit files. Content, research, media and data templates write their
- * files in the workflow's workspace folder unless a folder is chosen.
- */
-function templateNeedsRepository(template: WorkflowTemplate): boolean {
-  const domain = templateDomain(template.category);
-  if (domain !== 'software' && domain !== 'other')
-    return template.workflow.nodes.some((n) => n.type === 'git' || n.type === 'github');
-  return template.workflow.nodes.some(
-    (n) =>
-      n.type === 'command' ||
-      n.type === 'git' ||
-      n.type === 'github' ||
-      (n.type === 'agent' && (n.config.requiredTools?.length ?? 0) > 0),
-  );
-}
 
 /** The MCP setups whose tools a template's MCP and Ticket steps call. */
 function expectedMcpSetups(template: WorkflowTemplate): string[] {
@@ -348,7 +330,10 @@ export function TemplatesView(): React.JSX.Element {
           {template.workflow.nodes.some(
             (n) => n.type === 'mcp' || n.type === 'ticket',
           ) && (
-            <span className="tag tag-mcp" title="Needs an MCP server from Environment">
+            <span
+              className="tag tag-mcp"
+              title="Needs an MCP server from Settings → Connections & tools"
+            >
               MCP
             </span>
           )}
@@ -635,14 +620,14 @@ export function TemplatesView(): React.JSX.Element {
                   </select>
                 ) : (
                   <p className="field-hint">
-                    No MCP server yet: add one under Environment → + New MCP server, then
-                    pick it on the step.
+                    No MCP server yet: add one under Settings → Connections & tools → +
+                    New MCP server, then pick it on the step.
                   </p>
                 )}
                 {expectedSetups.length > 0 && (
                   <p className="field-hint">
                     Expects the <strong>{expectedSetups.join(' or ')}</strong> setup from
-                    Environment → + New MCP server.
+                    Settings → Connections & tools → + New MCP server.
                   </p>
                 )}
               </div>

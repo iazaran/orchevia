@@ -20,9 +20,9 @@ it('creates independent workflow clones on repeated template use', () => {
   expect(first.nodes.map((n) => n.id)).not.toEqual(second.nodes.map((n) => n.id));
 });
 
-it('mirrors twenty-four portable templates, required commands and role setup', () => {
+it('mirrors thirty-one portable templates, required commands and role setup', () => {
   const templates = builtinTemplates();
-  expect(templates).toHaveLength(24);
+  expect(templates).toHaveLength(31);
   for (const template of templates) {
     const roles = Object.fromEntries(
       template.workflow.nodes.flatMap((n) =>
@@ -62,6 +62,7 @@ it('ships templates whose AI steps ask before they start', () => {
     .filter((t) => t.workflow.nodes.some((n) => n.config.askQuestions === true))
     .map((t) => t.id);
   expect(asking).toEqual([
+    'product-spec',
     'skill-asks-first',
     'write-after-questions',
     'feature-interview',

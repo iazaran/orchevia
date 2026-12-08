@@ -447,3 +447,43 @@ it('reads schedules again every 30 seconds so Up next moves on', () => {
     vi.useRealTimers();
   }
 });
+
+it('offers personal setup until the person tells it about their work', async () => {
+  seed();
+  localStorage.clear();
+  useAppStore.setState({ wizardOpen: false });
+  render(<HomeView />);
+  const offer = await screen.findByRole('region', { name: 'Make Orchevia yours' });
+  fireEvent.click(within(offer).getByRole('button', { name: 'Personalize' }));
+  expect(useAppStore.getState().wizardOpen).toBe(true);
+  useAppStore.setState({ wizardOpen: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss personal setup' }));
+  expect(screen.queryByRole('region', { name: 'Make Orchevia yours' })).toBeNull();
+});
+
+it('shows ideas and ready-made workflows for the person’s work', async () => {
+  seed();
+  const backend = __setMockBackendForTests();
+  await backend.setSetting(
+    'personal.profile',
+    JSON.stringify({
+      roles: ['travel'],
+      tasks: ['travel'],
+      apps: [],
+      ideas: ['Build a 5-day Rome itinerary'],
+    }),
+  );
+  useAppStore.setState({ wizardOpen: false });
+  render(<HomeView />);
+  const card = await screen.findByRole('region', {
+    name: 'For you · Travel agent or tour leader',
+  });
+  fireEvent.click(
+    within(card).getByRole('button', { name: 'Build: Build a 5-day Rome itinerary' }),
+  );
+  expect(useAppStore.getState().pendingIntent).toEqual({
+    kind: 'generate',
+    goal: 'Build a 5-day Rome itinerary',
+  });
+  expect(useAppStore.getState().view).toBe('workflows');
+});

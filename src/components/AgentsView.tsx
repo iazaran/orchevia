@@ -317,9 +317,9 @@ export function AgentsView(): React.JSX.Element {
   return (
     <>
       <div className="topbar">
-        <h1>Agents</h1>
+        <h1>AI agents</h1>
         <span className="topbar-sub">
-          Local AI CLIs via Agent Profiles — no provider API keys in Orchevia.
+          The AI CLIs you sign in to, each with a job. No API keys in Orchevia.
         </span>
         <div className="topbar-actions">
           <select
@@ -1364,7 +1364,7 @@ function BrowserField({
           ? 'Steps run Claude Code with --no-chrome, whatever its own settings say.'
           : effective
             ? 'Steps run Claude Code with --chrome: Claude can open pages and act in your signed-in browser, and may use the browser tools without asking. Workflows using this profile list it among their automation risks.'
-            : 'Orchevia adds no browser flag, so your Claude Code settings decide. Turn it on here, or for every profile in Environment → Agents → Abilities.'}
+            : 'Orchevia adds no browser flag, so your Claude Code settings decide. Turn it on here, or for every profile in Settings → Connections & tools → Abilities.'}
       </span>
     </div>
   );
@@ -1376,7 +1376,7 @@ function permissionHint(
   appDefault: AppPermissionDefault | null,
 ): React.ReactNode {
   if (level === 'appDefault')
-    return `Follows Environment → Agent permissions, now ${permissionDefaultLabel(appDefault)}. Choose another level to give this profile its own.`;
+    return `Follows Settings → Connections & tools → Agent permissions, now ${permissionDefaultLabel(appDefault)}. Choose another level to give this profile its own.`;
   if (level === 'allowedTools')
     return (
       <>

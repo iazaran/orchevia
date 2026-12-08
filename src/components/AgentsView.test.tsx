@@ -79,9 +79,9 @@ describe('agent profile permissions', () => {
     // New profiles follow the app default, which is the Claude Code settings
     // until the user chooses: no flag, nothing widened.
     expect(level).toHaveValue('appDefault');
-    expect(screen.getByText(/Follows Environment → Agent permissions/)).toHaveTextContent(
-      'now CLI settings, not chosen yet',
-    );
+    expect(
+      screen.getByText(/Follows Settings → Connections & tools → Agent permissions/),
+    ).toHaveTextContent('now CLI settings, not chosen yet');
     await user.selectOptions(level, 'allowedTools');
     // Nothing complains before the first Save; that Save names the missing list.
     expect(screen.queryByRole('alert')).toBeNull();

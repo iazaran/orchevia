@@ -108,8 +108,8 @@ export function AgentPermissionsSettings({
         <div className="access-overrides">
           <p className="field-hint" style={{ margin: '8px 0 4px' }}>
             {own.length === 1
-              ? 'This profile sets its own level in Agents and does not follow this choice:'
-              : 'These profiles set their own level in Agents and do not follow this choice:'}
+              ? 'This profile sets its own level in AI agents and does not follow this choice:'
+              : 'These profiles set their own level in AI agents and do not follow this choice:'}
           </p>
           <ul className="tool-grant-list" aria-label="Profiles with their own level">
             {own.map((profile) => (
@@ -207,8 +207,8 @@ export function AgentAccessChoice({
         Claude Code and Codex cannot ask for permission while a step runs: a tool their
         settings do not allow is refused, and the step fails. Choose once for every
         workflow. Full access lets them run any command, change any file and call any MCP
-        tool without asking. Change it anytime in Environment → Agent permissions, or per
-        profile in Agents.
+        tool without asking. Change it anytime in Settings → Connections & tools → Agent
+        permissions, or per profile in Settings → AI agents.
       </p>
       {limiting.length > 0 && (
         <label className="field-hint" style={{ display: 'block', marginBottom: 8 }}>

@@ -226,8 +226,12 @@ async function checkDialog(
   user: User,
   opener: HTMLElement,
   name: string | RegExp,
+  /** A menu item opens it: focus returns to the menu's button. */
+  menuItem?: string,
 ): Promise<HTMLElement> {
   await user.click(opener);
+  if (menuItem !== undefined)
+    await user.click(screen.getByRole('menuitem', { name: menuItem }));
   const dialog = await screen.findByRole('dialog', { name });
   await settle();
   await expectNoAxeViolations();
@@ -463,12 +467,13 @@ describe('Workflows view', () => {
       const user = await renderView(<WorkflowsView />);
       const button = (name: string | RegExp): HTMLElement =>
         screen.getByRole('button', { name });
-      await checkDialog(user, button('Samples…'), 'Sample workflows');
+      const more = button('More workflow actions');
+      await checkDialog(user, more, 'Sample workflows', 'Samples…');
       await checkDialog(user, button('✦ Generate'), 'Generate workflow');
       await checkDialog(user, button('✦ Assist'), 'Assist workflow');
-      await checkDialog(user, button('Save as template'), 'Save workflow as template');
-      await checkDialog(user, button(/JSON/), 'Edit workflow as JSON');
-      await checkDialog(user, button('Usage limits'), 'Usage limits');
+      await checkDialog(user, more, 'Save workflow as template', 'Save as template');
+      await checkDialog(user, more, 'Edit workflow as JSON', 'Edit as JSON');
+      await checkDialog(user, more, 'Usage limits', 'Usage limits');
       await checkDialog(user, button('Dry run'), 'Dry run workflow');
       await checkDialog(user, button('▶ Run'), 'Start run');
     },

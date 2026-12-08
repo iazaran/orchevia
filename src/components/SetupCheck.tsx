@@ -147,7 +147,9 @@ export function SetupCheckPanel({
   const { checks, run, busy } = useSetupChecks();
   if (profiles.length === 0)
     return (
-      <p className="field-hint">Add an Agent Profile in Agents, then check it here.</p>
+      <p className="field-hint">
+        Add an Agent Profile in Settings → AI agents, then check it here.
+      </p>
     );
   return (
     <div className="setup-check-panel">

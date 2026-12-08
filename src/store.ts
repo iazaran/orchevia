@@ -74,7 +74,8 @@ export type View =
   | 'templates'
   | 'memory'
   | 'runMemory'
-  | 'usage';
+  | 'usage'
+  | 'settings';
 
 export interface WorkflowSaveState {
   status: 'saving' | 'saved' | 'error';
@@ -125,6 +126,9 @@ interface AppState {
    */
   pendingIntent: WorkflowIntent | null;
   setPendingIntent: (intent: WorkflowIntent | null) => void;
+  /** Whether the setup wizard is open (first start, Home, Settings, Search). */
+  wizardOpen: boolean;
+  setWizardOpen: (open: boolean) => void;
   /** A memory the Memory page shows when it opens (from Runs or a run's chip). */
   pendingMemoryId: string | null;
   setPendingMemoryId: (id: string | null) => void;
@@ -263,6 +267,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {
     set({ pendingIntent });
+  },
+  wizardOpen: false,
+  setWizardOpen: (wizardOpen) => {
+    set({ wizardOpen });
   },
   mcpServers: [],
   githubState: null,

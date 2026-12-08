@@ -245,7 +245,7 @@ export function allowedToolsBlocker(profile: AgentProfile): string | null {
     return `${profile.name} is not a Claude Code profile, so it has no allowed-tools list.`;
   const argument = permissionArgument(profile);
   if (argument !== null)
-    return `${profile.name} sets permissions in its extra argument '${argument}'. Edit the profile in Agents: move those rules into Allowed tools and remove the argument, then add these rules.`;
+    return `${profile.name} sets permissions in its extra argument '${argument}'. Edit the profile in Settings → AI agents: move those rules into Allowed tools and remove the argument, then add these rules.`;
   return null;
 }
 

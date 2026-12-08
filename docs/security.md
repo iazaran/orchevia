@@ -72,7 +72,7 @@ registry release; provenance and removal criteria are in
   `GET` to GitHub's releases API for this repository, shortly after launch and
   twice a day. It carries nothing about you or your work beyond what any HTTPS
   request does (IP address, user agent), and nothing installs automatically. Turn
-  it off in Environment → Updates. The app opens this repository's pages in your
+  it off in Settings → Connections & tools → Updates. The app opens this repository's pages in your
   browser, and a link you click in agent output, a run report or a file preview
   only after showing its address (`http`, `https` and `mailto` only; v0.5.0).
 - Ticket/PR text and imported workflows/templates are **untrusted input**. Future AI
@@ -141,7 +141,7 @@ registry release; provenance and removal criteria are in
   node kinds and ops — inspect it in Automations before enabling anything).
   An Agent node whose profile bypasses every CLI permission check (the
   [Full access](agents.md#tool-permissions) level, the App default level while
-  Environment → Agent permissions is set to full access, or extra arguments such
+  Settings → Connections & tools → Agent permissions is set to full access, or extra arguments such
   as `--dangerously-skip-permissions`) adds the high-risk category **Run AI CLI
   with full access**, named in the trust message so the opt-in is deliberate.
   Choosing full access app-wide never enables a schedule or watcher by itself.

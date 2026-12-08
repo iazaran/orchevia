@@ -65,7 +65,7 @@ export function ToolGrantNotice({
         : '';
     void confirmDialog({
       title: 'Let agents work without asking?',
-      message: `Claude Code and Codex profiles that follow the app default get full access: they can run any command, change any file and call any MCP tool without asking.${switching} Change it anytime in Environment → Agent permissions.`,
+      message: `Claude Code and Codex profiles that follow the app default get full access: they can run any command, change any file and call any MCP tool without asking.${switching} Change it anytime in Settings → Connections & tools → Agent permissions.`,
       confirmLabel: 'Allow full access',
       danger: true,
     }).then(async (ok) => {

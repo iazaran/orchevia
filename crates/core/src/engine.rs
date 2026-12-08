@@ -161,7 +161,7 @@ impl CancellationRegistry {
 /// Appended to "not found on PATH" errors. The login shell `PATH` and common
 /// install locations were already searched.
 const PATH_HINT: &str = " Your login shell PATH and common install locations were checked; \
-set the full executable path in the profile or node, or install it and use Refresh in Environment.";
+set the full executable path in the profile or node, or install it and use Re-detect in Settings → Connections & tools.";
 
 /// Default per-command timeout (generous; AI CLIs can run long).
 const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
@@ -1484,6 +1484,7 @@ impl Engine {
             .ok_or_else(|| EngineError::UnknownRun(run_id.to_string()))?;
         let graph = Graph::build(workflow)?;
         let session_locks: SessionLocks = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
+        let final_steps = crate::workflow::result_step_ids(workflow);
         let mut state = RunState::default();
         for node in workflow.nodes.iter() {
             state
@@ -1901,8 +1902,10 @@ impl Engine {
                     let db = Arc::clone(&self.db);
                     let task_flag = Arc::clone(flag);
                     let workspace_dir = task_workspace(&self.db, workflow, &node, &run.execution);
+                    let final_step = final_steps.contains(&node.id);
                     let owned = TaskInput {
                         session_locks: Arc::clone(&session_locks),
+                        final_step,
                         node,
                         workflow_id: workflow.id.clone(),
                         workflow_name: workflow.name.clone(),
@@ -3058,6 +3061,8 @@ impl Engine {
         };
         let task = TaskInput {
             session_locks: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            // A feedback check answers a question; it is not the run's result.
+            final_step: false,
             workspace_dir: task_workspace(&self.db, workflow, &node, &run.execution),
             node: node.clone(),
             workflow_id: workflow.id.clone(),
@@ -3328,6 +3333,9 @@ struct TaskInput {
     workspace_dir: Option<String>,
     run_id: String,
     inputs: HashMap<String, String>,
+    /// The step's reply is the run's result (`workflow::result_step_ids`), so
+    /// it is asked to end it with a short `## Result` section.
+    final_step: bool,
 }
 
 type SessionLocks = Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>;
@@ -3982,6 +3990,10 @@ async fn execute_agent_task(
         .filter(|_| task.node.config.include_memory != Some(false))
     {
         rendered.push_str(&crate::run_memory::agent_section(memory));
+    }
+    // The workflow's last word gets a short, formatted result for the person.
+    if task.final_step {
+        rendered.push_str(crate::prompt::FINAL_RESULT_SECTION);
     }
     // The questions this visit asked with the person's answers, then whether
     // the step may ask (more). Last, so the reply format is what it reads last.
@@ -7456,6 +7468,7 @@ mod tests {
             workspace_dir: None,
             run_id: "run".to_string(),
             inputs: HashMap::new(),
+            final_step: false,
         }
     }
 
@@ -9135,9 +9148,16 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
             .find(|r| r.node_id == "agent1")
             .expect("agent");
         assert_eq!(agent.status, "succeeded");
-        // The rendered prompt arrives on stdin, not argv.
+        // The rendered prompt arrives on stdin, not argv. The step leads to
+        // End and nothing reads it: it is asked for a short result (v0.6.0).
         let stdin = std::fs::read_to_string(dir.path().join("stdin")).unwrap();
-        assert_eq!(stdin, "Say hello for Agent slice");
+        assert_eq!(
+            stdin,
+            format!(
+                "Say hello for Agent slice{}",
+                crate::prompt::FINAL_RESULT_SECTION
+            )
+        );
         let argv = std::fs::read_to_string(dir.path().join("argv")).unwrap();
         assert!(!argv.contains("Say hello"), "{argv}");
         assert_eq!(
@@ -9214,7 +9234,13 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
             let rows = db.list_node_results("plain-structured").unwrap();
             let row = rows.iter().find(|r| r.node_id == "agent1").unwrap();
             assert_eq!(row.status, "succeeded", "{adapter:?}: {}", row.stderr);
-            assert_eq!(row.stdout, "FINAL received 6 bytes");
+            assert_eq!(
+                row.stdout,
+                format!(
+                    "FINAL received {} bytes",
+                    "Review".len() + crate::prompt::FINAL_RESULT_SECTION.len()
+                )
+            );
             let metadata: serde_json::Value = serde_json::from_str(&row.structured_json).unwrap();
             assert!(
                 metadata.get("agentSession").is_none(),
@@ -9299,7 +9325,13 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
             .find(|r| r.node_id == "agent1")
             .unwrap();
         assert_eq!(row.status, "succeeded", "{}", row.stderr);
-        assert_eq!(row.stdout, "FINAL received 300000 bytes");
+        assert_eq!(
+            row.stdout,
+            format!(
+                "FINAL received {} bytes",
+                300_000 + crate::prompt::FINAL_RESULT_SECTION.len()
+            )
+        );
         let argv = std::fs::read_to_string(dir.path().join("argv")).unwrap();
         assert!(argv.len() < 200, "prompt leaked into argv");
     }
@@ -9393,6 +9425,47 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
         assert!(metadata["agentUsage"].get("input_tokens").is_none());
         let argv = std::fs::read_to_string(dir.path().join("argv")).unwrap();
         assert_eq!(argv, "-p\n--output-format\ntext\n--output-format=text\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("stdin")).unwrap(),
+            format!(
+                "Say hello for Agent slice{}",
+                crate::prompt::FINAL_RESULT_SECTION
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_step_whose_output_a_condition_reads_keeps_its_exact_prompt() {
+        // The result section could break what the condition parses.
+        let dir = tempfile::tempdir().unwrap();
+        let (db, engine) = harness();
+        let profile = structured_profile(dir.path(), crate::agents::AdapterKind::Claude, None);
+        db.upsert_agent_profile(&profile).unwrap();
+        let mut wf = agent_workflow(&profile.id);
+        wf.nodes.push(Node {
+            id: "check".to_string(),
+            kind: NodeKind::Condition,
+            position: Position { x: 150.0, y: 100.0 },
+            config: NodeConfig {
+                condition: Some(ConditionConfig {
+                    logic: ConditionLogic::And,
+                    clauses: vec![ConditionClause {
+                        left: "node.agent1.output".into(),
+                        op: ConditionOp::Contains,
+                        right: "FINAL".into(),
+                    }],
+                }),
+                ..NodeConfig::default()
+            },
+            label: None,
+        });
+        wf.edges = vec![
+            edge("e0", "start", "agent1", None),
+            edge("e1", "agent1", "check", None),
+            edge("e2", "check", "end", Some("true")),
+            edge("e3", "check", "end", Some("false")),
+        ];
+        run_to_end(&db, &engine, wf, "read-output").await;
         assert_eq!(
             std::fs::read_to_string(dir.path().join("stdin")).unwrap(),
             "Say hello for Agent slice"

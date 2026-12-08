@@ -220,7 +220,7 @@ function BrowserChoice({
             }
             void confirmDialog({
               title: 'Let workflow steps use your browser?',
-              message: `Claude Code steps run with Claude in Chrome unless their profile's Browser is set to Off in Agents: Claude can open pages and act in the browser you are signed in to, without asking.${
+              message: `Claude Code steps run with Claude in Chrome unless their profile's Browser is set to Off in Settings → AI agents: Claude can open pages and act in the browser you are signed in to, without asking.${
                 affected.length > 0
                   ? ` These enabled automations will use it too, unattended: ${affected.join(', ')}.`
                   : ''
@@ -443,8 +443,8 @@ function ClaudeAbilities({
       {appDefault !== 'fullAccess' && (
         <p className="field-hint" style={{ marginBottom: 0, marginTop: 10 }}>
           Connectors and web tools allowed here reach profiles whose Permissions follow
-          the app default; a profile with its own level in Agents keeps its own rules. The
-          browser follows each profile’s Browser choice.
+          the app default; a profile with its own level in AI agents keeps its own rules.
+          The browser follows each profile’s Browser choice.
         </p>
       )}
     </div>
