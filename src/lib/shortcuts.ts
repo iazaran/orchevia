@@ -43,7 +43,7 @@ export function shortcutFor(
   if (event.key === ',') return { kind: 'view', view: 'settings' };
   const digit = /^[1-9]$/.test(event.key)
     ? event.key
-    : /^(?:Digit|Numpad)([1-9])$/.exec(event.code ?? '')?.[1];
+    : /^Digit([1-9])$/.exec(event.code ?? '')?.[1];
   if (digit === undefined) return null;
   const index = Number(digit);
   const view = NAV_SHORTCUT_VIEWS[index - 1];

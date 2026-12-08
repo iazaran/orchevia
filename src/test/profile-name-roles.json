@@ -21,6 +21,8 @@
     ["Claude Code", null],
     ["My own reviewer bot", null],
     ["Claude Code — ", null],
-    ["", null]
+    ["", null],
+    ["Codex — DESİGNER", "designer"],
+    ["Claude Code — Anaĺyst", "analyst"]
   ]
 }

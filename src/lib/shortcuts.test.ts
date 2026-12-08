@@ -39,6 +39,10 @@ describe('shortcutFor', () => {
     expect(
       shortcutFor(press('a', { ctrlKey: true, code: 'KeyQ' }), false, false),
     ).toBeNull();
+    // Ctrl+End on a keypad with Num Lock off is End, not a view switch.
+    expect(
+      shortcutFor(press('End', { ctrlKey: true, code: 'Numpad1' }), false, false),
+    ).toBeNull();
   });
 
   it('uses ⌘ on macOS and leaves Ctrl alone there', () => {

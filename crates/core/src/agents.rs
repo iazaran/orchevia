@@ -296,10 +296,12 @@ const ROLE_NAME_ALIASES: &[(&str, &[&str])] = &[
 /// `src/test/profile-name-roles.json`).
 pub fn role_from_profile_name(name: &str) -> Option<&'static str> {
     let tail = name.rsplit('—').next().unwrap_or(name);
+    // Lowercase first, then keep ASCII letters and digits only: the UI does
+    // exactly the same, so both sides read every name alike.
     let key: String = tail
+        .to_lowercase()
         .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
+        .filter(char::is_ascii_alphanumeric)
         .collect();
     if key.is_empty() {
         return None;

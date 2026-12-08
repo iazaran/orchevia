@@ -898,7 +898,8 @@ const ROLE_NAME_ALIASES: readonly (readonly [WellKnownRole, readonly string[]])[
  */
 export function roleFromProfileName(name: string): WellKnownRole | null {
   const tail = name.split('—').pop() ?? name;
-  const key = tail.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  // Same as the engine: lowercase first, then ASCII letters and digits only.
+  const key = tail.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (key === '') return null;
   return ROLE_NAME_ALIASES.find(([, names]) => names.includes(key))?.[0] ?? null;
 }
