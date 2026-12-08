@@ -122,6 +122,13 @@ fn is_valid_name(name: &str) -> bool {
         })
 }
 
+/// What a workflow's last AI step is asked to end with (v0.6.0): a short,
+/// formatted result under a `## Result` heading, which Runs shows first.
+/// Steps that ask for an exact format (JSON, one word) keep it. Mirrored by
+/// `FINAL_RESULT_SECTION` in `run-report.ts`; `src/test/final-result.json`
+/// pins both.
+pub const FINAL_RESULT_SECTION: &str = "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of the files you wrote. Keep that section under 200 words; the full work belongs in your files or above it.";
+
 /// Append explicitly selected completed outputs, leaving persisted logs intact.
 pub fn compose_agent_context(
     prompt: &str,

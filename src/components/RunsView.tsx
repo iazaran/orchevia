@@ -27,6 +27,8 @@ import {
   isBookkeeping,
   reportFields,
   reportResult,
+  resultSection,
+  resultStepIds,
   runProgress,
   stepCounts,
   stepLabel,
@@ -1491,6 +1493,14 @@ export function RunsView(): React.JSX.Element {
                   )
                     return null;
                   const reportNode = report ? nodeFor(report.nodeId) : null;
+                  // Only a step that was asked for a short result (v0.6.0)
+                  // shows one; any other reply may use the heading itself.
+                  const shortResult =
+                    report !== undefined &&
+                    runWorkflow !== null &&
+                    resultStepIds(runWorkflow).has(report.nodeId)
+                      ? resultSection(report.stdout)
+                      : null;
                   const setAllOutputs = (open: boolean): void => {
                     const next: Record<string, boolean> = {};
                     for (const r of results) {
@@ -1558,11 +1568,18 @@ export function RunsView(): React.JSX.Element {
                             )}
                           </Notice>
                         )}
-                        {report !== undefined && (
-                          <div className="report-preview">
-                            <ReportBody text={report.stdout} />
-                          </div>
-                        )}
+                        {report !== undefined &&
+                          (shortResult !== null ? (
+                            // The short result the step ended with (v0.6.0);
+                            // the full reply opens below.
+                            <div className="report-preview report-result">
+                              <MarkdownText text={shortResult} />
+                            </div>
+                          ) : (
+                            <div className="report-preview">
+                              <ReportBody text={report.stdout} />
+                            </div>
+                          ))}
                         <div className="run-report-actions">
                           {report !== undefined && (
                             <>

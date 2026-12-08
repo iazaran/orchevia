@@ -48,6 +48,117 @@ export function reportResult(
   );
 }
 
+/**
+ * What a workflow's last AI step is asked to end with (v0.6.0), as the engine
+ * appends it (`FINAL_RESULT_SECTION` in `prompt.rs`; the shared fixture
+ * `src/test/final-result.json` pins both).
+ */
+export const FINAL_RESULT_SECTION =
+  "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of the files you wrote. Keep that section under 200 words; the full work belongs in your files or above it.";
+
+/**
+ * The AI steps whose reply is the run's result, asked for a short `## Result`
+ * section: Agent steps leading to an End node, looking past conditions and
+ * approvals, that no other working step follows directly (one that loops back,
+ * as a retry does, doesn't count; after a condition or an approval the run may
+ * end with this reply), and whose output no other step reads (a context or
+ * input reference, or `node.<id>` anywhere in its configuration). Mirrors
+ * `result_step_ids` in `workflow.rs`.
+ */
+export function resultStepIds(workflow: Workflow): Set<string> {
+  const nodes = new Map(workflow.nodes.map((node) => [node.id, node]));
+  const finals = new Set<string>();
+  const queue = workflow.nodes
+    .filter((node) => node.type === 'end')
+    .map((node) => node.id);
+  const seen = new Set(queue);
+  for (let target = queue.pop(); target !== undefined; target = queue.pop()) {
+    for (const edge of workflow.edges) {
+      const source = nodes.get(edge.source);
+      if (edge.target !== target || source === undefined || seen.has(source.id)) continue;
+      seen.add(source.id);
+      if (ROUTING.has(source.type)) queue.push(source.id);
+      else if (source.type === 'agent') finals.add(source.id);
+    }
+  }
+  for (const id of finals)
+    if (outputIsRead(workflow, id) || workFollows(workflow, nodes, id)) finals.delete(id);
+  return finals;
+}
+
+function canReach(workflow: Workflow, from: string, target: string): boolean {
+  const seen = new Set<string>();
+  const stack = [from];
+  for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
+    if (seen.has(current)) continue;
+    seen.add(current);
+    for (const edge of workflow.edges)
+      if (edge.source === current) stack.push(edge.target);
+  }
+  return seen.has(target);
+}
+
+/** Mirror of Rust `work_follows`: a working step follows `id` directly. */
+function workFollows(
+  workflow: Workflow,
+  nodes: Map<string, Workflow['nodes'][number]>,
+  id: string,
+): boolean {
+  return workflow.edges.some((edge) => {
+    if (edge.source !== id) return false;
+    const type = nodes.get(edge.target)?.type;
+    const working =
+      type !== undefined &&
+      type !== 'end' &&
+      type !== 'condition' &&
+      type !== 'approval' &&
+      type !== 'start';
+    return working && edge.target !== id && !canReach(workflow, edge.target, id);
+  });
+}
+
+function outputIsRead(workflow: Workflow, id: string): boolean {
+  const needle = `node.${id}`;
+  return workflow.nodes.some((node) => {
+    if (node.id === id) return false;
+    if (node.config.contextRefs?.includes(id) === true) return true;
+    if (node.config.inputRefs?.includes(id) === true) return true;
+    const text = JSON.stringify(node.config);
+    for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
+      if (!/[A-Za-z0-9_-]/.test(text.charAt(at + needle.length))) return true;
+    }
+    return false;
+  });
+}
+
+const RESULT_HEADING = /^#{1,3}[ \t]+Result[ \t]*:?[ \t]*$/i;
+
+/**
+ * The short result a final AI step ended its reply with: the text under its
+ * last `## Result` heading, or null when it wrote none (or left it empty).
+ */
+export function resultSection(text: string): string | null {
+  const lines = text.split(/\r?\n/);
+  let last = -1;
+  let fence: string | null = null;
+  lines.forEach((line, index) => {
+    // A heading inside a fenced code block is code, not the result.
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker !== undefined) {
+      if (fence === null) fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+      return;
+    }
+    if (fence === null && RESULT_HEADING.test(line)) last = index;
+  });
+  if (last === -1) return null;
+  const body = lines
+    .slice(last + 1)
+    .join('\n')
+    .trim();
+  return body === '' ? null : body;
+}
+
 export interface ReportField {
   key: string;
   value: string;

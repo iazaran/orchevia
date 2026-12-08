@@ -1,0 +1,479 @@
+{
+  "section": "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of the files you wrote. Keep that section under 200 words; the full work belongs in your files or above it.",
+  "workflow": {
+    "schemaVersion": 1,
+    "id": "wf-result",
+    "name": "Result steps",
+    "nodes": [
+      {
+        "id": "start",
+        "type": "start",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {}
+      },
+      {
+        "id": "research",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Research the topic."
+        }
+      },
+      {
+        "id": "write",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Write the brief from {{node.research.output}}.",
+          "contextRefs": ["facts"]
+        }
+      },
+      {
+        "id": "check",
+        "type": "condition",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "condition": {
+            "logic": "and",
+            "clauses": [
+              {
+                "left": "node.tally.output",
+                "op": "contains",
+                "right": "ok"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "approve",
+        "type": "approval",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "message": "Send it?"
+        }
+      },
+      {
+        "id": "facts",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "List the facts."
+        }
+      },
+      {
+        "id": "tally",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Count them."
+        }
+      },
+      {
+        "id": "draft",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Draft a note."
+        }
+      },
+      {
+        "id": "note",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Mention {{node.drafts}} only."
+        }
+      },
+      {
+        "id": "notify",
+        "type": "command",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "executable": "echo",
+          "args": ["done"]
+        }
+      },
+      {
+        "id": "outline",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Outline the post."
+        }
+      },
+      {
+        "id": "ok",
+        "type": "approval",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "message": "Publish it?"
+        }
+      },
+      {
+        "id": "publish",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Publish the post."
+        }
+      },
+      {
+        "id": "gather",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Gather the receipts."
+        }
+      },
+      {
+        "id": "file",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "File the expense report."
+        }
+      },
+      {
+        "id": "brief",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Write a short brief."
+        }
+      },
+      {
+        "id": "expand",
+        "type": "condition",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "condition": {
+            "logic": "and",
+            "clauses": [
+              {
+                "left": "input.long",
+                "op": "equals",
+                "right": "yes"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "detailed",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Write the long version."
+        }
+      },
+      {
+        "id": "sketch",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Sketch the layout."
+        }
+      },
+      {
+        "id": "polish",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "agentProfileId": "p",
+          "prompt": "Polish the layout."
+        }
+      },
+      {
+        "id": "end",
+        "type": "end",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "start",
+        "target": "research"
+      },
+      {
+        "id": "e2",
+        "source": "research",
+        "target": "write"
+      },
+      {
+        "id": "e3",
+        "source": "write",
+        "target": "check"
+      },
+      {
+        "id": "e4",
+        "source": "check",
+        "target": "approve",
+        "label": "true"
+      },
+      {
+        "id": "e5",
+        "source": "check",
+        "target": "research",
+        "label": "false"
+      },
+      {
+        "id": "e6",
+        "source": "approve",
+        "target": "end"
+      },
+      {
+        "id": "e7",
+        "source": "start",
+        "target": "facts"
+      },
+      {
+        "id": "e8",
+        "source": "facts",
+        "target": "end"
+      },
+      {
+        "id": "e9",
+        "source": "start",
+        "target": "tally"
+      },
+      {
+        "id": "e10",
+        "source": "tally",
+        "target": "end"
+      },
+      {
+        "id": "e11",
+        "source": "start",
+        "target": "draft"
+      },
+      {
+        "id": "e12",
+        "source": "draft",
+        "target": "end"
+      },
+      {
+        "id": "e13",
+        "source": "start",
+        "target": "note"
+      },
+      {
+        "id": "e14",
+        "source": "start",
+        "target": "notify"
+      },
+      {
+        "id": "e15",
+        "source": "notify",
+        "target": "end"
+      },
+      {
+        "id": "e16",
+        "source": "start",
+        "target": "outline"
+      },
+      {
+        "id": "e17",
+        "source": "outline",
+        "target": "ok"
+      },
+      {
+        "id": "e18",
+        "source": "ok",
+        "target": "publish",
+        "label": "approved"
+      },
+      {
+        "id": "e19",
+        "source": "ok",
+        "target": "end",
+        "label": "rejected"
+      },
+      {
+        "id": "e20",
+        "source": "publish",
+        "target": "end"
+      },
+      {
+        "id": "e21",
+        "source": "start",
+        "target": "gather"
+      },
+      {
+        "id": "e22",
+        "source": "gather",
+        "target": "file"
+      },
+      {
+        "id": "e23",
+        "source": "file",
+        "target": "end"
+      },
+      {
+        "id": "e24",
+        "source": "start",
+        "target": "brief"
+      },
+      {
+        "id": "e25",
+        "source": "brief",
+        "target": "expand"
+      },
+      {
+        "id": "e26",
+        "source": "expand",
+        "target": "detailed",
+        "label": "true"
+      },
+      {
+        "id": "e27",
+        "source": "expand",
+        "target": "end",
+        "label": "false"
+      },
+      {
+        "id": "e28",
+        "source": "detailed",
+        "target": "end"
+      },
+      {
+        "id": "e29",
+        "source": "start",
+        "target": "sketch"
+      },
+      {
+        "id": "e30",
+        "source": "sketch",
+        "target": "end"
+      },
+      {
+        "id": "e31",
+        "source": "sketch",
+        "target": "polish"
+      },
+      {
+        "id": "e32",
+        "source": "polish",
+        "target": "end"
+      }
+    ]
+  },
+  "resultSteps": [
+    "brief",
+    "detailed",
+    "draft",
+    "file",
+    "outline",
+    "polish",
+    "publish",
+    "write"
+  ],
+  "replies": [
+    {
+      "text": "Long work here.\n\n## Result\n**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |",
+      "result": "**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |"
+    },
+    {
+      "text": "## Result\nfirst\n\n### result\nSecond and last.",
+      "result": "Second and last."
+    },
+    {
+      "text": "No heading at all.",
+      "result": null
+    },
+    {
+      "text": "Body\n## Result\n   \n",
+      "result": null
+    },
+    {
+      "text": "## Results of the survey\nNot ours.",
+      "result": null
+    },
+    {
+      "text": "Notes\n\n```markdown\n## Result\nInside a code block.\n```\nAfter the code.",
+      "result": null
+    },
+    {
+      "text": "```md\nexample\n```\n\n## Result\n**Done.**",
+      "result": "**Done.**"
+    }
+  ]
+}

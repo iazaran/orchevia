@@ -74,6 +74,7 @@ import {
   type MemoryEntry,
   type RunMemory,
 } from './run-memory';
+import { FINAL_RESULT_SECTION, resultStepIds } from './run-report';
 import {
   canOpenFile,
   isListedRunFile,
@@ -230,6 +231,14 @@ import {
 import type { UsageFilter, UsageProviderDay, UsageSummary } from './usage';
 import type { RunStamp } from './dashboard';
 import {
+  MAX_PERSONAL_BYTES,
+  PERSONAL_SETTING,
+  demoWorkSignals,
+  validatePersonalSetting,
+  type ScanOptions,
+  type WorkSignals,
+} from './personal';
+import {
   emptyUsageSummary,
   emptyUsageCoverage,
   measuredUsage,
@@ -342,6 +351,12 @@ export interface Backend {
    * CLI's listing commands only (no prompt), each bounded at a minute.
    */
   detectAgentAbilities(adapter: 'claude' | 'codex'): Promise<HostAbilities>;
+  /**
+   * How the person already works (v0.6.0): topic and program counts from
+   * their own AI CLI and shell histories, read on this computer only when
+   * they ask. No text is kept or sent; nothing chosen reads nothing.
+   */
+  scanWorkSignals(options: ScanOptions): Promise<WorkSignals>;
   listKnownFolders(limit?: number): Promise<string[]>;
   listCustomModels(adapter: string): Promise<string[]>;
   saveCustomModels(adapter: string, models: string[]): Promise<string[]>;
@@ -679,6 +694,9 @@ class TauriBackend implements Backend {
   }
   detectAgentAbilities(adapter: 'claude' | 'codex'): Promise<HostAbilities> {
     return this.invoke('detect_agent_abilities', { adapter });
+  }
+  scanWorkSignals(options: ScanOptions): Promise<WorkSignals> {
+    return this.invoke('scan_work_signals', { options });
   }
   listKnownFolders(limit = 20): Promise<string[]> {
     return this.invoke('list_known_folders', { limit });
@@ -1803,6 +1821,9 @@ class MockBackend implements Backend {
           const runMemory = run?.execution?.memory;
           if (runMemory !== undefined && node.config.includeMemory !== false)
             prompt += memoryAgentSection(runMemory);
+          // The workflow's last word gets a short, formatted result.
+          const resultStep = resultStepIds(workflow).has(nodeId);
+          if (resultStep) prompt += FINAL_RESULT_SECTION;
           // The questions this visit asked with their answers, then whether
           // it may ask (more), as the engine writes them.
           const history = visitHistory(rows, nodeId);
@@ -1919,7 +1940,9 @@ class MockBackend implements Backend {
                 : prompt.includes(MOCK_REVIEW_MARK)
                   ? 'Nothing to report: no agent ran'
                   : 'Hello from Orchevia'
-            } (browser mock, profile '${profile.name}').`,
+            } (browser mock, profile '${profile.name}').${
+              resultStep ? mockResult(node.label ?? nodeId, profile.name) : ''
+            }`,
           );
         } catch (error) {
           this.completeResult(live, 'failed', '');
@@ -3563,6 +3586,12 @@ class MockBackend implements Backend {
     return mockHostAbilities(adapter);
   }
 
+  async scanWorkSignals(options: ScanOptions): Promise<WorkSignals> {
+    // The browser preview reads no files: demo counts, in the same shape and
+    // with the same rule that nothing chosen reads nothing.
+    return demoWorkSignals(options);
+  }
+
   async listKnownFolders(): Promise<string[]> {
     return [];
   }
@@ -3844,6 +3873,7 @@ class MockBackend implements Backend {
         'usage.plans',
         'usage.planShare',
         WORKSPACE_ROOT_SETTING,
+        PERSONAL_SETTING,
       ].includes(key)
     )
       throw new Error(`Setting '${key}' is not user-configurable.`);
@@ -3862,13 +3892,16 @@ class MockBackend implements Backend {
         ? 8000
         : key === WORKSPACE_ROOT_SETTING
           ? MAX_WORKSPACE_ROOT_BYTES
-          : 200;
+          : key === PERSONAL_SETTING
+            ? MAX_PERSONAL_BYTES
+            : 200;
     if (new TextEncoder().encode(value).length > maxLen)
       throw new Error('Setting value too long.');
     if (key === WORKSPACE_ROOT_SETTING) {
       const problem = validateWorkspaceRoot(value);
       if (problem !== null) throw new Error(problem);
     }
+    if (key === PERSONAL_SETTING) validatePersonalSetting(value);
     validateUsageSetting(key, value);
     this.settings.set(key, value);
     this.persist();
@@ -4497,6 +4530,25 @@ export function mockTicketKey(input: string): string {
     .split(/[/?&=#]/)
     .filter((token) => /^[A-Z][A-Z0-9_]*-\d+$/.test(token));
   return keys.at(-1) ?? trimmed;
+}
+
+/** The short result a mock final step ends with, as a real AI is asked to. */
+function mockResult(stepName: string, profileName: string): string {
+  const step = stepName.replaceAll('|', '\\|');
+  const profile = profileName.replaceAll('|', '\\|');
+  return [
+    '',
+    '',
+    '## Result',
+    `**"${step}" finished in the browser mock: no AI ran.**`,
+    '',
+    '- A real run ends with the outcome, what matters and a table like this one.',
+    '- The full reply stays one click away, under Open full report.',
+    '',
+    '| Step | AI profile | Outcome |',
+    '| --- | --- | --- |',
+    `| ${step} | ${profile} | Simulated |`,
+  ].join('\n');
 }
 
 /** What the mock AI asks on a step's first round (a reply as the engine reads it). */

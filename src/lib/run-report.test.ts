@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import fixture from '../test/final-result.json';
 import {
   answersSentText,
+  FINAL_RESULT_SECTION,
   reportFields,
   reportResult,
+  resultSection,
+  resultStepIds,
   runProgress,
   stepCounts,
   stepLabel,
@@ -292,5 +296,18 @@ describe('answers sent', () => {
     expect(
       answersSentText({ status: 'paused', execution: { options: {} } }, 'Draft'),
     ).toBe('Answers saved. Draft uses them once the run continues.');
+  });
+});
+
+describe('short results (v0.6.0)', () => {
+  it('matches the engine: the instruction and which steps get it', () => {
+    expect(FINAL_RESULT_SECTION).toBe(fixture.section);
+    const ids = [...resultStepIds(fixture.workflow as Workflow)].sort();
+    expect(ids).toEqual(fixture.resultSteps);
+  });
+
+  it('finds the text under the last Result heading', () => {
+    for (const reply of fixture.replies)
+      expect(resultSection(reply.text)).toBe(reply.result);
   });
 });

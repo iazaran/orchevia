@@ -947,6 +947,174 @@ it('shows refused tool calls and adds the suggested rules to the profile', async
   ).toBeInTheDocument();
 });
 
+it('shows only the short result a final AI step ended with, the rest under Open full report', async () => {
+  const backend = __setMockBackendForTests();
+  const run: StoredRun = {
+    id: 'result-run',
+    workflowId: 'trip-wf',
+    status: 'succeeded',
+    startedAt: '2026-12-01T09:00:00.000Z',
+    finishedAt: '2026-12-01T09:05:00.000Z',
+  };
+  const stdout =
+    'Long research notes about every hotel.\n\n## Result\n**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |';
+  const results: StoredNodeResult[] = [
+    {
+      id: 1,
+      runId: run.id,
+      nodeId: 'start',
+      status: 'succeeded',
+      stdout: '',
+      stderr: '',
+      startedAt: run.startedAt,
+    },
+    {
+      id: 2,
+      runId: run.id,
+      nodeId: 'plan',
+      status: 'succeeded',
+      stdout,
+      stderr: '',
+      startedAt: run.startedAt,
+    },
+    {
+      id: 3,
+      runId: run.id,
+      nodeId: 'end',
+      status: 'succeeded',
+      stdout: '',
+      stderr: '',
+      startedAt: run.startedAt,
+    },
+  ];
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue(results);
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue({
+    schemaVersion: 6,
+    id: 'trip-wf',
+    name: 'Trip',
+    nodes: [
+      {
+        id: 'start',
+        type: 'start',
+        label: 'Start',
+        position: { x: 0, y: 0 },
+        config: {},
+      },
+      {
+        id: 'plan',
+        type: 'agent',
+        label: 'Plan the trip',
+        position: { x: 0, y: 0 },
+        config: {},
+      },
+      { id: 'end', type: 'end', label: 'End', position: { x: 0, y: 0 }, config: {} },
+    ],
+    edges: [
+      { id: 'a', source: 'start', target: 'plan' },
+      { id: 'b', source: 'plan', target: 'end' },
+    ],
+  });
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: run.id,
+    runResults: { [run.id]: results },
+    workflows: [],
+    profiles: [],
+  });
+  const user = userEvent.setup();
+  render(<RunsView />);
+  const report = await screen.findByRole('region', { name: 'Run report' });
+  await waitFor(() => expect(report).toHaveTextContent('Booked 3 of 4 hotels.'));
+  expect(within(report).getByRole('table')).toHaveTextContent('Ritz');
+  expect(report).not.toHaveTextContent('Long research notes');
+  await user.click(within(report).getByRole('button', { name: 'Open full report' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Long research notes');
+});
+
+it('keeps the whole report of a step that was not asked for a short result', async () => {
+  const backend = __setMockBackendForTests();
+  const run: StoredRun = {
+    id: 'result-run',
+    workflowId: 'trip-wf',
+    status: 'succeeded',
+    startedAt: '2026-12-01T09:00:00.000Z',
+    finishedAt: '2026-12-01T09:05:00.000Z',
+  };
+  const stdout =
+    'Long research notes about every hotel.\n\n## Result\n**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |';
+  const results: StoredNodeResult[] = [
+    {
+      id: 1,
+      runId: run.id,
+      nodeId: 'start',
+      status: 'succeeded',
+      stdout: '',
+      stderr: '',
+      startedAt: run.startedAt,
+    },
+    {
+      id: 2,
+      runId: run.id,
+      nodeId: 'plan',
+      status: 'succeeded',
+      stdout,
+      stderr: '',
+      startedAt: run.startedAt,
+    },
+    {
+      id: 3,
+      runId: run.id,
+      nodeId: 'end',
+      status: 'succeeded',
+      stdout: '',
+      stderr: '',
+      startedAt: run.startedAt,
+    },
+  ];
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue(results);
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue({
+    schemaVersion: 6,
+    id: 'trip-wf',
+    name: 'Trip',
+    nodes: [
+      {
+        id: 'start',
+        type: 'start',
+        label: 'Start',
+        position: { x: 0, y: 0 },
+        config: {},
+      },
+      {
+        id: 'plan',
+        type: 'command',
+        label: 'Print the plan',
+        position: { x: 0, y: 0 },
+        config: { executable: 'cat', args: ['plan.md'] },
+      },
+      { id: 'end', type: 'end', label: 'End', position: { x: 0, y: 0 }, config: {} },
+    ],
+    edges: [
+      { id: 'a', source: 'start', target: 'plan' },
+      { id: 'b', source: 'plan', target: 'end' },
+    ],
+  });
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: run.id,
+    runResults: { [run.id]: results },
+    workflows: [],
+    profiles: [],
+  });
+  render(<RunsView />);
+  const report = await screen.findByRole('region', { name: 'Run report' });
+  await waitFor(() => expect(report).toHaveTextContent('Long research notes'));
+  expect(report).toHaveTextContent('Booked 3 of 4 hotels.');
+});
+
 it('reports the final summary step and numbers every step in its own card', async () => {
   const backend = __setMockBackendForTests();
   const run: StoredRun = {

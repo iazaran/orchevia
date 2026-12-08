@@ -1111,6 +1111,90 @@ pub fn can_reach(wf: &Workflow, from: &str, target: &str) -> bool {
     reachable_from(wf, from).contains(target)
 }
 
+/// The AI steps whose reply is the run's result (v0.6.0), asked to end it with
+/// a short `## Result` section: Agent steps leading to an End node, looking
+/// past conditions and approvals on the way, that no other working step
+/// follows directly (one that loops back to it, as a retry does, doesn't
+/// count; after a condition or an approval the run may end with this reply),
+/// and whose output no other step reads (a `{{node.<id>…}}`
+/// reference, a condition clause, a context or input reference), since a
+/// reader may need the reply's exact format. Mirrored by `resultStepIds` in
+/// `run-report.ts`.
+pub fn result_step_ids(wf: &Workflow) -> std::collections::HashSet<String> {
+    let kinds: std::collections::HashMap<&str, NodeKind> =
+        wf.nodes.iter().map(|n| (n.id.as_str(), n.kind)).collect();
+    let mut finals = std::collections::HashSet::new();
+    let mut queue: Vec<&str> = wf
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::End)
+        .map(|n| n.id.as_str())
+        .collect();
+    let mut seen: std::collections::HashSet<&str> = queue.iter().copied().collect();
+    while let Some(target) = queue.pop() {
+        for edge in wf.edges.iter().filter(|e| e.target == target) {
+            let Some(kind) = kinds.get(edge.source.as_str()) else {
+                continue;
+            };
+            if !seen.insert(edge.source.as_str()) {
+                continue;
+            }
+            match kind {
+                NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Approval => {
+                    queue.push(edge.source.as_str());
+                }
+                NodeKind::Agent => {
+                    finals.insert(edge.source.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+    finals.retain(|id| !output_is_read(wf, id) && !work_follows(wf, &kinds, id));
+    finals
+}
+
+/// Whether a working step follows `id` directly (not through a condition or
+/// an approval, after which the run may end with `id`'s reply), unless it
+/// loops back to `id`, as a retry does.
+fn work_follows(
+    wf: &Workflow,
+    kinds: &std::collections::HashMap<&str, NodeKind>,
+    id: &str,
+) -> bool {
+    wf.edges.iter().filter(|e| e.source == id).any(|edge| {
+        let next = edge.target.as_str();
+        let working = !matches!(
+            kinds.get(next),
+            None | Some(NodeKind::End | NodeKind::Condition | NodeKind::Approval | NodeKind::Start)
+        );
+        working && next != id && !can_reach(wf, next, id)
+    })
+}
+
+/// Whether another step reads `id`'s output: names it in a context or input
+/// reference, or mentions `node.<id>` (any variable of it) anywhere in its
+/// configuration.
+fn output_is_read(wf: &Workflow, id: &str) -> bool {
+    let needle = format!("node.{id}");
+    wf.nodes.iter().filter(|n| n.id != id).any(|node| {
+        if node.config.context_refs.iter().any(|r| r == id)
+            || node.config.input_refs.iter().any(|r| r == id)
+        {
+            return true;
+        }
+        let Ok(text) = serde_json::to_string(&node.config) else {
+            return true;
+        };
+        text.match_indices(&needle).any(|(at, _)| {
+            !text[at + needle.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        })
+    })
+}
+
 /// Well-known agent roles for templates, proposals, and role defaults.
 /// `writer`, `researcher`, `analyst` and `designer` (v0.5.2) name work beyond
 /// code; mirrored by `WELL_KNOWN_ROLES` in `agents.ts`.
@@ -2836,6 +2920,26 @@ mod tests {
         assert!(issues
             .iter()
             .any(|i| i.code == "condition-branches-required"));
+    }
+
+    /// `src/test/final-result.json` pins the result steps and the
+    /// instruction they get, shared with `run-report.ts`.
+    #[test]
+    fn result_steps_match_the_shared_fixture() {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Fixture {
+            section: String,
+            workflow: Workflow,
+            result_steps: Vec<String>,
+        }
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("../../../src/test/final-result.json"))
+                .expect("fixture");
+        assert_eq!(fixture.section, crate::prompt::FINAL_RESULT_SECTION);
+        let mut ids: Vec<String> = result_step_ids(&fixture.workflow).into_iter().collect();
+        ids.sort();
+        assert_eq!(ids, fixture.result_steps);
     }
 
     #[test]

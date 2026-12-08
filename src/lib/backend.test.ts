@@ -5,6 +5,7 @@ import { createEmptyWorkflow } from './workflow';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
 import type { StoredNodeResult, StoredRun } from './workflow';
 import type { Schedule } from './scheduler';
+import { FINAL_RESULT_SECTION, resultSection } from './run-report';
 
 function analyticsBackend(
   rows: Partial<StoredNodeResult>[],
@@ -1030,6 +1031,51 @@ describe('mock backend (browser dev)', () => {
     expect(final?.id).toBe(live?.id);
     expect(final?.status).toBe('succeeded');
     expect(final?.stdout).toContain('Hello from Orchevia');
+  });
+
+  it('asks the last AI step for a short result and ends its reply with one', async () => {
+    const backend = __setMockBackendForTests();
+    const profile = createDefaultProfile('claude');
+    await backend.saveAgentProfile(profile);
+    const wf = createEmptyWorkflow('Short result');
+    const start = wf.nodes.find((n) => n.type === 'start');
+    const end = wf.nodes.find((n) => n.type === 'end');
+    if (start === undefined || end === undefined) throw new Error('fixture broken');
+    wf.nodes.push(
+      {
+        id: 'research',
+        type: 'agent',
+        label: 'Research',
+        position: { x: 0, y: 0 },
+        config: { agentProfileId: profile.id, prompt: 'Find the facts.' },
+      },
+      {
+        id: 'brief',
+        type: 'agent',
+        label: 'Brief',
+        position: { x: 0, y: 0 },
+        config: { agentProfileId: profile.id, prompt: 'Write the brief.' },
+      },
+    );
+    wf.edges = [
+      { id: 'e1', source: start.id, target: 'research' },
+      { id: 'e2', source: 'research', target: 'brief' },
+      { id: 'e3', source: 'brief', target: end.id },
+    ];
+    await backend.saveWorkflow(wf);
+    const { runId } = await backend.runWorkflow(wf.id);
+    for (let i = 0; i < 60; i++) {
+      const [run] = (await backend.listRuns()).filter((r) => r.id === runId);
+      if (run?.status !== 'running') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const rows = await backend.getRunResults(runId);
+    const research = rows.find((r) => r.nodeId === 'research');
+    const brief = rows.find((r) => r.nodeId === 'brief');
+    expect(research?.stdout).not.toContain(FINAL_RESULT_SECTION.trim());
+    expect(research?.stdout).not.toContain('## Result');
+    expect(brief?.stdout).toContain(FINAL_RESULT_SECTION.trim());
+    expect(resultSection(brief?.stdout ?? '')).toContain('| Brief |');
   });
 
   it('pauses at approval nodes and resumes on approve', async () => {
