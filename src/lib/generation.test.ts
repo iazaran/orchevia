@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyAssistancePreview,
+  defaultDrafter,
+  drafterOptions,
+  drafterValue,
+  liveDrafter,
+  parseDrafter,
   resolveAssistanceProfile,
   describeGeneratedStep,
   parseInputDeclarations,
   resolveGeneratorProfile,
   summarizeGenerationExplanation,
 } from './generation';
+import { BUILTIN_ADAPTERS } from './agents';
 
 describe('resolveGeneratorProfile', () => {
   it('prefers the workflowGenerator role on the requested adapter', () => {
@@ -233,4 +239,87 @@ it('applying assistance retains identity and refuses a stale edited base', () =>
   expect(() =>
     applyAssistancePreview(base, { ...base, name: 'Edited meanwhile' }, proposed),
   ).toThrow('changed');
+});
+
+describe('who drafts a workflow', () => {
+  const profiles = [
+    { id: 'gen', adapter: 'codex' as const, role: 'workflowGenerator' },
+    { id: 'assist', adapter: 'claude' as const, role: 'workflowAssistance' },
+    { id: 'writer', adapter: 'claude' as const, role: 'writer' },
+  ];
+  it('round-trips a choice and rejects anything else', () => {
+    for (const choice of [
+      { kind: 'profile', id: 'p-1' },
+      { kind: 'new', adapter: 'gemini' },
+    ] as const)
+      expect(parseDrafter(drafterValue(choice))).toEqual(choice);
+    for (const bad of [null, '', 'profile:', 'new:custom', 'new:nope', 'claude'])
+      expect(parseDrafter(bad)).toBeNull();
+  });
+  it('drops a picked drafter whose profile is gone or whose CLI has one now', () => {
+    expect(liveDrafter('profile:writer', profiles)).toEqual({
+      kind: 'profile',
+      id: 'writer',
+    });
+    expect(liveDrafter('profile:gone', profiles)).toBeNull();
+    expect(liveDrafter('new:gemini', profiles)).toEqual({
+      kind: 'new',
+      adapter: 'gemini',
+    });
+    expect(liveDrafter('new:claude', profiles)).toBeNull();
+    expect(liveDrafter(null, profiles)).toBeNull();
+  });
+  it('offers every profile, then each built-in CLI without one', () => {
+    const options = drafterOptions(profiles);
+    expect(options.slice(0, 3)).toEqual(
+      profiles.map((p) => ({ kind: 'profile', id: p.id })),
+    );
+    expect(options.slice(3).map((o) => (o.kind === 'new' ? o.adapter : o.id))).toEqual(
+      BUILTIN_ADAPTERS.filter((a) => a !== 'claude' && a !== 'codex'),
+    );
+  });
+  it('starts on the saved assistance profile, then the last pick, then the role', () => {
+    expect(defaultDrafter(profiles, [], 'assist', { assistance: 'writer' })).toEqual({
+      kind: 'profile',
+      id: 'writer',
+    });
+    expect(defaultDrafter(profiles, [], 'assist')).toEqual({
+      kind: 'profile',
+      id: 'assist',
+    });
+    expect(defaultDrafter(profiles, [], 'generate')).toEqual({
+      kind: 'profile',
+      id: 'gen',
+    });
+    expect(defaultDrafter(profiles, [], 'generate', { last: 'profile:writer' })).toEqual({
+      kind: 'profile',
+      id: 'writer',
+    });
+    // A stale pick (deleted profile, CLI that has a profile now) is skipped.
+    expect(defaultDrafter(profiles, [], 'generate', { last: 'profile:gone' })).toEqual({
+      kind: 'profile',
+      id: 'gen',
+    });
+    expect(defaultDrafter(profiles, [], 'generate', { last: 'new:claude' })).toEqual({
+      kind: 'profile',
+      id: 'gen',
+    });
+  });
+  it('sets up a profile on the first installed CLI when none fits', () => {
+    expect(defaultDrafter([], ['opencode'], 'generate')).toEqual({
+      kind: 'new',
+      adapter: 'opencode',
+    });
+    expect(
+      defaultDrafter(
+        [{ id: 'w', adapter: 'opencode', role: 'writer' }],
+        ['opencode'],
+        'generate',
+      ),
+    ).toEqual({ kind: 'profile', id: 'w' });
+    expect(defaultDrafter([], [], 'generate')).toEqual({
+      kind: 'new',
+      adapter: 'claude',
+    });
+  });
 });

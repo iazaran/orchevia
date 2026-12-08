@@ -5,13 +5,22 @@ import {
   BUILTIN_ADAPTERS,
   applySupportedSessions,
   createDefaultProfile,
+  profileInstalled,
+  profileOptionLabel,
+  roleLabel,
   type AdapterKind,
   type AgentProfile,
 } from '../lib/agents';
 import { getBackend } from '../lib/backend';
 import {
+  DRAFTER_STORAGE_KEY,
   applyAssistancePreview,
   assistanceChanges,
+  defaultDrafter,
+  drafterOptions,
+  drafterValue,
+  liveDrafter,
+  type DrafterChoice,
   assistanceRepoDir,
   resolveAssistanceProfile,
   type AssistanceMode,
@@ -48,25 +57,25 @@ import { errorMessage } from '../lib/errors';
 import { Segmented } from './Segmented';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { WorkflowTransfer } from './WorkflowTransfer';
-import { Icon } from './Icon';
+import { MenuButton } from './Menu';
 
 function explainGenerationError(raw: string): string {
   if (raw.includes('Ticket nodes need a ticketKey')) {
     return (
       'The AI proposed Ticket steps (great for Jira flows), but no Jira MCP server ' +
       'or ticket key is configured, so the proposal was rejected. Either: (1) set up ' +
-      'Jira in Environment → MCP connections and retry, or (2) rephrase ' +
+      'Jira in Settings → Connections & tools → MCP servers and retry, or (2) rephrase ' +
       'the goal without tickets — e.g. “implement in branch X, review with Codex”. ' +
       `Details: ${raw}`
     );
   }
   if (raw.includes('was not found on PATH')) {
-    return `${raw} Tip: set the full binary path in the Agent Profile, or install the CLI and use Refresh in Environment.`;
+    return `${raw} Tip: set the full binary path in the Agent Profile, or install the CLI and use Re-detect in Settings → Connections & tools.`;
   }
   if (/not a model|unrecognized_model|unknown model/i.test(raw)) {
     return (
       'The generator profile names a model your installed CLI does not recognize. ' +
-      'Open Agents → that profile → Model: clear it (blank = CLI default, always valid) ' +
+      'Open Settings → AI agents → that profile → Model: clear it (blank = CLI default, always valid) ' +
       'or type a name from `<cli> --help`. Orchevia passes the string through verbatim — ' +
       'only the CLI decides what exists. ' +
       `Details: ${raw}`
@@ -99,6 +108,7 @@ export function WorkflowsView(): React.JSX.Element {
   const setValidation = useAppStore((s) => s.setValidation);
   const selectNode = useAppStore((s) => s.selectNode);
   const profiles = useAppStore((s) => s.profiles);
+  const tools = useAppStore((s) => s.tools);
   const overlayRunId = useAppStore((s) => s.overlayRunId);
   const overlayRun = useAppStore((s) => s.runs.find((run) => run.id === s.overlayRunId));
   const overlayWorkflow = useAppStore((s) => s.overlayWorkflow);
@@ -152,15 +162,29 @@ export function WorkflowsView(): React.JSX.Element {
   const [showGenerator, setShowGenerator] = useState(intent?.kind === 'generate');
   const [assistanceBase, setAssistanceBase] = useState<Workflow | null>(null);
   const [assistanceMode, setAssistanceMode] = useState<AssistanceMode>('optimize');
-  const [generatorChoice, setGeneratorAdapter] = useState<AdapterKind | null>(null);
-  const generatorAdapter =
-    generatorChoice ??
-    profiles.find(
-      (profile) => profile.role === 'workflowGenerator' && profile.adapter !== 'custom',
-    )?.adapter ??
-    'claude';
-  const [advancedProfileId, setAdvancedProfileId] = useState('');
-  const [showAdvancedProfile, setShowAdvancedProfile] = useState(false);
+  // Who drafts: exactly what the picker shows (see `DrafterChoice`).
+  const [drafterPick, setDrafterPick] = useState<string | null>(null);
+  const [assistanceDefault, setAssistanceDefault] = useState<string | null>(null);
+  const installedAdapters = BUILTIN_ADAPTERS.filter((a) =>
+    tools.some((t) => t.id === a && t.installed),
+  );
+  const drafter: DrafterChoice =
+    liveDrafter(drafterPick, profiles) ??
+    defaultDrafter(
+      profiles,
+      installedAdapters,
+      assistanceBase === null ? 'generate' : 'assist',
+      { last: readLocal(DRAFTER_STORAGE_KEY), assistance: assistanceDefault },
+    );
+  const drafterProfile =
+    drafter.kind === 'profile' ? profiles.find((p) => p.id === drafter.id) : undefined;
+  // New profiles for roles a draft asks for go on the drafter's CLI.
+  const drafterAdapter: AdapterKind =
+    drafter.kind === 'new'
+      ? drafter.adapter
+      : drafterProfile !== undefined && drafterProfile.adapter !== 'custom'
+        ? drafterProfile.adapter
+        : (installedAdapters[0] ?? 'claude');
   const [generating, setGenerating] = useState(false);
   const [acceptingPreview, setAcceptingPreview] = useState(false);
   const [showGoalInputs, setShowGoalInputs] = useState(false);
@@ -211,7 +235,7 @@ export function WorkflowsView(): React.JSX.Element {
       .getSetting('workflow.assistanceProfileId')
       .then((id) => {
         if (!cancelled && id !== null && profiles.some((p) => p.id === id))
-          setAdvancedProfileId(id);
+          setAssistanceDefault(id);
       })
       .catch((err: unknown) => {
         if (!cancelled) setGenError(errorMessage(err));
@@ -502,6 +526,7 @@ export function WorkflowsView(): React.JSX.Element {
       setPreview(null);
       setGoal(next.goal);
       setGenRepoDir('');
+      setDrafterPick(null);
       setShowGenerator(true);
     }
   };
@@ -622,25 +647,27 @@ export function WorkflowsView(): React.JSX.Element {
     void (async () => {
       try {
         const backend = getBackend();
-        let profileId = advancedProfileId;
-        if (profileId === '') {
+        let profileId = drafter.kind === 'profile' ? drafter.id : '';
+        if (drafter.kind === 'new') {
+          // A profile made for this CLI since the picker opened is used, never a second.
           const existing = await backend.listAgentProfiles();
           profileId =
             (assistanceBase === null
-              ? resolveGeneratorProfile(existing, generatorAdapter)
-              : resolveAssistanceProfile(existing, generatorAdapter)) ?? '';
+              ? resolveGeneratorProfile(existing, drafter.adapter)
+              : resolveAssistanceProfile(existing, drafter.adapter)) ?? '';
         }
         if (profileId === '') {
           const fresh = {
-            ...createDefaultProfile(generatorAdapter),
-            name: `${ADAPTER_LABELS[generatorAdapter]} — ${assistanceBase === null ? 'Generator' : 'Workflow assistance'}`,
+            ...createDefaultProfile(drafterAdapter),
+            name: `${ADAPTER_LABELS[drafterAdapter]} — ${assistanceBase === null ? 'Workflow generator' : 'Workflow assistance'}`,
             role: assistanceBase === null ? 'workflowGenerator' : 'workflowAssistance',
           };
           const saved = await backend.saveAgentProfile(fresh);
           await refreshProfiles();
           profileId = saved.id;
+          setDrafterPick(drafterValue({ kind: 'profile', id: saved.id }));
           setRunMessage(
-            `Created '${saved.name}' for generation. Tune its model/effort in Agents anytime.`,
+            `Created '${saved.name}' for generation. Tune its model and effort in Settings → AI agents anytime.`,
             'info',
           );
         }
@@ -652,6 +679,11 @@ export function WorkflowsView(): React.JSX.Element {
           return;
         }
         writeLocal('orchevia.genInputs.v1', goalInputs);
+        if (assistanceBase === null)
+          writeLocal(
+            DRAFTER_STORAGE_KEY,
+            drafterValue({ kind: 'profile', id: profileId }),
+          );
         if (repoDir !== '') writeLocal('orchevia.genRepo.v1', repoDir);
         let fullGoal =
           goal.trim() ||
@@ -795,8 +827,8 @@ export function WorkflowsView(): React.JSX.Element {
         }
         for (const role of missingRoles) {
           const fresh = {
-            ...createDefaultProfile(generatorAdapter),
-            name: `${ADAPTER_LABELS[generatorAdapter]} — ${role}`,
+            ...createDefaultProfile(drafterAdapter),
+            name: `${ADAPTER_LABELS[drafterAdapter]} — ${roleLabel(role)}`,
             role,
           };
           const saved = await backend.saveAgentProfile(fresh);
@@ -990,15 +1022,6 @@ export function WorkflowsView(): React.JSX.Element {
             <button className="btn" onClick={createWorkflow}>
               + New
             </button>
-            <button
-              className="btn"
-              title="Ready-made sample workflows to explore and adapt"
-              onClick={() => {
-                setShowSamples(true);
-              }}
-            >
-              Samples…
-            </button>
             {active !== null &&
               overlayRunId === null &&
               activeSaveState?.status === 'error' && (
@@ -1019,6 +1042,7 @@ export function WorkflowsView(): React.JSX.Element {
               onClick={() => {
                 setAssistanceBase(null);
                 setPreview(null);
+                setDrafterPick(null);
                 setShowGenerator(true);
               }}
             >
@@ -1040,34 +1064,11 @@ export function WorkflowsView(): React.JSX.Element {
                 setPreview(null);
                 setGenError(null);
                 setLastGenError(null);
-                setShowAdvancedProfile(true);
-                setAdvancedProfileId('');
+                setDrafterPick(null);
                 setShowGenerator(true);
               }}
             >
               ✦ Assist
-            </button>
-            <button
-              className="btn"
-              onClick={openSaveAsTemplate}
-              disabled={active === null}
-            >
-              Save as template
-            </button>
-            <button
-              className="btn btn-ghost"
-              onClick={openJsonEditor}
-              disabled={active === null}
-              title="View and edit this workflow as raw JSON"
-            >
-              JSON
-            </button>
-            <button
-              className="btn btn-ghost"
-              onClick={() => setTransferOpen(true)}
-              title="Export to n8n or Orchevia JSON, or import a workflow from either"
-            >
-              Import / Export
             </button>
           </div>
           <div className="btn-group" role="group" aria-label="Run">
@@ -1079,14 +1080,6 @@ export function WorkflowsView(): React.JSX.Element {
               Dry run
             </button>
             <button
-              className="btn btn-ghost"
-              disabled={active === null || starting}
-              title="Edit this workflow's saved usage limits"
-              onClick={() => setLimitsOpen(true)}
-            >
-              Usage limits
-            </button>
-            <button
               className="btn btn-primary"
               onClick={() => openStartForm('live')}
               disabled={active === null || starting}
@@ -1094,15 +1087,63 @@ export function WorkflowsView(): React.JSX.Element {
               {starting ? 'Starting…' : '▶ Run'}
             </button>
           </div>
-          <button
-            className="btn btn-ghost danger-hover btn-icon"
-            onClick={deleteActive}
-            disabled={active === null}
-            aria-label="Delete"
-            title="Delete this workflow (asks first)"
-          >
-            <Icon name="trash" size={17} />
-          </button>
+          <MenuButton
+            label="More workflow actions"
+            className="btn btn-ghost btn-icon"
+            items={[
+              {
+                id: 'samples',
+                label: 'Samples…',
+                icon: 'flask',
+                title: 'Ready-made sample workflows to explore and adapt',
+                onSelect: () => {
+                  setShowSamples(true);
+                },
+              },
+              {
+                id: 'template',
+                label: 'Save as template',
+                icon: 'bookmark',
+                disabled: active === null,
+                onSelect: openSaveAsTemplate,
+              },
+              {
+                id: 'transfer',
+                label: 'Import / Export',
+                icon: 'transfer',
+                title: 'Export to n8n or Orchevia JSON, or import a workflow from either',
+                onSelect: () => {
+                  setTransferOpen(true);
+                },
+              },
+              {
+                id: 'json',
+                label: 'Edit as JSON',
+                icon: 'code',
+                title: 'View and edit this workflow as raw JSON',
+                disabled: active === null,
+                onSelect: openJsonEditor,
+              },
+              {
+                id: 'limits',
+                label: 'Usage limits',
+                icon: 'gauge',
+                title: "Edit this workflow's saved usage limits",
+                disabled: active === null || starting,
+                onSelect: () => {
+                  setLimitsOpen(true);
+                },
+              },
+              {
+                id: 'delete',
+                label: 'Delete workflow…',
+                icon: 'trash',
+                danger: true,
+                disabled: active === null,
+                onSelect: deleteActive,
+              },
+            ]}
+          />
         </fieldset>
       </div>
       {transferOpen && (
@@ -1222,48 +1263,105 @@ export function WorkflowsView(): React.JSX.Element {
               </div>
             )}
             <div className="generator-panel" role="form" aria-label="Generate workflow">
-              <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'baseline',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                  }}
+              <div className="generator-goal-head">
+                <label className="generator-label" htmlFor="gen-goal">
+                  {assistanceBase === null
+                    ? 'Describe what you want to do'
+                    : 'What to improve (optional)'}
+                </label>
+                <span
+                  className="field-hint"
+                  aria-live="polite"
+                  title="Long goals are fine: the limit covers your text plus the inputs and repair notes added below"
                 >
-                  <strong>
-                    <label htmlFor="gen-goal">
-                      {assistanceBase === null
-                        ? 'Describe what you want to do'
-                        : 'Developer instructions (optional)'}
-                    </label>
-                  </strong>
-                  <span
-                    className="field-hint"
-                    aria-live="polite"
-                    title="Long goals are fine — the limit covers your text plus the inputs/repair context appended below"
-                  >
-                    {String(goal.length)} / {String(MAX_GOAL_CHARS)}
-                  </span>
-                </div>
-                <div className="field-hint">
-                  Pick an AI — Orchevia drafts with it (creating a profile if you don’t
-                  have one) and shows a preview. Never auto-runs, and Orchevia itself has
-                  no built-in AI.
-                </div>
+                  {String(goal.length)} / {String(MAX_GOAL_CHARS)}
+                </span>
               </div>
               <textarea
                 id="gen-goal"
                 className="textarea generator-input"
                 rows={4}
-                placeholder="Implement DEV-1234 with Claude, review with Codex, draft PR… (be specific: branches, commands, acceptance criteria)"
+                placeholder={
+                  assistanceBase === null
+                    ? 'e.g. Every Monday, find five trending topics in my niche and draft a video outline for each. Or: implement DEV-1234, review it with a second AI, open a draft PR.'
+                    : 'e.g. Add an approval before publishing, and keep the summary under 200 words'
+                }
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
               />
-              <details className="gen-context" open>
-                <summary>
-                  Repository context (optional) — the AI inspects it before drafting
-                </summary>
+              <div className="generator-actions">
+                <div className="field generator-drafter">
+                  <label className="field-label" htmlFor="gen-drafter">
+                    Who drafts it
+                  </label>
+                  <select
+                    id="gen-drafter"
+                    className="input"
+                    value={drafterValue(drafter)}
+                    disabled={generating || acceptingPreview}
+                    onChange={(e) => {
+                      setDrafterPick(e.target.value);
+                    }}
+                  >
+                    {profiles.length > 0 && (
+                      <optgroup label="Your AI profiles">
+                        {drafterOptions(profiles)
+                          .filter((o) => o.kind === 'profile')
+                          .map((o) => {
+                            const profile = profiles.find((p) => p.id === o.id);
+                            if (profile === undefined) return null;
+                            const missing = profileInstalled(profile, tools) === false;
+                            return (
+                              <option key={o.id} value={drafterValue(o)}>
+                                {profileOptionLabel(profile)}
+                                {missing ? ' — not installed' : ''}
+                              </option>
+                            );
+                          })}
+                      </optgroup>
+                    )}
+                    {drafterOptions(profiles).some((o) => o.kind === 'new') && (
+                      <optgroup label="Set up a new profile on">
+                        {drafterOptions(profiles).map((o) =>
+                          o.kind === 'new' ? (
+                            <option key={o.adapter} value={drafterValue(o)}>
+                              {ADAPTER_LABELS[o.adapter]}
+                              {installedAdapters.includes(o.adapter)
+                                ? ''
+                                : ' — not installed'}
+                            </option>
+                          ) : null,
+                        )}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+                <button
+                  className="btn btn-primary btn-generate"
+                  disabled={generating || acceptingPreview}
+                  onClick={() => generateFromGoal()}
+                >
+                  {generating
+                    ? `Generating… ${String(genElapsed)}s`
+                    : assistanceBase === null
+                      ? '✦ Generate'
+                      : assistanceMode === 'arrange'
+                        ? 'Preview arrangement'
+                        : 'Preview improvements'}
+                </button>
+              </div>
+              <p className="field-hint generator-note">
+                {drafter.kind === 'new'
+                  ? `Orchevia sets up a ${ADAPTER_LABELS[drafter.adapter]} profile, drafts with it and shows a preview.`
+                  : `${drafterProfile?.name ?? 'This profile'} drafts it with your own sign-in and shows a preview.`}{' '}
+                Usually one to five minutes. Nothing runs until you review it and press ▶
+                Run.
+              </p>
+              <details
+                className="gen-context"
+                open={assistanceBase === null && (genRepoDir !== '' || showGoalInputs)}
+              >
+                <summary>More options: a folder or repository, branch, inputs</summary>
                 <fieldset
                   disabled={assistanceBase !== null || generating || acceptingPreview}
                   style={{ border: 0, padding: 0, margin: 0 }}
@@ -1335,10 +1433,9 @@ export function WorkflowsView(): React.JSX.Element {
                     />
                   </fieldset>
                   <span className="field-hint">
-                    Grounded drafts: the AI is asked to read this repo without changing it
-                    (it runs with the chosen profile&apos;s permissions), wires node
-                    working directories, and the accepted workflow keeps these as its
-                    defaults.
+                    With a folder, the AI reads it first (without changing it), sets each
+                    step&apos;s working folder, and the workflow keeps it as its default.
+                    Leave it empty for work that is not in a folder.
                   </span>
                   {genRepoMsg !== null && (
                     <Notice variant="warn" eventId={genRepoMsgEvent}>
@@ -1346,50 +1443,52 @@ export function WorkflowsView(): React.JSX.Element {
                     </Notice>
                   )}
                 </div>
+                {assistanceBase === null && (
+                  <div className="field" style={{ marginTop: 10, marginBottom: 0 }}>
+                    <button
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        setShowGoalInputs((v) => !v);
+                      }}
+                      aria-expanded={showGoalInputs}
+                      title="Name the {{input.*}} values up front so the AI uses real ones"
+                    >
+                      {showGoalInputs
+                        ? 'Hide inputs'
+                        : declaredInputs.length > 0
+                          ? `Inputs… (${String(declaredInputs.length)} declared)`
+                          : 'Inputs… (optional)'}
+                    </button>
+                    {showGoalInputs && (
+                      <div className="field" style={{ marginTop: 8, maxWidth: 640 }}>
+                        <label className="field-label" htmlFor="gen-inputs">
+                          Workflow inputs (one per line: NAME or NAME=default)
+                        </label>
+                        <textarea
+                          id="gen-inputs"
+                          className="textarea"
+                          rows={3}
+                          value={goalInputs}
+                          onChange={(e) => {
+                            setGoalInputs(e.target.value);
+                          }}
+                          placeholder={'KEY\nTASK\nbranch=feature/my-work'}
+                        />
+                        <span className="field-hint">
+                          Declared here, referenced by the AI as {'{{input.NAME}}'}, and
+                          merged into the workflow on Accept, even if the AI forgets to
+                          declare them.
+                        </span>
+                        {inputProblems.length > 0 && (
+                          <Notice variant="error" style={{ marginTop: 8 }}>
+                            {inputProblems[0]}
+                          </Notice>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </details>
-              <div>
-                <button
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    setShowGoalInputs((v) => !v);
-                  }}
-                  aria-expanded={showGoalInputs}
-                  title="Name the {{input.*}} variables up front so the AI references real ones"
-                  disabled={assistanceBase !== null}
-                >
-                  {showGoalInputs
-                    ? 'Hide inputs'
-                    : declaredInputs.length > 0
-                      ? `Inputs… (${String(declaredInputs.length)} declared)`
-                      : 'Inputs… (optional)'}
-                </button>
-              </div>
-              {showGoalInputs && assistanceBase === null && (
-                <div className="field" style={{ marginTop: 8, maxWidth: 640 }}>
-                  <label className="field-label" htmlFor="gen-inputs">
-                    Workflow inputs (one per line: NAME or NAME=default)
-                  </label>
-                  <textarea
-                    id="gen-inputs"
-                    className="textarea"
-                    rows={3}
-                    value={goalInputs}
-                    onChange={(e) => {
-                      setGoalInputs(e.target.value);
-                    }}
-                    placeholder={'KEY\nTASK\nbranch=feature/my-work'}
-                  />
-                  <span className="field-hint">
-                    Declared here, referenced by the AI as {'{{input.NAME}}'}, and merged
-                    into the workflow on Accept — even if the AI forgets to declare them.
-                  </span>
-                  {inputProblems.length > 0 && (
-                    <Notice variant="error" style={{ marginTop: 8 }}>
-                      {inputProblems[0]}
-                    </Notice>
-                  )}
-                </div>
-              )}
               {genError !== null && (
                 <Notice
                   variant="error"
@@ -1403,44 +1502,6 @@ export function WorkflowsView(): React.JSX.Element {
                   <span>{genError}</span>
                 </Notice>
               )}
-              <div className="generator-row">
-                <select
-                  className="input generator-profile"
-                  aria-label="AI for generation"
-                  value={generatorAdapter}
-                  onChange={(e) => {
-                    setGeneratorAdapter(e.target.value as AdapterKind);
-                  }}
-                >
-                  {BUILTIN_ADAPTERS.map((id) => (
-                    <option key={id} value={id}>
-                      {ADAPTER_LABELS[id]}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="btn btn-primary btn-generate"
-                  disabled={generating || acceptingPreview}
-                  onClick={() => generateFromGoal()}
-                >
-                  {generating
-                    ? `Generating… ${String(genElapsed)}s`
-                    : assistanceBase === null
-                      ? '✦ Generate'
-                      : assistanceMode === 'arrange'
-                        ? 'Preview arrangement'
-                        : 'Preview improvements'}
-                </button>
-                <button
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    setShowAdvancedProfile((v) => !v);
-                  }}
-                  title="Optional: force one exact profile instead of auto-pick"
-                >
-                  {showAdvancedProfile ? 'Hide profile picker' : 'Pick exact profile…'}
-                </button>
-              </div>
               {generating && (
                 <div className="generation-progress" role="status" aria-live="polite">
                   <span className="generation-spinner" aria-hidden="true" />
@@ -1457,25 +1518,6 @@ export function WorkflowsView(): React.JSX.Element {
                       Generation never starts a run. You review every step first.
                     </small>
                   </div>
-                </div>
-              )}
-              {showAdvancedProfile && (
-                <div className="generator-row">
-                  <select
-                    className="input generator-profile"
-                    aria-label="Exact generator profile (optional override)"
-                    value={advancedProfileId}
-                    onChange={(e) => {
-                      setAdvancedProfileId(e.target.value);
-                    }}
-                  >
-                    <option value="">— Auto (recommended) —</option>
-                    {profiles.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.adapter})
-                      </option>
-                    ))}
-                  </select>
                 </div>
               )}
               {(lastGenError !== null ||
