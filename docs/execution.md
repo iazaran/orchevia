@@ -508,6 +508,30 @@ their step right away, and a step in a session group resumes the session it
 asked from. The step's card shows each round's questions and your answers. The **Use a Skill That Asks You First**, **Write Anything After a Few
 Questions** and **Plan a Feature With Your Answers** templates use this.
 
+### Short results (v0.6.0)
+
+The AI steps whose reply is the run's result are asked to end it with a short
+`## Result` section: the outcome in bold, at most five points, a Markdown table
+when the reply compares options or lists items that share fields, and the files
+written, in under 200 words. A step gets this instruction when it is an Agent
+step that leads to an End node (looking past conditions and approvals), no
+other working step follows it directly (one that loops back to it, as a retry
+does, doesn't count; after a condition or an approval the run may end with its
+reply, so both a draft before an approval and the publishing step after it are
+asked), and no other step reads its output: no condition clause, prompt or
+argument mentions `node.<id>` in any form, and no context or input reference
+names it. Steps whose
+output something reads keep their prompt exactly as written, so a condition that
+parses a verdict or JSON is never disturbed. The instruction also says that an
+exact output format the prompt asks for wins.
+
+The Report at the top of a finished run shows, for a step that was asked for
+one, the text under the reply's last `## Result` (or `# Result`, `### Result`)
+heading outside code blocks when there is one, with
+**Open full report** for the whole reply; otherwise it shows the reply as
+before. The engine (`result_step_ids`, `FINAL_RESULT_SECTION`) and the browser
+demo share one fixture, `src/test/final-result.json`.
+
 ## Reading run output and findings
 
 Long stdout, stderr and agent activity use **Show full output** rather than a

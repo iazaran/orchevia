@@ -48,7 +48,7 @@ A Command or Agent step runs in its own `workingDir` when set, else in the
 workflow's `defaults.repoDir` (the project folder). With neither, it runs in the
 workflow's **workspace folder**, `<workspace root>/<Workflow name> (<id>)`, created on
 the first run (never by a dry run). The workspace root is `~/Documents/Orchevia`
-(or `~/Orchevia` without a Documents folder) unless Environment → Workspace saves
+(or `~/Orchevia` without a Documents folder) unless Settings → Connections & tools → Workspace saves
 another absolute path (`workspace.root`). The folder name keeps letters, digits,
 spaces and `-_.()+`, turns anything else into `-`, drops leading dots and is cut
 at 80 characters; `(<id>)` is the last six letters or digits of the workflow id,

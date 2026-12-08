@@ -27,16 +27,20 @@ Copilot CLI, Cursor CLI, OpenCode, Qwen Code, Google Antigravity CLI, Muse Code,
 Ollama** and more on your machine. Build a visual workflow that plans a change, pauses for your
 approval, runs your tests and asks two independent reviewers to check the diff, or one
 that drafts a blog post and has a second agent fact-check it, researches a question
-with sources, makes a set of images or cuts a video for every platform. Open Runs to
-see what each step did, which findings survived the fix round and every file the run
-made.
+with sources, makes a set of images or cuts a video for every platform. It is not
+only for developers: tell the setup what you do (YouTuber, travel agent, coach, CPO,
+salon owner) and it sets up your AI and the workflows that fit. Open Runs to read a
+short result with a table first, then what each step did and every file the run made.
 
+- **Set up for your work.** Pick what you do, or let Orchevia look at your local AI
+  CLI history if you want, and setup creates AI profiles for the subscription you have,
+  adds ready-made workflows for your job and explains what a CLI is when you need one.
 - **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
   no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 55 ready-made MCP setups — Google Workspace, Microsoft 365,
-  Slack, Notion, Jira, Shortcut, GitHub, Linear, Sentry, Canva, Hugging Face and more —
-  with sign-in steps and a check that Orchevia can see your credentials, which never
-  enter the app.
+- **Connect your stack.** 74 ready-made MCP setups — Google Workspace, Microsoft 365,
+  Slack, Notion, Jira, GitHub, Trello, ClickUp, Attio, Square, Strava, flights, weather
+  and more — with sign-in steps and a check that Orchevia can see your credentials,
+  which never enter the app.
 - **Approve, answer and give feedback.** Pause at an Approval step, answer the
   questions an AI step asks before it starts, one at a time, or give a running step
   feedback before a push or PR comment.
@@ -52,23 +56,23 @@ made.
 - **Reuse and share.** Templates, Playbooks that detect your repository's commands, and
   **n8n import and export**.
 
-**New in 0.5.3:** **answer the AI one question at a time**: an AI step can ask before
-it starts, as skills and plugins that interview you do, and Runs shows its questions
-as cards with choices, your own words or "let the AI decide", then a review before
-you send · **three templates that ask first**, including Use a Skill That Asks You
-First · **only the CLIs you have**: + New profile lists the AI CLIs found on this
-computer plus Custom CLI, and templates prefer profiles whose CLI is installed ·
-**six more AI CLIs** (Auggie, Cline, Junie, Rovo Dev, Qoder, Kilo) · **twelve more
-MCP setups** (55 in all), including Airtable, Miro, Perplexity, PostHog, Neon,
-MongoDB, Grafana and Obsidian.
+**New in 0.6.0:** **setup made for your work**: say what you do, or let Orchevia read
+your local AI CLI history only if you ask, confirm it in a short form, and get AI
+profiles for the subscription you have plus the workflows that fit · **for you on
+Home**: ready-made workflows and ideas for your job · **short results**: a run's last
+AI step ends with the outcome, the key points and a table, shown first in Runs ·
+**seven everyday templates**: YouTube Video Kit, Content Calendar, Trip Itinerary and
+Budget, Weekly Briefing, Product Spec, Customer Reply Drafts and Training Plan · **one
+"Who drafts it" choice** in Generate and Assist, and the AI you pick is the one that
+drafts · **Settings** behind a gear for AI agents, connections, Playbooks, memory and
+usage · **six more AI CLIs** (Continue, Letta Code, Pi, Hermes, Devin, OpenClaw) ·
+**nineteen more MCP setups** (74 in all), including ClickUp, Trello, Granola, Attio,
+Square, Xero, Kiwi.com flights, Open-Meteo weather and Strava.
 
-**In 0.5.2:** files of any type, with a **Browse…** button in the start form · a
-profile for every kind of work (Writer, Researcher, Analyst, Designer) · Ollama and
-six more AI CLIs · fifteen more MCP setups.
-
-**In 0.5:** memory between runs, with older runs folded into a summary when it grows ·
-a setup wizard that connects GitHub and MCP servers in place · every page uses the
-whole window. [Changelog](./CHANGELOG.md)
+**In 0.5.3:** an AI step can ask you questions before it starts, one at a time in Runs
+· + New profile lists only the AI CLIs on this computer. **In 0.5:** memory between
+runs · files of any type with **Browse…** · a profile for every kind of work.
+[Changelog](./CHANGELOG.md)
 
 <img src="./docs/images/home.webp" alt="Orchevia's Home screen: a box asking what you want done with example goals, the setup steps left, five kinds of work (software, content and marketing, research, media and design, data and operations) and recent runs." width="100%" />
 
@@ -122,7 +126,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing
 - **Linux (AppImage):** `chmod +x Orchevia-linux-x86_64.AppImage`, then run it.
 
 Orchevia tells you when a new version is ready (a banner, an Inbox entry and the
-installer link under **Environment → Updates**, where you can also turn the check
+installer link under **Settings → Connections & tools → Updates**, where you can also turn the check
 off). From v0.1.24, AppImage and macOS copies can choose **Install and restart** there:
 Orchevia downloads the signed update, checks its signature and restarts. With the apt
 repository run `sudo apt update && sudo apt upgrade`; otherwise install the new file
@@ -132,14 +136,14 @@ over the old one. Your workflows and history are kept.
 
 ## Your first workflow
 
-1. Install Orchevia, then open **Templates → First Workflow** and create a copy.
-   The starter uses a local command and an approval. It needs no account,
-   repository or agent.
-2. Choose **Dry run** to try the routing, or **Run** to execute the echo commands.
-   Open **Runs**, inspect the first step and approve to continue.
-3. When you are ready for a code change, install and sign in to an agent CLI,
-   then run **Agents → Check setup** on its profile. Start from **Implement a
-   Task**, choose your repository, and supply your actual test command.
+1. Install Orchevia. Setup opens on first launch: say what you do, pick the AI you
+   subscribe to (it shows how to install its CLI if you need it), and choose the
+   ready-made workflows to add. You can open it again from **Settings → General**.
+2. Open a workflow, choose **Run**, fill in the short form, and read the result in
+   **Runs**. **Templates → First Workflow** needs no account, repository or agent if
+   you want to try the routing first.
+3. For a code change, run **Settings → AI agents → Check setup** on a profile, start
+   from **Implement a Task**, choose your repository, and supply your real test command.
 
 [First-run guide](./docs/getting-started.md) · [Agent setup](./docs/agents.md#supported-clis) ·
 [MCP setups](./docs/integrations.md#connection-recipes) · [n8n import and export](./docs/integrations.md#n8n-import-and-export)
@@ -190,7 +194,7 @@ CLI, model, effort and permission level. Missing CLIs show their install command
 <tr>
 <td width="50%" valign="top">
 
-**Connect tools in one form.** Pick one of 55 MCP setups: it fills in the command, shows
+**Connect tools in one form.** Pick one of 74 MCP setups: it fills in the command, shows
 how to sign in, writes the `export` lines for your shell and lists the tools to call.
 
 <img src="./docs/images/mcp-setups.webp" alt="The Add an MCP server picker with category filters including Apps and releases, and tiles for Google Workspace, Microsoft 365, Slack, Notion, Jira and Confluence, GitHub, GitLab, Linear and Shortcut with sign-in, read-only and Ticket steps badges." />
@@ -211,7 +215,8 @@ canvas, or import an n8n workflow. Every conversion lists what changed.
 
 <img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="The Generate workflow dialog: a goal describing a ticket-to-PR flow, a repository directory, and a preview listing 12 steps, 4 risk categories, one setup item, the compiler notes and the proposed steps." />
 
-1. Open **Workflows → ✦ Generate**, pick a configured agent profile, and optionally point it at
+1. Open **Workflows → ✦ Generate**, choose **Who drafts it** (an AI profile, or the AI CLI you
+   use), and optionally point it at
    a repository so the draft uses your real paths and conventions. The AI is asked to
    inspect it without changing anything, but it runs with that profile's permissions.
 2. Write the goal like a short spec. Name the agents, the commands that prove the change
@@ -244,11 +249,15 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   timeouts and typed workflow inputs.
 - **Agent profiles.** Model, working directory and setup checks per profile for Claude
   Code, Codex, Gemini CLI, Google Antigravity CLI, OpenCode and Muse Code, plus
-  one-click Custom CLI setups for twenty more, including GitHub Copilot CLI, Cursor
+  one-click Custom CLI setups for twenty-six more, including GitHub Copilot CLI, Cursor
   CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI, Ollama, Auggie, Cline, Junie, Rovo Dev,
-  Qoder and Kilo. + New profile offers the CLIs found on this computer. Claude Code
+  Qoder, Kilo, Continue, Letta Code, Pi, Hermes, Devin and OpenClaw. + New profile
+  offers the CLIs found on this computer. Claude Code
   and Codex also support managed sessions and structured run activity.
   [Supported CLI capabilities](./docs/agents.md#supported-clis)
+- **Short results first.** A run's last AI step ends its reply with a short result: the
+  outcome in bold, what matters in a few points and a table when it compares or lists
+  things. Runs shows it at the top; the full reply is one click away.
 - **Readable runs.** Step cards built from what the CLI reported: files changed, test
   results from the runner's own exit code and summary, failed commands, the agent's
   task list and what it is doing now. Text the agent wrote about itself is labelled as
@@ -265,11 +274,13 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   rerun after it. Feedback that arrives after publishing is recorded, never applied.
 - **Integrations.** Safe Git operations (dirty or lossy states refused), GitHub through
   your own `gh` (draft PRs, waiting for CI, Actions runs with their artifacts, issues as
-  tickets, comments), and 55 ready-made MCP setups for Jira, Shortcut,
+  tickets, comments), and 74 ready-made MCP setups for Jira, Shortcut,
   Slack, Google Workspace, Microsoft 365, Notion, GitHub, Linear, Sentry, Firebase,
   Netlify, Vercel, Lovable, mobile devices, Maestro, Canva, Hugging Face, Replicate,
-  MarkItDown, Zapier, Airtable, Miro, Perplexity, PostHog, Grafana, Obsidian, web
-  research, docs and data tools, with **Check server**
+  MarkItDown, Zapier, Airtable, Miro, Perplexity, PostHog, Grafana, Obsidian, ClickUp,
+  Trello, Calendly, Granola, Fireflies, Excel, Attio, Pipedrive, Klaviyo, Google
+  Analytics, Square, Xero, Kiwi.com flights, Airbnb search, Open-Meteo, Strava,
+  YouTube transcripts, DuckDuckGo, Apify, web research, docs and data tools, with **Check server**
   to test one before a workflow depends on it. Steps that push, open pull requests,
   comment, deploy or upload to an app store are marked as publishing.
 - **n8n import and export.** Commands, Git and GitHub steps, agents, conditions,
@@ -278,8 +289,8 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 - **Local automation.** Durable schedules, PR review and feedback watchers with bot-loop
   guards, a notification inbox, and opt-in background mode. Schedules that write need a
   per-schedule trust opt-in.
-- **Templates and Playbooks.** Twenty-four built-in templates for code, content,
-  research, media and data (three use MCP), searchable by kind, versioned JSON import
+- **Templates and Playbooks.** Thirty-one built-in templates for code, business and
+  daily work, content, research, media and data (three use MCP), searchable by kind, versioned JSON import
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,
   Makefile, go.mod, pyproject.toml and more.
@@ -305,6 +316,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 | A blog post or launch         | Outline → Draft → Fact-check loop → Approve → Social posts      | A topic and notes; files land in the workspace                                       |
 | A research question           | Research with sources → Second agent checks every source        | Agent web search allowed                                                             |
 | Images or a video             | Prompts → Approve → Images · or FFmpeg cuts → Captions          | Codex for images (ChatGPT plan), FFmpeg for video                                    |
+| A trip, a week, a customer    | Research → Plan with tables · or one step that drafts replies   | Destination, notes or messages; files land in the workspace                          |
 
 Keep commits, pushes, comments and PR creation explicit in the graph. A review or a
 passing test never merges anything unless you add that write step.

@@ -6,7 +6,7 @@ in Orchevia itself.
 
 ## How Orchevia finds local AI CLIs
 
-- Environment looks for the supported executables, `git` and `gh` on your login
+- Settings → Connections & tools looks for the supported executables, `git` and `gh` on your login
   shell's `PATH`, then runs `<exe> --version` to show availability. Install and
   sign in through the CLI, then choose **Re-detect**.
 - If a CLI disappears later, profiles that use it are preserved and show
@@ -34,7 +34,7 @@ in Orchevia itself.
 | OpenCode               | `opencode`      | [Install](https://opencode.ai/docs/) and use `/connect` to configure a model provider.                                                             |
 | Custom CLI             | Your executable | Set its full path and list any arguments before the prompt.                                                                                        |
 
-**Agents** lists each supported CLI with its install command (or the version it
+**Settings → AI agents** lists each supported CLI with its install command (or the version it
 found) and a **Create profile** button. Install commands checked in November 2026:
 `curl -fsSL https://claude.ai/install.sh | bash`, `npm install -g @openai/codex`,
 `curl -fsSL https://dev.meta.ai/install.sh | bash`,
@@ -45,7 +45,7 @@ once and trust it.
 
 ### More CLIs through the Custom CLI adapter
 
-**Agents → More AI CLIs** prefills a Custom CLI profile for each of these.
+**Settings → AI agents → More AI CLIs** prefills a Custom CLI profile for each of these.
 Orchevia passes the extra arguments, then the prompt as the last argument; review
 the profile, save it and use **Check setup**.
 
@@ -71,15 +71,23 @@ the profile, save it and use **Check setup**.
 | Rovo Dev CLI       | `acli`     | `rovodev run`                               | Needs Rovo Dev credits. Add `--yolo` after `run` to skip asking.  |
 | Qoder CLI          | `qoder`    | `-p`                                        | Older installs use `qodercli`. Add `--yolo` to allow everything.  |
 | Kilo CLI           | `kilo`     | `run`                                       | Add `--auto` after `run` to let it act. Leave Model empty.        |
+| Continue CLI       | `cn`       | `-p`                                        | Add `--allow Write --allow Edit` to edit, or `--auto`.            |
+| Letta Code         | `letta`    | `-p`                                        | Add `--permission-mode acceptEdits` to edit, or `--yolo`.         |
+| Pi                 | `pi`       | `-p`                                        | Acts without asking; add `--tools read` to only read.             |
+| Hermes Agent       | `hermes`   | `-z`                                        | Final answer only. Add `--yolo` before `-z` to skip asking.       |
+| Devin CLI          | `devin`    | `-p --`                                     | Needs a Devin account; trust the folder once by running `devin`.  |
+| OpenClaw           | `openclaw` | `agent exec`                                | Runs commands without asking. Leave Model empty.                  |
 
 A Custom CLI adds `--model <m>` before the extra arguments when Model is set, so
 leave Model empty for CLIs whose model flag belongs after a subcommand (Goose,
-Kiro CLI, Ollama, Crush, Factory Droid, Rovo Dev, Kilo). The closing `--` on Ollama, LLM and Crush
+Kiro CLI, Ollama, Crush, Factory Droid, Rovo Dev, Kilo, Hermes, OpenClaw). The closing `--` on Ollama, LLM and Crush
 keeps a prompt that starts with a dash from reading as a flag. Ollama and LLM only answer in text: they
 cannot read or write files, so use them for steps whose answer is the output, such
 as a draft, a summary or a translation of pasted text. These commands were checked
 against each project's documentation in December 2026; Auggie, Cline, Junie, Rovo
-Dev, Qoder and Kilo arrived in 0.5.3.
+Dev, Qoder and Kilo arrived in 0.5.3, and Continue, Letta Code, Pi, Hermes, Devin and
+OpenClaw in 0.6.0. ForgeCode is left out: Atlassian's Forge CLI installs a program
+with the same name (`forge`), so finding it on `PATH` could pick the wrong one.
 
 Every CLI starts with `PWD` set to the step's working folder. OpenCode reads its
 project folder from `PWD`; before 0.3.1 it could run in Orchevia's own folder.
@@ -108,7 +116,7 @@ A profile is a persisted, inspectable recipe for invoking one CLI:
 | Permissions            | App default (the default), the CLI's settings, Allowed tools (Claude Code), or Full access; see [Tool permissions](#tool-permissions) |
 | Role                   | Optional default mapping for template steps of one kind of work; see [Roles](#roles)                                                  |
 
-Manage profiles in the **Agents** tab: create, rename, reconfigure, **Test** (probes the
+Manage profiles under **Settings → AI agents**: create, rename, reconfigure, **Test** (probes the
 CLI without running a workflow), or delete (workflows referencing it fail validation
 until remapped).
 
@@ -134,7 +142,7 @@ role when you use a template, and for each step on the canvas.
 Writer, Researcher, Analyst and Designer arrived in 0.5.2. Until a profile takes
 one of them, its steps use your Maker (`implementation`) profile, then your General
 purpose one, which is what those template steps used before; so a setup from an
-earlier version runs every template unchanged. **Agents → Profiles for every kind
+earlier version runs every template unchanged. **Settings → AI agents → Profiles for every kind
 of work** adds the missing ones on the CLIs you have.
 
 ## Configure a profile
@@ -146,7 +154,7 @@ of work** adds the missing ones on the CLIs you have.
    even when the app is launched from the desktop menu. When Orchevia is started from
    a terminal it keeps that terminal's `PATH` (including `nvm use` changes). Set the
    profile's executable to a full path to bypass lookup.
-2. In Orchevia: Agents → + New profile → pick the CLI → optionally set model,
+2. In Orchevia: Settings → AI agents → + New profile → pick the CLI → optionally set model,
    working-directory mode, and timeout.
 3. Add an **AI Agent** node in a workflow, pick the profile, write the prompt, and
    run explicitly with ▶ Run. Use **Preview agent command** to see the exact argv.
@@ -201,7 +209,7 @@ sessions.
 
 ### Agent permissions (app-wide)
 
-**Environment → Agent permissions** holds one choice for every profile at the
+**Settings → Connections & tools → Agent permissions** holds one choice for every profile at the
 **App default** level, which is what new profiles and every profile saved without
 an explicit level use:
 
@@ -261,7 +269,7 @@ set permissions themselves (`--permission-mode`, `--allowedTools`,
 A workflow step runs your own Claude Code or Codex, so it already loads what you set
 up for them: Claude Code its MCP servers, claude.ai connectors, skills, plugins and
 `~/.claude/CLAUDE.md`; Codex its MCP servers, plugins and `~/.codex/AGENTS.md`. Two
-things do not carry over to a headless run on their own, and **Environment → Agents
+things do not carry over to a headless run on their own, and **Settings → Connections & tools → Agents
 → Abilities from your own setup** (also the setup wizard's **Abilities** step)
 decides them once:
 
