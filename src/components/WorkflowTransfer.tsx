@@ -10,6 +10,7 @@ import { JsonEditor, JsonView } from './JsonEditor';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
+import { offerMissingHelpers } from './MissingHelpers';
 
 type Direction = 'export' | 'import';
 type Format = 'orchevia' | 'n8n';
@@ -82,6 +83,7 @@ export function WorkflowTransfer({
     setImportError(null);
     void (async () => {
       try {
+        const helpers = await offerMissingHelpers(prepared.json);
         const decoded = await getBackend().decodeWorkflowDocument(prepared.json);
         const positions = arrangeWorkflowPositions(decoded.nodes, decoded.edges);
         // Always a new workflow, even when Advanced JSON carries an existing id.
@@ -93,7 +95,15 @@ export function WorkflowTransfer({
             position: positions[node.id] ?? node.position,
           })),
         };
-        await onImport(arranged, prepared.notes);
+        await onImport(
+          arranged,
+          helpers.length === 0
+            ? prepared.notes
+            : [
+                ...prepared.notes,
+                `Created ${helpers.length === 1 ? 'the AI helper' : 'AI helpers'} ${helpers.join(', ')}.`,
+              ],
+        );
       } catch (err) {
         setImportError(errorMessage(err));
       } finally {

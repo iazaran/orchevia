@@ -58,6 +58,7 @@ import { Segmented } from './Segmented';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { WorkflowTransfer } from './WorkflowTransfer';
 import { MenuButton } from './Menu';
+import { offerMissingHelpers } from './MissingHelpers';
 
 function explainGenerationError(raw: string): string {
   if (raw.includes('Ticket nodes need a ticketKey')) {
@@ -407,6 +408,7 @@ export function WorkflowsView(): React.JSX.Element {
     void (async () => {
       try {
         const backend = getBackend();
+        const helpers = await offerMissingHelpers(jsonText);
         const parsed = await backend.decodeWorkflowDocument(
           jsonText,
           jsonBase ?? undefined,
@@ -431,10 +433,14 @@ export function WorkflowsView(): React.JSX.Element {
         selectWorkflow(stored.id);
         setValidation(issues);
         setJsonModal(false);
+        const made =
+          helpers.length === 0
+            ? ''
+            : ` Created ${helpers.length === 1 ? 'the AI helper' : 'AI helpers'} ${helpers.join(', ')}.`;
         setRunMessage(
           issues.length === 0
-            ? `Saved '${stored.name}' from JSON — validation clean.`
-            : `Saved '${stored.name}' from JSON with ${String(issues.length)} validation note${issues.length === 1 ? '' : 's'}.`,
+            ? `Saved '${stored.name}' from JSON — validation clean.${made}`
+            : `Saved '${stored.name}' from JSON with ${String(issues.length)} validation note${issues.length === 1 ? '' : 's'}.${made}`,
           issues.length === 0 ? 'info' : 'warn',
         );
       } catch (err) {

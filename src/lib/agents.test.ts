@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import profileNameRoles from '../test/profile-name-roles.json';
 import {
+  adapterFromProfileName,
+  roleFromProfileName,
   createDefaultProfile,
   profileInstalled,
   resolveRoleDefaults,
@@ -687,5 +690,20 @@ describe('profile permissions', () => {
     expect(hasFullAccess({ ...codex, extraArgs: ['--sandbox', 'workspace-write'] })).toBe(
       false,
     );
+  });
+});
+
+describe('helper names (mirror of agents.rs)', () => {
+  it('say the role they serve, as Rust reads them', () => {
+    for (const [name, role] of profileNameRoles.cases as [string, string | null][]) {
+      expect(roleFromProfileName(name), name).toBe(role);
+    }
+  });
+  it('say the CLI they run on, including names from before v0.5.2', () => {
+    expect(adapterFromProfileName('Claude Code — Analyst')).toBe('claude');
+    expect(adapterFromProfileName('Claude — Implementation')).toBe('claude');
+    expect(adapterFromProfileName('Codex — Deep review')).toBe('codex');
+    expect(adapterFromProfileName('Analyst')).toBeNull();
+    expect(adapterFromProfileName('Nobody — Analyst')).toBeNull();
   });
 });

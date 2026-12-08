@@ -5,6 +5,8 @@ export interface ConfirmOptions {
   title: string;
   message: string;
   confirmLabel?: string;
+  /** What the button that says no reads; Cancel unless given. */
+  cancelLabel?: string;
   danger?: boolean;
 }
 
@@ -71,7 +73,7 @@ export function ConfirmHost(): React.JSX.Element | null {
           style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}
         >
           <button className="btn" onClick={() => close(false)}>
-            Cancel
+            {opts.cancelLabel ?? 'Cancel'}
           </button>
           <button
             className={opts.danger === true ? 'btn btn-danger' : 'btn btn-primary'}

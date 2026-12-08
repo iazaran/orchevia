@@ -1,6 +1,6 @@
 //! Lossless developer documents over the existing runtime workflow model.
 use crate::{
-    agents::{resolve_profile_name, AgentProfile},
+    agents::{find_profile_by_name, role_from_profile_name, AgentProfile},
     workflow::*,
 };
 use serde::{Deserialize, Serialize};
@@ -449,16 +449,39 @@ pub fn import_document(
         if n.kind != NodeKind::Agent && (n.role.is_some() || n.profile_name.is_some()) {
             return Err("Profile/role selection is only valid on Agent nodes.".into());
         }
-        if let Some(name) = n.profile_name {
-            config.agent_profile_id = Some(resolve_profile_name(&name, profiles)?);
-        } else if let Some(role) = n.role {
-            if !is_known_role(&role) {
-                return Err(format!("Unknown agent role '{role}'."));
-            }
-            if let Some(id) = role_map.get(&role) {
-                config.agent_profile_id = Some(id.clone());
-            } else {
-                config.agent_role = Some(role);
+        // A named helper wins. One this computer does not have falls back to
+        // the step's role, or the role its name says (`Claude Code — Analyst`),
+        // so a workflow from another computer or an older setup still opens.
+        let named = match &n.profile_name {
+            Some(name) => find_profile_by_name(name, profiles)?,
+            None => None,
+        };
+        if let Some(id) = named {
+            config.agent_profile_id = Some(id);
+        } else {
+            let role = n.role.clone().or_else(|| {
+                n.profile_name
+                    .as_deref()
+                    .and_then(role_from_profile_name)
+                    .map(str::to_string)
+            });
+            match (role, &n.profile_name) {
+                (Some(role), _) => {
+                    if !is_known_role(&role) {
+                        return Err(format!("Unknown agent role '{role}'."));
+                    }
+                    if let Some(id) = role_map.get(&role) {
+                        config.agent_profile_id = Some(id.clone());
+                    } else {
+                        config.agent_role = Some(role);
+                    }
+                }
+                (None, Some(name)) => {
+                    return Err(format!(
+                        "No AI helper named '{name}', and the step has no role. Add the helper in Settings → AI agents, or give the step a \"role\"."
+                    ));
+                }
+                (None, None) => {}
             }
         }
         let id = ids[&n.key].clone();
@@ -784,6 +807,46 @@ mod tests {
         .unwrap();
         assert_eq!(decoded, wf);
     }
+    #[test]
+    fn a_helper_this_computer_lacks_falls_back_to_a_role() {
+        let doc = |node: serde_json::Value| {
+            json!({"version":1,"name":"Old","nodes":[
+                {"key":"start","type":"start","config":{}},
+                node,
+                {"key":"end","type":"end","config":{}}
+            ],"edges":[{"from":"start","to":"a"},{"from":"a","to":"end"}]})
+            .to_string()
+        };
+        let import = |text: &str, roles: &HashMap<String, String>| {
+            import_document(text, None, &HashMap::new(), &[], roles, "wf")
+        };
+        let agent = |wf: &Workflow| wf.nodes[1].config.clone();
+        // The role its name says, when the step gives none.
+        let named = doc(
+            json!({"key":"a","type":"agent","profileName":"Claude Code — Analyst","config":{"prompt":"x"}}),
+        );
+        let wf = import(&named, &HashMap::new()).unwrap();
+        assert_eq!(agent(&wf).agent_role.as_deref(), Some("analyst"));
+        assert_eq!(agent(&wf).agent_profile_id, None);
+        // The step's own role wins over the name, and maps through the role map.
+        let both = doc(
+            json!({"key":"a","type":"agent","profileName":"Claude Code — Analyst","role":"writer","config":{"prompt":"x"}}),
+        );
+        let roles = HashMap::from([("writer".to_string(), "p-writer".to_string())]);
+        let wf = import(&both, &roles).unwrap();
+        assert_eq!(agent(&wf).agent_profile_id.as_deref(), Some("p-writer"));
+        assert_eq!(agent(&wf).agent_role, None);
+        // A name that says no role, on a step without one, still explains itself.
+        let unknown = doc(
+            json!({"key":"a","type":"agent","profileName":"Reviewer bot","config":{"prompt":"x"}}),
+        );
+        let error = import(&unknown, &HashMap::new()).unwrap_err();
+        assert!(
+            error.contains("No AI helper named 'Reviewer bot'"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn rejects_duplicate_keys_unknown_fields_and_dangling_references() {
         for nodes in [

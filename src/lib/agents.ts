@@ -871,6 +871,54 @@ export function roleProfileName(adapter: AdapterKind, role: string): string {
 }
 
 /**
+ * Every way Orchevia has named a role in the helpers it made: today's labels
+ * (`Maker`, `Quick reviewer`), the ones before v0.5.2 (`Implementation`,
+ * `Fast review`) and the role ids, compared without case, spaces or dashes.
+ * Mirrors `ROLE_NAME_ALIASES` in `agents.rs`.
+ */
+const ROLE_NAME_ALIASES: readonly (readonly [WellKnownRole, readonly string[]])[] = [
+  ['planning', ['planning', 'planner', 'plan']],
+  ['implementation', ['implementation', 'maker', 'implementer', 'builder']],
+  ['fastReview', ['fastreview', 'quickreviewer', 'quickreview', 'fastreviewer']],
+  ['deepReview', ['deepreview', 'thoroughreviewer', 'thoroughreview', 'deepreviewer']],
+  ['writer', ['writer', 'writing']],
+  ['researcher', ['researcher', 'research']],
+  ['analyst', ['analyst', 'analysis', 'dataanalyst']],
+  ['designer', ['designer', 'design']],
+  ['workflowGenerator', ['workflowgenerator']],
+  ['workflowAssistance', ['workflowassistance']],
+  ['generalPurpose', ['generalpurpose', 'general']],
+];
+
+/**
+ * The role a helper's name says it serves. Orchevia names the helpers it
+ * makes `<CLI> — <role>` (`Claude Code — Analyst`), so a workflow that names a
+ * helper this computer does not have can still run on one for that role.
+ * Mirrors `role_from_profile_name` (pinned by `src/test/profile-name-roles.json`).
+ */
+export function roleFromProfileName(name: string): WellKnownRole | null {
+  const tail = name.split('—').pop() ?? name;
+  const key = tail.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  if (key === '') return null;
+  return ROLE_NAME_ALIASES.find(([, names]) => names.includes(key))?.[0] ?? null;
+}
+
+/** The CLI a helper's name starts with (`Claude Code — Analyst` → claude). */
+export function adapterFromProfileName(name: string): AdapterKind | null {
+  if (!name.includes('—')) return null;
+  const head = (name.split('—')[0] ?? '').trim().toLowerCase();
+  if (head === '') return null;
+  const exact = ADAPTER_KINDS.find((id) => ADAPTERS[id].name.toLowerCase() === head);
+  if (exact !== undefined) return exact;
+  // Helpers made before v0.5.2 were named `Claude — …` for Claude Code.
+  return (
+    ADAPTER_KINDS.find(
+      (id) => id !== 'custom' && ADAPTERS[id].name.toLowerCase().startsWith(`${head} `),
+    ) ?? null
+  );
+}
+
+/**
  * `name`, or `name (2)`, `name (3)`… when another profile already uses it
  * (case and spaces ignored), so two profiles never read the same in a picker.
  */
