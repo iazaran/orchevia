@@ -291,6 +291,7 @@ fn main() {
             commands::preview_agent_command,
             commands::check_agent_setup,
             commands::detect_agent_abilities,
+            commands::scan_work_signals,
             commands::install_update,
             commands::list_known_folders,
             commands::git_current_branch,

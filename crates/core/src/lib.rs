@@ -36,6 +36,7 @@ pub mod tools;
 pub mod trust;
 pub mod updates;
 pub mod usage;
+pub mod work_signals;
 pub mod workflow;
 pub mod workspace;
 

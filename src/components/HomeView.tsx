@@ -34,6 +34,15 @@ import {
   type UsageSummary,
 } from '../lib/usage';
 import type { StoredRun, Workflow } from '../lib/workflow';
+import {
+  PERSONAL_SETTING,
+  WORK_ROLES,
+  parsePersonalProfile,
+  recommendFor,
+  type PersonalProfile,
+} from '../lib/personal';
+import { readLocal, writeLocal } from '../lib/storage';
+import { CloseButton } from './CloseButton';
 
 /** Goals a first-time visitor can start from with one click. */
 export const EXAMPLE_GOALS = [
@@ -45,6 +54,7 @@ export const EXAMPLE_GOALS = [
 
 const DOMAIN_ICON: Record<TemplateDomain, IconName> = {
   software: 'code',
+  business: 'briefcase',
   content: 'file',
   research: 'search',
   media: 'image',
@@ -343,6 +353,163 @@ function ActivityChart({ days }: { days: ActivityDay[] }): React.JSX.Element {
  * this week's activity and this month's usage, then start from a kind of work
  * or get back to your workflows.
  */
+const FOR_YOU_DISMISSED = 'orchevia.forYou.dismissed.v1';
+
+/**
+ * What the person told setup about their work, read again whenever the
+ * setup wizard closes: undefined while reading, null when nothing is saved.
+ */
+function usePersonalProfile(): PersonalProfile | null | undefined {
+  const wizardOpen = useAppStore((s) => s.wizardOpen);
+  const [profile, setProfile] = useState<PersonalProfile | null | undefined>(undefined);
+  useEffect(() => {
+    if (wizardOpen) return;
+    let alive = true;
+    getBackend()
+      .getSetting(PERSONAL_SETTING)
+      .then((raw) => {
+        if (alive) setProfile(parsePersonalProfile(raw));
+      })
+      .catch(() => {
+        if (alive) setProfile(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [wizardOpen]);
+  return profile;
+}
+
+/**
+ * "For you": ideas the person's own AI builds into workflows and ready-made
+ * workflows that fit their work; before setup knows their work, an offer to
+ * tell it.
+ */
+function ForYou({
+  onDraft,
+}: {
+  onDraft: (goal: string) => void;
+}): React.JSX.Element | null {
+  const profile = usePersonalProfile();
+  const workflows = useAppStore((s) => s.workflows);
+  const builtinTemplates = useAppStore((s) => s.builtinTemplates);
+  const setView = useAppStore((s) => s.setView);
+  const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const setTemplateDomain = useAppStore((s) => s.setTemplateDomain);
+  const setTemplateQuery = useAppStore((s) => s.setTemplateQuery);
+  const [dismissed, setDismissed] = useState(() => readLocal(FOR_YOU_DISMISSED) === '1');
+  if (profile === undefined) return null;
+  if (profile === null || profile.roles.length + profile.tasks.length === 0) {
+    if (dismissed) return null;
+    return (
+      <section
+        className="home-card home-for-you is-offer has-dismiss"
+        aria-labelledby="home-for-you-title"
+      >
+        <CloseButton
+          variant="card"
+          label="Dismiss personal setup"
+          onClose={() => {
+            writeLocal(FOR_YOU_DISMISSED, '1');
+            setDismissed(true);
+          }}
+        />
+        <div className="home-for-you-offer">
+          <span className="home-for-you-icon" aria-hidden="true">
+            <Icon name="sparkle" />
+          </span>
+          <div>
+            <h2 id="home-for-you-title" className="section-title">
+              Make Orchevia yours
+            </h2>
+            <p className="field-hint">
+              Tell it what you do (YouTuber, tour leader, salon owner, developer…) and get
+              AI helpers and workflows that fit, in about three minutes.
+            </p>
+          </div>
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setWizardOpen(true);
+            }}
+          >
+            Personalize
+          </button>
+        </div>
+      </section>
+    );
+  }
+  const recs = recommendFor(profile);
+  const ideas = (profile.ideas.length > 0 ? profile.ideas : recs.ideas).slice(0, 4);
+  const names = new Set(workflows.map((w) => w.name));
+  const ready = recs.templates
+    .map((id) => builtinTemplates.find((t) => t.id === id))
+    .filter((t): t is NonNullable<typeof t> => t !== undefined && !names.has(t.name))
+    .slice(0, 4);
+  const kinds = profile.roles
+    .map((id) => WORK_ROLES.find((r) => r.id === id)?.label)
+    .filter((label): label is string => label !== undefined);
+  return (
+    <section className="home-card home-for-you" aria-labelledby="home-for-you-title">
+      <div className="home-card-head">
+        <h2 id="home-for-you-title" className="section-title">
+          For you{kinds.length > 0 ? ` · ${kinds.join(', ')}` : ''}
+        </h2>
+        <button
+          className="btn btn-ghost"
+          onClick={() => {
+            setWizardOpen(true);
+          }}
+        >
+          Change
+        </button>
+      </div>
+      {ideas.length > 0 && (
+        <ul className="home-ideas" aria-label="Ideas your AI can build">
+          {ideas.map((idea) => (
+            <li key={idea}>
+              <Icon name="wand" size={16} />
+              <span>{idea}</span>
+              <button
+                className="btn"
+                aria-label={`Build: ${idea}`}
+                onClick={() => {
+                  onDraft(idea);
+                }}
+              >
+                Build
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {ready.length > 0 && (
+        <div className="home-for-you-ready">
+          <span className="field-hint">Ready to add:</span>
+          {ready.map((template) => (
+            <button
+              key={template.id}
+              type="button"
+              className="filter-chip"
+              onClick={() => {
+                setTemplateDomain('all');
+                setTemplateQuery(template.name);
+                setView('templates');
+              }}
+            >
+              {template.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="field-hint home-for-you-note">
+        Build asks your own AI to draft the workflow (about five minutes); you review it
+        before anything runs.
+      </p>
+    </section>
+  );
+}
+
 export function HomeView(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
   const runs = useAppStore((s) => s.runs);
@@ -725,6 +892,8 @@ export function HomeView(): React.JSX.Element {
             ))}
           </div>
         </section>
+
+        <ForYou onDraft={draft} />
 
         {setupLeft > 0 && (
           <section className="home-card home-setup" aria-labelledby="home-setup-title">

@@ -1,0 +1,1098 @@
+{
+  "topics": [
+    {
+      "id": "code",
+      "label": "Build and fix software",
+      "keywords": [
+        "code",
+        "bug",
+        "bugs",
+        "function",
+        "refactor",
+        "compile",
+        "build",
+        "api",
+        "endpoint",
+        "typescript",
+        "javascript",
+        "python",
+        "rust",
+        "golang",
+        "java",
+        "php",
+        "react",
+        "component",
+        "commit",
+        "merge",
+        "branch",
+        "pull request",
+        "stack trace",
+        "exception",
+        "npm",
+        "cargo",
+        "database",
+        "migration",
+        "frontend",
+        "backend",
+        "repo",
+        "repository",
+        "unit test",
+        "tests",
+        "regression",
+        "class",
+        "module",
+        "error"
+      ],
+      "programs": [
+        "git",
+        "npm",
+        "pnpm",
+        "yarn",
+        "bun",
+        "cargo",
+        "go",
+        "node",
+        "python",
+        "python3",
+        "pip",
+        "pip3",
+        "uv",
+        "make",
+        "cmake",
+        "gcc",
+        "clang",
+        "rustc",
+        "tsc",
+        "mvn",
+        "gradle",
+        "dotnet",
+        "php",
+        "composer",
+        "ruby",
+        "bundle",
+        "rails",
+        "pytest",
+        "jest",
+        "vitest",
+        "deno",
+        "java",
+        "swift",
+        "xcodebuild",
+        "flutter",
+        "code",
+        "nvim",
+        "vim"
+      ]
+    },
+    {
+      "id": "review",
+      "label": "Review and check work",
+      "keywords": [
+        "review",
+        "reviewer",
+        "code review",
+        "audit",
+        "quality",
+        "security",
+        "vulnerability",
+        "lint",
+        "coverage",
+        "qa",
+        "proofread",
+        "fact-check",
+        "fact check"
+      ],
+      "programs": ["gh", "glab", "semgrep"]
+    },
+    {
+      "id": "devops",
+      "label": "Servers, cloud and DevOps",
+      "keywords": [
+        "kubernetes",
+        "k8s",
+        "terraform",
+        "aws",
+        "gcp",
+        "azure",
+        "cloud",
+        "server",
+        "nginx",
+        "pipeline",
+        "deploy",
+        "deployment",
+        "docker",
+        "container",
+        "helm",
+        "monitoring",
+        "incident",
+        "outage",
+        "ci"
+      ],
+      "programs": [
+        "kubectl",
+        "helm",
+        "terraform",
+        "aws",
+        "gcloud",
+        "az",
+        "ssh",
+        "scp",
+        "ansible",
+        "docker",
+        "systemctl",
+        "journalctl",
+        "podman"
+      ]
+    },
+    {
+      "id": "data",
+      "label": "Data, spreadsheets and reports",
+      "keywords": [
+        "spreadsheet",
+        "excel",
+        "csv",
+        "sheet",
+        "sheets",
+        "chart",
+        "dashboard",
+        "kpi",
+        "kpis",
+        "metric",
+        "metrics",
+        "analysis",
+        "analyze",
+        "analyse",
+        "sql",
+        "pandas",
+        "forecast",
+        "statistics",
+        "trend",
+        "trends",
+        "pivot"
+      ],
+      "programs": ["psql", "mysql", "sqlite3", "duckdb", "jupyter", "rscript", "csvsql"]
+    },
+    {
+      "id": "writing",
+      "label": "Write and edit text",
+      "keywords": [
+        "write",
+        "writing",
+        "draft",
+        "rewrite",
+        "edit",
+        "blog",
+        "article",
+        "essay",
+        "copy",
+        "copywriting",
+        "newsletter",
+        "story",
+        "tone",
+        "grammar",
+        "paragraph",
+        "headline",
+        "translate",
+        "translation"
+      ],
+      "programs": ["pandoc"]
+    },
+    {
+      "id": "marketing",
+      "label": "Marketing and social media",
+      "keywords": [
+        "marketing",
+        "campaign",
+        "seo",
+        "social media",
+        "instagram",
+        "tiktok",
+        "linkedin",
+        "facebook",
+        "ads",
+        "brand",
+        "audience",
+        "engagement",
+        "hashtag",
+        "hashtags",
+        "influencer",
+        "landing page",
+        "conversion",
+        "funnel",
+        "launch",
+        "caption",
+        "captions"
+      ],
+      "programs": []
+    },
+    {
+      "id": "video",
+      "label": "Video, YouTube and podcasts",
+      "keywords": [
+        "youtube",
+        "video",
+        "videos",
+        "script",
+        "thumbnail",
+        "thumbnails",
+        "channel",
+        "subscribers",
+        "shorts",
+        "reel",
+        "reels",
+        "transcript",
+        "subtitle",
+        "subtitles",
+        "podcast",
+        "episode",
+        "b-roll",
+        "vlog",
+        "editing"
+      ],
+      "programs": [
+        "ffmpeg",
+        "ffprobe",
+        "yt-dlp",
+        "youtube-dl",
+        "obs",
+        "handbrake",
+        "whisper",
+        "mpv",
+        "vlc"
+      ]
+    },
+    {
+      "id": "design",
+      "label": "Images and design",
+      "keywords": [
+        "image",
+        "images",
+        "design",
+        "logo",
+        "banner",
+        "illustration",
+        "photo",
+        "photos",
+        "canva",
+        "figma",
+        "mockup",
+        "poster",
+        "icon",
+        "icons",
+        "palette",
+        "font",
+        "layout"
+      ],
+      "programs": ["convert", "magick", "inkscape", "gimp", "exiftool", "krita"]
+    },
+    {
+      "id": "research",
+      "label": "Research and summaries",
+      "keywords": [
+        "research",
+        "sources",
+        "source",
+        "compare",
+        "comparison",
+        "summarize",
+        "summarise",
+        "summary",
+        "study",
+        "paper",
+        "papers",
+        "literature",
+        "competitor",
+        "competitors",
+        "market research",
+        "evidence",
+        "citation",
+        "citations",
+        "survey"
+      ],
+      "programs": []
+    },
+    {
+      "id": "communication",
+      "label": "Email, messages and meetings",
+      "keywords": [
+        "email",
+        "emails",
+        "reply",
+        "respond",
+        "message",
+        "messages",
+        "inbox",
+        "follow up",
+        "follow-up",
+        "slack",
+        "whatsapp",
+        "letter",
+        "meeting",
+        "meetings",
+        "calendar",
+        "agenda",
+        "minutes"
+      ],
+      "programs": []
+    },
+    {
+      "id": "planning",
+      "label": "Plans, specs and roadmaps",
+      "keywords": [
+        "plan",
+        "planning",
+        "roadmap",
+        "prd",
+        "spec",
+        "specification",
+        "requirements",
+        "user story",
+        "user stories",
+        "feature",
+        "features",
+        "priorities",
+        "prioritize",
+        "okr",
+        "okrs",
+        "strategy",
+        "backlog",
+        "sprint",
+        "milestone",
+        "product"
+      ],
+      "programs": []
+    },
+    {
+      "id": "management",
+      "label": "Lead a team or a business",
+      "keywords": [
+        "team",
+        "hire",
+        "hiring",
+        "interview",
+        "candidate",
+        "budget",
+        "board",
+        "investor",
+        "investors",
+        "pitch",
+        "revenue",
+        "profit",
+        "pricing",
+        "contract",
+        "vendor",
+        "weekly update",
+        "headcount",
+        "performance review",
+        "company"
+      ],
+      "programs": []
+    },
+    {
+      "id": "sales",
+      "label": "Sales and clients",
+      "keywords": [
+        "sales",
+        "lead",
+        "leads",
+        "prospect",
+        "prospects",
+        "crm",
+        "deal",
+        "deals",
+        "quote",
+        "proposal",
+        "client",
+        "clients",
+        "outreach",
+        "cold email",
+        "demo",
+        "hubspot",
+        "salesforce"
+      ],
+      "programs": []
+    },
+    {
+      "id": "support",
+      "label": "Customer support",
+      "keywords": [
+        "support",
+        "ticket",
+        "tickets",
+        "complaint",
+        "complaints",
+        "refund",
+        "faq",
+        "help desk",
+        "helpdesk",
+        "customer service",
+        "reviews",
+        "rating",
+        "zendesk",
+        "intercom"
+      ],
+      "programs": []
+    },
+    {
+      "id": "travel",
+      "label": "Travel, trips and tours",
+      "keywords": [
+        "travel",
+        "trip",
+        "trips",
+        "itinerary",
+        "tour",
+        "tours",
+        "flight",
+        "flights",
+        "hotel",
+        "hotels",
+        "booking",
+        "bookings",
+        "destination",
+        "visa",
+        "sightseeing",
+        "excursion",
+        "guests",
+        "travelers",
+        "travellers"
+      ],
+      "programs": []
+    },
+    {
+      "id": "coaching",
+      "label": "Coaching, training and teaching",
+      "keywords": [
+        "training",
+        "workout",
+        "exercise",
+        "athlete",
+        "athletes",
+        "coach",
+        "coaching",
+        "nutrition",
+        "diet",
+        "lesson",
+        "lessons",
+        "course",
+        "student",
+        "students",
+        "curriculum",
+        "quiz",
+        "homework",
+        "teach",
+        "teacher"
+      ],
+      "programs": []
+    },
+    {
+      "id": "operations",
+      "label": "Operations and production",
+      "keywords": [
+        "production",
+        "factory",
+        "manufacturing",
+        "inventory",
+        "stock",
+        "supplier",
+        "suppliers",
+        "shift",
+        "maintenance",
+        "quality control",
+        "warehouse",
+        "logistics",
+        "shipment",
+        "shipments",
+        "procurement",
+        "downtime",
+        "orders"
+      ],
+      "programs": []
+    },
+    {
+      "id": "finance",
+      "label": "Money, invoices and budgets",
+      "keywords": [
+        "invoice",
+        "invoices",
+        "expense",
+        "expenses",
+        "accounting",
+        "tax",
+        "taxes",
+        "payroll",
+        "cash flow",
+        "bank",
+        "payment",
+        "payments",
+        "bookkeeping",
+        "receipt",
+        "receipts"
+      ],
+      "programs": []
+    },
+    {
+      "id": "local",
+      "label": "Appointments and a local business",
+      "keywords": [
+        "appointment",
+        "appointments",
+        "salon",
+        "restaurant",
+        "menu",
+        "shop",
+        "store",
+        "opening hours",
+        "promotion",
+        "promotions",
+        "discount",
+        "loyalty",
+        "google reviews",
+        "walk-in",
+        "reservation",
+        "reservations"
+      ],
+      "programs": []
+    }
+  ],
+  "roles": [
+    {
+      "id": "developer",
+      "label": "Developer",
+      "blurb": "Build, fix and ship software",
+      "icon": "code",
+      "topics": {
+        "code": 3,
+        "review": 2,
+        "devops": 1
+      },
+      "profileRoles": ["planning", "implementation", "fastReview", "deepReview"],
+      "templates": [
+        "implement-ticket",
+        "review-pr",
+        "investigate-bug",
+        "multi-agent-review",
+        "create-draft-pr"
+      ],
+      "ideas": [
+        "Every morning, review yesterday's commits on my main branch with two different AIs and list what to fix first",
+        "When I paste an error log, find the root cause in my repository, add a failing test, fix it and run the tests"
+      ]
+    },
+    {
+      "id": "techLead",
+      "label": "CTO or tech lead",
+      "blurb": "Lead engineers and decide what ships",
+      "icon": "users",
+      "topics": {
+        "code": 1,
+        "review": 2,
+        "devops": 2,
+        "planning": 2,
+        "management": 2
+      },
+      "profileRoles": ["planning", "deepReview", "fastReview", "researcher", "writer"],
+      "templates": [
+        "multi-agent-review",
+        "review-pr",
+        "product-spec",
+        "weekly-briefing",
+        "research-report"
+      ],
+      "ideas": [
+        "Every Friday, summarize what my team merged this week, the risks it adds and what to look at next week",
+        "Compare three technical options for a decision I describe, with costs, risks and a recommendation in a table"
+      ]
+    },
+    {
+      "id": "founder",
+      "label": "Founder, CEO or boss",
+      "blurb": "Run the company and decide fast",
+      "icon": "briefcase",
+      "topics": {
+        "management": 3,
+        "finance": 2,
+        "planning": 1,
+        "communication": 2,
+        "sales": 1
+      },
+      "profileRoles": ["planning", "writer", "researcher", "analyst", "deepReview"],
+      "templates": [
+        "weekly-briefing",
+        "meeting-actions",
+        "research-report",
+        "customer-replies",
+        "launch-kit"
+      ],
+      "ideas": [
+        "Every Monday, turn last week's numbers and notes into a one-page briefing with decisions I need to make",
+        "Prepare a short investor update from my notes: highlights, numbers in a table, asks and risks"
+      ]
+    },
+    {
+      "id": "product",
+      "label": "Product manager or CPO",
+      "blurb": "Specs, roadmaps and user feedback",
+      "icon": "compass",
+      "topics": {
+        "planning": 3,
+        "research": 2,
+        "communication": 1,
+        "data": 1
+      },
+      "profileRoles": ["planning", "writer", "researcher", "analyst", "deepReview"],
+      "templates": [
+        "product-spec",
+        "feature-interview",
+        "meeting-actions",
+        "research-report",
+        "spreadsheet-insights"
+      ],
+      "ideas": [
+        "Turn a week of customer feedback I paste into themes, how often each came up and what to build next",
+        "Draft release notes for customers from the list of shipped items I paste"
+      ]
+    },
+    {
+      "id": "creator",
+      "label": "YouTuber or creator",
+      "blurb": "Videos, scripts, thumbnails and posts",
+      "icon": "video",
+      "topics": {
+        "video": 3,
+        "writing": 2,
+        "marketing": 2,
+        "design": 1
+      },
+      "profileRoles": ["planning", "writer", "researcher", "designer", "deepReview"],
+      "templates": [
+        "youtube-video-kit",
+        "content-calendar",
+        "social-video-cuts",
+        "image-set",
+        "blog-post"
+      ],
+      "mcp": ["youtube-transcript"],
+      "ideas": [
+        "Every Monday, find five trending topics in my niche and draft a video outline with a hook for each",
+        "Turn my latest video transcript into a blog post, a newsletter and five short posts"
+      ]
+    },
+    {
+      "id": "marketer",
+      "label": "Marketer",
+      "blurb": "Campaigns, content and social media",
+      "icon": "megaphone",
+      "topics": {
+        "marketing": 3,
+        "writing": 2,
+        "design": 1,
+        "research": 1
+      },
+      "profileRoles": ["planning", "writer", "researcher", "designer", "deepReview"],
+      "templates": [
+        "content-calendar",
+        "launch-kit",
+        "blog-post",
+        "image-set",
+        "research-report"
+      ],
+      "ideas": [
+        "Every week, check what three competitors posted and suggest five posts for us in a table",
+        "Write three versions of an ad for an offer I describe, with headlines within each platform's limits"
+      ]
+    },
+    {
+      "id": "writer",
+      "label": "Writer or editor",
+      "blurb": "Articles, books, newsletters and copy",
+      "icon": "pen",
+      "topics": {
+        "writing": 3,
+        "research": 2,
+        "review": 1
+      },
+      "profileRoles": ["planning", "writer", "researcher", "deepReview"],
+      "templates": [
+        "write-after-questions",
+        "blog-post",
+        "translate-document",
+        "research-report"
+      ],
+      "ideas": [
+        "Edit a chapter I paste for clarity and rhythm, and list every change with the reason",
+        "Turn my rough notes into a newsletter issue in my usual tone, with three subject lines"
+      ]
+    },
+    {
+      "id": "researcher",
+      "label": "Researcher or student",
+      "blurb": "Find sources, read and summarize",
+      "icon": "book",
+      "topics": {
+        "research": 3,
+        "writing": 1,
+        "data": 1
+      },
+      "profileRoles": ["planning", "researcher", "writer", "deepReview"],
+      "templates": [
+        "research-report",
+        "web-page-brief",
+        "spreadsheet-insights",
+        "translate-document"
+      ],
+      "mcp": ["duckduckgo"],
+      "ideas": [
+        "Find recent papers on a topic I give, summarize each in three lines and compare them in a table",
+        "Turn my lecture notes into a study sheet with key terms and ten quiz questions"
+      ]
+    },
+    {
+      "id": "analyst",
+      "label": "Data or finance analyst",
+      "blurb": "Numbers, spreadsheets and reports",
+      "icon": "chart",
+      "topics": {
+        "data": 3,
+        "finance": 2,
+        "research": 1
+      },
+      "profileRoles": ["planning", "analyst", "writer", "deepReview"],
+      "templates": ["spreadsheet-insights", "weekly-briefing", "research-report"],
+      "ideas": [
+        "Every month, read the spreadsheet I choose, compare it with last month and explain the biggest changes",
+        "Check a budget file for errors and unusual items and list them in a table"
+      ]
+    },
+    {
+      "id": "designer",
+      "label": "Designer",
+      "blurb": "Images, brand and layouts",
+      "icon": "palette",
+      "topics": {
+        "design": 3,
+        "marketing": 1,
+        "writing": 1
+      },
+      "profileRoles": ["planning", "designer", "writer", "deepReview"],
+      "templates": ["image-set", "content-calendar", "launch-kit"],
+      "ideas": [
+        "Turn a brief I paste into five image concepts with prompts, then make the images",
+        "Write alt text and short captions for every image in a folder I choose"
+      ]
+    },
+    {
+      "id": "sales",
+      "label": "Sales",
+      "blurb": "Leads, proposals and follow-ups",
+      "icon": "target",
+      "topics": {
+        "sales": 3,
+        "communication": 2,
+        "research": 1
+      },
+      "profileRoles": ["planning", "writer", "researcher", "deepReview"],
+      "templates": [
+        "customer-replies",
+        "research-report",
+        "meeting-actions",
+        "write-after-questions"
+      ],
+      "ideas": [
+        "Research a company I name before my call: what they do, recent news and three questions to ask",
+        "Turn my call notes into a follow-up email and the next steps with dates"
+      ]
+    },
+    {
+      "id": "support",
+      "label": "Customer support",
+      "blurb": "Replies, FAQs and happy customers",
+      "icon": "headset",
+      "topics": {
+        "support": 3,
+        "communication": 2,
+        "writing": 1
+      },
+      "profileRoles": ["planning", "writer", "deepReview"],
+      "templates": ["customer-replies", "meeting-actions", "translate-document"],
+      "ideas": [
+        "Group this week's customer messages by problem and draft an FAQ answer for each group",
+        "Draft polite replies to the reviews I paste, thanking good ones and fixing bad ones"
+      ]
+    },
+    {
+      "id": "travel",
+      "label": "Travel agent or tour leader",
+      "blurb": "Trips, itineraries and guests",
+      "icon": "plane",
+      "topics": {
+        "travel": 3,
+        "communication": 2,
+        "sales": 1
+      },
+      "profileRoles": ["planning", "writer", "researcher", "deepReview"],
+      "templates": [
+        "trip-itinerary",
+        "customer-replies",
+        "translate-document",
+        "content-calendar"
+      ],
+      "mcp": ["kiwi", "airbnb", "open-meteo"],
+      "ideas": [
+        "When I paste a booking request, draft a quote with a day-by-day plan, prices in a table and a friendly reply",
+        "Every evening of a tour, write tomorrow's briefing for my group: times, meeting points and what to bring"
+      ]
+    },
+    {
+      "id": "coach",
+      "label": "Coach, trainer or teacher",
+      "blurb": "Plans, lessons and progress",
+      "icon": "dumbbell",
+      "topics": {
+        "coaching": 3,
+        "communication": 1,
+        "writing": 1
+      },
+      "profileRoles": ["planning", "writer", "researcher", "deepReview"],
+      "templates": ["training-plan", "content-calendar", "customer-replies"],
+      "mcp": ["open-meteo"],
+      "ideas": [
+        "Turn a client's weekly check-in into next week's plan and a short motivating message",
+        "Make a lesson plan with activities and a short quiz for a topic and age group I give"
+      ]
+    },
+    {
+      "id": "localBusiness",
+      "label": "Salon, shop or restaurant",
+      "blurb": "Customers, posts and bookings",
+      "icon": "store",
+      "topics": {
+        "local": 3,
+        "marketing": 2,
+        "support": 1,
+        "finance": 1
+      },
+      "profileRoles": ["planning", "writer", "designer", "deepReview"],
+      "templates": [
+        "content-calendar",
+        "customer-replies",
+        "image-set",
+        "weekly-briefing"
+      ],
+      "ideas": [
+        "Every Monday, plan this week's posts around my offers and write the captions",
+        "Draft replies to new Google reviews and messages in a warm, short tone"
+      ]
+    },
+    {
+      "id": "operations",
+      "label": "Operations or factory manager",
+      "blurb": "Production, stock and shift reports",
+      "icon": "factory",
+      "topics": {
+        "operations": 3,
+        "data": 2,
+        "management": 1
+      },
+      "profileRoles": ["planning", "analyst", "writer", "deepReview"],
+      "templates": ["weekly-briefing", "spreadsheet-insights", "meeting-actions"],
+      "ideas": [
+        "Turn the shift notes I paste into a report: output, downtime and causes in a table, and actions with owners",
+        "Read the stock spreadsheet I choose and list what to reorder this week and why"
+      ]
+    },
+    {
+      "id": "other",
+      "label": "Something else",
+      "blurb": "Everyday work with AI",
+      "icon": "sparkle",
+      "topics": {
+        "writing": 1,
+        "research": 1,
+        "communication": 1
+      },
+      "profileRoles": ["planning", "writer", "researcher", "deepReview"],
+      "templates": ["write-after-questions", "research-report", "meeting-actions"],
+      "ideas": [
+        "Turn my notes into a clear email and a checklist of next steps",
+        "Research a question I ask and answer it with sources and a comparison table"
+      ]
+    }
+  ],
+  "apps": [
+    {
+      "id": "gmail",
+      "label": "Gmail, Google Calendar or Drive",
+      "mcp": "google-workspace",
+      "topics": ["communication"]
+    },
+    {
+      "id": "outlook",
+      "label": "Outlook, Teams or OneDrive",
+      "mcp": "microsoft-365",
+      "topics": ["communication"]
+    },
+    {
+      "id": "slack",
+      "label": "Slack",
+      "mcp": "slack",
+      "topics": ["communication"]
+    },
+    {
+      "id": "notion",
+      "label": "Notion",
+      "mcp": "notion",
+      "topics": ["planning"]
+    },
+    {
+      "id": "jira",
+      "label": "Jira or Confluence",
+      "mcp": "jira",
+      "topics": ["planning"]
+    },
+    {
+      "id": "github",
+      "label": "GitHub",
+      "mcp": "github",
+      "topics": ["code"]
+    },
+    {
+      "id": "linear",
+      "label": "Linear",
+      "mcp": "linear",
+      "topics": ["planning"]
+    },
+    {
+      "id": "todoist",
+      "label": "Todoist",
+      "mcp": "todoist",
+      "topics": ["planning"]
+    },
+    {
+      "id": "monday",
+      "label": "monday.com",
+      "mcp": "monday",
+      "topics": ["planning"]
+    },
+    {
+      "id": "airtable",
+      "label": "Airtable",
+      "mcp": "airtable",
+      "topics": ["data"]
+    },
+    {
+      "id": "canva",
+      "label": "Canva",
+      "mcp": "canva",
+      "topics": ["design"]
+    },
+    {
+      "id": "figma",
+      "label": "Figma",
+      "mcp": "figma",
+      "topics": ["design"]
+    },
+    {
+      "id": "miro",
+      "label": "Miro",
+      "mcp": "miro",
+      "topics": ["planning"]
+    },
+    {
+      "id": "stripe",
+      "label": "Stripe",
+      "mcp": "stripe",
+      "topics": ["finance"]
+    },
+    {
+      "id": "intercom",
+      "label": "Intercom",
+      "mcp": "intercom",
+      "topics": ["support"]
+    },
+    {
+      "id": "zapier",
+      "label": "Zapier",
+      "mcp": "zapier",
+      "topics": ["operations"]
+    },
+    {
+      "id": "trello",
+      "label": "Trello",
+      "mcp": "trello",
+      "topics": ["planning", "management"]
+    },
+    {
+      "id": "clickup",
+      "label": "ClickUp",
+      "mcp": "clickup",
+      "topics": ["planning", "management"]
+    },
+    {
+      "id": "calendly",
+      "label": "Calendly",
+      "mcp": "calendly",
+      "topics": ["communication", "local"]
+    },
+    {
+      "id": "granola",
+      "label": "Granola",
+      "mcp": "granola",
+      "topics": ["communication", "management"]
+    },
+    {
+      "id": "fireflies",
+      "label": "Fireflies.ai",
+      "mcp": "fireflies",
+      "topics": ["communication", "management"]
+    },
+    {
+      "id": "excel",
+      "label": "Excel spreadsheets",
+      "mcp": "excel",
+      "topics": ["data", "finance"]
+    },
+    {
+      "id": "attio",
+      "label": "Attio",
+      "mcp": "attio",
+      "topics": ["sales"]
+    },
+    {
+      "id": "pipedrive",
+      "label": "Pipedrive",
+      "mcp": "pipedrive",
+      "topics": ["sales"]
+    },
+    {
+      "id": "square",
+      "label": "Square",
+      "mcp": "square",
+      "topics": ["local", "finance"]
+    },
+    {
+      "id": "xero",
+      "label": "Xero",
+      "mcp": "xero",
+      "topics": ["finance"]
+    },
+    {
+      "id": "google-analytics",
+      "label": "Google Analytics",
+      "mcp": "google-analytics",
+      "topics": ["marketing", "data"]
+    },
+    {
+      "id": "klaviyo",
+      "label": "Klaviyo",
+      "mcp": "klaviyo",
+      "topics": ["marketing"]
+    },
+    {
+      "id": "strava",
+      "label": "Strava",
+      "mcp": "strava",
+      "topics": ["coaching"]
+    }
+  ]
+}

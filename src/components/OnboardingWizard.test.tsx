@@ -1,140 +1,271 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OnboardingWizard } from './OnboardingWizard';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
-import { createDefaultProfile } from '../lib/agents';
+import { CUSTOM_CLI_PRESETS, createDefaultProfile, presetToolId } from '../lib/agents';
 import { MCP_PRESETS } from '../lib/integrations';
+import { builtinTemplates } from '../lib/templates';
+import {
+  PERSONAL_SETTING,
+  demoWorkSignals,
+  parsePersonalProfile,
+  type WorkSignals,
+} from '../lib/personal';
 
 afterEach(() => vi.restoreAllMocks());
 
-it('can start with only OpenCode installed', async () => {
+type StoreState = Partial<ReturnType<typeof useAppStore.getState>>;
+
+/** A fresh mock backend and store; the wizard reads tools and profiles from it. */
+function setup(state: StoreState = {}): ReturnType<typeof __setMockBackendForTests> {
   localStorage.clear();
   const backend = __setMockBackendForTests();
   useAppStore.setState({
     profiles: [],
-    tools: [{ id: 'opencode', displayName: 'OpenCode', installed: true }],
+    tools: [],
     githubState: null,
+    mcpServers: [],
+    workflows: [],
+    builtinTemplates: builtinTemplates(),
+    knownFolders: [],
+    ...state,
   });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  vi.spyOn(useAppStore.getState(), 'refreshAll').mockImplementation(async () => {
+    useAppStore.setState({ profiles: await backend.listAgentProfiles() });
+  });
+  vi.spyOn(useAppStore.getState(), 'refreshWorkflows').mockImplementation(async () => {
+    useAppStore.setState({ workflows: await backend.listWorkflows() });
+  });
+  return backend;
+}
+
+/** The step's question: the wizard's first level-2 heading. */
+const heading = (): HTMLElement => {
+  const first = screen.getAllByRole('heading', { level: 2 })[0];
+  if (first === undefined) throw new Error('no step heading');
+  return first;
+};
+
+it('shows the current step once, and jumps to any step', async () => {
+  setup();
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 2; i++)
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-  expect(screen.getByLabelText('Assistance CLI')).toHaveValue('opencode');
-  expect(screen.getByLabelText('Assistance model')).toHaveValue('');
-  await user.click(screen.getByRole('button', { name: 'Create recommended profiles' }));
-  // One per kind of work, plus workflow assistance, all on the CLI found here.
-  await waitFor(async () => expect(await backend.listAgentProfiles()).toHaveLength(11));
-  const made = await backend.listAgentProfiles();
-  expect(made.every((profile) => profile.adapter === 'opencode')).toBe(true);
-  expect(made.map((profile) => profile.name)).toEqual(
-    expect.arrayContaining([
-      'OpenCode — Maker',
-      'OpenCode — Writer',
-      'OpenCode — Researcher',
-      'OpenCode — Analyst',
-      'OpenCode — Designer',
-    ]),
+  expect(heading()).toHaveTextContent('Make Orchevia yours');
+  await user.click(screen.getByRole('button', { name: 'Get started' }));
+  expect(heading()).toHaveTextContent('What kind of work do you do?');
+  await user.click(screen.getByRole('button', { name: 'Step 6: Apps' }));
+  expect(heading()).toHaveTextContent('Connect the apps you use');
+  const steps = screen.getByRole('list', { name: 'Setup steps' });
+  // One marker for the current step: aria-current on its button only.
+  expect(within(steps).getAllByRole('button', { current: 'step' })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Step 6: Apps' })).toHaveAttribute(
+    'aria-current',
+    'step',
   );
-});
-it('creates both reviewers even when their CLIs are unavailable', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  const save = vi.spyOn(backend, 'saveAgentProfile');
-  useAppStore.setState({ profiles: [], tools: [], githubState: null });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
-  render(<OnboardingWizard onClose={() => {}} />);
-  const user = userEvent.setup();
-  for (let i = 0; i < 2; i++)
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-  await user.click(screen.getByRole('button', { name: 'Create recommended profiles' }));
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(12));
-  // Codex makes the images: its image tool makes real ones.
-  expect(save.mock.calls.map(([profile]) => profile)).toContainEqual(
-    expect.objectContaining({ name: 'Codex — Designer', role: 'designer' }),
-  );
-  expect(
-    save.mock.calls.find(([profile]) => profile.role === 'designer')?.[0],
-  ).not.toHaveProperty('model');
-  expect(save.mock.calls.map(([profile]) => profile)).toContainEqual(
-    expect.objectContaining({
-      name: 'Claude — General purpose',
-      adapter: 'claude',
-      model: 'opus',
-      effort: 'medium',
-    }),
-  );
-  expect(
-    save.mock.calls
-      .filter(([profile]) => profile.role === 'deepReview')
-      .map(([profile]) => profile.adapter),
-  ).toEqual(['claude', 'codex']);
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  expect(heading()).toHaveTextContent('How much may your AI do on its own?');
 });
 
-it('sets a configurable assistance profile', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  useAppStore.setState({ profiles: [], tools: [], githubState: null });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+it('picks the topics of the work chosen, until the person picks their own', async () => {
+  setup();
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 2; i++)
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-  await user.selectOptions(screen.getByLabelText('Assistance CLI'), 'codex');
-  await user.clear(screen.getByLabelText('Assistance model'));
-  await user.type(screen.getByLabelText('Assistance model'), 'my-model');
-  await user.click(screen.getByRole('button', { name: 'Create recommended profiles' }));
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  await user.click(screen.getByRole('button', { name: /YouTuber or creator/ }));
+  const topics = screen.getByRole('group', { name: 'What you want help with' });
+  expect(within(topics).getByRole('button', { name: /Video/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await user.click(within(topics).getByRole('button', { name: /Video/ }));
+  await user.click(screen.getByRole('button', { name: /Travel agent or tour leader/ }));
+  // The person's own pick stays.
+  expect(within(topics).getByRole('button', { name: /Video/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+});
+
+it('looks at the history only when asked, and suggests from it', async () => {
+  const backend = setup();
+  const scan = vi.spyOn(backend, 'scanWorkSignals');
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  expect(scan).not.toHaveBeenCalled();
+  expect(screen.getByRole('checkbox', { name: /My terminal history/ })).not.toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Suggest from my history' }));
+  expect(scan).toHaveBeenCalledWith({ aiHistory: true, shellHistory: false });
+  expect(
+    await screen.findByRole('list', { name: 'What your history is mostly about' }),
+  ).toHaveTextContent('Video');
+  expect(screen.getByRole('button', { name: /YouTuber or creator/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+it('explains the CLI of each AI the person pays for', async () => {
+  setup({ tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }] });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 3: Your AI' }));
+  // What is installed here counts as chosen.
+  expect(screen.getByRole('button', { name: /^Claude/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(
+    screen.getByRole('heading', { name: 'Claude: Claude Code' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Installed')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: /^ChatGPT/ }));
+  const codex = screen.getByRole('region', { name: 'ChatGPT: Codex' });
+  expect(within(codex).getByText('npm install -g @openai/codex')).toBeInTheDocument();
+  expect(within(codex).getByText(/Needs Node\.js/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'What does that mean for me?' }));
+  expect(screen.getByText(/No API keys, no extra bill/)).toBeInTheDocument();
+});
+
+it('sets up helpers and ready-made workflows for the work chosen', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  await user.click(screen.getByRole('button', { name: /YouTuber or creator/ }));
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  expect(screen.getByText('YouTuber or creator')).toBeInTheDocument();
+  const ready = screen.getByRole('region', { name: 'Ready-made workflows' });
+  const checked = within(ready)
+    .getAllByRole('checkbox')
+    .filter((box) => (box as HTMLInputElement).checked);
+  expect(checked.length).toBeGreaterThan(0);
+  const ideas = screen.getByRole('region', { name: 'Made for you by your AI' });
+  const firstIdea = within(ideas).getAllByRole('checkbox')[0];
+  if (firstIdea === undefined) throw new Error('needs an idea');
+  await user.click(firstIdea);
+  const beforeIds = new Set((await backend.listWorkflows()).map((w) => w.id));
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
   await waitFor(async () =>
-    expect(await backend.getSetting('workflow.assistanceProfileId')).toBeTruthy(),
+    expect(await backend.listWorkflows()).toHaveLength(beforeIds.size + checked.length),
   );
-  const assistant = (await backend.listAgentProfiles()).find(
-    (p) => p.role === 'workflowAssistance',
+  const profiles = await backend.listAgentProfiles();
+  expect(profiles.every((p) => p.adapter === 'claude')).toBe(true);
+  expect(profiles.map((p) => p.role)).toEqual(
+    expect.arrayContaining(['designer', 'writer', 'workflowGenerator']),
   );
-  expect(assistant).toMatchObject({
-    adapter: 'codex',
-    model: 'my-model',
-    effort: 'high',
-  });
+  // Every added workflow has its AI steps wired to a profile.
+  const added = (await backend.listWorkflows()).filter((w) => !beforeIds.has(w.id));
+  expect(added).toHaveLength(checked.length);
+  for (const workflow of added)
+    for (const node of workflow.definition.nodes.filter((n) => n.type === 'agent'))
+      expect(profiles.map((p) => p.id)).toContain(node.config.agentProfileId);
+  const saved = parsePersonalProfile(await backend.getSetting(PERSONAL_SETTING));
+  expect(saved?.roles).toEqual(['creator']);
+  expect(saved?.ideas.length).toBeGreaterThan(0);
+  expect(saved?.ideas).not.toContain(firstIdea.parentElement?.textContent);
+  expect(await screen.findByText(/workflows and \d+ helpers added/)).toBeInTheDocument();
+  // Pressing again adds no second copy and keeps what was added.
+  const profileCount = profiles.length;
+  await user.click(screen.getByRole('button', { name: 'Set up again' }));
+  expect(
+    await screen.findByText('Everything here was already set up.'),
+  ).toBeInTheDocument();
+  expect(await backend.listWorkflows()).toHaveLength(beforeIds.size + checked.length);
+  expect(await backend.listAgentProfiles()).toHaveLength(profileCount);
+  expect(
+    screen.getByText(`${String(checked.length)} workflows and`, { exact: false }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
+  await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
+  for (const workflow of added)
+    expect(screen.getByRole('button', { name: `Open ${workflow.name}` })).toBeEnabled();
 });
 
-it('can choose an existing assistance profile and preserves all its settings', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
+it('can set up with only OpenCode installed', async () => {
+  const backend = setup({
+    tools: [{ id: 'opencode', displayName: 'OpenCode', installed: true }],
+  });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  await waitFor(async () =>
+    expect((await backend.listAgentProfiles()).length).toBeGreaterThan(3),
+  );
+  const made = await backend.listAgentProfiles();
+  expect(made.every((p) => p.adapter === 'opencode')).toBe(true);
+  expect(made.map((p) => p.name)).toContain('OpenCode — Planner');
+});
+
+it('makes the helpers from the Copilot CLI when that is the only AI', async () => {
+  const backend = setup();
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 3: Your AI' }));
+  await user.click(screen.getByRole('button', { name: /^GitHub Copilot/ }));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  await waitFor(async () =>
+    expect((await backend.listAgentProfiles()).length).toBeGreaterThan(2),
+  );
+  const made = await backend.listAgentProfiles();
+  expect(made.every((p) => p.adapter === 'custom' && p.executable === 'copilot')).toBe(
+    true,
+  );
+});
+
+it('keeps an existing profile and only adds what is missing', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
   const existing = await backend.saveAgentProfile({
     ...createDefaultProfile('claude'),
-    name: 'My existing assistant',
-    role: 'workflowAssistance',
+    name: 'My planner',
+    role: 'planning',
     model: 'custom-model',
-    effort: 'low',
     extraArgs: ['--verbose'],
   });
-  useAppStore.setState({ profiles: [existing], tools: [], githubState: null });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  useAppStore.setState({ profiles: [existing] });
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 2; i++)
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-  await user.selectOptions(
-    screen.getByLabelText('Default workflow assistance profile'),
-    existing.id,
-  );
-  await user.click(screen.getByRole('button', { name: 'Create recommended profiles' }));
-  await waitFor(async () =>
-    expect(await backend.getSetting('workflow.assistanceProfileId')).toBe(existing.id),
-  );
-  expect((await backend.listAgentProfiles()).find((p) => p.id === existing.id)).toEqual(
-    existing,
-  );
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
   expect(
-    (await backend.listAgentProfiles()).filter((p) => p.role === 'workflowAssistance'),
-  ).toHaveLength(1);
+    within(screen.getByRole('region', { name: 'AI helpers' })).getByText(
+      /already set up/,
+    ),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  await waitFor(async () =>
+    expect((await backend.listAgentProfiles()).length).toBeGreaterThan(1),
+  );
+  const all = await backend.listAgentProfiles();
+  expect(all.find((p) => p.id === existing.id)).toEqual(existing);
+  expect(all.filter((p) => p.role === 'planning')).toHaveLength(1);
+});
+
+it('starts from the answers saved last time', async () => {
+  const backend = setup();
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    JSON.stringify({ roles: ['travel'], tasks: ['travel'], apps: [], ideas: [] }),
+  );
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: /Travel agent or tour leader/ }),
+    ).toHaveAttribute('aria-pressed', 'true'),
+  );
 });
 
 it('asks once in setup whether agents work without asking', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
+  const backend = setup({ agentPermissionDefault: null });
   const own = {
     ...createDefaultProfile('claude'),
     name: 'Implementer',
@@ -142,18 +273,10 @@ it('asks once in setup whether agents work without asking', async () => {
     allowedTools: ['Edit'],
   };
   await backend.saveAgentProfile(own);
-  useAppStore.setState({
-    profiles: [own],
-    tools: [],
-    githubState: null,
-    agentPermissionDefault: null,
-  });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  useAppStore.setState({ profiles: [own] });
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 3; i++)
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('4/8: Permissions');
+  await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
   expect(screen.getByText(/Not chosen yet/)).toBeInTheDocument();
   await user.click(
     screen.getByRole('radio', { name: /Let agents work without asking \(full access\)/ }),
@@ -162,7 +285,6 @@ it('asks once in setup whether agents work without asking', async () => {
     expect(await backend.getSetting('agents.permissionDefault')).toBe('fullAccess'),
   );
   expect(useAppStore.getState().agentPermissionDefault).toBe('fullAccess');
-  // A profile with its own level is listed, and can follow the choice too.
   expect(
     screen.getByRole('list', { name: 'Profiles with their own level' }),
   ).toHaveTextContent('Implementer');
@@ -175,89 +297,34 @@ it('asks once in setup whether agents work without asking', async () => {
   useAppStore.setState({ agentPermissionDefault: null });
 });
 
-it('asks after permissions what agents may use from the user’s own setup', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  const detect = vi.spyOn(backend, 'detectAgentAbilities');
-  useAppStore.setState({
-    profiles: [],
+it('shows what agents bring along only on request', async () => {
+  const backend = setup({
     tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
-    githubState: null,
     agentPermissionDefault: 'cliSettings',
     agentAbilities: { browser: false },
     hostAbilities: {},
   });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  const detect = vi.spyOn(backend, 'detectAgentAbilities');
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  for (let i = 0; i < 4; i++)
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('5/8: Abilities');
-  // Nothing runs until the user asks.
+  await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
+  expect(
+    screen.queryByRole('button', { name: 'Find what my agents can use' }),
+  ).toBeNull();
+  await user.click(screen.getByRole('button', { name: /what your AI brings along/ }));
   expect(detect).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
   expect(detect).toHaveBeenCalledWith('claude');
   expect(
     await screen.findByRole('list', { name: 'Claude Code connectors' }),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole('switch', { name: 'Let workflow steps use my browser' }),
-  ).toHaveAttribute('aria-checked', 'false');
 });
 
-it('jumps to any step from the progress list', async () => {
-  localStorage.clear();
-  __setMockBackendForTests();
-  useAppStore.setState({ profiles: [], tools: [], githubState: null });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+it('turns desktop alerts on and shows the workspace folder', async () => {
+  const backend = setup();
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Step 6: Connect' }));
-  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('6/8: Connect');
-  expect(screen.getByRole('button', { name: 'Step 6: Connect' })).toHaveAttribute(
-    'aria-current',
-    'step',
-  );
-  await user.click(screen.getByRole('button', { name: 'Back' }));
-  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('5/8: Abilities');
-});
-
-it('adds an MCP server from a ready-made setup without leaving the wizard', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  useAppStore.setState({
-    profiles: [],
-    tools: [],
-    mcpServers: [],
-    githubState: { installed: true, authenticated: false },
-  });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
-  render(<OnboardingWizard onClose={() => {}} />);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Step 6: Connect' }));
-  // GitHub: signed out, with the command to sign in and a way to look again.
-  expect(screen.getByText('Not signed in')).toBeInTheDocument();
-  expect(screen.getByText('gh auth login')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
-  const preset = MCP_PRESETS.find((p) => p.placeholder === undefined);
-  if (preset === undefined) throw new Error('needs a setup without a placeholder');
-  await user.click(screen.getByRole('button', { name: '+ Add an MCP server' }));
-  await user.click(screen.getByRole('button', { name: `Set up ${preset.name}` }));
-  expect(screen.getByLabelText('Name')).toHaveValue(preset.name);
-  await user.click(screen.getByRole('button', { name: 'Save server' }));
-  await waitFor(async () => expect(await backend.listMcpServers()).toHaveLength(1));
-  expect(await screen.findByRole('button', { name: 'Check server' })).toBeEnabled();
-  expect(screen.getByText(/Saved '.*'\. Choose Check server/)).toBeInTheDocument();
-});
-
-it('turns desktop alerts on from the Workspace step', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  useAppStore.setState({ profiles: [], tools: [], githubState: null });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
-  render(<OnboardingWizard onClose={() => {}} />);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Step 7: Workspace' }));
+  await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
   expect(screen.getByLabelText(/Workspace folder/)).toBeInTheDocument();
   const alerts = screen.getByRole('switch', {
     name: 'Also send system desktop notifications',
@@ -269,16 +336,72 @@ it('turns desktop alerts on from the Workspace step', async () => {
   );
 });
 
+it('connects an app the person uses with its ready-made setup', async () => {
+  const backend = setup();
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  const apps = screen.getByRole('group', { name: 'Apps you use' });
+  await user.click(within(apps).getByRole('button', { name: /Notion/ }));
+  await user.click(screen.getByRole('button', { name: 'Step 6: Apps' }));
+  // GitHub stays out of the way for work that does not use it.
+  expect(screen.queryByRole('heading', { name: 'GitHub' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Connect Notion' }));
+  expect(screen.getByLabelText('Name')).toHaveValue('Notion');
+  await user.click(screen.getByRole('button', { name: 'Save server' }));
+  await waitFor(async () => expect(await backend.listMcpServers()).toHaveLength(1));
+  expect(await screen.findByText('Connected')).toBeInTheDocument();
+});
+
+it('offers free tools for the kind of work, beyond the apps', async () => {
+  setup();
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  const kinds = screen.getByRole('group', { name: 'Kinds of work' });
+  await user.click(
+    within(kinds).getByRole('button', { name: /Travel agent or tour leader/ }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Step 6: Apps' }));
+  const list = screen.getByRole('group', { name: 'Your apps' });
+  expect(
+    within(list).getByText('Kiwi.com flights (free, no account)'),
+  ).toBeInTheDocument();
+  expect(
+    within(list).getByRole('button', { name: 'Connect Open-Meteo weather' }),
+  ).toBeEnabled();
+  await user.click(
+    within(list).getByRole('button', { name: 'Connect Kiwi.com flights' }),
+  );
+  expect(screen.getByLabelText('Name')).toHaveValue('Kiwi.com flights');
+});
+
+it('adds any MCP server without leaving setup, and shows GitHub to developers', async () => {
+  const backend = setup({ githubState: { installed: true, authenticated: false } });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 6: Apps' }));
+  expect(screen.getByText('Not signed in')).toBeInTheDocument();
+  expect(screen.getByText('gh auth login')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  const preset = MCP_PRESETS.find((p) => p.placeholder === undefined);
+  if (preset === undefined) throw new Error('needs a setup without a placeholder');
+  await user.click(screen.getByRole('button', { name: '+ Connect an app' }));
+  await user.click(screen.getByRole('button', { name: `Set up ${preset.name}` }));
+  expect(screen.getByLabelText('Name')).toHaveValue(preset.name);
+  await user.click(screen.getByRole('button', { name: 'Save server' }));
+  await waitFor(async () => expect(await backend.listMcpServers()).toHaveLength(1));
+  expect(await screen.findByRole('button', { name: 'Check server' })).toBeEnabled();
+  expect(screen.getByText(/Saved '.*'\. Choose Check server/)).toBeInTheDocument();
+});
+
 it('creates and opens the First Workflow from the last step', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  useAppStore.setState({ profiles: [], tools: [], githubState: null, view: 'home' });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  const backend = setup({ view: 'home' });
   const onClose = vi.fn();
   render(<OnboardingWizard onClose={onClose} />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Step 8: Start' }));
-  // Drafting needs an agent profile first.
+  await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
+  // Drafting needs an AI first.
   expect(screen.getByRole('button', { name: 'Draft a workflow' })).toBeDisabled();
   const before = (await backend.listWorkflows()).length;
   await user.click(screen.getByRole('button', { name: 'Create and open it' }));
@@ -292,27 +415,252 @@ it('creates and opens the First Workflow from the last step', async () => {
   );
 });
 
-it('hands a goal to Workflows to draft', async () => {
-  localStorage.clear();
-  __setMockBackendForTests();
-  useAppStore.setState({
+it('hands a goal or an idea to Workflows to draft', async () => {
+  const backend = setup({
     profiles: [createDefaultProfile('claude')],
-    tools: [],
-    githubState: null,
     view: 'home',
     pendingIntent: null,
   });
-  vi.spyOn(useAppStore.getState(), 'refreshAll').mockResolvedValue(undefined);
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    JSON.stringify({ roles: ['coach'], tasks: [], apps: [], ideas: ['Plan my week'] }),
+  );
   const onClose = vi.fn();
-  render(<OnboardingWizard onClose={onClose} />);
+  const view = render(<OnboardingWizard onClose={onClose} />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Step 8: Start' }));
-  await user.type(screen.getByLabelText('What you want done'), 'Summarize my notes');
-  await user.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
+  await user.click(await screen.findByRole('button', { name: 'Build: Plan my week' }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(useAppStore.getState().pendingIntent).toEqual({
     kind: 'generate',
-    goal: 'Summarize my notes',
+    goal: 'Plan my week',
   });
+  expect(parsePersonalProfile(await backend.getSetting(PERSONAL_SETTING))?.ideas).toEqual(
+    ['Plan my week'],
+  );
+  view.unmount();
+  render(<OnboardingWizard onClose={onClose} />);
+  await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
+  await user.type(screen.getByLabelText('What you want done'), 'Summarize my notes');
+  await user.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  await waitFor(() =>
+    expect(useAppStore.getState().pendingIntent).toEqual({
+      kind: 'generate',
+      goal: 'Summarize my notes',
+    }),
+  );
   expect(useAppStore.getState().view).toBe('workflows');
+});
+
+it('keeps answers picked while a scan runs, even after leaving the step', async () => {
+  const backend = setup();
+  let finish: (found: WorkSignals) => void = () => undefined;
+  vi.spyOn(backend, 'scanWorkSignals').mockImplementation(
+    () =>
+      new Promise<WorkSignals>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  await user.click(screen.getByRole('button', { name: 'Suggest from my history' }));
+  await user.click(screen.getByRole('button', { name: 'Step 3: Your AI' }));
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  expect(screen.getByRole('button', { name: 'Looking…' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: /^Developer/ }));
+  await act(async () => {
+    finish(demoWorkSignals({ aiHistory: true, shellHistory: false }));
+    await Promise.resolve();
+  });
+  expect(screen.getByRole('button', { name: /^Developer/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(screen.getByRole('button', { name: /YouTuber or creator/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  expect(
+    screen.getByRole('list', { name: 'What your history is mostly about' }),
+  ).toBeInTheDocument();
+});
+
+it('never sets up twice when the person leaves and comes back mid-setup', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
+  const list = backend.listWorkflows.bind(backend);
+  const before = (await list()).length;
+  let release: () => void = () => undefined;
+  let held = false;
+  vi.spyOn(backend, 'listWorkflows').mockImplementation(async () => {
+    const existing = await list();
+    if (!held) {
+      held = true;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    }
+    return existing;
+  });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  const picked = within(screen.getByRole('region', { name: 'Ready-made workflows' }))
+    .getAllByRole('checkbox')
+    .filter((box) => (box as HTMLInputElement).checked).length;
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  await waitFor(() => expect(held).toBe(true));
+  await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  expect(screen.getByRole('button', { name: 'Setting up…' })).toBeDisabled();
+  await act(async () => {
+    release();
+    await Promise.resolve();
+  });
+  expect(await screen.findByRole('button', { name: 'Set up again' })).toBeEnabled();
+  expect(await list()).toHaveLength(before + picked);
+});
+
+it('makes the helpers from the chosen Copilot CLI, not another CLI found here', async () => {
+  const copilot = CUSTOM_CLI_PRESETS.find((p) => p.id === 'copilot');
+  if (copilot === undefined) throw new Error('needs the Copilot preset');
+  const backend = setup({
+    tools: [
+      { id: presetToolId(copilot), displayName: 'GitHub Copilot', installed: true },
+      { id: 'opencode', displayName: 'OpenCode', installed: true },
+    ],
+  });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 3: Your AI' }));
+  expect(screen.getByRole('button', { name: /^GitHub Copilot/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  expect(await screen.findByRole('button', { name: 'Set up again' })).toBeEnabled();
+  const made = await backend.listAgentProfiles();
+  expect(made.length).toBeGreaterThan(0);
+  expect(made.every((p) => p.adapter === 'custom')).toBe(true);
+});
+
+it('gives code workflows the project folder chosen in setup', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  await user.click(screen.getByRole('button', { name: /^Developer/ }));
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await user.type(
+    screen.getByLabelText('Project folder for the code workflows (optional)'),
+    '/home/me/app',
+  );
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  expect(await screen.findByRole('button', { name: 'Set up again' })).toBeEnabled();
+  const review = (await backend.listWorkflows()).find(
+    (w) => w.name === 'Review Pull Request',
+  );
+  if (review === undefined) throw new Error('needs Review Pull Request');
+  expect(review.definition.defaults?.repoDir).toBe('/home/me/app');
+  const issues = await backend.validateWorkflow(review.definition);
+  expect(issues.filter((issue) => issue.code === 'git-dir-required')).toEqual([]);
+});
+
+it('moves focus to the new step title when its button goes away', async () => {
+  setup();
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await user.click(screen.getByRole('button', { name: 'Change' }));
+  expect(document.activeElement).toBe(heading());
+  expect(heading()).not.toHaveTextContent(/setup/i);
+});
+
+it('makes the helpers from the chosen CLI that is installed when two are chosen', async () => {
+  const cursor = CUSTOM_CLI_PRESETS.find((p) => p.id === 'cursor');
+  if (cursor === undefined) throw new Error('needs the Cursor preset');
+  const backend = setup({
+    tools: [
+      { id: presetToolId(cursor), displayName: 'Cursor CLI', installed: true },
+      { id: 'opencode', displayName: 'OpenCode', installed: true },
+    ],
+  });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 3: Your AI' }));
+  // Copilot is paid for too, but not installed here.
+  await user.click(screen.getByRole('button', { name: /^GitHub Copilot/ }));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  expect(await screen.findByRole('button', { name: 'Set up again' })).toBeEnabled();
+  const made = await backend.listAgentProfiles();
+  expect(made.length).toBeGreaterThan(0);
+  expect(
+    made.every((p) => p.adapter === 'custom' && p.name.startsWith(cursor.name)),
+  ).toBe(true);
+});
+
+it('keeps template ticks made while a scan runs', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
+  let finish: (found: WorkSignals) => void = () => undefined;
+  vi.spyOn(backend, 'scanWorkSignals').mockImplementation(
+    () =>
+      new Promise<WorkSignals>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  await user.click(screen.getByRole('button', { name: /YouTuber or creator/ }));
+  await user.click(screen.getByRole('button', { name: 'Suggest from my history' }));
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  const ready = (): HTMLElement =>
+    screen.getByRole('region', { name: 'Ready-made workflows' });
+  const first = within(ready()).getAllByRole('checkbox')[0];
+  if (first === undefined) throw new Error('needs a template');
+  const name = first.parentElement?.textContent ?? '';
+  expect(first).toBeChecked();
+  await user.click(first);
+  await act(async () => {
+    finish(demoWorkSignals({ aiHistory: true, shellHistory: false }));
+    await Promise.resolve();
+  });
+  const again = within(ready())
+    .getAllByRole('checkbox')
+    .find((box) => box.parentElement?.textContent === name);
+  expect(again).not.toBeChecked();
+});
+
+it('keeps the project folder across steps and adds it when set up again', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  await user.click(screen.getByRole('button', { name: /^Developer/ }));
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  expect(await screen.findByRole('button', { name: 'Set up again' })).toBeEnabled();
+  const folder = 'Project folder for the code workflows (optional)';
+  await user.type(screen.getByLabelText(folder), '/home/me/app');
+  await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  expect(screen.getByLabelText(folder)).toHaveValue('/home/me/app');
+  await user.click(screen.getByRole('button', { name: 'Set up again' }));
+  expect(
+    await screen.findByText(/Added the project folder to \d+ code workflow/),
+  ).toBeInTheDocument();
+  const review = (await backend.listWorkflows()).find(
+    (w) => w.name === 'Review Pull Request',
+  );
+  expect(review?.definition.defaults?.repoDir).toBe('/home/me/app');
 });

@@ -1098,6 +1098,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     "usage.plans",
     "usage.planShare",
     orchevia_core::workspace::WORKSPACE_ROOT_SETTING,
+    orchevia_core::work_signals::PERSONAL_SETTING,
 ];
 
 /// User-taught model names per adapter ("claude" | "codex" | "custom").
@@ -1192,6 +1193,8 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
         8000
     } else if key == orchevia_core::workspace::WORKSPACE_ROOT_SETTING {
         orchevia_core::workspace::MAX_ROOT_BYTES
+    } else if key == orchevia_core::work_signals::PERSONAL_SETTING {
+        orchevia_core::work_signals::MAX_PERSONAL_BYTES
     } else {
         200
     };
@@ -1206,6 +1209,9 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == orchevia_core::workspace::WORKSPACE_ROOT_SETTING {
         orchevia_core::workspace::validate_root_setting(value)?;
+    }
+    if key == orchevia_core::work_signals::PERSONAL_SETTING {
+        orchevia_core::work_signals::validate_personal_setting(value)?;
     }
     orchevia_core::usage::validate_usage_setting(key, value)?;
     db.set_setting(key, value).map_err(|e| e.to_string())
@@ -1258,7 +1264,9 @@ pub fn get_run_results(
 pub fn workspace_root(state: State<AppState>) -> Result<String, String> {
     orchevia_core::workspace::root(&state.db)
         .map(|root| root.to_string_lossy().into_owned())
-        .ok_or_else(|| "No home folder: set a workspace folder in Environment.".to_string())
+        .ok_or_else(|| {
+            "No home folder: set a workspace folder in Settings → Connections & tools.".to_string()
+        })
 }
 
 /// Files the run's steps created or changed, newest first. Reads only; in a
@@ -1472,6 +1480,18 @@ pub async fn detect_agent_abilities(
     })
     .await
     .map_err(|e| format!("Detecting abilities failed to join: {e}"))?
+}
+
+/// How the person already works, for setup suggestions (v0.6.0): topic and
+/// program counts from their own AI CLI and shell histories, read on this
+/// computer only when they ask. No text is kept or sent anywhere.
+#[tauri::command]
+pub async fn scan_work_signals(
+    options: orchevia_core::work_signals::ScanOptions,
+) -> Result<orchevia_core::work_signals::WorkSignals, String> {
+    tauri::async_runtime::spawn_blocking(move || orchevia_core::work_signals::scan(options))
+        .await
+        .map_err(|e| format!("Looking at your history failed to join: {e}"))?
 }
 
 // -- Generation, templates, memory (Milestone 6) -------------------------------
@@ -1730,7 +1750,7 @@ pub async fn generate_workflow(
     if !cli_available(&profile.effective_executable()) {
         return Err(format!(
             "Profile '{}' needs '{}', which was not found on PATH. Set the full executable \
-             path in the profile, or install it and use Refresh in Environment.",
+             path in the profile, or install it and use Re-detect in Settings → Connections & tools.",
             profile.name,
             profile.effective_executable()
         ));
@@ -2228,6 +2248,18 @@ pub fn diagnostics_bundle(state: State<AppState>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn personal_profile_setting_validates_before_storage() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let key = orchevia_core::work_signals::PERSONAL_SETTING;
+        let value = r#"{"roles":["creator"],"tasks":["video"],"apps":[],"ideas":["Plan my week"]}"#;
+        super::set_setting_for_db(&db, key, value).unwrap();
+        assert!(super::set_setting_for_db(&db, key, r#"{"roles":"creator"}"#).is_err());
+        let long = format!(r#"{{"ideas":["{}"]}}"#, "x".repeat(8000));
+        assert!(super::set_setting_for_db(&db, key, &long).is_err());
+        assert_eq!(db.get_setting(key).unwrap().as_deref(), Some(value));
+    }
+
     #[test]
     fn usage_plan_settings_validate_before_storage() {
         let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
