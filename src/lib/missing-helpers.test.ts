@@ -13,12 +13,23 @@ const profile = (name: string, role: string): AgentProfile => ({
 });
 
 describe('helpers a workflow needs', () => {
-  it('names a helper this computer lacks, on the CLI its name says', () => {
+  it('names a helper this computer lacks, on the CLI its name says when installed', () => {
     const text = simple([
       { key: 'a', type: 'agent', profileName: 'Codex — Analyst', config: {} },
     ]);
-    expect(helpersNeeded(text, [], {}, 'claude')).toEqual([
+    expect(helpersNeeded(text, [], {}, 'claude', ['claude', 'codex'])).toEqual([
       { name: 'Codex — Analyst', role: 'analyst', adapter: 'codex' },
+    ]);
+    // Without Codex here, the helper runs on the CLI in use and says so.
+    expect(helpersNeeded(text, [], {}, 'claude', ['claude'])).toEqual([
+      { name: 'Claude Code — Analyst', role: 'analyst', adapter: 'claude' },
+    ]);
+    // A name that says no CLI keeps its name on the CLI in use.
+    const plain = simple([
+      { key: 'a', type: 'agent', profileName: 'Our analyst', role: 'analyst' },
+    ]);
+    expect(helpersNeeded(plain, [], {}, 'gemini', ['gemini'])).toEqual([
+      { name: 'Our analyst', role: 'analyst', adapter: 'gemini' },
     ]);
   });
 

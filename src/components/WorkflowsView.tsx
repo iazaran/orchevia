@@ -71,7 +71,7 @@ function explainGenerationError(raw: string): string {
     );
   }
   if (raw.includes('was not found on PATH')) {
-    return `${raw} Tip: set the full binary path in the Agent Profile, or install the CLI and use Re-detect in Settings → Tools & folders.`;
+    return `${raw} Tip: set the full binary path in the Agent Profile, or install the CLI and choose Refresh in Settings → AI agents.`;
   }
   if (/not a model|unrecognized_model|unknown model/i.test(raw)) {
     return (
@@ -408,12 +408,21 @@ export function WorkflowsView(): React.JSX.Element {
     void (async () => {
       try {
         const backend = getBackend();
-        const helpers = await offerMissingHelpers(jsonText);
-        const parsed = await backend.decodeWorkflowDocument(
+        // Decode first: a document that cannot save must not leave new
+        // helpers behind. Missing helpers fall back to roles, so this works
+        // without them; decode again once they exist to use them.
+        let parsed = await backend.decodeWorkflowDocument(
           jsonText,
           jsonBase ?? undefined,
           jsonIds,
         );
+        const helpers = await offerMissingHelpers(jsonText);
+        if (helpers.length > 0)
+          parsed = await backend.decodeWorkflowDocument(
+            jsonText,
+            jsonBase ?? undefined,
+            jsonIds,
+          );
         const issues = await backend.validateWorkflow(parsed);
         const blocking = issues.filter((issue) => issue.severity === 'error');
         if (blocking.length > 0) {

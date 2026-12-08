@@ -4,12 +4,28 @@ import { helperProfile, helpersNeeded } from '../lib/missing-helpers';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 
-/** The CLI new helpers run on: the one already in use, else one installed. */
-function helperAdapter(): AdapterKind {
-  const { profiles, tools } = useAppStore.getState();
+/** The built-in AI CLIs found on this computer. */
+function installedAdapters(): AdapterKind[] {
+  const { tools } = useAppStore.getState();
+  return BUILTIN_ADAPTERS.filter((id) => tools.some((t) => t.id === id && t.installed));
+}
+
+/**
+ * The CLI new helpers run on: an installed one a profile already uses, else
+ * any installed one, else one a profile uses. Never a Custom CLI: a helper
+ * made from nothing has no program to run.
+ */
+export function helperAdapter(
+  profiles: readonly { adapter: AdapterKind }[],
+  installed: readonly AdapterKind[],
+): AdapterKind {
+  const used = profiles
+    .map((p) => p.adapter)
+    .filter((adapter): adapter is Exclude<AdapterKind, 'custom'> => adapter !== 'custom');
   return (
-    profiles[0]?.adapter ??
-    BUILTIN_ADAPTERS.find((id) => tools.some((t) => t.id === id && t.installed)) ??
+    used.find((adapter) => installed.includes(adapter)) ??
+    installed[0] ??
+    used[0] ??
     'claude'
   );
 }
@@ -24,11 +40,14 @@ function helperAdapter(): AdapterKind {
 export async function offerMissingHelpers(text: string): Promise<string[]> {
   const backend = getBackend();
   const roleMap = await backend.roleMapDefault().catch(() => ({}));
+  const { profiles } = useAppStore.getState();
+  const installed = installedAdapters();
   const needed = helpersNeeded(
     text,
-    useAppStore.getState().profiles,
+    profiles,
     roleMap,
-    helperAdapter(),
+    helperAdapter(profiles, installed),
+    installed,
   );
   if (needed.length === 0) return [];
   const one = needed.length === 1;

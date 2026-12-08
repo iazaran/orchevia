@@ -35,13 +35,16 @@ function knownRole(value: unknown): WellKnownRole | null {
  * profile here can take: a named helper this computer lacks whose role has
  * no profile either (directly or through a fallback in `roleMap`), and a role
  * no profile serves. One helper per role; text that does not parse needs
- * none (saving reports the parse error).
+ * none (saving reports the parse error). A helper runs on the CLI its name
+ * says only when that CLI is `installed` here; otherwise on `fallback`, named
+ * for that CLI and its role so the name never promises another CLI.
  */
 export function helpersNeeded(
   text: string,
   profiles: readonly AgentProfile[],
   roleMap: Readonly<Record<string, string>>,
   fallback: AdapterKind,
+  installed: readonly AdapterKind[] = [],
 ): NeededHelper[] {
   let value: unknown;
   try {
@@ -69,8 +72,15 @@ export function helpersNeeded(
     }
     if (role === null || Object.hasOwn(roleMap, role)) continue;
     if (needed.some((helper) => helper.role === role)) continue;
-    const adapter = (name === null ? null : adapterFromProfileName(name)) ?? fallback;
-    needed.push({ name: name ?? roleProfileName(adapter, role), role, adapter });
+    const named = name === null ? null : adapterFromProfileName(name);
+    const runs = named !== null && installed.includes(named);
+    const adapter = runs ? named : fallback;
+    needed.push({
+      name:
+        name !== null && (runs || named === null) ? name : roleProfileName(adapter, role),
+      role,
+      adapter,
+    });
   }
   return needed;
 }
