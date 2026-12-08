@@ -285,8 +285,12 @@ The JSON editor defaults to a developer document with `version: 1`, `name`,
 `label`), and optional `inputs`/`defaults`. Canvas positions and machine IDs
 stay in the runtime definition. Unchanged keys preserve existing IDs and
 positions; update edges and `node.<key>` references when renaming a key.
-Agent selections use `role` and optional exact `profileName`. Duplicate or
-missing profile names require setup. Advanced JSON retains the complete schema-v6
+Agent selections use `role` and optional exact `profileName`. Duplicate
+profile names require setup. A `profileName` this computer does not have falls
+back to the step's `role`, or to the role the name ends with ("Claude Code —
+Analyst" → analyst, "Claude — Fast review" → fastReview); only a missing name
+with no role to fall back to is an error. Saving or importing such a workflow
+in the app first offers to create the missing helpers (v0.6.1). Advanced JSON retains the complete schema-v6
 definition; legacy workflow and template files remain importable. Template
 exports use the simple document while preserving template metadata.
 

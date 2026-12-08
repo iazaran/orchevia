@@ -130,6 +130,15 @@ generate a workflow there and check that **Included project memory** lists the
 commands. Run an OpenCode step in a repository and check that it edits that
 repository (its `PWD` matches the step's folder).
 
+**Settings, shortcuts and shared workflows (v0.6.1).** Open **Settings → General →
+Guide**: the repository page opens in your browser. Walk every Settings tab and check
+that each shows the Settings header with its tabs under it, that Apps (MCP), the AI CLI
+cards and Tools & folders show logos, and that a Popular apps tile opens a filled-in
+server form. Press Ctrl/⌘ + 2, Ctrl/⌘ + , and ? outside a text field. Paste a workflow
+naming a helper you do not have (for example `"profileName": "Claude Code — Analyst"`)
+into **Edit as JSON** and save: it offers to create the helper, and the workflow saves
+either way.
+
 **In-place updates.** Install the previous release, open it, and update:
 
 - AppImage and macOS (0.1.24 or later, from a release built with the update
