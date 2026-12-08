@@ -6,6 +6,50 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-08
+
+A clearer Settings, apps and AI CLIs with their logos, workflows that bring
+their own AI helpers, keyboard shortcuts and a friendlier setup.
+
+### Added
+
+- **Apps with their logos.** Settings → Apps (MCP), the AI CLI cards and
+  Tools & folders show each service's brand mark (from Simple Icons, CC0);
+  brands without one there get their initials on their own colour. Popular
+  apps (Google Workspace, GitHub, Slack, Notion, Jira, Microsoft 365, Linear,
+  Figma…) are one click from a filled-in server form until you add them.
+- **Workflows that name a helper you lack.** Pasting a workflow into **Edit as
+  JSON**, or importing one, no longer stops at "No Agent Profile named …". A
+  step whose helper is missing falls back to its role (or the role its helper's
+  name says, such as "Claude Code — Analyst"), and Orchevia offers to create
+  the missing helpers for the AI CLI you use.
+- **Keyboard shortcuts.** Ctrl/⌘ + 1–5 open Home, Workflows, Templates, Runs
+  and Automations, Ctrl/⌘ + , opens Settings, and **?** lists every key. The
+  list is also in Search and on Settings → General.
+- **What's new on Home.** After an update, Home shows a short card of what
+  changed, each item one click from its page, until you close it.
+- **Setup recommends AI helpers.** When you tick no workflow or automation in
+  setup, it recommends creating your AI helpers instead, and asks before you
+  leave the step without them.
+
+### Changed
+
+- **Settings, rearranged.** Settings now looks like every other page: the
+  header with the page's actions, then its tabs. **General** opens on Orchevia
+  itself (version, update state, Guide, Keyboard shortcuts, Report an issue),
+  then Updates, Your work, Appearance and Diagnostics. Agent permissions,
+  abilities and the setup check moved to **AI agents**. The old Connections &
+  tools page is now **Apps (MCP)** and **Tools & folders**; messages that
+  pointed to it name the new place.
+- Pages fade in, the sidebar marker grows into place and cards lift under the
+  pointer. Reduced motion turns all of it off.
+
+### Fixed
+
+- **Guide** in Settings (About, now on General) opened nothing ("Only
+  Orchevia's own GitHub pages can be opened"): links to a section of the
+  repository page are allowed now.
+
 ## [0.6.0] - 2026-12-08
 
 Setup made for your work, short results with tables, seven everyday templates,
@@ -1778,7 +1822,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/iazaran/orchevia/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/iazaran/orchevia/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/iazaran/orchevia/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/iazaran/orchevia/compare/v0.5.1...v0.5.2
