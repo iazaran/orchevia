@@ -20,13 +20,7 @@ import {
   type McpToolInfo,
   type McpCheckReport,
 } from '../lib/integrations';
-import {
-  ADAPTERS,
-  AGENT_SETUP_GUIDE,
-  AGENT_SIGN_IN,
-  BUILTIN_ADAPTERS,
-  CLI_PRESET_TOOL_PREFIX,
-} from '../lib/agents';
+import { ADAPTERS, AGENT_SIGN_IN, BUILTIN_ADAPTERS } from '../lib/agents';
 import { readLocal, writeLocal } from '../lib/storage';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
@@ -37,11 +31,13 @@ import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { errorMessage } from '../lib/errors';
-import { UpdatesSection } from './Updates';
 import { LinesTextarea } from './DraftText';
 import { CheckList, SetupCheckPanel } from './SetupCheck';
 import { CopyButton } from './CopyButton';
 import { Segmented } from './Segmented';
+import { BrandIcon } from './BrandIcon';
+import { Icon } from './Icon';
+import { SettingsHeader } from './SettingsView';
 import { DirPicker } from './DirPicker';
 import {
   MEDIA_TOOLS,
@@ -167,24 +163,71 @@ export function WorkspaceSection({
   );
 }
 
-export function EnvironmentView(): React.JSX.Element {
-  const tools = useAppStore((s) => s.tools);
-  const adapters = useAppStore((s) => s.adapters);
+/**
+ * Settings → AI agents → What your agents may do: the app-wide permission
+ * level, the abilities agents bring from their own setup, and the setup check.
+ */
+export function AgentRulesSection(): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
-  const mcpServers = useAppStore((s) => s.mcpServers);
-  const githubState = useAppStore((s) => s.githubState);
-  const refreshTools = useAppStore((s) => s.refreshTools);
-  const refreshProfiles = useAppStore((s) => s.refreshProfiles);
-  const refreshIntegrations = useAppStore((s) => s.refreshIntegrations);
-  const setView = useAppStore((s) => s.setView);
+  return (
+    <section
+      id="agent-rules"
+      className="agent-rules"
+      aria-labelledby="agent-rules-title"
+      tabIndex={-1}
+    >
+      <h2 id="agent-rules-title" className="section-title">
+        What your agents may do
+      </h2>
+      <h3 id="agent-permissions" className="subsection-title" tabIndex={-1}>
+        Agent permissions
+      </h3>
+      <p className="field-hint section-hint">
+        Headless Claude Code and Codex cannot ask for permission while a step runs. Other
+        agents use their own CLI settings.
+      </p>
+      <div>
+        <AgentPermissionsSettings />
+      </div>
 
+      <h3 id="agent-abilities" className="subsection-title" tabIndex={-1}>
+        Abilities from your own setup
+      </h3>
+      <AgentAbilitiesPanel />
+
+      <h3 id="setup-check" className="subsection-title" tabIndex={-1}>
+        Setup check
+      </h3>
+      <SetupCheckPanel profiles={profiles} />
+    </section>
+  );
+}
+
+/** Popular setups offered as one-click tiles until they are set up. */
+const POPULAR_APPS = [
+  'google-workspace',
+  'github',
+  'slack',
+  'notion',
+  'jira',
+  'microsoft-365',
+  'linear',
+  'figma',
+  'stripe',
+  'sentry',
+  'supabase',
+  'brave-search',
+];
+
+/**
+ * Settings → Apps (MCP): the MCP servers MCP Tool and Ticket steps call, each
+ * with its brand, and popular setups one click away.
+ */
+export function AppsView(): React.JSX.Element {
+  const mcpServers = useAppStore((s) => s.mcpServers);
+  const refreshIntegrations = useAppStore((s) => s.refreshIntegrations);
   const [editing, setEditing] = useState<McpServerConfig | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
-  const [diagnostics, setDiagnostics] = useState<string | null>(null);
-
-  const refreshAll = (): void => {
-    void Promise.all([refreshTools(), refreshProfiles(), refreshIntegrations()]);
-  };
 
   const openGuide = (url: string): void => {
     void getBackend()
@@ -194,6 +237,19 @@ export function EnvironmentView(): React.JSX.Element {
 
   const newServer = (): void => {
     setEditing({ id: newMcpId(), name: '', command: '', args: [], enabled: true });
+  };
+
+  const startFrom = (preset: McpPreset): void => {
+    setEditing({
+      id: newMcpId(),
+      name: uniqueName(
+        preset.name,
+        mcpServers.map((server) => server.name),
+      ),
+      command: preset.command,
+      args: [...preset.args],
+      enabled: true,
+    });
   };
 
   const saveServer = (server: McpServerConfig): void => {
@@ -231,60 +287,28 @@ export function EnvironmentView(): React.JSX.Element {
     });
   };
 
-  // Scroll to the section and move keyboard focus there, as a fragment link
-  // would; no smooth scrolling for people who ask for reduced motion.
-  const jump = (id: string): void => {
-    const target = document.getElementById(id);
-    if (target === null) return;
-    let reduced = false;
-    try {
-      reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    } catch {
-      // No media queries (tests): scroll smoothly.
-    }
-    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-    target.focus({ preventScroll: true });
-  };
-
-  // Another page asked for a section (the update banner's How to update),
-  // before this view opened or while it is open.
-  const pendingSection = useAppStore((s) => s.pendingEnvironmentSection);
-  useEffect(() => {
-    if (pendingSection === null) return;
-    useAppStore.getState().setPendingEnvironmentSection(null);
-    const target = document.getElementById(pendingSection);
-    target?.scrollIntoView({ block: 'start' });
-    target?.focus({ preventScroll: true });
-  }, [pendingSection]);
-
-  const developerTools = tools.filter((tool) => tool.id === 'git' || tool.id === 'gh');
-  const mediaTools = tools.filter((tool) => isMediaTool(tool.id));
-  // Preset CLIs show only when found: Agents lists them all with install lines.
-  const agentTools = tools.filter(
-    (tool) =>
-      tool.id !== 'git' &&
-      tool.id !== 'gh' &&
-      !isMediaTool(tool.id) &&
-      (tool.installed || !tool.id.startsWith(CLI_PRESET_TOOL_PREFIX)),
-  );
+  const used = presetsInUse(mcpServers);
+  const popular = POPULAR_APPS.flatMap((id) => {
+    const preset = MCP_PRESETS.find((p) => p.id === id);
+    return preset === undefined || used.has(preset.id) ? [] : [preset];
+  }).slice(0, 8);
 
   return (
     <>
-      <div className="topbar">
-        <h1>Connections &amp; tools</h1>
-        <span className="topbar-sub">
-          What your AI may do and use, the apps you connect (MCP) and your local tools.
-        </span>
-        <div className="topbar-actions">
-          <button className="btn btn-primary" onClick={newServer}>
-            + New MCP server
-          </button>
-          <button className="btn" onClick={refreshAll}>
-            Re-detect
-          </button>
-        </div>
-      </div>
-      <div className="view environment-view">
+      <SettingsHeader
+        current="apps"
+        actions={
+          <>
+            <button className="btn btn-primary" onClick={newServer}>
+              + New MCP server
+            </button>
+            <button className="btn" onClick={() => void refreshIntegrations()}>
+              Refresh
+            </button>
+          </>
+        }
+      />
+      <div className="view apps-view">
         {message !== null && (
           <Notice
             variant={messageVariant}
@@ -297,95 +321,29 @@ export function EnvironmentView(): React.JSX.Element {
             <span>{message}</span>{' '}
           </Notice>
         )}
-        <nav className="page-jump" aria-label="Environment sections">
-          {ENVIRONMENT_SECTIONS.map((section) => (
-            <a
-              key={section.id}
-              href={`#${section.id}`}
-              className="page-jump-link"
-              onClick={(event) => {
-                event.preventDefault();
-                jump(section.id);
-              }}
-            >
-              {section.label}
-              {section.id === 'env-mcp' && mcpServers.length > 0 && (
-                <span className="page-jump-count">{mcpServers.length}</span>
-              )}
-            </a>
-          ))}
-        </nav>
+        <p className="field-hint section-hint">
+          Orchevia’s own servers for MCP Tool and Ticket steps. Start from{' '}
+          {String(MCP_PRESETS.length)} ready-made setups such as Google Workspace, GitHub,
+          Slack, Jira, Notion and Microsoft 365; credentials stay in your shell. Agent
+          steps also reach the connectors set up in Claude Code or Codex (AI agents →
+          Abilities).{' '}
+          <button
+            className="btn btn-ghost btn-inline"
+            onClick={() => openGuide(MCP_SETUP_GUIDE)}
+          >
+            MCP setup guide
+          </button>
+        </p>
 
-        <section id="env-agents" aria-labelledby="env-agents-title" tabIndex={-1}>
-          <h2 id="env-agents-title" className="section-title">
-            Agents
+        <section id="apps-yours" aria-labelledby="apps-yours-title" tabIndex={-1}>
+          <h2 id="apps-yours-title" className="section-title">
+            Your MCP servers ({mcpServers.length})
           </h2>
-          <p className="field-hint section-hint">
-            {profiles.length === 1
-              ? '1 profile configured.'
-              : `${String(profiles.length)} profiles configured.`}{' '}
-            Choose once what Claude Code and Codex may do in a workflow step and what they
-            bring from your own setup. Fine-tune any profile in AI agents.
-          </p>
-          <div className="section-actions">
-            <button
-              className="btn btn-ghost"
-              onClick={() => {
-                setView('agents');
-              }}
-            >
-              AI agents <span aria-hidden="true">→</span>
-            </button>
-            <button
-              className="btn btn-ghost"
-              onClick={() => openGuide(AGENT_SETUP_GUIDE)}
-            >
-              Agent setup guide
-            </button>
-          </div>
-
-          <h3 id="agent-permissions" className="subsection-title">
-            Permissions
-          </h3>
-          <p className="field-hint section-hint">
-            Headless Claude Code and Codex cannot ask for permission while a step runs.
-            Other agents use their own CLI settings.
-          </p>
-          <div>
-            <AgentPermissionsSettings />
-          </div>
-
-          <h3 id="agent-abilities" className="subsection-title">
-            Abilities from your own setup
-          </h3>
-          <AgentAbilitiesPanel />
-
-          <h3 id="setup-check" className="subsection-title">
-            Setup check
-          </h3>
-          <SetupCheckPanel profiles={profiles} />
-        </section>
-
-        <section id="env-mcp" aria-labelledby="env-mcp-title" tabIndex={-1}>
-          <h2 id="env-mcp-title" className="section-title">
-            MCP servers ({mcpServers.length})
-          </h2>
-          <p className="field-hint section-hint">
-            Orchevia’s own servers for MCP Tool and Ticket steps. Start from{' '}
-            {String(MCP_PRESETS.length)} ready-made setups such as Google Workspace,
-            GitHub, Slack, Jira, Notion and Microsoft 365; credentials stay in your shell.
-            Agent steps also reach the connectors set up in Claude Code or Codex, listed
-            under Agents.
-          </p>
-          <div className="section-actions">
-            <button className="btn btn-ghost" onClick={() => openGuide(MCP_SETUP_GUIDE)}>
-              MCP setup guide
-            </button>
-          </div>
           {mcpServers.length === 0 ? (
             <div className="empty-inline">
-              No MCP servers yet. Choose <strong>+ New MCP server</strong> at the top to
-              pick a setup.
+              No MCP servers yet. Pick a popular app below, or choose{' '}
+              <strong>+ New MCP server</strong> to search all {String(MCP_PRESETS.length)}{' '}
+              setups.
             </div>
           ) : (
             <div className="tool-grid">
@@ -407,49 +365,45 @@ export function EnvironmentView(): React.JSX.Element {
           )}
         </section>
 
-        <section id="env-tools" aria-labelledby="env-tools-title" tabIndex={-1}>
-          <h2 id="env-tools-title" className="section-title">
-            Local tools
-          </h2>
-          <p className="field-hint section-hint">
-            Optional: the app works with or without them. Install and sign in to the tools
-            you use, then choose Re-detect.
-          </p>
-          {tools.length === 0 ? (
-            <p className="field-hint">Detecting tools…</p>
-          ) : (
-            <div className="tool-grid">
-              {[...developerTools, ...agentTools].map((tool) => (
-                <LocalToolCard
-                  key={tool.id}
-                  tool={tool}
-                  githubState={tool.id === 'gh' ? githubState : null}
-                />
+        {popular.length > 0 && (
+          <section aria-labelledby="apps-popular-title">
+            <h2 id="apps-popular-title" className="section-title">
+              Popular apps
+            </h2>
+            <div className="app-suggestions">
+              {popular.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="app-suggestion"
+                  aria-label={`Add ${preset.name}`}
+                  onClick={() => {
+                    startFrom(preset);
+                  }}
+                >
+                  <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={40} />
+                  <span className="app-suggestion-text">
+                    <strong>{preset.name}</strong>
+                    <span>{AUTH_LABEL[preset.auth]}</span>
+                  </span>
+                </button>
               ))}
+              <button
+                type="button"
+                className="app-suggestion is-more"
+                onClick={newServer}
+              >
+                <span className="brand-icon is-line" aria-hidden="true">
+                  <Icon name="search" size={20} />
+                </span>
+                <span className="app-suggestion-text">
+                  <strong>All {String(MCP_PRESETS.length)} setups</strong>
+                  <span>Search by app or kind of work</span>
+                </span>
+              </button>
             </div>
-          )}
-          {adapters.length > 0 && agentTools.length === 0 && tools.length > 0 && (
-            <p className="field-hint">No AI CLI found yet.</p>
-          )}
-          {mediaTools.length > 0 && (
-            <>
-              <h3 id="media-tools" className="subsection-title">
-                Media and documents
-              </h3>
-              <p className="field-hint section-hint">
-                Content, image, audio and video templates use these through Command steps,
-                and agents use them when they are installed. Nothing here is required.
-              </p>
-              <div className="tool-grid">
-                {mediaTools.map((tool) => (
-                  <LocalToolCard key={tool.id} tool={tool} githubState={null} />
-                ))}
-              </div>
-            </>
-          )}
-        </section>
-
-        <WorkspaceSection />
+          </section>
+        )}
 
         {editing !== null && (
           <Modal
@@ -475,65 +429,84 @@ export function EnvironmentView(): React.JSX.Element {
             </div>
           </Modal>
         )}
-
-        {/* UpdatesSection is its own "Updates" region. */}
-        <div id="env-updates" tabIndex={-1}>
-          <h2 className="section-title">Updates</h2>
-          <UpdatesSection />
-        </div>
-
-        <section
-          id="env-diagnostics"
-          aria-labelledby="env-diagnostics-title"
-          tabIndex={-1}
-        >
-          <h2 id="env-diagnostics-title" className="section-title">
-            Diagnostics
-          </h2>
-          <p className="field-hint section-hint">
-            Local-only support bundle: versions, counts, tool availability, recent error
-            titles. No prompts, files, or credentials. Review it before sharing.
-          </p>
-          <div className="section-actions">
-            <button
-              className="btn"
-              onClick={() => {
-                void getBackend()
-                  .diagnosticsBundle()
-                  .then((json) => {
-                    setDiagnostics(json);
-                    setMessage(null);
-                  })
-                  .catch((err: unknown) => {
-                    setMessage(errorMessage(err), 'error');
-                  });
-              }}
-            >
-              Export diagnostics bundle
-            </button>
-          </div>
-        </section>
-        {diagnostics !== null && (
-          <DiagnosticsModal
-            bundle={diagnostics}
-            onClose={() => {
-              setDiagnostics(null);
-            }}
-          />
-        )}
       </div>
     </>
   );
 }
 
-const ENVIRONMENT_SECTIONS = [
-  { id: 'env-agents', label: 'Agents' },
-  { id: 'env-mcp', label: 'MCP servers' },
-  { id: 'env-tools', label: 'Local tools' },
-  { id: 'env-workspace', label: 'Workspace' },
-  { id: 'env-updates', label: 'Updates' },
-  { id: 'env-diagnostics', label: 'Diagnostics' },
-] as const;
+/**
+ * Settings → Tools & folders: Git, the GitHub CLI and the media tools
+ * templates use, and the workspace folder runs keep their files in. The AI
+ * CLIs themselves are under AI agents.
+ */
+export function ToolsView(): React.JSX.Element {
+  const tools = useAppStore((s) => s.tools);
+  const githubState = useAppStore((s) => s.githubState);
+  const refreshTools = useAppStore((s) => s.refreshTools);
+  const refreshIntegrations = useAppStore((s) => s.refreshIntegrations);
+  const developerTools = tools.filter((tool) => tool.id === 'git' || tool.id === 'gh');
+  const mediaTools = tools.filter((tool) => isMediaTool(tool.id));
+  return (
+    <>
+      <SettingsHeader
+        current="tools"
+        actions={
+          <button
+            className="btn"
+            onClick={() => void Promise.all([refreshTools(), refreshIntegrations()])}
+          >
+            Re-detect
+          </button>
+        }
+      />
+      <div className="view tools-view">
+        <section
+          id="tools-developer"
+          aria-labelledby="tools-developer-title"
+          tabIndex={-1}
+        >
+          <h2 id="tools-developer-title" className="section-title">
+            Git and GitHub
+          </h2>
+          <p className="field-hint section-hint">
+            Optional: the app works with or without them. Install and sign in to the tools
+            you use, then choose Re-detect. Your AI CLIs are under AI agents.
+          </p>
+          {tools.length === 0 ? (
+            <p className="field-hint">Detecting tools…</p>
+          ) : (
+            <div className="tool-grid">
+              {developerTools.map((tool) => (
+                <LocalToolCard
+                  key={tool.id}
+                  tool={tool}
+                  githubState={tool.id === 'gh' ? githubState : null}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+        {mediaTools.length > 0 && (
+          <section id="media-tools" aria-labelledby="media-tools-title" tabIndex={-1}>
+            <h2 id="media-tools-title" className="section-title">
+              Media and documents
+            </h2>
+            <p className="field-hint section-hint">
+              Content, image, audio and video templates use these through Command steps,
+              and agents use them when they are installed. Nothing here is required.
+            </p>
+            <div className="tool-grid">
+              {mediaTools.map((tool) => (
+                <LocalToolCard key={tool.id} tool={tool} githubState={null} />
+              ))}
+            </div>
+          </section>
+        )}
+        <WorkspaceSection />
+      </div>
+    </>
+  );
+}
 
 /** One detected CLI. The GitHub CLI card also shows whether gh is signed in. */
 function LocalToolCard({
@@ -548,6 +521,7 @@ function LocalToolCard({
   return (
     <div className="tool-card">
       <div className="tool-card-head">
+        <BrandIcon kind="cli" id={tool.id} name={tool.displayName} size={30} />
         <h3>{tool.displayName}</h3>
         <span
           className={`status-pill ${tool.installed ? 'status-succeeded' : 'status-cancelled'}`}
@@ -686,13 +660,11 @@ export function McpServerCard({
   return (
     <div className="tool-card mcp-server-card">
       <div className="mcp-server-head">
-        {preset !== undefined && (
-          <span
-            className="mcp-tile-icon"
-            aria-hidden="true"
-            style={{ background: presetTone(preset.id) }}
-          >
-            {presetMark(preset)}
+        {preset !== undefined ? (
+          <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={38} />
+        ) : (
+          <span className="brand-icon is-line" aria-hidden="true">
+            <Icon name="plug" size={20} />
           </span>
         )}
         <div className="mcp-server-title">
@@ -948,49 +920,6 @@ function firstLine(text: string): string {
   return line.length > 140 ? `${line.slice(0, 140)}…` : line;
 }
 
-const PRESET_TONES = [
-  '#4f86ff',
-  '#a78bfa',
-  '#34d399',
-  '#f59e0b',
-  '#f472b6',
-  '#22d3ee',
-  '#fb7185',
-];
-
-const PRESET_MARKS: Record<string, string> = {
-  'microsoft-365': 'M365',
-  'aws-knowledge': 'AWS',
-  'google-workspace': 'GW',
-  jira: 'JC',
-  postgres: 'PG',
-  context7: 'C7',
-  'cloudflare-docs': 'CF',
-  playwright: 'PW',
-  'brave-search': 'BS',
-  shortcut: 'SC',
-  markitdown: 'MD',
-  'hugging-face': 'HF',
-  'google-maps': 'GM',
-  arxiv: 'aX',
-};
-
-/** A short mark for a setup tile: GitHub → GH, Slack → S. */
-function presetMark(preset: McpPreset): string {
-  const fixed = PRESET_MARKS[preset.id];
-  if (fixed !== undefined) return fixed;
-  const capitals = preset.name.match(/[A-Z]/g) ?? [];
-  return (
-    capitals.length >= 2 ? capitals.slice(0, 2).join('') : preset.name.charAt(0)
-  ).toUpperCase();
-}
-
-function presetTone(id: string): string {
-  let hash = 0;
-  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return PRESET_TONES[hash % PRESET_TONES.length] ?? '#4f86ff';
-}
-
 const AUTH_LABEL: Record<McpPreset['auth'], string> = {
   none: 'No sign-in',
   env: 'Token in your shell',
@@ -1059,13 +988,7 @@ function McpPresetPicker({
             aria-describedby={`mcp-preset-${preset.id}`}
             onClick={() => onPick(preset)}
           >
-            <span
-              className="mcp-tile-icon"
-              aria-hidden="true"
-              style={{ background: presetTone(preset.id) }}
-            >
-              {presetMark(preset)}
-            </span>
+            <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={38} />
             <span className="mcp-tile-text">
               <strong>{preset.name}</strong>
               <span id={`mcp-preset-${preset.id}`}>{preset.summary}</span>
@@ -1085,8 +1008,8 @@ function McpPresetPicker({
           className="mcp-preset-tile is-blank"
           onClick={() => onPick(null)}
         >
-          <span className="mcp-tile-icon" aria-hidden="true">
-            +
+          <span className="brand-icon is-line" aria-hidden="true">
+            <Icon name="plus" size={20} />
           </span>
           <span className="mcp-tile-text">
             <strong>Blank server</strong>
@@ -1250,13 +1173,7 @@ export function McpEditor({
     <>
       <div className="mcp-editor-head">
         {preset !== undefined && (
-          <span
-            className="mcp-tile-icon"
-            aria-hidden="true"
-            style={{ background: presetTone(preset.id) }}
-          >
-            {presetMark(preset)}
-          </span>
+          <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={40} />
         )}
         <h3 style={{ margin: 0 }}>{preset?.name ?? 'MCP server'}</h3>
         {isNew && (
@@ -1347,61 +1264,6 @@ export function McpEditor({
         </button>
       </div>
     </>
-  );
-}
-
-function DiagnosticsModal({
-  bundle,
-  onClose,
-}: {
-  bundle: string;
-  onClose: () => void;
-}): React.JSX.Element {
-  const [copied, setCopied] = useState(false);
-  const copy = (): void => {
-    try {
-      void navigator.clipboard
-        .writeText(bundle)
-        .then(() => {
-          setCopied(true);
-        })
-        .catch(() => {
-          setCopied(false);
-        });
-    } catch {
-      setCopied(false);
-    }
-  };
-  return (
-    <Modal
-      label="Diagnostics bundle"
-      onClose={onClose}
-      closeLabel="Close diagnostics"
-      onBackdrop={onClose}
-    >
-      <div>
-        <h3 style={{ marginTop: 0 }}>Diagnostics bundle</h3>
-        <p className="field-hint">
-          Local-only: versions, counts, tool availability, recent error titles. No
-          prompts, files, or credentials. Review before sharing.
-        </p>
-        <textarea
-          className="textarea"
-          rows={14}
-          readOnly
-          value={bundle}
-          aria-label="Diagnostics bundle preview"
-        />
-        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-          <button className="btn btn-primary" onClick={copy}>
-            {copied ? 'Copied ✓' : 'Copy'}
-          </button>
-          <button className="btn" onClick={onClose}>
-            Close
-          </button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 

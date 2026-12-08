@@ -43,6 +43,7 @@ import {
 } from '../lib/personal';
 import { readLocal, writeLocal } from '../lib/storage';
 import { CloseButton } from './CloseButton';
+import { WhatsNew } from './WhatsNew';
 
 /** Goals a first-time visitor can start from with one click. */
 export const EXAMPLE_GOALS = [
@@ -892,6 +893,8 @@ export function HomeView(): React.JSX.Element {
             ))}
           </div>
         </section>
+
+        <WhatsNew />
 
         <ForYou onDraft={draft} />
 

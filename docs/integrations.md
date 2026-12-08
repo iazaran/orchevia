@@ -119,7 +119,7 @@ variables are `JIRA_URL`, `JIRA_USERNAME`, and `JIRA_API_TOKEN`, as documented
 by [mcp-atlassian](https://github.com/sooperset/mcp-atlassian/blob/main/docs/configuration.mdx).
 `JIRA_BASE_URL` and `JIRA_EMAIL` may be used by a custom shell script, but
 `mcp-atlassian` does not read them. A generated raw Command using those names
-is a separate integration path. If Settings → Connections & tools → **List tools** shows Jira
+is a separate integration path. If Settings → Apps (MCP) → **List tools** shows Jira
 tools, use Ticket/MCP nodes and keep the working MCP configuration.
 
 ## Generic MCP (`mcp` node)
@@ -148,7 +148,7 @@ data or credentials.
 
 ## Connection recipes
 
-Open **Settings → Connections & tools → + New MCP server** and pick a setup, or start from a blank
+Open **Settings → Apps (MCP) → + New MCP server** and pick a setup, or start from a blank
 server. A setup fills in the command and arguments, lists how to sign in, writes
 the `export` lines for your shell profile, checks which of those variables the
 running app can see (names only, never values), and lists tools you can call.
@@ -270,7 +270,7 @@ docs,drive,gmail` still works as a blank server.
 Use the provider's own setup for agent-managed MCP, such as the [Slack MCP
 server for coding agents](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses/)
 or [Google Workspace remote MCP](https://developers.google.com/workspace/guides/configure-mcp-servers).
-Settings → Connections & tools registers the local servers used by workflow nodes.
+Settings → Apps (MCP) registers the local servers used by workflow nodes.
 
 ### Apps, releases and app stores
 

@@ -17,7 +17,6 @@ import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { Notice, useNoticeMessage } from './Notice';
 import { Switch } from './Switch';
-import { version } from '../../package.json';
 
 /** Automatic update checks: shortly after launch, then twice a day, unless off. */
 export function useAutomaticUpdateChecks(): void {
@@ -106,8 +105,8 @@ export function UpdateBanner(): React.JSX.Element | null {
       <button
         className="btn btn-ghost"
         onClick={() => {
-          useAppStore.getState().setPendingEnvironmentSection('env-updates');
-          setView('environment');
+          useAppStore.getState().setPendingSettingsSection('settings-updates');
+          setView('settings');
         }}
       >
         How to update
@@ -116,7 +115,7 @@ export function UpdateBanner(): React.JSX.Element | null {
   );
 }
 
-/** Environment → Updates: version, automatic checks, download and steps. */
+/** Settings → General → Updates: version, automatic checks, download and steps. */
 export function UpdatesSection(): React.JSX.Element {
   const check = useAppStore((s) => s.updateCheck);
   const checking = useAppStore((s) => s.updateChecking);
@@ -180,7 +179,7 @@ export function UpdatesSection(): React.JSX.Element {
     }
   };
   return (
-    <section aria-label="Updates" className="tool-card">
+    <section aria-labelledby="updates-title" className="tool-card settings-updates-card">
       {message !== null && (
         <Notice
           variant={messageVariant}
@@ -193,7 +192,9 @@ export function UpdatesSection(): React.JSX.Element {
         </Notice>
       )}
       <div className="background-card-head">
-        <h3 style={{ margin: 0 }}>Orchevia {version}</h3>
+        <h2 id="updates-title" className="card-title">
+          Updates
+        </h2>
         <Switch
           checked={auto === true}
           onChange={setAutomatic}

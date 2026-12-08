@@ -6,9 +6,9 @@ import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
 import { InboxView } from './components/InboxView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { useTheme } from './components/ThemeToggle';
-import { GeneralSettings, SettingsNav, isSettingsView } from './components/SettingsView';
+import { GeneralSettings, isSettingsView } from './components/SettingsView';
 import { AutomationsView } from './components/AutomationsView';
-import { EnvironmentView } from './components/EnvironmentView';
+import { AppsView, ToolsView } from './components/EnvironmentView';
 import { MemoryView } from './components/MemoryView';
 import { RunMemoryView } from './components/RunMemoryView';
 import { RunsView } from './components/RunsView';
@@ -17,6 +17,8 @@ import { UsageView } from './components/UsageView';
 import { WorkflowsView } from './components/WorkflowsView';
 import { HomeView } from './components/HomeView';
 import { CommandPalette } from './components/CommandPalette';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
+import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
 import { errorMessage } from './lib/errors';
@@ -53,7 +55,27 @@ export function App(): React.JSX.Element {
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const shortcutsOpen = useAppStore((s) => s.shortcutsOpen);
+  const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   useAutomaticUpdateChecks();
+  // Ctrl/⌘ + 1–5 open the sidebar pages, Ctrl/⌘ + , Settings, ? the list of
+  // keys. Like the palette, they wait while another dialog is open.
+  useEffect(() => {
+    const mac = /mac/i.test(navigator.platform);
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.repeat) return;
+      const action = shortcutFor(event, mac, isTypingTarget(event.target));
+      if (action === null) return;
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
+      event.preventDefault();
+      if (action.kind === 'shortcuts') useAppStore.getState().setShortcutsOpen(true);
+      else useAppStore.getState().setView(action.view);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
   // Ctrl/⌘ + K finds a view, workflow, template, run or action. Another open
   // dialog keeps the keys: the palette never opens over it.
   useEffect(() => {
@@ -254,7 +276,7 @@ export function App(): React.JSX.Element {
           title={
             collapsed
               ? 'Settings'
-              : 'AI agents, connections, playbooks, memory, usage and theme'
+              : 'Version and updates, AI agents, apps, tools, playbooks, memory and usage'
           }
           aria-label="Settings"
           aria-current={isSettingsView(view) ? 'page' : undefined}
@@ -286,6 +308,13 @@ export function App(): React.JSX.Element {
             }}
           />
         )}
+        {shortcutsOpen && (
+          <ShortcutsDialog
+            onClose={() => {
+              setShortcutsOpen(false);
+            }}
+          />
+        )}
         {paletteOpen && (
           <CommandPalette
             onClose={() => {
@@ -296,7 +325,6 @@ export function App(): React.JSX.Element {
             }}
           />
         )}
-        {isSettingsView(view) && <SettingsNav current={view} />}
         <ViewErrorBoundary key={view}>
           {view === 'settings' && <GeneralSettings theme={theme} setTheme={setTheme} />}
           {view === 'home' && <HomeView />}
@@ -308,7 +336,8 @@ export function App(): React.JSX.Element {
           {view === 'memory' && <MemoryView />}
           {view === 'runMemory' && <RunMemoryView />}
           {view === 'runs' && <RunsView />}
-          {view === 'environment' && <EnvironmentView />}
+          {view === 'apps' && <AppsView />}
+          {view === 'tools' && <ToolsView />}
           {view === 'usage' && <UsageView />}
         </ViewErrorBoundary>
         {/* Last, so a confirmation asked for by an open dialog is the top dialog. */}

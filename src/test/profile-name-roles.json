@@ -1,0 +1,28 @@
+{
+  "_comment": "Helper names and the role each says it serves. Pinned on both sides: Rust role_from_profile_name and TS roleFromProfileName.",
+  "cases": [
+    ["Claude Code — Analyst", "analyst"],
+    ["Claude Code — Maker", "implementation"],
+    ["Claude — Implementation", "implementation"],
+    ["Codex — Deep review", "deepReview"],
+    ["Codex — Thorough reviewer", "deepReview"],
+    ["Claude Code — Quick reviewer", "fastReview"],
+    ["Claude — Fast review", "fastReview"],
+    ["Gemini CLI — Planner", "planning"],
+    ["Claude — Planning", "planning"],
+    ["Claude — Workflow generator", "workflowGenerator"],
+    ["Claude — Workflow assistance", "workflowAssistance"],
+    ["Claude — General purpose", "generalPurpose"],
+    ["Codex — Designer", "designer"],
+    ["Claude Code — Writer", "writer"],
+    ["Claude Code — Researcher", "researcher"],
+    ["analyst", "analyst"],
+    ["  Claude Code —   quick-reviewer ", "fastReview"],
+    ["Claude Code", null],
+    ["My own reviewer bot", null],
+    ["Claude Code — ", null],
+    ["", null],
+    ["Codex — DESİGNER", "designer"],
+    ["Claude Code — Anaĺyst", "analyst"]
+  ]
+}

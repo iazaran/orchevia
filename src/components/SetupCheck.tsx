@@ -136,7 +136,7 @@ export function SetupCheckStatusLine({
 }
 
 /**
- * Check every profile in turn: used by Environment and the setup wizard.
+ * Check every profile in turn: used by Settings → AI agents and the setup wizard.
  * Nothing runs until the button is pressed.
  */
 export function SetupCheckPanel({
@@ -148,7 +148,7 @@ export function SetupCheckPanel({
   if (profiles.length === 0)
     return (
       <p className="field-hint">
-        Add an Agent Profile in Settings → AI agents, then check it here.
+        Create a profile for an AI CLI on this page, then check it here.
       </p>
     );
   return (

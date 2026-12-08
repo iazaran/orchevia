@@ -130,7 +130,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             AdapterKind::Claude => "Install Claude Code and check `claude --version` works in a terminal, or set its full path in this profile.",
             AdapterKind::Codex => "Install Codex and check `codex --version` works in a terminal, or set its full path in this profile.",
             AdapterKind::Custom => "Set the full path of the CLI in this profile.",
-            _ => "Follow the CLI installation guide in Settings → Connections & tools, or set its full path in this profile.",
+            _ => "Follow the CLI installation guide in Settings → AI agents, or set its full path in this profile.",
         };
         items.push(with_hint(
             item(
@@ -425,12 +425,12 @@ fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
                 CheckStatus::Warning,
                 format!("Steps that edit files will be refused with these allowed tools. {what}"),
             ),
-            "Give this profile `Edit` and `Write` in Settings → AI agents (Allowed tools), or choose “Let agents work without asking” in Settings → Connections & tools → Agent permissions.",
+            "Give this profile `Edit` and `Write` in Settings → AI agents (Allowed tools), or choose “Let agents work without asking” in Settings → AI agents → Agent permissions.",
         ),
         PermissionLevel::AppDefault | PermissionLevel::CliSettings => {
             let settings = profile.adapter.display_name();
             let hint = if profile.adapter.supports_profile_controls() {
-                "Choose “Let agents work without asking” in Settings → Connections & tools → Agent permissions, or give this profile its own level in Settings → AI agents."
+                "Choose “Let agents work without asking” in Settings → AI agents → Agent permissions, or give this profile its own level in Settings → AI agents."
             } else {
                 "Review the CLI's permissions for headless use, then check again."
             };

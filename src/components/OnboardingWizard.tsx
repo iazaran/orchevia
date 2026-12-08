@@ -45,6 +45,7 @@ import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
 import { DirPicker } from './DirPicker';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
+import { WHATS_NEW, WHATS_NEW_SETTING } from '../lib/whats-new';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
 import { Modal } from './Modal';
@@ -498,6 +499,17 @@ export interface SetupResult {
   problems: string[];
 }
 
+/**
+ * What the Your setup step tells the wizard, so Next can offer to set up
+ * before moving on: how many helpers and workflows are still to add, and the
+ * setup itself (resolves false when it failed and said why).
+ */
+export interface SetupStepApi {
+  newHelpers: number;
+  picked: number;
+  run: () => Promise<boolean>;
+}
+
 function SetupStep({
   profile,
   subscriptions,
@@ -513,6 +525,7 @@ function SetupStep({
   onRepoDir,
   onEditWork,
   onMessage,
+  apiRef,
 }: {
   profile: PersonalProfile;
   subscriptions: string[];
@@ -530,6 +543,8 @@ function SetupStep({
   onRepoDir: (dir: string) => void;
   onEditWork: () => void;
   onMessage: OnMessage;
+  /** Filled in on every render for the wizard's Next button. */
+  apiRef?: React.RefObject<SetupStepApi | null>;
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
   const tools = useAppStore((s) => s.tools);
@@ -601,102 +616,117 @@ function SetupStep({
     .filter((l): l is string => l !== undefined);
 
   const needsRepo = picked.some(templateNeedsRepository);
-  const setUp = (): void => {
-    if (busy) return;
+  // Helpers still to create: the chips marked new below.
+  const newHelpers = roles.filter((role) => !profiles.some((p) => p.role === role));
+  const nothingPicked = picked.length === 0 && ideasPicked.length === 0;
+  const runSetUp = async (): Promise<boolean> => {
+    if (busy) return true;
     onBusy(true);
-    void (async () => {
-      const backend = getBackend();
-      try {
-        const made = profilesToCreate(
-          profiles,
-          profileAdapters,
-          roles,
-          profileAdapters.length === 0 && preset !== undefined
-            ? profileFromPreset(preset, tools)
-            : undefined,
-        );
-        for (const item of made) await backend.saveAgentProfile(item);
-        await refreshAll();
-        const roleMap = await backend.roleMapDefault();
-        const workflows: SetupResult['workflows'] = [];
-        const problems: string[] = [];
-        // Pressing again (or after an error) never adds a second copy.
-        const existing = await backend.listWorkflows();
-        const have = new Set(existing.map((w) => w.name));
-        // A template that works on a repository gets the folder the person
-        // chose here; without one it lists it as a setup item.
-        const repo = repoDir.trim();
-        const addedHere = new Set(result?.workflows.map((w) => w.id) ?? []);
-        let foldersSet = 0;
-        for (const template of picked) {
-          if (have.has(template.name)) {
-            // Set up again after choosing the folder: give it to the code
-            // workflows this setup added without one.
-            const stored = existing.find((w) => w.name === template.name);
-            if (
-              repo !== '' &&
-              stored !== undefined &&
-              addedHere.has(stored.id) &&
-              templateNeedsRepository(template) &&
-              (stored.definition.defaults?.repoDir ?? '').trim() === ''
-            ) {
-              try {
-                await backend.saveWorkflow({
-                  ...stored.definition,
-                  defaults: { ...stored.definition.defaults, repoDir: repo },
-                });
-                foldersSet += 1;
-              } catch (err) {
-                problems.push(`${template.name}: ${errorMessage(err)}`);
-              }
+    const backend = getBackend();
+    try {
+      const made = profilesToCreate(
+        profiles,
+        profileAdapters,
+        roles,
+        profileAdapters.length === 0 && preset !== undefined
+          ? profileFromPreset(preset, tools)
+          : undefined,
+      );
+      for (const item of made) await backend.saveAgentProfile(item);
+      await refreshAll();
+      const roleMap = await backend.roleMapDefault();
+      const workflows: SetupResult['workflows'] = [];
+      const problems: string[] = [];
+      // Pressing again (or after an error) never adds a second copy.
+      const existing = await backend.listWorkflows();
+      const have = new Set(existing.map((w) => w.name));
+      // A template that works on a repository gets the folder the person
+      // chose here; without one it lists it as a setup item.
+      const repo = repoDir.trim();
+      const addedHere = new Set(result?.workflows.map((w) => w.id) ?? []);
+      let foldersSet = 0;
+      for (const template of picked) {
+        if (have.has(template.name)) {
+          // Set up again after choosing the folder: give it to the code
+          // workflows this setup added without one.
+          const stored = existing.find((w) => w.name === template.name);
+          if (
+            repo !== '' &&
+            stored !== undefined &&
+            addedHere.has(stored.id) &&
+            templateNeedsRepository(template) &&
+            (stored.definition.defaults?.repoDir ?? '').trim() === ''
+          ) {
+            try {
+              await backend.saveWorkflow({
+                ...stored.definition,
+                defaults: { ...stored.definition.defaults, repoDir: repo },
+              });
+              foldersSet += 1;
+            } catch (err) {
+              problems.push(`${template.name}: ${errorMessage(err)}`);
             }
-            continue;
           }
-          try {
-            const preview = await backend.instantiateTemplate(template.id, true, roleMap);
-            const wf =
-              repo !== '' && templateNeedsRepository(template)
-                ? {
-                    ...preview.workflow,
-                    defaults: { ...preview.workflow.defaults, repoDir: repo },
-                  }
-                : preview.workflow;
-            const stored = await backend.saveWorkflow(wf);
-            workflows.push({ id: stored.id, name: stored.name });
-          } catch (err) {
-            problems.push(`${template.name}: ${errorMessage(err)}`);
-          }
+          continue;
         }
-        await backend.setSetting(
-          PERSONAL_SETTING,
-          serializePersonalProfile({ ...profile, ideas: ideasPicked }),
-        );
-        await refreshWorkflows();
-        onResult({ profiles: made.map((p) => p.name), workflows, problems });
-        // Keep the ticks on what was set up, not on the next suggestions.
-        onTemplates(picked.map((t) => t.id));
-        const parts = [
-          made.length > 0 ? `${String(made.length)} AI helpers` : null,
-          workflows.length > 0 ? `${String(workflows.length)} workflows` : null,
-          foldersSet > 0
-            ? `the project folder to ${String(foldersSet)} code workflow${foldersSet === 1 ? '' : 's'}`
-            : null,
-        ].filter((p): p is string => p !== null);
-        onMessage(
-          parts.length > 0
-            ? `Added ${parts.join(' and ')}.${problems.length > 0 ? ` Not added: ${problems.join('; ')}` : ''}`
-            : 'Everything here was already set up.',
-          problems.length > 0 ? 'error' : 'info',
-        );
-      } catch (err) {
-        onMessage(errorMessage(err), 'error');
-        // What did save is listed now, so trying again adds only the rest.
-        await refreshAll().catch(() => undefined);
-      } finally {
-        onBusy(false);
+        try {
+          const preview = await backend.instantiateTemplate(template.id, true, roleMap);
+          const wf =
+            repo !== '' && templateNeedsRepository(template)
+              ? {
+                  ...preview.workflow,
+                  defaults: { ...preview.workflow.defaults, repoDir: repo },
+                }
+              : preview.workflow;
+          const stored = await backend.saveWorkflow(wf);
+          workflows.push({ id: stored.id, name: stored.name });
+        } catch (err) {
+          problems.push(`${template.name}: ${errorMessage(err)}`);
+        }
       }
-    })();
+      await backend.setSetting(
+        PERSONAL_SETTING,
+        serializePersonalProfile({ ...profile, ideas: ideasPicked }),
+      );
+      await refreshWorkflows();
+      onResult({ profiles: made.map((p) => p.name), workflows, problems });
+      // Keep the ticks on what was set up, not on the next suggestions.
+      onTemplates(picked.map((t) => t.id));
+      const parts = [
+        made.length > 0 ? `${String(made.length)} AI helpers` : null,
+        workflows.length > 0 ? `${String(workflows.length)} workflows` : null,
+        foldersSet > 0
+          ? `the project folder to ${String(foldersSet)} code workflow${foldersSet === 1 ? '' : 's'}`
+          : null,
+      ].filter((p): p is string => p !== null);
+      onMessage(
+        parts.length > 0
+          ? `Added ${parts.join(' and ')}.${problems.length > 0 ? ` Not added: ${problems.join('; ')}` : ''}`
+          : 'Everything here was already set up.',
+        problems.length > 0 ? 'error' : 'info',
+      );
+      // Something was left out: stay, so the message about it is read.
+      return problems.length === 0;
+    } catch (err) {
+      onMessage(errorMessage(err), 'error');
+      // What did save is listed now, so trying again adds only the rest.
+      await refreshAll().catch(() => undefined);
+      return false;
+    } finally {
+      onBusy(false);
+    }
   };
+  const setUp = (): void => {
+    void runSetUp();
+  };
+  useEffect(() => {
+    if (apiRef === undefined) return;
+    apiRef.current = {
+      newHelpers: newHelpers.length,
+      picked: picked.length,
+      run: runSetUp,
+    };
+  });
 
   return (
     <>
@@ -805,9 +835,28 @@ function SetupStep({
         </section>
       )}
 
+      {nothingPicked && newHelpers.length > 0 && result === null && (
+        <div className="wizard-recommend" role="note">
+          <span className="wizard-recommend-icon" aria-hidden="true">
+            <Icon name="sparkle" size={18} />
+          </span>
+          <span>
+            <strong>Recommended: create your AI helpers now.</strong> You picked no
+            workflow yet, and that is fine. With your helpers ready, anything you add
+            later, from Templates, a file or a draft, runs straight away.
+          </span>
+        </div>
+      )}
+
       <div className="wizard-row">
         <button className="btn btn-primary" disabled={busy} onClick={setUp}>
-          {busy ? 'Setting up…' : result === null ? 'Set it up' : 'Set up again'}
+          {busy
+            ? 'Setting up…'
+            : result !== null
+              ? 'Set up again'
+              : nothingPicked
+                ? 'Create my AI helpers'
+                : 'Set it up'}
         </button>
         {result !== null && (
           <span className="field-hint" role="status">
@@ -1080,7 +1129,7 @@ function ConnectStep({
         ) : mcpServers.length === 0 ? (
           <div className="empty-inline">
             None yet. {String(MCP_PRESETS.length)} ready-made setups wait under Connect an
-            app, here or later in Settings → Connections &amp; tools.
+            app, here or later in Settings → Apps (MCP).
           </div>
         ) : (
           <div className="tool-grid">
@@ -1313,6 +1362,7 @@ export function OnboardingWizard({
     error: null,
   });
   const edited = useRef(false);
+  const setupApi = useRef<SetupStepApi | null>(null);
   const latest = useRef({ profile, tasksTouched });
   useEffect(() => {
     latest.current = { profile, tasksTouched };
@@ -1430,7 +1480,11 @@ export function OnboardingWizard({
         PERSONAL_SETTING,
         serializePersonalProfile({ ...profile, ideas }),
       );
-      await getBackend().setSetting('onboarding.completed', '1');
+      const backend = getBackend();
+      // First setup: everything is new, so there is no "What's new" to show.
+      if ((await backend.getSetting('onboarding.completed')) !== '1')
+        await backend.setSetting(WHATS_NEW_SETTING, WHATS_NEW.version);
+      await backend.setSetting('onboarding.completed', '1');
       onClose();
       return true;
     } catch (err) {
@@ -1442,13 +1496,45 @@ export function OnboardingWizard({
     void complete();
   };
   const current: StepName = STEPS[step] ?? 'Welcome';
-  const go = (next: number): void => {
+  const go = (next: number, keepMessage = false): void => {
     stepMoved.current = true;
-    setMessage(null);
+    if (!keepMessage) setMessage(null);
     setStep(Math.max(0, Math.min(STEPS.length - 1, next)));
   };
   const onMessage: OnMessage = (text, variant) => {
     setMessage(text, variant);
+  };
+  // Leaving Your setup forward (Next or a later step's dot) before anything
+  // was set up: offer to do it first, as the recommended choice, so nobody
+  // leaves setup without AI helpers.
+  const leaveSetup = async (next: number): Promise<void> => {
+    const api = setupApi.current;
+    if (result !== null || settingUp || api === null) {
+      go(next);
+      return;
+    }
+    if (api.newHelpers === 0 && api.picked === 0) {
+      go(next);
+      return;
+    }
+    const helpersOnly = api.picked === 0;
+    const ok = await confirmDialog({
+      title: helpersOnly
+        ? 'Create your AI helpers first?'
+        : 'Set up what you picked first?',
+      message: helpersOnly
+        ? 'Nothing is set up on this step yet. Creating your AI helpers is recommended: any workflow you add later, from Templates, a file or a draft, then runs straight away. Change them any time in Settings → AI agents.'
+        : 'Nothing is set up on this step yet. Setting it up now adds your AI helpers and the workflows you picked, ready to run.',
+      confirmLabel: helpersOnly ? 'Create my AI helpers' : 'Set it up',
+      cancelLabel: 'Skip for now',
+    });
+    if (!ok) {
+      go(next);
+      return;
+    }
+    // Stay when it failed or left something out; otherwise carry the
+    // "Added …" message onto the next step.
+    if (await api.run()) go(next, true);
   };
   const developer =
     profile.roles.some((r) => r === 'developer' || r === 'techLead') ||
@@ -1469,7 +1555,8 @@ export function OnboardingWizard({
                 aria-label={`Step ${String(i + 1)}: ${name}`}
                 aria-current={i === step ? 'step' : undefined}
                 onClick={() => {
-                  go(i);
+                  if (current === 'Your setup' && i > step) void leaveSetup(i);
+                  else go(i);
                 }}
               >
                 <span className="wizard-progress-dot" aria-hidden="true">
@@ -1562,6 +1649,7 @@ export function OnboardingWizard({
               go(1);
             }}
             onMessage={onMessage}
+            apiRef={setupApi}
           />
         )}
 
@@ -1609,7 +1697,8 @@ export function OnboardingWizard({
             <button
               className="btn btn-primary"
               onClick={() => {
-                go(step + 1);
+                if (current === 'Your setup') void leaveSetup(step + 1);
+                else go(step + 1);
               }}
             >
               {step === 0 ? 'Get started' : 'Next'}

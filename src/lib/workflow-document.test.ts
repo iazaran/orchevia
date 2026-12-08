@@ -308,9 +308,10 @@ it('resolves exact reviewers and preserves all configurable fields', () => {
   };
   const session = encodeDocument(wf, [profile]);
   expect(decodeDocument(session.json, [profile], {}, wf, session.nodeIds)).toEqual(wf);
-  expect(() => decodeDocument(session.json, [], {}, wf, session.nodeIds)).toThrow(
-    'No Agent Profile',
-  );
+  // A helper this computer lacks falls back to the step's role.
+  const fallback = decodeDocument(session.json, [], {}, wf, session.nodeIds);
+  expect(fallback.nodes[1]?.config.agentProfileId).toBeUndefined();
+  expect(fallback.nodes[1]?.config.agentRole).toBe('deepReview');
   expect(() =>
     decodeDocument(
       session.json,
@@ -320,4 +321,61 @@ it('resolves exact reviewers and preserves all configurable fields', () => {
       session.nodeIds,
     ),
   ).toThrow('ambiguous');
+});
+
+it('opens a workflow that names a helper this computer lacks (mirrors workflow_document.rs)', () => {
+  const doc = (node: Record<string, unknown>): string =>
+    JSON.stringify({
+      version: 1,
+      name: 'Old',
+      nodes: [
+        { key: 'start', type: 'start', config: {} },
+        node,
+        { key: 'end', type: 'end', config: {} },
+      ],
+      edges: [
+        { from: 'start', to: 'a' },
+        { from: 'a', to: 'end' },
+      ],
+    });
+  // The role its name says, when the step gives none.
+  const named = decodeDocument(
+    doc({
+      key: 'a',
+      type: 'agent',
+      profileName: 'Claude Code — Analyst',
+      config: { prompt: 'x' },
+    }),
+    [],
+    {},
+  );
+  expect(named.nodes[1]?.config.agentRole).toBe('analyst');
+  expect(named.nodes[1]?.config.agentProfileId).toBeUndefined();
+  // The step's own role wins over the name and maps through the role map.
+  const both = decodeDocument(
+    doc({
+      key: 'a',
+      type: 'agent',
+      profileName: 'Claude Code — Analyst',
+      role: 'writer',
+      config: { prompt: 'x' },
+    }),
+    [],
+    { writer: 'p-writer' },
+  );
+  expect(both.nodes[1]?.config.agentProfileId).toBe('p-writer');
+  expect(both.nodes[1]?.config.agentRole).toBeUndefined();
+  // A name that says no role, on a step without one, still explains itself.
+  expect(() =>
+    decodeDocument(
+      doc({
+        key: 'a',
+        type: 'agent',
+        profileName: 'Reviewer bot',
+        config: { prompt: 'x' },
+      }),
+      [],
+      {},
+    ),
+  ).toThrow("No AI helper named 'Reviewer bot'");
 });

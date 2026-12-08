@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { EnvironmentView } from './EnvironmentView';
+import { AgentRulesSection, AppsView, ToolsView } from './EnvironmentView';
 import { useAppStore } from '../store';
 import { __setMockBackendForTests } from '../lib/backend';
 import { MCP_PRESETS } from '../lib/integrations';
@@ -11,7 +11,7 @@ it('checks only the presence of the Slack token variables', async () => {
   const backend = __setMockBackendForTests();
   const check = vi.spyOn(backend, 'mcpEnvPresent');
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
   fireEvent.click(screen.getByRole('button', { name: 'Set up Slack' }));
   fireEvent.click(screen.getByRole('button', { name: 'Check what Orchevia sees' }));
@@ -24,8 +24,8 @@ it('prefills Google Workspace in the server form and waits for Save and an expli
   const save = vi.spyOn(backend, 'saveMcpServer');
   const check = vi.spyOn(backend, 'mcpCheckServer');
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
-  // Setups live in the server form, not as cards on the page.
+  render(<AppsView />);
+  // The full list lives in the server form; the page offers popular ones as tiles.
   expect(screen.queryByRole('button', { name: 'Set up Google Workspace' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
   const editor = screen.getByRole('dialog', { name: 'MCP server editor' });
@@ -51,7 +51,7 @@ it('refuses to save a setup until its placeholder is replaced', async () => {
   const backend = __setMockBackendForTests();
   const save = vi.spyOn(backend, 'saveMcpServer');
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
   fireEvent.click(screen.getByRole('button', { name: 'Set up Filesystem' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save server' }));
@@ -71,7 +71,7 @@ it('shows the setup guide again when editing a server made from a preset', () =>
     enabled: true,
   };
   useAppStore.setState({ mcpServers: [server], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   const editor = screen.getByRole('dialog', { name: 'MCP server editor' });
   expect(within(editor).getByText('Fetch web pages')).toBeInTheDocument();
@@ -90,7 +90,7 @@ it('checks an MCP server only when asked and shows what to do next', async () =>
   await backend.saveMcpServer(server);
   const check = vi.spyOn(backend, 'mcpCheckServer');
   useAppStore.setState({ mcpServers: [server], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   expect(check).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
   const list = await screen.findByRole('list', { name: 'Server check for Jira MCP' });
@@ -102,40 +102,6 @@ it('checks an MCP server only when asked and shows what to do next', async () =>
   expect(within(list).getAllByText('Skipped')).toHaveLength(3);
 });
 
-it('puts every section action in a row under its explanation', () => {
-  // v0.3.1 pushed + New MCP server and the setup guide to the far right of the
-  // window, and ran Manage profiles into the sentence before it. Since v0.3.3
-  // + New MCP server sits at the top of the page.
-  __setMockBackendForTests();
-  useAppStore.setState({
-    mcpServers: [],
-    tools: [],
-    adapters: [
-      {
-        id: 'claude',
-        displayName: 'Claude Code',
-        defaultExecutable: 'claude',
-        supportsModelFlag: true,
-        supportsSessionResume: true,
-        notes: '',
-      },
-    ],
-    profiles: [],
-  });
-  render(<EnvironmentView />);
-  const newServer = screen.getByRole('button', { name: '+ New MCP server' });
-  expect(newServer.parentElement).toHaveClass('topbar-actions');
-  for (const name of ['MCP setup guide', 'AI agents', 'Export diagnostics bundle']) {
-    const row = screen.getByRole('button', { name }).parentElement as HTMLElement;
-    expect(row, name).toHaveClass('section-actions');
-    expect(row.previousElementSibling, name).toHaveClass('section-hint');
-  }
-  // The arrow is decoration: the button is announced as "AI agents".
-  expect(screen.getByRole('button', { name: 'AI agents' })).toHaveTextContent(
-    'AI agents →',
-  );
-});
-
 it('names the server when listing its tools fails', async () => {
   const backend = __setMockBackendForTests();
   vi.spyOn(backend, 'mcpListTools').mockRejectedValue(new Error('spawn uvx ENOENT'));
@@ -145,47 +111,11 @@ it('names the server when listing its tools fails', async () => {
     adapters: [],
     profiles: [],
   });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: 'List tools' }));
   expect(
     await screen.findByText(/Listing tools for Jira failed: .*spawn uvx ENOENT/),
   ).toBeInTheDocument();
-});
-
-it('orders the page Agents, MCP servers, local tools, then maintenance, with a jump bar', () => {
-  __setMockBackendForTests();
-  useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
-  const titles = screen
-    .getAllByRole('heading', { level: 2 })
-    .map((heading) => heading.textContent);
-  expect(titles).toEqual([
-    'Agents',
-    'MCP servers (0)',
-    'Local tools',
-    'Workspace',
-    'Updates',
-    'Diagnostics',
-  ]);
-  const jump = screen.getByRole('navigation', { name: 'Environment sections' });
-  expect(
-    within(jump)
-      .getAllByRole('link')
-      .map((b) => b.textContent),
-  ).toEqual([
-    'Agents',
-    'MCP servers',
-    'Local tools',
-    'Workspace',
-    'Updates',
-    'Diagnostics',
-  ]);
-  const agents = screen.getByRole('region', { name: 'Agents' });
-  expect(
-    within(agents)
-      .getAllByRole('heading', { level: 3 })
-      .map((h) => h.textContent),
-  ).toEqual(['Permissions', 'Abilities from your own setup', 'Setup check']);
 });
 
 it('leaves setups already connected out of the new server list, even under an old name', () => {
@@ -199,7 +129,7 @@ it('leaves setups already connected out of the new server list, even under an ol
     enabled: true,
   };
   useAppStore.setState({ mcpServers: [jira], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
   const editor = screen.getByRole('dialog', { name: 'MCP server editor' });
   expect(
@@ -228,7 +158,7 @@ it('offers to update a server saved from an older setup, and saves it under the 
     enabled: true,
   };
   useAppStore.setState({ mcpServers: [jira], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   expect(screen.getByText('From the Jira & Confluence setup')).toBeInTheDocument();
   const changes = screen.getByRole('list', { name: 'Changes to Jira' });
   expect(changes).toHaveTextContent('Name: “Jira” → becomes “Jira & Confluence”');
@@ -264,11 +194,11 @@ it('keeps an older server as it is once the update is dismissed', () => {
     enabled: true,
   };
   useAppStore.setState({ mcpServers: [jira], tools: [], adapters: [], profiles: [] });
-  const { unmount } = render(<EnvironmentView />);
+  const { unmount } = render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: "Keep 'Jira' as it is" }));
   expect(screen.queryByRole('button', { name: 'Review the update' })).toBeNull();
   unmount();
-  render(<EnvironmentView />);
+  render(<AppsView />);
   expect(screen.queryByRole('button', { name: 'Review the update' })).toBeNull();
   localStorage.clear();
 });
@@ -281,7 +211,7 @@ it('hides a listed tool list and a check result again with the same button', asy
   const server = { id: 'jira', name: 'Jira', command: 'uvx', args: [], enabled: true };
   await backend.saveMcpServer(server);
   useAppStore.setState({ mcpServers: [server], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: 'List tools' }));
   expect(await screen.findByText('jira_get_issue')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Hide tools' }));
@@ -292,17 +222,6 @@ it('hides a listed tool list and a check result again with the same button', asy
   await screen.findByRole('list', { name: 'Server check for Jira' });
   fireEvent.click(screen.getByRole('button', { name: 'Hide check' }));
   expect(screen.queryByRole('list', { name: 'Server check for Jira' })).toBeNull();
-});
-
-it('moves keyboard focus to the section a jump link names', () => {
-  __setMockBackendForTests();
-  const scroll = vi.fn();
-  Element.prototype.scrollIntoView = scroll;
-  useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
-  fireEvent.click(screen.getByRole('link', { name: 'Diagnostics' }));
-  expect(scroll).toHaveBeenCalled();
-  expect(document.activeElement).toBe(document.getElementById('env-diagnostics'));
 });
 
 it('shows a new offer for a server after an earlier one was dismissed', () => {
@@ -316,7 +235,7 @@ it('shows a new offer for a server after an earlier one was dismissed', () => {
     enabled: true,
   };
   useAppStore.setState({ mcpServers: [jira], tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: "Keep 'Jira' as it is" }));
   expect(screen.queryByRole('button', { name: 'Review the update' })).toBeNull();
   // The user adds --read-only themselves: only the old name is left to offer.
@@ -343,7 +262,7 @@ it('says so when every setup of a category is already set up', () => {
     enabled: true,
   }));
   useAppStore.setState({ mcpServers: servers, tools: [], adapters: [], profiles: [] });
-  render(<EnvironmentView />);
+  render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Code & tickets' }));
   expect(screen.getByText(/You already set up every setup here/)).toBeInTheDocument();
@@ -362,7 +281,7 @@ it('chooses where folderless steps run and lists media tools apart', async () =>
       { id: 'ffmpeg', displayName: 'FFmpeg', installed: false },
     ],
   });
-  render(<EnvironmentView />);
+  render(<ToolsView />);
   const media = screen.getByRole('heading', { name: 'Media and documents' });
   expect(media).toBeInTheDocument();
   expect(
@@ -393,3 +312,84 @@ it('chooses where folderless steps run and lists media tools apart', async () =>
 function noticeTexts(): string[] {
   return useAppStore.getState().uiNotices.map((n) => n.text ?? '');
 }
+
+it('keeps page actions in the Settings header and the setup guide in the hint', () => {
+  __setMockBackendForTests();
+  useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
+  render(<AppsView />);
+  expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+  const newServer = screen.getByRole('button', { name: '+ New MCP server' });
+  expect(newServer.parentElement).toHaveClass('topbar-actions');
+  const tabs = screen.getByRole('navigation', { name: 'Settings sections' });
+  expect(within(tabs).getByRole('button', { name: /Apps \(MCP\)/ })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(
+    screen.getByRole('button', { name: 'MCP setup guide' }).closest('p'),
+  ).toHaveClass('section-hint');
+  expect(
+    screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+  ).toEqual(['Your MCP servers (0)', 'Popular apps']);
+});
+
+it('offers popular apps as one-click tiles until they are set up', () => {
+  __setMockBackendForTests();
+  useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
+  const { unmount } = render(<AppsView />);
+  const popular = screen.getByRole('region', { name: 'Popular apps' });
+  expect(within(popular).getAllByRole('button')).toHaveLength(9);
+  fireEvent.click(within(popular).getByRole('button', { name: 'Add GitHub' }));
+  const editor = screen.getByRole('dialog', { name: 'MCP server editor' });
+  expect(within(editor).getByLabelText('Name')).toHaveValue('GitHub');
+  unmount();
+
+  const github = MCP_PRESETS.find((preset) => preset.id === 'github');
+  if (github === undefined) throw new Error('GitHub setup expected');
+  useAppStore.setState({
+    mcpServers: [
+      {
+        id: 'gh',
+        name: 'GitHub',
+        command: github.command,
+        args: [...github.args],
+        enabled: true,
+      },
+    ],
+  });
+  render(<AppsView />);
+  expect(screen.queryByRole('button', { name: 'Add GitHub' })).toBeNull();
+  // The last tile opens the full list.
+  fireEvent.click(
+    screen.getByRole('button', {
+      name: new RegExp(`All ${String(MCP_PRESETS.length)} setups`),
+    }),
+  );
+  expect(screen.getByLabelText('Search MCP setups')).toBeInTheDocument();
+});
+
+it('lists Git, the media tools and the workspace folder on Tools & folders', () => {
+  __setMockBackendForTests();
+  useAppStore.setState({
+    mcpServers: [],
+    adapters: [],
+    profiles: [],
+    tools: [{ id: 'ffmpeg', displayName: 'FFmpeg', installed: true }],
+  });
+  render(<ToolsView />);
+  expect(
+    screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+  ).toEqual(['Git and GitHub', 'Media and documents', 'Workspace']);
+});
+
+it('groups what agents may do under AI agents', () => {
+  __setMockBackendForTests();
+  useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
+  render(<AgentRulesSection />);
+  const rules = screen.getByRole('region', { name: 'What your agents may do' });
+  expect(
+    within(rules)
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent),
+  ).toEqual(['Agent permissions', 'Abilities from your own setup', 'Setup check']);
+});

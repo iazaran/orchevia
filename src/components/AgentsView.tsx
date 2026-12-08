@@ -4,6 +4,7 @@ import {
   ADAPTER_LABELS,
   ADAPTER_KINDS,
   AGENT_INSTALL,
+  AGENT_SETUP_GUIDE,
   AGENT_SIGN_IN,
   CUSTOM_CLI_PRESETS,
   presetToolId,
@@ -44,6 +45,9 @@ import {
 import { DirPicker } from './DirPicker';
 import { ToolRulesField } from './ToolRulesField';
 import { confirmDialog } from './ConfirmDialog';
+import { SettingsHeader } from './SettingsView';
+import { BrandIcon } from './BrandIcon';
+import { AgentRulesSection } from './EnvironmentView';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
 import { Modal } from './Modal';
@@ -316,47 +320,46 @@ export function AgentsView(): React.JSX.Element {
 
   return (
     <>
-      <div className="topbar">
-        <h1>AI agents</h1>
-        <span className="topbar-sub">
-          The AI CLIs you sign in to, each with a job. No API keys in Orchevia.
-        </span>
-        <div className="topbar-actions">
-          <select
-            className="input"
-            aria-label="AI CLI for new profile"
-            title="AI CLIs found on this computer, and Custom CLI for any other program. Install one below, then choose Refresh."
-            value={selectedKind}
-            onChange={(e) => {
-              setNewKind(e.target.value);
-            }}
-            style={{ width: 'auto' }}
-          >
-            {newKinds.length > 0 && (
-              <optgroup label="Found on this computer">
-                {newKinds.map((kind) => (
-                  <option key={kind.value} value={kind.value}>
-                    {kind.label}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
-          </select>
-          <button className="btn btn-primary" onClick={startNewProfile}>
-            + New profile
-          </button>
-          <button
-            className="btn"
-            onClick={() => {
-              void Promise.all([refreshProfiles(), refreshTools()]);
-              reloadCustomModels();
-            }}
-          >
-            Refresh
-          </button>
-        </div>
-      </div>
+      <SettingsHeader
+        current="agents"
+        actions={
+          <>
+            <select
+              className="input"
+              aria-label="AI CLI for new profile"
+              title="AI CLIs found on this computer, and Custom CLI for any other program. Install one below, then choose Refresh."
+              value={selectedKind}
+              onChange={(e) => {
+                setNewKind(e.target.value);
+              }}
+              style={{ width: 'auto' }}
+            >
+              {newKinds.length > 0 && (
+                <optgroup label="Found on this computer">
+                  {newKinds.map((kind) => (
+                    <option key={kind.value} value={kind.value}>
+                      {kind.label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
+            </select>
+            <button className="btn btn-primary" onClick={startNewProfile}>
+              + New profile
+            </button>
+            <button
+              className="btn"
+              onClick={() => {
+                void Promise.all([refreshProfiles(), refreshTools()]);
+                reloadCustomModels();
+              }}
+            >
+              Refresh
+            </button>
+          </>
+        }
+      />
       <div className="view">
         {message !== null && (
           <Notice
@@ -579,6 +582,21 @@ export function AgentsView(): React.JSX.Element {
         {adapters.length > 0 && (
           <section aria-label="Detected adapters">
             <h2 className="section-title">AI CLIs on this computer</h2>
+            <p className="field-hint section-hint">
+              Install one, sign in once in its own terminal, then choose Refresh.{' '}
+              <button
+                className="btn btn-ghost btn-inline"
+                onClick={() => {
+                  void getBackend()
+                    .openExternalUrl(AGENT_SETUP_GUIDE)
+                    .catch((error: unknown) => {
+                      setMessage(errorMessage(error), 'error');
+                    });
+                }}
+              >
+                Agent setup guide
+              </button>
+            </p>
             <div className="tool-grid">
               {adapters
                 .filter(
@@ -594,6 +612,7 @@ export function AgentsView(): React.JSX.Element {
                   return (
                     <div key={a.id} className="tool-card cli-card">
                       <div className="cli-card-head">
+                        <BrandIcon kind="cli" id={a.id} name={a.displayName} size={32} />
                         <h3>{a.displayName}</h3>
                         <span
                           className={`status-pill ${installed ? 'status-succeeded' : 'status-cancelled'}`}
@@ -639,6 +658,8 @@ export function AgentsView(): React.JSX.Element {
           </section>
         )}
 
+        <AgentRulesSection />
+
         <section aria-label="More AI CLIs">
           <h2 className="section-title">More AI CLIs</h2>
           <p className="field-hint section-hint">
@@ -653,6 +674,7 @@ export function AgentsView(): React.JSX.Element {
             ].map((preset) => (
               <div key={preset.id} className="tool-card cli-card">
                 <div className="cli-card-head">
+                  <BrandIcon kind="cli" id={preset.id} name={preset.name} size={32} />
                   <h3>{preset.name}</h3>
                   {installedPresets.includes(preset) ? (
                     <span className="status-pill status-succeeded">Installed</span>
@@ -1364,7 +1386,7 @@ function BrowserField({
           ? 'Steps run Claude Code with --no-chrome, whatever its own settings say.'
           : effective
             ? 'Steps run Claude Code with --chrome: Claude can open pages and act in your signed-in browser, and may use the browser tools without asking. Workflows using this profile list it among their automation risks.'
-            : 'Orchevia adds no browser flag, so your Claude Code settings decide. Turn it on here, or for every profile in Settings → Connections & tools → Abilities.'}
+            : 'Orchevia adds no browser flag, so your Claude Code settings decide. Turn it on here, or for every profile in Settings → AI agents → Abilities.'}
       </span>
     </div>
   );
@@ -1376,7 +1398,7 @@ function permissionHint(
   appDefault: AppPermissionDefault | null,
 ): React.ReactNode {
   if (level === 'appDefault')
-    return `Follows Settings → Connections & tools → Agent permissions, now ${permissionDefaultLabel(appDefault)}. Choose another level to give this profile its own.`;
+    return `Follows Settings → AI agents → Agent permissions, now ${permissionDefaultLabel(appDefault)}. Choose another level to give this profile its own.`;
   if (level === 'allowedTools')
     return (
       <>

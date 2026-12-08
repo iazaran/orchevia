@@ -169,10 +169,11 @@ pub fn parse_name_has_owner(output: &str) -> Option<bool> {
 }
 
 /// Only this repository's pages, with plain URL characters (no spaces or
-/// quotes), may be opened.
+/// quotes), may be opened. A page may carry a `#section` (the README's
+/// `#readme`) right after the repository address.
 pub fn allowed_external_url(url: &str) -> bool {
     url.strip_prefix(REPOSITORY_URL)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || rest.starts_with('#'))
         && url.len() <= 300
         && url
             .chars()
@@ -343,8 +344,21 @@ mod tests {
             "https://github.com/iazaran/orchevia/releases/download/v0.1.20/Orchevia-linux-x86_64.deb"
         ));
         assert!(allowed_external_url("https://github.com/iazaran/orchevia"));
+        // Settings → About → Guide opens the README section.
+        assert!(allowed_external_url(
+            "https://github.com/iazaran/orchevia#readme"
+        ));
+        assert!(allowed_external_url(
+            "https://github.com/iazaran/orchevia/blob/main/docs/agents.md#supported-clis"
+        ));
         assert!(!allowed_external_url(
             "https://github.com/iazaran/orchevia-evil/releases"
+        ));
+        assert!(!allowed_external_url(
+            "https://github.com/iazaran/orchevia.evil.example/x"
+        ));
+        assert!(!allowed_external_url(
+            "https://github.com/iazaran/orchevia@evil.example"
         ));
         assert!(!allowed_external_url(
             "https://example.com/iazaran/orchevia"

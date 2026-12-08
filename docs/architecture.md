@@ -197,6 +197,16 @@ attempt, duration_ms, structured_json, …)`,
 - `lib/backend.ts` abstracts Tauri vs. browser: outside Tauri (plain `pnpm dev`) a
   `localStorage` mock simulates execution so contributors can iterate on UI without
   system deps. Real execution happens only in the desktop app.
+- Settings pages (`SettingsView.tsx`) share `SettingsHeader`: the page header with
+  its actions, then the tabs General, AI agents, Apps (MCP), Tools & folders,
+  Playbooks, Memory and Usage & costs. `pendingSettingsSection` scrolls a page to a
+  section (the update banner opens General → Updates).
+- `BrandIcon.tsx` draws app, AI CLI and local-tool marks from Simple Icons (CC0,
+  bundled through named imports so only the used glyphs ship); brands Simple Icons
+  leaves out get their initials on their colour.
+- App-wide keys live in `lib/shortcuts.ts` (pure, tested) and the sheet ? opens
+  lists them from the same table. `lib/whats-new.ts` holds the release notes Home
+  shows once per version (`whatsNew.seen`).
 
 ## Performance notes
 

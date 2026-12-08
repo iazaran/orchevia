@@ -235,16 +235,81 @@ impl AgentRole {
 
 /// Explicit names are portable, but must identify exactly one configured profile.
 pub fn resolve_profile_name(name: &str, profiles: &[AgentProfile]) -> Result<String, String> {
-    let mut matches = profiles.iter().filter(|p| p.name == name.trim());
-    let profile = matches.next().ok_or_else(|| {
+    find_profile_by_name(name, profiles)?.ok_or_else(|| {
         format!("No Agent Profile named '{name}'. Configure it in Settings → AI agents.")
-    })?;
+    })
+}
+
+/// The profile a name picks: `Ok(None)` when no profile has the name, an
+/// error when several do (mirrors `findProfileByName` in `workflow-document.ts`).
+pub fn find_profile_by_name(
+    name: &str,
+    profiles: &[AgentProfile],
+) -> Result<Option<String>, String> {
+    let mut matches = profiles.iter().filter(|p| p.name == name.trim());
+    let Some(profile) = matches.next() else {
+        return Ok(None);
+    };
     if matches.next().is_some() {
         return Err(format!(
             "Agent Profile name '{name}' is ambiguous. Rename duplicate profiles."
         ));
     }
-    Ok(profile.id.clone())
+    Ok(Some(profile.id.clone()))
+}
+
+/// Every way Orchevia has named a role in the helpers it made: today's labels
+/// (`Maker`, `Quick reviewer`), the ones before v0.5.2 (`Implementation`,
+/// `Fast review`) and the role ids, compared without case, spaces or dashes.
+const ROLE_NAME_ALIASES: &[(&str, &[&str])] = &[
+    ("planning", &["planning", "planner", "plan"]),
+    (
+        "implementation",
+        &["implementation", "maker", "implementer", "builder"],
+    ),
+    (
+        "fastReview",
+        &["fastreview", "quickreviewer", "quickreview", "fastreviewer"],
+    ),
+    (
+        "deepReview",
+        &[
+            "deepreview",
+            "thoroughreviewer",
+            "thoroughreview",
+            "deepreviewer",
+        ],
+    ),
+    ("writer", &["writer", "writing"]),
+    ("researcher", &["researcher", "research"]),
+    ("analyst", &["analyst", "analysis", "dataanalyst"]),
+    ("designer", &["designer", "design"]),
+    ("workflowGenerator", &["workflowgenerator"]),
+    ("workflowAssistance", &["workflowassistance"]),
+    ("generalPurpose", &["generalpurpose", "general"]),
+];
+
+/// The role a helper's name says it serves. Orchevia names the helpers it
+/// makes `<CLI> — <role>` (`Claude Code — Analyst`), so a workflow that names
+/// a helper this computer does not have can still run on one for that role.
+/// Mirrors `roleFromProfileName` in `agents.ts` (pinned by
+/// `src/test/profile-name-roles.json`).
+pub fn role_from_profile_name(name: &str) -> Option<&'static str> {
+    let tail = name.rsplit('—').next().unwrap_or(name);
+    // Lowercase first, then keep ASCII letters and digits only: the UI does
+    // exactly the same, so both sides read every name alike.
+    let key: String = tail
+        .to_lowercase()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    if key.is_empty() {
+        return None;
+    }
+    ROLE_NAME_ALIASES
+        .iter()
+        .find(|(_, names)| names.contains(&key.as_str()))
+        .map(|(role, _)| *role)
 }
 
 /// How the working directory for an agent run is chosen.
@@ -1216,6 +1281,18 @@ pub fn preview_agent_command(profile: &AgentProfile, rendered_prompt: &str) -> S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn helper_names_say_their_role_as_in_typescript() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/test/profile-name-roles.json"))
+                .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let name = case[0].as_str().unwrap();
+            let want = case[1].as_str();
+            assert_eq!(super::role_from_profile_name(name), want, "{name}");
+        }
+    }
+
     use super::*;
 
     #[test]

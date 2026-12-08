@@ -161,7 +161,7 @@ impl CancellationRegistry {
 /// Appended to "not found on PATH" errors. The login shell `PATH` and common
 /// install locations were already searched.
 const PATH_HINT: &str = " Your login shell PATH and common install locations were checked; \
-set the full executable path in the profile or node, or install it and use Re-detect in Settings → Connections & tools.";
+set the full executable path in the profile or node, or install it and choose Refresh in Settings → AI agents (Re-detect in Settings → Tools & folders for other tools).";
 
 /// Default per-command timeout (generous; AI CLIs can run long).
 const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);

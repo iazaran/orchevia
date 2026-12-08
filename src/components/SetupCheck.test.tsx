@@ -57,7 +57,7 @@ describe('SetupCheckPanel', () => {
     __setMockBackendForTests();
     render(<SetupCheckPanel profiles={[]} />);
     expect(
-      screen.getByText(/Add an Agent Profile in Settings → AI agents/),
+      screen.getByText(/Create a profile for an AI CLI on this page/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });

@@ -59,6 +59,42 @@ it('opens the command palette with Ctrl+K, never over another dialog', async () 
   expect(screen.getAllByRole('dialog', { name: 'Command palette' })).toHaveLength(1);
 });
 
+it('opens pages with Ctrl+1–5 and Ctrl+, and lists the keys with ?', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  useAppStore.setState({ view: 'home', shortcutsOpen: false });
+  render(<App />);
+  const goal = await screen.findByLabelText('Describe what you want done');
+  const press = (init: KeyboardEventInit, target: EventTarget = document): void => {
+    act(() => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+    });
+  };
+  press({ key: '2', ctrlKey: true });
+  expect(useAppStore.getState().view).toBe('workflows');
+  press({ key: ',', ctrlKey: true });
+  expect(useAppStore.getState().view).toBe('settings');
+  press({ key: '1', ctrlKey: true });
+  expect(useAppStore.getState().view).toBe('home');
+  // ? in a text field is just a character.
+  press({ key: '?', shiftKey: true }, goal);
+  expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+  press({ key: '?', shiftKey: true });
+  const sheet = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+  expect(sheet).toHaveTextContent('Ctrl+1');
+  // Page keys wait while a dialog is open.
+  press({ key: '3', ctrlKey: true });
+  expect(useAppStore.getState().view).toBe('home');
+});
+
 it('shows how many runs are running next to Runs in the sidebar', async () => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -155,26 +191,52 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   const sidebar = screen.getByRole('navigation', { name: 'Primary' });
   for (const name of ['Home', 'Workflows', 'Templates', 'Runs', 'Automations'])
     expect(within(sidebar).getByRole('button', { name })).toBeInTheDocument();
-  for (const name of ['Agents', 'Environment', 'Playbooks', 'Usage & costs'])
+  for (const name of [
+    'Agents',
+    'Apps (MCP)',
+    'Tools & folders',
+    'Playbooks',
+    'Usage & costs',
+  ])
     expect(within(sidebar).queryByRole('button', { name })).toBeNull();
   const user = userEvent.setup();
   await user.click(within(sidebar).getByRole('button', { name: 'Settings' }));
-  expect(screen.getByRole('heading', { level: 1, name: 'General' })).toBeInTheDocument();
-  const settings = screen.getByRole('navigation', { name: 'Settings' });
+  // Settings is laid out like Templates: the page header, then its tabs.
+  expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+  const settings = screen.getByRole('navigation', { name: 'Settings sections' });
+  expect(
+    within(settings)
+      .getAllByRole('button')
+      .map((tab) => tab.textContent),
+  ).toEqual([
+    'General',
+    'AI agents',
+    'Apps (MCP)',
+    'Tools & folders',
+    'Playbooks',
+    'Memory',
+    'Usage & costs',
+  ]);
+  // The version is the first thing on General.
+  expect(
+    screen.getByRole('heading', { level: 2, name: /^Orchevia \d/ }),
+  ).toBeInTheDocument();
   await user.click(within(settings).getByRole('button', { name: 'AI agents' }));
   expect(
-    await screen.findByRole('heading', { level: 1, name: 'AI agents' }),
+    await screen.findByRole('heading', { level: 2, name: 'What your agents may do' }),
   ).toBeInTheDocument();
   // Every Settings page keeps the gear marked as the current place.
   expect(within(sidebar).getByRole('button', { name: 'Settings' })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  expect(within(settings).getByRole('button', { name: 'AI agents' })).toHaveAttribute(
+  // Each page draws its own header, so look the tabs up again.
+  const tabs = screen.getByRole('navigation', { name: 'Settings sections' });
+  expect(within(tabs).getByRole('button', { name: 'AI agents' })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  await user.click(within(settings).getByRole('button', { name: 'General' }));
+  await user.click(within(tabs).getByRole('button', { name: 'General' }));
   await user.click(screen.getByRole('button', { name: 'Personalize' }));
   expect(useAppStore.getState().wizardOpen).toBe(true);
   expect(

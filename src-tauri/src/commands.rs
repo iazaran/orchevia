@@ -1099,6 +1099,8 @@ const ALLOWED_SETTINGS: &[&str] = &[
     "usage.planShare",
     orchevia_core::workspace::WORKSPACE_ROOT_SETTING,
     orchevia_core::work_signals::PERSONAL_SETTING,
+    // The release whose What's new card on Home was closed.
+    "whatsNew.seen",
 ];
 
 /// User-taught model names per adapter ("claude" | "codex" | "custom").
@@ -1265,7 +1267,7 @@ pub fn workspace_root(state: State<AppState>) -> Result<String, String> {
     orchevia_core::workspace::root(&state.db)
         .map(|root| root.to_string_lossy().into_owned())
         .ok_or_else(|| {
-            "No home folder: set a workspace folder in Settings → Connections & tools.".to_string()
+            "No home folder: set a workspace folder in Settings → Tools & folders.".to_string()
         })
 }
 
@@ -1750,7 +1752,7 @@ pub async fn generate_workflow(
     if !cli_available(&profile.effective_executable()) {
         return Err(format!(
             "Profile '{}' needs '{}', which was not found on PATH. Set the full executable \
-             path in the profile, or install it and use Re-detect in Settings → Connections & tools.",
+             path in the profile, or install it and choose Refresh in Settings → AI agents.",
             profile.name,
             profile.effective_executable()
         ));
@@ -2258,6 +2260,22 @@ mod tests {
         let long = format!(r#"{{"ideas":["{}"]}}"#, "x".repeat(8000));
         assert!(super::set_setting_for_db(&db, key, &long).is_err());
         assert_eq!(db.get_setting(key).unwrap().as_deref(), Some(value));
+    }
+
+    #[test]
+    fn the_closed_whats_new_release_is_remembered() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        assert_eq!(
+            super::get_setting_for_db(&db, "whatsNew.seen").unwrap(),
+            None
+        );
+        super::set_setting_for_db(&db, "whatsNew.seen", "0.6.1").unwrap();
+        assert_eq!(
+            super::get_setting_for_db(&db, "whatsNew.seen")
+                .unwrap()
+                .as_deref(),
+            Some("0.6.1")
+        );
     }
 
     #[test]

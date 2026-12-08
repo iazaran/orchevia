@@ -332,7 +332,7 @@ export function TemplatesView(): React.JSX.Element {
           ) && (
             <span
               className="tag tag-mcp"
-              title="Needs an MCP server from Settings → Connections & tools"
+              title="Needs an MCP server from Settings → Apps (MCP)"
             >
               MCP
             </span>
@@ -620,14 +620,14 @@ export function TemplatesView(): React.JSX.Element {
                   </select>
                 ) : (
                   <p className="field-hint">
-                    No MCP server yet: add one under Settings → Connections & tools → +
-                    New MCP server, then pick it on the step.
+                    No MCP server yet: add one under Settings → Apps (MCP) → + New MCP
+                    server, then pick it on the step.
                   </p>
                 )}
                 {expectedSetups.length > 0 && (
                   <p className="field-hint">
                     Expects the <strong>{expectedSetups.join(' or ')}</strong> setup from
-                    Settings → Connections & tools → + New MCP server.
+                    Settings → Apps (MCP) → + New MCP server.
                   </p>
                 )}
               </div>

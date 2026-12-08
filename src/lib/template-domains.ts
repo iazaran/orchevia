@@ -134,7 +134,7 @@ export function templateNeeds(
             ? `Runs ${tool.label} on your machine.`
             : status.installed
               ? `${tool.label} is installed.`
-              : `${tool.label} was not found: install it, then Re-detect in Settings → Connections & tools.`,
+              : `${tool.label} was not found: install it, then Re-detect in Settings → Tools & folders.`,
       });
     }
   }
@@ -153,7 +153,7 @@ export function templateNeeds(
           ? 'Agents compute with python3 on your machine.'
           : status.installed
             ? 'Python is installed.'
-            : 'Python was not found: install python3, then Re-detect in Settings → Connections & tools.',
+            : 'Python was not found: install python3, then Re-detect in Settings → Tools & folders.',
     });
   }
   if (rules.has('WebSearch') || rules.has('WebFetch'))
@@ -166,7 +166,7 @@ export function templateNeeds(
     needs.push({
       label: 'MCP server',
       ready: null,
-      hint: 'Connect the server in Settings → Connections & tools → MCP servers.',
+      hint: 'Connect the server in Settings → Apps (MCP).',
     });
   if (template.workflow.nodes.some((n) => n.type === 'git' || n.type === 'github'))
     needs.push({

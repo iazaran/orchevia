@@ -1623,6 +1623,39 @@ details[open] > .gen-summary::after {
   margin: 0;
   font-weight: 400;
 }
+/* Your setup with nothing picked: helpers are still the recommended step. */
+.wizard-recommend {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 4px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-card));
+  border-radius: var(--radius-m);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 14%, var(--bg-1)),
+    color-mix(in srgb, #a78bfa 10%, var(--bg-1))
+  );
+  color: var(--text-1);
+  animation: rise-in 0.35s var(--ease) both;
+}
+
+.wizard-recommend strong {
+  color: var(--text-0);
+}
+
+.wizard-recommend-icon {
+  display: grid;
+  flex: 0 0 32px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+
 .wizard-row {
   display: flex;
   align-items: center;
@@ -4318,10 +4351,6 @@ details[open] > .gen-summary::after {
   display: grid;
   gap: 8px;
 }
-/* On a page the two app-wide levels sit side by side. */
-.environment-view .access-options {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-}
 /* Command step: "Command" or "Script file", side by side. */
 .command-mode {
   display: grid;
@@ -4902,10 +4931,11 @@ details[open] > .gen-summary::after {
 .cli-card-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 .cli-card-head h3 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
 }
 .cli-card > .field-hint {
@@ -5014,24 +5044,6 @@ details[open] > .gen-summary::after {
 }
 .mcp-preset-tile.is-blank {
   border-style: dashed;
-}
-.mcp-tile-icon {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  color: #fff;
-  background: var(--bg-3);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
-}
-.mcp-preset-tile.is-blank .mcp-tile-icon {
-  color: var(--text-1);
-  font-size: 18px;
 }
 .mcp-tile-text {
   display: flex;
@@ -5179,10 +5191,6 @@ details[open] > .gen-summary::after {
   font-size: 11px;
   text-align: center;
 }
-.environment-view > section,
-.environment-view > #env-updates {
-  scroll-margin-top: 12px;
-}
 .subsection-title {
   font-size: 14px;
   font-weight: 650;
@@ -5197,7 +5205,16 @@ details[open] > .gen-summary::after {
   margin-bottom: 6px;
 }
 .tool-card-head h3 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
+}
+.tool-card-head .brand-icon + h3 {
+  margin-left: 2px;
+}
+/* A page that opens on a section title starts flush with the tabs. */
+.view > section:first-child > .section-title:first-child {
+  margin-top: 0;
 }
 .mcp-server-head {
   display: flex;
@@ -5329,16 +5346,6 @@ details[open] > .gen-summary::after {
 }
 .ability-stored .connector-row .btn {
   margin-left: auto;
-}
-.environment-view > section:focus,
-.environment-view > #env-updates:focus {
-  outline: none;
-}
-.environment-view > section:focus-visible,
-.environment-view > #env-updates:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-  border-radius: var(--radius-m);
 }
 
 /* Workflow inputs in the inspector (v0.4.0): a row plus folded details. */
@@ -6591,8 +6598,10 @@ details[open] > .gen-summary::after {
   max-height: 360px;
   margin: 0;
 }
+/* minmax(0, 1fr): a long one-line headline must not widen the card. */
 .memory-entries {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 0;
   padding: 0;
@@ -6600,6 +6609,7 @@ details[open] > .gen-summary::after {
 }
 .memory-entry {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding-right: 44px;
 }
@@ -6995,56 +7005,70 @@ details[open] > .gen-summary::after {
   }
 }
 
-/* Settings: a quiet strip of the pages set once, above the open one. */
-.settings-nav {
+/* Settings: the same header as every page, then the tabs under it (v0.6.1).
+   The selected tab's underline grows in from its middle. */
+.settings-tabs {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 10px var(--page-gutter) 0;
+  gap: 4px;
+  padding: 6px var(--page-gutter) 0;
   border-bottom: 1px solid var(--border-soft);
   background: var(--bg-0);
   overflow-x: auto;
+  scrollbar-width: none;
 }
-.settings-nav-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding-bottom: 10px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-2);
-  white-space: nowrap;
-}
-.settings-nav-tabs {
-  display: flex;
-  gap: 2px;
+.settings-tabs::-webkit-scrollbar {
+  display: none;
 }
 .settings-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 12px 9px;
+  gap: 7px;
+  margin: 0 0 -1px;
+  padding: 9px 12px 11px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
   background: none;
   color: var(--text-2);
   font: inherit;
   font-size: 13px;
+  font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+.settings-tab::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform 0.25s var(--ease);
 }
 .settings-tab:hover {
   color: var(--text-0);
+  background: color-mix(in srgb, var(--bg-2) 60%, transparent);
 }
 .settings-tab[aria-current='page'] {
-  border-bottom-color: var(--accent);
   color: var(--text-0);
-  font-weight: 600;
+}
+.settings-tab[aria-current='page']::after {
+  transform: scaleX(1);
+}
+.settings-tab[aria-current='page'] svg {
+  color: var(--accent);
 }
 .settings-tab:focus:not(:focus-visible) {
   outline: none;
+}
+.settings-tab:focus-visible {
+  outline-offset: -2px;
 }
 .settings-view {
   display: flex;
@@ -7062,6 +7086,11 @@ details[open] > .gen-summary::after {
 }
 .settings-card .section-title {
   margin: 0;
+  color: var(--text-0);
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  text-transform: none;
 }
 .settings-card .field-hint {
   margin: 0;
@@ -7089,45 +7118,212 @@ details[open] > .gen-summary::after {
 .settings-theme {
   max-width: 320px;
 }
-.settings-links {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  gap: 8px;
-}
-.settings-link {
+/* General opens on Orchevia itself: version, update state, help. */
+.settings-about {
+  position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  gap: 18px;
+  padding: 20px 22px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-card));
+  border-radius: var(--radius-l);
+  background:
+    radial-gradient(
+      120% 140% at 0% 0%,
+      color-mix(in srgb, var(--accent) 16%, transparent),
+      transparent 60%
+    ),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 45%, var(--bg-1)), var(--bg-1));
+  box-shadow: var(--shadow-s);
+  animation: rise-in 0.4s var(--ease) both;
+}
+.settings-about-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-0));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent),
+    0 10px 30px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.settings-about-mark svg {
+  width: 40px;
+  height: 40px;
+}
+.settings-about-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.settings-about-body .field-hint {
+  margin: 0;
+  max-width: 62ch;
+}
+.settings-about-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-m);
-  background: var(--bg-0);
+}
+.settings-about-title h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+.settings-updates {
+  scroll-margin-top: 12px;
+  border-radius: var(--radius-l);
+}
+.settings-updates:focus {
+  outline: none;
+}
+.settings-updates:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (max-width: 560px) {
+  .settings-about {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* What your agents may do, on Settings → AI agents. */
+.agent-rules {
+  scroll-margin-top: 12px;
+}
+.agent-rules .access-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+.agent-rules:focus,
+.agent-rules .subsection-title:focus {
+  outline: none;
+}
+
+/* Brand tiles for apps and AI CLIs: the glyph on the brand colour, softly lit. */
+.brand-icon {
+  --brand: var(--bg-3);
+  --brand-ink: #fff;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--brand-size, 36px);
+  height: var(--brand-size, 36px);
+  border-radius: calc(var(--brand-size, 36px) * 0.28);
+  color: var(--brand-ink);
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%),
+    var(--brand);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+.brand-icon.is-light {
+  --brand-ink: #111827;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.brand-icon svg {
+  width: 58%;
+  height: 58%;
+  fill: currentColor;
+}
+.brand-icon.is-line {
+  --brand: var(--bg-2);
+  --brand-ink: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--border-card);
+}
+.brand-icon.is-line svg {
+  fill: none;
+}
+
+/* Popular apps: one click opens the server form, filled in. */
+.app-suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+}
+.app-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-l);
+  background: var(--bg-1);
   color: var(--text-1);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    transform 0.18s var(--ease),
+    border-color 0.15s ease,
+    box-shadow 0.2s ease;
+  animation: rise-in 0.35s var(--ease) both;
 }
-.settings-link:hover {
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--border-soft));
+.app-suggestion:nth-child(2) {
+  animation-delay: 30ms;
 }
-.settings-link > span:last-child {
+.app-suggestion:nth-child(3) {
+  animation-delay: 60ms;
+}
+.app-suggestion:nth-child(4) {
+  animation-delay: 90ms;
+}
+.app-suggestion:nth-child(n + 5) {
+  animation-delay: 120ms;
+}
+.app-suggestion:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-card));
+  box-shadow: var(--shadow);
+}
+.app-suggestion:active {
+  transform: translateY(0);
+}
+.app-suggestion.is-more {
+  border-style: dashed;
+  background: transparent;
+}
+.app-suggestion-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
-.settings-link strong {
+.app-suggestion-text strong {
   color: var(--text-0);
   font-size: 13.5px;
+  font-weight: 650;
 }
-.settings-link-icon {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-s);
-  background: var(--bg-2);
-  color: var(--accent);
+.app-suggestion-text span {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 .settings-row {
   display: flex;
@@ -7199,4 +7395,190 @@ details[open] > .gen-summary::after {
   border-top: 1px solid var(--border-soft);
   border-radius: 0 0 var(--radius-s) var(--radius-s);
   padding-top: 10px;
+}
+
+/* What's new on Home: one card per release, each item one click from its page. */
+.whats-new {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border-card));
+  background:
+    radial-gradient(
+      90% 120% at 100% 0%,
+      color-mix(in srgb, #a78bfa 14%, transparent),
+      transparent 55%
+    ),
+    radial-gradient(
+      90% 120% at 0% 0%,
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      transparent 55%
+    ),
+    var(--bg-1);
+  animation: rise-in 0.45s var(--ease) both;
+}
+.whats-new-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.whats-new-head .section-title {
+  margin: 0;
+  color: var(--text-0);
+}
+.whats-new-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--accent), #a78bfa);
+  color: #fff;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent);
+  animation: badge-glow 2.8s ease-in-out infinite;
+}
+.whats-new-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.whats-new-item {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--bg-0) 55%, transparent);
+  animation: rise-in 0.4s var(--ease) both;
+}
+.whats-new-item:nth-child(2) {
+  animation-delay: 60ms;
+}
+.whats-new-item:nth-child(3) {
+  animation-delay: 120ms;
+}
+.whats-new-item:nth-child(4) {
+  animation-delay: 180ms;
+}
+.whats-new-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-2));
+  color: var(--accent);
+}
+.whats-new-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.whats-new-text strong {
+  color: var(--text-0);
+  font-size: 13.5px;
+}
+.whats-new-text .btn {
+  margin-top: 4px;
+}
+@keyframes badge-glow {
+  0%,
+  100% {
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  50% {
+    box-shadow: 0 6px 26px color-mix(in srgb, #a78bfa 55%, transparent);
+  }
+}
+
+/* The keyboard shortcuts sheet. */
+.shortcuts-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+.shortcut-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 10px;
+  border-radius: var(--radius-s);
+}
+.shortcut-row:nth-child(odd) {
+  background: color-mix(in srgb, var(--bg-2) 55%, transparent);
+}
+.shortcut-row dt {
+  color: var(--text-1);
+}
+.shortcut-row dd {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  white-space: nowrap;
+}
+.shortcut-row kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-s);
+  background: var(--bg-1);
+  color: var(--text-0);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.shortcut-plus {
+  margin: 0 4px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+/* Motion (v0.6.1): pages fade in, the sidebar's marker grows into place and
+   cards lift a little under the pointer. Reduced motion turns all of it off
+   (see the prefers-reduced-motion rule near the top). */
+.view {
+  animation: view-in 0.24s ease-out both;
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.nav-btn.active::before {
+  animation: marker-in 0.28s var(--ease) both;
+}
+@keyframes marker-in {
+  from {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.nav-btn .nav-icon svg {
+  transition: transform 0.2s var(--ease);
+}
+.nav-btn:hover .nav-icon svg {
+  transform: scale(1.08);
+}
+.tool-card:hover,
+.home-card:hover {
+  box-shadow: var(--shadow);
 }

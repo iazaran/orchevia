@@ -18,65 +18,18 @@
 [Getting started](./docs/getting-started.md) · [Docs](./docs/architecture.md) ·
 [Changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
 
-<img src="./docs/images/run-on-canvas.webp" alt="Orchevia showing a finished run on the canvas: a Jira ticket loaded over MCP, a branch, an implementation step, tests, fast and deep reviews in parallel, a fix loop, a human review and a draft pull request. The side panel shows the deep review's P1 finding and the clean second round." width="100%" />
+<img src="./docs/images/run-on-canvas.webp" alt="A finished Ticket to Draft PR run on the canvas: Jira ticket, branch, implementation, tests, fast and deep reviews in parallel, a fix loop, human review, commit, push and draft PR. The side panel shows the deep review's P1 finding and the clean second round." width="100%" />
 
 </div>
 
-Orchevia is a free desktop app for running **Claude Code, Codex, Gemini CLI, GitHub
-Copilot CLI, Cursor CLI, OpenCode, Qwen Code, Google Antigravity CLI, Muse Code,
-Ollama** and more on your machine. Build a visual workflow that plans a change, pauses for your
-approval, runs your tests and asks two independent reviewers to check the diff, or one
-that drafts a blog post and has a second agent fact-check it, researches a question
-with sources, makes a set of images or cuts a video for every platform. It is not
-only for developers: tell the setup what you do (YouTuber, travel agent, coach, CPO,
-salon owner) and it sets up your AI and the workflows that fit. Open Runs to read a
-short result with a table first, then what each step did and every file the run made.
+Orchevia is a free desktop app that runs the AI you already use (**Claude Code, Codex,
+Gemini CLI, GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama** and 25 more) as a
+visual workflow on your computer. Tell it what you do (developer, YouTuber, travel
+agent, coach, shop owner) and it sets up your AI and the workflows that fit. A run
+plans the work, pauses for your approval, has a second agent check the first, and
+opens with a short result and a table.
 
-- **Set up for your work.** Pick what you do, or let Orchevia look at your local AI
-  CLI history if you want, and setup creates AI profiles for the subscription you have,
-  adds ready-made workflows for your job and explains what a CLI is when you need one.
-- **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
-  no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 74 ready-made MCP setups — Google Workspace, Microsoft 365,
-  Slack, Notion, Jira, GitHub, Trello, ClickUp, Attio, Square, Strava, flights, weather
-  and more — with sign-in steps and a check that Orchevia can see your credentials,
-  which never enter the app.
-- **Approve, answer and give feedback.** Pause at an Approval step, answer the
-  questions an AI step asks before it starts, one at a time, or give a running step
-  feedback before a push or PR comment.
-- **Beyond code.** Templates for content, research, media and data work run in their
-  own workspace folder, read the files you pick (Word, PDF, Excel, video and more),
-  and each run shows the documents, images, audio and video it made, with previews.
-- **A profile for every kind of work.** Maker, Writer, Researcher, Analyst, Designer,
-  Planner and reviewers are named for the work, not for code, and any step can use
-  any of them.
-- **Continue work across runs.** A memory hands each AI step what earlier runs did
-  (inputs, results, files, links), within a budget, and folds older runs into an
-  editable summary when it grows. [How memory works](./docs/run-memory.md)
-- **Reuse and share.** Templates, Playbooks that detect your repository's commands, and
-  **n8n import and export**.
-
-**New in 0.6.0:** **setup made for your work**: say what you do, or let Orchevia read
-your local AI CLI history only if you ask, confirm it in a short form, and get AI
-profiles for the subscription you have plus the workflows that fit · **for you on
-Home**: ready-made workflows and ideas for your job · **short results**: a run's last
-AI step ends with the outcome, the key points and a table, shown first in Runs ·
-**seven everyday templates**: YouTube Video Kit, Content Calendar, Trip Itinerary and
-Budget, Weekly Briefing, Product Spec, Customer Reply Drafts and Training Plan · **one
-"Who drafts it" choice** in Generate and Assist, and the AI you pick is the one that
-drafts · **Settings** behind a gear for AI agents, connections, Playbooks, memory and
-usage · **six more AI CLIs** (Continue, Letta Code, Pi, Hermes, Devin, OpenClaw) ·
-**nineteen more MCP setups** (74 in all), including ClickUp, Trello, Granola, Attio,
-Square, Xero, Kiwi.com flights, Open-Meteo weather and Strava.
-
-**In 0.5.3:** an AI step can ask you questions before it starts, one at a time in Runs
-· + New profile lists only the AI CLIs on this computer. **In 0.5:** memory between
-runs · files of any type with **Browse…** · a profile for every kind of work.
-[Changelog](./CHANGELOG.md)
-
-<img src="./docs/images/home.webp" alt="Orchevia's Home screen: a box asking what you want done with example goals, the setup steps left, five kinds of work (software, content and marketing, research, media and design, data and operations) and recent runs." width="100%" />
-
-<img src="./docs/images/run-files.webp" alt="A finished Product Launch Kit run in Runs: the Files panel lists ads.csv, landing-page.md, launch-email.md, positioning.md and social-posts.md made in the workflow's workspace folder, above the run timeline." width="100%" />
+**Free and open source · no account · no API keys · your work stays on your computer.**
 
 ## Download
 
@@ -126,7 +79,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing
 - **Linux (AppImage):** `chmod +x Orchevia-linux-x86_64.AppImage`, then run it.
 
 Orchevia tells you when a new version is ready (a banner, an Inbox entry and the
-installer link under **Settings → Connections & tools → Updates**, where you can also turn the check
+installer link under **Settings → General → Updates**, where you can also turn the check
 off). From v0.1.24, AppImage and macOS copies can choose **Install and restart** there:
 Orchevia downloads the signed update, checks its signature and restarts. With the apt
 repository run `sudo apt update && sudo apt upgrade`; otherwise install the new file
@@ -146,9 +99,56 @@ over the old one. Your workflows and history are kept.
    from **Implement a Task**, choose your repository, and supply your real test command.
 
 [First-run guide](./docs/getting-started.md) · [Agent setup](./docs/agents.md#supported-clis) ·
-[MCP setups](./docs/integrations.md#connection-recipes) · [n8n import and export](./docs/integrations.md#n8n-import-and-export)
+[MCP setups](./docs/integrations.md#connection-recipes) · [Import and export](./docs/integrations.md#n8n-import-and-export)
 
 If Orchevia is useful to you, [star the repository on GitHub](https://github.com/iazaran/orchevia).
+
+## What's new
+
+**New in 0.6.1:** **a clearer Settings**: General opens on your version and updates,
+AI agents holds what your agents may do, and apps and local tools each have a page ·
+**apps with their logos**, and popular apps one click away · **paste any workflow**:
+when it names an AI helper you do not have, Orchevia offers to create it ·
+**keyboard shortcuts**: Ctrl/⌘ + 1–5 for the main pages, Ctrl/⌘ + , for Settings, ?
+for the list · a **What's new** card on Home after each update · setup recommends
+creating your AI helpers when you pick no workflow.
+
+**In 0.6.0:** setup made for your work · short results with tables · seven everyday
+templates · six more AI CLIs and nineteen more MCP setups. **In 0.5:** memory between
+runs · questions an AI step asks before it starts · files of any type.
+[Changelog](./CHANGELOG.md)
+
+<img src="./docs/images/settings-apps.webp" alt="Settings → Apps (MCP): four saved MCP servers (GitHub, Google Workspace, Jira &amp; Confluence, Slack) with their brand logos and commands, then Popular apps tiles such as Notion, Microsoft 365, Linear, Figma and Stripe, and a link to all 74 setups." width="100%" />
+
+## Why Orchevia
+
+- **Set up for your work.** Pick what you do, or let Orchevia look at your local AI
+  CLI history if you want, and setup creates AI profiles for the subscription you have,
+  adds ready-made workflows for your job and explains what a CLI is when you need one.
+- **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
+  no account and keeps workflows and run history in local SQLite.
+- **Connect your stack.** 74 ready-made MCP setups — Google Workspace, Microsoft 365,
+  Slack, Notion, Jira, GitHub, Trello, ClickUp, Attio, Square, Strava, flights, weather
+  and more — with sign-in steps and a check that Orchevia can see your credentials,
+  which never enter the app.
+- **Approve, answer and give feedback.** Pause at an Approval step, answer the
+  questions an AI step asks before it starts, one at a time, or give a running step
+  feedback before a push or PR comment.
+- **Beyond code.** Templates for content, research, media and data work run in their
+  own workspace folder, read the files you pick (Word, PDF, Excel, video and more),
+  and each run shows the documents, images, audio and video it made, with previews.
+- **A profile for every kind of work.** Maker, Writer, Researcher, Analyst, Designer,
+  Planner and reviewers are named for the work, not for code, and any step can use
+  any of them.
+- **Continue work across runs.** A memory hands each AI step what earlier runs did
+  (inputs, results, files, links), within a budget, and folds older runs into an
+  editable summary when it grows. [How memory works](./docs/run-memory.md)
+- **Reuse and share.** Templates, Playbooks that detect your repository's commands, and
+  workflow import and export as portable JSON.
+
+<img src="./docs/images/home.webp" alt="Orchevia's Home: a box asking what you want done with example goals, Get set up at 2 of 3, last-7-days stats (10 runs, 88% success, 1h 57m run time, USD 16.13 estimated cost this month), a Ticket to Draft PR run in progress under Running now, and a Blog Post from a Brief run waiting for review under Needs you." width="100%" />
+
+<img src="./docs/images/run-files.webp" alt="A finished Product Launch Kit run in Runs: the Files panel lists landing-page.md, ads.csv, social-posts.md, launch-email.md and positioning.md made in the workflow's folder, above the run timeline." width="100%" />
 
 ## See it in action
 
@@ -160,7 +160,7 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 `{{variables}}`, required tools, session reuse, timeouts and loop bounds. Simple JSON
 stays in sync, in an editor that colors it and points at mistakes.
 
-<img src="./docs/images/editor-inspector.webp" alt="The workflow editor with the Implement agent step selected; the inspector shows its agent profile, prompt, handoffs, required tools and session settings." />
+<img src="./docs/images/editor-inspector.webp" alt="The workflow editor showing the Ticket to Draft PR graph with the Implement agent step selected; the inspector shows its label, agent profile (Claude Code — Maker), prompt, required tools (Edit, Write), session group and turn limit." />
 
 </td>
 <td width="50%" valign="top">
@@ -169,7 +169,7 @@ stays in sync, in an editor that colors it and points at mistakes.
 is doing now and what it changed. A timeline shows parallel steps on one time axis;
 raw output and CLI usage stay one click away.
 
-<img src="./docs/images/run-timeline.webp" alt="The Runs view: a succeeded ticket-to-PR run with its API value, a full progress bar, the pull request report and a timeline of every step including the parallel reviews." />
+<img src="./docs/images/run-timeline.webp" alt="The Runs view: a succeeded Ticket to Draft PR run for WEB-482 that continues the Epic WEB-470 memory, with its cost on your plans, its API value, a full progress bar with one skipped step, the draft PR #318 report, and the start of a timeline where the fast and deep reviews run in parallel." />
 
 </td>
 </tr>
@@ -179,7 +179,7 @@ raw output and CLI usage stay one click away.
 **Know what it used.** Agent attempts, tokens and tool calls per workflow, profile and
 model. CLI-reported dollar estimates stay separate from what you actually pay.
 
-<img src="./docs/images/usage.webp" alt="The Usage and costs page: totals for 30 days, a daily chart of agent attempts and breakdowns by workflow, provider and model." />
+<img src="./docs/images/usage.webp" alt="Settings → Usage &amp; costs for the last 30 days: 21 workflow runs, 67 agent attempts, about USD 50.80 estimated on the entered plans, USD 17.81 API value, a cost-by-provider table for Claude Code, Codex and Gemini CLI, and the top of the daily agent-attempts chart." />
 
 </td>
 <td width="50%" valign="top">
@@ -187,7 +187,7 @@ model. CLI-reported dollar estimates stay separate from what you actually pay.
 **Profiles per role.** Planning, implementation, fast and deep review: each with its own
 CLI, model, effort and permission level. Missing CLIs show their install command.
 
-<img src="./docs/images/agents.webp" alt="The Agents page: agent profiles for Claude, Codex, Gemini and GitHub Copilot CLI, then each supported CLI with its install command and a Create profile button." />
+<img src="./docs/images/agents.webp" alt="Settings → AI agents: six agent profiles named for the work (Claude Code — Maker, Planner, Researcher and Writer; Codex — Thorough reviewer; Gemini CLI — Quick reviewer), each marked available with its model, effort, timeout and permissions." />
 
 </td>
 </tr>
@@ -197,15 +197,15 @@ CLI, model, effort and permission level. Missing CLIs show their install command
 **Connect tools in one form.** Pick one of 74 MCP setups: it fills in the command, shows
 how to sign in, writes the `export` lines for your shell and lists the tools to call.
 
-<img src="./docs/images/mcp-setups.webp" alt="The Add an MCP server picker with category filters including Apps and releases, and tiles for Google Workspace, Microsoft 365, Slack, Notion, Jira and Confluence, GitHub, GitLab, Linear and Shortcut with sign-in, read-only and Ticket steps badges." />
+<img src="./docs/images/mcp-setups.webp" alt="The Add an MCP server picker: a search box, category filters (Work &amp; docs, Business &amp; sales, Code &amp; tickets, Apps &amp; releases and more) and brand-logo tiles for Google Workspace, Microsoft 365, Slack, Notion, MarkItDown, Pandoc, Todoist, monday.com and Zapier, with sign-in and read-only badges." />
 
 </td>
 <td width="50%" valign="top">
 
-**Move workflows to and from n8n.** Export any workflow as n8n JSON to paste onto an n8n
-canvas, or import an n8n workflow. Every conversion lists what changed.
+**Start from a template.** Thirty-one templates for code, content, research, media and
+data, searchable by kind. Each runs as shipped; change any step on the canvas.
 
-<img src="./docs/images/n8n-export.webp" alt="The Import and export dialog with Export and n8n workflow selected: colored n8n workflow JSON for the ticket workflow and a list of what changes in n8n." />
+<img src="./docs/images/templates.webp" alt="The Templates page: 31 built-in templates with filters by kind of work, and Software cards such as Implement a Task, Review Pull Request, Investigate Bug and Ticket to Draft PR, each with its steps, what it asks for, and Use template and Export JSON buttons." />
 
 </td>
 </tr>
@@ -213,7 +213,7 @@ canvas, or import an n8n workflow. Every conversion lists what changed.
 
 ## Generate a workflow from a goal
 
-<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="The Generate workflow dialog: a goal describing a ticket-to-PR flow, a repository directory, and a preview listing 12 steps, 4 risk categories, one setup item, the compiler notes and the proposed steps." />
+<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="The Generate workflow dialog: a goal describing a ticket-to-PR flow, Claude Code — Planner as the drafter, a repository directory, and a preview with 15 steps, 5 risks, one setup item, two compiler notes and the first proposed steps." />
 
 1. Open **Workflows → ✦ Generate**, choose **Who drafts it** (an AI profile, or the AI CLI you
    use), and optionally point it at
@@ -283,9 +283,8 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   YouTube transcripts, DuckDuckGo, Apify, web research, docs and data tools, with **Check server**
   to test one before a workflow depends on it. Steps that push, open pull requests,
   comment, deploy or upload to an app store are marked as publishing.
-- **n8n import and export.** Commands, Git and GitHub steps, agents, conditions,
-  approvals and tickets map to Execute Command, If, Wait and Jira nodes and back; the
-  conversion notes list everything else.
+- **Import and export.** Workflows and templates as portable JSON with no secrets
+  inside, and n8n workflow JSON both ways, with notes on what changed.
 - **Local automation.** Durable schedules, PR review and feedback watchers with bot-loop
   guards, a notification inbox, and opt-in background mode. Schedules that write need a
   per-schedule trust opt-in.
@@ -337,14 +336,6 @@ passing test never merges anything unless you add that write step.
 More: [execution semantics](docs/execution.md), [agent profiles and permissions](docs/agents.md),
 [memory between runs](docs/run-memory.md), [scheduling](docs/scheduling.md),
 [workflow costs](docs/workflow-costs.md) and the [workflow schema](docs/workflow-schema.md).
-
-## Orchevia and n8n
-
-n8n automates web services with hundreds of integrations and runs on a server you host
-or n8n hosts. Orchevia is a desktop app for coding agents working in your repositories:
-approvals, cross-review rounds, bounded fix loops, Git and pull requests, with your own
-CLI sign-ins and no server. They work well together: export a workflow to n8n when it
-needs SaaS glue, or import an n8n workflow to run its commands and agents locally.
 
 ## Safety model
 
@@ -412,4 +403,6 @@ If Orchevia saves you a few terminal round-trips, a ⭐ helps other developers f
 
 ## License
 
-Apache-2.0 — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE). App and tool logos come from
+[Simple Icons](https://simpleicons.org/) (CC0); they name each service and imply no
+endorsement. Trademarks belong to their owners.

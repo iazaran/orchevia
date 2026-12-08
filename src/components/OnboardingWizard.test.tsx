@@ -2,11 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OnboardingWizard } from './OnboardingWizard';
+import { ConfirmHost } from './ConfirmDialog';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
 import { CUSTOM_CLI_PRESETS, createDefaultProfile, presetToolId } from '../lib/agents';
 import { MCP_PRESETS } from '../lib/integrations';
 import { builtinTemplates } from '../lib/templates';
+import { WHATS_NEW, WHATS_NEW_SETTING } from '../lib/whats-new';
 import {
   PERSONAL_SETTING,
   demoWorkSignals,
@@ -663,4 +665,127 @@ it('keeps the project folder across steps and adds it when set up again', async 
     (w) => w.name === 'Review Pull Request',
   );
   expect(review?.definition.defaults?.repoDir).toBe('/home/me/app');
+});
+
+/** Untick every ready-made workflow and idea on Your setup. */
+async function untickEverything(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  for (const name of ['Ready-made workflows', 'Made for you by your AI']) {
+    const region = screen.queryByRole('region', { name });
+    if (region === null) continue;
+    for (const box of within(region).getAllByRole('checkbox'))
+      if ((box as HTMLInputElement).checked) await user.click(box);
+  }
+}
+
+it('recommends creating the AI helpers when no workflow is picked', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  await user.click(screen.getByRole('button', { name: /YouTuber or creator/ }));
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await untickEverything(user);
+  expect(screen.getByRole('note')).toHaveTextContent(
+    'Recommended: create your AI helpers now.',
+  );
+  const workflows = (await backend.listWorkflows()).length;
+  await user.click(screen.getByRole('button', { name: 'Create my AI helpers' }));
+  await waitFor(async () =>
+    expect((await backend.listAgentProfiles()).length).toBeGreaterThan(0),
+  );
+  expect(await backend.listWorkflows()).toHaveLength(workflows);
+  expect(screen.queryByRole('note')).toBeNull();
+});
+
+it('offers to create the AI helpers when Next leaves Your setup with nothing set up', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
+  render(
+    <>
+      <OnboardingWizard onClose={() => {}} />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await untickEverything(user);
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  const ask = await screen.findByRole('alertdialog', {
+    name: 'Create your AI helpers first?',
+  });
+  await user.click(within(ask).getByRole('button', { name: 'Create my AI helpers' }));
+  await waitFor(() =>
+    expect(heading()).toHaveTextContent('How much may your AI do on its own?'),
+  );
+  expect((await backend.listAgentProfiles()).length).toBeGreaterThan(0);
+});
+
+it('moves on without helpers when the person skips the offer', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
+  render(
+    <>
+      <OnboardingWizard onClose={() => {}} />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await untickEverything(user);
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  const ask = await screen.findByRole('alertdialog');
+  await user.click(within(ask).getByRole('button', { name: 'Skip for now' }));
+  await waitFor(() =>
+    expect(heading()).toHaveTextContent('How much may your AI do on its own?'),
+  );
+  expect(await backend.listAgentProfiles()).toHaveLength(0);
+});
+
+it('asks the same question when a later step dot leaves Your setup', async () => {
+  setup({ tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }] });
+  render(
+    <>
+      <OnboardingWizard onClose={() => {}} />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await untickEverything(user);
+  await user.click(screen.getByRole('button', { name: 'Step 6: Apps' }));
+  const ask = await screen.findByRole('alertdialog', {
+    name: 'Create your AI helpers first?',
+  });
+  await user.click(within(ask).getByRole('button', { name: 'Create my AI helpers' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Step 6: Apps' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    ),
+  );
+  // The "Added …" note follows onto the next step instead of vanishing.
+  expect(screen.getByText(/^Added /)).toBeInTheDocument();
+});
+
+it('marks this version as seen on first setup but not when setup runs again', async () => {
+  const backend = setup();
+  const first = vi.fn();
+  const { unmount } = render(<OnboardingWizard onClose={first} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Skip setup' }));
+  await waitFor(() => expect(first).toHaveBeenCalled());
+  expect(await backend.getSetting(WHATS_NEW_SETTING)).toBe(WHATS_NEW.version);
+  unmount();
+
+  // Someone who already finished setup keeps their own What's new state.
+  await backend.setSetting(WHATS_NEW_SETTING, '0.6.0');
+  const again = vi.fn();
+  render(<OnboardingWizard onClose={again} />);
+  await user.click(screen.getByRole('button', { name: 'Skip setup' }));
+  await waitFor(() => expect(again).toHaveBeenCalled());
+  expect(await backend.getSetting(WHATS_NEW_SETTING)).toBe('0.6.0');
 });

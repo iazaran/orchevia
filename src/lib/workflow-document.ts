@@ -1,4 +1,4 @@
-import { WELL_KNOWN_ROLES, type AgentProfile } from './agents';
+import { WELL_KNOWN_ROLES, roleFromProfileName, type AgentProfile } from './agents';
 import {
   CURRENT_SCHEMA_VERSION,
   newId,
@@ -355,15 +355,17 @@ export function remapConfigReferences(
   }
   return mapped;
 }
-function resolveName(name: string, profiles: AgentProfile[]): string {
+/**
+ * The profile a name picks: `null` when no profile has the name, an error when
+ * several do (mirrors `find_profile_by_name`).
+ */
+export function findProfileByName(name: string, profiles: AgentProfile[]): string | null {
   const matches = profiles.filter((p) => p.name === name.trim());
-  if (matches.length !== 1)
+  if (matches.length > 1)
     throw new Error(
-      matches.length === 0
-        ? `No Agent Profile named '${name}'. Configure it in Settings → AI agents.`
-        : `Agent Profile name '${name}' is ambiguous. Rename duplicate profiles.`,
+      `Agent Profile name '${name}' is ambiguous. Rename duplicate profiles.`,
     );
-  return matches[0]?.id ?? '';
+  return matches[0]?.id ?? null;
 }
 export function encodeDocument(
   workflow: Workflow,
@@ -555,15 +557,30 @@ export function decodeDocument(
     const config = remapConfigReferences(n.config, ids);
     if (n.type !== 'agent' && (n.role !== undefined || n.profileName !== undefined))
       throw new Error('Profile/role selection is only valid on Agent nodes.');
-    if (n.profileName !== undefined)
-      config.agentProfileId = resolveName(n.profileName, profiles);
-    else if (n.role !== undefined) {
+    // A named helper wins. One this computer does not have falls back to the
+    // step's role, or the role its name says (`Claude Code — Analyst`), so a
+    // workflow from another computer or an older setup still opens.
+    const named =
+      n.profileName === undefined ? null : findProfileByName(n.profileName, profiles);
+    const role =
+      named !== null
+        ? undefined
+        : (n.role ??
+          (n.profileName === undefined
+            ? undefined
+            : (roleFromProfileName(n.profileName) ?? undefined)));
+    if (named !== null) config.agentProfileId = named;
+    else if (role === undefined && n.profileName !== undefined)
+      throw new Error(
+        `No AI helper named '${n.profileName}', and the step has no role. Add the helper in Settings → AI agents, or give the step a "role".`,
+      );
+    else if (role !== undefined) {
       // Every well-known role, as Rust `is_known_role` accepts.
-      if (!(WELL_KNOWN_ROLES as readonly string[]).includes(n.role))
-        throw new Error(`Unknown agent role '${n.role}'.`);
-      const profile = roles[n.role];
+      if (!(WELL_KNOWN_ROLES as readonly string[]).includes(role))
+        throw new Error(`Unknown agent role '${role}'.`);
+      const profile = roles[role];
       if (profile !== undefined) config.agentProfileId = profile;
-      else config.agentRole = n.role;
+      else config.agentRole = role;
     }
     const id = ids[n.key] ?? n.key;
     const old = base?.nodes.find((n) => n.id === id);

@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WorkflowsView } from './WorkflowsView';
+import { ConfirmHost } from './ConfirmDialog';
 import { __setMockBackendForTests } from '../lib/backend';
 import {
   createEmptyWorkflow,
@@ -198,6 +199,67 @@ it('observes concrete command edits saved through the JSON editor', async () => 
     { scope: 'repo:/project', field: 'testCommand', from: 'make old', to: 'make test' },
   ]);
 });
+it('offers to create the AI helper a pasted workflow names, then uses it', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const wf = createEmptyWorkflow('Old workflow');
+  const stored = await backend.saveWorkflow(wf);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: wf.id,
+    profiles: [],
+    validation: [],
+    overlayRunId: null,
+  });
+  render(
+    <>
+      <WorkflowsView />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
+  const editor = screen.getByLabelText<HTMLTextAreaElement>('Workflow JSON');
+  await waitFor(() => expect(editor.value).toContain('"version": 1'));
+  await user.clear(editor);
+  await user.paste(
+    JSON.stringify({
+      version: 1,
+      name: 'Old workflow',
+      nodes: [
+        { key: 'start', type: 'start', config: {} },
+        {
+          key: 'analyse',
+          type: 'agent',
+          profileName: 'Claude Code — Analyst',
+          config: { prompt: 'Analyse the numbers' },
+        },
+        { key: 'end', type: 'end', config: {} },
+      ],
+      edges: [
+        { from: 'start', to: 'analyse' },
+        { from: 'analyse', to: 'end' },
+      ],
+    }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Save JSON' }));
+  const dialog = await screen.findByRole('alertdialog', {
+    name: 'Create the AI helper this workflow uses?',
+  });
+  expect(dialog).toHaveTextContent('“Claude Code — Analyst”');
+  await user.click(within(dialog).getByRole('button', { name: 'Create the helper' }));
+  await waitFor(() => expect(screen.queryByLabelText('Workflow JSON')).toBeNull());
+  const helper = (await backend.listAgentProfiles()).find(
+    (p) => p.name === 'Claude Code — Analyst',
+  );
+  expect(helper?.role).toBe('analyst');
+  const saved = await backend.getWorkflow(wf.id);
+  expect(
+    saved?.definition.nodes.find((n) => n.type === 'agent')?.config.agentProfileId,
+  ).toBe(helper?.id);
+});
+
 it('opens simple JSON and preserves the definition through advanced conversion', async () => {
   const backend = __setMockBackendForTests();
   const wf = createEmptyWorkflow('Editable');

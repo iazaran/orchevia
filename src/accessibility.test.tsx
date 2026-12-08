@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { AgentsView } from './components/AgentsView';
 import { AutomationsView } from './components/AutomationsView';
 import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
-import { EnvironmentView } from './components/EnvironmentView';
+import { AppsView, ToolsView } from './components/EnvironmentView';
 import { InboxView } from './components/InboxView';
 import { MemoryView } from './components/MemoryView';
 import { Modal } from './components/Modal';
 import { NoticeHost } from './components/Notice';
 import { RunsView } from './components/RunsView';
+import { GeneralSettings } from './components/SettingsView';
 import { TemplatesView } from './components/TemplatesView';
 import { UsageView } from './components/UsageView';
 import { WorkflowsView } from './components/WorkflowsView';
@@ -554,9 +555,12 @@ describe('Setup check and in-place updates', () => {
         checkedAt: '2026-11-01T10:00:00Z',
       },
     });
-    const user = await renderView(<EnvironmentView />);
+    const user = await renderView(<AgentsView />);
     await user.click(screen.getByRole('button', { name: 'Check every profile' }));
     expect(await screen.findAllByText('Works, with limits')).not.toHaveLength(0);
+    await expectNoAxeViolations();
+    cleanup();
+    await renderView(<GeneralSettings theme="system" setTheme={() => undefined} />);
     expect(
       await screen.findByRole('button', { name: 'Install and restart' }),
     ).toBeVisible();
@@ -730,10 +734,10 @@ describe('Runs view', () => {
   );
 });
 
-describe('Environment view', () => {
+describe('Apps, Tools and General settings', () => {
   it('is accessible with an MCP server and in its dialogs', async () => {
     await populatedBackend();
-    const user = await renderView(<EnvironmentView />);
+    const user = await renderView(<AppsView />);
     expect(await screen.findByText('Files')).toBeInTheDocument();
     await expectNoAxeViolations();
     const [check] = screen.getAllByRole('button', { name: 'Check server' });
@@ -748,6 +752,22 @@ describe('Environment view', () => {
       screen.getByRole('button', { name: '+ New MCP server' }),
       'MCP server editor',
     );
+  });
+
+  it('is accessible on Tools & folders', async () => {
+    await populatedBackend();
+    await renderView(<ToolsView />);
+    expect(screen.getByRole('heading', { name: 'Git and GitHub' })).toBeVisible();
+    await expectNoAxeViolations();
+  });
+
+  it('is accessible on General and in the diagnostics dialog', async () => {
+    await populatedBackend();
+    const user = await renderView(
+      <GeneralSettings theme="system" setTheme={() => undefined} />,
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+    await expectNoAxeViolations();
     await checkDialog(
       user,
       screen.getByRole('button', { name: 'Export diagnostics bundle' }),

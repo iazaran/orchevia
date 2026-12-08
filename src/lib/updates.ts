@@ -8,6 +8,10 @@
 
 export const REPOSITORY_URL = 'https://github.com/iazaran/orchevia';
 export const RELEASES_URL = `${REPOSITORY_URL}/releases/latest`;
+/** Settings → About: the README (what it does, install, first steps). */
+export const GUIDE_URL = `${REPOSITORY_URL}#readme`;
+/** Settings → About: where problems and ideas go. */
+export const ISSUES_URL = `${REPOSITORY_URL}/issues`;
 /** Signed apt repository published with the project site. */
 export const APT_REPOSITORY_URL = 'https://iazaran.github.io/orchevia/apt';
 export const LATEST_RELEASE_API =
@@ -76,12 +80,15 @@ export function isNewer(candidate: string, current: string): boolean {
   return false;
 }
 
-/** Only this repository's pages may be opened; mirrors `allowed_external_url`. */
+/**
+ * Only this repository's pages may be opened, optionally at a `#section`;
+ * mirrors `allowed_external_url`.
+ */
 export function allowedExternalUrl(url: string): boolean {
   if (!url.startsWith(REPOSITORY_URL)) return false;
   const rest = url.slice(REPOSITORY_URL.length);
   return (
-    (rest === '' || rest.startsWith('/')) &&
+    (rest === '' || rest.startsWith('/') || rest.startsWith('#')) &&
     url.length <= 300 &&
     /^[A-Za-z0-9\-._~/:?=&#%+]+$/.test(url)
   );
