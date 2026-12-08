@@ -212,7 +212,7 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(55);
+    expect(MCP_PRESETS).toHaveLength(74);
     for (const category of MCP_CATEGORIES)
       expect(
         MCP_PRESETS.some((p) => p.category === category),
@@ -220,7 +220,21 @@ describe('MCP presets', () => {
       ).toBe(true);
     expect(
       MCP_PRESETS.filter((p) => p.category === 'Media & design').map((p) => p.id),
-    ).toEqual(['hugging-face', 'canva', 'replicate', 'miro', 'mermaid']);
+    ).toEqual([
+      'hugging-face',
+      'canva',
+      'replicate',
+      'miro',
+      'mermaid',
+      'youtube-transcript',
+    ]);
+    // Everyday work beyond code (v0.6.0): sales, finance, travel and sports.
+    expect(
+      MCP_PRESETS.filter((p) => p.category === 'Travel & sports').map((p) => p.id),
+    ).toEqual(['kiwi', 'airbnb', 'open-meteo', 'strava']);
+    expect(MCP_PRESETS.find((p) => p.id === 'klaviyo')?.args.at(-1)).toContain(
+      'read-only=true',
+    );
     // Any file to Markdown, for agents reading documents of every kind.
     expect(MCP_PRESETS.find((p) => p.id === 'markitdown')).toMatchObject({
       command: 'uvx',

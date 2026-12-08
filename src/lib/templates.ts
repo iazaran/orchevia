@@ -3,6 +3,7 @@ import type { InstantiationPreview, WorkflowTemplate } from './generation';
 import type { AgentProfile } from './agents';
 import { newId, SETUP_ISSUE_CODES, validateWorkflowLocal } from './workflow';
 import { decodeDocument, remapConfigReferences } from './workflow-document';
+import { templateDomain } from './template-domains';
 
 /** The core constructors are authoritative; a Rust test pins this browser data. */
 export function builtinTemplates(): WorkflowTemplate[] {
@@ -42,7 +43,7 @@ export function importTemplateDocument(
     if (node.config.agentRole?.trim()) delete node.config.agentProfileId;
     else
       throw new Error(
-        `Agent Profile '${node.config.agentProfileId}' is missing. Set a portable agentRole or configure the profile in Agents.`,
+        `Agent Profile '${node.config.agentProfileId}' is missing. Set a portable agentRole or configure the profile in Settings → AI agents.`,
       );
   }
   if (!workflow.nodes.length) throw new Error('Template workflow has no nodes.');
@@ -147,4 +148,22 @@ export function templateRoleSteps(
     else if (!found.steps.includes(label)) found.steps.push(label);
   }
   return out;
+}
+
+/**
+ * Software templates work in a repository: commands, Git, GitHub or agents
+ * that edit files. Content, research, media and data templates write their
+ * files in the workflow's workspace folder unless a folder is chosen.
+ */
+export function templateNeedsRepository(template: WorkflowTemplate): boolean {
+  const domain = templateDomain(template.category);
+  if (domain !== 'software' && domain !== 'other')
+    return template.workflow.nodes.some((n) => n.type === 'git' || n.type === 'github');
+  return template.workflow.nodes.some(
+    (n) =>
+      n.type === 'command' ||
+      n.type === 'git' ||
+      n.type === 'github' ||
+      (n.type === 'agent' && (n.config.requiredTools?.length ?? 0) > 0),
+  );
 }

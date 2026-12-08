@@ -6,7 +6,7 @@ import type { WorkflowTemplate } from './generation';
 import type { ToolStatus } from './workflow';
 
 export type TemplateDomain =
-  'software' | 'content' | 'research' | 'media' | 'data' | 'start' | 'other';
+  'software' | 'business' | 'content' | 'research' | 'media' | 'data' | 'start' | 'other';
 
 export interface DomainInfo {
   id: TemplateDomain;
@@ -24,10 +24,17 @@ export const TEMPLATE_DOMAINS: readonly DomainInfo[] = [
     categories: ['feature', 'bugfix', 'review', 'refactor', 'maintenance'],
   },
   {
+    id: 'business',
+    label: 'Business & daily work',
+    blurb:
+      'Trip plans, weekly briefings, product specs, customer replies and training plans.',
+    categories: ['business', 'travel', 'product', 'customers', 'coaching'],
+  },
+  {
     id: 'content',
     label: 'Content & marketing',
     blurb:
-      'Posts, launch kits and translations, edited and fact-checked before you approve.',
+      'Videos, posts, content calendars and launch kits, checked before you approve.',
     categories: ['content', 'marketing'],
   },
   {
@@ -127,7 +134,7 @@ export function templateNeeds(
             ? `Runs ${tool.label} on your machine.`
             : status.installed
               ? `${tool.label} is installed.`
-              : `${tool.label} was not found: install it, then Re-detect in Environment.`,
+              : `${tool.label} was not found: install it, then Re-detect in Settings → Connections & tools.`,
       });
     }
   }
@@ -146,7 +153,7 @@ export function templateNeeds(
           ? 'Agents compute with python3 on your machine.'
           : status.installed
             ? 'Python is installed.'
-            : 'Python was not found: install python3, then Re-detect in Environment.',
+            : 'Python was not found: install python3, then Re-detect in Settings → Connections & tools.',
     });
   }
   if (rules.has('WebSearch') || rules.has('WebFetch'))
@@ -159,7 +166,7 @@ export function templateNeeds(
     needs.push({
       label: 'MCP server',
       ready: null,
-      hint: 'Connect the server in Environment → MCP servers.',
+      hint: 'Connect the server in Settings → Connections & tools → MCP servers.',
     });
   if (template.workflow.nodes.some((n) => n.type === 'git' || n.type === 'github'))
     needs.push({

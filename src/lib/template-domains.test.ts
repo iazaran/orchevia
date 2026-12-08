@@ -21,7 +21,16 @@ it('puts every built-in in a domain shown on Home and Templates', () => {
     'blog-post',
     'launch-kit',
     'translate-document',
+    'youtube-video-kit',
+    'content-calendar',
     'write-after-questions',
+  ]);
+  expect(byDomain.get('business')).toEqual([
+    'trip-itinerary',
+    'weekly-briefing',
+    'product-spec',
+    'customer-replies',
+    'training-plan',
   ]);
   expect(byDomain.get('media')).toEqual(['image-set', 'social-video-cuts']);
   expect(templateDomain('General')).toBe('other');

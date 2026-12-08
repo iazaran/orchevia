@@ -15,6 +15,8 @@ export const MCP_SETUP_GUIDE =
 
 export type McpCategory =
   | 'Work & docs'
+  | 'Business & sales'
+  | 'Travel & sports'
   | 'Media & design'
   | 'Code & tickets'
   | 'Apps & releases'
@@ -30,6 +32,8 @@ export const TICKET_TOOLS = ['jira_get_issue', 'stories-get-by-id'] as const;
 
 export const MCP_CATEGORIES: McpCategory[] = [
   'Work & docs',
+  'Business & sales',
+  'Travel & sports',
   'Media & design',
   'Code & tickets',
   'Apps & releases',
@@ -1352,6 +1356,602 @@ export const MCP_PRESETS: McpPreset[] = [
     ],
     source:
       'https://github.com/mobile-dev-inc/maestro-docs/blob/main/introduction/get-started/maestro-mcp.md',
+  },
+  {
+    id: 'clickup',
+    name: 'ClickUp',
+    category: 'Work & docs',
+    summary: 'Find, read and create tasks and docs in your ClickUp workspace.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.clickup.com/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens ClickUp sign-in in your browser. API keys are not supported.',
+    ],
+    tools: [
+      {
+        name: 'clickup_search',
+        args: 'keywords, filters',
+      },
+      {
+        name: 'clickup_get_task',
+        args: 'task_id',
+      },
+      {
+        name: 'clickup_create_task',
+        args: 'name, list_id',
+      },
+      {
+        name: 'clickup_get_workspace_hierarchy',
+        args: '',
+      },
+    ],
+    source:
+      'https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server-1',
+  },
+  {
+    id: 'trello',
+    name: 'Trello',
+    category: 'Work & docs',
+    summary: 'Read boards and cards, search, and create or move cards.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.trello.com/v1'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Trello sign-in: pick the workspaces and the permissions (Read, Write, Search). Granting only Read keeps it read-only.',
+      'Works on every Trello plan. Every tool takes an action; board and card URLs work as IDs.',
+    ],
+    tools: [
+      {
+        name: 'trelloReadBoard',
+        args: 'action, boardId',
+      },
+      {
+        name: 'trelloReadCard',
+        args: 'action, cardId',
+      },
+      {
+        name: 'trelloWriteCard',
+        args: 'action, listId, name, due',
+      },
+      {
+        name: 'trelloReadMember',
+        args: 'action',
+      },
+    ],
+    source:
+      'https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/',
+  },
+  {
+    id: 'granola',
+    name: 'Granola',
+    category: 'Work & docs',
+    summary: 'Search your meeting notes and transcripts.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.granola.ai/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Granola sign-in in your browser.',
+      'The free plan covers notes from the last 30 days; transcripts need a paid plan.',
+    ],
+    tools: [
+      {
+        name: 'search_meetings',
+        args: 'query',
+      },
+      {
+        name: 'get_meetings',
+        args: '',
+      },
+      {
+        name: 'get_meeting_transcript',
+        args: 'meeting',
+      },
+    ],
+    source: 'https://docs.granola.ai/help-center/sharing/integrations/mcp',
+  },
+  {
+    id: 'fireflies',
+    name: 'Fireflies.ai',
+    category: 'Work & docs',
+    summary: 'Search meeting transcripts and summaries.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://api.fireflies.ai/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Fireflies sign-in in your browser.',
+      'The server can also share, rename and upload meetings; keep AI steps that use it at a permission level you trust.',
+    ],
+    tools: [
+      {
+        name: 'fireflies_search',
+        args: 'query',
+      },
+      {
+        name: 'fireflies_get_transcripts',
+        args: 'keyword, fromDate, toDate, limit',
+      },
+      {
+        name: 'fireflies_get_summary',
+        args: 'transcriptId',
+      },
+    ],
+    source: 'https://docs.fireflies.ai/getting-started/mcp-configuration',
+  },
+  {
+    id: 'calendly',
+    name: 'Calendly',
+    category: 'Work & docs',
+    summary: 'Your event types and booked meetings, and scheduling.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.calendly.com'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Calendly sign-in in your browser.',
+      'It can cancel events. Routing forms need the Teams plan.',
+    ],
+    tools: [
+      {
+        name: 'users-get_current_user',
+        args: '',
+      },
+      {
+        name: 'event_types-list_event_types',
+        args: '',
+      },
+      {
+        name: 'meetings-list_events',
+        args: '',
+      },
+    ],
+    source: 'https://developer.calendly.com/calendly-mcp-server',
+  },
+  {
+    id: 'excel',
+    name: 'Excel workbooks',
+    category: 'Work & docs',
+    summary: 'Read spreadsheets in a folder you choose, without Excel installed.',
+    command: 'uvx',
+    args: [
+      'excel-mcp-server',
+      'stdio',
+      '--allow-dir',
+      '/path/to/workbooks',
+      '--read-only',
+    ],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'uv (Python)',
+    steps: [
+      'Replace /path/to/workbooks with the folder that holds the workbooks; the server reads nothing outside it.',
+      'Remove --read-only to let it write cells and sheets.',
+    ],
+    tools: [
+      {
+        name: 'describe_workbook',
+        args: 'path',
+      },
+      {
+        name: 'read_range',
+        args: 'path, sheet, range',
+      },
+      {
+        name: 'export_csv',
+        args: 'path, sheet',
+      },
+    ],
+    placeholder: '/path/to/workbooks',
+    source: 'https://github.com/haris-musa/excel-mcp-server',
+  },
+  {
+    id: 'attio',
+    name: 'Attio',
+    category: 'Business & sales',
+    summary: 'Search and update people, companies, deals, notes and tasks in your CRM.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.attio.com/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Attio sign-in in your browser; no API key is needed.',
+    ],
+    tools: [
+      {
+        name: 'search-records',
+        args: 'query',
+      },
+      {
+        name: 'list-records',
+        args: 'object, filters',
+      },
+      {
+        name: 'create-note',
+        args: 'parent, content',
+      },
+      {
+        name: 'create-task',
+        args: 'content, deadline',
+      },
+    ],
+    source: 'https://docs.attio.com/mcp/overview',
+  },
+  {
+    id: 'pipedrive',
+    name: 'Pipedrive',
+    category: 'Business & sales',
+    summary: 'Find and update deals, contacts and activities.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.pipedrive.ai/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Pipedrive sign-in in your browser. Available on every plan, within its usage limits; Projects tools need the Projects add-on.',
+    ],
+    tools: [
+      {
+        name: 'searchDeals',
+        args: 'term',
+      },
+      {
+        name: 'getDeals',
+        args: '',
+      },
+      {
+        name: 'addDeal',
+        args: 'title',
+      },
+      {
+        name: 'updateDeal',
+        args: 'id',
+      },
+    ],
+    source: 'https://support.pipedrive.com/en/article/mcp-tools',
+  },
+  {
+    id: 'klaviyo',
+    name: 'Klaviyo',
+    category: 'Business & sales',
+    summary: 'Email and SMS campaign and flow reports, read-only.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.klaviyo.com/mcp?read-only=true'],
+    env: [],
+    auth: 'oauth',
+    readOnly: true,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Klaviyo sign-in; you need the Owner, Admin or Manager role.',
+      'This setup is read-only. Remove ?read-only=true from the address only if workflows should create campaigns.',
+    ],
+    tools: [
+      {
+        name: 'get_campaigns',
+        args: '',
+      },
+      {
+        name: 'get_campaign_report',
+        args: 'campaign',
+      },
+      {
+        name: 'get_flows',
+        args: '',
+      },
+      {
+        name: 'get_profiles',
+        args: '',
+      },
+    ],
+    source: 'https://developers.klaviyo.com/en/docs/connect_to_the_klaviyo_mcp_server',
+  },
+  {
+    id: 'google-analytics',
+    name: 'Google Analytics',
+    category: 'Business & sales',
+    summary: 'Traffic and realtime reports for your GA4 properties, read-only.',
+    command: 'pipx',
+    args: ['run', 'analytics-mcp'],
+    env: ['GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT'],
+    auth: 'login',
+    readOnly: true,
+    needs:
+      'pipx and the gcloud CLI; a Google Cloud project with the Analytics Admin and Data APIs',
+    steps: [
+      'Enable the Google Analytics Admin API and Data API in a Google Cloud project.',
+      'Run gcloud auth application-default login --scopes https://www.googleapis.com/auth/analytics.readonly,https://www.googleapis.com/auth/cloud-platform.',
+      'Export GOOGLE_APPLICATION_CREDENTIALS (the path it prints) and GOOGLE_CLOUD_PROJECT (your project ID).',
+    ],
+    tools: [
+      {
+        name: 'get_account_summaries',
+        args: '',
+      },
+      {
+        name: 'run_report',
+        args: 'property_id, date_ranges, dimensions, metrics',
+      },
+      {
+        name: 'run_realtime_report',
+        args: 'property_id, dimensions, metrics',
+      },
+    ],
+    source: 'https://github.com/googleanalytics/google-analytics-mcp',
+  },
+  {
+    id: 'square',
+    name: 'Square',
+    category: 'Business & sales',
+    summary: 'Payments, orders, customers and the catalog of your Square business.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.squareup.com/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Square sign-in; choose the access level there.',
+      'It works on your live business data only, not a sandbox.',
+    ],
+    tools: [
+      {
+        name: 'get_service_info',
+        args: 'service',
+      },
+      {
+        name: 'get_type_info',
+        args: 'service, method',
+      },
+      {
+        name: 'make_api_request',
+        args: 'service, method, request',
+      },
+    ],
+    source: 'https://developer.squareup.com/docs/mcp',
+  },
+  {
+    id: 'xero',
+    name: 'Xero',
+    category: 'Business & sales',
+    summary: 'Invoices, contacts, payments and profit and loss from Xero.',
+    command: 'npx',
+    args: ['-y', '@xeroapi/xero-mcp-server@latest'],
+    env: ['XERO_CLIENT_ID', 'XERO_CLIENT_SECRET'],
+    auth: 'env',
+    readOnly: false,
+    needs: 'Node.js; a Xero Custom Connection',
+    steps: [
+      'Create a Custom Connection in the Xero developer portal with the scopes the workflows need (fewer scopes, fewer tools).',
+      'Export XERO_CLIENT_ID and XERO_CLIENT_SECRET from it.',
+    ],
+    tools: [
+      {
+        name: 'list-invoices',
+        args: 'page, contactIds',
+      },
+      {
+        name: 'list-contacts',
+        args: 'searchTerm, page',
+      },
+      {
+        name: 'list-profit-and-loss',
+        args: 'fromDate, toDate, timeframe',
+      },
+    ],
+    source: 'https://github.com/XeroAPI/xero-mcp-server',
+  },
+  {
+    id: 'kiwi',
+    name: 'Kiwi.com flights',
+    category: 'Travel & sports',
+    summary: 'Search flights with prices and booking links. No account needed.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.kiwi.com'],
+    env: [],
+    auth: 'none',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: ['No sign-in. Nothing is booked: results link to Kiwi.com.'],
+    tools: [
+      {
+        name: 'search-flight',
+        args: 'flyFrom, flyTo, departureDate, returnDate, adults, currency',
+      },
+    ],
+    source: 'https://www.kiwi.com/ag/pages/mcp/',
+  },
+  {
+    id: 'airbnb',
+    name: 'Airbnb search',
+    category: 'Travel & sports',
+    summary: 'Search stays and read listing details. No account needed.',
+    command: 'npx',
+    args: ['-y', '@openbnb/mcp-server-airbnb'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'Node.js 22 or later',
+    steps: ['No sign-in. It follows Airbnb’s robots.txt; leave it that way.'],
+    tools: [
+      {
+        name: 'airbnb_search',
+        args: 'location, checkin, checkout, adults',
+      },
+      {
+        name: 'airbnb_listing_details',
+        args: 'id, checkin, checkout',
+      },
+    ],
+    source: 'https://github.com/openbnb-org/mcp-server-airbnb',
+  },
+  {
+    id: 'open-meteo',
+    name: 'Open-Meteo weather',
+    category: 'Travel & sports',
+    summary: 'Forecasts, past weather and air quality for any place. Free, no key.',
+    command: 'npx',
+    args: ['-y', '-p', 'open-meteo-mcp-server', 'open-meteo-mcp-server'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'Node.js 22 or later',
+    steps: ['No sign-in or key.'],
+    tools: [
+      {
+        name: 'geocoding',
+        args: 'name',
+      },
+      {
+        name: 'weather_forecast',
+        args: 'latitude, longitude, forecast_days',
+      },
+      {
+        name: 'weather_archive',
+        args: 'latitude, longitude, start_date, end_date',
+      },
+    ],
+    source: 'https://github.com/cmer81/open-meteo-mcp',
+  },
+  {
+    id: 'strava',
+    name: 'Strava',
+    category: 'Travel & sports',
+    summary: 'Your activities, fitness trends and gear, read-only.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.strava.com/mcp'],
+    env: [],
+    auth: 'oauth',
+    readOnly: true,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Strava sign-in in your browser; it needs a paid Strava subscription.',
+      'It cannot upload, edit or delete anything.',
+    ],
+    tools: [
+      {
+        name: 'list_activities',
+        args: '',
+      },
+      {
+        name: 'get_activity_streams',
+        args: 'activity',
+      },
+      {
+        name: 'get_athlete_profile',
+        args: '',
+      },
+    ],
+    source: 'https://support.strava.com/hc/en-us/articles/46190267796237',
+  },
+  {
+    id: 'youtube-transcript',
+    name: 'YouTube transcripts',
+    category: 'Media & design',
+    summary: 'The transcript and details of a YouTube video.',
+    command: 'uvx',
+    args: [
+      '--from',
+      'git+https://github.com/jkawamoto/mcp-youtube-transcript@v0.8.5',
+      'mcp-youtube-transcript',
+    ],
+    env: [],
+    envOptional: ['WEBSHARE_PROXY_USERNAME', 'WEBSHARE_PROXY_PASSWORD'],
+    auth: 'none',
+    readOnly: true,
+    needs: 'uv (Python) and git',
+    steps: [
+      'No sign-in. If YouTube blocks your address, export WEBSHARE_PROXY_USERNAME and WEBSHARE_PROXY_PASSWORD for a Webshare proxy.',
+    ],
+    tools: [
+      {
+        name: 'get_transcript',
+        args: 'url, lang',
+      },
+      {
+        name: 'get_timed_transcript',
+        args: 'url, lang',
+      },
+      {
+        name: 'get_video_info',
+        args: 'url',
+      },
+    ],
+    source: 'https://github.com/jkawamoto/mcp-youtube-transcript',
+  },
+  {
+    id: 'duckduckgo',
+    name: 'DuckDuckGo search',
+    category: 'Web & research',
+    summary: 'Free web search and page reading, no API key.',
+    command: 'uvx',
+    args: ['--with', 'duckduckgo-mcp-server[browser]', 'duckduckgo-mcp-server'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'uv (Python)',
+    steps: [
+      'No sign-in or key. The browser extra is needed: DuckDuckGo blocks plain requests.',
+    ],
+    tools: [
+      {
+        name: 'search',
+        args: 'query, max_results',
+      },
+      {
+        name: 'fetch_content',
+        args: 'url',
+      },
+    ],
+    source: 'https://github.com/nickclyde/duckduckgo-mcp-server',
+  },
+  {
+    id: 'apify',
+    name: 'Apify',
+    category: 'Web & research',
+    summary:
+      'Ready-made scrapers for sites like Instagram, TikTok, Google Maps and YouTube.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://mcp.apify.com'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js',
+    steps: [
+      'The first connection opens Apify sign-in in your browser.',
+      'Scraper runs are billed to your Apify account (the free plan includes a small monthly credit); set maxTotalChargeUsd in callOptions to cap a run.',
+    ],
+    tools: [
+      {
+        name: 'search-actors',
+        args: 'keywords, limit',
+      },
+      {
+        name: 'fetch-actor-details',
+        args: 'actor',
+      },
+      {
+        name: 'call-actor',
+        args: 'actor, input, callOptions',
+      },
+    ],
+    source: 'https://github.com/apify/apify-mcp-server',
   },
 ];
 

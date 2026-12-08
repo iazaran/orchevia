@@ -178,5 +178,59 @@
     "extraArgs": ["run"],
     "install": "npm install -g @kilocode/cli",
     "notes": "Runs kilo run with the task. Run kilo and use /connect to add a provider first. It edits files and runs commands by default; anything that would ask is refused unless you add --auto after run. Leave Model empty and add -m provider/model after run instead."
+  },
+  {
+    "id": "continue",
+    "name": "Continue CLI",
+    "executable": "cn",
+    "alternatives": [],
+    "extraArgs": ["-p"],
+    "install": "npm install -g @continuedev/cli",
+    "notes": "Runs cn -p and prints the answer. Sign in with cn login, or export CONTINUE_API_KEY. In this mode it cannot edit files or run commands unless allowed: add --allow Write --allow Edit to let it edit files, or --auto to allow everything. Needs Node.js 20 or later."
+  },
+  {
+    "id": "letta",
+    "name": "Letta Code",
+    "executable": "letta",
+    "alternatives": [],
+    "extraArgs": ["-p"],
+    "install": "npm install -g @letta-ai/letta-code",
+    "notes": "Runs letta -p and prints the answer. Run letta once and use /login for Letta Cloud, or /connect to add your own provider keys. Add --permission-mode acceptEdits to let it edit files, or --yolo to allow everything. Needs Node.js 22.19 or later."
+  },
+  {
+    "id": "pi",
+    "name": "Pi",
+    "executable": "pi",
+    "alternatives": [],
+    "extraArgs": ["-p"],
+    "install": "npm install -g @earendil-works/pi-coding-agent",
+    "notes": "Runs pi -p and prints the answer. Run pi once and use /login to connect a subscription or an API key. It reads, edits files and runs commands without asking; add --tools read to let it only read."
+  },
+  {
+    "id": "hermes",
+    "name": "Hermes Agent",
+    "executable": "hermes",
+    "alternatives": [],
+    "extraArgs": ["-z"],
+    "install": "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
+    "notes": "Runs hermes -z: one prompt in, only the final answer out. Choose a provider first with hermes setup (or hermes model). Commands it considers dangerous need approval; add --yolo before -z to skip those prompts."
+  },
+  {
+    "id": "devin",
+    "name": "Devin CLI",
+    "executable": "devin",
+    "alternatives": [],
+    "extraArgs": ["-p", "--"],
+    "install": "curl -fsSL https://cli.devin.ai/install.sh | bash",
+    "notes": "Runs devin -p and prints the answer. Sign in with devin auth login (it needs a Devin account), and run devin once in the working folder to trust it. Anything that needs approval is refused and it answers anyway: add --permission-mode accept-edits before -p to let it edit files."
+  },
+  {
+    "id": "openclaw",
+    "name": "OpenClaw",
+    "executable": "openclaw",
+    "alternatives": [],
+    "extraArgs": ["agent", "exec"],
+    "install": "curl -fsSL https://openclaw.ai/install.sh | bash",
+    "notes": "Runs openclaw agent exec and prints only the final answer, with the providers and logins you set up during onboarding. It runs shell commands without asking and keeps file tools to the working folder; add --config-override '{\"tools\":{\"deny\":[\"exec\"]}}' after exec to block the shell."
   }
 ]
