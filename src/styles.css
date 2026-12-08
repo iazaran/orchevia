@@ -6598,8 +6598,10 @@ details[open] > .gen-summary::after {
   max-height: 360px;
   margin: 0;
 }
+/* minmax(0, 1fr): a long one-line headline must not widen the card. */
 .memory-entries {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 0;
   padding: 0;
@@ -6607,6 +6609,7 @@ details[open] > .gen-summary::after {
 }
 .memory-entry {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding-right: 44px;
 }
