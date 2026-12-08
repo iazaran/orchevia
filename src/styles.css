@@ -1623,6 +1623,39 @@ details[open] > .gen-summary::after {
   margin: 0;
   font-weight: 400;
 }
+/* Your setup with nothing picked: helpers are still the recommended step. */
+.wizard-recommend {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 4px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-card));
+  border-radius: var(--radius-m);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 14%, var(--bg-1)),
+    color-mix(in srgb, #a78bfa 10%, var(--bg-1))
+  );
+  color: var(--text-1);
+  animation: rise-in 0.35s var(--ease) both;
+}
+
+.wizard-recommend strong {
+  color: var(--text-0);
+}
+
+.wizard-recommend-icon {
+  display: grid;
+  flex: 0 0 32px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+
 .wizard-row {
   display: flex;
   align-items: center;
