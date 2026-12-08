@@ -808,7 +808,8 @@ pub fn require_executable(exe: &str) -> Result<String, String> {
         format!(
             "'{exe}' was not found on PATH (your login shell PATH and common install \
              locations were checked). Install it, or set the full path to the executable \
-             in the Agent Profile or node, then use Re-detect in Settings → Tools & folders."
+             in the Agent Profile or node, then choose Refresh in Settings → AI agents (Re-detect \
+             in Settings → Tools & folders for other tools)."
         )
     })
 }

@@ -1267,7 +1267,7 @@ pub fn workspace_root(state: State<AppState>) -> Result<String, String> {
     orchevia_core::workspace::root(&state.db)
         .map(|root| root.to_string_lossy().into_owned())
         .ok_or_else(|| {
-            "No home folder: set a workspace folder in Settings → Connections & tools.".to_string()
+            "No home folder: set a workspace folder in Settings → Tools & folders.".to_string()
         })
 }
 
@@ -1752,7 +1752,7 @@ pub async fn generate_workflow(
     if !cli_available(&profile.effective_executable()) {
         return Err(format!(
             "Profile '{}' needs '{}', which was not found on PATH. Set the full executable \
-             path in the profile, or install it and use Re-detect in Settings → Connections & tools.",
+             path in the profile, or install it and choose Refresh in Settings → AI agents.",
             profile.name,
             profile.effective_executable()
         ));
