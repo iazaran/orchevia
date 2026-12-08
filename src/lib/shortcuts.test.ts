@@ -29,6 +29,18 @@ describe('shortcutFor', () => {
     expect(shortcutFor(press('0', { ctrlKey: true }), false, false)).toBeNull();
   });
 
+  it('reads the digit key itself on AZERTY layouts', () => {
+    expect(
+      shortcutFor(press('&', { ctrlKey: true, code: 'Digit1' }), false, false),
+    ).toEqual({ kind: 'view', view: 'home' });
+    expect(
+      shortcutFor(press('é', { ctrlKey: true, code: 'Digit2' }), false, false),
+    ).toEqual({ kind: 'view', view: 'workflows' });
+    expect(
+      shortcutFor(press('a', { ctrlKey: true, code: 'KeyQ' }), false, false),
+    ).toBeNull();
+  });
+
   it('uses ⌘ on macOS and leaves Ctrl alone there', () => {
     expect(shortcutFor(press('2', { metaKey: true }), true, false)).toEqual({
       kind: 'view',

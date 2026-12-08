@@ -17,6 +17,8 @@ export type ShortcutAction = { kind: 'view'; view: View } | { kind: 'shortcuts' 
 
 export interface ShortcutKeyEvent {
   key: string;
+  /** The physical key: on AZERTY layouts Ctrl + the 1 key reports key "&". */
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
@@ -39,8 +41,11 @@ export function shortcutFor(
   }
   if (!mod || other || event.altKey || event.shiftKey) return null;
   if (event.key === ',') return { kind: 'view', view: 'settings' };
-  const index = Number.parseInt(event.key, 10);
-  if (String(index) !== event.key) return null;
+  const digit = /^[1-9]$/.test(event.key)
+    ? event.key
+    : /^(?:Digit|Numpad)([1-9])$/.exec(event.code ?? '')?.[1];
+  if (digit === undefined) return null;
+  const index = Number(digit);
   const view = NAV_SHORTCUT_VIEWS[index - 1];
   return view === undefined ? null : { kind: 'view', view };
 }

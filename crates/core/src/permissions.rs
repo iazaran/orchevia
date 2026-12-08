@@ -618,9 +618,9 @@ mod tests {
         assert!(message.contains(
             "mcp__claude_ai_Atlassian_Rovo_2__getJiraIssue (allow with mcp__claude_ai_Atlassian_Rovo_2)"
         ));
-        assert!(message.contains(
-            "Give agents full access (Settings → AI agents → Agent permissions)"
-        ));
+        assert!(
+            message.contains("Give agents full access (Settings → AI agents → Agent permissions)")
+        );
         assert!(message.contains("add the rules to the Agent Profile's allowed tools"));
         assert!(claude_denials(&json!(null)).is_empty());
     }
