@@ -110,7 +110,7 @@ example through `npx`) and cancel it; then let a node time out; then quit the ap
 during a run. Each time, `ps ax | grep -E 'claude|codex|npx|node'` shows nothing
 left from that run.
 
-**MCP setups and templates (v0.3.1).** In **Settings → Connections & tools → + New MCP server**, set up
+**MCP setups and templates (v0.3.1).** In **Settings → Apps (MCP) → + New MCP server**, set up
 Fetch web pages (no account), save it and choose **Check server**: it starts and
 lists `fetch`. Run **Templates → Summarize a Web Page** with a public changelog URL
 and a planning profile; the brief cites the page. With your own accounts, repeat the
@@ -133,7 +133,7 @@ repository (its `PWD` matches the step's folder).
 **In-place updates.** Install the previous release, open it, and update:
 
 - AppImage and macOS (0.1.24 or later, from a release built with the update
-  signing secret): **Settings → Connections & tools → Updates → Check now**, then **Install and
+  signing secret): **Settings → General → Updates → Check now**, then **Install and
   restart**. Updating 0.1.24 to 0.2.0 is the first real run of this path: check it
   on the AppImage and on both macOS builds. It asks first, refuses while a workflow is running, and restarts on
   the new version. The release's `latest.json` lists the AppImage and both macOS

@@ -6,9 +6,9 @@ import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
 import { InboxView } from './components/InboxView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { useTheme } from './components/ThemeToggle';
-import { GeneralSettings, SettingsNav, isSettingsView } from './components/SettingsView';
+import { GeneralSettings, isSettingsView } from './components/SettingsView';
 import { AutomationsView } from './components/AutomationsView';
-import { EnvironmentView } from './components/EnvironmentView';
+import { AppsView, ToolsView } from './components/EnvironmentView';
 import { MemoryView } from './components/MemoryView';
 import { RunMemoryView } from './components/RunMemoryView';
 import { RunsView } from './components/RunsView';
@@ -254,7 +254,7 @@ export function App(): React.JSX.Element {
           title={
             collapsed
               ? 'Settings'
-              : 'AI agents, connections, playbooks, memory, usage and theme'
+              : 'Version and updates, AI agents, apps, tools, playbooks, memory and usage'
           }
           aria-label="Settings"
           aria-current={isSettingsView(view) ? 'page' : undefined}
@@ -296,7 +296,6 @@ export function App(): React.JSX.Element {
             }}
           />
         )}
-        {isSettingsView(view) && <SettingsNav current={view} />}
         <ViewErrorBoundary key={view}>
           {view === 'settings' && <GeneralSettings theme={theme} setTheme={setTheme} />}
           {view === 'home' && <HomeView />}
@@ -308,7 +307,8 @@ export function App(): React.JSX.Element {
           {view === 'memory' && <MemoryView />}
           {view === 'runMemory' && <RunMemoryView />}
           {view === 'runs' && <RunsView />}
-          {view === 'environment' && <EnvironmentView />}
+          {view === 'apps' && <AppsView />}
+          {view === 'tools' && <ToolsView />}
           {view === 'usage' && <UsageView />}
         </ViewErrorBoundary>
         {/* Last, so a confirmation asked for by an open dialog is the top dialog. */}

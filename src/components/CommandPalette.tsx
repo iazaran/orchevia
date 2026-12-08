@@ -25,7 +25,8 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'agents', label: 'AI agents', icon: 'agents' },
-  { id: 'environment', label: 'Connections & tools', icon: 'environment' },
+  { id: 'apps', label: 'Apps (MCP)', icon: 'plug' },
+  { id: 'tools', label: 'Tools & folders', icon: 'terminal' },
   { id: 'memory', label: 'Playbooks', icon: 'playbooks' },
   { id: 'runMemory', label: 'Memory', icon: 'memory' },
   { id: 'usage', label: 'Usage & costs', icon: 'usage' },
@@ -33,12 +34,13 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
 
 /** Old page names people may still type. */
 const VIEW_KEYWORDS: Partial<Record<View, string>> = {
-  agents: 'agents profiles settings cli',
-  environment: 'environment mcp servers permissions tools updates settings',
+  agents: 'agents profiles settings cli permissions abilities setup check',
+  apps: 'connections environment mcp servers integrations settings',
+  tools: 'connections environment tools git gh media workspace folder settings',
+  settings: 'preferences theme general setup version updates about diagnostics',
   memory: 'settings',
   runMemory: 'settings',
   usage: 'settings cost tokens',
-  settings: 'preferences theme general setup',
 };
 
 /** Every word of the query appears in the label, group or keywords. */

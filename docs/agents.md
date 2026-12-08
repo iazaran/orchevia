@@ -6,9 +6,9 @@ in Orchevia itself.
 
 ## How Orchevia finds local AI CLIs
 
-- Settings → Connections & tools looks for the supported executables, `git` and `gh` on your login
+- Settings → AI agents looks for the supported executables (and Settings → Tools & folders for `git` and `gh`) on your login
   shell's `PATH`, then runs `<exe> --version` to show availability. Install and
-  sign in through the CLI, then choose **Re-detect**.
+  sign in through the CLI, then choose **Refresh**.
 - If a CLI disappears later, profiles that use it are preserved and show
   **Unavailable**; workflows referencing them fail validation with
   `agent-cli-unavailable` instead of running half-configured.
@@ -209,7 +209,7 @@ sessions.
 
 ### Agent permissions (app-wide)
 
-**Settings → Connections & tools → Agent permissions** holds one choice for every profile at the
+**Settings → AI agents → Agent permissions** holds one choice for every profile at the
 **App default** level, which is what new profiles and every profile saved without
 an explicit level use:
 
@@ -269,7 +269,7 @@ set permissions themselves (`--permission-mode`, `--allowedTools`,
 A workflow step runs your own Claude Code or Codex, so it already loads what you set
 up for them: Claude Code its MCP servers, claude.ai connectors, skills, plugins and
 `~/.claude/CLAUDE.md`; Codex its MCP servers, plugins and `~/.codex/AGENTS.md`. Two
-things do not carry over to a headless run on their own, and **Settings → Connections & tools → Agents
+things do not carry over to a headless run on their own, and **Settings → AI agents
 → Abilities from your own setup** (also the setup wizard's **Abilities** step)
 decides them once:
 

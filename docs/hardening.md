@@ -39,7 +39,7 @@ project accepts. Honest limitations beat aspirational claims.
 
 ## Diagnostics
 
-Settings → Connections & tools → Export diagnostics bundle: versions, counts, tool presence,
+Settings → General → Export diagnostics bundle: versions, counts, tool presence,
 recent error titles. No prompts, files, or credentials. Review before sharing;
 nothing ever uploads automatically.
 
@@ -48,7 +48,7 @@ nothing ever uploads automatically.
 Since v0.1.20 Orchevia tells you when a new release is ready: shortly after
 launch and twice a day it asks GitHub's public releases API for this
 repository's latest version (no identifiers, no account; turn it off in
-Settings → Connections & tools → Updates). A newer version shows a banner, one Inbox entry and,
+Settings → General → Updates). A newer version shows a banner, one Inbox entry and,
 when desktop notifications are on, one desktop notification, with a link to the
 matching installer.
 
@@ -58,7 +58,7 @@ there), so `sudo apt upgrade` installs new versions; the app then suggests that
 command instead of a download.
 
 Since v0.1.24 AppImage and macOS copies can also install an update in place:
-**Settings → Connections & tools → Updates → Install and restart** (after a confirmation, never on
+**Settings → General → Updates → Install and restart** (after a confirmation, never on
 its own). The Tauri updater downloads the release's `latest.json`, verifies the
 update bundle's minisign signature against the public key pinned in
 `src-tauri/tauri.conf.json`, replaces the app and restarts. It refuses while a

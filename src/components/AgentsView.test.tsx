@@ -80,7 +80,7 @@ describe('agent profile permissions', () => {
     // until the user chooses: no flag, nothing widened.
     expect(level).toHaveValue('appDefault');
     expect(
-      screen.getByText(/Follows Settings → Connections & tools → Agent permissions/),
+      screen.getByText(/Follows Settings → AI agents → Agent permissions/),
     ).toHaveTextContent('now CLI settings, not chosen yet');
     await user.selectOptions(level, 'allowedTools');
     // Nothing complains before the first Save; that Save names the missing list.

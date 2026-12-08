@@ -7,6 +7,7 @@ import { getBackend } from '../lib/backend';
 import { isPendingSuggestion, type Preference } from '../lib/generation';
 import { formatTime } from '../lib/time';
 import { confirmDialog } from './ConfirmDialog';
+import { SettingsHeader } from './SettingsView';
 import { useAppStore } from '../store';
 import { Notice, useNoticeMessage } from './Notice';
 import { errorMessage } from '../lib/errors';
@@ -590,20 +591,19 @@ export function MemoryView(): React.JSX.Element {
 
   return (
     <>
-      <div className="topbar">
-        <h1>Playbooks</h1>
-        <span className="topbar-sub">
-          What Orchevia should know about each repository.
-        </span>
-        <div className="topbar-actions">
-          <button className="btn btn-ghost" onClick={() => setView('templates')}>
-            Templates <span aria-hidden="true">→</span>
-          </button>
-          <button className="btn" onClick={() => void refreshLibrary()}>
-            Refresh
-          </button>
-        </div>
-      </div>
+      <SettingsHeader
+        current="memory"
+        actions={
+          <>
+            <button className="btn btn-ghost" onClick={() => setView('templates')}>
+              Templates <span aria-hidden="true">→</span>
+            </button>
+            <button className="btn" onClick={() => void refreshLibrary()}>
+              Refresh
+            </button>
+          </>
+        }
+      />
       <div className="view playbooks-view">
         {message !== null && (
           <Notice

@@ -207,7 +207,7 @@ export function AgentAccessChoice({
         Claude Code and Codex cannot ask for permission while a step runs: a tool their
         settings do not allow is refused, and the step fails. Choose once for every
         workflow. Full access lets them run any command, change any file and call any MCP
-        tool without asking. Change it anytime in Settings → Connections & tools → Agent
+        tool without asking. Change it anytime in Settings → AI agents → Agent
         permissions, or per profile in Settings → AI agents.
       </p>
       {limiting.length > 0 && (

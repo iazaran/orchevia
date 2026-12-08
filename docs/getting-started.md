@@ -35,7 +35,7 @@ Business, content, research, media and data templates need no repository. Open
 Itinerary and Budget**, **Weekly Briefing from Your Notes**, **Customer Reply
 Drafts**, **Training Plan**, **Blog Post from a Brief** or **Research Report with
 Sources**. Leave **Project folder** empty: the workflow then works in its own
-folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Settings → Connections & tools →
+folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Settings → Tools & folders →
 **Workspace**). Each run lists what it made under **Files**, with previews, and
 **Open** hands a document, image or video to its usual app.
 
@@ -45,7 +45,7 @@ compares or lists things. **Open full report** shows the whole reply.
 
 - Images use your agent's own image tool: Codex makes real images on a ChatGPT
   plan with no API key; other agents draw SVG illustrations instead.
-- Video templates run FFmpeg on your machine. Settings → Connections & tools → Local tools → **Media
+- Video templates run FFmpeg on your machine. Settings → Tools & folders → **Media
   and documents** shows whether FFmpeg, ImageMagick, Pandoc and Python are
   installed, and template cards show ✕ for anything missing.
 - The research template allows your agent's web search; check that your profile
@@ -78,19 +78,20 @@ any of them:
    the apps you use (and free tools for your work, such as flights and weather for
    travel), and finish on a workflow to run.
 
-Settings (the gear at the bottom of the sidebar) holds the full pages: **AI
-agents**, **Connections & tools**, Playbooks, Memory and Usage & costs. Install
-and authenticate each CLI yourself, then check it in setup or in **Settings →
-Connections & tools**. Orchevia reads your login shell's `PATH`, so CLIs
+Settings (the gear at the bottom of the sidebar) holds the full pages: **General**
+(version, updates, appearance), **AI agents** (profiles, permissions, abilities),
+**Apps (MCP)**, **Tools & folders**, Playbooks, Memory and Usage & costs. Install
+and authenticate each CLI yourself, then check it in setup or in **Settings → AI
+agents**. Orchevia reads your login shell's `PATH`, so CLIs
 installed with nvm, fnm, Homebrew or into `~/.local/bin` are found even when the
 app starts from your system menu. If you install a CLI while Orchevia is open,
-choose **Re-detect** in Settings → Connections & tools. If a CLI is still not
+choose **Refresh** in Settings → AI agents (or **Re-detect** in Settings → Tools & folders). If a CLI is still not
 found, set its full executable path in the relevant profile.
 
 In **Settings → AI agents**, create a profile for your installed CLI. Keep the model blank to
 use its default, or choose a model supported by that CLI and account. Profiles
 hold reusable model, effort, working-directory, and optional skill settings.
-**Check setup** on a profile (or **Check every profile** in Settings → Connections & tools and at
+**Check setup** on a profile (or **Check every profile** in Settings → AI agents and at
 the end of the setup wizard) sends one short prompt in a temporary folder. It
 shows whether the CLI is installed, signed in, can read a file and, at the
 profile's permission level, can edit one without asking, with the fix for
@@ -99,7 +100,7 @@ other prompt. Test a small agent step before relying on models or skills in a
 larger automation.
 
 Headless agents cannot ask for permission while a step runs, so decide once what
-they may do: the wizard's **Permissions** step or **Settings → Connections & tools → Agent
+they may do: the wizard's **Permissions** step or **Settings → AI agents → Agent
 permissions**. **Let agents work without asking** gives Claude Code and Codex full
 access, so steps are never refused a tool; **Follow each CLI's own settings**
 keeps your Claude Code and Codex configuration in charge, and a refused tool then
@@ -112,7 +113,7 @@ Build, Continue, Letta Code, Pi, Hermes, Devin, OpenClaw and more) set up in one
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Connections & tools → + New MCP server** and pick one of 74 setups, such as Google
+Open **Settings → Apps (MCP) → + New MCP server** and pick one of 74 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow
@@ -194,7 +195,7 @@ Unsupported integration operations may need Command nodes or manual steps.
 
 | Symptom                             | Next step                                                                                                  |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| CLI missing in the desktop app      | Check Settings → Connections & tools, the app's PATH, or the profile's absolute executable path.           |
+| CLI missing in the desktop app      | Check Settings → AI agents, the app's PATH, or the profile's absolute executable path.                     |
 | Model or skill rejected             | Check your CLI's help and account, then try its default model with a small prompt.                         |
 | Git step refuses a dirty repository | Inspect and preserve the changes before retrying; do not discard them to bypass the guard.                 |
 | PR checks are pending or failed     | Inspect the check results under Runs; retrieving them does not wait for CI to complete or approve a merge. |

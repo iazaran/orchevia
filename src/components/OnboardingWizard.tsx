@@ -1127,7 +1127,7 @@ function ConnectStep({
         ) : mcpServers.length === 0 ? (
           <div className="empty-inline">
             None yet. {String(MCP_PRESETS.length)} ready-made setups wait under Connect an
-            app, here or later in Settings → Connections &amp; tools.
+            app, here or later in Settings → Apps (MCP).
           </div>
         ) : (
           <div className="tool-grid">

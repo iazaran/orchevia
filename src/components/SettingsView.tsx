@@ -11,16 +11,19 @@ import {
   type PersonalProfile,
 } from '../lib/personal';
 import { GUIDE_URL, ISSUES_URL } from '../lib/updates';
-import { Icon, type IconName } from './Icon';
+import { BrandMark, Icon, type IconName } from './Icon';
+import { Modal } from './Modal';
+import { UpdatesSection } from './Updates';
 import { Notice, useNoticeMessage } from './Notice';
 import { ThemeToggle } from './ThemeToggle';
 import type { ThemeChoice } from '../lib/theme';
 import { version } from '../../package.json';
 
 /**
- * Settings (v0.6.0): the pages most people set once and then leave. The
- * sidebar keeps the everyday ones (Home, Workflows, Templates, Runs,
- * Automations); these open from the gear at its foot.
+ * Settings: the pages most people set once and then leave. The sidebar keeps
+ * the everyday ones (Home, Workflows, Templates, Runs, Automations); these
+ * open from the gear at its foot. Every page has the same frame since v0.6.1:
+ * the Settings header with the page's own actions, then these tabs.
  */
 export const SETTINGS_SECTIONS: {
   id: View;
@@ -32,19 +35,25 @@ export const SETTINGS_SECTIONS: {
     id: 'settings',
     label: 'General',
     icon: 'settings',
-    hint: 'Your work, theme and setup',
+    hint: 'Version and updates, your work and how Orchevia looks',
   },
   {
     id: 'agents',
     label: 'AI agents',
     icon: 'agents',
-    hint: 'The AI CLIs you use and the job each one does',
+    hint: 'The AI CLIs you use, the job each does and what they may do',
   },
   {
-    id: 'environment',
-    label: 'Connections & tools',
-    icon: 'environment',
-    hint: 'Apps (MCP), permissions, local tools, updates',
+    id: 'apps',
+    label: 'Apps (MCP)',
+    icon: 'plug',
+    hint: 'Apps your workflows read and act in: Google, GitHub, Slack, Jira and more',
+  },
+  {
+    id: 'tools',
+    label: 'Tools & folders',
+    icon: 'terminal',
+    hint: 'Git, the GitHub CLI, media tools and where runs keep their files',
   },
   {
     id: 'memory',
@@ -70,32 +79,55 @@ export function isSettingsView(view: View): boolean {
   return SETTINGS_SECTIONS.some((section) => section.id === view);
 }
 
-/** The Settings pages, above whichever one is open. */
-export function SettingsNav({ current }: { current: View }): React.JSX.Element {
+/**
+ * The top of every Settings page, laid out like the other pages: the header
+ * (title, what this page is for, its actions), then the tabs under it. When
+ * another page asked for a section (the update notice's How to update), it
+ * scrolls there and moves focus to it, as a fragment link would.
+ */
+export function SettingsHeader({
+  current,
+  actions,
+}: {
+  current: View;
+  actions?: React.ReactNode;
+}): React.JSX.Element {
   const setView = useAppStore((s) => s.setView);
+  const pending = useAppStore((s) => s.pendingSettingsSection);
+  const section = SETTINGS_SECTIONS.find((item) => item.id === current);
+  useEffect(() => {
+    if (pending === null) return;
+    const target = document.getElementById(pending);
+    if (target === null) return;
+    useAppStore.getState().setPendingSettingsSection(null);
+    target.scrollIntoView({ block: 'start' });
+    target.focus({ preventScroll: true });
+  }, [pending]);
   return (
-    <nav className="settings-nav" aria-label="Settings">
-      <span className="settings-nav-title">
-        <Icon name="settings" size={16} /> Settings
-      </span>
-      <div className="settings-nav-tabs">
-        {SETTINGS_SECTIONS.map((section) => (
+    <>
+      <div className="topbar settings-topbar">
+        <h1>Settings</h1>
+        {section !== undefined && <span className="topbar-sub">{section.hint}</span>}
+        {actions !== undefined && <div className="topbar-actions">{actions}</div>}
+      </div>
+      <nav className="settings-tabs" aria-label="Settings sections">
+        {SETTINGS_SECTIONS.map((item) => (
           <button
-            key={section.id}
+            key={item.id}
             type="button"
             className="settings-tab"
-            aria-current={current === section.id ? 'page' : undefined}
-            title={section.hint}
+            aria-current={current === item.id ? 'page' : undefined}
+            title={item.hint}
             onClick={() => {
-              setView(section.id);
+              setView(item.id);
             }}
           >
-            <Icon name={section.icon} size={15} />
-            {section.label}
+            <Icon name={item.icon} size={15} />
+            {item.label}
           </button>
         ))}
-      </div>
-    </nav>
+      </nav>
+    </>
   );
 }
 
@@ -108,7 +140,7 @@ function labels(
     .filter((label): label is string => label !== undefined);
 }
 
-/** Settings → General: the person's work, the theme, setup and about. */
+/** Settings → General: version and updates, the person's work, the theme. */
 export function GeneralSettings({
   theme,
   setTheme,
@@ -118,8 +150,9 @@ export function GeneralSettings({
 }): React.JSX.Element {
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
-  const setView = useAppStore((s) => s.setView);
+  const updateCheck = useAppStore((s) => s.updateCheck);
   const [profile, setProfile] = useState<PersonalProfile | null | undefined>(undefined);
+  const [diagnostics, setDiagnostics] = useState<string | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
 
   useEffect(() => {
@@ -149,13 +182,11 @@ export function GeneralSettings({
       });
   };
   const kinds = profile === null || profile === undefined ? [] : profile.roles;
+  const newer = updateCheck?.updateAvailable === true ? updateCheck.latest.version : null;
 
   return (
     <>
-      <div className="topbar">
-        <h1>General</h1>
-        <span className="topbar-sub">Your work, how Orchevia looks, and setup.</span>
-      </div>
+      <SettingsHeader current="settings" />
       <div className="view settings-view">
         {message !== null && (
           <Notice
@@ -168,13 +199,67 @@ export function GeneralSettings({
             {message}
           </Notice>
         )}
+        <section className="settings-about" aria-labelledby="settings-about-title">
+          <span className="settings-about-mark" aria-hidden="true">
+            <BrandMark />
+          </span>
+          <div className="settings-about-body">
+            <div className="settings-about-title">
+              <h2 id="settings-about-title">Orchevia {version}</h2>
+              <span
+                className={`status-pill ${newer === null ? 'status-succeeded' : 'status-paused'}`}
+              >
+                {newer === null
+                  ? updateCheck === null
+                    ? 'Local-first'
+                    : 'Up to date'
+                  : `${newer} is ready`}
+              </span>
+            </div>
+            <p className="field-hint">
+              Local-first: no account, no telemetry, no API keys. Your AI CLIs sign in
+              with your own plans, and everything stays on this computer.
+            </p>
+            <div className="settings-row">
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  setWizardOpen(true);
+                }}
+              >
+                Run setup again
+              </button>
+              <button
+                className="btn"
+                onClick={() => {
+                  open(GUIDE_URL);
+                }}
+              >
+                Guide
+              </button>
+              <button
+                className="btn btn-ghost"
+                onClick={() => {
+                  open(ISSUES_URL);
+                }}
+              >
+                Report an issue
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <div id="settings-updates" className="settings-updates" tabIndex={-1}>
+          <UpdatesSection />
+        </div>
+
         <section className="settings-card" aria-labelledby="settings-work-title">
           <div className="settings-card-head">
             <h2 id="settings-work-title" className="section-title">
               Your work
             </h2>
             <button
-              className="btn btn-primary"
+              className="btn"
               onClick={() => {
                 setWizardOpen(true);
               }}
@@ -210,68 +295,102 @@ export function GeneralSettings({
           </div>
         </section>
 
-        <section className="settings-card" aria-labelledby="settings-more-title">
-          <h2 id="settings-more-title" className="section-title">
-            More settings
-          </h2>
-          <div className="settings-links">
-            {SETTINGS_SECTIONS.filter((s) => s.id !== 'settings').map((section) => (
-              <button
-                key={section.id}
-                type="button"
-                className="settings-link"
-                onClick={() => {
-                  setView(section.id);
-                }}
-              >
-                <span className="settings-link-icon" aria-hidden="true">
-                  <Icon name={section.icon} />
-                </span>
-                <span>
-                  <strong>{section.label}</strong>
-                  <span className="field-hint">{section.hint}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="settings-card" aria-labelledby="settings-about-title">
-          <h2 id="settings-about-title" className="section-title">
-            About
-          </h2>
-          <p className="field-hint">
-            Orchevia {version}. Local-first: no account, no telemetry, no API keys. Your
-            AI CLIs sign in with your own plans.
-          </p>
-          <div className="settings-row">
+        <section
+          id="settings-diagnostics"
+          className="settings-card"
+          aria-labelledby="settings-diagnostics-title"
+          tabIndex={-1}
+        >
+          <div className="settings-card-head">
+            <h2 id="settings-diagnostics-title" className="section-title">
+              Diagnostics
+            </h2>
             <button
               className="btn"
               onClick={() => {
-                setWizardOpen(true);
+                void getBackend()
+                  .diagnosticsBundle()
+                  .then((json) => {
+                    setDiagnostics(json);
+                    setMessage(null);
+                  })
+                  .catch((err: unknown) => {
+                    setMessage(errorMessage(err), 'error');
+                  });
               }}
             >
-              Run setup again
-            </button>
-            <button
-              className="btn btn-ghost"
-              onClick={() => {
-                open(GUIDE_URL);
-              }}
-            >
-              Guide
-            </button>
-            <button
-              className="btn btn-ghost"
-              onClick={() => {
-                open(ISSUES_URL);
-              }}
-            >
-              Report an issue
+              Export diagnostics bundle
             </button>
           </div>
+          <p className="field-hint">
+            Local-only support bundle: versions, counts, tool availability, recent error
+            titles. No prompts, files, or credentials. Review it before sharing.
+          </p>
         </section>
+        {diagnostics !== null && (
+          <DiagnosticsModal
+            bundle={diagnostics}
+            onClose={() => {
+              setDiagnostics(null);
+            }}
+          />
+        )}
       </div>
     </>
+  );
+}
+
+function DiagnosticsModal({
+  bundle,
+  onClose,
+}: {
+  bundle: string;
+  onClose: () => void;
+}): React.JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const copy = (): void => {
+    try {
+      void navigator.clipboard
+        .writeText(bundle)
+        .then(() => {
+          setCopied(true);
+        })
+        .catch(() => {
+          setCopied(false);
+        });
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <Modal
+      label="Diagnostics bundle"
+      onClose={onClose}
+      closeLabel="Close diagnostics"
+      onBackdrop={onClose}
+    >
+      <div>
+        <h3 style={{ marginTop: 0 }}>Diagnostics bundle</h3>
+        <p className="field-hint">
+          Local-only: versions, counts, tool availability, recent error titles. No
+          prompts, files, or credentials. Review before sharing.
+        </p>
+        <textarea
+          className="textarea"
+          rows={14}
+          readOnly
+          value={bundle}
+          aria-label="Diagnostics bundle preview"
+        />
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button className="btn btn-primary" onClick={copy}>
+            {copied ? 'Copied ✓' : 'Copy'}
+          </button>
+          <button className="btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

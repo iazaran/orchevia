@@ -65,13 +65,13 @@ function explainGenerationError(raw: string): string {
     return (
       'The AI proposed Ticket steps (great for Jira flows), but no Jira MCP server ' +
       'or ticket key is configured, so the proposal was rejected. Either: (1) set up ' +
-      'Jira in Settings → Connections & tools → MCP servers and retry, or (2) rephrase ' +
+      'Jira in Settings → Apps (MCP) and retry, or (2) rephrase ' +
       'the goal without tickets — e.g. “implement in branch X, review with Codex”. ' +
       `Details: ${raw}`
     );
   }
   if (raw.includes('was not found on PATH')) {
-    return `${raw} Tip: set the full binary path in the Agent Profile, or install the CLI and use Re-detect in Settings → Connections & tools.`;
+    return `${raw} Tip: set the full binary path in the Agent Profile, or install the CLI and use Re-detect in Settings → Tools & folders.`;
   }
   if (/not a model|unrecognized_model|unknown model/i.test(raw)) {
     return (

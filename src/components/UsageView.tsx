@@ -33,6 +33,7 @@ import {
   type UsageSummary,
   validateUsageSetting,
 } from '../lib/usage';
+import { SettingsHeader } from './SettingsView';
 import { useAppStore } from '../store';
 import { Segmented } from './Segmented';
 
@@ -582,20 +583,19 @@ export function UsageView(): React.JSX.Element {
 
   return (
     <>
-      <div className="topbar">
-        <h1>Usage & costs</h1>
-        <span className="topbar-sub">
-          Measured local-agent work and honest cost separation.
-        </span>
-        <div className="topbar-actions">
-          <button className="btn btn-ghost" onClick={() => setView('runs')}>
-            Runs <span aria-hidden="true">→</span>
-          </button>
-          <button className="btn" onClick={refresh} disabled={loading}>
-            {loading ? 'Loading…' : 'Refresh'}
-          </button>
-        </div>
-      </div>
+      <SettingsHeader
+        current="usage"
+        actions={
+          <>
+            <button className="btn btn-ghost" onClick={() => setView('runs')}>
+              Runs <span aria-hidden="true">→</span>
+            </button>
+            <button className="btn" onClick={refresh} disabled={loading}>
+              {loading ? 'Loading…' : 'Refresh'}
+            </button>
+          </>
+        }
+      />
       <div className="view usage-view">
         <p className="field-hint section-hint" style={{ marginTop: 0 }}>
           Estimated cost follows the plans you enter below; API value is what

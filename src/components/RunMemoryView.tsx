@@ -12,6 +12,7 @@ import {
   type MemoryEntry,
 } from '../lib/run-memory';
 import { formatRelative, formatTime } from '../lib/time';
+import { SettingsHeader } from './SettingsView';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { CloseButton } from './CloseButton';
@@ -380,27 +381,26 @@ export function RunMemoryView(): React.JSX.Element {
 
   return (
     <>
-      <div className="topbar">
-        <h1>Memory</h1>
-        <span className="topbar-sub">
-          What earlier runs did, carried into the next ones.
-        </span>
-        <div className="topbar-actions">
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              void confirmLeave().then((ok) => {
-                if (ok) setCreating(true);
-              });
-            }}
-          >
-            + New memory
-          </button>
-          <button className="btn" onClick={refresh}>
-            Refresh
-          </button>
-        </div>
-      </div>
+      <SettingsHeader
+        current="runMemory"
+        actions={
+          <>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                void confirmLeave().then((ok) => {
+                  if (ok) setCreating(true);
+                });
+              }}
+            >
+              + New memory
+            </button>
+            <button className="btn" onClick={refresh}>
+              Refresh
+            </button>
+          </>
+        }
+      />
       <div className="view memory-view">
         {message !== null && (
           <Notice

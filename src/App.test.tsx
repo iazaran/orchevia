@@ -155,26 +155,52 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   const sidebar = screen.getByRole('navigation', { name: 'Primary' });
   for (const name of ['Home', 'Workflows', 'Templates', 'Runs', 'Automations'])
     expect(within(sidebar).getByRole('button', { name })).toBeInTheDocument();
-  for (const name of ['Agents', 'Environment', 'Playbooks', 'Usage & costs'])
+  for (const name of [
+    'Agents',
+    'Apps (MCP)',
+    'Tools & folders',
+    'Playbooks',
+    'Usage & costs',
+  ])
     expect(within(sidebar).queryByRole('button', { name })).toBeNull();
   const user = userEvent.setup();
   await user.click(within(sidebar).getByRole('button', { name: 'Settings' }));
-  expect(screen.getByRole('heading', { level: 1, name: 'General' })).toBeInTheDocument();
-  const settings = screen.getByRole('navigation', { name: 'Settings' });
+  // Settings is laid out like Templates: the page header, then its tabs.
+  expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+  const settings = screen.getByRole('navigation', { name: 'Settings sections' });
+  expect(
+    within(settings)
+      .getAllByRole('button')
+      .map((tab) => tab.textContent),
+  ).toEqual([
+    'General',
+    'AI agents',
+    'Apps (MCP)',
+    'Tools & folders',
+    'Playbooks',
+    'Memory',
+    'Usage & costs',
+  ]);
+  // The version is the first thing on General.
+  expect(
+    screen.getByRole('heading', { level: 2, name: /^Orchevia \d/ }),
+  ).toBeInTheDocument();
   await user.click(within(settings).getByRole('button', { name: 'AI agents' }));
   expect(
-    await screen.findByRole('heading', { level: 1, name: 'AI agents' }),
+    await screen.findByRole('heading', { level: 2, name: 'What your agents may do' }),
   ).toBeInTheDocument();
   // Every Settings page keeps the gear marked as the current place.
   expect(within(sidebar).getByRole('button', { name: 'Settings' })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  expect(within(settings).getByRole('button', { name: 'AI agents' })).toHaveAttribute(
+  // Each page draws its own header, so look the tabs up again.
+  const tabs = screen.getByRole('navigation', { name: 'Settings sections' });
+  expect(within(tabs).getByRole('button', { name: 'AI agents' })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  await user.click(within(settings).getByRole('button', { name: 'General' }));
+  await user.click(within(tabs).getByRole('button', { name: 'General' }));
   await user.click(screen.getByRole('button', { name: 'Personalize' }));
   expect(useAppStore.getState().wizardOpen).toBe(true);
   expect(
