@@ -10,7 +10,7 @@ import {
   parsePersonalProfile,
   type PersonalProfile,
 } from '../lib/personal';
-import { REPOSITORY_URL } from '../lib/updates';
+import { GUIDE_URL, ISSUES_URL } from '../lib/updates';
 import { Icon, type IconName } from './Icon';
 import { Notice, useNoticeMessage } from './Notice';
 import { ThemeToggle } from './ThemeToggle';
@@ -256,7 +256,7 @@ export function GeneralSettings({
             <button
               className="btn btn-ghost"
               onClick={() => {
-                open(`${REPOSITORY_URL}#readme`);
+                open(GUIDE_URL);
               }}
             >
               Guide
@@ -264,7 +264,7 @@ export function GeneralSettings({
             <button
               className="btn btn-ghost"
               onClick={() => {
-                open(`${REPOSITORY_URL}/issues`);
+                open(ISSUES_URL);
               }}
             >
               Report an issue

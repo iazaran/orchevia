@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AGENT_SETUP_GUIDE } from './agents';
+import { MCP_SETUP_GUIDE } from './integrations';
 import {
+  GUIDE_URL,
+  ISSUES_URL,
   LATEST_RELEASE_API,
+  RELEASES_URL,
+  REPOSITORY_URL,
   UPDATE_REQUEST_TIMEOUT_MS,
   allowedExternalUrl,
   assetFor,
@@ -63,13 +69,37 @@ describe('links (mirror of desktop.rs)', () => {
       allowedExternalUrl('https://github.com/iazaran/orchevia/releases/latest'),
     ).toBe(true);
     expect(allowedExternalUrl('https://github.com/iazaran/orchevia')).toBe(true);
+    expect(allowedExternalUrl('https://github.com/iazaran/orchevia#readme')).toBe(true);
     expect(allowedExternalUrl('https://github.com/iazaran/orchevia-evil/releases')).toBe(
+      false,
+    );
+    expect(allowedExternalUrl('https://github.com/iazaran/orchevia.evil.example/x')).toBe(
+      false,
+    );
+    expect(allowedExternalUrl('https://github.com/iazaran/orchevia@evil.example')).toBe(
       false,
     );
     expect(allowedExternalUrl('https://example.com/iazaran/orchevia')).toBe(false);
     expect(allowedExternalUrl('https://github.com/iazaran/orchevia/a b')).toBe(false);
     expect(allowedExternalUrl('https://github.com/iazaran/orchevia/"$(x)"')).toBe(false);
     expect(allowedExternalUrl('file:///etc/passwd')).toBe(false);
+  });
+});
+
+describe('links the app opens', () => {
+  // Every repository page a button opens must pass the rule above, or the
+  // button only shows "Only Orchevia's own GitHub pages can be opened."
+  it('are all allowed', () => {
+    for (const url of [
+      REPOSITORY_URL,
+      RELEASES_URL,
+      GUIDE_URL,
+      ISSUES_URL,
+      AGENT_SETUP_GUIDE,
+      MCP_SETUP_GUIDE,
+    ]) {
+      expect(allowedExternalUrl(url), url).toBe(true);
+    }
   });
 });
 
