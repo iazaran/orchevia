@@ -45,6 +45,7 @@ import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
 import { DirPicker } from './DirPicker';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
+import { WHATS_NEW, WHATS_NEW_SETTING } from '../lib/whats-new';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
 import { Modal } from './Modal';
@@ -704,7 +705,8 @@ function SetupStep({
           : 'Everything here was already set up.',
         problems.length > 0 ? 'error' : 'info',
       );
-      return true;
+      // Something was left out: stay, so the message about it is read.
+      return problems.length === 0;
     } catch (err) {
       onMessage(errorMessage(err), 'error');
       // What did save is listed now, so trying again adds only the rest.
@@ -1478,7 +1480,11 @@ export function OnboardingWizard({
         PERSONAL_SETTING,
         serializePersonalProfile({ ...profile, ideas }),
       );
-      await getBackend().setSetting('onboarding.completed', '1');
+      const backend = getBackend();
+      // First setup: everything is new, so there is no "What's new" to show.
+      if ((await backend.getSetting('onboarding.completed')) !== '1')
+        await backend.setSetting(WHATS_NEW_SETTING, WHATS_NEW.version);
+      await backend.setSetting('onboarding.completed', '1');
       onClose();
       return true;
     } catch (err) {
@@ -1490,24 +1496,25 @@ export function OnboardingWizard({
     void complete();
   };
   const current: StepName = STEPS[step] ?? 'Welcome';
-  const go = (next: number): void => {
+  const go = (next: number, keepMessage = false): void => {
     stepMoved.current = true;
-    setMessage(null);
+    if (!keepMessage) setMessage(null);
     setStep(Math.max(0, Math.min(STEPS.length - 1, next)));
   };
   const onMessage: OnMessage = (text, variant) => {
     setMessage(text, variant);
   };
-  // Next on Your setup before anything was set up: offer to do it first, as
-  // the recommended choice, so nobody leaves setup without AI helpers.
-  const leaveSetup = async (): Promise<void> => {
+  // Leaving Your setup forward (Next or a later step's dot) before anything
+  // was set up: offer to do it first, as the recommended choice, so nobody
+  // leaves setup without AI helpers.
+  const leaveSetup = async (next: number): Promise<void> => {
     const api = setupApi.current;
     if (result !== null || settingUp || api === null) {
-      go(step + 1);
+      go(next);
       return;
     }
     if (api.newHelpers === 0 && api.picked === 0) {
-      go(step + 1);
+      go(next);
       return;
     }
     const helpersOnly = api.picked === 0;
@@ -1521,8 +1528,13 @@ export function OnboardingWizard({
       confirmLabel: helpersOnly ? 'Create my AI helpers' : 'Set it up',
       cancelLabel: 'Skip for now',
     });
-    if (ok && !(await api.run())) return;
-    go(step + 1);
+    if (!ok) {
+      go(next);
+      return;
+    }
+    // Stay when it failed or left something out; otherwise carry the
+    // "Added …" message onto the next step.
+    if (await api.run()) go(next, true);
   };
   const developer =
     profile.roles.some((r) => r === 'developer' || r === 'techLead') ||
@@ -1543,7 +1555,8 @@ export function OnboardingWizard({
                 aria-label={`Step ${String(i + 1)}: ${name}`}
                 aria-current={i === step ? 'step' : undefined}
                 onClick={() => {
-                  go(i);
+                  if (current === 'Your setup' && i > step) void leaveSetup(i);
+                  else go(i);
                 }}
               >
                 <span className="wizard-progress-dot" aria-hidden="true">
@@ -1684,7 +1697,7 @@ export function OnboardingWizard({
             <button
               className="btn btn-primary"
               onClick={() => {
-                if (current === 'Your setup') void leaveSetup();
+                if (current === 'Your setup') void leaveSetup(step + 1);
                 else go(step + 1);
               }}
             >

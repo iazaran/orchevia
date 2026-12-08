@@ -8,6 +8,7 @@ import { useAppStore } from '../store';
 import { CUSTOM_CLI_PRESETS, createDefaultProfile, presetToolId } from '../lib/agents';
 import { MCP_PRESETS } from '../lib/integrations';
 import { builtinTemplates } from '../lib/templates';
+import { WHATS_NEW, WHATS_NEW_SETTING } from '../lib/whats-new';
 import {
   PERSONAL_SETTING,
   demoWorkSignals,
@@ -742,4 +743,49 @@ it('moves on without helpers when the person skips the offer', async () => {
     expect(heading()).toHaveTextContent('How much may your AI do on its own?'),
   );
   expect(await backend.listAgentProfiles()).toHaveLength(0);
+});
+
+it('asks the same question when a later step dot leaves Your setup', async () => {
+  setup({ tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }] });
+  render(
+    <>
+      <OnboardingWizard onClose={() => {}} />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await untickEverything(user);
+  await user.click(screen.getByRole('button', { name: 'Step 6: Apps' }));
+  const ask = await screen.findByRole('alertdialog', {
+    name: 'Create your AI helpers first?',
+  });
+  await user.click(within(ask).getByRole('button', { name: 'Create my AI helpers' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Step 6: Apps' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    ),
+  );
+  // The "Added …" note follows onto the next step instead of vanishing.
+  expect(screen.getByText(/^Added /)).toBeInTheDocument();
+});
+
+it('marks this version as seen on first setup but not when setup runs again', async () => {
+  const backend = setup();
+  const first = vi.fn();
+  const { unmount } = render(<OnboardingWizard onClose={first} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Skip setup' }));
+  await waitFor(() => expect(first).toHaveBeenCalled());
+  expect(await backend.getSetting(WHATS_NEW_SETTING)).toBe(WHATS_NEW.version);
+  unmount();
+
+  // Someone who already finished setup keeps their own What's new state.
+  await backend.setSetting(WHATS_NEW_SETTING, '0.6.0');
+  const again = vi.fn();
+  render(<OnboardingWizard onClose={again} />);
+  await user.click(screen.getByRole('button', { name: 'Skip setup' }));
+  await waitFor(() => expect(again).toHaveBeenCalled());
+  expect(await backend.getSetting(WHATS_NEW_SETTING)).toBe('0.6.0');
 });
