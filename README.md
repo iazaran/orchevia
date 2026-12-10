@@ -104,7 +104,10 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.7.2:** GitHub Pages refreshes package indexes before publishing the
+**New in 0.7.3:** macOS installer builds retry DMG packaging once if the disk
+image tool reports a busy resource.
+
+**In 0.7.2:** GitHub Pages refreshes package indexes before publishing the
 signed APT repository for Debian and Ubuntu updates.
 
 **In 0.7.0:** Drafts and refinements open with the apply action in view.

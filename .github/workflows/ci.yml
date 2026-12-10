@@ -152,7 +152,8 @@ jobs:
           tools::tests::hung_login_shell engine::integration_tests::cancel
           engine::integration_tests::timeout_
       - run: pnpm install --frozen-lockfile
-      - run: pnpm tauri build --ci --bundles app,dmg --target aarch64-apple-darwin -- --locked
+      - name: Build and package macOS
+        run: bash scripts/package-macos.sh aarch64-apple-darwin app,dmg
       - run: bash scripts/verify-macos-app.sh target/aarch64-apple-darwin/release/bundle --launch
 
   result:

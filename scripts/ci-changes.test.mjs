@@ -105,6 +105,7 @@ test('known workflow edits request linting and macOS packaging without other com
   for (const path of [
     '.github/workflows/ci.yml',
     '.github/workflows/release.yml',
+    'scripts/package-macos.sh',
     'scripts/verify-macos-app.sh',
   ]) {
     assert.deepEqual(classifyChanges([path]), { ...none, workflows: true, macos: true });
