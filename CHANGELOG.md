@@ -6,6 +6,14 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-10
+
+### Fixed
+
+- macOS CI and release builds retry bundling once when `hdiutil create` reports
+  a busy resource. The retry reuses the compiled binary and runs the usual
+  signing and launch verification.
+
 ## [0.7.2] - 2026-12-10
 
 The v0.7.1 release stopped at version validation before building installers.
@@ -1853,7 +1861,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/iazaran/orchevia/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/iazaran/orchevia/compare/v0.7.0...v0.7.2
 [0.7.0]: https://github.com/iazaran/orchevia/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/iazaran/orchevia/compare/v0.6.0...v0.6.1

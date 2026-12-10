@@ -186,8 +186,11 @@ DMG script are retained for 7 days.
 
 Tauri's verbose log exposes generated DMG-script stdout/stderr, which otherwise
 appears only at debug level. Packaging failures also print macOS version, Xcode,
-architecture, disk space, and mounted disk images. No automatic packaging retry or
-Finder workaround is applied without evidence of the underlying error.
+architecture, disk space, and mounted disk images. CI and Release use
+`scripts/package-macos.sh` to compile first and bundle separately. If
+`hdiutil create` reports `Resource busy`, the script waits 10 seconds and retries
+bundling once using the compiled binary. Both attempts are captured in
+`build.log`. The resulting app and DMG go through signature and launch checks.
 
 ### Merge is the beginning of release verification
 
@@ -198,7 +201,7 @@ Finder workaround is applied without evidence of the underlying error.
    merged source; Pages deploys changed site files. Neither builds installers.
 3. Fetch and check out the merged release commit, then run
    `pnpm version:check v<version>` against the exact tag you plan to push. A tag
-   such as `v0.7.2` requires `0.7.2` in the app manifests, Cargo lock workspace
+   such as `v0.7.3` requires `0.7.3` in the app manifests, Cargo lock workspace
    packages, website metadata and changelog.
 4. Create a fresh `v<version>` tag on that checked commit and push the tag.
    Do not move or recreate an existing version tag. If validation fails, prepare

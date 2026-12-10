@@ -115,7 +115,11 @@ jobs:
             fi
             updater=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
           fi
-          pnpm tauri build --ci --verbose --bundles "$RELEASE_BUNDLES" ${RELEASE_TARGET:+--target "$RELEASE_TARGET"} "${updater[@]}" -- --locked 2>&1 | tee build.log
+          if [ "$RUNNER_OS" = macOS ]; then
+            bash scripts/package-macos.sh "$RELEASE_TARGET" "$RELEASE_BUNDLES" "${updater[@]}"
+          else
+            pnpm tauri build --ci --verbose --bundles "$RELEASE_BUNDLES" ${RELEASE_TARGET:+--target "$RELEASE_TARGET"} "${updater[@]}" -- --locked 2>&1 | tee build.log
+          fi
       - name: macOS packaging diagnostics
         if: failure() && runner.os == 'macOS' && steps.package.outcome == 'failure'
         env:

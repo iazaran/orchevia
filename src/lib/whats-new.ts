@@ -19,13 +19,13 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '0.7.2',
+  version: '0.7.3',
   items: [
     {
-      id: 'linux',
+      id: 'macos-packaging',
       icon: 'terminal',
-      title: 'Linux downloads and updates',
-      text: 'If you installed through APT, this release arrives with your regular system updates. The 0.7.0 packaging update restored AppImage launch on Debian 13.',
+      title: 'macOS installer builds',
+      text: 'Installer builds retry macOS packaging once if the disk image tool reports a busy resource.',
     },
     {
       id: 'assist',

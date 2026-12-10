@@ -24,6 +24,7 @@ export function classifyChanges(paths) {
       [
         '.github/workflows/ci.yml',
         '.github/workflows/release.yml',
+        'scripts/package-macos.sh',
         'scripts/verify-macos-app.sh',
       ].includes(path)
     ) {

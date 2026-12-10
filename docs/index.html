@@ -65,7 +65,7 @@
         "url": "https://iazaran.github.io/orchevia/",
         "downloadUrl": "https://github.com/iazaran/orchevia/releases/latest",
         "image": "https://iazaran.github.io/orchevia/images/social-preview.jpg",
-        "softwareVersion": "0.7.2",
+        "softwareVersion": "0.7.3",
         "description": "Local-first desktop app for visual workflows with AI agents: code changes and reviews, content, research, media and data work, with MCP tools, Git and GitHub, CI waits, approvals, review history, memory between runs and n8n import and export."
       }
     </script>
@@ -1481,7 +1481,7 @@
     <main id="main">
       <div class="wrap" id="top">
         <div class="hero">
-          <a class="pill" href="#new"><b>0.7.2</b> APT publishing fix</a>
+          <a class="pill" href="#new"><b>0.7.3</b> macOS packaging fix</a>
           <h1>
             Your AI agents,
             <span class="grad">one reviewable workflow</span>.
@@ -1652,24 +1652,24 @@ Press ▶ Run demo to start.</pre>
         </section>
 
         <section class="block" id="new" aria-labelledby="new-h">
-          <p class="eyebrow">New in 0.7.2</p>
-          <h2 id="new-h">Updates for Debian and Ubuntu</h2>
+          <p class="eyebrow">New in 0.7.3</p>
+          <h2 id="new-h">More reliable macOS installer builds</h2>
           <div class="bento">
             <article class="card wide reveal">
               <span class="new-tag">New</span>
-              <h3>Fix for signed APT publishing</h3>
+              <h3>DMG packaging retry</h3>
               <p>
-                GitHub Pages refreshes package indexes before publishing Orchevia's signed
-                APT repository. If you installed through APT, you can pick up the release
-                with your regular system updates.
+                The release workflow retries macOS packaging once when the disk image tool
+                reports a busy resource. The resulting installer goes through signature
+                verification and a launch check.
               </p>
             </article>
             <article class="card narrow reveal">
-              <h3>Workflow and installer improvements in 0.7.0</h3>
+              <h3>Earlier 0.7 releases</h3>
               <p>
-                Refine shows proposed workflow edits before you apply them. Drafts and
-                edits expose the exact settings in JSON. The AppImage opens on Debian 13,
-                and the Known models controls fit narrow windows.
+                Version 0.7.2 improved signed APT publishing. Version 0.7.0 made workflow
+                drafts and refinements easier to review and restored AppImage support on
+                Debian 13.
               </p>
             </article>
           </div>

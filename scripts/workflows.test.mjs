@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 // Execute the workflow's real shell block so these checks exercise its behavior.
 function runBlock(path, step) {
@@ -214,6 +215,7 @@ test('signing without the public key of the app stops before building', () => {
         PATH: `${bin}:${String(process.env.PATH)}`,
         RELEASE_BUNDLES: 'deb,appimage',
         RELEASE_TARGET: '',
+        RUNNER_OS: 'Linux',
         TAURI_SIGNING_PRIVATE_KEY: key,
       },
     });
@@ -364,6 +366,84 @@ test('macOS release builds keep the .app that staging inspects, for the right ta
     assert.deepEqual(entry.bundles.split(',').sort(), ['app', 'dmg']);
 });
 
+test('macOS packaging retries only a busy DMG creation and reuses the compiled app', () => {
+  const script = fileURLToPath(new URL('./package-macos.sh', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'orchevia-macos-package-'));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'pnpm'),
+    `#!/bin/bash
+printf '%s\t' "$@" >> calls
+printf '\n' >> calls
+if [[ "$2" == build ]]; then
+  if [[ "$SCENARIO" == compile-error ]]; then exit 17; fi
+  echo compiled
+elif [[ "$SCENARIO" == other-error ]]; then
+  echo 'hdiutil: attach failed - Resource busy' >&2
+  exit 23
+elif [[ "$SCENARIO" == repeat-busy || ( "$SCENARIO" == busy && ! -f attempted ) ]]; then
+  touch attempted
+  echo 'hdiutil: create failed - Resource busy' >&2
+  exit 31
+else
+  echo packaged
+fi
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(bin, 'sleep'),
+    '#!/bin/bash\nprintf "sleep\\t%s\\n" "$1" >> calls\n',
+    {
+      mode: 0o755,
+    },
+  );
+  const target = 'x86_64-apple-darwin';
+  const config = '{"bundle": {"createUpdaterArtifacts": true}}';
+  const options = ['--ci', '--verbose', '--target', target, '--config', config];
+  const build = ['tauri', 'build', ...options, '--no-bundle', '--', '--locked'];
+  const bundle = ['tauri', 'bundle', ...options, '--bundles', 'app,dmg'];
+  const retry = ['sleep', '10'];
+  const cases = [
+    { scenario: 'success', status: 0, calls: [build, bundle] },
+    { scenario: 'compile-error', status: 17, calls: [build] },
+    { scenario: 'other-error', status: 23, calls: [build, bundle] },
+    { scenario: 'busy', status: 0, calls: [build, bundle, retry, bundle] },
+    { scenario: 'repeat-busy', status: 31, calls: [build, bundle, retry, bundle] },
+  ];
+  try {
+    for (const { scenario, status, calls } of cases) {
+      const cwd = join(dir, scenario);
+      mkdirSync(cwd);
+      const result = spawnSync('bash', [script, target, 'app,dmg', '--config', config], {
+        cwd,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${String(process.env.PATH)}`,
+          SCENARIO: scenario,
+        },
+      });
+      assert.equal(result.status, status, result.stderr || scenario);
+      const actual = readFileSync(join(cwd, 'calls'), 'utf8')
+        .trimEnd()
+        .split('\n')
+        .map((line) => line.trimEnd().split('\t'));
+      assert.deepEqual(actual, calls, scenario);
+      if (scenario === 'busy') {
+        const log = readFileSync(join(cwd, 'build.log'), 'utf8');
+        assert.match(
+          log,
+          /compiled[\s\S]+hdiutil: create failed - Resource busy[\s\S]+packaged/,
+        );
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('macOS apps are signed as a whole and checked before they ship', () => {
   // The linker's signature alone makes a downloaded app "damaged" (v0.1.20).
   const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
@@ -372,6 +452,10 @@ test('macOS apps are signed as a whole and checked before they ship', () => {
   const verify = release.indexOf('- name: Verify the macOS app');
   assert.ok(verify > release.indexOf('- name: Build and package'));
   assert.ok(verify < release.indexOf('- name: Stage artifacts'));
+  assert.match(
+    release.slice(release.indexOf('- name: Build and package'), verify),
+    /if \[ "\$RUNNER_OS" = macOS \]; then\n\s+bash scripts\/package-macos\.sh "\$RELEASE_TARGET" "\$RELEASE_BUNDLES" "\$\{updater\[@\]\}"/,
+  );
   assert.match(
     release.slice(verify, release.indexOf('- name: Stage artifacts')),
     /if: runner\.os == 'macOS'\n[\s\S]*\n\s+run: bash scripts\/verify-macos-app\.sh "target\/\$RELEASE_TARGET\/release\/bundle" --launch\n/,
@@ -382,7 +466,7 @@ test('macOS apps are signed as a whole and checked before they ship', () => {
   // Pull requests that touch packaging run the same checks on Apple Silicon.
   assert.match(
     readFileSync('.github/workflows/ci.yml', 'utf8'),
-    /if: needs\.changes\.outputs\.macos == 'true'\n\s+runs-on: macos-15\n[\s\S]*?run: bash scripts\/verify-macos-app\.sh target\/aarch64-apple-darwin\/release\/bundle --launch\n/,
+    /if: needs\.changes\.outputs\.macos == 'true'\n\s+runs-on: macos-15\n[\s\S]*?run: bash scripts\/package-macos\.sh aarch64-apple-darwin app,dmg\n\s+- run: bash scripts\/verify-macos-app\.sh target\/aarch64-apple-darwin\/release\/bundle --launch\n/,
   );
 });
 
@@ -464,7 +548,9 @@ test('macOS CI runs the process-tree cleanup tests, and every filter selects tes
   ])
     assert.ok(selected.includes(name), name);
   // A cleanup failure stops the job before the long packaging step.
-  assert.ok(job.indexOf('Process-tree cleanup tests') < job.indexOf('pnpm tauri build'));
+  assert.ok(
+    job.indexOf('Process-tree cleanup tests') < job.indexOf('scripts/package-macos.sh'),
+  );
 });
 
 test('the weekly CLI canary checks the newest CLIs without secrets or saved caches', () => {

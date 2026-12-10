@@ -116,3 +116,14 @@ no longer bypasses Gatekeeper on macOS 15, so it is gone.
   the `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`
   and notarization secrets that Tauri reads.
 - Other macOS Rust compilation is still first exercised by the release.
+
+## Packaging follow-up in v0.7.3
+
+The v0.7.2 main CI run finished compilation and signing, then `hdiutil create`
+reported `Resource busy` while creating the Apple Silicon DMG. Both macOS release
+builds on the same commit passed. [Failed main CI job](https://github.com/iazaran/orchevia/actions/runs/48584408694/job/149286773735)
+
+CI and Release share `scripts/package-macos.sh`. It compiles once and retries
+bundling after a ten-second pause if disk image creation reports this error.
+Both attempts go to `build.log`. The workflows verify the signed app, verify the
+DMG, and launch the packaged app after a successful bundle.
