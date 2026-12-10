@@ -89,12 +89,12 @@ over the old one. Your workflows and history are kept.
 
 ## Your first workflow
 
-1. Install Orchevia. To try it without signing in, skip setup and open
-   **Templates → First Workflow**. Choose **Use template**, then **Create workflow**.
+1. Install Orchevia. To try it without signing in, skip setup and choose
+   **Try First Workflow** on Home. Choose **Use template**, then **Create workflow**.
 2. Choose **Run → Start run**. In **Runs**, open **Print a message** to see its output.
    Choose **Approve & continue** to finish the run.
 3. When your AI CLI is signed in, describe what you want on **Home → Draft a
-   workflow**. Review the draft, choose **Accept & edit**, then use **Assist** to
+   workflow**. Review the draft, choose **Accept & edit**, then use **Refine** to
    preview further changes. You can reopen setup from **Settings → General**.
 
 [First-run guide](./docs/getting-started.md) · [Agent setup](./docs/agents.md#supported-clis) ·
@@ -104,10 +104,11 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.7.0:** **Review workflow changes before applying them.** Assist lists
-step types, prompt and command edits, and other changes in plain language. Open
-**Exact changes (JSON)** to inspect settings and prompts. The **AppImage works on Debian 13** again, and
-the **Known models** Add button fits on narrow windows.
+**New in 0.7.0:** Drafts and refinements open with the apply action in view.
+**Assist** is now **Refine**, with step types and prompt or command edits
+described in plain language. Inspect settings under **Exact draft (JSON)** or
+**Exact changes (JSON)**. The **AppImage works on Debian 13** again, and the
+**Known models** Add button fits on narrow windows.
 
 **In 0.6.1:** clearer Settings, app logos, keyboard shortcuts and help adding
 missing AI profiles when you import a workflow. Earlier releases added setup for
@@ -229,7 +230,7 @@ data, searchable by kind. Each runs as shipped; change any step on the canvas.
 
 Generation prefers native Agent, Git, GitHub, Ticket, MCP, Condition and Approval nodes;
 Command nodes cover your own tools. Explicit instructions such as "CLI only" win.
-**✦ Assist** improves or rearranges an existing workflow through the same reviewed preview.
+**✦ Refine** proposes edits or layout changes to an existing workflow.
 
 <br clear="all" />
 

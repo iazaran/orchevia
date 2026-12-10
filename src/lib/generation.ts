@@ -272,6 +272,18 @@ interface AssistanceChanges {
   details: { field: string; before: unknown; after: unknown }[];
 }
 
+function comparisonJson(value: unknown): string | undefined {
+  return JSON.stringify(value, (_key, item: unknown) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+    const record = item as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, record[key]]),
+    );
+  });
+}
+
 /** Keep the review grounded in the proposed workflow, including its exact settings. */
 export function assistanceChanges(base: Workflow, proposed: Workflow): AssistanceChanges {
   const result: AssistanceChanges = { summary: [], details: [] };
@@ -281,7 +293,7 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
     after: unknown,
     text?: string,
   ): boolean => {
-    if (JSON.stringify(before) === JSON.stringify(after)) return false;
+    if (comparisonJson(before) === comparisonJson(after)) return false;
     result.details.push({ field, before: before ?? null, after: after ?? null });
     if (text !== undefined) result.summary.push({ field, text });
     return true;
@@ -289,9 +301,14 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
   add('name', base.name, proposed.name, `Rename the workflow to “${proposed.name}”`);
   add('inputs', base.inputs ?? [], proposed.inputs ?? [], 'Change workflow inputs');
   add('defaults', base.defaults, proposed.defaults, 'Change workflow defaults');
-  const otherSettings = (config: NodeConfig, namedFields: readonly string[]): string =>
-    JSON.stringify(
-      Object.entries(config).filter(([field]) => !namedFields.includes(field)),
+  const otherSettings = (
+    config: NodeConfig,
+    namedFields: readonly string[],
+  ): string | undefined =>
+    comparisonJson(
+      Object.fromEntries(
+        Object.entries(config).filter(([field]) => !namedFields.includes(field)),
+      ),
     );
   let moved = 0;
   for (const node of proposed.nodes) {
@@ -305,7 +322,12 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
     }
     const oldKind = NODE_KIND_META[old.type].label;
     const oldLabel = old.label?.trim() || oldKind;
-    add(`${node.id}.label`, old.label, node.label, `Rename “${oldLabel}” to “${label}”`);
+    add(
+      `${node.id}.label`,
+      old.label,
+      node.label,
+      oldLabel === label ? undefined : `Rename “${oldLabel}” to “${label}”`,
+    );
     add(
       `${node.id}.type`,
       old.type,

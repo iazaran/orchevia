@@ -8,14 +8,18 @@ All notable changes are recorded here, following
 
 ## [0.7.0] - 2026-12-10
 
-See what Assist would change before applying it. Linux AppImages launch on
+Review a workflow draft or refinement before applying it. Linux AppImages launch on
 Debian 13 again, and the Known models controls fit narrow windows.
 
 ### Changed
 
-- **Assist** names new step types and calls out prompt and command edits before
-  applying. Canvas moves appear as one item, with full details under
+- **Assist** is now **Refine**. It names new step types and calls out prompt and
+  command edits. Canvas moves appear as one item, with full details under
   **Exact changes (JSON)**.
+- Proposals open in a focused review view with the apply action in view.
+  **Edit request** returns to the original instructions. Review new workflows
+  with **Exact draft (JSON)**.
+- **Try First Workflow** on Home opens the account-free starter.
 
 ### Fixed
 

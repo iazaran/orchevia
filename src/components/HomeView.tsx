@@ -614,9 +614,10 @@ export function HomeView(): React.JSX.Element {
     {
       done: runs.length > 0,
       label: 'Run your first workflow',
-      hint: 'Start from a template; the first one needs no setup.',
+      hint: 'Try a local command and an approval without signing in.',
+      actionLabel: 'Try First Workflow',
       action: () => {
-        setTemplateQuery('');
+        setTemplateQuery('First Workflow');
         setTemplateDomain('start');
         setView('templates');
       },
@@ -928,7 +929,7 @@ export function HomeView(): React.JSX.Element {
                   </span>
                   {!step.done && (
                     <button className="btn" onClick={step.action}>
-                      Start
+                      {step.actionLabel ?? 'Start'}
                     </button>
                   )}
                 </li>

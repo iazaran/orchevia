@@ -48,8 +48,8 @@ restart recovery in the engine and database. They run on Linux only and use stan
 CLIs, so the manual steps stay for every installer.
 
 Linux packages build and launch on Ubuntu 24.04. The AppImage carries libraries
-from the build runner. Repeat first launch on Debian 13 or another distribution
-you support before publishing an installer built on a newer image.
+from the build runner. Test every release AppImage on Debian 13 x86_64 to catch
+compatibility regressions.
 
 ## Manual steps
 
@@ -59,8 +59,8 @@ Intel Mac, or under Rosetta).
 
 **Install and first launch.** Install the release file as the README describes
 (`.deb` via `apt` or the file, AppImage made executable, DMG dragged to
-Applications). Orchevia opens with the sample workflow; Environment lists Git, the
-GitHub CLI, Claude Code and Codex with their versions.
+Applications). Orchevia opens setup on Home. **Settings → Tools & folders** lists
+Git and the GitHub CLI. **Settings → AI agents** lists the installed AI CLIs.
 
 **First Workflow without an AI account.** In a fresh profile, skip setup and follow
 [Start without an AI account](./getting-started.md#start-without-an-ai-account).
@@ -69,10 +69,13 @@ Check that the run waits after printing `Hello from Orchevia`, succeeds after
 
 **Local generation.** Generate a workflow from a one-line goal with each CLI and the
 repository selected. The preview shows the steps; nothing runs until you choose to.
-Accept a draft, then use **Assist → Preview improvements** to add an approval.
-Check that the preview names the added step before the JSON details are opened.
-Open **Exact changes (JSON)**, apply the preview, and confirm the new step is on
-the canvas before running the workflow.
+At 960 × 600, open **Exact draft (JSON)** and accept the draft. Use
+**Refine → Preview changes** to add an approval. Check that focus moves to the
+proposal heading and the apply button stays visible while the details scroll.
+Open **Exact changes (JSON)**, focus **Proposal details**, and scroll through
+the JSON with the keyboard. Choose **Edit request** and confirm the instructions
+are still there and focused. Preview again, apply, and confirm the new step is
+on the canvas before running.
 
 **Readable runs and feedback (v0.2.0).** Use the built-in **Implement a Task** template on
 the disposable repository with a local bare remote. While the run tests, open its
@@ -158,10 +161,10 @@ The name appears as a suggestion for that CLI.
 
 - AppImage and macOS (0.1.24 or later, from a release built with the update
   signing secret): **Settings → General → Updates → Check now**, then **Install and
-  restart**. Updating 0.1.24 to 0.2.0 is the first real run of this path: check it
-  on the AppImage and on both macOS builds. It asks first, refuses while a workflow is running, and restarts on
-  the new version. The release's `latest.json` lists the AppImage and both macOS
-  bundles; the signatures were verified before publication.
+  restart**. Check the AppImage and both macOS builds with a signed previous
+  release. Confirm the prompt, the guard while a workflow is running, and the
+  restart on the new version. The release's `latest.json` lists the AppImage and
+  both macOS bundles.
 - A release built without the signing secret has no `latest.json`: **Install and
   restart** is not offered, and the download steps show instead.
 - `.deb`: `sudo apt update && sudo apt upgrade` from the signed apt repository.
@@ -169,7 +172,8 @@ The name appears as a suggestion for that CLI.
   `https://iazaran.github.io/orchevia/apt/dists/stable/main/binary-amd64/Packages`
   lists the new version: a failed Pages run leaves apt on the previous one.
 
-Workflows, runs and settings are all still there afterwards.
+Confirm that workflows, runs and settings are still there, then approve a run
+that was waiting before the update.
 
 ## Running the automated checks locally
 

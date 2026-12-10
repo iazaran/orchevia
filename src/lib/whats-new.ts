@@ -24,8 +24,8 @@ export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
     {
       id: 'assist',
       icon: 'workflows',
-      title: 'See what Assist would change',
-      text: 'Review added and changed steps before applying. Open Exact changes (JSON) to inspect settings and prompts.',
+      title: 'Review workflow changes before applying',
+      text: 'Assist is now Refine. See proposed steps, settings and prompts before applying changes, or edit your request from the review.',
       action: { label: 'Open Workflows', view: 'workflows' },
     },
     {

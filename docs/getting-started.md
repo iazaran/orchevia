@@ -9,7 +9,8 @@ where a human decision belongs.
 
 1. Install the desktop app using the [README downloads](../README.md#download).
    Pick your platform there; every link points to the latest release.
-2. Open **Templates → First Workflow** and choose **Use template**, then **Create workflow**.
+2. Skip setup and choose **Try First Workflow** on Home. Choose **Use template**,
+   then **Create workflow**.
 3. Choose **Run**, then **Start run** to execute the local echo commands. To try
    the routing first, choose **Dry run** instead.
 4. Orchevia opens **Runs** at the new run. Open **Print a message** to see
@@ -35,13 +36,14 @@ run from anywhere.
 
 1. On **Home**, describe the result you want and choose **Draft a workflow**.
    Pick your AI under **Who drafts it** and generate the draft.
-2. Review the steps and choose **Accept & edit** to open the workflow on the
-   canvas. You can change steps there before you run it.
-3. Select the workflow and choose **Assist** to describe a change, such as
-   adding an approval after the review. Choose **Preview improvements** to see
-   what would change. The list names step types and calls out prompt or command
-   edits. Open **Exact changes (JSON)** to inspect the settings and
-   prompts, then choose **Apply reviewed changes** when you're satisfied.
+2. Review the steps and open **Exact draft (JSON)** to inspect prompts and
+   settings. Choose **Accept & edit** to open the workflow on the canvas.
+3. Select the workflow and choose **Refine** to describe a change, such as
+   adding an approval after the review. Choose **Preview changes** to open the review view.
+   It names step types and calls out prompt or command edits. Open **Exact changes
+   (JSON)** for details, choose **Edit request** to revise your instructions, or
+   choose **Apply reviewed changes**. If the proposal is blocked, review the
+   reported issues and use **Ask AI to fix it** to request a repair.
 
 ## Work beyond code
 
@@ -197,7 +199,7 @@ Unsupported integration operations may need Command nodes or manual steps.
 - In **Playbooks**, pick a repository and choose **Detect commands**: Orchevia
   reads package.json, Cargo.toml, Makefile, go.mod, pyproject.toml and similar
   files to suggest test, lint and build commands. Review them, add conventions and
-  reviewers, and **Save playbook**. Generate and Assist then use your real
+  reviewers, and **Save playbook**. Generate and Refine then use your real
   commands. Suggestions require acceptance. Promote a command from a successful
   run explicitly; full logs are not copied into the playbook.
 - **Import / Export** in Workflows moves a workflow to or from **n8n**. See

@@ -327,6 +327,43 @@ describe('who drafts a workflow', () => {
 });
 
 describe('assistanceChanges', () => {
+  it('ignores reordered settings and avoids reporting a rename to the same label', () => {
+    const step: WorkflowNode = {
+      id: 'work',
+      type: 'agent',
+      position: { x: 0, y: 0 },
+      config: { prompt: 'Write', agentProfileId: 'writer', workingDir: '/project' },
+    };
+    const base: Workflow = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      id: 'example',
+      name: 'Example',
+      nodes: [step],
+      edges: [],
+      defaults: { repoDir: '/project', branch: 'main' },
+    };
+    const proposed: Workflow = {
+      ...base,
+      defaults: { branch: 'main', repoDir: '/project' },
+      nodes: [
+        {
+          ...step,
+          label: 'AI Agent',
+          config: { workingDir: '/project', agentProfileId: 'writer', prompt: 'Write' },
+        },
+      ],
+    };
+    expect(assistanceChanges(base, proposed)).toEqual({
+      summary: [],
+      details: [{ field: 'work.label', before: null, after: 'AI Agent' }],
+    });
+    const config = { workingDir: '/project', prompt: 'Review', agentProfileId: 'writer' };
+    Reflect.set(config, 'timeoutSecs', undefined);
+    expect(
+      assistanceChanges(base, { ...base, nodes: [{ ...step, config }] }).summary,
+    ).toEqual([{ field: 'work.config', text: 'Change the prompt for “AI Agent”' }]);
+  });
+
   it.each([
     {
       type: 'agent',

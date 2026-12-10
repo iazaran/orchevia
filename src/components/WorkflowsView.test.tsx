@@ -65,6 +65,11 @@ it('binds newly created role profiles before accepting a generated workflow', as
       { name: '✦ Generate' },
     ),
   );
+  const exactDraft = await screen.findByText('Exact draft (JSON)');
+  expect(exactDraft.closest('details')).not.toHaveAttribute('open');
+  await user.click(exactDraft);
+  expect(screen.getByText(/"prompt": "Implement the goal"/)).toBeVisible();
+  expect(await backend.getWorkflow(workflow.id)).toBeNull();
   await user.click(
     await screen.findByRole('button', { name: 'Create 1 profile & accept' }),
   );
@@ -82,6 +87,93 @@ it('binds newly created role profiles before accepting a generated workflow', as
   expect(workflow.nodes.find((n) => n.id === 'implement')?.config.agentRole).toBe(
     'implementation',
   );
+});
+
+it('keeps repair reachable, shows progress and caps repair attempts', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const generator = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    role: 'workflowGenerator',
+  });
+  const workflow = createEmptyWorkflow('Review draft');
+  const blocked: GenerationPreview = {
+    generationId: 'blocked',
+    proposalName: workflow.name,
+    explanation: '',
+    workflow,
+    issues: [],
+    unavailable: [],
+    riskLabels: [],
+    riskyNodes: [],
+    blocking: ['A command is incomplete.'],
+    repairs: [],
+    setupNeeded: [],
+    unmappedRoles: [],
+  };
+  let finishRepair: (() => void) | undefined;
+  const repaired = new Promise<GenerationPreview>((resolve) => {
+    finishRepair = () => resolve({ ...blocked, generationId: 'repaired', blocking: [] });
+  });
+  const generate = vi
+    .spyOn(backend, 'generateWorkflow')
+    .mockResolvedValueOnce(blocked)
+    .mockReturnValueOnce(repaired)
+    .mockResolvedValue(blocked);
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [generator],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
+  await user.type(
+    within(dialog).getByLabelText('Describe what you want to do'),
+    'Draft a plan',
+  );
+  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
+  const repair = await within(dialog).findByRole('button', { name: 'Ask AI to fix it' });
+  const details = within(dialog).getByRole('region', { name: 'Proposal details' });
+  expect(details).not.toContainElement(repair);
+  expect(within(dialog).getByRole('button', { name: 'Accept & edit' })).toBeDisabled();
+  await user.type(
+    within(details).getByLabelText('Repair hint (sent with the blocking items)'),
+    'Use echo',
+  );
+  await user.click(repair);
+  expect(within(dialog).getByText(/Drafting your workflow/)).toBeVisible();
+  expect(within(dialog).queryByRole('button', { name: 'Accept & edit' })).toBeNull();
+  expect(generate).toHaveBeenLastCalledWith(
+    generator.id,
+    expect.stringMatching(/A command is incomplete\.[\s\S]*User guidance: Use echo/),
+    {},
+    undefined,
+  );
+  await act(async () => {
+    finishRepair?.();
+    await repaired;
+  });
+  expect(
+    await within(dialog).findByRole('button', { name: 'Accept & edit' }),
+  ).toBeEnabled();
+  await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+  for (const name of [
+    'Ask AI to fix it',
+    'Ask AI to fix (round 2/3)',
+    'Ask AI to fix (round 3/3)',
+  ]) {
+    await user.click(await within(dialog).findByRole('button', { name }));
+  }
+  expect(
+    await within(dialog).findByRole('button', { name: 'Repair limit reached' }),
+  ).toBeDisabled();
+  expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeEnabled();
+  expect(await backend.getWorkflow(workflow.id)).toBeNull();
 });
 
 it('reviews each workflow inputs and never carries another workflow values into a run', async () => {
@@ -358,13 +450,21 @@ it('reviews local CLI assistance before replacing the current workflow and never
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: '✦ Assist' }));
+  await user.click(screen.getByRole('button', { name: '✦ Refine' }));
   await user.type(
-    screen.getByLabelText('What to improve (optional)'),
+    screen.getByLabelText('What should change? (optional)'),
     'Keep approvals and simplify labels',
   );
-  await user.click(screen.getByRole('button', { name: 'Preview improvements' }));
-  await screen.findByText('Proposed: Reviewed improvement');
+  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  const heading = await screen.findByRole('heading', {
+    name: 'Proposed: Reviewed improvement',
+  });
+  expect(heading).toHaveFocus();
+  const request = screen.getByLabelText('What should change? (optional)');
+  expect(request).not.toBeVisible();
+  const region = screen.getByRole('region', { name: 'Proposal details' });
+  const apply = screen.getByRole('button', { name: 'Apply reviewed changes' });
+  expect(region).not.toContainElement(apply);
   const changes = screen.getByRole('region', { name: 'Changes to this workflow' });
   expect(
     within(changes).getByText('Rename the workflow to “Reviewed improvement”'),
@@ -373,6 +473,14 @@ it('reviews local CLI assistance before replacing the current workflow and never
   expect(exactChanges.closest('details')).not.toHaveAttribute('open');
   await user.click(exactChanges);
   expect(within(changes).getByText(/"before": "Existing workflow"/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Edit request' }));
+  expect(request).toBeVisible();
+  expect(request).toHaveFocus();
+  expect(request).toHaveValue('Keep approvals and simplify labels');
+  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  expect(
+    await screen.findByRole('heading', { name: 'Proposed: Reviewed improvement' }),
+  ).toHaveFocus();
   expect((await backend.getWorkflow(stored.id))?.name).toBe('Existing workflow');
   expect(generate).toHaveBeenCalledWith(
     profile.id,
@@ -443,8 +551,8 @@ it('rechecks the assistance base after delayed missing-profile creation', async 
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: '✦ Assist' }));
-  await user.click(screen.getByRole('button', { name: 'Preview improvements' }));
+  await user.click(screen.getByRole('button', { name: '✦ Refine' }));
+  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
   await screen.findByRole('button', { name: 'Create 1 profile & accept' });
   const saveProfile = backend.saveAgentProfile.bind(backend);
   let completeProfile: (() => Promise<void>) | undefined;
@@ -714,7 +822,7 @@ function emptyPreview(
   };
 }
 
-it('drafts with exactly the AI picked under Who drafts it, in Assist too', async () => {
+it('uses the selected AI to draft and refine workflows', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
   const codex = await backend.saveAgentProfile({
@@ -744,13 +852,13 @@ it('drafts with exactly the AI picked under Who drafts it, in Assist too', async
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: '✦ Assist' }));
+  await user.click(screen.getByRole('button', { name: '✦ Refine' }));
   const picker = screen.getByLabelText('Who drafts it');
   // The saved assistance profile is shown first…
   await waitFor(() => expect(picker).toHaveValue(`profile:${codex.id}`));
   // …and the one picked is the one that drafts.
   await user.selectOptions(picker, `profile:${claude.id}`);
-  await user.click(screen.getByRole('button', { name: 'Preview improvements' }));
+  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
   await waitFor(() => expect(generate).toHaveBeenCalled());
   expect((generate.mock.calls[0] as unknown[] | undefined)?.[0]).toBe(claude.id);
 });
