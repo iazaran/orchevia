@@ -66,13 +66,20 @@ jobs:
               assert (Path('docs') / src).is_file(), src
           print('docs OK')
           PY
+      # Hosted runners can start without package indexes for apt-utils.
+      - name: Install APT tools for validation
+        run: |
+          if ! command -v apt-ftparchive >/dev/null; then
+            apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+            sudo apt-get "${apt_options[@]}" update
+            sudo apt-get "${apt_options[@]}" install -y --no-install-recommends apt-utils
+          fi
       # Same script as the deployment, signed with a throwaway key, then checked
       # the way apt checks it.
       - name: Build the apt repository with a throwaway key
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          command -v apt-ftparchive >/dev/null || sudo apt-get install -y --no-install-recommends apt-utils
           export GNUPGHOME="$RUNNER_TEMP/throwaway-gnupg"
           mkdir -m 700 "$GNUPGHOME"
           gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key "CI throwaway" ed25519 sign 1d
@@ -102,6 +109,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@v6
+      - name: Install APT tools for deployment
+        run: |
+          if ! command -v apt-ftparchive >/dev/null; then
+            apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+            sudo apt-get "${apt_options[@]}" update
+            sudo apt-get "${apt_options[@]}" install -y --no-install-recommends apt-utils
+          fi
       # A deployment replaces the whole site, so the apt repository is rebuilt
       # every time; without the signing key it fails rather than dropping /apt.
       - name: Assemble the site and the apt repository
@@ -109,7 +123,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: |
-          command -v apt-ftparchive >/dev/null || sudo apt-get install -y --no-install-recommends apt-utils
           mkdir -p _site
           cp -R docs/. _site/
           scripts/build-apt-repo.sh _site/apt
