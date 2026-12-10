@@ -907,6 +907,21 @@ button.setup-issue:focus-visible {
   font-weight: 650;
   letter-spacing: -0.005em;
 }
+.model-add-row {
+  display: flex;
+  gap: 6px;
+}
+
+.model-add-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-add-row .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 /* A card's own title, whatever its heading level, matches every card title. */
 .tool-card .card-title {
   margin: 0;
