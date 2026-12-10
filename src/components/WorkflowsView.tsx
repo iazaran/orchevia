@@ -1021,6 +1021,11 @@ export function WorkflowsView(): React.JSX.Element {
       });
   };
 
+  const refinementChanges =
+    assistanceBase !== null && preview !== null
+      ? assistanceChanges(assistanceBase, preview.workflow)
+      : null;
+
   return (
     <>
       <div className="topbar workflow-topbar">
@@ -1576,13 +1581,30 @@ export function WorkflowsView(): React.JSX.Element {
                 style={{ marginTop: 12 }}
               >
                 <strong>Proposed: {preview.proposalName}</strong>
-                {assistanceBase !== null && (
-                  <details className="preview-details" open>
-                    <summary>Review changes to the current workflow</summary>
-                    <pre className="log-block" style={{ maxHeight: 260 }}>
-                      {assistanceChanges(assistanceBase, preview.workflow)}
-                    </pre>
-                  </details>
+                {refinementChanges !== null && (
+                  <section
+                    className="preview-details"
+                    aria-label="Changes to this workflow"
+                  >
+                    <strong>Changes to this workflow</strong>
+                    {refinementChanges.summary.length === 0 ? (
+                      <p>No changes proposed.</p>
+                    ) : (
+                      <>
+                        <ul className="preview-checklist">
+                          {refinementChanges.summary.map((change) => (
+                            <li key={change.field}>{change.text}</li>
+                          ))}
+                        </ul>
+                        <details className="preview-details">
+                          <summary>Exact changes (JSON)</summary>
+                          <pre className="log-block" style={{ maxHeight: 260 }}>
+                            {JSON.stringify(refinementChanges.details, null, 2)}
+                          </pre>
+                        </details>
+                      </>
+                    )}
+                  </section>
                 )}
                 <p className="preview-summary">
                   {summarizeGenerationExplanation(preview.explanation) ||

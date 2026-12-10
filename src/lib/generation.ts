@@ -7,6 +7,8 @@ import { BUILTIN_ADAPTERS, type AdapterKind, type AgentProfile } from './agents'
 import {
   commandArgv,
   isValidInputName,
+  NODE_KIND_META,
+  type NodeConfig,
   type ValidationIssue,
   type Workflow,
   type WorkflowNode,
@@ -265,35 +267,97 @@ export function assistanceRepoDir(workflow: Workflow): string {
   return directories.length === 1 ? (directories[0] ?? '') : '';
 }
 
-/** Display actual configuration/graph changes, including agent prompt text. */
-export function assistanceChanges(base: Workflow, proposed: Workflow): string {
-  const changes: { field: string; before: unknown; after: unknown }[] = [];
-  const add = (field: string, before: unknown, after: unknown): void => {
-    if (JSON.stringify(before) !== JSON.stringify(after))
-      changes.push({ field, before: before ?? null, after: after ?? null });
+interface AssistanceChanges {
+  summary: { field: string; text: string }[];
+  details: { field: string; before: unknown; after: unknown }[];
+}
+
+/** Keep the review grounded in the proposed workflow, including its exact settings. */
+export function assistanceChanges(base: Workflow, proposed: Workflow): AssistanceChanges {
+  const result: AssistanceChanges = { summary: [], details: [] };
+  const add = (
+    field: string,
+    before: unknown,
+    after: unknown,
+    text?: string,
+  ): boolean => {
+    if (JSON.stringify(before) === JSON.stringify(after)) return false;
+    result.details.push({ field, before: before ?? null, after: after ?? null });
+    if (text !== undefined) result.summary.push({ field, text });
+    return true;
   };
-  add('name', base.name, proposed.name);
-  add('inputs', base.inputs ?? [], proposed.inputs ?? []);
-  add('defaults', base.defaults, proposed.defaults);
+  add('name', base.name, proposed.name, `Rename the workflow to “${proposed.name}”`);
+  add('inputs', base.inputs ?? [], proposed.inputs ?? [], 'Change workflow inputs');
+  add('defaults', base.defaults, proposed.defaults, 'Change workflow defaults');
+  const otherSettings = (config: NodeConfig, namedFields: readonly string[]): string =>
+    JSON.stringify(
+      Object.entries(config).filter(([field]) => !namedFields.includes(field)),
+    );
+  let moved = 0;
+  for (const node of proposed.nodes) {
+    const kind = NODE_KIND_META[node.type].label;
+    const label = node.label?.trim() || kind;
+    const old = base.nodes.find((n) => n.id === node.id);
+    if (!old) {
+      const step = label === kind ? kind : `“${label}” (${kind})`;
+      add(`new step: ${node.id}`, null, node, `Add ${step}`);
+      continue;
+    }
+    const oldKind = NODE_KIND_META[old.type].label;
+    const oldLabel = old.label?.trim() || oldKind;
+    add(`${node.id}.label`, old.label, node.label, `Rename “${oldLabel}” to “${label}”`);
+    add(
+      `${node.id}.type`,
+      old.type,
+      node.type,
+      `Change “${label}” from ${oldKind} to ${kind}`,
+    );
+    let settings = 'settings';
+    let namedFields: string[] = [];
+    if (node.type === 'agent' && old.config.prompt !== node.config.prompt) {
+      settings = 'the prompt';
+      namedFields = ['prompt'];
+    }
+    if (
+      node.type === 'command' &&
+      JSON.stringify(commandArgv(old.config)) !== JSON.stringify(commandArgv(node.config))
+    ) {
+      settings = 'the command';
+      namedFields = ['executable', 'scriptFile', 'args'];
+    }
+    if (
+      namedFields.length > 0 &&
+      otherSettings(old.config, namedFields) !== otherSettings(node.config, namedFields)
+    ) {
+      settings += ' and other settings';
+    }
+    add(
+      `${node.id}.config`,
+      old.config,
+      node.config,
+      `Change ${settings} for “${label}”`,
+    );
+    if (add(`${node.id}.position`, old.position, node.position)) moved += 1;
+  }
+  for (const old of base.nodes) {
+    if (!proposed.nodes.some((n) => n.id === old.id)) {
+      const label = old.label?.trim() || NODE_KIND_META[old.type].label;
+      add(`removed step: ${old.id}`, old, null, `Remove “${label}”`);
+    }
+  }
   add(
     'edges',
     base.edges.map(({ source, target, label }) => ({ source, target, label })),
     proposed.edges.map(({ source, target, label }) => ({ source, target, label })),
+    'Change step connections',
   );
-  for (const node of proposed.nodes) {
-    const old = base.nodes.find((n) => n.id === node.id);
-    if (!old) {
-      add(`new step: ${node.label ?? node.id}`, null, node);
-      continue;
-    }
-    add(`${node.id}.label`, old.label, node.label);
-    add(`${node.id}.config`, old.config, node.config);
-    add(`${node.id}.position`, old.position, node.position);
+  if (moved > 0) {
+    result.summary.push({
+      field: 'layout',
+      text: `Move ${String(moved)} ${moved === 1 ? 'step' : 'steps'} on the canvas`,
+    });
   }
-  for (const old of base.nodes)
-    if (!proposed.nodes.some((n) => n.id === old.id))
-      add(`removed step: ${old.id}`, old, null);
-  return changes.length === 0 ? 'No changes proposed.' : JSON.stringify(changes, null, 2);
+  return result;
 }
 
 /**

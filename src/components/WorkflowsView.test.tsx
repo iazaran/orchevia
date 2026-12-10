@@ -365,6 +365,14 @@ it('reviews local CLI assistance before replacing the current workflow and never
   );
   await user.click(screen.getByRole('button', { name: 'Preview improvements' }));
   await screen.findByText('Proposed: Reviewed improvement');
+  const changes = screen.getByRole('region', { name: 'Changes to this workflow' });
+  expect(
+    within(changes).getByText('Rename the workflow to “Reviewed improvement”'),
+  ).toBeVisible();
+  const exactChanges = within(changes).getByText('Exact changes (JSON)');
+  expect(exactChanges.closest('details')).not.toHaveAttribute('open');
+  await user.click(exactChanges);
+  expect(within(changes).getByText(/"before": "Existing workflow"/)).toBeVisible();
   expect((await backend.getWorkflow(stored.id))?.name).toBe('Existing workflow');
   expect(generate).toHaveBeenCalledWith(
     profile.id,

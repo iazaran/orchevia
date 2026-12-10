@@ -9,10 +9,13 @@ where a human decision belongs.
 
 1. Install the desktop app using the [README downloads](../README.md#download).
    Pick your platform there; every link points to the latest release.
-2. Open **Templates → First Workflow** and choose **Use**, then **Create workflow**.
-3. Choose **Dry run** to try the routing, or **Run** to execute the local echo commands.
-4. Open **Runs**. Inspect the first command and approve to continue. Select
-   **Show on canvas** to see the graph saved with the run.
+2. Open **Templates → First Workflow** and choose **Use template**, then **Create workflow**.
+3. Choose **Run**, then **Start run** to execute the local echo commands. To try
+   the routing first, choose **Dry run** instead.
+4. Orchevia opens **Runs** at the new run. Open **Print a message** to see
+   `Hello from Orchevia`, then choose **Approve & continue**. The run succeeds
+   and **Finish the run** shows `Approval received`. Select **Show on canvas** to
+   see the graph saved with the run.
 
 To try Simple JSON, paste [hello-workflow.json](./examples/hello-workflow.json)
 into a new workflow's **More → Edit as JSON** editor.
@@ -27,6 +30,18 @@ run's current step), what needs you (approvals, failures, findings), what runs
 next, the last two weeks of runs and this month's usage; every figure opens the
 page it comes from. **Ctrl/⌘ + K** finds any view, workflow, template or recent
 run from anywhere.
+
+## Draft and refine a workflow
+
+1. On **Home**, describe the result you want and choose **Draft a workflow**.
+   Pick your AI under **Who drafts it** and generate the draft.
+2. Review the steps and choose **Accept & edit** to open the workflow on the
+   canvas. You can change steps there before you run it.
+3. Select the workflow and choose **Assist** to describe a change, such as
+   adding an approval after the review. Choose **Preview improvements** to see
+   what would change. The list names step types and calls out prompt or command
+   edits. Open **Exact changes (JSON)** to inspect the settings and
+   prompts, then choose **Apply reviewed changes** when you're satisfied.
 
 ## Work beyond code
 
