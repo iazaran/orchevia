@@ -6,6 +6,23 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+See what Assist would change before applying it. Linux AppImages launch on
+Debian 13 again, and the Known models controls fit narrow windows.
+
+### Changed
+
+- **Assist** names new step types and calls out prompt and command edits before
+  applying. Canvas moves appear as one item, with full details under
+  **Exact changes (JSON)**.
+
+### Fixed
+
+- Linux release packages build on Ubuntu 24.04 so the AppImage does not pick up
+  a newer glibc requirement when GitHub changes its default runner.
+- **Known models** keeps the **Add** button on one line at narrow window widths.
+
 ## [0.6.1] - 2026-12-08
 
 A clearer Settings, apps and AI CLIs with their logos, workflows that bring
@@ -1822,7 +1839,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/iazaran/orchevia/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/iazaran/orchevia/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/iazaran/orchevia/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/iazaran/orchevia/compare/v0.5.2...v0.5.3

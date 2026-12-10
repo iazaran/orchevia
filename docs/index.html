@@ -65,7 +65,7 @@
         "url": "https://iazaran.github.io/orchevia/",
         "downloadUrl": "https://github.com/iazaran/orchevia/releases/latest",
         "image": "https://iazaran.github.io/orchevia/images/social-preview.jpg",
-        "softwareVersion": "0.6.1",
+        "softwareVersion": "0.7.0",
         "description": "Local-first desktop app for visual workflows with AI agents: code changes and reviews, content, research, media and data work, with MCP tools, Git and GitHub, CI waits, approvals, review history, memory between runs and n8n import and export."
       }
     </script>
@@ -1482,7 +1482,7 @@
       <div class="wrap" id="top">
         <div class="hero">
           <a class="pill" href="#new"
-            ><b>0.6.1</b> A clearer Settings · apps with their logos · shortcuts</a
+            ><b>0.7.0</b> Clearer workflow edits · AppImage compatibility</a
           >
           <h1>
             Your AI agents,
@@ -1654,175 +1654,34 @@ Press ▶ Run demo to start.</pre>
         </section>
 
         <section class="block" id="new" aria-labelledby="new-h">
-          <p class="eyebrow">New in 0.6.1</p>
-          <h2 id="new-h">Easier to find your way. Easier to start.</h2>
+          <p class="eyebrow">New in 0.7.0</p>
+          <h2 id="new-h">See what changes before you apply it.</h2>
           <p class="section-intro">
-            Settings now reads like the rest of the app, every app and AI CLI shows its
-            logo, and a workflow someone shares with you runs even when it names an AI
-            helper you do not have yet.
+            Draft a workflow from a goal, then use Assist to refine it as your work
+            changes. Review the proposed edits before they reach the canvas.
           </p>
           <div class="bento">
             <article class="card wide reveal">
               <span class="new-tag">New</span>
-              <div class="icon-badge c" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-10 0zM12 17v5" />
-                </svg>
-              </div>
-              <h3>Apps with their logos</h3>
+              <h3>Review workflow edits in plain language</h3>
               <p>
-                Settings → Apps (MCP) shows Google Workspace, GitHub, Slack, Notion, Jira
-                and the rest with their own logos, so you find yours at a glance. Popular
-                apps are one click from a filled-in form until you add them.
-              </p>
-              <img
-                src="./images/settings-apps.webp"
-                alt="Settings → Apps (MCP): four saved MCP servers (GitHub, Google Workspace, Jira &amp; Confluence, Slack) with their brand logos and commands, then Popular apps tiles such as Notion, Microsoft 365, Linear, Figma and Stripe, and a link to all 74 setups."
-                width="1440"
-                height="1000"
-                loading="lazy"
-              />
-            </article>
-            <article class="card narrow reveal">
-              <span class="new-tag">New</span>
-              <div class="icon-badge v" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path
-                    d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8zM5 19l1 2 2 1-2 1-1 2-1-2-2-1 2-1z"
-                  />
-                </svg>
-              </div>
-              <h3>Paste any workflow</h3>
-              <p>
-                When a pasted or imported workflow names an AI helper you do not have,
-                Orchevia uses the step's role and offers to create the helper for the AI
-                CLI you use, instead of stopping.
+                Assist names added steps and their types, and calls out prompt and command
+                edits. Open
+                <strong>Exact changes (JSON)</strong> to inspect settings and prompts
+                before choosing <strong>Apply reviewed changes</strong>.
               </p>
             </article>
             <article class="card narrow reveal">
-              <span class="new-tag">New</span>
-              <div class="icon-badge g" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path
-                    d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M17 10h.01M7 14h10"
-                  />
-                </svg>
-              </div>
-              <h3>Keyboard shortcuts</h3>
+              <h3>AppImage support on Debian 13</h3>
               <p>
-                Ctrl/⌘ + 1–5 open Home, Workflows, Templates, Runs and Automations, Ctrl/⌘
-                + , opens Settings, and ? lists every key.
-              </p>
-            </article>
-            <article class="card wide reveal">
-              <span class="new-tag">New</span>
-              <div class="icon-badge p" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path
-                    d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"
-                  />
-                </svg>
-              </div>
-              <h3>A clearer Settings</h3>
-              <p>
-                The same header and tabs as every page. General opens on your version and
-                updates; AI agents holds your profiles and what they may do; apps and
-                local tools each have a page.
-              </p>
-              <ul class="mini-map" aria-label="Where things are in Settings">
-                <li>
-                  <span>General</span><b aria-hidden="true">→</b
-                  ><span>version, updates, your work, appearance</span>
-                </li>
-                <li>
-                  <span>AI agents</span><b aria-hidden="true">→</b
-                  ><span>profiles, permissions, abilities, setup check</span>
-                </li>
-                <li>
-                  <span>Apps (MCP)</span><b aria-hidden="true">→</b
-                  ><span>your servers and popular apps</span>
-                </li>
-                <li>
-                  <span>Tools &amp; folders</span><b aria-hidden="true">→</b
-                  ><span>Git, GitHub CLI, media tools, workspace</span>
-                </li>
-              </ul>
-            </article>
-            <article class="card half reveal">
-              <span class="new-tag">New</span>
-              <div class="icon-badge a" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M4 11l8-7 8 7v9H4zM9 20v-6h6v6" />
-                </svg>
-              </div>
-              <h3>What changed, on Home</h3>
-              <p>
-                After an update, Home shows a short card of what is new, each item one
-                click from its page, until you close it.
-              </p>
-            </article>
-            <article class="card half reveal">
-              <span class="new-tag">New</span>
-              <div class="icon-badge c" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path
-                    d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20.5c1.5-4 4.5-6 8-6s6.5 2 8 6"
-                  />
-                </svg>
-              </div>
-              <h3>Setup recommends your AI helpers</h3>
-              <p>
-                Pick no workflow in setup and it recommends creating your AI helpers, so
-                the first workflow you add later is ready to run.
+                Linux installers build on Ubuntu 24.04 so the AppImage can launch on
+                Debian 13. In Settings, the Known models Add button fits on narrow
+                windows.
               </p>
             </article>
           </div>
           <p class="section-intro" style="margin: 28px 0 0">
-            Earlier releases brought setup for your work, short results with tables,
-            memory between runs and questions an AI step asks first.
-            <a href="#history">See them</a> or read the
+            <a href="#history">See earlier releases</a> or read the
             <a href="https://github.com/iazaran/orchevia/blob/main/CHANGELOG.md"
               >changelog</a
             >.
@@ -1830,7 +1689,19 @@ Press ▶ Run demo to start.</pre>
         </section>
 
         <details class="history" id="history">
-          <summary>Earlier releases: 0.6.0, 0.5 and 0.4</summary>
+          <summary>Earlier releases: 0.6.1, 0.6.0, 0.5 and 0.4</summary>
+          <section
+            class="block"
+            id="clearer-settings"
+            aria-labelledby="clearer-settings-h"
+          >
+            <p class="eyebrow">In 0.6.1</p>
+            <h2 id="clearer-settings-h">Find your apps and AI helpers in Settings.</h2>
+            <p class="section-intro">
+              Apps have their own logos, imported workflows can bring their own AI
+              helpers, and keyboard shortcuts open the main pages and Settings.
+            </p>
+          </section>
           <section class="block" id="setup-for-work" aria-labelledby="setup-for-work-h">
             <p class="eyebrow">In 0.6.0</p>
             <h2 id="setup-for-work-h">Set up for your work, not only for code.</h2>
@@ -3504,12 +3375,12 @@ Press ▶ Run demo to start.</pre>
           <ol class="steps">
             <li><strong>Install</strong>Download the app for macOS or Linux below.</li>
             <li>
-              <strong>Set up</strong>Say what you do and pick the AI you subscribe to;
-              setup adds your AI profiles and the workflows that fit.
+              <strong>Try it</strong>Templates → First Workflow needs no agent. Run it and
+              approve the next step in Runs.
             </li>
             <li>
-              <strong>Try it</strong>Run a workflow, fill in the short form and read the
-              result in Runs. Templates → First Workflow needs no agent.
+              <strong>Make it yours</strong>With your AI CLI signed in, draft a workflow
+              from Home and preview changes with Assist.
             </li>
             <li>
               <strong>Connect tools</strong>Settings → Apps (MCP) → + New MCP server →

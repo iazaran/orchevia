@@ -89,14 +89,13 @@ over the old one. Your workflows and history are kept.
 
 ## Your first workflow
 
-1. Install Orchevia. Setup opens on first launch: say what you do, pick the AI you
-   subscribe to (it shows how to install its CLI if you need it), and choose the
-   ready-made workflows to add. You can open it again from **Settings → General**.
-2. Open a workflow, choose **Run**, fill in the short form, and read the result in
-   **Runs**. **Templates → First Workflow** needs no account, repository or agent if
-   you want to try the routing first.
-3. For a code change, run **Settings → AI agents → Check setup** on a profile, start
-   from **Implement a Task**, choose your repository, and supply your real test command.
+1. Install Orchevia. To try it without signing in, skip setup and open
+   **Templates → First Workflow**. Choose **Use template**, then **Create workflow**.
+2. Choose **Run → Start run**. In **Runs**, open **Print a message** to see its output.
+   Choose **Approve & continue** to finish the run.
+3. When your AI CLI is signed in, describe what you want on **Home → Draft a
+   workflow**. Review the draft, choose **Accept & edit**, then use **Assist** to
+   preview further changes. You can reopen setup from **Settings → General**.
 
 [First-run guide](./docs/getting-started.md) · [Agent setup](./docs/agents.md#supported-clis) ·
 [MCP setups](./docs/integrations.md#connection-recipes) · [Import and export](./docs/integrations.md#n8n-import-and-export)
@@ -105,20 +104,15 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.6.1:** **a clearer Settings**: General opens on your version and updates,
-AI agents holds what your agents may do, and apps and local tools each have a page ·
-**apps with their logos**, and popular apps one click away · **paste any workflow**:
-when it names an AI helper you do not have, Orchevia offers to create it ·
-**keyboard shortcuts**: Ctrl/⌘ + 1–5 for the main pages, Ctrl/⌘ + , for Settings, ?
-for the list · a **What's new** card on Home after each update · setup recommends
-creating your AI helpers when you pick no workflow.
+**New in 0.7.0:** **Review workflow changes before applying them.** Assist lists
+step types, prompt and command edits, and other changes in plain language. Open
+**Exact changes (JSON)** to inspect settings and prompts. The **AppImage works on Debian 13** again, and
+the **Known models** Add button fits on narrow windows.
 
-**In 0.6.0:** setup made for your work · short results with tables · seven everyday
-templates · six more AI CLIs and nineteen more MCP setups. **In 0.5:** memory between
-runs · questions an AI step asks before it starts · files of any type.
+**In 0.6.1:** clearer Settings, app logos, keyboard shortcuts and help adding
+missing AI profiles when you import a workflow. Earlier releases added setup for
+your work, short results with tables and memory between runs.
 [Changelog](./CHANGELOG.md)
-
-<img src="./docs/images/settings-apps.webp" alt="Settings → Apps (MCP): four saved MCP servers (GitHub, Google Workspace, Jira &amp; Confluence, Slack) with their brand logos and commands, then Popular apps tiles such as Notion, Microsoft 365, Linear, Figma and Stripe, and a link to all 74 setups." width="100%" />
 
 ## Why Orchevia
 
