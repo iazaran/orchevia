@@ -6,6 +6,16 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-10
+
+The v0.7.1 release stopped at version validation before building installers.
+
+### Fixed
+
+- Pages refreshes Ubuntu package indexes before building the signed APT repository
+  for Debian and Ubuntu updates.
+- The app manifests and installer metadata match the v0.7.2 release tag.
+
 ## [0.7.0] - 2026-12-10
 
 Review a workflow draft or refinement before applying it. Linux AppImages launch on
@@ -1843,7 +1853,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/iazaran/orchevia/compare/v0.7.0...v0.7.2
 [0.7.0]: https://github.com/iazaran/orchevia/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/iazaran/orchevia/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/iazaran/orchevia/compare/v0.5.3...v0.6.0

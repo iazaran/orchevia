@@ -196,14 +196,14 @@ Finder workaround is applied without evidence of the underlying error.
 2. Merge after **CI result** passes (and **Validate docs site**, when the PR changes
    the site). Main CI checks the
    merged source; Pages deploys changed site files. Neither builds installers.
-3. Fetch the merged commit and check its version before creating a new tag.
-   The application version, both Cargo manifests, Tauri configuration,
-   Cargo lock workspace packages and dated changelog entry must all read the
-   release version being prepared (e.g. `0.1.15` for the v0.1.15 release).
-4. The maintainer creates `v<version>` (e.g. `v0.1.15`) on that merged commit
-   and pushes the tag. Do not move or recreate an existing version tag. The
-   Release workflow builds all supported platforms from the tag and publishes
-   permanent GitHub assets.
+3. Fetch and check out the merged release commit, then run
+   `pnpm version:check v<version>` against the exact tag you plan to push. A tag
+   such as `v0.7.2` requires `0.7.2` in the app manifests, Cargo lock workspace
+   packages, website metadata and changelog.
+4. Create a fresh `v<version>` tag on that checked commit and push the tag.
+   Do not move or recreate an existing version tag. If validation fails, prepare
+   a new version and tag it after merging. The tag starts the Release workflow,
+   which publishes the public GitHub release after verifying all installers.
 5. Verify the successful Release run and all four nonempty installer assets plus
    `SHA256SUMS`. With the `TAURI_SIGNING_PRIVATE_KEY` secret set, the release also
    carries the signed update files (`Orchevia-linux-x86_64.AppImage.sig`, the two
