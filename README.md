@@ -104,7 +104,10 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.7.0:** Drafts and refinements open with the apply action in view.
+**New in 0.7.2:** GitHub Pages refreshes package indexes before publishing the
+signed APT repository for Debian and Ubuntu updates.
+
+**In 0.7.0:** Drafts and refinements open with the apply action in view.
 **Assist** is now **Refine**, with step types and prompt or command edits
 described in plain language. Inspect settings under **Exact draft (JSON)** or
 **Exact changes (JSON)**. The **AppImage works on Debian 13** again, and the

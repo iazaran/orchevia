@@ -65,7 +65,7 @@
         "url": "https://iazaran.github.io/orchevia/",
         "downloadUrl": "https://github.com/iazaran/orchevia/releases/latest",
         "image": "https://iazaran.github.io/orchevia/images/social-preview.jpg",
-        "softwareVersion": "0.7.0",
+        "softwareVersion": "0.7.2",
         "description": "Local-first desktop app for visual workflows with AI agents: code changes and reviews, content, research, media and data work, with MCP tools, Git and GitHub, CI waits, approvals, review history, memory between runs and n8n import and export."
       }
     </script>
@@ -1481,9 +1481,7 @@
     <main id="main">
       <div class="wrap" id="top">
         <div class="hero">
-          <a class="pill" href="#new"
-            ><b>0.7.0</b> Clearer workflow edits · AppImage compatibility</a
-          >
+          <a class="pill" href="#new"><b>0.7.2</b> APT publishing fix</a>
           <h1>
             Your AI agents,
             <span class="grad">one reviewable workflow</span>.
@@ -1654,28 +1652,24 @@ Press ▶ Run demo to start.</pre>
         </section>
 
         <section class="block" id="new" aria-labelledby="new-h">
-          <p class="eyebrow">New in 0.7.0</p>
-          <h2 id="new-h">See what changes before you apply it.</h2>
-          <p class="section-intro">
-            Assist is now called Refine. Use it to preview workflow changes as your work
-            evolves.
-          </p>
+          <p class="eyebrow">New in 0.7.2</p>
+          <h2 id="new-h">Updates for Debian and Ubuntu</h2>
           <div class="bento">
             <article class="card wide reveal">
               <span class="new-tag">New</span>
-              <h3>Review workflow edits in plain language</h3>
+              <h3>Fix for signed APT publishing</h3>
               <p>
-                The review names added steps and calls out prompt and command edits.
-                Inspect settings under <strong>Exact draft (JSON)</strong> or
-                <strong>Exact changes (JSON)</strong> before applying.
+                GitHub Pages refreshes package indexes before publishing Orchevia's signed
+                APT repository. If you installed through APT, you can pick up the release
+                with your regular system updates.
               </p>
             </article>
             <article class="card narrow reveal">
-              <h3>AppImage support on Debian 13</h3>
+              <h3>Workflow and installer improvements in 0.7.0</h3>
               <p>
-                Linux installers build on Ubuntu 24.04 so the AppImage can launch on
-                Debian 13. In Settings, the Known models Add button fits on narrow
-                windows.
+                Refine shows proposed workflow edits before you apply them. Drafts and
+                edits expose the exact settings in JSON. The AppImage opens on Debian 13,
+                and the Known models controls fit narrow windows.
               </p>
             </article>
           </div>

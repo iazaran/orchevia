@@ -19,26 +19,26 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '0.7.0',
+  version: '0.7.2',
   items: [
+    {
+      id: 'linux',
+      icon: 'terminal',
+      title: 'Linux downloads and updates',
+      text: 'If you installed through APT, this release arrives with your regular system updates. The 0.7.0 packaging update restored AppImage launch on Debian 13.',
+    },
     {
       id: 'assist',
       icon: 'workflows',
       title: 'Review workflow changes before applying',
-      text: 'Assist is now Refine. See proposed steps, settings and prompts before applying changes, or edit your request from the review.',
+      text: 'Introduced in 0.7.0, Refine previews proposed steps, settings and prompts. You can revise your request from the review.',
       action: { label: 'Open Workflows', view: 'workflows' },
-    },
-    {
-      id: 'linux',
-      icon: 'terminal',
-      title: 'AppImage support on Debian 13',
-      text: 'The Linux AppImage starts on Debian 13 again.',
     },
     {
       id: 'known-models',
       icon: 'agents',
       title: 'Known models fit narrow windows',
-      text: 'The Add button now stays on one line beside its model name field.',
+      text: 'The 0.7.0 layout keeps the Add button on one line beside its model name field.',
       action: { label: 'Open AI agents', view: 'agents' },
     },
   ],
