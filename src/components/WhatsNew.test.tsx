@@ -28,16 +28,16 @@ describe('WhatsNew', () => {
   it('opens what an item talks about and stays closed once closed', async () => {
     const backend = __setMockBackendForTests();
     await backend.setSetting(WHATS_NEW_SETTING, '0.6.0');
-    useAppStore.setState({ view: 'home', shortcutsOpen: false });
+    useAppStore.setState({ view: 'home' });
     const user = userEvent.setup();
     const { unmount } = render(<WhatsNew />);
     expect(
       await screen.findByRole('heading', { name: `New in Orchevia ${version}` }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'See apps' }));
-    expect(useAppStore.getState().view).toBe('apps');
-    await user.click(screen.getByRole('button', { name: 'Show shortcuts' }));
-    expect(useAppStore.getState().shortcutsOpen).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Open Workflows' }));
+    expect(useAppStore.getState().view).toBe('workflows');
+    await user.click(screen.getByRole('button', { name: 'Open AI agents' }));
+    expect(useAppStore.getState().view).toBe('agents');
     await user.click(screen.getByRole('button', { name: "Close what's new" }));
     expect(screen.queryByRole('heading', { name: /New in Orchevia/ })).toBeNull();
     await waitFor(async () => {

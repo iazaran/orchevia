@@ -907,6 +907,21 @@ button.setup-issue:focus-visible {
   font-weight: 650;
   letter-spacing: -0.005em;
 }
+.model-add-row {
+  display: flex;
+  gap: 6px;
+}
+
+.model-add-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-add-row .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 /* A card's own title, whatever its heading level, matches every card title. */
 .tool-card .card-title {
   margin: 0;
@@ -3201,16 +3216,61 @@ details[open] > .gen-summary::after {
   cursor: pointer;
 }
 
-/* Generation preview: long proposals stay readable instead of pushing the
-   canvas off-screen; blocking items scroll in their own box. */
-.preview-scroll {
-  max-height: 46vh;
+/* Keep proposal actions visible while its details scroll. */
+.generation-review-modal,
+.generation-review {
+  display: flex;
+  flex-direction: column;
+}
+
+.generation-review-modal {
+  overflow: hidden;
+}
+
+.generation-review,
+.generation-review-body {
+  min-height: 0;
+}
+
+.generation-review-title {
+  flex-shrink: 0;
+  margin: 0 40px 12px 0;
+  overflow: hidden;
+  font-size: 1.17em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.generation-review-body {
   overflow: auto;
 }
 
-.blocked-scroll {
-  max-height: 220px;
-  overflow: auto;
+.generation-review-body:focus-visible {
+  outline-offset: -2px;
+}
+
+.generation-review-body .log-block {
+  max-height: none;
+  overflow: visible;
+}
+
+.generation-review-actions {
+  flex-shrink: 0;
+  justify-content: flex-end;
+}
+
+.generation-review-actions .btn-primary {
+  background: #2563eb;
+  border-color: var(--accent);
+}
+
+.generation-review-actions .btn-primary:hover:not(:disabled) {
+  background: #2059cc;
+}
+
+[data-theme='light'] .generation-review-modal .modal-dismiss:hover:not(:disabled) {
+  color: #b91c1c;
+  border-color: currentColor;
 }
 
 .preview-checklist {

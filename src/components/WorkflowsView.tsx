@@ -92,6 +92,7 @@ function roleMappingMessage(role: string): string {
 /// Max generator-goal length in characters — mirrors `MAX_GOAL_CHARS` in the
 /// desktop backend (which also counts the inputs/repair context appended here).
 const MAX_GOAL_CHARS = 12_000;
+const MAX_REPAIR_ROUNDS = 3;
 
 export function WorkflowsView(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
@@ -258,7 +259,13 @@ export function WorkflowsView(): React.JSX.Element {
   };
   const [repairHint, setRepairHint] = useState('');
   const [repairRound, setRepairRound] = useState(0);
+  const repairLimitReached = repairRound >= MAX_REPAIR_ROUNDS;
   const [preview, setPreview] = useState<GenerationPreview | null>(null);
+  const requestInput = useRef<HTMLTextAreaElement>(null);
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (showGenerator) (preview === null ? requestInput : reviewTitle).current?.focus();
+  }, [showGenerator, preview]);
   const refreshLibrary = useAppStore((s) => s.refreshLibrary);
   const knownFolders = useAppStore((s) => s.knownFolders);
   const [commitPrDir, setCommitPrDir] = useState('');
@@ -609,14 +616,7 @@ export function WorkflowsView(): React.JSX.Element {
   };
 
   const startRepair = (): void => {
-    if (generating || acceptingPreview) return;
-    if (repairRound >= 3) {
-      const msg =
-        '3 repair rounds used — edit the goal or inputs and press Generate for a fresh attempt, or finish the workflow by hand.';
-      setRunMessage(msg);
-      setGenError(msg);
-      return;
-    }
+    if (generating || acceptingPreview || repairLimitReached) return;
     const problems = [...(preview?.blocking ?? [])];
     if (lastGenError !== null && !problems.includes(lastGenError)) {
       problems.push(lastGenError);
@@ -933,6 +933,7 @@ export function WorkflowsView(): React.JSX.Element {
         .catch(() => {});
     }
     setPreview(null);
+    setGenError(null);
   };
 
   const [templateModal, setTemplateModal] = useState(false);
@@ -1021,6 +1022,55 @@ export function WorkflowsView(): React.JSX.Element {
       });
   };
 
+  const generationError = genError !== null && (
+    <Notice
+      variant="error"
+      eventId={genErrorEvent}
+      style={{ marginTop: 8 }}
+      onDismiss={() => {
+        setGenError(null);
+      }}
+      dismissLabel="Dismiss generation error"
+    >
+      <span>{genError}</span>
+    </Notice>
+  );
+
+  const repairHintField = (
+    <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 220 }}>
+      <label className="field-label" htmlFor="gen-repair-hint">
+        Repair hint (sent with the blocking items)
+      </label>
+      <input
+        id="gen-repair-hint"
+        className="input generator-profile"
+        placeholder="e.g. use agent nodes instead of shell commands…"
+        value={repairHint}
+        onChange={(e) => {
+          setRepairHint(e.target.value);
+        }}
+      />
+    </div>
+  );
+  const repairButton = (
+    <button
+      className="btn"
+      disabled={generating || acceptingPreview || repairLimitReached}
+      onClick={startRepair}
+    >
+      {repairLimitReached
+        ? 'Repair limit reached'
+        : repairRound > 0
+          ? `Ask AI to fix (round ${String(repairRound + 1)}/${String(MAX_REPAIR_ROUNDS)})`
+          : 'Ask AI to fix it'}
+    </button>
+  );
+
+  const refinementChanges =
+    assistanceBase !== null && preview !== null
+      ? assistanceChanges(assistanceBase, preview.workflow)
+      : null;
+
   return (
     <>
       <div className="topbar workflow-topbar">
@@ -1068,7 +1118,7 @@ export function WorkflowsView(): React.JSX.Element {
             <button
               className="btn"
               disabled={active === null}
-              title="Arrange or improve this workflow using a configured local CLI; review before applying"
+              title="Preview changes to this workflow using your local AI"
               onClick={() => {
                 if (active === null) return;
                 setAssistanceBase(structuredClone(active.definition));
@@ -1083,7 +1133,7 @@ export function WorkflowsView(): React.JSX.Element {
                 setShowGenerator(true);
               }}
             >
-              ✦ Assist
+              ✦ Refine
             </button>
           </div>
           <div className="btn-group" role="group" aria-label="Run">
@@ -1239,23 +1289,24 @@ export function WorkflowsView(): React.JSX.Element {
       )}
       {showGenerator && (
         <Modal
-          label={assistanceBase === null ? 'Generate workflow' : 'Assist workflow'}
+          label={assistanceBase === null ? 'Generate workflow' : 'Refine workflow'}
           onClose={closeGenerator}
           closeLabel="Close generator"
           closeDisabled={generating || acceptingPreview}
           onBackdrop={closeGenerator}
           maxWidth={780}
+          {...(preview === null ? {} : { className: 'generation-review-modal' })}
         >
-          <div>
+          <div hidden={preview !== null}>
             <h2 style={{ marginTop: 0, paddingRight: 40, fontSize: '1.17em' }}>
               {assistanceBase === null
                 ? 'Generate workflow'
-                : `Assist: ${assistanceBase.name}`}
+                : `Refine: ${assistanceBase.name}`}
             </h2>
             {assistanceBase !== null && (
               <div className="field">
                 <label className="field-label" htmlFor="assistance-mode">
-                  Assistance task
+                  Change type
                 </label>
                 <select
                   id="assistance-mode"
@@ -1267,7 +1318,7 @@ export function WorkflowsView(): React.JSX.Element {
                     setPreview(null);
                   }}
                 >
-                  <option value="optimize">Optimize workflow</option>
+                  <option value="optimize">Change steps and settings</option>
                   <option value="arrange">Arrange layout only</option>
                 </select>
                 <span className="field-hint">
@@ -1282,7 +1333,7 @@ export function WorkflowsView(): React.JSX.Element {
                 <label className="generator-label" htmlFor="gen-goal">
                   {assistanceBase === null
                     ? 'Describe what you want to do'
-                    : 'What to improve (optional)'}
+                    : 'What should change? (optional)'}
                 </label>
                 <span
                   className="field-hint"
@@ -1294,6 +1345,7 @@ export function WorkflowsView(): React.JSX.Element {
               </div>
               <textarea
                 id="gen-goal"
+                ref={requestInput}
                 className="textarea generator-input"
                 rows={4}
                 placeholder={
@@ -1362,7 +1414,7 @@ export function WorkflowsView(): React.JSX.Element {
                       ? '✦ Generate'
                       : assistanceMode === 'arrange'
                         ? 'Preview arrangement'
-                        : 'Preview improvements'}
+                        : 'Preview changes'}
                 </button>
               </div>
               <p className="field-hint generator-note">
@@ -1504,19 +1556,7 @@ export function WorkflowsView(): React.JSX.Element {
                   </div>
                 )}
               </details>
-              {genError !== null && (
-                <Notice
-                  variant="error"
-                  eventId={genErrorEvent}
-                  style={{ marginTop: 8 }}
-                  onDismiss={() => {
-                    setGenError(null);
-                  }}
-                  dismissLabel="Dismiss generation error"
-                >
-                  <span>{genError}</span>
-                </Notice>
-              )}
+              {preview === null && generationError}
               {generating && (
                 <div className="generation-progress" role="status" aria-live="polite">
                   <span className="generation-spinner" aria-hidden="true" />
@@ -1535,210 +1575,203 @@ export function WorkflowsView(): React.JSX.Element {
                   </div>
                 </div>
               )}
-              {(lastGenError !== null ||
-                (preview !== null && preview.blocking.length > 0)) && (
+              {preview === null && lastGenError !== null && (
                 <div className="generator-row" style={{ alignItems: 'flex-end' }}>
-                  <div
-                    className="field"
-                    style={{ marginBottom: 0, flex: 1, minWidth: 220 }}
-                  >
-                    <label className="field-label" htmlFor="gen-repair-hint">
-                      Repair hint (sent with the blocking items)
-                    </label>
-                    <input
-                      id="gen-repair-hint"
-                      className="input generator-profile"
-                      placeholder="e.g. use agent nodes instead of shell commands…"
-                      value={repairHint}
-                      onChange={(e) => {
-                        setRepairHint(e.target.value);
-                      }}
-                    />
-                  </div>
-                  <button
-                    className="btn"
-                    disabled={generating || acceptingPreview}
-                    title="Send the failure + your hint back to the AI for another attempt (max 3 rounds)"
-                    onClick={startRepair}
-                  >
-                    {repairRound > 0
-                      ? `Ask AI to fix (round ${String(repairRound + 1)}/3)`
-                      : 'Ask AI to fix it'}
-                  </button>
+                  {repairHintField}
+                  {repairButton}
                 </div>
               )}
             </div>
-            {preview !== null && (
-              <Notice
-                inline
-                variant="warn"
-                className="preview-scroll"
-                style={{ marginTop: 12 }}
+          </div>
+          {preview !== null && (
+            <div className="generation-review">
+              <h2
+                className="generation-review-title"
+                ref={reviewTitle}
+                tabIndex={-1}
+                title={preview.proposalName}
               >
-                <strong>Proposed: {preview.proposalName}</strong>
-                {assistanceBase !== null && (
-                  <details className="preview-details" open>
-                    <summary>Review changes to the current workflow</summary>
-                    <pre className="log-block" style={{ maxHeight: 260 }}>
-                      {assistanceChanges(assistanceBase, preview.workflow)}
-                    </pre>
-                  </details>
-                )}
-                <p className="preview-summary">
-                  {summarizeGenerationExplanation(preview.explanation) ||
-                    'Review the proposed steps and required setup before accepting.'}
-                </p>
-                {preview.explanation.length > 220 && (
-                  <details className="preview-details">
-                    <summary>Read full generator explanation</summary>
-                    <p>{preview.explanation}</p>
-                  </details>
-                )}
-                <div className="tool-version">
-                  {preview.workflow.nodes.length} steps · {preview.riskLabels.length} risk
-                  {preview.riskLabels.length === 1 ? '' : 's'} ·{' '}
-                  {preview.riskyNodes.length} steps can execute tools
-                </div>
-                {preview.riskLabels.length > 0 && (
-                  <details className="preview-details">
-                    <summary>Review risks and executable steps</summary>
-                    <p>{preview.riskLabels.join(' · ')}</p>
-                    <p>{preview.riskyNodes.join(' · ')}</p>
-                  </details>
-                )}
-                {preview.blocking.length > 0 && (
-                  <Notice
-                    inline
-                    variant="error"
-                    className="blocked-scroll"
-                    style={{ marginTop: 8 }}
-                  >
-                    <strong>
-                      ⚠ Blocked ({preview.blocking.length}) — resolve or ask the AI to
-                      fix:
-                    </strong>
-                    <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                      {preview.blocking.map((b, i) => (
-                        <li key={`${String(i)}-${b.slice(0, 24)}`}>{b}</li>
-                      ))}
-                    </ol>
-                  </Notice>
-                )}
-                {preview.setupNeeded.length > 0 && (
-                  <div style={{ marginTop: 8 }}>
-                    <strong className="field-hint">
-                      Before running, complete setup ({preview.setupNeeded.length}):
-                    </strong>
-                    <ul className="preview-checklist">
-                      {preview.setupNeeded.map((s, i) => (
-                        <li key={`${String(i)}-${s.slice(0, 24)}`}>{s}</li>
-                      ))}
-                    </ul>
+                Proposed: {preview.proposalName}
+              </h2>
+              <section
+                className="generation-review-body"
+                aria-label="Proposal details"
+                tabIndex={0}
+              >
+                {generationError}
+                <Notice inline variant="warn">
+                  {refinementChanges !== null && (
+                    <section
+                      className="preview-details"
+                      aria-label="Changes to this workflow"
+                    >
+                      <strong>Changes to this workflow</strong>
+                      {refinementChanges.summary.length > 0 ? (
+                        <ul className="preview-checklist">
+                          {refinementChanges.summary.map((change) => (
+                            <li key={change.field}>{change.text}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        refinementChanges.details.length === 0 && (
+                          <p>No changes proposed.</p>
+                        )
+                      )}
+                      {refinementChanges.details.length > 0 && (
+                        <details className="preview-details">
+                          <summary>Exact changes (JSON)</summary>
+                          <pre className="log-block">
+                            {JSON.stringify(refinementChanges.details, null, 2)}
+                          </pre>
+                        </details>
+                      )}
+                    </section>
+                  )}
+                  <p className="preview-summary">
+                    {summarizeGenerationExplanation(preview.explanation) ||
+                      'Review the proposed steps and required setup before accepting.'}
+                  </p>
+                  {preview.explanation.length > 220 && (
+                    <details className="preview-details">
+                      <summary>Read full generator explanation</summary>
+                      <p>{preview.explanation}</p>
+                    </details>
+                  )}
+                  <div className="tool-version">
+                    {preview.workflow.nodes.length} steps · {preview.riskLabels.length}{' '}
+                    risk
+                    {preview.riskLabels.length === 1 ? '' : 's'} ·{' '}
+                    {preview.riskyNodes.length} steps can execute tools
                   </div>
-                )}
-                {preview.repairs.length > 0 && (
+                  {preview.riskLabels.length > 0 && (
+                    <details className="preview-details">
+                      <summary>Review risks and executable steps</summary>
+                      <p>{preview.riskLabels.join(' · ')}</p>
+                      <p>{preview.riskyNodes.join(' · ')}</p>
+                    </details>
+                  )}
+                  {preview.blocking.length > 0 && (
+                    <>
+                      <Notice inline variant="error" style={{ marginTop: 8 }}>
+                        <strong>
+                          ⚠ Blocked ({preview.blocking.length}) — resolve or ask the AI to
+                          fix:
+                        </strong>
+                        <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                          {preview.blocking.map((b, i) => (
+                            <li key={`${String(i)}-${b.slice(0, 24)}`}>{b}</li>
+                          ))}
+                        </ol>
+                      </Notice>
+                      {repairHintField}
+                    </>
+                  )}
+                  {preview.setupNeeded.length > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      <strong className="field-hint">
+                        Before running, complete setup ({preview.setupNeeded.length}):
+                      </strong>
+                      <ul className="preview-checklist">
+                        {preview.setupNeeded.map((s, i) => (
+                          <li key={`${String(i)}-${s.slice(0, 24)}`}>{s}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {preview.repairs.length > 0 && (
+                    <details style={{ marginTop: 8 }}>
+                      <summary className="field-hint" style={{ cursor: 'pointer' }}>
+                        Compiler notes and auto-fixes ({preview.repairs.length})
+                      </summary>
+                      <ul className="preview-checklist">
+                        {preview.repairs.map((r, i) => (
+                          <li key={`${String(i)}-${r.slice(0, 24)}`}>{r}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  {preview.unavailable.length > 0 && (
+                    <div className="tool-version" style={{ marginTop: 8 }}>
+                      Missing: {preview.unavailable.join('; ')}
+                    </div>
+                  )}
                   <details style={{ marginTop: 8 }}>
                     <summary className="field-hint" style={{ cursor: 'pointer' }}>
-                      Compiler notes and auto-fixes ({preview.repairs.length})
+                      Proposed steps ({preview.workflow.nodes.length})
                     </summary>
-                    <ul className="preview-checklist">
-                      {preview.repairs.map((r, i) => (
-                        <li key={`${String(i)}-${r.slice(0, 24)}`}>{r}</li>
-                      ))}
-                    </ul>
+                    <ol className="preview-steps">
+                      {preview.workflow.nodes.map((n) => {
+                        const detail = describeGeneratedStep(n, profiles);
+                        return (
+                          <li key={n.id}>
+                            <span className="status-pill status-paused">{n.type}</span>{' '}
+                            {n.label ?? n.id}
+                            {detail !== '' && (
+                              <span className="preview-step-detail" title={detail}>
+                                {detail}
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ol>
                   </details>
-                )}
-                {preview.unavailable.length > 0 && (
-                  <div className="tool-version" style={{ marginTop: 8 }}>
-                    Missing: {preview.unavailable.join('; ')}
-                  </div>
-                )}
-                <details style={{ marginTop: 8 }}>
-                  <summary className="field-hint" style={{ cursor: 'pointer' }}>
-                    Proposed steps ({preview.workflow.nodes.length})
-                  </summary>
-                  <ol className="preview-steps">
-                    {preview.workflow.nodes.map((n) => {
-                      const detail = describeGeneratedStep(n, profiles);
-                      return (
-                        <li key={n.id}>
-                          <span className="status-pill status-paused">{n.type}</span>{' '}
-                          {n.label ?? n.id}
-                          {detail !== '' && (
-                            <span className="preview-step-detail" title={detail}>
-                              {detail}
-                            </span>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </details>
-                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                  {(() => {
-                    const roleMsgs = new Set(
-                      preview.unmappedRoles.map(roleMappingMessage),
-                    );
-                    const hard = preview.blocking.filter((b) => !roleMsgs.has(b));
-                    const autoCreatable = preview.unmappedRoles.length;
-                    return (
-                      <button
-                        className="btn btn-primary"
-                        disabled={hard.length > 0 || acceptingPreview}
-                        title={
-                          hard.length > 0
-                            ? 'Resolve the blocking items above (or ask the AI to fix them)'
-                            : autoCreatable > 0
-                              ? 'Missing role profiles are created automatically, then the workflow opens on the canvas'
-                              : 'Open the workflow on the canvas for editing'
-                        }
-                        onClick={acceptPreview}
-                      >
-                        {acceptingPreview
-                          ? 'Applying…'
-                          : hard.length > 0
-                            ? 'Accept & edit'
-                            : autoCreatable > 0
-                              ? `Create ${String(autoCreatable)} profile${autoCreatable === 1 ? '' : 's'} & accept`
-                              : assistanceBase === null
-                                ? 'Accept & edit'
-                                : 'Apply reviewed changes'}
-                      </button>
-                    );
-                  })()}
-                  {preview.blocking.length > 0 && (
-                    <button
-                      className="btn"
-                      disabled={generating || acceptingPreview}
-                      title="Send the blocking items + your hint back to the AI (max 3 rounds)"
-                      onClick={startRepair}
-                    >
-                      Ask AI to fix
-                      {repairRound > 0 ? ` (round ${String(repairRound + 1)}/3)` : ''}
-                    </button>
+                  {refinementChanges === null && (
+                    <details className="preview-details">
+                      <summary>Exact draft (JSON)</summary>
+                      <pre className="log-block">
+                        {JSON.stringify(preview.workflow, null, 2)}
+                      </pre>
+                    </details>
                   )}
-                  <button
-                    className="btn"
-                    disabled={acceptingPreview}
-                    onClick={() => generateFromGoal()}
-                  >
-                    Retry
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    disabled={acceptingPreview}
-                    onClick={discardPreview}
-                  >
-                    Discard
-                  </button>
-                </div>
-                <span className="field-hint">
-                  Never auto-runs. Review every proposed step before applying it to the
-                  canvas.
-                </span>
-              </Notice>
-            )}
-          </div>
+                </Notice>
+              </section>
+              <div className="modal-actions generation-review-actions">
+                <button
+                  className="btn btn-ghost"
+                  disabled={acceptingPreview}
+                  onClick={discardPreview}
+                >
+                  Edit request
+                </button>
+                <button
+                  className="btn"
+                  disabled={acceptingPreview}
+                  onClick={() => generateFromGoal()}
+                >
+                  Retry
+                </button>
+                {preview.blocking.length > 0 && repairButton}
+                {(() => {
+                  const roleMsgs = new Set(preview.unmappedRoles.map(roleMappingMessage));
+                  const hard = preview.blocking.filter((b) => !roleMsgs.has(b));
+                  const autoCreatable = preview.unmappedRoles.length;
+                  return (
+                    <button
+                      className="btn btn-primary"
+                      disabled={hard.length > 0 || acceptingPreview}
+                      title={
+                        hard.length > 0
+                          ? 'Resolve the blocking items above (or ask the AI to fix them)'
+                          : autoCreatable > 0
+                            ? 'Missing role profiles are created automatically, then the workflow opens on the canvas'
+                            : 'Open the workflow on the canvas for editing'
+                      }
+                      onClick={acceptPreview}
+                    >
+                      {acceptingPreview
+                        ? 'Applying…'
+                        : hard.length === 0 && autoCreatable > 0
+                          ? `Create ${String(autoCreatable)} profile${autoCreatable === 1 ? '' : 's'} & accept`
+                          : assistanceBase === null
+                            ? 'Accept & edit'
+                            : 'Apply reviewed changes'}
+                    </button>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
         </Modal>
       )}
       {showSamples && (

@@ -830,7 +830,7 @@ function ModelCatalog({
                   </span>
                 )}
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div className="model-add-row">
               <input
                 className="input"
                 value={drafts[adapter] ?? ''}

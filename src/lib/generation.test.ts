@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyAssistancePreview,
+  assistanceChanges,
   defaultDrafter,
   drafterOptions,
   drafterValue,
@@ -13,6 +14,7 @@ import {
   summarizeGenerationExplanation,
 } from './generation';
 import { BUILTIN_ADAPTERS } from './agents';
+import { CURRENT_SCHEMA_VERSION, type Workflow, type WorkflowNode } from './workflow';
 
 describe('resolveGeneratorProfile', () => {
   it('prefers the workflowGenerator role on the requested adapter', () => {
@@ -320,6 +322,166 @@ describe('who drafts a workflow', () => {
     expect(defaultDrafter([], [], 'generate')).toEqual({
       kind: 'new',
       adapter: 'claude',
+    });
+  });
+});
+
+describe('assistanceChanges', () => {
+  it('ignores reordered settings and avoids reporting a rename to the same label', () => {
+    const step: WorkflowNode = {
+      id: 'work',
+      type: 'agent',
+      position: { x: 0, y: 0 },
+      config: { prompt: 'Write', agentProfileId: 'writer', workingDir: '/project' },
+    };
+    const base: Workflow = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      id: 'example',
+      name: 'Example',
+      nodes: [step],
+      edges: [],
+      defaults: { repoDir: '/project', branch: 'main' },
+    };
+    const proposed: Workflow = {
+      ...base,
+      defaults: { branch: 'main', repoDir: '/project' },
+      nodes: [
+        {
+          ...step,
+          label: 'AI Agent',
+          config: { workingDir: '/project', agentProfileId: 'writer', prompt: 'Write' },
+        },
+      ],
+    };
+    expect(assistanceChanges(base, proposed)).toEqual({
+      summary: [],
+      details: [{ field: 'work.label', before: null, after: 'AI Agent' }],
+    });
+    const config = { workingDir: '/project', prompt: 'Review', agentProfileId: 'writer' };
+    Reflect.set(config, 'timeoutSecs', undefined);
+    expect(
+      assistanceChanges(base, { ...base, nodes: [{ ...step, config }] }).summary,
+    ).toEqual([{ field: 'work.config', text: 'Change the prompt for “AI Agent”' }]);
+  });
+
+  it.each([
+    {
+      type: 'agent',
+      before: { prompt: 'Draft the note', agentProfileId: 'writer' },
+      after: { prompt: 'Check the note', agentProfileId: 'reviewer' },
+      expected: 'Change the prompt and other settings for “Work”',
+    },
+    {
+      type: 'command',
+      before: { executable: 'pnpm', args: ['test'], workingDir: 'old' },
+      after: { executable: 'pnpm', args: ['lint'], workingDir: 'new' },
+      expected: 'Change the command and other settings for “Work”',
+    },
+  ] satisfies {
+    type: WorkflowNode['type'];
+    before: WorkflowNode['config'];
+    after: WorkflowNode['config'];
+    expected: string;
+  }[])('calls out mixed edits to a $type step', ({ type, before, after, expected }) => {
+    const step: WorkflowNode = {
+      id: 'work',
+      type,
+      label: 'Work',
+      position: { x: 0, y: 0 },
+      config: before,
+    };
+    const base: Workflow = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      id: 'example',
+      name: 'Example',
+      nodes: [step],
+      edges: [],
+    };
+    const proposed = { ...base, nodes: [{ ...step, config: after }] };
+    expect(assistanceChanges(base, proposed)).toEqual({
+      summary: [{ field: 'work.config', text: expected }],
+      details: [{ field: 'work.config', before, after }],
+    });
+  });
+
+  it('names prompts, commands and added step types while grouping layout moves', () => {
+    const draft: WorkflowNode = {
+      id: 'draft',
+      type: 'agent',
+      label: 'Draft',
+      position: { x: 0, y: 0 },
+      config: { prompt: 'Draft the note' },
+    };
+    const check: WorkflowNode = {
+      id: 'check',
+      type: 'command',
+      label: 'Check',
+      position: { x: 0, y: 100 },
+      config: { executable: 'pnpm', args: ['test'] },
+    };
+    const base: Workflow = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      id: 'example',
+      name: 'Example',
+      nodes: [draft, check],
+      edges: [{ id: 'draft-check', source: 'draft', target: 'check' }],
+    };
+    const proposed: Workflow = {
+      ...base,
+      nodes: [
+        {
+          ...draft,
+          label: 'Write note',
+          position: { x: 0, y: 40 },
+          config: { prompt: 'Draft a short note' },
+        },
+        {
+          ...check,
+          position: { x: 0, y: 160 },
+          config: { executable: 'pnpm', args: ['lint'] },
+        },
+        {
+          id: 'approve',
+          type: 'approval',
+          label: 'Review',
+          position: { x: 0, y: 260 },
+          config: {},
+        },
+        {
+          id: 'publish',
+          type: 'command',
+          position: { x: 0, y: 360 },
+          config: { executable: 'echo' },
+        },
+      ],
+      edges: [...base.edges, { id: 'check-approve', source: 'check', target: 'approve' }],
+    };
+    const result = assistanceChanges(base, proposed);
+    expect(result.summary.map(({ text }) => text)).toEqual([
+      'Rename “Draft” to “Write note”',
+      'Change the prompt for “Write note”',
+      'Change the command for “Check”',
+      'Add “Review” (Human Approval)',
+      'Add CLI / Command',
+      'Change step connections',
+      'Move 2 steps on the canvas',
+    ]);
+    expect(result.details).toContainEqual({
+      field: 'check.config',
+      before: { executable: 'pnpm', args: ['test'] },
+      after: { executable: 'pnpm', args: ['lint'] },
+    });
+    expect(result.details.map(({ field }) => field)).toEqual(
+      expect.arrayContaining([
+        'draft.config',
+        'draft.position',
+        'check.position',
+        'edges',
+      ]),
+    );
+    expect(assistanceChanges(base, structuredClone(base))).toEqual({
+      summary: [],
+      details: [],
     });
   });
 });

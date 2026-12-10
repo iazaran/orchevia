@@ -72,6 +72,17 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   expect(useAppStore.getState().view).toBe('templates');
 });
 
+it('takes a new user straight to the account-free First Workflow template', () => {
+  seed();
+  useAppStore.setState({ runs: [] });
+  render(<HomeView />);
+  const setup = screen.getByRole('region', { name: /Get set up/ });
+  fireEvent.click(within(setup).getByRole('button', { name: 'Try First Workflow' }));
+  expect(useAppStore.getState().templateDomain).toBe('start');
+  expect(useAppStore.getState().templateQuery).toBe('First Workflow');
+  expect(useAppStore.getState().view).toBe('templates');
+});
+
 it('lists what needs you, the setup left and recent work', () => {
   seed();
   render(<HomeView />);

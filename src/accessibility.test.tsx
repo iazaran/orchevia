@@ -471,7 +471,7 @@ describe('Workflows view', () => {
       const more = button('More workflow actions');
       await checkDialog(user, more, 'Sample workflows', 'Samples…');
       await checkDialog(user, button('✦ Generate'), 'Generate workflow');
-      await checkDialog(user, button('✦ Assist'), 'Assist workflow');
+      await checkDialog(user, button('✦ Refine'), 'Refine workflow');
       await checkDialog(user, more, 'Save workflow as template', 'Save as template');
       await checkDialog(user, more, 'Edit workflow as JSON', 'Edit as JSON');
       await checkDialog(user, more, 'Usage limits', 'Usage limits');

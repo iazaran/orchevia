@@ -354,6 +354,13 @@ test('macOS apps are signed as a whole and checked before they ship', () => {
   );
 });
 
+test('Linux release packages keep the Ubuntu 24.04 build baseline', () => {
+  assert.match(
+    readFileSync('.github/workflows/release.yml', 'utf8'),
+    /- os: ubuntu-24\.04\n\s+arch: x86_64\n\s+target: ''\n\s+bundles: deb,appimage\n/,
+  );
+});
+
 test('Linux packages are launched before they ship', () => {
   const release = readFileSync('.github/workflows/release.yml', 'utf8');
   const verify = release.indexOf('- name: Verify the Linux packages launch');

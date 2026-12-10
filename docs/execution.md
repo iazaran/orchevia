@@ -274,6 +274,19 @@ inspectable, but cannot supply actual spend, actionable findings or verified
 playbook commands. Fixtures verify the supplied scenario, not real tool behavior.
 The browser follows these routing scenarios but does not prove native concurrency.
 
+## Backing up workflows and run history
+
+In **More → Import / Export**, choose **Export** and **Orchevia Simple JSON**
+to move a workflow definition between profiles. A desktop backup also needs the
+app-data folder. Quit Orchevia before copying or restoring it so SQLite and its
+journal files stay together.
+On Linux the folder is `dev.orchevia.app` under `$XDG_DATA_HOME`, which defaults
+to `~/.local/share`. On macOS it is `~/Library/Application Support/dev.orchevia.app`.
+
+Copy the workspace folder separately to keep files that runs made there. Its path
+is shown in **Settings → Tools & folders → Workspace**. Restore the folders with
+Orchevia closed, then open the app and check your workflows, settings and history.
+
 ## Recovering failed runs
 
 Select a failed run and choose **Recover failed run**. Review a choice for every
