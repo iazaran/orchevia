@@ -27,6 +27,38 @@ const execute = (script, options = {}) =>
     encoding: 'utf8',
     ...options,
   });
+
+test('Pages refreshes package indexes before installing apt-utils in both jobs', () => {
+  const pages = '.github/workflows/pages.yml';
+  for (const step of [
+    'Install APT tools for validation',
+    'Install APT tools for deployment',
+  ]) {
+    const setup = runBlock(pages, step);
+    const missing = execute(`
+      command() { return 1; }
+      sudo() {
+        case "$*" in
+          'apt-get '*" update") echo update; refreshed=yes ;;
+          'apt-get '*" install -y --no-install-recommends apt-utils")
+            [[ "$refreshed" == yes ]] || return 100
+            echo install ;;
+          *) return 2 ;;
+        esac
+      }
+      ${setup}
+    `);
+    assert.equal(missing.status, 0, step);
+    assert.equal(missing.stdout, 'update\ninstall\n', step);
+    const installed = execute(`
+      command() { return 0; }
+      sudo() { return 100; }
+      ${setup}
+    `);
+    assert.equal(installed.status, 0, step);
+  }
+});
+
 const result = runBlock(
   '.github/workflows/ci.yml',
   'Require every applicable check to pass',
