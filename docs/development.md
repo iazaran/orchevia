@@ -178,7 +178,9 @@ inputs run the same build and checks for Apple Silicon in CI
 (`Desktop macOS`). On Linux, `scripts/verify-linux-app.sh` starts the app from
 the unpacked `.deb` (the program its desktop entry names) and the AppImage on an
 Xvfb display, each with an empty home folder, and requires it to open its database
-and keep running. Release installer artifacts are kept for one
+and keep running. The Linux packaging runner is pinned to Ubuntu 24.04 because
+bundled libraries inherit the runner's glibc requirements. Release installer
+artifacts are kept for one
 day (publication follows within minutes); packaging failure logs and the generated
 DMG script are retained for 7 days.
 

@@ -53,7 +53,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Build on a fixed baseline so bundled GLib and WebKitGTK keep
+          # working when the default runner moves to a newer glibc.
+          - os: ubuntu-24.04
             arch: x86_64
             target: ''
             bundles: deb,appimage
