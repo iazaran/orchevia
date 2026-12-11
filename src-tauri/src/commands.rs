@@ -2289,16 +2289,25 @@ mod tests {
             db.get_setting("usage.planShare").unwrap().as_deref(),
             Some("50")
         );
-        let plans = r#"{"claude":{"billing":"subscription","monthlyUsd":120,"name":"Max"},"codex":{"billing":"api"}}"#;
+        let plans = r#"{
+            "claude": {"billing": "subscription", "monthlyUsd": 120, "name": "Max"},
+            "codex": {"billing": "api"},
+            "gemini": {"billing": "api"},
+            "cli-ollama": {"billing": "free"}
+        }"#;
         super::set_setting_for_db(&db, "usage.plans", plans).unwrap();
         for invalid in [
             "not json",
-            r#"{"gemini":{"billing":"api"}}"#,
+            r#"{"custom":{"billing":"api"}}"#,
             r#"{"claude":{"billing":"subscription"}}"#,
             r#"{"claude":{"billing":"subscription","monthlyUsd":-1}}"#,
             r#"{"codex":{"billing":"api","monthlyUsd":20}}"#,
+            r#"{"cli-ollama":{"billing":"free","monthlyUsd":20}}"#,
         ] {
-            assert!(super::set_setting_for_db(&db, "usage.plans", invalid).is_err());
+            assert!(
+                super::set_setting_for_db(&db, "usage.plans", invalid).is_err(),
+                "invalid plan was accepted ({invalid})"
+            );
         }
         assert_eq!(
             db.get_setting("usage.plans").unwrap().as_deref(),
