@@ -24,3 +24,9 @@ setup. Open its plan from AI agents and save a billing mode. Remove the CLI from
 the test environment, refresh detection and verify the profile remains
 editable. Restore the CLI and refresh again. In Usage & costs, filter to a
 preset and confirm that its plan receives only that preset's attempts.
+
+The catalog shows setup actions and saved profile details in separate areas.
+Usage & costs gives plan estimates and reported API value separate cards and
+links directly to plan settings. Workflow drafts show the proposed steps on
+first open, while refinements lead with the changes. Runs puts the full report
+action at the top for both template-based and custom workflows.

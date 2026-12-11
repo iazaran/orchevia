@@ -38,6 +38,8 @@ import {
   validateUsageSetting,
 } from '../lib/usage';
 import { SettingsHeader } from './SettingsView';
+import { BrandIcon } from './BrandIcon';
+import { Icon } from './Icon';
 import { useAppStore } from '../store';
 import { Segmented } from './Segmented';
 
@@ -380,6 +382,30 @@ function CoveredValue({
   return <span>{text}</span>;
 }
 
+function UsageMetric({
+  label,
+  value,
+  detail,
+  title,
+  featured,
+}: {
+  label: string;
+  value: React.ReactNode;
+  detail?: React.ReactNode;
+  title?: string | undefined;
+  featured?: boolean;
+}): React.JSX.Element {
+  return (
+    <div className={`usage-card${featured === true ? ' usage-card-primary' : ''}`}>
+      <div className="usage-card-label">{label}</div>
+      <div className="usage-card-value" title={title}>
+        {value}
+      </div>
+      {detail !== undefined && <div className="usage-card-sub">{detail}</div>}
+    </div>
+  );
+}
+
 type BreakdownTab = 'workflow' | 'profile' | 'model';
 const BREAKDOWN_TABS: [BreakdownTab, string][] = [
   ['workflow', 'Workflow'],
@@ -630,23 +656,18 @@ export function UsageView(): React.JSX.Element {
         }
       />
       <div className="view usage-view">
-        <p className="field-hint section-hint" style={{ marginTop: 0 }}>
-          Estimated cost follows the plans you enter below; API value is what
-          pay-as-you-go pricing would charge for the same tokens. Orchevia cannot see your
-          remaining quota.
-        </p>
-        <details className="field-hint usage-about">
-          <summary>What each figure means</summary>
-          <p>
-            Dates group by UTC day; your display timezone is {summary.timezone || 'UTC'}.
-            Dry runs never contribute to consumption totals. History aggregates over every
-            stored run, not just the recent Runs list. API value is the dollar figure the
-            CLI itself reports at pay-as-you-go prices — on a monthly plan it is the value
-            you got, not money spent. Estimated cost spreads each plan&apos;s monthly fee
-            over the days its CLI ran agents here. Missing reports are unknown, not zero;
-            reused and simulated results are not new consumption.
-          </p>
-        </details>
+        <div className="usage-intro">
+          <div>
+            <h2>Usage &amp; costs</h2>
+            <p className="field-hint">
+              Track agent activity and estimate costs from your plans.
+            </p>
+          </div>
+          <a className="btn btn-ghost" href="#usage-plans">
+            <Icon name="usage" size={15} />
+            Your plans
+          </a>
+        </div>
         <section aria-label="Filters" className="usage-filters-section">
           <div className="usage-filter-actions">
             <Segmented
@@ -802,45 +823,34 @@ export function UsageView(): React.JSX.Element {
           </Notice>
         ) : (
           <>
-            <section aria-label="Overview" className="usage-cards">
-              <div className="usage-card">
-                <div className="usage-card-value">{formatCount(totals.runs)}</div>
-                <div className="usage-card-label">Workflow runs</div>
+            <section aria-labelledby="usage-overview-title" className="usage-overview">
+              <div className="usage-section-head">
+                <h2 id="usage-overview-title">Overview</h2>
+                <span className="field-hint">Grouped by UTC day</span>
               </div>
-              <div className="usage-card">
-                <div className="usage-card-value">
-                  {formatCount(totals.agentAttempts)}
-                </div>
-                <div className="usage-card-label">
-                  Agent attempts
-                  <span className="usage-card-sub">
-                    {formatCount(totals.failedAttempts)} failed ·{' '}
-                    {formatCount(totals.retriedAttempts)} retried
-                  </span>
-                </div>
-              </div>
-              <div className="usage-card usage-card-primary">
-                <div
-                  className="usage-card-value"
+              <div className="usage-cards usage-key-metrics">
+                <UsageMetric
+                  label="Estimated cost"
+                  featured
                   title={
                     cost.totalUsd === null ? undefined : formatUsdExact(cost.totalUsd)
                   }
-                >
-                  {cost.totalUsd !== null
-                    ? formatUsd(cost.totalUsd)
-                    : !plansEntered
-                      ? 'Not set'
-                      : cost.lines.length === 0
-                        ? '—'
-                        : 'Unknown'}
-                  {cost.totalUsd !== null && !cost.complete && (
-                    <span className="coverage-flag"> partial</span>
-                  )}
-                </div>
-                <div className="usage-card-label">
-                  Estimated cost
-                  <span className="usage-card-sub">
-                    {!plansEntered ? (
+                  value={
+                    <>
+                      {cost.totalUsd !== null
+                        ? formatUsd(cost.totalUsd)
+                        : !plansEntered
+                          ? 'Not set'
+                          : cost.lines.length === 0
+                            ? '—'
+                            : 'Unknown'}
+                      {cost.totalUsd !== null && !cost.complete && (
+                        <span className="coverage-flag"> partial</span>
+                      )}
+                    </>
+                  }
+                  detail={
+                    !plansEntered ? (
                       <a href="#usage-plans">Enter your plans to see it</a>
                     ) : cost.lines.length === 0 ? (
                       'No agent work in this range'
@@ -848,97 +858,89 @@ export function UsageView(): React.JSX.Element {
                       'On your plans, for the days they were used'
                     ) : (
                       planCostGap(cost)
-                    )}
-                  </span>
-                </div>
-              </div>
-              <div className="usage-card">
-                <div
-                  className="usage-card-value"
+                    )
+                  }
+                />
+                <UsageMetric
+                  label="API value"
                   title={
                     totals.reportedUsdAttempts > 0
                       ? formatUsdExact(totals.reportedUsd)
                       : undefined
                   }
-                >
-                  {totals.reportedUsdAttempts > 0
-                    ? formatUsd(totals.reportedUsd)
-                    : 'Unknown'}
-                </div>
-                <div className="usage-card-label">
-                  API value
-                  <span className="usage-card-sub">
-                    Pay-as-you-go price the CLI reports ·{' '}
-                    {formatCount(totals.reportedUsdAttempts)}/
-                    {formatCount(totals.agentAttempts)} reports
-                    {cost.complete &&
-                      cost.totalUsd !== null &&
-                      cost.totalUsd > 0 &&
-                      totals.reportedUsdAttempts > 0 &&
-                      totals.reportedUsdAttempts === totals.agentAttempts && (
-                        <> · {valueMultiple(totals.reportedUsd, cost.totalUsd)}</>
-                      )}
-                  </span>
-                </div>
+                  value={
+                    totals.reportedUsdAttempts > 0
+                      ? formatUsd(totals.reportedUsd)
+                      : 'Unknown'
+                  }
+                  detail={
+                    <>
+                      CLI estimates · {formatCount(totals.reportedUsdAttempts)}/
+                      {formatCount(totals.agentAttempts)} reports
+                      {cost.complete &&
+                        cost.totalUsd !== null &&
+                        cost.totalUsd > 0 &&
+                        totals.reportedUsdAttempts > 0 &&
+                        totals.reportedUsdAttempts === totals.agentAttempts && (
+                          <> · {valueMultiple(totals.reportedUsd, cost.totalUsd)}</>
+                        )}
+                    </>
+                  }
+                />
+                <UsageMetric label="Workflow runs" value={formatCount(totals.runs)} />
+                <UsageMetric
+                  label="Agent attempts"
+                  value={formatCount(totals.agentAttempts)}
+                  detail={`${formatCount(totals.failedAttempts)} failed · ${formatCount(totals.retriedAttempts)} retried`}
+                />
               </div>
-              <div className="usage-card">
-                <div className="usage-card-value">
-                  <CoveredValue
-                    value={totals.observedToolCalls}
-                    reported={totals.coverage.toolCalls}
-                    attempts={totals.agentAttempts}
-                    format={formatCount}
+              <div className="usage-cards usage-activity-metrics">
+                {[
+                  {
+                    label: 'Observed tool calls',
+                    count: totals.observedToolCalls,
+                    reported: totals.coverage.toolCalls,
+                  },
+                  {
+                    label: 'Observed subagents',
+                    count: totals.observedSubagents,
+                    reported: totals.coverage.subagents,
+                  },
+                ].map(({ label, count, reported }) => (
+                  <UsageMetric
+                    key={label}
+                    label={label}
+                    value={
+                      <CoveredValue
+                        value={count}
+                        reported={reported}
+                        attempts={totals.agentAttempts}
+                        format={formatCount}
+                      />
+                    }
+                    detail={`${formatCount(reported)}/${formatCount(totals.agentAttempts)} attempts reported`}
                   />
-                </div>
-                <div className="usage-card-label">
-                  Observed tool calls
-                  <span className="usage-card-sub">
-                    {formatCount(totals.coverage.toolCalls)}/
-                    {formatCount(totals.agentAttempts)} attempts reported
-                  </span>
-                </div>
+                ))}
+                <UsageMetric
+                  label="Reused results"
+                  value={formatCount(totals.reusedResults)}
+                  detail={`${formatCount(totals.simulatedResults)} simulated · no new usage`}
+                />
               </div>
-              <div className="usage-card">
-                <div className="usage-card-value">
-                  <CoveredValue
-                    value={totals.observedSubagents}
-                    reported={totals.coverage.subagents}
-                    attempts={totals.agentAttempts}
-                    format={formatCount}
-                  />
-                </div>
-                <div className="usage-card-label">
-                  Observed subagents
-                  <span className="usage-card-sub">
-                    {formatCount(totals.coverage.subagents)}/
-                    {formatCount(totals.agentAttempts)} attempts reported
-                  </span>
-                </div>
-              </div>
-              <div className="usage-card">
-                <div className="usage-card-value">
-                  {formatCount(totals.reusedResults)}
-                </div>
-                <div className="usage-card-label">
-                  Reused results
-                  <span className="usage-card-sub">
-                    {formatCount(totals.simulatedResults)} simulated · neither charged as
-                    new work
-                  </span>
-                </div>
-              </div>
+              <details className="field-hint usage-about">
+                <summary>How these totals are counted</summary>
+                <p>
+                  Your display timezone is {summary.timezone || 'UTC'}. Estimated cost
+                  allocates your plan fees over days with agent work. API value comes from
+                  the CLI&apos;s report. Reused, simulated and dry-run results add no new
+                  consumption. Missing dollar reports for{' '}
+                  {formatCount(totals.unknownUsdAttempts)}{' '}
+                  {totals.unknownUsdAttempts === 1 ? 'attempt' : 'attempts'}. Unknown
+                  provider or model for {formatCount(totals.unknownModelAttempts)}{' '}
+                  {totals.unknownModelAttempts === 1 ? 'attempt' : 'attempts'}.
+                </p>
+              </details>
             </section>
-            <details className="field-hint usage-about">
-              <summary>How these totals are counted</summary>
-              <p>
-                Attempts missing a USD report stay unknown, never zero (
-                {formatCount(totals.unknownUsdAttempts)} here).{' '}
-                {formatCount(totals.unknownModelAttempts)} attempts predate provider
-                identity and stay legacy unknown. Reused and simulated results are not new
-                consumption. Workflow-run counts are execution counts, not completed PR or
-                ticket counts.
-              </p>
-            </details>
             {!plansEntered && settingsLoaded && (
               <Notice inline>
                 <a href="#usage-plans">Enter your plans</a> to estimate what your agent
@@ -1449,7 +1451,12 @@ export function UsageView(): React.JSX.Element {
             </section>
           </>
         )}
-        <section aria-label="Your plans" id="usage-plans">
+        <section
+          aria-label="Your plans"
+          id="usage-plans"
+          className="usage-plans"
+          tabIndex={-1}
+        >
           <h2>Your plans</h2>
           <p className="field-hint section-hint">
             Enter the fee on your monthly bill, choose pay per use, or mark a CLI as free
@@ -1510,74 +1517,87 @@ export function UsageView(): React.JSX.Element {
               const suggestions = PLAN_NAME_SUGGESTIONS[provider] ?? [];
               return (
                 <div className="usage-plan-row" key={provider} id={section} tabIndex={-1}>
-                  <div className="field">
-                    <label className="field-label" htmlFor={`${section}-billing`}>
-                      {label}
-                    </label>
-                    <select
-                      id={`${section}-billing`}
-                      className="input"
-                      value={entry.billing}
-                      onChange={(e) => {
-                        const billing = e.target.value;
-                        setPlanField(provider, {
-                          billing:
-                            billing === 'subscription' ||
-                            billing === 'api' ||
-                            billing === 'free'
-                              ? billing
-                              : '',
-                          ...(billing === 'subscription' ? {} : { name: '', amount: '' }),
-                        });
-                      }}
-                    >
-                      <option value="">Not set</option>
-                      <option value="subscription">Monthly plan</option>
-                      <option value="api">Pay per use</option>
-                      <option value="free">Free / local</option>
-                    </select>
+                  <div className="usage-plan-identity">
+                    <BrandIcon
+                      kind="cli"
+                      id={provider.replace(/^cli-/, '')}
+                      name={label}
+                      size={32}
+                    />
+                    <label htmlFor={`${section}-billing`}>{label}</label>
                   </div>
-                  {entry.billing === 'subscription' && (
-                    <>
-                      <div className="field">
-                        <label className="field-label" htmlFor={`${section}-name`}>
-                          Plan name (optional)
-                        </label>
-                        <input
-                          id={`${section}-name`}
-                          className="input"
-                          list={`${section}-names`}
-                          value={entry.name}
-                          placeholder={suggestions[0]}
-                          onChange={(e) =>
-                            setPlanField(provider, { name: e.target.value })
-                          }
-                        />
-                        <datalist id={`${section}-names`}>
-                          {suggestions.map((name) => (
-                            <option key={name} value={name} />
-                          ))}
-                        </datalist>
-                      </div>
-                      <div className="field field-narrow">
-                        <label className="field-label" htmlFor={`${section}-amount`}>
-                          You pay per month (USD)
-                        </label>
-                        <input
-                          id={`${section}-amount`}
-                          className="input"
-                          type="number"
-                          min={0}
-                          max={MAX_PLAN_MONTHLY_USD}
-                          step="any"
-                          value={entry.amount}
-                          onChange={(e) =>
-                            setPlanField(provider, { amount: e.target.value })
-                          }
-                        />
-                      </div>
-                    </>
-                  )}
+                  <div className="usage-plan-fields">
+                    <div className="field">
+                      <span className="field-label" aria-hidden="true">
+                        Billing
+                      </span>
+                      <select
+                        id={`${section}-billing`}
+                        className="input"
+                        value={entry.billing}
+                        onChange={(e) => {
+                          const billing = e.target.value;
+                          setPlanField(provider, {
+                            billing:
+                              billing === 'subscription' ||
+                              billing === 'api' ||
+                              billing === 'free'
+                                ? billing
+                                : '',
+                            ...(billing === 'subscription'
+                              ? {}
+                              : { name: '', amount: '' }),
+                          });
+                        }}
+                      >
+                        <option value="">Not set</option>
+                        <option value="subscription">Monthly plan</option>
+                        <option value="api">Pay per use</option>
+                        <option value="free">Free / local</option>
+                      </select>
+                    </div>
+                    {entry.billing === 'subscription' && (
+                      <>
+                        <div className="field">
+                          <label className="field-label" htmlFor={`${section}-name`}>
+                            Plan name (optional)
+                          </label>
+                          <input
+                            id={`${section}-name`}
+                            className="input"
+                            list={`${section}-names`}
+                            value={entry.name}
+                            placeholder={suggestions[0]}
+                            onChange={(e) =>
+                              setPlanField(provider, { name: e.target.value })
+                            }
+                          />
+                          <datalist id={`${section}-names`}>
+                            {suggestions.map((name) => (
+                              <option key={name} value={name} />
+                            ))}
+                          </datalist>
+                        </div>
+                        <div className="field field-narrow">
+                          <label className="field-label" htmlFor={`${section}-amount`}>
+                            You pay per month (USD)
+                          </label>
+                          <input
+                            id={`${section}-amount`}
+                            className="input"
+                            type="number"
+                            min={0}
+                            max={MAX_PLAN_MONTHLY_USD}
+                            step="any"
+                            value={entry.amount}
+                            onChange={(e) =>
+                              setPlanField(provider, { amount: e.target.value })
+                            }
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
                   {entry.billing === 'api' && (
                     <p className="field-hint usage-plan-note">
                       Cost is the API value the CLI reports for each attempt.
@@ -1589,7 +1609,7 @@ export function UsageView(): React.JSX.Element {
                 </div>
               );
             })}
-            <div className="usage-plan-row">
+            <div className="usage-plan-share">
               <div className="field field-narrow">
                 <label className="field-label" htmlFor="usage-share">
                   Orchevia&apos;s share (%)

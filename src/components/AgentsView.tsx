@@ -554,7 +554,7 @@ export function AgentsView(): React.JSX.Element {
           </div>
           <div>
             <dt>Directory</dt>
-            <dd>
+            <dd title={p.workingDirMode === 'profile' ? p.workingDir : undefined}>
               {p.workingDirMode === 'profile' && (p.workingDir ?? '').trim() !== ''
                 ? (p.workingDir as string)
                 : p.workingDirMode === 'profile'
@@ -640,59 +640,65 @@ export function AgentsView(): React.JSX.Element {
       create === undefined ? (agent.profiles[0]?.name ?? agent.label) : agent.label;
     return (
       <article
-        className="tool-card agent-entry"
+        className={`tool-card agent-entry${agent.profiles.length > 0 ? ' agent-entry-configured' : ''}`}
         key={agent.id}
         aria-label={accessibleName}
       >
-        <div className="agent-entry-header">
-          <BrandIcon
-            kind="cli"
-            id={agent.id.replace(/^cli-/, '')}
-            name={agent.label}
-            size={34}
-          />
-          <div className="agent-entry-title">
-            <h3>{agent.label}</h3>
-            <code title={agent.executable}>{agent.executable}</code>
+        <div className="agent-entry-top">
+          <div className="agent-entry-header">
+            <BrandIcon
+              kind="cli"
+              id={agent.id.replace(/^cli-/, '')}
+              name={agent.label}
+              size={38}
+            />
+            <div className="agent-entry-title">
+              <h3>{agent.label}</h3>
+              <div className="agent-entry-meta">
+                <code title={agent.executable}>{agent.executable}</code>
+                {agent.tool?.installed === true && agent.tool.version !== undefined && (
+                  <span className="agent-version" title={agent.tool.version}>
+                    {agent.tool.version}
+                  </span>
+                )}
+              </div>
+            </div>
+            <span className={`agent-cli-status ${statusClass}`}>{status}</span>
           </div>
-          <span className={`status-pill ${statusClass}`}>{status}</span>
-        </div>
-        {agent.profiles.length === 0 && agent.notes !== undefined && (
-          <p className="field-hint agent-entry-note">{agent.notes}</p>
-        )}
-        {agent.tool?.installed === true &&
-          (agent.tool.version !== undefined ||
-            (agent.profiles.length === 0 && agent.signIn !== undefined)) && (
-            <p className="field-hint agent-entry-note cli-card-meta">
-              {agent.tool.version !== undefined && <code>{agent.tool.version}</code>}{' '}
-              {agent.profiles.length === 0 && agent.signIn}
-            </p>
+          {agent.profiles.length === 0 && agent.notes !== undefined && (
+            <p className="field-hint agent-entry-note">{agent.notes}</p>
           )}
-        {agent.tool?.installed !== true && agent.install !== undefined && (
-          <div className="install-line">
-            <code title={agent.install}>{agent.install}</code>
-            <CopyButton className="btn btn-ghost btn-inline" text={agent.install} />
+          {agent.tool?.installed === true &&
+            agent.profiles.length === 0 &&
+            agent.signIn !== undefined && (
+              <p className="field-hint agent-entry-note">{agent.signIn}</p>
+            )}
+          {agent.tool?.installed !== true && agent.install !== undefined && (
+            <div className="install-line">
+              <code title={agent.install}>{agent.install}</code>
+              <CopyButton className="btn btn-ghost btn-inline" text={agent.install} />
+            </div>
+          )}
+          <div className="agent-entry-actions">
+            {create !== undefined && (
+              <button
+                className={`btn${agent.tool?.installed === true && agent.profiles.length === 0 ? ' btn-primary' : ''}`}
+                onClick={() => openEditor(create())}
+              >
+                {agent.profiles.length > 0 ? 'Add profile' : 'Create profile'}
+              </button>
+            )}
+            {canConfigurePlan && (
+              <button
+                className="btn btn-ghost"
+                onClick={() => openPlan(agent.id)}
+                aria-label={`Plan & usage for ${accessibleName}`}
+              >
+                <Icon name="usage" size={15} />
+                Plan &amp; usage
+              </button>
+            )}
           </div>
-        )}
-        <div className="agent-entry-actions">
-          {create !== undefined && (
-            <button
-              className={`btn${agent.tool?.installed === true && agent.profiles.length === 0 ? ' btn-primary' : ''}`}
-              onClick={() => openEditor(create())}
-            >
-              {agent.profiles.length > 0 ? 'Add profile' : 'Create profile'}
-            </button>
-          )}
-          {canConfigurePlan && (
-            <button
-              className="btn btn-ghost"
-              onClick={() => openPlan(agent.id)}
-              aria-label={`Plan & usage for ${accessibleName}`}
-            >
-              <Icon name="usage" size={15} />
-              Plan &amp; usage
-            </button>
-          )}
         </div>
         {agent.profiles.length > 0 && (
           <div className="agent-profiles">{agent.profiles.map(renderProfile)}</div>
@@ -716,14 +722,18 @@ export function AgentsView(): React.JSX.Element {
         )}
         <section aria-labelledby="agent-catalog-title">
           <div className="agent-catalog-intro">
-            <div>
-              <h2 id="agent-catalog-title" className="section-title">
-                AI agents
-              </h2>
-              <p className="field-hint">
-                Connect a local CLI, then create a profile for the model, role and
-                permissions you want.
-              </p>
+            <div className="agent-catalog-heading">
+              <span className="agent-catalog-icon">
+                <Icon name="agents" size={24} />
+              </span>
+              <div>
+                <h2 id="agent-catalog-title" className="section-title">
+                  AI agents
+                </h2>
+                <p className="field-hint">
+                  Set up local CLIs and the profiles your workflows use.
+                </p>
+              </div>
             </div>
             <div className="agent-create-actions">
               <select
@@ -766,20 +776,22 @@ export function AgentsView(): React.JSX.Element {
                 }}
               />
             </label>
-            <Segmented
-              label="Filter AI agents"
-              value={filter}
-              options={AGENT_FILTERS}
-              onChange={setFilter}
-              size="small"
-            />
-            <button
-              className="btn"
-              disabled={refreshing || setupChecks.busy}
-              onClick={() => void refresh()}
-            >
-              {refreshing ? 'Refreshing…' : 'Refresh detection'}
-            </button>
+            <div className="agent-filter-actions">
+              <Segmented
+                label="Filter AI agents"
+                value={filter}
+                options={AGENT_FILTERS}
+                onChange={setFilter}
+                size="small"
+              />
+              <button
+                className="btn"
+                disabled={refreshing || setupChecks.busy}
+                onClick={() => void refresh()}
+              >
+                {refreshing ? 'Refreshing…' : 'Refresh detection'}
+              </button>
+            </div>
           </div>
           <p className="field-hint agent-catalog-status" role="status">
             {browse

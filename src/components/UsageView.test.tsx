@@ -422,7 +422,9 @@ it('aggregates mock history with honest unknown coverage and separate money lane
   // The label appears on the overview card and the daily table header.
   expect(screen.getAllByText('Agent attempts', { exact: true })).toHaveLength(2);
   expect(screen.getByText('API value', { selector: '.usage-card-label' })).toBeVisible();
-  expect(screen.getByText(/legacy unknown/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/Unknown provider or model for 1 attempt\./),
+  ).toBeInTheDocument();
   // What you pay and what the CLI reports stay visibly separate.
   expect(screen.getByRole('heading', { name: 'Your plans' })).toBeInTheDocument();
   expect(screen.getByText(/API-equivalent target/)).toBeInTheDocument();

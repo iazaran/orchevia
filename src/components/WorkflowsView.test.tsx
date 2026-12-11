@@ -65,7 +65,11 @@ it('binds newly created role profiles before accepting a generated workflow', as
       { name: '✦ Generate' },
     ),
   );
-  const exactDraft = await screen.findByText('Exact draft (JSON)');
+  const steps = await screen.findByText('Proposed steps (3)');
+  expect(steps.closest('details')).toHaveAttribute('open');
+  await user.click(steps);
+  expect(steps.closest('details')).not.toHaveAttribute('open');
+  const exactDraft = screen.getByText('Exact draft (JSON)');
   expect(exactDraft.closest('details')).not.toHaveAttribute('open');
   await user.click(exactDraft);
   expect(screen.getByText(/"prompt": "Implement the goal"/)).toBeVisible();
@@ -465,6 +469,11 @@ it('reviews local CLI assistance before replacing the current workflow and never
   const region = screen.getByRole('region', { name: 'Proposal details' });
   const apply = screen.getByRole('button', { name: 'Apply reviewed changes' });
   expect(region).not.toContainElement(apply);
+  expect(
+    within(region)
+      .getByText(/Proposed steps/)
+      .closest('details'),
+  ).not.toHaveAttribute('open');
   const changes = screen.getByRole('region', { name: 'Changes to this workflow' });
   expect(
     within(changes).getByText('Rename the workflow to “Reviewed improvement”'),

@@ -17,6 +17,9 @@ All notable changes are recorded here, following
 - Settings groups AI profiles under their CLI in one searchable view. See
   installation and setup status, refresh detection, and jump directly to a
   plan. Settings tabs wrap in narrow windows.
+- Usage & costs puts estimated plan cost and CLI-reported API value side by side.
+  Workflow drafts show their proposed steps up front, and Runs puts the full
+  report action above the preview.
 
 ## [0.7.3] - 2026-12-10
 
