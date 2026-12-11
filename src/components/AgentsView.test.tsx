@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests } from '../lib/backend';
@@ -260,21 +260,55 @@ describe('CLI setup help', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    const clis = screen.getByRole('region', { name: 'Detected adapters' });
-    expect(within(clis).getByText('npm install -g @google/gemini-cli')).toBeVisible();
-    expect(within(clis).getByText('0.170.0')).toBeVisible();
-    // Found CLIs come first.
-    const buttons = within(clis).getAllByRole('button', { name: 'Create profile' });
-    expect(
-      within(clis)
-        .getAllByRole('heading', { level: 3 })
-        .map((h) => h.textContent),
-    ).toEqual(['Codex', 'Gemini CLI']);
-    await user.click(buttons[0] ?? clis);
+    const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
+    await user.type(search, 'gemini');
+    const missing = screen.getByRole('article', { name: 'Gemini CLI' });
+    expect(within(missing).getByText('npm install -g @google/gemini-cli')).toBeVisible();
+    expect(within(missing).getByText('Not checked')).toBeVisible();
+    await user.clear(search);
+    const codex = screen.getByRole('article', { name: 'Codex' });
+    expect(within(codex).getByText('0.170.0')).toBeVisible();
+    await user.click(within(codex).getByRole('button', { name: 'Create profile' }));
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     await waitFor(async () =>
       expect((await backend.listAgentProfiles())[0]?.adapter).toBe('codex'),
     );
+  });
+
+  it('keeps a missing profile visible and connects it to its plan after refreshing', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const profile = {
+      ...createDefaultProfile('codex'),
+      name: 'Night reviewer',
+      model: 'test-model',
+    };
+    await backend.saveAgentProfile(profile);
+    const tools = [{ id: 'codex', displayName: 'Codex', installed: false }];
+    useAppStore.setState({ tools, profiles: [profile] });
+    vi.spyOn(backend, 'detectTools').mockResolvedValue([
+      { ...tools[0]!, installed: true },
+    ]);
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
+    await user.type(search, 'night test-model');
+    const agent = screen.getByRole('article', { name: 'Codex' });
+    expect(within(agent).getByText('Missing executable')).toBeVisible();
+    expect(within(agent).getByRole('button', { name: 'Check setup' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Refresh detection' }));
+    await waitFor(() => expect(within(agent).getByText('Installed')).toBeVisible());
+    expect(within(agent).queryByText('Missing executable')).not.toBeInTheDocument();
+    expect(within(agent).getByText(profile.name)).toBeVisible();
+    await user.click(
+      within(agent).getByRole('button', { name: 'Plan & usage for Codex' }),
+    );
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'usage',
+      pendingSettingsSection: 'usage-plan-codex',
+    });
+    expect(await backend.listAgentProfiles()).toEqual([profile]);
+    useAppStore.getState().setPendingSettingsSection(null);
   });
 
   it('prefills a Custom CLI profile from a preset', async () => {
@@ -288,7 +322,12 @@ describe('CLI setup help', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: 'Set up GitHub Copilot CLI' }));
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search AI agents' }),
+      'copilot',
+    );
+    const copilot = screen.getByRole('article', { name: 'GitHub Copilot CLI' });
+    await user.click(within(copilot).getByRole('button', { name: 'Create profile' }));
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     await waitFor(async () =>
       expect((await backend.listAgentProfiles())[0]).toMatchObject({
@@ -434,12 +473,16 @@ describe('profiles for every kind of work', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    expect(screen.getByText(/Claude Code · Maker role/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('article', { name: 'Claude Code' })).getByText(
+        'Maker role',
+      ),
+    ).toBeInTheDocument();
     const section = screen.getByRole('region', {
       name: 'Profiles for every kind of work',
     });
     expect(section).toHaveTextContent('Writer, Researcher, Analyst, Designer');
-    expect(screen.getByRole('region', { name: 'More AI CLIs' })).toBeInTheDocument();
+    expect(screen.getByText('Find a CLI to install')).toBeInTheDocument();
     await user.click(within(section).getByRole('button', { name: /^Add \d+ profiles$/ }));
     await waitFor(async () => {
       const names = (await backend.listAgentProfiles()).map((p) => p.name);

@@ -3621,7 +3621,7 @@ async fn run_check_attempt(
                 .max_agent_attempts
                 .unwrap_or(u32::MAX),
         }),
-        agent_meta: Some((profile.adapter, profile.model.clone())),
+        agent_meta: Some(&profile),
         policy: None,
         extra_meta: None,
         check: Some(marker.clone()),
@@ -4191,9 +4191,7 @@ async fn execute_agent_task(
                     }
                 })
         },
-        // Adapter + model as configured now; analytics falls back to
-        // "unknown" for legacy rows that predate this recording.
-        agent_meta: Some((profile.adapter, profile.model.clone())),
+        agent_meta: Some(&profile),
         policy: Some(AgentPolicy {
             profile: &profile,
             prompt: &rendered,
@@ -6120,9 +6118,8 @@ struct RetryRequest<'a> {
     /// Enforced Agent-attempt budget for Agent tasks (None for commands and
     /// dry runs). Checked before every attempt spawn, including retries.
     usage: Option<UsageGate>,
-    /// Execution-time Agent identity for usage analytics: adapter + the
-    /// profile model as configured now (None for non-agent tasks).
-    agent_meta: Option<(AdapterKind, Option<String>)>,
+    /// Execution-time Agent identity for usage analytics (None for commands).
+    agent_meta: Option<&'a AgentProfile>,
     policy: Option<AgentPolicy<'a>>,
     /// Merged into every finished row's metadata (a correction's feedback).
     extra_meta: Option<serde_json::Value>,
@@ -6505,7 +6502,7 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                     }
                 }
                 if started {
-                    stamp_agent_meta(&mut metadata, &agent_meta);
+                    stamp_agent_meta(&mut metadata, agent_meta);
                 } else {
                     metadata["notDispatched"] = serde_json::json!(true);
                 }
@@ -6651,7 +6648,7 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                         metadata["agentDigest"] = serde_json::json!(decoded.digest);
                     }
                 }
-                stamp_agent_meta(&mut metadata, &agent_meta);
+                stamp_agent_meta(&mut metadata, agent_meta);
                 if let Some(note) = output_note {
                     metadata["agentOutputNote"] = serde_json::json!(note);
                 }
@@ -7244,19 +7241,23 @@ async fn stop_process_tree(
 
 /// Stamp execution-time identity even when numeric usage is unavailable.
 /// Missing metrics remain absent rather than becoming zero.
-fn stamp_agent_meta(
-    metadata: &mut serde_json::Value,
-    agent_meta: &Option<(AdapterKind, Option<String>)>,
-) {
-    let Some((adapter, model)) = agent_meta else {
+fn stamp_agent_meta(metadata: &mut serde_json::Value, profile: Option<&AgentProfile>) {
+    let Some(profile) = profile else {
         return;
     };
     if !metadata["agentUsage"].is_object() {
         metadata["agentUsage"] = serde_json::json!({});
     }
     let usage = &mut metadata["agentUsage"];
-    usage["adapter"] = serde_json::json!(adapter.as_str());
-    if let Some(model) = model.as_deref().filter(|m| !m.trim().is_empty()) {
+    usage["adapter"] = serde_json::json!(profile.adapter.as_str());
+    if profile.adapter == AdapterKind::Custom {
+        let (provider, label) = crate::usage::plan_provider(profile);
+        usage["planProvider"] = serde_json::json!(provider);
+        if let Some(label) = label {
+            usage["planLabel"] = serde_json::json!(label);
+        }
+    }
+    if let Some(model) = profile.model.as_deref().filter(|m| !m.trim().is_empty()) {
         usage["model"] = serde_json::json!(model);
     }
 }
@@ -11881,6 +11882,10 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"complete on retry","u
         let row = rows.iter().find(|r| r.node_id == "agent1").unwrap();
         let meta: serde_json::Value = serde_json::from_str(&row.structured_json).unwrap();
         assert_eq!(meta["agentUsage"]["adapter"], "custom");
+        assert!(meta["agentUsage"]["planProvider"]
+            .as_str()
+            .unwrap()
+            .starts_with("profile:"));
         assert_eq!(meta["agentUsage"]["model"], "local-model");
         assert!(meta["agentUsage"].get("input_tokens").is_none());
         assert_eq!(

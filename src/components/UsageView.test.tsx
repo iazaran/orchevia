@@ -6,7 +6,82 @@ import { __setMockBackendForTests } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { useAppStore } from '../store';
-import { emptyUsageSummary, type UsageSummary } from '../lib/usage';
+import {
+  emptyUsageSummary,
+  planSectionId,
+  profilePlanProvider,
+  type UsageSummary,
+} from '../lib/usage';
+
+it('edits a detected preset and a configured local CLI while preserving an existing plan', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const configured = {
+    ...createDefaultProfile('custom'),
+    id: 'p-local',
+    executable: '/usr/bin/local',
+    name: 'Local writer',
+  };
+  useAppStore.setState({
+    workflows: [],
+    profiles: [configured],
+    tools: [{ id: 'cli-cursor', displayName: 'Cursor CLI', installed: true }],
+  });
+  await backend.setSetting(
+    'usage.plans',
+    '{"claude":{"billing":"subscription","monthlyUsd":120,"name":"Max"}}',
+  );
+  const user = userEvent.setup();
+  render(<UsageView />);
+  await waitFor(() => expect(screen.getByLabelText('Cursor CLI')).toBeEnabled());
+  await user.selectOptions(screen.getByLabelText('Cursor CLI'), 'api');
+  await user.selectOptions(screen.getByLabelText('Local writer · local'), 'free');
+  await user.click(screen.getByRole('button', { name: 'Save plans' }));
+  await waitFor(async () =>
+    expect(JSON.parse((await backend.getSetting('usage.plans')) ?? '{}')).toEqual({
+      claude: { billing: 'subscription', monthlyUsd: 120, name: 'Max' },
+      'cli-cursor': { billing: 'api' },
+      [profilePlanProvider(configured)]: { billing: 'free' },
+    }),
+  );
+  const usage = vi.spyOn(backend, 'usageSummary');
+  await user.selectOptions(screen.getByLabelText('Provider'), 'cli-cursor');
+  expect(usage).toHaveBeenCalledWith(
+    expect.objectContaining({ planProviders: ['cli-cursor'] }),
+  );
+  useAppStore.setState({ tools: [] });
+});
+
+it('focuses the billing editor when opening a Custom CLI plan from Agents', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  const profile = {
+    ...createDefaultProfile('custom'),
+    id: 'cli-with-spaces',
+    executable: '/opt/My Tools/helper',
+    name: 'Helper',
+  };
+  const target = planSectionId(profilePlanProvider(profile));
+  const originalScroll = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollIntoView',
+  );
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: vi.fn(),
+  });
+  try {
+    useAppStore.setState({ profiles: [profile], pendingSettingsSection: target });
+    render(<UsageView />);
+    expect(document.getElementById(target)).toHaveFocus();
+    expect(useAppStore.getState().pendingSettingsSection).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('Helper · helper')).toBeEnabled());
+  } finally {
+    if (originalScroll === undefined)
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    else Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
+  }
+});
 
 it('shows profile usage with current names, saved IDs and explicit unknown USD coverage', async () => {
   localStorage.clear();
@@ -155,7 +230,9 @@ it('asks for plans instead of passing API value off as the cost', async () => {
   const card = (await screen.findByText('Estimated cost')).closest('.usage-card');
   expect(card).toHaveTextContent('Not set');
   expect(card).toHaveTextContent('Enter your plans to see it');
-  expect(await screen.findByText(/not your bill/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/comes from the CLI's usage report/),
+  ).toBeInTheDocument();
   const value = screen.getByText('API value', { selector: '.usage-card-label' });
   expect(value.closest('.usage-card')).toHaveTextContent('USD 62.88');
 });

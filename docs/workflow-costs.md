@@ -220,7 +220,7 @@ manufacture enforcement that does not exist.
 
 **Usage & costs** (after Environment) aggregates run history in the backend over
 every stored run — never a capped recent list — with date presets and range,
-workflow/provider/model filters, a daily chart, and a tabbed Workflow, AI
+workflow, AI provider and model filters, a daily chart, and a tabbed Workflow, AI
 profile and Provider & model breakdown. Boundaries are inclusive start /
 exclusive end, grouped by UTC day with the display timezone shown. The chart is
 a bounded panel of agent attempts per UTC day with zero-filled gaps and an
@@ -241,17 +241,28 @@ Existing profiles display their current names; deleted profiles retain their IDs
 and history without a saved identity stays unknown. This replaces the usage panel
 on Agents, which now focuses on configuring profiles.
 
-**Estimated cost** follows **Your plans**: for Claude Code and Codex you choose
-a monthly plan (with what you are charged each month, tax included, and an
-optional plan name), pay per use, or not set. Orchevia never looks prices up.
+**Estimated cost** follows **Your plans**. In **Settings → AI agents**,
+choose **Plan & usage** on an agent's card, or open **Usage & costs → Your plans**.
+Choose a monthly plan with the fee and optional name, pay per use, free/local,
+or leave billing unset. The editor covers detected CLIs, configured profiles
+and attributable history in the selected date range. Saved Claude Code and
+Codex plans keep their existing keys.
+
+Built-in CLIs and known presets each have their own plan. For a manually
+configured Custom CLI, the plan covers that profile and its current executable.
+Changing the executable leaves the old history with its original identity.
+Older Custom CLI attempts without a recorded billing identity remain
+unattributed. They still contribute to any reported API value.
 A monthly plan costs its fee divided by the days in that month, for each UTC day
 on which an Orchevia run that used its CLI started (a run is counted on the day it
 started, even if it ends after midnight); on a day with no Orchevia work it costs
 Orchevia nothing. With a workflow or model filter, each day's fee is split by
 agent time against everything that provider ran that day, so filtered
 views add up to the whole. An optional **Orchevia's share** (percent, blank = 100) lowers the figure for people who also use the CLIs heavily on their own.
-Pay per use costs the reported API value (unknown for Codex, which reports no
-dollars). Providers without a plan stay unknown and mark the total partial.
+Pay per use uses the CLI's reported API value. Attempts with a missing
+dollar report stay unknown. The free/local setting allocates USD 0 and
+CLI-reported API value remains visible separately. Unattributed attempts and
+agents with unset billing leave the estimate partial.
 The overview shows the estimated cost beside the API value and, when both are
 complete, how many times the plan cost that value is; **Cost by provider** lists each provider's plan,
 days used, attempts, estimated cost and API value, and the daily table adds an

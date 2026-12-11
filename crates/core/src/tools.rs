@@ -100,7 +100,7 @@ struct CliPresetEntry {
 /// The preset CLIs, looked up on `PATH` so Agents offers only the ones
 /// installed here (v0.5.3). They are never started to read a version: some
 /// update themselves or open a session when run.
-fn cli_preset_tools() -> Vec<ToolDefinition> {
+pub(crate) fn cli_preset_tools() -> Vec<ToolDefinition> {
     serde_json::from_str::<Vec<CliPresetEntry>>(CLI_PRESETS_JSON)
         .unwrap_or_default()
         .into_iter()

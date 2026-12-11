@@ -241,6 +241,7 @@ import {
 import { WHATS_NEW_SETTING } from './whats-new';
 import {
   emptyUsageSummary,
+  recordedPlanProvider,
   emptyUsageCoverage,
   measuredUsage,
   addUsageCoverage,
@@ -2771,6 +2772,7 @@ class MockBackend implements Backend {
     const models = new Map<string, (typeof summary.byModel)[number]>();
     const profiles = new Map<string | null, (typeof summary.byProfile)[number]>();
     const providerDays = new Map<string, UsageProviderDay>();
+    const planProviders = new Map<string, string | undefined>();
     let scanned = 0;
     for (const run of this.runs) {
       const started = Date.parse(run.startedAt);
@@ -2852,10 +2854,20 @@ class MockBackend implements Backend {
           typeof modelValue === 'string' && modelValue.trim() !== ''
             ? modelValue
             : 'unknown';
-        const providerKey = `${day}::${adapter}`;
+        const planProvider = recordedPlanProvider(adapter, usage?.planProvider);
+        const planLabel =
+          planProvider?.startsWith('profile:') === true &&
+          typeof usage?.planLabel === 'string' &&
+          usage.planLabel.trim() !== ''
+            ? usage.planLabel
+            : undefined;
+        if (planProvider !== undefined && planProviders.get(planProvider) === undefined)
+          planProviders.set(planProvider, planLabel);
+        const providerKey = JSON.stringify([day, adapter, planProvider]);
         const providerDay = providerDays.get(providerKey) ?? {
           day,
           adapter,
+          ...(planProvider === undefined ? {} : { planProvider }),
           agentAttempts: 0,
           durationMs: 0,
           reportedUsd: 0,
@@ -2869,9 +2881,14 @@ class MockBackend implements Backend {
         if (
           !inScope ||
           ((applied.adapters?.length ?? 0) > 0 && !applied.adapters?.includes(adapter)) ||
+          ((applied.planProviders?.length ?? 0) > 0 &&
+            (planProvider === undefined ||
+              !applied.planProviders?.includes(planProvider))) ||
           ((applied.models?.length ?? 0) > 0 && !applied.models?.includes(model))
         )
           continue;
+        if (providerDay.planLabel === undefined && planLabel !== undefined)
+          providerDay.planLabel = planLabel;
         providerDay.agentAttempts += 1;
         providerDay.durationMs += row.durationMs ?? 0;
         runAttempts += 1;
@@ -3048,19 +3065,21 @@ class MockBackend implements Backend {
                 ? -1
                 : 1),
     );
+    const compareKey = (a: string, b: string): number => {
+      if (a === b) return 0;
+      return a < b ? -1 : 1;
+    };
     summary.providerDays = [...providerDays.values()]
       .filter((entry) => entry.agentAttempts > 0)
-      .sort((a, b) =>
-        a.day === b.day
-          ? a.adapter < b.adapter
-            ? -1
-            : a.adapter > b.adapter
-              ? 1
-              : 0
-          : a.day < b.day
-            ? -1
-            : 1,
+      .sort(
+        (a, b) =>
+          compareKey(a.day, b.day) ||
+          compareKey(a.adapter, b.adapter) ||
+          compareKey(a.planProvider ?? '', b.planProvider ?? ''),
       );
+    summary.availablePlanProviders = [...planProviders]
+      .sort(([a], [b]) => compareKey(a, b))
+      .map(([id, label]) => ({ id, ...(label === undefined ? {} : { label }) }));
     summary.runsScanned = scanned;
     return summary;
   }
