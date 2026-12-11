@@ -53,7 +53,9 @@ Itinerary and Budget**, **Weekly Briefing from Your Notes**, **Customer Reply
 Drafts**, **Training Plan**, **Blog Post from a Brief** or **Research Report with
 Sources**. Leave **Project folder** empty: the workflow then works in its own
 folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Settings → Tools & folders →
-**Workspace**). Each run lists what it made under **Files**, with previews, and
+**Workspace**). Each run lists its deliverables under **Files**, with previews.
+Use **Show all files** for internal logs and queue files. If a workflow needs to
+deliver a log or `queue.json`, save it in `outputs/` so it appears by default.
 **Open** hands a document, image or video to its usual app.
 
 The Report at the top of a finished run shows the short result the last AI step

@@ -1,5 +1,25 @@
 [
   { "path": "post.md", "listed": true },
+  { "path": "review/QUEUE.JSON", "listed": true, "internal": true },
+  { "path": "logs/report.LOG", "listed": true, "internal": true },
+  { "path": "review/findings.json", "listed": true },
+  { "path": "outputs/queue.json", "listed": true },
+  { "path": "Outputs/nested/report.log", "listed": true },
+  { "path": "report.log", "listed": true, "folder": "/workspace/outputs" },
+  {
+    "path": "report.log",
+    "listed": true,
+    "folder": "/workspace/outputs/charts",
+    "runFolder": "/workspace",
+    "runPath": "outputs/charts/report.log"
+  },
+  {
+    "path": "report.log",
+    "listed": true,
+    "folder": "/outputs/workspace",
+    "internal": true
+  },
+  { "path": "cache/outputs/report.log", "listed": true, "internal": true },
   { "path": "out/images/cover.png", "listed": true },
   { "path": "cuts/vertical-9x16.mp4", "listed": true },
   { "path": "launch.es.md", "listed": true },

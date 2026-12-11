@@ -30,3 +30,8 @@ Usage & costs gives plan estimates and reported API value separate cards and
 links directly to plan settings. Workflow drafts show the proposed steps on
 first open, while refinements lead with the changes. Runs puts the full report
 action at the top for both template-based and custom workflows.
+
+For the 0.7.4 release, the Files gallery defaults to deliverables and makes
+queue files and logs available through Show all files. The scanner caps outputs
+and internal files separately. Workflows can write a requested log
+or queue file in `outputs/` to make it visible by default.

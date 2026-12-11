@@ -2396,7 +2396,7 @@ details[open] > .gen-summary::after {
 }
 .run-files-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
   margin-bottom: 10px;
@@ -2408,14 +2408,27 @@ details[open] > .gen-summary::after {
   gap: 8px;
 }
 .run-files-head .field-hint {
+  flex: 1 1 170px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
 }
+.run-files-actions,
 .run-files-refresh {
   margin-left: auto;
+}
+.run-files-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.run-files-empty {
+  margin: 0;
+}
+.run-files-grid[hidden] {
+  display: none;
 }
 .run-files-count {
   font-size: 12px;

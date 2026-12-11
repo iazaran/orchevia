@@ -14,13 +14,20 @@ export interface RunFile {
   size: number;
   modifiedAt: string;
   kind: RunFileKind;
+  /** Hidden in the default Files view and available in Show all files. */
+  internal?: boolean;
 }
+
+/** Files returned per group, matching the desktop app's `MAX_FILES_PER_GROUP`. */
+export const MAX_RUN_FILES_PER_GROUP = 300;
 
 export interface RunFiles {
   folders: string[];
   files: RunFile[];
-  /** More files changed than are listed. */
+  /** More files changed than are listed, or the walk stopped early. */
   truncated: boolean;
+  /** The default view was limited by the output cap or scan budget. */
+  outputsTruncated?: boolean;
 }
 
 export interface RunFilePreview {
@@ -32,6 +39,27 @@ export interface RunFilePreview {
   base64?: string;
   /** Text cut at 512 KiB, or media too large to show inline (20 MiB). */
   truncated: boolean;
+}
+
+function inOutputFolder(folder: string, relPath: string): boolean {
+  const parts = relPath
+    .toLowerCase()
+    .split(/[/\\]/)
+    .filter((part) => part && part !== '.');
+  const root = folder.toLowerCase().split(/[/\\]/).filter(Boolean).pop();
+  return root === 'outputs' || (parts.length > 1 && parts[0] === 'outputs');
+}
+
+/** The default-view filter. Mirrors Rust `outputs::internal_file`. */
+export function isInternalRunFile(
+  folder: string,
+  relPath: string,
+  runFolder = folder,
+  runPath = relPath,
+): boolean {
+  if (inOutputFolder(folder, relPath) || inOutputFolder(runFolder, runPath)) return false;
+  const name = relPath.toLowerCase().split(/[/\\]/).pop() ?? '';
+  return name === 'queue.json' || (name.length > 4 && name.endsWith('.log'));
 }
 
 /**

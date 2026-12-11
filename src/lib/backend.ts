@@ -78,7 +78,9 @@ import { FINAL_RESULT_SECTION, resultStepIds } from './run-report';
 import {
   canOpenFile,
   isListedRunFile,
+  isInternalRunFile,
   fileKindOf,
+  MAX_RUN_FILES_PER_GROUP,
   MEDIA_TOOLS,
   MAX_WORKSPACE_ROOT_BYTES,
   validateWorkspaceRoot,
@@ -1006,7 +1008,7 @@ const MOCK_WORKSPACE_ROOT = '~/Documents/Orchevia';
 
 /** File names a prompt or command mentions (`post.md`, `out/cover.png`). */
 const MOCK_FILE_PATTERN =
-  /(?<![\w/.~$-])(?:[\w-]+\/)*[\w][\w.-]*\.(?:md|txt|csv|json|html|png|jpe?g|webp|svg|gif|mp4|webm|mov|mp3|wav|pdf|docx)(?![\w~-]|\.\w)/gi;
+  /(?<![\w/.~$-])(?:[\w-]+\/)*[\w][\w.-]*\.(?:md|txt|csv|json|log|html|png|jpe?g|webp|svg|gif|mp4|webm|mov|mp3|wav|pdf|docx)(?![\w~-]|\.\w)/gi;
 
 function mockFileText(name: string, step: string, author: string): string {
   if (name.toLowerCase().endsWith('.csv')) return 'item,value\nexample,1\n';
@@ -3318,20 +3320,33 @@ class MockBackend implements Backend {
 
   async listRunFiles(runId: string): Promise<RunFiles> {
     if (!this.runs.some((r) => r.id === runId)) throw new Error('Run not found.');
+    const folders = this.mockRunFolders(runId);
     const files = (this.runFiles.get(runId) ?? [])
       .filter((f) => isListedRunFile(f.relPath))
+      .map(({ text: _text, base64: _base64, mime: _mime, ...file }): RunFile => {
+        const root = folders.find((folder) => file.path.startsWith(`${folder}/`));
+        const runPath =
+          root === undefined ? file.relPath : file.path.slice(root.length + 1);
+        const internal = isInternalRunFile(file.folder, file.relPath, root, runPath);
+        return { ...file, ...(internal ? { internal: true } : {}) };
+      })
       .sort(
         (a, b) =>
-          b.modifiedAt.localeCompare(a.modifiedAt) || a.path.localeCompare(b.path),
+          Number(a.internal === true) - Number(b.internal === true) ||
+          b.modifiedAt.localeCompare(a.modifiedAt) ||
+          a.path.localeCompare(b.path),
       );
+    const firstInternal = files.findIndex((file) => file.internal === true);
+    const outputCount = firstInternal === -1 ? files.length : firstInternal;
+    const listed = [
+      ...files.slice(0, Math.min(outputCount, MAX_RUN_FILES_PER_GROUP)),
+      ...files.slice(outputCount, outputCount + MAX_RUN_FILES_PER_GROUP),
+    ];
     return {
-      folders: [
-        ...new Set([...this.mockRunFolders(runId), ...files.map((f) => f.folder)]),
-      ].sort(),
-      files: files.map(
-        ({ text: _text, base64: _base64, mime: _mime, ...file }): RunFile => file,
-      ),
-      truncated: false,
+      folders: [...new Set([...folders, ...files.map((f) => f.folder)])].sort(),
+      files: listed,
+      truncated: files.length > listed.length,
+      ...(outputCount > MAX_RUN_FILES_PER_GROUP ? { outputsTruncated: true } : {}),
     };
   }
 

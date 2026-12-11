@@ -4,6 +4,7 @@ import {
   canOpenFile,
   fileKindOf,
   isListedRunFile,
+  isInternalRunFile,
   formatBytes,
   previewDataUrl,
   workspaceFolder,
@@ -32,12 +33,18 @@ describe('run files', () => {
     for (const [name, kind] of cases) expect(fileKindOf(name), name).toBe(kind);
   });
 
-  // Shared with `listing_skips_inputs_lock_files_and_leftovers` in
+  // Shared with `listing_and_default_visibility_match_the_mock` in
   // crates/core/src/outputs.rs.
-  it('leaves out copies of inputs, lock files and leftovers like the desktop app', () => {
+  it('matches the desktop listing and default visibility rules', () => {
     expect(listing.length).toBeGreaterThan(20);
-    for (const { path, listed } of listing)
+    for (const { path, listed, folder, runFolder, runPath, internal } of listing) {
       expect(isListedRunFile(path), path).toBe(listed);
+      if (listed)
+        expect(
+          isInternalRunFile(folder ?? '/workspace', path, runFolder, runPath),
+          path,
+        ).toBe(internal ?? false);
+    }
   });
 
   it('never offers to open scripts or programs', () => {

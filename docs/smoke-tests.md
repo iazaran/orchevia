@@ -68,6 +68,11 @@ Check that the run waits after printing `Hello from Orchevia`, succeeds after
 **Approve & continue**, and shows `Approval received` when you select
 **Open full report** above the Report preview.
 
+**Run files.** In an isolated workflow folder, write a CSV, `queue.json`,
+`report.log`, and `outputs/report.log` during a run. Check that **Files** shows
+the CSV and `outputs/report.log`. Choose **Show all files**, open the preview for
+`report.log`, then choose **Show fewer files** to return to the default gallery.
+
 **Local generation.** Generate a workflow from a one-line goal with each CLI and the
 repository selected. At 960 × 600, confirm **Proposed steps** starts expanded and
 **Accept & edit** stays visible while the proposal scrolls. Open **Exact draft

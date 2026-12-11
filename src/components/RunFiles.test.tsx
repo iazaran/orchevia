@@ -85,6 +85,48 @@ it('lists what a run made and previews documents and images', async () => {
   });
 });
 
+it('shows deliverables by default and reveals internal files on demand', async () => {
+  const { runId } = await runWritingFiles(
+    'Write queue.json, report.log, budget.csv, findings.json and outputs/report.log.',
+  );
+  const { getBackend } = await import('../lib/backend');
+  const run = await getBackend().getRun(runId);
+  if (run === null) throw new Error('run missing');
+  render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
+  const panel = within(await screen.findByRole('region', { name: 'Run files' }));
+  for (const output of ['budget.csv', 'findings.json', 'outputs/report.log']) {
+    expect(panel.getByRole('button', { name: `Preview ${output}` })).toBeVisible();
+  }
+  expect(panel.queryByRole('button', { name: 'Preview report.log' })).toBeNull();
+  expect(panel.queryByRole('button', { name: 'Preview queue.json' })).toBeNull();
+  const user = userEvent.setup();
+  const toggle = panel.getByRole('button', { name: 'Show all files' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(panel.getByRole('button', { name: 'Preview queue.json' })).toBeVisible();
+  await user.click(panel.getByRole('button', { name: 'Preview report.log' }));
+  const preview = await screen.findByRole('dialog', { name: 'File report.log' });
+  expect(await within(preview).findByText(/placeholder text/)).toBeVisible();
+  await user.click(within(preview).getByRole('button', { name: 'Close preview' }));
+  await user.click(panel.getByRole('button', { name: 'Show fewer files' }));
+  expect(panel.queryByRole('button', { name: 'Preview report.log' })).toBeNull();
+  expect(panel.getByRole('button', { name: 'Preview outputs/report.log' })).toBeVisible();
+});
+
+it('keeps Show all files available on a run with only diagnostics', async () => {
+  const { runId } = await runWritingFiles('Write queue.json and report.log.');
+  const { getBackend } = await import('../lib/backend');
+  const run = await getBackend().getRun(runId);
+  if (run === null) throw new Error('run missing');
+  render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
+  const panel = within(await screen.findByRole('region', { name: 'Run files' }));
+  expect(panel.getByText('No workflow outputs to preview.')).toBeVisible();
+  await userEvent.click(panel.getByRole('button', { name: 'Show all files' }));
+  expect(panel.getByRole('button', { name: 'Preview queue.json' })).toBeVisible();
+  expect(panel.getByRole('button', { name: 'Preview report.log' })).toBeVisible();
+});
+
 it('leaves out copies of your own inputs and lock files', async () => {
   const { runId } = await runWritingFiles(
     'Read inputs/sales.csv, refresh package-lock.json, set video.mp4.part, draft.md~ and ~$brief.docx aside and write insights.md.',

@@ -69,8 +69,9 @@ name (`inputs/2-sales.csv`), is created exclusively, and links are not followed.
 Video templates accept a local file only.
 
 Runs → **Files** lists what a run's steps created or changed in these folders
-(modified, or on Unix copied in, between its start and end, newest first, at
-most 300, skipping hidden entries and `node_modules`, `target`, `dist`, `build`,
+(modified, or on Unix copied in, between its start and end, outputs first and
+newest first within each group, up to 300 outputs and 300 internal files,
+skipping hidden entries and `node_modules`, `target`, `dist`, `build`,
 `vendor`, virtual environments, caches and generated report sites such as
 `htmlcov`, `_build`, `playwright-report` and `storybook-static`). It also leaves
 out what nobody needs to see or download: the copies of your own files in
@@ -79,10 +80,12 @@ out what nobody needs to see or download: the copies of your own files in
 (`*.tmp`, `*.swp`, `*.part`, `*~`, `~$*` Office lock files, `*.pyc`). In a Git
 repository Orchevia asks Git about the files it found: files that match the last
 commit and the index (a step rewrote a config file without changing it, or the
-run committed its work) are left out, and so are ignored files (logs, caches,
-build output) unless they are documents, media or reports (Markdown, PDF, office
-documents, images, audio, video, CSV, TSV, plain text, HTML, captions), such as
-a report in an ignored `reports/` folder. Git is asked when you look, so
+run committed its work) are left out. Ignored files are left out too, except for
+documents, media, reports, files under `outputs/`, and internal logs or queue
+files. **Show all files** reveals `queue.json` and `.log` files. Save a requested
+log or queue file in `outputs/` at the root of the step folder, or run the step
+in that output directory, to show the file by default. Each group has its own
+limit, so diagnostics never fill the space for outputs. Git is asked when you look, so
 committing a run's changes later also takes them off its list. Each file follows
 the rules of the innermost folder a step works in (folders inside skipped ones
 are never looked in): a step folder's own `inputs/`, and a step folder where a
