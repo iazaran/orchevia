@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { MarkdownText } from './Markdown';
@@ -40,6 +40,8 @@ const KIND_LABEL: Record<RunFileKind, string> = {
   other: 'File',
 };
 
+/** Keep the default gallery compact on long runs. */
+const FILE_TILE_LIMIT = 12;
 /** Thumbnails are loaded for the first few images only. */
 const THUMBNAIL_LIMIT = 12;
 
@@ -52,7 +54,8 @@ function fileName(file: RunFile): string {
 
 /**
  * What the run made: files its steps created or changed in the folders they
- * ran in, newest first, with previews of documents, images, audio and video.
+ * ran in, with previews of documents, images, audio and video. Outputs come
+ * first, and internal files are available through Show all files.
  * `refreshKey` changes when a step finishes, so a live run's list grows.
  * Mount it with `key={run.id}` so another run starts from a clean state.
  */
@@ -68,6 +71,7 @@ export function RunFilesPanel({
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<RunFile | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const fileListId = useId();
   const [actionError, setActionError] = useState<string | null>(null);
   // Bumped by Refresh: a paused run keeps collecting files while it waits.
   const [reload, setReload] = useState(0);
@@ -89,12 +93,20 @@ export function RunFilesPanel({
     };
   }, [run.id, run.status, run.finishedAt, refreshKey, reload]);
 
+  const outputs = useMemo(
+    () => listing?.files.filter((file) => file.internal !== true) ?? [],
+    [listing],
+  );
+  const visible = useMemo(
+    () => (showAll ? (listing?.files ?? []) : outputs.slice(0, FILE_TILE_LIMIT)),
+    [listing, outputs, showAll],
+  );
   const images = useMemo(
     () =>
-      (listing?.files ?? [])
+      visible
         .filter((f) => f.kind === 'image' && f.size <= THUMBNAIL_MAX_BYTES)
         .slice(0, THUMBNAIL_LIMIT),
-    [listing],
+    [visible],
   );
 
   useEffect(() => {
@@ -183,13 +195,13 @@ export function RunFilesPanel({
         setActionError(errorMessage(err));
       });
   };
-  const visible = showAll ? listing.files : listing.files.slice(0, 12);
+  const count = showAll ? listing.files.length : outputs.length;
   const folders = listing.folders;
   return (
     <section aria-label="Run files" className="tool-card run-files">
       <div className="run-files-head">
         <h3>
-          Files <span className="run-files-count">{listing.files.length}</span>
+          Files <span className="run-files-count">{count}</span>
         </h3>
         <span className="field-hint" title={folders.join('\n')}>
           Created or changed during this run
@@ -201,9 +213,23 @@ export function RunFilesPanel({
           ) : (
             <> in {String(folders.length)} folders</>
           )}
-          {listing.truncated && ' (newest shown)'}
+          {(showAll ? listing.truncated : listing.outputsTruncated === true) &&
+            ' (limited results)'}
         </span>
-        {refresh}
+        <div className="run-files-actions">
+          {(showAll || listing.files.length > visible.length) && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-inline"
+              aria-controls={fileListId}
+              aria-expanded={showAll}
+              onClick={() => setShowAll((value) => !value)}
+            >
+              {showAll ? 'Show fewer files' : 'Show all files'}
+            </button>
+          )}
+          {refresh}
+        </div>
       </div>
       {actionError !== null && (
         <Notice
@@ -216,7 +242,10 @@ export function RunFilesPanel({
           {actionError}
         </Notice>
       )}
-      <ul className="run-files-grid">
+      {visible.length === 0 && (
+        <p className="field-hint run-files-empty">No workflow outputs to preview.</p>
+      )}
+      <ul className="run-files-grid" id={fileListId} hidden={visible.length === 0}>
         {visible.map((file) => {
           const thumb = thumbnails[`${file.path}@${file.modifiedAt}`];
           return (
@@ -239,6 +268,7 @@ export function RunFilesPanel({
                 </span>
                 <span className="run-file-name">{fileName(file)}</span>
                 <span className="run-file-meta">
+                  {file.internal === true && 'Internal · '}
                   {KIND_LABEL[file.kind]} · {formatBytes(file.size)}
                 </span>
               </button>
@@ -246,16 +276,6 @@ export function RunFilesPanel({
           );
         })}
       </ul>
-      {listing.files.length > 12 && (
-        <button
-          className="btn btn-ghost"
-          onClick={() => {
-            setShowAll((v) => !v);
-          }}
-        >
-          {showAll ? 'Show fewer' : `Show all ${String(listing.files.length)} files`}
-        </button>
-      )}
       {open !== null && (
         <RunFileDialog
           key={`${open.path}@${open.modifiedAt}`}

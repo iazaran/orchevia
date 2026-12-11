@@ -19,26 +19,27 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '0.7.3',
+  version: '0.7.4',
   items: [
     {
-      id: 'macos-packaging',
-      icon: 'terminal',
-      title: 'macOS installer builds',
-      text: 'Installer builds retry macOS packaging once if the disk image tool reports a busy resource.',
+      id: 'run-results',
+      icon: 'runs',
+      title: 'Find the files your workflow made',
+      text: 'Runs shows deliverables first and puts Open full report above the preview. Use Show all files to see diagnostics.',
+      action: { label: 'Open Runs', view: 'runs' },
     },
     {
-      id: 'assist',
+      id: 'draft-review',
       icon: 'workflows',
-      title: 'Review workflow changes before applying',
-      text: 'Introduced in 0.7.0, Refine previews proposed steps, settings and prompts. You can revise your request from the review.',
+      title: 'Read the proposed steps before accepting',
+      text: 'Generated drafts open with the steps visible. You can scroll through the details while keeping the review actions in view.',
       action: { label: 'Open Workflows', view: 'workflows' },
     },
     {
-      id: 'known-models',
+      id: 'agent-setup',
       icon: 'agents',
-      title: 'Known models fit narrow windows',
-      text: 'The 0.7.0 layout keeps the Add button on one line beside its model name field.',
+      title: 'Set up agents and plans in one place',
+      text: 'Find your local CLIs and profiles, check setup, and go straight to the billing plan for each CLI.',
       action: { label: 'Open AI agents', view: 'agents' },
     },
   ],

@@ -65,11 +65,18 @@ Git and the GitHub CLI. **Settings → AI agents** lists the installed AI CLIs.
 **First Workflow without an AI account.** In a fresh profile, skip setup and follow
 [Start without an AI account](./getting-started.md#start-without-an-ai-account).
 Check that the run waits after printing `Hello from Orchevia`, succeeds after
-**Approve & continue**, and shows `Approval received` in the final command output.
+**Approve & continue**, and shows `Approval received` when you select
+**Open full report** above the Report preview.
+
+**Run files.** In an isolated workflow folder, write a CSV, `queue.json`,
+`report.log`, and `outputs/report.log` during a run. Check that **Files** shows
+the CSV and `outputs/report.log`. Choose **Show all files**, open the preview for
+`report.log`, then choose **Show fewer files** to return to the default gallery.
 
 **Local generation.** Generate a workflow from a one-line goal with each CLI and the
-repository selected. The preview shows the steps; nothing runs until you choose to.
-At 960 × 600, open **Exact draft (JSON)** and accept the draft. Use
+repository selected. At 960 × 600, confirm **Proposed steps** starts expanded and
+**Accept & edit** stays visible while the proposal scrolls. Open **Exact draft
+(JSON)**, then accept the draft and open it on the canvas. Use
 **Refine → Preview changes** to add an approval. Check that focus moves to the
 proposal heading and the apply button stays visible while the details scroll.
 Open **Exact changes (JSON)**, focus **Proposal details**, and scroll through

@@ -8,7 +8,7 @@
 //! stay in three separate lanes: user-entered subscription fees, CLI-reported
 //! API-equivalent estimates, and optional labeled allocation between them.
 
-use crate::agents::AdapterKind;
+use crate::agents::{AdapterKind, AgentProfile};
 use crate::db::{RunStamp, SqliteDb, StoredNodeResult, StoredRun};
 use crate::run_controls::ResolvedLimits;
 use serde::{Deserialize, Serialize};
@@ -214,6 +214,8 @@ pub struct UsageFilter {
     #[serde(default)]
     pub adapters: Vec<String>,
     #[serde(default)]
+    pub plan_providers: Vec<String>,
+    #[serde(default)]
     pub models: Vec<String>,
     /// Only these runs (the Runs view asks for one run's part of its day).
     #[serde(default)]
@@ -348,12 +350,25 @@ pub struct UsageTotals {
 pub struct UsageProviderDay {
     pub day: String,
     pub adapter: String,
+    /// Billing identity stamped at dispatch. Custom legacy rows have no identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_label: Option<String>,
     pub agent_attempts: u32,
     pub duration_ms: u64,
     pub reported_usd: f64,
     pub reported_usd_attempts: u32,
     pub all_agent_attempts: u32,
     pub all_duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsagePlanProvider {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -378,6 +393,8 @@ pub struct UsageSummary {
     /// Filtered attempts per UTC day and provider (see [`UsageProviderDay`]).
     #[serde(default)]
     pub provider_days: Vec<UsageProviderDay>,
+    /// Identities in the date range, including those outside the other filters.
+    pub available_plan_providers: Vec<UsagePlanProvider>,
 }
 
 /// Cap for shipped USD samples: enough for quartile ranges, bounded for IPC.
@@ -443,7 +460,8 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
     let mut workflows: HashMap<String, UsageWorkflowRow> = HashMap::new();
     let mut models: HashMap<(String, String), UsageModelRow> = HashMap::new();
     let mut profiles: HashMap<Option<String>, UsageProfileRow> = HashMap::new();
-    let mut provider_days: HashMap<(String, String), UsageProviderDay> = HashMap::new();
+    let mut provider_days = HashMap::new();
+    let mut plan_providers = std::collections::BTreeMap::new();
     let mut scanned = 0u32;
     for run in &runs {
         if let Some(from) = from {
@@ -556,20 +574,47 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
                 .filter(|m| !m.trim().is_empty())
                 .unwrap_or("unknown")
                 .to_string();
+            let provider = if adapter == "custom" {
+                meta.pointer("/agentUsage/planProvider")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|key| is_custom_plan_provider(key))
+            } else {
+                builtin_plan_provider(&adapter).then_some(adapter.as_str())
+            };
+            let label = provider
+                .filter(|key| key.starts_with("profile:"))
+                .and_then(|_| {
+                    meta.pointer("/agentUsage/planLabel")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|name| !name.trim().is_empty())
+                });
+            if let Some(key) = provider {
+                // Runs are scanned newest first, so keep the newest available name.
+                let known = plan_providers.entry(key.to_string()).or_insert(None);
+                if known.is_none() {
+                    *known = label.map(str::to_string);
+                }
+            }
             let provider_day = provider_days
-                .entry((day.clone(), adapter.clone()))
+                .entry((day.clone(), adapter.clone(), provider.map(str::to_string)))
                 .or_insert_with(|| UsageProviderDay {
                     day: day.clone(),
                     adapter: adapter.clone(),
+                    plan_provider: provider.map(str::to_string),
                     ..UsageProviderDay::default()
                 });
             provider_day.all_agent_attempts += 1;
             provider_day.all_duration_ms += row.duration_ms;
             if !in_scope
                 || (!filter.adapters.is_empty() && !filter.adapters.contains(&adapter))
+                || (!filter.plan_providers.is_empty()
+                    && !provider.is_some_and(|key| filter.plan_providers.iter().any(|p| p == key)))
                 || (!filter.models.is_empty() && !filter.models.contains(&model))
             {
                 continue;
+            }
+            if provider_day.plan_label.is_none() {
+                provider_day.plan_label = label.map(str::to_string);
             }
             provider_day.agent_attempts += 1;
             provider_day.duration_ms += row.duration_ms;
@@ -745,29 +790,78 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
         .into_values()
         .filter(|entry| entry.agent_attempts > 0)
         .collect();
-    provider_list.sort_by(|a, b| a.day.cmp(&b.day).then_with(|| a.adapter.cmp(&b.adapter)));
+    provider_list.sort_by(|a, b| {
+        a.day
+            .cmp(&b.day)
+            .then_with(|| a.adapter.cmp(&b.adapter))
+            .then_with(|| a.plan_provider.cmp(&b.plan_provider))
+    });
     summary.provider_days = provider_list;
+    summary.available_plan_providers = plan_providers
+        .into_iter()
+        .map(|(id, label)| UsagePlanProvider { id, label })
+        .collect();
     summary.runs_scanned = scanned;
     Ok(summary)
 }
 
 // -- Plans: what the user pays, kept apart from CLI-reported API value -------
 
-/// Providers a plan can be entered for (the adapters that report usage).
-pub const PLAN_PROVIDERS: [&str; 2] = ["claude", "codex"];
+fn builtin_plan_provider(key: &str) -> bool {
+    AdapterKind::BUILTIN.iter().any(|kind| kind.as_str() == key)
+}
+
+fn is_custom_plan_provider(key: &str) -> bool {
+    if let Some(id) = key.strip_prefix(crate::tools::CLI_PRESET_PREFIX) {
+        return id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    }
+    let Some(encoded) = key.strip_prefix("profile:") else {
+        return false;
+    };
+    serde_json::from_str::<[String; 2]>(encoded).is_ok_and(|pair| {
+        pair.iter().all(|value| !value.trim().is_empty())
+            && serde_json::to_string(&pair).is_ok_and(|canonical| canonical == encoded)
+    })
+}
+
+/// Identity used for allocating fees. Presets share a plan across their
+/// supported command names. Other custom programs are scoped to the profile
+/// and its configured executable, so switching binaries can't rewrite history.
+pub(crate) fn plan_provider(profile: &AgentProfile) -> (String, Option<String>) {
+    if profile.adapter != AdapterKind::Custom {
+        return (profile.adapter.as_str().into(), None);
+    }
+    let executable = profile.effective_executable();
+    if let Some(preset) = crate::tools::cli_preset_tools().into_iter().find(|preset| {
+        preset
+            .executables
+            .iter()
+            .any(|name| name == executable.trim())
+    }) {
+        return (preset.id, None);
+    }
+    (
+        format!(
+            "profile:{}",
+            serde_json::json!([profile.id, executable.trim()])
+        ),
+        Some(profile.name.clone()),
+    )
+}
 
 /// Upper bound for an entered monthly amount; anything above is a typo.
 pub const MAX_PLAN_MONTHLY_USD: f64 = 100_000.0;
 
-/// `usage.plans`: `{ "<provider>": { "billing": "subscription" | "api",
-/// "monthlyUsd"?: number, "name"?: string } }`. A monthly plan's fee is spread
-/// over the days its provider was used; pay-per-use billing costs the API
-/// value the CLI reports. Entered by the user, never a looked-up price.
+/// Validate user-entered monthly, pay-per-use and free/local plans.
+/// Legacy built-in keys remain valid; custom adapter-wide plans are ambiguous.
 pub fn validate_plans(value: &str) -> Result<(), String> {
     let plans: serde_json::Map<String, serde_json::Value> = serde_json::from_str(value)
         .map_err(|_| "Plans must be a JSON object keyed by provider.".to_string())?;
     for (provider, plan) in &plans {
-        if !PLAN_PROVIDERS.contains(&provider.as_str()) {
+        if !builtin_plan_provider(provider) && !is_custom_plan_provider(provider) {
             return Err(format!("Unknown plan provider '{provider}'."));
         }
         let Some(plan) = plan.as_object() else {
@@ -795,7 +889,12 @@ pub fn validate_plans(value: &str) -> Result<(), String> {
                     return Err("Pay-per-use billing has no monthly amount.".into());
                 }
             }
-            _ => return Err("Plan billing must be 'subscription' or 'api'.".into()),
+            Some("free") => {
+                if plan.contains_key("monthlyUsd") {
+                    return Err("Free or local use has no monthly amount.".into());
+                }
+            }
+            _ => return Err("Plan billing must be 'subscription', 'api' or 'free'.".into()),
         }
         if plan
             .get("name")
@@ -1127,15 +1226,99 @@ mod tests {
     }
 
     #[test]
+    fn plan_provider_matches_the_frontend_for_preset_names_and_explicit_paths() {
+        let mut profile: AgentProfile = serde_json::from_value(serde_json::json!({
+            "id": "local",
+            "name": "Local agent",
+            "adapter": "custom",
+            "executable": " /usr/bin/local "
+        }))
+        .unwrap();
+        assert_eq!(
+            plan_provider(&profile),
+            (
+                r#"profile:["local","/usr/bin/local"]"#.into(),
+                Some("Local agent".into())
+            )
+        );
+        for name in ["agent", " cursor-agent "] {
+            profile.executable = Some(name.into());
+            assert_eq!(plan_provider(&profile), ("cli-cursor".into(), None));
+        }
+        profile.executable = Some("/opt/bin/cursor-agent".into());
+        assert_eq!(
+            plan_provider(&profile).0,
+            r#"profile:["local","/opt/bin/cursor-agent"]"#
+        );
+    }
+
+    #[test]
+    fn custom_provider_filter_excludes_unattributed_history_and_other_clis() {
+        let db = analytics_db();
+        let workflow = db.get_run_snapshot("r").unwrap().unwrap();
+        db.create_run_with_workflow("other-run", &workflow, &HashMap::new())
+            .unwrap();
+        let manual = r#"profile:["local","/usr/bin/local"]"#;
+        let cursor = serde_json::json!({"adapter": "custom", "planProvider": "cli-cursor"});
+        timed_row(&db, "r", 750, cursor.clone());
+        timed_row(&db, "other-run", 250, cursor);
+        timed_row(
+            &db,
+            "r",
+            2_000,
+            serde_json::json!({
+                "adapter": "custom", "planProvider": manual, "planLabel": "My local CLI"
+            }),
+        );
+        timed_row(
+            &db,
+            "r",
+            4_000,
+            serde_json::json!({"adapter": "custom", "reported_cost_usd": 8}),
+        );
+
+        let all = usage_summary(&db, &UsageFilter::default()).unwrap();
+        assert_eq!(all.provider_days.len(), 3);
+        let legacy = &all.provider_days[0];
+        assert_eq!(legacy.plan_provider, None);
+        assert_eq!(legacy.reported_usd, 8.0);
+        assert_eq!(
+            all.provider_days[2].plan_label.as_deref(),
+            Some("My local CLI")
+        );
+
+        let selected = usage_summary(
+            &db,
+            &UsageFilter {
+                run_ids: vec!["r".into()],
+                plan_providers: vec!["cli-cursor".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let [day] = selected.provider_days.as_slice() else {
+            panic!("expected one provider-day");
+        };
+        assert_eq!(day.plan_provider.as_deref(), Some("cli-cursor"));
+        assert_eq!((day.duration_ms, day.all_duration_ms), (750, 1000));
+        assert_eq!(selected.totals.agent_attempts, 1);
+        assert_eq!(selected.available_plan_providers.len(), 2);
+        assert_eq!(selected.available_plan_providers[1].id, manual);
+    }
+
+    #[test]
     fn plans_validate_billing_amount_and_provider() {
         validate_plans(
             r#"{"claude":{"billing":"subscription","monthlyUsd":120,"name":"Max 5x"},"codex":{"billing":"api"}}"#,
         )
         .unwrap();
         validate_plans("{}").unwrap();
+        validate_plans(
+            r#"{"gemini":{"billing":"api"},"cli-cursor":{"billing":"free"},"profile:[\"local\",\"/usr/bin/local\"]":{"billing":"free"}}"#,
+        ).unwrap();
         for (value, message) in [
             ("[]", "JSON object"),
-            (r#"{"gemini":{"billing":"api"}}"#, "Unknown plan provider"),
+            (r#"{"custom":{"billing":"api"}}"#, "Unknown plan provider"),
             (r#"{"claude":"max"}"#, "must be an object"),
             (r#"{"claude":{"billing":"monthly"}}"#, "billing must be"),
             (

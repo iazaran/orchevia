@@ -1544,15 +1544,33 @@ export function RunsView(): React.JSX.Element {
                     <>
                       <section aria-label="Run report" className="tool-card run-report">
                         <div className="run-report-head">
-                          <h3>Report</h3>
+                          <div className="run-report-heading">
+                            <span className="run-report-icon">
+                              <Icon name="file" size={18} />
+                            </span>
+                            <div>
+                              <h3>Report</h3>
+                              {report !== undefined && (
+                                <a
+                                  className="run-report-source"
+                                  href={`#run-result-${String(report.id)}`}
+                                >
+                                  from step {String(stepNumber.get(report.id) ?? '?')} ·{' '}
+                                  {reportNode?.label ?? report.nodeId}
+                                </a>
+                              )}
+                            </div>
+                          </div>
                           {report !== undefined && (
-                            <a
-                              className="run-report-source"
-                              href={`#run-result-${String(report.id)}`}
+                            <button
+                              className="btn btn-primary"
+                              onClick={() => {
+                                setCopiedReportRun(null);
+                                setReportOpen(true);
+                              }}
                             >
-                              from step {String(stepNumber.get(report.id) ?? '?')} ·{' '}
-                              {reportNode?.label ?? report.nodeId}
-                            </a>
+                              Open full report
+                            </button>
                           )}
                         </div>
                         {failedRow !== undefined && (
@@ -1582,41 +1600,34 @@ export function RunsView(): React.JSX.Element {
                           ))}
                         <div className="run-report-actions">
                           {report !== undefined && (
-                            <>
-                              <button
-                                className="btn"
-                                onClick={() => {
-                                  setCopiedReportRun(null);
-                                  setReportOpen(true);
-                                }}
-                              >
-                                Open full report
-                              </button>
+                            <div className="run-report-action-group">
                               <button className="btn btn-ghost" onClick={copyReport}>
                                 {copiedReport ? 'Copied ✓' : 'Copy'}
                               </button>
                               <button className="btn btn-ghost" onClick={downloadReport}>
                                 Save as .md…
                               </button>
-                            </>
+                            </div>
                           )}
-                          <button
-                            className="btn btn-ghost"
-                            onClick={() => {
-                              setAllOutputs(false);
-                            }}
-                            title="Collapse every step below; the report stays visible"
-                          >
-                            Collapse all steps
-                          </button>
-                          <button
-                            className="btn btn-ghost"
-                            onClick={() => {
-                              setAllOutputs(true);
-                            }}
-                          >
-                            Expand all steps
-                          </button>
+                          <div className="run-report-action-group">
+                            <button
+                              className="btn btn-ghost"
+                              onClick={() => {
+                                setAllOutputs(false);
+                              }}
+                              title="Collapse every step below; the report stays visible"
+                            >
+                              Collapse all steps
+                            </button>
+                            <button
+                              className="btn btn-ghost"
+                              onClick={() => {
+                                setAllOutputs(true);
+                              }}
+                            >
+                              Expand all steps
+                            </button>
+                          </div>
                         </div>
                       </section>
                       {reportOpen && report !== undefined && (

@@ -11,8 +11,9 @@
 //! a listing also leaves out what nobody needs to see: copies of your own
 //! files in `inputs/`, lock files, scratch leftovers and, in a Git
 //! repository, files that match the last commit and ignored files that are
-//! not documents, media or reports. Each file follows the innermost step
-//! folder holding it.
+//! not documents, media, reports, diagnostics or files under `outputs/`.
+//! Each file follows the innermost step folder holding it. Runs shows
+//! deliverables first and offers to reveal internal files.
 
 use crate::agents::WorkingDirMode;
 use crate::db::SqliteDb;
@@ -81,8 +82,8 @@ const MAX_DEPTH: usize = 8;
 /// Entries visited in each run folder, so a home-folder repository stays
 /// quick and one large folder cannot hide the others.
 const MAX_VISITED: usize = 50_000;
-/// Files returned, newest first.
-const MAX_FILES: usize = 300;
+/// Files returned per group, newest first. Each view retains its own budget.
+const MAX_FILES_PER_GROUP: usize = 300;
 /// Text shown in a preview.
 pub const MAX_TEXT_BYTES: u64 = 512 * 1024;
 /// Images, audio, video and PDFs previewed inline.
@@ -114,6 +115,9 @@ pub struct RunFile {
     pub size: u64,
     pub modified_at: DateTime<Utc>,
     pub kind: RunFileKind,
+    /// Hidden in the default Files view and available in Show all files.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub internal: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -124,6 +128,9 @@ pub struct RunFiles {
     pub files: Vec<RunFile>,
     /// More files changed than are listed, or the walk stopped early.
     pub truncated: bool,
+    /// The default view was limited by the output cap or scan budget.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub outputs_truncated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -265,21 +272,43 @@ pub fn listed(rel: &Path) -> bool {
         || SCRATCH_EXTENSIONS.contains(&extension(Path::new(name.as_ref())).as_str()))
 }
 
+/// `outputs/` at the step folder's root, or a step already in that tree.
+fn in_output_folder(folder: &Path, rel: &Path) -> bool {
+    let is_outputs =
+        |part: std::path::Component<'_>| part.as_os_str().eq_ignore_ascii_case("outputs");
+    folder
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("outputs"))
+        || rel
+            .parent()
+            .and_then(|parent| parent.components().next())
+            .is_some_and(is_outputs)
+}
+
+/// The default-view filter. Mirrors `isInternalRunFile` in `src/lib/outputs.ts`.
+fn internal_file(rel: &Path, output: bool) -> bool {
+    !output
+        && (extension(rel) == "log"
+            || rel
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("queue.json")))
+}
+
 /// Text formats that are reports rather than logs or code.
 const REPORT_EXTENSIONS: &[&str] = &["csv", "tsv", "txt", "html", "htm", "srt", "vtt"];
 
 /// Whether Git's view of a file keeps it listed. New or changed files stay;
 /// files that match the last commit (a step wrote them again unchanged, or
-/// the run committed them) go. Ignored files go too, except documents, media
-/// and reports: an ignored `reports/` folder still holds what a run is for,
-/// while logs, caches and build output do not. Without an answer a file
-/// stays.
-fn kept_by_git(path: &Path, kind: RunFileKind, state: crate::git::FileState) -> bool {
+/// the run committed them) go. Keep ignored deliverables in `outputs/`,
+/// documents, media and reports, and diagnostics users can inspect on demand.
+/// Without an answer a file stays.
+fn kept_by_git(path: &Path, file: &RunFile, output: bool, state: crate::git::FileState) -> bool {
     use crate::git::FileState;
     match state {
         FileState::Changed | FileState::Unknown => true,
         FileState::Unchanged => false,
-        FileState::Ignored => match kind {
+        FileState::Ignored if file.internal || output => true,
+        FileState::Ignored => match file.kind {
             RunFileKind::Image
             | RunFileKind::Video
             | RunFileKind::Audio
@@ -408,7 +437,7 @@ fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<Sys
 }
 
 /// Files under `folders` modified in `[since, until]` that are worth listing
-/// (see `listed` and `kept_by_git`), newest first.
+/// (see `listed` and `kept_by_git`), with outputs before internal files.
 pub fn scan(folders: &[PathBuf], since: SystemTime, until: Option<SystemTime>) -> RunFiles {
     scan_in(folders, folders, since, until)
 }
@@ -434,7 +463,7 @@ fn scan_in(
             .collect();
         scopes.sort_by_key(|scope| std::cmp::Reverse(scope.components().count()));
         scopes.push(folder);
-        let mut found: Vec<(usize, PathBuf, RunFile)> = Vec::new();
+        let mut found: Vec<(usize, PathBuf, RunFile, bool)> = Vec::new();
         let mut visited = 0usize;
         let mut stack: Vec<(PathBuf, usize)> = vec![(folder.clone(), 0)];
         while let Some((dir, depth)) = stack.pop() {
@@ -477,23 +506,22 @@ fn scan_in(
                     .position(|scope| path.starts_with(scope))
                     .unwrap_or(scopes.len() - 1);
                 let own = scopes.get(scope).map_or(folder, |s| *s);
-                if !listed(path.strip_prefix(own).unwrap_or(Path::new(&name))) {
+                let own_rel = path.strip_prefix(own).unwrap_or(Path::new(&name));
+                if !listed(own_rel) {
                     continue;
                 }
-                let rel = path
-                    .strip_prefix(folder)
-                    .unwrap_or(Path::new(&name))
-                    .to_string_lossy()
-                    .into_owned();
+                let rel = path.strip_prefix(folder).unwrap_or(Path::new(&name));
+                let output = in_output_folder(folder, rel) || in_output_folder(own, own_rel);
                 let file = RunFile {
                     kind: kind_of(&path),
                     path: path.to_string_lossy().into_owned(),
                     folder: folder.to_string_lossy().into_owned(),
-                    rel_path: rel,
+                    rel_path: rel.to_string_lossy().into_owned(),
+                    internal: internal_file(rel, output),
                     size: meta.len(),
                     modified_at: DateTime::<Utc>::from(modified),
                 };
-                found.push((scope, path, file));
+                found.push((scope, path, file, output));
             }
             if visited > MAX_VISITED {
                 break;
@@ -512,8 +540,10 @@ fn scan_in(
                 .collect();
             if let Some(states) = crate::git::file_states(scope, &paths) {
                 for (&i, state) in members.iter().zip(states) {
-                    if let (Some(slot), Some((_, path, file))) = (keep.get_mut(i), found.get(i)) {
-                        *slot = kept_by_git(path, file.kind, state);
+                    if let (Some(slot), Some((_, path, file, output))) =
+                        (keep.get_mut(i), found.get(i))
+                    {
+                        *slot = kept_by_git(path, file, *output, state);
                     }
                 }
             }
@@ -522,16 +552,23 @@ fn scan_in(
             found
                 .into_iter()
                 .zip(keep)
-                .filter_map(|((_, _, file), keep)| keep.then_some(file)),
+                .filter_map(|((_, _, file, _), keep)| keep.then_some(file)),
         );
     }
     files.sort_by(|a, b| {
-        b.modified_at
-            .cmp(&a.modified_at)
+        a.internal
+            .cmp(&b.internal)
+            .then_with(|| b.modified_at.cmp(&a.modified_at))
             .then_with(|| a.path.cmp(&b.path))
     });
-    if files.len() > MAX_FILES {
-        files.truncate(MAX_FILES);
+    let output_count = files.partition_point(|f| !f.internal);
+    let outputs_truncated = truncated || output_count > MAX_FILES_PER_GROUP;
+    if files.len() - output_count > MAX_FILES_PER_GROUP {
+        files.truncate(output_count + MAX_FILES_PER_GROUP);
+        truncated = true;
+    }
+    if output_count > MAX_FILES_PER_GROUP {
+        files.drain(MAX_FILES_PER_GROUP..output_count);
         truncated = true;
     }
     RunFiles {
@@ -541,10 +578,11 @@ fn scan_in(
             .collect(),
         files,
         truncated,
+        outputs_truncated,
     }
 }
 
-/// Files the run's steps created or changed, newest first.
+/// Files the run's steps created or changed, outputs first.
 pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
     let run = db
         .get_run(run_id)
@@ -796,18 +834,61 @@ mod tests {
 
     /// Shared with `src/lib/outputs.test.ts`.
     #[test]
-    fn listing_skips_inputs_lock_files_and_leftovers() {
+    fn listing_and_default_visibility_match_the_mock() {
         #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Case {
             path: String,
             listed: bool,
+            folder: Option<String>,
+            run_folder: Option<String>,
+            run_path: Option<String>,
+            #[serde(default)]
+            internal: bool,
         }
         let cases: Vec<Case> =
             serde_json::from_str(include_str!("../../../src/test/run-file-listing.json")).unwrap();
         assert!(cases.len() > 20);
         for case in cases {
-            assert_eq!(listed(Path::new(&case.path)), case.listed, "{}", case.path);
+            let path = Path::new(&case.path);
+            assert_eq!(listed(path), case.listed, "{}", case.path);
+            if case.listed {
+                let folder = Path::new(case.folder.as_deref().unwrap_or("/workspace"));
+                let run_folder = case.run_folder.as_deref().map_or(folder, Path::new);
+                let run_path = case.run_path.as_deref().map_or(path, Path::new);
+                let output =
+                    in_output_folder(folder, path) || in_output_folder(run_folder, run_path);
+                assert_eq!(internal_file(path, output), case.internal, "{}", case.path);
+            }
         }
+    }
+
+    #[test]
+    fn outputs_and_diagnostics_each_get_their_own_listing_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let since = SystemTime::now() - Duration::from_secs(60);
+        let output = std::fs::File::create(dir.path().join("deliverable.csv")).unwrap();
+        output.set_modified(since + Duration::from_secs(5)).unwrap();
+        for n in 0..=MAX_FILES_PER_GROUP {
+            std::fs::write(dir.path().join(format!("step-{n}.log")), "log").unwrap();
+        }
+        let listing = scan(&[dir.path().to_path_buf()], since, None);
+        assert!(listing.truncated);
+        assert!(!listing.outputs_truncated);
+        assert_eq!(listing.files.len(), MAX_FILES_PER_GROUP + 1);
+        assert_eq!(listing.files[0].rel_path, "deliverable.csv");
+        assert!(!listing.files[0].internal);
+        assert!(listing.files[1..].iter().all(|file| file.internal));
+        for n in 0..MAX_FILES_PER_GROUP {
+            std::fs::write(dir.path().join(format!("file-{n}.csv")), "data").unwrap();
+        }
+        let listing = scan(&[dir.path().to_path_buf()], since, None);
+        assert!(listing.truncated);
+        assert!(listing.outputs_truncated);
+        assert_eq!(listing.files.len(), MAX_FILES_PER_GROUP * 2);
+        let (outputs, diagnostics) = listing.files.split_at(MAX_FILES_PER_GROUP);
+        assert!(outputs.iter().all(|file| !file.internal));
+        assert!(diagnostics.iter().all(|file| file.internal));
     }
 
     fn git_in(dir: &Path, args: &[&str]) {
@@ -834,7 +915,11 @@ mod tests {
         git_in(&root, &["init", "-q", "-b", "main"]);
         git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
         git_in(&root, &["config", "user.name", "Orchevia Test"]);
-        std::fs::write(root.join(".gitignore"), "storage/\n*.log\nreports/\nout/\n").unwrap();
+        std::fs::write(
+            root.join(".gitignore"),
+            "storage/\n*.log\nreports/\nout/\noutputs/\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(root.join("docker")).unwrap();
         std::fs::write(root.join("docker/default.conf"), "listen 80;\n").unwrap();
         std::fs::write(root.join("app.php"), "<?php\n").unwrap();
@@ -852,27 +937,48 @@ mod tests {
         std::fs::write(root.join("CHANGES.txt"), "done").unwrap();
         git_in(&root, &["add", "CHANGES.txt"]);
         git_in(&root, &["commit", "-q", "-m", "run"]);
-        // Ignored: logs and caches go, documents and media stay.
+        // Ignored diagnostics are available on demand; ignored reports and
+        // files in outputs/ are visible by default.
         std::fs::create_dir_all(root.join("storage/framework/views")).unwrap();
         std::fs::write(root.join("storage/framework/views/compiled.php"), "<?php").unwrap();
+        std::fs::create_dir_all(root.join("storage/cache/outputs")).unwrap();
+        std::fs::write(root.join("storage/cache/outputs/cached.json"), "{}").unwrap();
         std::fs::write(root.join("test.log"), "ok").unwrap();
+        std::fs::create_dir_all(root.join("outputs/charts")).unwrap();
+        std::fs::write(root.join("outputs/charts/requested.log"), "report").unwrap();
         std::fs::create_dir_all(root.join("reports")).unwrap();
         std::fs::write(root.join("reports/audit.pdf"), "%PDF").unwrap();
         // Another repository inside: Git does not answer for its files.
         std::fs::create_dir_all(root.join("site")).unwrap();
         git_in(&root.join("site"), &["init", "-q"]);
         std::fs::write(root.join("site/index.md"), "# Site").unwrap();
-        let listed = scan(std::slice::from_ref(&root), since, None);
+        let listed = scan_in(
+            std::slice::from_ref(&root),
+            &[root.clone(), root.join("outputs/charts")],
+            since,
+            None,
+        );
         let mut names: Vec<_> = listed.files.iter().map(|f| f.rel_path.clone()).collect();
         names.sort();
         assert_eq!(
             names,
             [
                 "app.php",
+                "outputs/charts/requested.log",
                 "reports/audit.pdf",
                 "review \"final\" résumé.md",
                 "site/index.md",
+                "test.log",
             ]
+        );
+        assert_eq!(
+            listed
+                .files
+                .iter()
+                .filter(|f| f.internal)
+                .map(|f| f.rel_path.as_str())
+                .collect::<Vec<_>>(),
+            ["test.log"]
         );
 
         // A run folder where new files are ignored lists everything in it,
@@ -939,7 +1045,7 @@ mod tests {
         std::fs::create_dir_all(root.join("jobs/inputs")).unwrap();
         std::fs::write(root.join("jobs/inputs/sales.csv"), "a,b").unwrap();
         std::fs::write(root.join("jobs/summary.md"), "# Sum").unwrap();
-        // Ignored reports stay, ignored logs go.
+        // Ignored reports are outputs; ignored logs are available on demand.
         std::fs::write(root.join("reports/summary.csv"), "a,b").unwrap();
         std::fs::write(root.join("reports/page.html"), "<p>").unwrap();
         std::fs::write(root.join("reports/run.log"), "x").unwrap();
@@ -947,7 +1053,12 @@ mod tests {
         git_in(&root, &["rm", "-q", "--cached", "app.log"]);
         std::fs::write(root.join("app.log"), "rewritten").unwrap();
         let listed = list_run_files(&db, "run-scopes").unwrap();
-        let mut names: Vec<_> = listed.files.iter().map(|f| f.rel_path.clone()).collect();
+        let mut names: Vec<_> = listed
+            .files
+            .iter()
+            .filter(|file| !file.internal)
+            .map(|file| file.rel_path.as_str())
+            .collect();
         names.sort();
         assert_eq!(
             names,
@@ -958,6 +1069,14 @@ mod tests {
                 "reports/summary.csv",
             ]
         );
+        let mut internal: Vec<_> = listed
+            .files
+            .iter()
+            .filter(|file| file.internal)
+            .map(|file| file.rel_path.as_str())
+            .collect();
+        internal.sort();
+        assert_eq!(internal, ["app.log", "reports/run.log"]);
         assert_eq!(listed.folders, [root.to_string_lossy()]);
     }
 
@@ -1196,12 +1315,12 @@ mod tests {
     #[test]
     fn listings_stop_at_the_file_limit() {
         let dir = tempfile::tempdir().unwrap();
-        for i in 0..(MAX_FILES + 5) {
+        for i in 0..(MAX_FILES_PER_GROUP + 5) {
             std::fs::write(dir.path().join(format!("f{i}.txt")), "x").unwrap();
         }
         let since = SystemTime::now() - Duration::from_secs(60);
         let listed = scan(&[dir.path().to_path_buf()], since, None);
-        assert_eq!(listed.files.len(), MAX_FILES);
+        assert_eq!(listed.files.len(), MAX_FILES_PER_GROUP);
         assert!(listed.truncated);
         let none = scan(
             &[dir.path().to_path_buf()],

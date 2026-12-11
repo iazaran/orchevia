@@ -323,7 +323,7 @@ it('rejects invalid usage settings without overwriting saved values', async () =
   await backend.setSetting('usage.plans', plans);
   for (const value of [
     'not json',
-    '{"gemini":{"billing":"api"}}',
+    '{"custom":{"billing":"api"}}',
     '{"claude":{"billing":"subscription"}}',
     '{"codex":{"billing":"api","monthlyUsd":20}}',
   ])
@@ -349,7 +349,16 @@ it('keeps each provider-day whole when a run or workflow filter narrows the summ
   const internals = backend as unknown as {
     results: Map<string, StoredNodeResult[]>;
   };
-  const agentRow = (runId: string, id: number, durationMs: number): StoredNodeResult => ({
+  const agentRow = (
+    runId: string,
+    id: number,
+    durationMs: number,
+    usage: Record<string, unknown> = {
+      adapter: 'claude',
+      model: 'm',
+      reported_cost_usd: 1,
+    },
+  ): StoredNodeResult => ({
     id,
     runId,
     nodeId: 'agent',
@@ -359,9 +368,7 @@ it('keeps each provider-day whole when a run or workflow filter narrows the summ
     startedAt: new Date().toISOString(),
     attempt: 1,
     durationMs,
-    structuredJson: JSON.stringify({
-      agentUsage: { adapter: 'claude', model: 'm', reported_cost_usd: 1 },
-    }),
+    structuredJson: JSON.stringify({ agentUsage: usage }),
   });
   internals.results.set(one.runId, [agentRow(one.runId, 9001, 3000)]);
   internals.results.set(two.runId, [agentRow(two.runId, 9002, 1000)]);
@@ -381,6 +388,35 @@ it('keeps each provider-day whole when a run or workflow filter narrows the summ
     durationMs: 1000,
     allDurationMs: 4000,
   });
+
+  const cursor = { adapter: 'custom', planProvider: 'cli-cursor' };
+  const manual = 'profile:["local","/usr/bin/local"]';
+  internals.results.set(one.runId, [
+    agentRow(one.runId, 9001, 750, cursor),
+    agentRow(one.runId, 9003, 2000, {
+      adapter: 'custom',
+      planProvider: manual,
+      planLabel: 'Local',
+    }),
+    agentRow(one.runId, 9004, 4000, { adapter: 'custom', reported_cost_usd: 8 }),
+  ]);
+  internals.results.set(two.runId, [agentRow(two.runId, 9002, 250, cursor)]);
+  const selected = await backend.usageSummary({
+    runIds: [one.runId],
+    planProviders: ['cli-cursor'],
+  });
+  expect(selected.providerDays).toHaveLength(1);
+  expect(selected.providerDays[0]).toMatchObject({
+    adapter: 'custom',
+    planProvider: 'cli-cursor',
+    durationMs: 750,
+    allDurationMs: 1000,
+  });
+  expect(selected.totals.agentAttempts).toBe(1);
+  expect(selected.availablePlanProviders).toEqual([
+    { id: 'cli-cursor' },
+    { id: manual, label: 'Local' },
+  ]);
 });
 
 it('counts a reused dry-run command once, as reuse, like the core', async () => {

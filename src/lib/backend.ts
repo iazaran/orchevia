@@ -78,7 +78,9 @@ import { FINAL_RESULT_SECTION, resultStepIds } from './run-report';
 import {
   canOpenFile,
   isListedRunFile,
+  isInternalRunFile,
   fileKindOf,
+  MAX_RUN_FILES_PER_GROUP,
   MEDIA_TOOLS,
   MAX_WORKSPACE_ROOT_BYTES,
   validateWorkspaceRoot,
@@ -241,6 +243,7 @@ import {
 import { WHATS_NEW_SETTING } from './whats-new';
 import {
   emptyUsageSummary,
+  recordedPlanProvider,
   emptyUsageCoverage,
   measuredUsage,
   addUsageCoverage,
@@ -1005,7 +1008,7 @@ const MOCK_WORKSPACE_ROOT = '~/Documents/Orchevia';
 
 /** File names a prompt or command mentions (`post.md`, `out/cover.png`). */
 const MOCK_FILE_PATTERN =
-  /(?<![\w/.~$-])(?:[\w-]+\/)*[\w][\w.-]*\.(?:md|txt|csv|json|html|png|jpe?g|webp|svg|gif|mp4|webm|mov|mp3|wav|pdf|docx)(?![\w~-]|\.\w)/gi;
+  /(?<![\w/.~$-])(?:[\w-]+\/)*[\w][\w.-]*\.(?:md|txt|csv|json|log|html|png|jpe?g|webp|svg|gif|mp4|webm|mov|mp3|wav|pdf|docx)(?![\w~-]|\.\w)/gi;
 
 function mockFileText(name: string, step: string, author: string): string {
   if (name.toLowerCase().endsWith('.csv')) return 'item,value\nexample,1\n';
@@ -2771,6 +2774,7 @@ class MockBackend implements Backend {
     const models = new Map<string, (typeof summary.byModel)[number]>();
     const profiles = new Map<string | null, (typeof summary.byProfile)[number]>();
     const providerDays = new Map<string, UsageProviderDay>();
+    const planProviders = new Map<string, string | undefined>();
     let scanned = 0;
     for (const run of this.runs) {
       const started = Date.parse(run.startedAt);
@@ -2852,10 +2856,20 @@ class MockBackend implements Backend {
           typeof modelValue === 'string' && modelValue.trim() !== ''
             ? modelValue
             : 'unknown';
-        const providerKey = `${day}::${adapter}`;
+        const planProvider = recordedPlanProvider(adapter, usage?.planProvider);
+        const planLabel =
+          planProvider?.startsWith('profile:') === true &&
+          typeof usage?.planLabel === 'string' &&
+          usage.planLabel.trim() !== ''
+            ? usage.planLabel
+            : undefined;
+        if (planProvider !== undefined && planProviders.get(planProvider) === undefined)
+          planProviders.set(planProvider, planLabel);
+        const providerKey = JSON.stringify([day, adapter, planProvider]);
         const providerDay = providerDays.get(providerKey) ?? {
           day,
           adapter,
+          ...(planProvider === undefined ? {} : { planProvider }),
           agentAttempts: 0,
           durationMs: 0,
           reportedUsd: 0,
@@ -2869,9 +2883,14 @@ class MockBackend implements Backend {
         if (
           !inScope ||
           ((applied.adapters?.length ?? 0) > 0 && !applied.adapters?.includes(adapter)) ||
+          ((applied.planProviders?.length ?? 0) > 0 &&
+            (planProvider === undefined ||
+              !applied.planProviders?.includes(planProvider))) ||
           ((applied.models?.length ?? 0) > 0 && !applied.models?.includes(model))
         )
           continue;
+        if (providerDay.planLabel === undefined && planLabel !== undefined)
+          providerDay.planLabel = planLabel;
         providerDay.agentAttempts += 1;
         providerDay.durationMs += row.durationMs ?? 0;
         runAttempts += 1;
@@ -3048,19 +3067,21 @@ class MockBackend implements Backend {
                 ? -1
                 : 1),
     );
+    const compareKey = (a: string, b: string): number => {
+      if (a === b) return 0;
+      return a < b ? -1 : 1;
+    };
     summary.providerDays = [...providerDays.values()]
       .filter((entry) => entry.agentAttempts > 0)
-      .sort((a, b) =>
-        a.day === b.day
-          ? a.adapter < b.adapter
-            ? -1
-            : a.adapter > b.adapter
-              ? 1
-              : 0
-          : a.day < b.day
-            ? -1
-            : 1,
+      .sort(
+        (a, b) =>
+          compareKey(a.day, b.day) ||
+          compareKey(a.adapter, b.adapter) ||
+          compareKey(a.planProvider ?? '', b.planProvider ?? ''),
       );
+    summary.availablePlanProviders = [...planProviders]
+      .sort(([a], [b]) => compareKey(a, b))
+      .map(([id, label]) => ({ id, ...(label === undefined ? {} : { label }) }));
     summary.runsScanned = scanned;
     return summary;
   }
@@ -3299,20 +3320,33 @@ class MockBackend implements Backend {
 
   async listRunFiles(runId: string): Promise<RunFiles> {
     if (!this.runs.some((r) => r.id === runId)) throw new Error('Run not found.');
+    const folders = this.mockRunFolders(runId);
     const files = (this.runFiles.get(runId) ?? [])
       .filter((f) => isListedRunFile(f.relPath))
+      .map(({ text: _text, base64: _base64, mime: _mime, ...file }): RunFile => {
+        const root = folders.find((folder) => file.path.startsWith(`${folder}/`));
+        const runPath =
+          root === undefined ? file.relPath : file.path.slice(root.length + 1);
+        const internal = isInternalRunFile(file.folder, file.relPath, root, runPath);
+        return { ...file, ...(internal ? { internal: true } : {}) };
+      })
       .sort(
         (a, b) =>
-          b.modifiedAt.localeCompare(a.modifiedAt) || a.path.localeCompare(b.path),
+          Number(a.internal === true) - Number(b.internal === true) ||
+          b.modifiedAt.localeCompare(a.modifiedAt) ||
+          a.path.localeCompare(b.path),
       );
+    const firstInternal = files.findIndex((file) => file.internal === true);
+    const outputCount = firstInternal === -1 ? files.length : firstInternal;
+    const listed = [
+      ...files.slice(0, Math.min(outputCount, MAX_RUN_FILES_PER_GROUP)),
+      ...files.slice(outputCount, outputCount + MAX_RUN_FILES_PER_GROUP),
+    ];
     return {
-      folders: [
-        ...new Set([...this.mockRunFolders(runId), ...files.map((f) => f.folder)]),
-      ].sort(),
-      files: files.map(
-        ({ text: _text, base64: _base64, mime: _mime, ...file }): RunFile => file,
-      ),
-      truncated: false,
+      folders: [...new Set([...folders, ...files.map((f) => f.folder)])].sort(),
+      files: listed,
+      truncated: files.length > listed.length,
+      ...(outputCount > MAX_RUN_FILES_PER_GROUP ? { outputsTruncated: true } : {}),
     };
   }
 

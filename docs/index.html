@@ -65,7 +65,7 @@
         "url": "https://iazaran.github.io/orchevia/",
         "downloadUrl": "https://github.com/iazaran/orchevia/releases/latest",
         "image": "https://iazaran.github.io/orchevia/images/social-preview.jpg",
-        "softwareVersion": "0.7.3",
+        "softwareVersion": "0.7.4",
         "description": "Local-first desktop app for visual workflows with AI agents: code changes and reviews, content, research, media and data work, with MCP tools, Git and GitHub, CI waits, approvals, review history, memory between runs and n8n import and export."
       }
     </script>
@@ -1481,7 +1481,7 @@
     <main id="main">
       <div class="wrap" id="top">
         <div class="hero">
-          <a class="pill" href="#new"><b>0.7.3</b> macOS packaging fix</a>
+          <a class="pill" href="#new"><b>0.7.4</b> Clearer runs and agent setup</a>
           <h1>
             Your AI agents,
             <span class="grad">one reviewable workflow</span>.
@@ -1652,24 +1652,25 @@ Press ▶ Run demo to start.</pre>
         </section>
 
         <section class="block" id="new" aria-labelledby="new-h">
-          <p class="eyebrow">New in 0.7.3</p>
-          <h2 id="new-h">More reliable macOS installer builds</h2>
+          <p class="eyebrow">New in 0.7.4</p>
+          <h2 id="new-h">Find your results and set up agents faster</h2>
           <div class="bento">
             <article class="card wide reveal">
               <span class="new-tag">New</span>
-              <h3>DMG packaging retry</h3>
+              <h3>Workflow outputs up front</h3>
               <p>
-                The release workflow retries macOS packaging once when the disk image tool
-                reports a busy resource. The resulting installer goes through signature
-                verification and a launch check.
+                Open the full report from the top of a run. Files shows deliverables
+                first, with Show all files for logs and queue files. Generated workflow
+                drafts open with their proposed steps visible and the review actions close
+                at hand.
               </p>
             </article>
             <article class="card narrow reveal">
-              <h3>Earlier 0.7 releases</h3>
+              <h3>Agent setup and plans together</h3>
               <p>
-                Version 0.7.2 improved signed APT publishing. Version 0.7.0 made workflow
-                drafts and refinements easier to review and restored AppImage support on
-                Debian 13.
+                Search local CLIs and saved profiles, check their setup, and jump to each
+                CLI's plan. Usage shows your estimated plan cost alongside the API value
+                the CLI reported.
               </p>
             </article>
           </div>
@@ -3086,8 +3087,8 @@ Press ▶ Run demo to start.</pre>
           <p class="section-intro">
             31 templates for code, business, content, research, media and data. Use one,
             choose a repository or let it work in its own folder, and run it. Every
-            template asks for what it needs when it runs, and every run lists the files it
-            made.
+            template asks for what it needs when it runs. Runs shows the files it made and
+            lets you open their previews.
           </p>
           <div class="shot-pair">
             <figure class="shot reveal">

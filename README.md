@@ -104,8 +104,12 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.7.3:** macOS installer builds retry DMG packaging once if the disk
-image tool reports a busy resource.
+**New in 0.7.4:** Runs shows workflow outputs first, with **Show all files** for
+internal logs and queue files. Generated drafts show their steps up front, and
+AI agents groups setup checks, profiles, and billing plans by CLI.
+
+**In 0.7.3:** macOS installer builds retry DMG packaging once if the disk image
+tool reports a busy resource.
 
 **In 0.7.2:** GitHub Pages refreshes package indexes before publishing the
 signed APT repository for Debian and Ubuntu updates.

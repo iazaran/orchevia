@@ -1599,34 +1599,11 @@ export function WorkflowsView(): React.JSX.Element {
                 tabIndex={0}
               >
                 {generationError}
-                <Notice inline variant="warn">
-                  {refinementChanges !== null && (
-                    <section
-                      className="preview-details"
-                      aria-label="Changes to this workflow"
-                    >
-                      <strong>Changes to this workflow</strong>
-                      {refinementChanges.summary.length > 0 ? (
-                        <ul className="preview-checklist">
-                          {refinementChanges.summary.map((change) => (
-                            <li key={change.field}>{change.text}</li>
-                          ))}
-                        </ul>
-                      ) : (
-                        refinementChanges.details.length === 0 && (
-                          <p>No changes proposed.</p>
-                        )
-                      )}
-                      {refinementChanges.details.length > 0 && (
-                        <details className="preview-details">
-                          <summary>Exact changes (JSON)</summary>
-                          <pre className="log-block">
-                            {JSON.stringify(refinementChanges.details, null, 2)}
-                          </pre>
-                        </details>
-                      )}
-                    </section>
-                  )}
+                <div className="preview-overview">
+                  <div className="preview-metrics">
+                    <span>{preview.workflow.nodes.length} steps</span>
+                    <span>{preview.riskyNodes.length} can execute tools</span>
+                  </div>
                   <p className="preview-summary">
                     {summarizeGenerationExplanation(preview.explanation) ||
                       'Review the proposed steps and required setup before accepting.'}
@@ -1637,94 +1614,118 @@ export function WorkflowsView(): React.JSX.Element {
                       <p>{preview.explanation}</p>
                     </details>
                   )}
-                  <div className="tool-version">
-                    {preview.workflow.nodes.length} steps · {preview.riskLabels.length}{' '}
-                    risk
-                    {preview.riskLabels.length === 1 ? '' : 's'} ·{' '}
-                    {preview.riskyNodes.length} steps can execute tools
-                  </div>
-                  {preview.riskLabels.length > 0 && (
+                </div>
+                {preview.blocking.length > 0 && (
+                  <>
+                    <Notice inline variant="error">
+                      <strong>
+                        Blocked ({preview.blocking.length}) — resolve or ask the AI to
+                        fix:
+                      </strong>
+                      <ol className="preview-checklist">
+                        {preview.blocking.map((b, i) => (
+                          <li key={`${String(i)}-${b.slice(0, 24)}`}>{b}</li>
+                        ))}
+                      </ol>
+                    </Notice>
+                    {repairHintField}
+                  </>
+                )}
+                {preview.setupNeeded.length > 0 && (
+                  <Notice inline variant="warn">
+                    <strong>Setup before running ({preview.setupNeeded.length})</strong>
+                    <ul className="preview-checklist">
+                      {preview.setupNeeded.map((s, i) => (
+                        <li key={`${String(i)}-${s.slice(0, 24)}`}>{s}</li>
+                      ))}
+                    </ul>
+                  </Notice>
+                )}
+                {preview.riskLabels.length > 0 && (
+                  <Notice inline variant="warn">
                     <details className="preview-details">
-                      <summary>Review risks and executable steps</summary>
+                      <summary>
+                        Review risks and executable steps ({preview.riskLabels.length})
+                      </summary>
                       <p>{preview.riskLabels.join(' · ')}</p>
                       <p>{preview.riskyNodes.join(' · ')}</p>
                     </details>
-                  )}
-                  {preview.blocking.length > 0 && (
-                    <>
-                      <Notice inline variant="error" style={{ marginTop: 8 }}>
-                        <strong>
-                          ⚠ Blocked ({preview.blocking.length}) — resolve or ask the AI to
-                          fix:
-                        </strong>
-                        <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                          {preview.blocking.map((b, i) => (
-                            <li key={`${String(i)}-${b.slice(0, 24)}`}>{b}</li>
-                          ))}
-                        </ol>
-                      </Notice>
-                      {repairHintField}
-                    </>
-                  )}
-                  {preview.setupNeeded.length > 0 && (
-                    <div style={{ marginTop: 8 }}>
-                      <strong className="field-hint">
-                        Before running, complete setup ({preview.setupNeeded.length}):
-                      </strong>
+                  </Notice>
+                )}
+                {refinementChanges !== null && (
+                  <section
+                    className="preview-section"
+                    aria-label="Changes to this workflow"
+                  >
+                    <strong>Changes to this workflow</strong>
+                    {refinementChanges.summary.length > 0 ? (
                       <ul className="preview-checklist">
-                        {preview.setupNeeded.map((s, i) => (
-                          <li key={`${String(i)}-${s.slice(0, 24)}`}>{s}</li>
+                        {refinementChanges.summary.map((change) => (
+                          <li key={change.field}>{change.text}</li>
                         ))}
                       </ul>
-                    </div>
-                  )}
-                  {preview.repairs.length > 0 && (
-                    <details style={{ marginTop: 8 }}>
-                      <summary className="field-hint" style={{ cursor: 'pointer' }}>
-                        Compiler notes and auto-fixes ({preview.repairs.length})
-                      </summary>
-                      <ul className="preview-checklist">
-                        {preview.repairs.map((r, i) => (
-                          <li key={`${String(i)}-${r.slice(0, 24)}`}>{r}</li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                  {preview.unavailable.length > 0 && (
-                    <div className="tool-version" style={{ marginTop: 8 }}>
-                      Missing: {preview.unavailable.join('; ')}
-                    </div>
-                  )}
-                  <details style={{ marginTop: 8 }}>
-                    <summary className="field-hint" style={{ cursor: 'pointer' }}>
-                      Proposed steps ({preview.workflow.nodes.length})
+                    ) : (
+                      refinementChanges.details.length === 0 && (
+                        <p>No changes proposed.</p>
+                      )
+                    )}
+                    {refinementChanges.details.length > 0 && (
+                      <details className="preview-details">
+                        <summary>Exact changes (JSON)</summary>
+                        <pre className="log-block">
+                          {JSON.stringify(refinementChanges.details, null, 2)}
+                        </pre>
+                      </details>
+                    )}
+                  </section>
+                )}
+                <details
+                  className="preview-section"
+                  open={refinementChanges === null || undefined}
+                >
+                  <summary>Proposed steps ({preview.workflow.nodes.length})</summary>
+                  <ol className="preview-steps">
+                    {preview.workflow.nodes.map((n) => {
+                      const detail = describeGeneratedStep(n, profiles);
+                      return (
+                        <li key={n.id}>
+                          <div className="preview-step-heading">
+                            <strong>{n.label ?? n.id}</strong>
+                            <span className="preview-step-type">{n.type}</span>
+                          </div>
+                          {detail !== '' && (
+                            <span className="preview-step-detail" title={detail}>
+                              {detail}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </details>
+                {preview.repairs.length > 0 && (
+                  <details className="preview-details">
+                    <summary>
+                      Compiler notes and auto-fixes ({preview.repairs.length})
                     </summary>
-                    <ol className="preview-steps">
-                      {preview.workflow.nodes.map((n) => {
-                        const detail = describeGeneratedStep(n, profiles);
-                        return (
-                          <li key={n.id}>
-                            <span className="status-pill status-paused">{n.type}</span>{' '}
-                            {n.label ?? n.id}
-                            {detail !== '' && (
-                              <span className="preview-step-detail" title={detail}>
-                                {detail}
-                              </span>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ol>
+                    <ul className="preview-checklist">
+                      {preview.repairs.map((r, i) => (
+                        <li key={`${String(i)}-${r.slice(0, 24)}`}>{r}</li>
+                      ))}
+                    </ul>
                   </details>
-                  {refinementChanges === null && (
-                    <details className="preview-details">
-                      <summary>Exact draft (JSON)</summary>
-                      <pre className="log-block">
-                        {JSON.stringify(preview.workflow, null, 2)}
-                      </pre>
-                    </details>
-                  )}
-                </Notice>
+                )}
+                {preview.unavailable.length > 0 && (
+                  <p className="field-hint">Missing: {preview.unavailable.join('; ')}</p>
+                )}
+                {refinementChanges === null && (
+                  <details className="preview-details">
+                    <summary>Exact draft (JSON)</summary>
+                    <pre className="log-block">
+                      {JSON.stringify(preview.workflow, null, 2)}
+                    </pre>
+                  </details>
+                )}
               </section>
               <div className="modal-actions generation-review-actions">
                 <button

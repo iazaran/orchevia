@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createDefaultProfile } from './agents';
 import {
   extractUsageHints,
   formatDurationMs,
@@ -9,6 +10,7 @@ import {
   parsePlans,
   parsePlanShare,
   planCostGap,
+  profilePlanProvider,
   validatePlans,
   type UsageProviderDay,
 } from './usage';
@@ -153,7 +155,9 @@ describe('plan cost', () => {
     ]);
     expect(cost.totalUsd).toBeCloseTo(2.25);
     expect(cost.complete).toBe(false);
-    expect(planCostGap(cost)).toBe('No plan entered for Custom CLI');
+    expect(planCostGap(cost)).toBe(
+      '1 attempt with no attributable plan · 1 pay-per-use attempt reported no dollar figure',
+    );
     // Pay per use with no dollar report is unknown, never USD 0.
     const codex = estimatePlanCost([providerDay({ adapter: 'codex' })], {
       codex: { billing: 'api' },
@@ -167,6 +171,70 @@ describe('plan cost', () => {
     expect(estimatePlanCost([providerDay({})], {}).totalUsd).toBeNull();
   });
 
+  it('keeps preset, manual and legacy Custom CLI attempts on separate plans', () => {
+    const manual = {
+      ...createDefaultProfile('custom'),
+      id: 'local',
+      executable: '/usr/bin/local',
+    };
+    const manualKey = profilePlanProvider(manual);
+    expect(profilePlanProvider({ ...manual, executable: ' cursor-agent ' })).toBe(
+      'cli-cursor',
+    );
+    expect(profilePlanProvider({ ...manual, executable: '/opt/bin/cursor-agent' })).toBe(
+      'profile:["local","/opt/bin/cursor-agent"]',
+    );
+    expect(profilePlanProvider({ ...manual, executable: ' /usr/bin/local ' })).toBe(
+      manualKey,
+    );
+    expect(profilePlanProvider({ ...manual, executable: 'agent' })).toBe('cli-cursor');
+    expect(profilePlanProvider({ ...manual, executable: '/opt/local' })).not.toBe(
+      manualKey,
+    );
+    expect(profilePlanProvider({ ...manual, id: 'another-profile' })).not.toBe(manualKey);
+    expect(profilePlanProvider({ ...manual, name: 'Renamed' })).toBe(manualKey);
+    expect(manualKey).toBe('profile:["local","/usr/bin/local"]');
+
+    const providers = [
+      providerDay({
+        adapter: 'custom',
+        planProvider: 'cli-cursor',
+        durationMs: 500,
+        allDurationMs: 1000,
+      }),
+      providerDay({
+        adapter: 'custom',
+        planProvider: manualKey,
+        planLabel: 'Local profile',
+      }),
+      providerDay({ adapter: 'custom', reportedUsd: 7, reportedUsdAttempts: 1 }),
+    ];
+    const plans = parsePlans(
+      JSON.stringify({
+        'cli-cursor': { billing: 'subscription', monthlyUsd: 31 },
+        [manualKey]: { billing: 'free' },
+      }),
+    );
+    const cost = estimatePlanCost(providers, plans);
+    expect(cost.totalUsd).toBe(0.5);
+    expect(cost.complete).toBe(false);
+    expect(cost.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ provider: 'cli-cursor', usd: 0.5 }),
+        expect.objectContaining({
+          provider: manualKey,
+          label: 'Local profile · local',
+          usd: 0,
+        }),
+        expect.objectContaining({
+          label: 'Unattributed Custom CLI',
+          usd: null,
+          reportedUsd: 7,
+        }),
+      ]),
+    );
+  });
+
   it('validates plans like the core and reads damaged settings as none', () => {
     expect(() =>
       validatePlans(
@@ -175,7 +243,7 @@ describe('plan cost', () => {
     ).not.toThrow();
     for (const [value, message] of [
       ['[]', 'JSON object'],
-      ['{"gemini":{"billing":"api"}}', 'Unknown plan provider'],
+      ['{"custom":{"billing":"api"}}', 'Unknown plan provider'],
       ['{"claude":"max"}', 'must be an object'],
       ['{"claude":{"billing":"monthly"}}', 'billing must be'],
       ['{"claude":{"billing":"subscription"}}', 'monthly USD amount'],

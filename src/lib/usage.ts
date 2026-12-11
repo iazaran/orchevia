@@ -8,7 +8,17 @@
  * - usage hints the CLI itself printed (tokens/cost/duration patterns).
  */
 
-import { ADAPTER_KINDS, ADAPTER_LABELS } from './agents';
+import {
+  ADAPTER_KINDS,
+  ADAPTER_LABELS,
+  BUILTIN_ADAPTERS,
+  CLI_PRESET_TOOL_PREFIX,
+  CUSTOM_CLI_PRESETS,
+  effectiveExecutable,
+  presetToolId,
+  profileToolId,
+  type AgentProfile,
+} from './agents';
 
 /** CLI estimates cannot reconcile a subscription bill or measure remaining quota. */
 export const CLI_COST_EXPLANATION =
@@ -43,6 +53,7 @@ export interface UsageFilter {
   to?: string;
   workflowIds?: string[];
   adapters?: string[];
+  planProviders?: string[];
   models?: string[];
   /** Only these runs (the Runs view asks for one run's part of its day). */
   runIds?: string[];
@@ -213,6 +224,8 @@ export interface UsageTotals {
 export interface UsageProviderDay {
   day: string;
   adapter: string;
+  planProvider?: string;
+  planLabel?: string;
   agentAttempts: number;
   durationMs: number;
   reportedUsd: number;
@@ -235,6 +248,8 @@ export interface UsageSummary {
   recentAttemptUsd: number[];
   /** Filtered attempts per UTC day and provider. */
   providerDays: UsageProviderDay[];
+  /** Known identities in the date range, including those outside other filters. */
+  availablePlanProviders: { id: string; label?: string }[];
 }
 
 export function emptyUsageSummary(): UsageSummary {
@@ -268,34 +283,97 @@ export function emptyUsageSummary(): UsageSummary {
     runsScanned: 0,
     recentAttemptUsd: [],
     providerDays: [],
+    availablePlanProviders: [],
   };
 }
 
 /** Providers a plan can be entered for (the adapters that report usage). */
-export const PLAN_PROVIDERS = ['claude', 'codex'] as const;
-export type PlanProvider = (typeof PLAN_PROVIDERS)[number];
-
-export const PLAN_PROVIDER_LABELS: Record<PlanProvider, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-};
+export const DEFAULT_PLAN_PROVIDERS = ['claude', 'codex'] as const;
 
 /** Upper bound for an entered monthly amount; anything above is a typo. */
 export const MAX_PLAN_MONTHLY_USD = 100_000;
 
-/**
- * What the user pays for one provider, as they entered it (never a looked-up
- * price). A monthly plan's fee is spread over the days that provider was used;
- * pay-per-use (`api`) billing costs the API value the CLI reports.
- */
+/** User-entered billing. Pay-per-use amounts depend on the CLI's USD reports. */
 export type ProviderPlan =
   | { billing: 'subscription'; monthlyUsd: number; name?: string }
-  | { billing: 'api'; name?: string };
+  | { billing: 'api' | 'free'; name?: string };
 
-export type ProviderPlans = Partial<Record<PlanProvider, ProviderPlan>>;
+export type ProviderPlans = Partial<Record<string, ProviderPlan>>;
 
-function isPlanProvider(value: string): value is PlanProvider {
-  return (PLAN_PROVIDERS as readonly string[]).includes(value);
+function isBuiltinPlanProvider(key: string): boolean {
+  return BUILTIN_ADAPTERS.some((adapter) => adapter === key);
+}
+
+function profilePlanParts(key: string): [string, string] | null {
+  if (!key.startsWith('profile:')) return null;
+  const encoded = key.slice('profile:'.length);
+  try {
+    const pair: unknown = JSON.parse(encoded);
+    if (
+      Array.isArray(pair) &&
+      pair.length === 2 &&
+      typeof pair[0] === 'string' &&
+      pair[0].trim() !== '' &&
+      typeof pair[1] === 'string' &&
+      pair[1].trim() !== '' &&
+      JSON.stringify(pair) === encoded
+    )
+      return [pair[0], pair[1]];
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function isCustomPlanProvider(key: string): boolean {
+  return /^cli-[a-z0-9][a-z0-9-]*$/.test(key) || profilePlanParts(key) !== null;
+}
+
+export function isPlanProvider(key: string): boolean {
+  return isBuiltinPlanProvider(key) || isCustomPlanProvider(key);
+}
+
+/** Mirror of the core's plan identity for a profile before its next dispatch. */
+export function profilePlanProvider(profile: AgentProfile): string {
+  if (profile.adapter !== 'custom') return profile.adapter;
+  const toolId = profileToolId(profile);
+  return (
+    toolId ?? `profile:${JSON.stringify([profile.id, effectiveExecutable(profile)])}`
+  );
+}
+
+/** Historical Custom CLI attempts need an identity recorded at dispatch. */
+export function recordedPlanProvider(
+  adapter: string,
+  identity: unknown,
+): string | undefined {
+  if (isBuiltinPlanProvider(adapter)) return adapter;
+  if (
+    adapter === 'custom' &&
+    typeof identity === 'string' &&
+    isCustomPlanProvider(identity)
+  )
+    return identity;
+  return undefined;
+}
+
+export function planProviderLabel(key: string, name?: string): string {
+  const preset = CUSTOM_CLI_PRESETS.find((item) => presetToolId(item) === key);
+  if (preset !== undefined) return preset.name;
+  const profile = profilePlanParts(key);
+  if (profile !== null) {
+    const executable = profile[1].split(/[\\/]/).pop() ?? profile[1];
+    return name === undefined
+      ? `${executable} (saved custom CLI)`
+      : `${name} · ${executable}`;
+  }
+  if (key.startsWith(CLI_PRESET_TOOL_PREFIX))
+    return key.slice(CLI_PRESET_TOOL_PREFIX.length);
+  return key === 'custom' ? 'Unattributed Custom CLI' : providerLabel(key);
+}
+
+export function planSectionId(provider: string): string {
+  return `usage-plan-${encodeURIComponent(provider)}`;
 }
 
 /** Mirrors `validate_plans` in the core: same rules, same messages. */
@@ -329,8 +407,11 @@ export function validatePlans(value: string): void {
     } else if (plan.billing === 'api') {
       if ('monthlyUsd' in plan)
         throw new Error('Pay-per-use billing has no monthly amount.');
+    } else if (plan.billing === 'free') {
+      if ('monthlyUsd' in plan)
+        throw new Error('Free or local use has no monthly amount.');
     } else {
-      throw new Error("Plan billing must be 'subscription' or 'api'.");
+      throw new Error("Plan billing must be 'subscription', 'api' or 'free'.");
     }
     if (
       'name' in plan &&
@@ -345,13 +426,7 @@ export function parsePlans(raw: string | null): ProviderPlans {
   if (raw === null || raw.trim() === '') return {};
   try {
     validatePlans(raw);
-    const parsed = JSON.parse(raw) as Record<string, ProviderPlan>;
-    const plans: ProviderPlans = {};
-    for (const provider of PLAN_PROVIDERS) {
-      const plan = parsed[provider];
-      if (plan !== undefined) plans[provider] = plan;
-    }
-    return plans;
+    return JSON.parse(raw) as ProviderPlans;
   } catch {
     return {};
   }
@@ -395,6 +470,8 @@ export function daysInMonth(day: string): number {
 
 export interface PlanCostLine {
   adapter: string;
+  provider?: string;
+  label: string;
   /** Null when no plan is entered for this provider: its cost is unknown. */
   plan: ProviderPlan | null;
   /** Estimated cost, or null when it cannot be worked out (no plan, or pay per use without any dollar report). */
@@ -442,9 +519,13 @@ export function estimatePlanCost(
   const partialDays = new Set<string>();
   for (const entry of days) {
     if (entry.agentAttempts <= 0) continue;
-    const plan = isPlanProvider(entry.adapter) ? (plans[entry.adapter] ?? null) : null;
-    const line = lines.get(entry.adapter) ?? {
+    const provider = recordedPlanProvider(entry.adapter, entry.planProvider);
+    const key = JSON.stringify([entry.adapter, provider]);
+    const plan = provider === undefined ? null : (plans[provider] ?? null);
+    const line = lines.get(key) ?? {
       adapter: entry.adapter,
+      ...(provider === undefined ? {} : { provider }),
+      label: planProviderLabel(provider ?? entry.adapter, entry.planLabel),
       plan,
       usd: plan?.billing === 'subscription' ? 0 : null,
       activeDays: 0,
@@ -465,6 +546,8 @@ export function estimatePlanCost(
             ? entry.agentAttempts / entry.allAgentAttempts
             : 1;
       usd = (plan.monthlyUsd / daysInMonth(entry.day)) * Math.min(1, part) * share;
+    } else if (plan?.billing === 'free') {
+      usd = 0;
     } else if (plan?.billing === 'api' && entry.reportedUsdAttempts > 0) {
       // A day without any dollar report stays unknown, never USD 0.
       usd = entry.reportedUsd;
@@ -478,9 +561,11 @@ export function estimatePlanCost(
       (plan?.billing === 'api' && entry.reportedUsdAttempts < entry.agentAttempts)
     )
       partialDays.add(entry.day);
-    lines.set(entry.adapter, line);
+    lines.set(key, line);
   }
-  const list = [...lines.values()].sort((a, b) => a.adapter.localeCompare(b.adapter));
+  const list = [...lines.values()].sort((a, b) =>
+    (a.provider ?? a.adapter).localeCompare(b.provider ?? b.adapter),
+  );
   const known = list.filter((line) => line.usd !== null);
   return {
     totalUsd:
@@ -498,7 +583,6 @@ export function estimatePlanCost(
 
 /** Provider name for cost rows: "Claude Code", "Codex", or the adapter as recorded. */
 export function providerLabel(adapter: string): string {
-  if (isPlanProvider(adapter)) return PLAN_PROVIDER_LABELS[adapter];
   if (adapter === 'unknown') return 'Unknown (legacy)';
   const known = ADAPTER_KINDS.find((id) => id === adapter);
   return known === undefined ? adapter : ADAPTER_LABELS[known];
@@ -506,14 +590,27 @@ export function providerLabel(adapter: string): string {
 
 /** Why an estimate is incomplete: providers without a plan, or pay-per-use attempts without a dollar report. */
 export function planCostGap(cost: PlanCost): string | null {
-  const missing = cost.lines.filter((line) => line.plan === null);
+  const gaps: string[] = [];
+  const missing = cost.lines.filter(
+    (line) => line.provider !== undefined && line.plan === null,
+  );
   if (missing.length > 0)
-    return `No plan entered for ${missing.map((line) => providerLabel(line.adapter)).join(', ')}`;
+    gaps.push(`No plan entered for ${missing.map((line) => line.label).join(', ')}`);
+  const unattributed = cost.lines
+    .filter((line) => line.provider === undefined)
+    .reduce((sum, line) => sum + line.agentAttempts, 0);
+  if (unattributed > 0)
+    gaps.push(
+      `${unattributed.toLocaleString('en-US')} attempt${unattributed === 1 ? '' : 's'} with no attributable plan`,
+    );
   const unreported = cost.lines
     .filter((line) => line.plan?.billing === 'api')
     .reduce((sum, line) => sum + line.unknownUsdAttempts, 0);
-  if (unreported === 0) return null;
-  return `${unreported.toLocaleString('en-US')} pay-per-use attempt${unreported === 1 ? '' : 's'} reported no dollar figure`;
+  if (unreported > 0)
+    gaps.push(
+      `${unreported.toLocaleString('en-US')} pay-per-use attempt${unreported === 1 ? '' : 's'} reported no dollar figure`,
+    );
+  return gaps.length === 0 ? null : gaps.join(' · ');
 }
 
 /**

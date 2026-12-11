@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import {
   ADAPTER_LABELS,
+  ADAPTERS,
   ADAPTER_KINDS,
   AGENT_INSTALL,
   AGENT_SETUP_GUIDE,
@@ -47,6 +48,10 @@ import { ToolRulesField } from './ToolRulesField';
 import { confirmDialog } from './ConfirmDialog';
 import { SettingsHeader } from './SettingsView';
 import { BrandIcon } from './BrandIcon';
+import { Icon } from './Icon';
+import { Segmented } from './Segmented';
+import { isPlanProvider, planSectionId, profilePlanProvider } from '../lib/usage';
+import type { ToolStatus } from '../lib/workflow';
 import { AgentRulesSection } from './EnvironmentView';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
@@ -61,6 +66,7 @@ import {
   SetupCheckResult,
   SetupCheckStatusLine,
   useSetupChecks,
+  type SetupCheckState,
 } from './SetupCheck';
 
 /** The observed field of each role a preference can set (Rust `preference_key`). */
@@ -77,11 +83,37 @@ function emptyForm(adapter: AdapterKind, existing: AgentProfile[]): AgentProfile
   return withUniqueName(createDefaultProfile(adapter), existing);
 }
 
+const AGENT_FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'installed', label: 'Installed' },
+  { value: 'configured', label: 'Configured' },
+  { value: 'missing', label: 'Missing' },
+] as const;
+
+interface CatalogAgent {
+  id: string;
+  label: string;
+  executable: string;
+  notes?: string;
+  install?: string;
+  signIn?: string;
+  tool?: ToolStatus;
+  profiles: AgentProfile[];
+  create?: () => AgentProfile;
+}
+
+function cliStatus(tool: ToolStatus | undefined): string {
+  if (tool === undefined) return 'Not checked';
+  return tool.installed ? 'Installed' : 'Missing';
+}
+
 export function AgentsView(): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const appAbilities = useAppStore((s) => s.agentAbilities);
-  const adapters = useAppStore((s) => s.adapters);
+  const workflows = useAppStore((s) => s.workflows);
+  const setView = useAppStore((s) => s.setView);
+  const setPendingSettingsSection = useAppStore((s) => s.setPendingSettingsSection);
   const tools = useAppStore((s) => s.tools);
   const knownFolders = useAppStore((s) => s.knownFolders);
   const refreshProfiles = useAppStore((s) => s.refreshProfiles);
@@ -90,6 +122,10 @@ export function AgentsView(): React.JSX.Element {
   const [editing, setEditing] = useState<AgentProfile | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const setupChecks = useSetupChecks();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<(typeof AGENT_FILTERS)[number]['value']>('all');
+  const [refreshing, setRefreshing] = useState(false);
+  const [checkedProfiles, setCheckedProfiles] = useState<Record<string, string>>({});
   // What + New profile creates: a CLI found here, a preset found here
   // (`preset:<id>`), or Custom CLI, which is always offered.
   const [newKind, setNewKind] = useState('');
@@ -112,7 +148,8 @@ export function AgentsView(): React.JSX.Element {
     reloadCustomModels();
   }, [reloadCustomModels]);
 
-  const toolById = (id: string): boolean => tools.some((t) => t.id === id && t.installed);
+  const toolsById = new Map(tools.map((tool) => [tool.id, tool]));
+  const toolById = (id: string): boolean => toolsById.get(id)?.installed === true;
   // A profile for every kind of work templates do, on the CLIs installed here.
   // Only roles no working profile takes yet: a second reviewer on another CLI
   // is a wizard recommendation, not something missing, but a role held only
@@ -318,243 +355,486 @@ export function AgentsView(): React.JSX.Element {
       });
   };
 
+  const openPlan = (provider: string): void => {
+    setPendingSettingsSection(planSectionId(provider));
+    setView('usage');
+  };
+  const openEditor = (profile: AgentProfile): void => {
+    setEditing(profile);
+    setMessage(null);
+  };
+  const refresh = async (): Promise<void> => {
+    setRefreshing(true);
+    setMessage(null);
+    try {
+      await Promise.all([refreshProfiles(), refreshTools()]);
+      setCheckedProfiles({});
+      reloadCustomModels();
+      setMessage('Agent detection refreshed.');
+    } catch (error: unknown) {
+      setMessage(errorMessage(error), 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  const checkKey = (profile: AgentProfile): string =>
+    JSON.stringify(resolveForRun(profile, appDefault, appAbilities));
+
+  const catalog = new Map<string, CatalogAgent>();
+  for (const id of BUILTIN_ADAPTERS) {
+    const tool = toolsById.get(id);
+    catalog.set(id, {
+      id,
+      label: ADAPTER_LABELS[id],
+      executable: ADAPTERS[id].executable,
+      notes: ADAPTERS[id].notes,
+      install: AGENT_INSTALL[id],
+      signIn: AGENT_SIGN_IN[id],
+      profiles: [],
+      create: () => emptyForm(id, profiles),
+      ...(tool === undefined ? {} : { tool }),
+    });
+  }
+  for (const preset of CUSTOM_CLI_PRESETS) {
+    const id = presetToolId(preset);
+    const tool = toolsById.get(id);
+    catalog.set(id, {
+      id,
+      label: preset.name,
+      executable: presetExecutable(preset, tools),
+      notes: preset.notes,
+      install: preset.install,
+      profiles: [],
+      create: () => withUniqueName(profileFromPreset(preset, tools), profiles),
+      ...(tool === undefined ? {} : { tool }),
+    });
+  }
+  for (const profile of profiles) {
+    const id = profilePlanProvider(profile);
+    const agent = catalog.get(id);
+    if (agent !== undefined) agent.profiles.push(profile);
+    else
+      catalog.set(id, {
+        id,
+        label: ADAPTER_LABELS.custom,
+        executable: effectiveExecutable(profile),
+        profiles: [profile],
+      });
+  }
+
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const visible = [...catalog.values()]
+    .filter((agent) => {
+      if (filter === 'installed' && agent.tool?.installed !== true) return false;
+      if (filter === 'configured' && agent.profiles.length === 0) return false;
+      if (
+        filter === 'missing' &&
+        agent.tool?.installed !== false &&
+        !agent.profiles.some((profile) => profileInstalled(profile, tools) === false)
+      )
+        return false;
+      const searchable = [
+        agent.label,
+        agent.executable,
+        ...agent.profiles.flatMap((profile) => [
+          profile.name,
+          effectiveExecutable(profile),
+          profile.model ?? '',
+          roleLabel(profile.role ?? ''),
+        ]),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return terms.every((term) => searchable.includes(term));
+    })
+    .sort(
+      (a, b) =>
+        Number(b.profiles.length > 0) - Number(a.profiles.length > 0) ||
+        Number(b.tool?.installed === true) - Number(a.tool?.installed === true) ||
+        a.label.localeCompare(b.label),
+    );
+  const browse = terms.length === 0 && filter === 'all';
+  const discover = (agent: CatalogAgent): boolean =>
+    agent.tool?.installed !== true && agent.profiles.length === 0;
+  const configuredOrInstalled = visible.filter((agent) => !discover(agent));
+  const firstSetup = browse && configuredOrInstalled.length === 0;
+  const primary = !browse
+    ? visible
+    : firstSetup
+      ? visible.filter((agent) => agent.id === 'claude' || agent.id === 'codex')
+      : configuredOrInstalled;
+  const more = browse
+    ? visible.filter((agent) => discover(agent) && !primary.includes(agent))
+    : [];
+  const workflowUse = new Map<string, number>();
+  for (const workflow of workflows) {
+    const used = new Set(
+      workflow.definition.nodes
+        .filter((node) => node.type === 'agent')
+        .map((node) => node.config.agentProfileId),
+    );
+    for (const id of used)
+      if (id !== undefined) workflowUse.set(id, (workflowUse.get(id) ?? 0) + 1);
+  }
+
+  const renderProfile = (p: AgentProfile): React.JSX.Element => {
+    const installed = profileInstalled(p, tools);
+    const check: SetupCheckState | undefined =
+      checkedProfiles[p.id] === checkKey(p) ? setupChecks.checks[p.id] : undefined;
+    const checkedExecutable =
+      check?.kind === 'done'
+        ? check.report.items.find((item) => item.id === 'installed')?.status
+        : undefined;
+    const count = workflowUse.get(p.id) ?? 0;
+    return (
+      <section className="profile-card agent-profile-row" key={p.id} aria-label={p.name}>
+        <div className="profile-head">
+          <div className="profile-title">
+            <h4 title={p.name}>{p.name}</h4>
+            <div className="profile-sub">
+              {p.role !== undefined && p.role !== '' && (
+                <span>{roleLabel(p.role)} role</span>
+              )}
+              {count > 0 && (
+                <span>
+                  {String(count)} workflow{count === 1 ? '' : 's'}
+                </span>
+              )}
+              {installed === false && checkedExecutable !== 'passed' && (
+                <span
+                  className="status-pill status-cancelled"
+                  title={effectiveExecutable(p)}
+                >
+                  Missing executable
+                </span>
+              )}
+              {check !== undefined && <SetupCheckStatusLine state={check} />}
+              {check === undefined && installed !== false && (
+                <span className="status-pill status-paused">Setup unchecked</span>
+              )}
+            </div>
+          </div>
+          <button
+            className="btn btn-ghost danger-hover agent-icon-button"
+            aria-label={`Delete profile '${p.name}'`}
+            title={`Delete profile '${p.name}'`}
+            onClick={() => remove(p.id, p.name)}
+          >
+            <Icon name="trash" size={15} />
+          </button>
+        </div>
+        <div className="profile-actions">
+          <button className="btn" onClick={() => openEditor(p)}>
+            Edit
+          </button>
+          <button
+            className="btn btn-ghost"
+            title={SETUP_CHECK_COST_NOTE}
+            disabled={refreshing || setupChecks.busy}
+            onClick={() => {
+              setCheckedProfiles((prev) => ({ ...prev, [p.id]: checkKey(p) }));
+              void setupChecks.run([p.id]);
+            }}
+          >
+            Check setup
+          </button>
+        </div>
+        <dl className="profile-facts">
+          <div>
+            <dt>Model</dt>
+            <dd title={p.model}>{p.model?.trim() || 'CLI default'}</dd>
+          </div>
+          <div>
+            <dt>Effort</dt>
+            <dd>{effortLabel(p)}</dd>
+          </div>
+          <div>
+            <dt>Skills</dt>
+            <dd title={p.skills?.join(', ')}>{p.skills?.join(', ') || 'CLI chooses'}</dd>
+          </div>
+          <div>
+            <dt>Directory</dt>
+            <dd title={p.workingDirMode === 'profile' ? p.workingDir : undefined}>
+              {p.workingDirMode === 'profile' && (p.workingDir ?? '').trim() !== ''
+                ? (p.workingDir as string)
+                : p.workingDirMode === 'profile'
+                  ? '—'
+                  : p.workingDirMode === 'node'
+                    ? 'Per workflow node'
+                    : 'App directory'}
+            </dd>
+          </div>
+          <div>
+            <dt>Timeout</dt>
+            <dd>{p.defaultTimeoutSecs}s</dd>
+          </div>
+          {p.adapter === 'claude' && (
+            <div>
+              <dt>Browser</dt>
+              <dd
+                className={
+                  usesBrowser(resolveForRun(p, appDefault, appAbilities))
+                    ? 'profile-fact-risk'
+                    : undefined
+                }
+              >
+                {browserFact(p, appAbilities.browser)}
+              </dd>
+            </div>
+          )}
+          {supportsProfileControls(p.adapter) && (
+            <div>
+              <dt>Permissions</dt>
+              <dd
+                className={
+                  hasFullAccess(withAppDefault(p, appDefault))
+                    ? 'profile-fact-risk'
+                    : undefined
+                }
+                title={
+                  p.permissionLevel === 'allowedTools'
+                    ? (p.allowedTools ?? []).join('\n')
+                    : permissionLevelLabel(p.adapter, p.permissionLevel, appDefault)
+                }
+              >
+                {p.permissionLevel === 'allowedTools'
+                  ? `Allowed tools (${String((p.allowedTools ?? []).length)})`
+                  : p.permissionLevel === 'fullAccess'
+                    ? 'Full access'
+                    : p.permissionLevel === 'cliSettings'
+                      ? 'CLI settings'
+                      : `App default · ${withAppDefault(p, appDefault).permissionLevel === 'fullAccess' ? 'Full access' : 'CLI settings'}`}
+              </dd>
+            </div>
+          )}
+        </dl>
+
+        {check?.kind === 'done' && (
+          <details
+            className="agent-check-details"
+            open={check.report.status !== 'passed' || undefined}
+          >
+            <summary>Setup details</summary>
+            <SetupCheckResult report={check.report} />
+          </details>
+        )}
+        {check?.kind === 'error' && <p className="field-hint">{check.message}</p>}
+      </section>
+    );
+  };
+
+  const renderAgent = (agent: CatalogAgent): React.JSX.Element => {
+    const status =
+      agent.create === undefined ? 'Custom executable' : cliStatus(agent.tool);
+    const statusClass =
+      agent.tool?.installed === true
+        ? 'status-succeeded'
+        : agent.tool?.installed === false
+          ? 'status-cancelled'
+          : 'status-paused';
+    const canConfigurePlan =
+      isPlanProvider(agent.id) &&
+      (agent.tool?.installed === true || agent.profiles.length > 0);
+    const create = agent.create;
+    const accessibleName =
+      create === undefined ? (agent.profiles[0]?.name ?? agent.label) : agent.label;
+    return (
+      <article
+        className={`tool-card agent-entry${agent.profiles.length > 0 ? ' agent-entry-configured' : ''}`}
+        key={agent.id}
+        aria-label={accessibleName}
+      >
+        <div className="agent-entry-top">
+          <div className="agent-entry-header">
+            <BrandIcon
+              kind="cli"
+              id={agent.id.replace(/^cli-/, '')}
+              name={agent.label}
+              size={38}
+            />
+            <div className="agent-entry-title">
+              <h3>{agent.label}</h3>
+              <div className="agent-entry-meta">
+                <code title={agent.executable}>{agent.executable}</code>
+                {agent.tool?.installed === true && agent.tool.version !== undefined && (
+                  <span className="agent-version" title={agent.tool.version}>
+                    {agent.tool.version}
+                  </span>
+                )}
+              </div>
+            </div>
+            <span className={`agent-cli-status ${statusClass}`}>{status}</span>
+          </div>
+          {agent.profiles.length === 0 && agent.notes !== undefined && (
+            <p className="field-hint agent-entry-note">{agent.notes}</p>
+          )}
+          {agent.tool?.installed === true &&
+            agent.profiles.length === 0 &&
+            agent.signIn !== undefined && (
+              <p className="field-hint agent-entry-note">{agent.signIn}</p>
+            )}
+          {agent.tool?.installed !== true && agent.install !== undefined && (
+            <div className="install-line">
+              <code title={agent.install}>{agent.install}</code>
+              <CopyButton className="btn btn-ghost btn-inline" text={agent.install} />
+            </div>
+          )}
+          <div className="agent-entry-actions">
+            {create !== undefined && (
+              <button
+                className={`btn${agent.tool?.installed === true && agent.profiles.length === 0 ? ' btn-primary' : ''}`}
+                onClick={() => openEditor(create())}
+              >
+                {agent.profiles.length > 0 ? 'Add profile' : 'Create profile'}
+              </button>
+            )}
+            {canConfigurePlan && (
+              <button
+                className="btn btn-ghost"
+                onClick={() => openPlan(agent.id)}
+                aria-label={`Plan & usage for ${accessibleName}`}
+              >
+                <Icon name="usage" size={15} />
+                Plan &amp; usage
+              </button>
+            )}
+          </div>
+        </div>
+        {agent.profiles.length > 0 && (
+          <div className="agent-profiles">{agent.profiles.map(renderProfile)}</div>
+        )}
+      </article>
+    );
+  };
+
   return (
     <>
-      <SettingsHeader
-        current="agents"
-        actions={
-          <>
-            <select
-              className="input"
-              aria-label="AI CLI for new profile"
-              title="AI CLIs found on this computer, and Custom CLI for any other program. Install one below, then choose Refresh."
-              value={selectedKind}
-              onChange={(e) => {
-                setNewKind(e.target.value);
-              }}
-              style={{ width: 'auto' }}
-            >
-              {newKinds.length > 0 && (
-                <optgroup label="Found on this computer">
-                  {newKinds.map((kind) => (
-                    <option key={kind.value} value={kind.value}>
-                      {kind.label}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
-            </select>
-            <button className="btn btn-primary" onClick={startNewProfile}>
-              + New profile
-            </button>
-            <button
-              className="btn"
-              onClick={() => {
-                void Promise.all([refreshProfiles(), refreshTools()]);
-                reloadCustomModels();
-              }}
-            >
-              Refresh
-            </button>
-          </>
-        }
-      />
-      <div className="view">
+      <SettingsHeader current="agents" />
+      <div className="view agents-view">
         {message !== null && (
           <Notice
             variant={messageVariant}
             eventId={messageEvent}
-            style={{ marginBottom: 12 }}
-            onDismiss={() => {
-              setMessage(null);
-            }}
+            onDismiss={() => setMessage(null)}
           >
-            <span>{message}</span>{' '}
+            {message}
           </Notice>
         )}
-        <Notice inline style={{ marginBottom: 16 }}>
-          Orchevia delegates AI work to CLIs you installed and authenticated yourself (
-          {adapters.length > 0
-            ? adapters
-                .map((a) => a.defaultExecutable)
-                .filter((e) => e !== '')
-                .join(', ')
-            : 'claude, codex'}
-          ). Those tools may contact their own providers with prompt and repository
-          content. Orchevia itself stores only profile configuration — never credentials —
-          and never runs an agent until you press ▶ Run.
-        </Notice>
-
-        <h2 className="section-title">Your agent profiles</h2>
-        {profiles.length === 0 && editing === null && (
-          <div className="empty-state">
-            <h2>No Agent Profiles yet</h2>
-            <p>
-              Create a profile for a CLI you use, check its setup, then select it in an AI
-              Agent step.
-            </p>
-          </div>
-        )}
-
-        <div className="tool-grid">
-          {profiles.map((p) => {
-            // Custom CLIs have no PATH entry to check: availability is proven
-            // with Test (which resolves the explicit path + fallbacks).
-            const installed = p.adapter === 'custom' ? null : toolById(p.adapter);
-            const statusClass =
-              installed === null
-                ? 'status-paused'
-                : installed
-                  ? 'status-succeeded'
-                  : 'status-cancelled';
-            const statusText =
-              installed === null
-                ? 'Manual path — press Test'
-                : installed
-                  ? 'Available'
-                  : 'Unavailable';
-            const check = setupChecks.checks[p.id];
-            return (
-              <div key={p.id} className="tool-card profile-card">
-                <div className="profile-head">
-                  <div className="profile-title">
-                    <h3 style={{ margin: 0 }}>{p.name}</h3>
-                    <div className="profile-sub">
-                      <span>
-                        {ADAPTER_LABELS[p.adapter]}
-                        {p.role !== undefined &&
-                          p.role !== '' &&
-                          ` · ${roleLabel(p.role)} role`}
-                      </span>
-                      <span
-                        className={`status-pill ${statusClass}`}
-                        title={effectiveExecutable(p)}
-                      >
-                        {statusText}
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <button
-                      className="btn btn-ghost"
-                      style={{ padding: '4px 10px' }}
-                      title={`Delete profile '${p.name}'`}
-                      aria-label={`Delete profile '${p.name}'`}
-                      onClick={() => void remove(p.id, p.name)}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-                <dl className="profile-facts">
-                  <div>
-                    <dt>Model</dt>
-                    <dd>{(p.model ?? '').trim() !== '' ? (p.model as string) : '—'}</dd>
-                  </div>
-                  <div>
-                    <dt>Effort</dt>
-                    <dd>{effortLabel(p)}</dd>
-                  </div>
-                  <div>
-                    <dt>Skills</dt>
-                    <dd>
-                      {(p.skills ?? []).length > 0 ? p.skills?.join(', ') : 'CLI chooses'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Directory</dt>
-                    <dd>
-                      {p.workingDirMode === 'profile' &&
-                      (p.workingDir ?? '').trim() !== ''
-                        ? (p.workingDir as string)
-                        : p.workingDirMode === 'profile'
-                          ? '—'
-                          : p.workingDirMode === 'node'
-                            ? 'Per workflow node'
-                            : 'App directory'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Timeout</dt>
-                    <dd>{p.defaultTimeoutSecs}s</dd>
-                  </div>
-                  {p.adapter === 'claude' && (
-                    <div>
-                      <dt>Browser</dt>
-                      <dd
-                        className={
-                          usesBrowser(resolveForRun(p, appDefault, appAbilities))
-                            ? 'profile-fact-risk'
-                            : undefined
-                        }
-                      >
-                        {browserFact(p, appAbilities.browser)}
-                      </dd>
-                    </div>
-                  )}
-                  {supportsProfileControls(p.adapter) && (
-                    <div>
-                      <dt>Permissions</dt>
-                      <dd
-                        className={
-                          hasFullAccess(withAppDefault(p, appDefault))
-                            ? 'profile-fact-risk'
-                            : undefined
-                        }
-                        title={
-                          p.permissionLevel === 'allowedTools'
-                            ? (p.allowedTools ?? []).join('\n')
-                            : permissionLevelLabel(
-                                p.adapter,
-                                p.permissionLevel,
-                                appDefault,
-                              )
-                        }
-                      >
-                        {p.permissionLevel === 'allowedTools'
-                          ? `Allowed tools (${String((p.allowedTools ?? []).length)})`
-                          : p.permissionLevel === 'fullAccess'
-                            ? 'Full access'
-                            : p.permissionLevel === 'cliSettings'
-                              ? 'CLI settings'
-                              : `App default · ${withAppDefault(p, appDefault).permissionLevel === 'fullAccess' ? 'Full access' : 'CLI settings'}`}
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-                <div className="profile-actions">
-                  <button
-                    className="btn"
-                    onClick={() =>
-                      setEditing({
-                        ...p,
-                        extraArgs: [...p.extraArgs],
-                        skills: [...(p.skills ?? [])],
-                        ...(p.allowedTools === undefined
-                          ? {}
-                          : { allowedTools: [...p.allowedTools] }),
-                      })
-                    }
-                  >
-                    Edit
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    title={SETUP_CHECK_COST_NOTE}
-                    disabled={check?.kind === 'running'}
-                    onClick={() => void setupChecks.run([p.id])}
-                  >
-                    Check setup
-                  </button>
-                  {check !== undefined && <SetupCheckStatusLine state={check} />}
-                </div>
-                {check?.kind === 'done' && <SetupCheckResult report={check.report} />}
-                {check?.kind === 'error' && <p className="field-hint">{check.message}</p>}
+        <section aria-labelledby="agent-catalog-title">
+          <div className="agent-catalog-intro">
+            <div className="agent-catalog-heading">
+              <span className="agent-catalog-icon">
+                <Icon name="agents" size={24} />
+              </span>
+              <div>
+                <h2 id="agent-catalog-title" className="section-title">
+                  AI agents
+                </h2>
+                <p className="field-hint">
+                  Set up local CLIs and the profiles your workflows use.
+                </p>
               </div>
-            );
-          })}
-        </div>
+            </div>
+            <div className="agent-create-actions">
+              <select
+                className="input"
+                aria-label="AI CLI for new profile"
+                value={selectedKind}
+                onChange={(e) => setNewKind(e.target.value)}
+              >
+                {newKinds.length > 0 && (
+                  <optgroup label="Found on this computer">
+                    {newKinds.map((kind) => (
+                      <option key={kind.value} value={kind.value}>
+                        {kind.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
+              </select>
+              <button className="btn btn-primary" onClick={startNewProfile}>
+                + New profile
+              </button>
+            </div>
+          </div>
+          <div className="agent-catalog-toolbar">
+            <label className="agent-search">
+              <Icon name="search" size={17} />
+              <span className="sr-only">Search AI agents</span>
+              <input
+                className="input"
+                type="search"
+                value={query}
+                placeholder="Search by CLI, profile, model or role"
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && query !== '') {
+                    event.stopPropagation();
+                    setQuery('');
+                  }
+                }}
+              />
+            </label>
+            <div className="agent-filter-actions">
+              <Segmented
+                label="Filter AI agents"
+                value={filter}
+                options={AGENT_FILTERS}
+                onChange={setFilter}
+                size="small"
+              />
+              <button
+                className="btn"
+                disabled={refreshing || setupChecks.busy}
+                onClick={() => void refresh()}
+              >
+                {refreshing ? 'Refreshing…' : 'Refresh detection'}
+              </button>
+            </div>
+          </div>
+          <p className="field-hint agent-catalog-status" role="status">
+            {browse
+              ? firstSetup
+                ? 'Install and sign in to an AI CLI to get started.'
+                : `Showing ${String(primary.length)} configured or installed agent${primary.length === 1 ? '' : 's'}`
+              : visible.length === 0
+                ? 'No agents match this search and filter.'
+                : `${String(visible.length)} matching agent${visible.length === 1 ? '' : 's'}`}
+          </p>
+          <div className="agent-catalog">{primary.map(renderAgent)}</div>
+          {more.length > 0 && (
+            <details className="playbook-section agent-discover">
+              <summary>Find a CLI to install</summary>
+              <p className="field-hint">
+                After installing and signing in to a CLI, refresh detection to find it
+                here.
+              </p>
+              <div className="agent-catalog">{more.map(renderAgent)}</div>
+            </details>
+          )}
+          <div className="agent-support-actions">
+            <button
+              className="btn btn-ghost btn-inline"
+              onClick={() => {
+                void getBackend()
+                  .openExternalUrl(AGENT_SETUP_GUIDE)
+                  .catch((error: unknown) => setMessage(errorMessage(error), 'error'));
+              }}
+            >
+              Agent setup guide
+            </button>
+            <a href="#agent-rules">Agent permissions</a>
+          </div>
+          <details className="playbook-section agent-data-note">
+            <summary>What agents can access</summary>
+            <p className="field-hint">
+              Local CLIs can send prompts and accessible files to their providers. They
+              use your existing CLI sign-in. Check setup sends a short prompt using your
+              plan.
+            </p>
+          </details>
+        </section>
 
         {suggestions.length > 0 && editing === null && (
           <section
@@ -563,13 +843,12 @@ export function AgentsView(): React.JSX.Element {
           >
             <h3 className="subsection-title">Profiles for every kind of work</h3>
             <p className="field-hint">
-              Templates give each step to the profile for its kind of work. These have no
-              profile of their own yet:{' '}
+              Add starter profiles for roles that are missing or only have an unavailable
+              CLI:{' '}
               <strong>
                 {[...new Set(suggestions.map((p) => roleLabel(p.role ?? '')))].join(', ')}
               </strong>
-              . Names say the work, not the tool for it: any step can still use any
-              profile, so a Maker can make an image as well as code.
+              .
             </p>
             <button className="btn" disabled={addingSuggested} onClick={addSuggested}>
               {addingSuggested
@@ -579,141 +858,7 @@ export function AgentsView(): React.JSX.Element {
           </section>
         )}
 
-        {adapters.length > 0 && (
-          <section aria-label="Detected adapters">
-            <h2 className="section-title">AI CLIs on this computer</h2>
-            <p className="field-hint section-hint">
-              Install one, sign in once in its own terminal, then choose Refresh.{' '}
-              <button
-                className="btn btn-ghost btn-inline"
-                onClick={() => {
-                  void getBackend()
-                    .openExternalUrl(AGENT_SETUP_GUIDE)
-                    .catch((error: unknown) => {
-                      setMessage(errorMessage(error), 'error');
-                    });
-                }}
-              >
-                Agent setup guide
-              </button>
-            </p>
-            <div className="tool-grid">
-              {adapters
-                .filter(
-                  (a): a is typeof a & { id: Exclude<AdapterKind, 'custom'> } =>
-                    a.id !== 'custom',
-                )
-                // Found ones first; the rest show how to install them.
-                .sort((a, b) => Number(toolById(b.id)) - Number(toolById(a.id)))
-                .map((a) => {
-                  const installed = toolById(a.id);
-                  const version = tools.find((t) => t.id === a.id)?.version;
-                  const count = profiles.filter((p) => p.adapter === a.id).length;
-                  return (
-                    <div key={a.id} className="tool-card cli-card">
-                      <div className="cli-card-head">
-                        <BrandIcon kind="cli" id={a.id} name={a.displayName} size={32} />
-                        <h3>{a.displayName}</h3>
-                        <span
-                          className={`status-pill ${installed ? 'status-succeeded' : 'status-cancelled'}`}
-                        >
-                          {installed ? 'Installed' : 'Not found'}
-                        </span>
-                      </div>
-                      <p className="field-hint">{a.notes}</p>
-                      {installed ? (
-                        <p className="field-hint cli-card-meta">
-                          {version !== undefined && <code>{version}</code>}{' '}
-                          {AGENT_SIGN_IN[a.id]}
-                        </p>
-                      ) : (
-                        <div className="install-line">
-                          <code title={AGENT_INSTALL[a.id]}>{AGENT_INSTALL[a.id]}</code>
-                          <CopyButton
-                            className="btn btn-ghost btn-inline"
-                            text={AGENT_INSTALL[a.id]}
-                          />
-                        </div>
-                      )}
-                      <div className="card-actions">
-                        <button
-                          className={`btn${installed && count === 0 ? ' btn-primary' : ''}`}
-                          onClick={() => {
-                            setEditing(emptyForm(a.id, profiles));
-                            setMessage(null);
-                          }}
-                        >
-                          {count === 0 ? 'Create profile' : 'Add another profile'}
-                        </button>
-                        {count > 0 && (
-                          <span className="field-hint">
-                            {String(count)} profile{count === 1 ? '' : 's'}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-          </section>
-        )}
-
         <AgentRulesSection />
-
-        <section aria-label="More AI CLIs">
-          <h2 className="section-title">More AI CLIs</h2>
-          <p className="field-hint section-hint">
-            These run through the Custom CLI adapter: Orchevia passes the arguments below,
-            then your prompt. Review the profile, save it, then use Check setup. The ones
-            found on this computer come first and appear in the new-profile list.
-          </p>
-          <div className="tool-grid">
-            {[
-              ...installedPresets,
-              ...CUSTOM_CLI_PRESETS.filter((p) => !installedPresets.includes(p)),
-            ].map((preset) => (
-              <div key={preset.id} className="tool-card cli-card">
-                <div className="cli-card-head">
-                  <BrandIcon kind="cli" id={preset.id} name={preset.name} size={32} />
-                  <h3>{preset.name}</h3>
-                  {installedPresets.includes(preset) ? (
-                    <span className="status-pill status-succeeded">Installed</span>
-                  ) : (
-                    <span className="tag">Custom CLI</span>
-                  )}
-                </div>
-                <p className="field-hint">{preset.notes}</p>
-                <code className="cli-command">
-                  {[
-                    presetExecutable(preset, tools),
-                    ...preset.extraArgs,
-                    '"<prompt>"',
-                  ].join(' ')}
-                </code>
-                <div className="install-line">
-                  <code title={preset.install}>{preset.install}</code>
-                  <CopyButton
-                    className="btn btn-ghost btn-inline"
-                    text={preset.install}
-                  />
-                </div>
-                <div className="card-actions">
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setEditing(
-                        withUniqueName(profileFromPreset(preset, tools), profiles),
-                      );
-                      setMessage(null);
-                    }}
-                  >
-                    Set up {preset.name}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
 
         <details className="playbook-section">
           <summary>Known models</summary>
@@ -877,7 +1022,18 @@ function ProfileEditor({
   const profiles = useAppStore((s) => s.profiles);
   const isNew = !profiles.some((p) => p.id === initial.id);
   const tools = useAppStore((s) => s.tools);
-  const [form, setForm] = useState<AgentProfile>(initial);
+  const [form, setForm] = useState<AgentProfile>(() =>
+    isNew
+      ? initial
+      : {
+          ...initial,
+          extraArgs: [...initial.extraArgs],
+          skills: [...(initial.skills ?? [])],
+          ...(initial.allowedTools === undefined
+            ? {}
+            : { allowedTools: [...initial.allowedTools] }),
+        },
+  );
   // CLIs found here, the profile's own CLI (even if it is missing now) and
   // Custom CLI.
   const adapterChoices = ADAPTER_KINDS.filter(

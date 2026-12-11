@@ -53,7 +53,9 @@ Itinerary and Budget**, **Weekly Briefing from Your Notes**, **Customer Reply
 Drafts**, **Training Plan**, **Blog Post from a Brief** or **Research Report with
 Sources**. Leave **Project folder** empty: the workflow then works in its own
 folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Settings → Tools & folders →
-**Workspace**). Each run lists what it made under **Files**, with previews, and
+**Workspace**). Each run lists its deliverables under **Files**, with previews.
+Use **Show all files** for internal logs and queue files. If a workflow needs to
+deliver a log or `queue.json`, save it in `outputs/` so it appears by default.
 **Open** hands a document, image or video to its usual app.
 
 The Report at the top of a finished run shows the short result the last AI step
@@ -102,10 +104,11 @@ and authenticate each CLI yourself, then check it in setup or in **Settings → 
 agents**. Orchevia reads your login shell's `PATH`, so CLIs
 installed with nvm, fnm, Homebrew or into `~/.local/bin` are found even when the
 app starts from your system menu. If you install a CLI while Orchevia is open,
-choose **Refresh** in Settings → AI agents (or **Re-detect** in Settings → Tools & folders). If a CLI is still not
+choose **Refresh detection** in Settings → AI agents (or **Re-detect** in Settings → Tools & folders). If a CLI is still not
 found, set its full executable path in the relevant profile.
 
-In **Settings → AI agents**, create a profile for your installed CLI. Keep the model blank to
+In **Settings → AI agents**, search for your CLI and choose **Create profile**.
+Use **Plan & usage** on the CLI's card to enter a plan. Keep the model blank to
 use its default, or choose a model supported by that CLI and account. Profiles
 hold reusable model, effort, working-directory, and optional skill settings.
 **Check setup** on a profile (or **Check every profile** in Settings → AI agents and at
@@ -126,7 +129,7 @@ fails the step. If you skip it, the first run or template asks once. See
 
 More CLIs (GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI,
 Ollama for local models, LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code, Grok
-Build, Continue, Letta Code, Pi, Hermes, Devin, OpenClaw and more) set up in one click under **Settings → AI agents → More AI CLIs**. Profiles are named for
+Build, Continue, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Settings → AI agents** under **Find a CLI to install**. Profiles are named for
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 

@@ -6,17 +6,21 @@ in Orchevia itself.
 
 ## How Orchevia finds local AI CLIs
 
-- Settings → AI agents looks for the supported executables (and Settings → Tools & folders for `git` and `gh`) on your login
-  shell's `PATH`, then runs `<exe> --version` to show availability. Install and
-  sign in through the CLI, then choose **Refresh**.
-- If a CLI disappears later, profiles that use it are preserved and show
-  **Unavailable**; workflows referencing them fail validation with
-  `agent-cli-unavailable` instead of running half-configured.
-- **+ New profile** offers only the CLIs found on this computer, built-in or from
-  **More AI CLIs**, and always **Custom CLI** for any other program (v0.5.3). A
-  profile keeps its own CLI in the editor even after that CLI is gone, and
-  switching a profile to another CLI clears the program, arguments, skills and any
-  model the new CLI does not list.
+- **Settings → AI agents** groups saved profiles under their CLI. Search by
+  CLI, profile name, executable, model or role. Use **Installed**,
+  **Configured** or **Missing** to narrow the list.
+- **Find a CLI to install** shows available adapters and presets. Sign in
+  through the CLI, then choose **Refresh detection**. Orchevia uses the login
+  shell's `PATH`. A missing CLI leaves its profiles visible with their settings
+  and any workflow references. Those workflows fail validation with
+  `agent-cli-unavailable` until the executable is available.
+- **Installed** means the executable was found. **Check setup** verifies each
+  profile and explains anything that needs attention under **Setup details**.
+  Use **Edit** to change the model, role or permissions, or **Plan & usage**
+  to open its billing settings.
+- **+ New profile** offers the detected CLIs and **Custom CLI** for another
+  executable. Switching a profile to another CLI clears the program, arguments,
+  skills and any model the new CLI does not list.
 - When several profiles take the same role, templates and generated workflows use
   one whose CLI is installed (v0.5.3); a profile you chose for a role in
   Playbooks stays chosen. Template role pickers mark a profile whose CLI is not
@@ -45,7 +49,7 @@ once and trust it.
 
 ### More CLIs through the Custom CLI adapter
 
-**Settings → AI agents → More AI CLIs** prefills a Custom CLI profile for each of these.
+Find the CLI in **Settings → AI agents** and choose **Create profile** to prefill a custom profile.
 Orchevia passes the extra arguments, then the prompt as the last argument; review
 the profile, save it and use **Check setup**.
 
@@ -149,7 +153,7 @@ of work** adds the missing ones on the CLIs you have.
 
 1. Install and authenticate the CLIs yourself (e.g. `claude` from Claude Code,
    `codex` from Codex CLI) and verify they work in a terminal. Orchevia reads your
-   login shell's `PATH` once at startup (and on **Refresh** in Environment or
+   login shell's `PATH` once at startup (and on **Refresh detection** in AI agents or
    Agents), so CLIs installed through nvm, fnm, Homebrew or `~/.local/bin` are found
    even when the app is launched from the desktop menu. When Orchevia is started from
    a terminal it keeps that terminal's `PATH` (including `nvm use` changes). Set the

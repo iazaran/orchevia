@@ -6,6 +6,26 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-11
+
+### Added
+
+- Set monthly, pay-per-use, or free/local plans for detected and configured AI
+  CLIs. Usage filters support individual CLI presets and custom profiles.
+  Older attempts without a clear billing identity stay unassigned.
+
+### Changed
+
+- Settings groups AI profiles under their CLI in one searchable view. See
+  installation and setup status, refresh detection, and jump directly to a
+  plan. Settings tabs wrap in narrow windows.
+- Usage & costs puts estimated plan cost and CLI-reported API value side by side.
+  Workflow drafts show their proposed steps up front, and Runs puts the full
+  report action above the preview.
+- Run files show workflow outputs first. **Show all files** reveals queue files
+  and logs. Files in `outputs/` appear by default even when their names match
+  those internal formats.
+
 ## [0.7.3] - 2026-12-10
 
 ### Fixed
