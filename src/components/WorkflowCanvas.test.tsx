@@ -1,10 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { useAppStore } from '../store';
-afterEach(() => vi.unstubAllGlobals());
+
+const originalUpdate = useAppStore.getState().updateActiveWorkflow;
+afterEach(() => {
+  vi.unstubAllGlobals();
+  useAppStore.setState({ updateActiveWorkflow: originalUpdate });
+  localStorage.removeItem('orchevia.canvas.minimap');
+});
 it('changes arrangement only after Arrange and preserves connections/config', async () => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -120,4 +126,58 @@ it('selects a duplicated step for React Flow too, so Delete removes the copy', a
   expect(container.querySelector(`[data-id="${copy?.id ?? ''}"]`)).toHaveClass(
     'selected',
   );
+});
+
+it('can shrink and hide the minimap on small canvases without editing a snapshot', async () => {
+  let measure: (() => void) | undefined;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: () => void) {}
+      observe(el: Element): void {
+        if (el.classList.contains('canvas-wrap')) measure = this.callback;
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const update = vi.fn();
+  useAppStore.setState({ updateActiveWorkflow: update });
+  const wf = createEmptyWorkflow('Small');
+  const user = userEvent.setup();
+  const first = render(<WorkflowCanvas workflow={wf} readOnly />);
+  const toggle = screen.getByRole('button', { name: 'Minimap' });
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  expect(first.container.querySelector('.react-flow__minimap-svg')).toHaveAttribute(
+    'width',
+    '120',
+  );
+  const wrapper = first.container.querySelector('.canvas-wrap');
+  if (!wrapper || !measure) throw new Error('Expected canvas resize observer');
+  for (const [width, height, expected] of [
+    [720, 610, 200],
+    [719, 610, 120],
+    [960, 660, 200],
+    [960, 609, 120],
+  ] as const) {
+    Object.defineProperties(wrapper, {
+      clientWidth: { value: width, configurable: true },
+      clientHeight: { value: height, configurable: true },
+    });
+    act(() => measure?.());
+    expect(first.container.querySelector('.react-flow__minimap-svg')).toHaveAttribute(
+      'width',
+      String(expected),
+    );
+  }
+  await user.click(toggle);
+  expect(first.container.querySelector('.react-flow__minimap')).toBeNull();
+  first.unmount();
+  render(<WorkflowCanvas workflow={wf} />);
+  expect(screen.getByRole('button', { name: 'Minimap' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await user.click(screen.getByRole('button', { name: 'Minimap' }));
+  expect(update).not.toHaveBeenCalled();
 });

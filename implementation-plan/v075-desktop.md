@@ -32,6 +32,13 @@
 - Review new bindings per step. Match apps using the existing discovery pass.
   Require a person to choose the account or leave it for later setup. Preserve
   existing bindings on refinement and avoid duplicating custom permissions.
+- Reuse the app picker for unbound template steps. Discover tools on request,
+  preserve saved choices and recheck selected configurations before saving.
+  Keep manual choice available when profile suggestions fail.
+- Keep goal, folder, branch and inputs together for one request only. Count
+  Unicode characters in the complete generation and repair request.
+- Use the existing canvas size observer to reduce minimap overlap. Persist
+  visibility across the editable canvas and run view.
 
 ## Public walkthrough
 

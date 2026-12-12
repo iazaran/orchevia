@@ -5713,9 +5713,16 @@ details[open] > .gen-summary::after {
 }
 .mcp-server-title h3 {
   margin: 0;
+}
+.mcp-server-title h3,
+.home-upcoming-text strong,
+.home-workflow-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .mcp-server-title .field-hint {
   margin: 0;
@@ -5879,6 +5886,122 @@ details[open] > .gen-summary::after {
 .path-input-row .input {
   flex: 1;
   min-width: 0;
+}
+
+/* Keep two complete, short first tasks in sight above the catalog. */
+.template-quick {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 278px), 1fr));
+  margin: 18px 0 22px;
+}
+.btn.template-quick-item {
+  --quick-color: var(--accent);
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--quick-color) 9%, var(--bg-1)),
+    var(--bg-1)
+  );
+  border-color: color-mix(in srgb, var(--quick-color) 45%, var(--border));
+  padding: 14px 16px;
+  justify-content: flex-start;
+  gap: 12px;
+  text-align: left;
+  border-radius: var(--radius-m);
+  color: var(--text-0);
+  white-space: normal;
+}
+.template-quick-item:first-child {
+  --quick-color: var(--success);
+}
+.template-quick-item .icon {
+  color: var(--quick-color);
+  flex-shrink: 0;
+}
+.template-quick-item .icon:last-child {
+  margin-left: auto;
+}
+.template-quick-item small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 400;
+  color: var(--text-1);
+}
+.template-quick-item:hover {
+  border-color: var(--quick-color);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .template-quick-item .icon:last-child {
+    transition: transform 140ms var(--ease);
+  }
+  .template-quick-item:hover .icon:last-child {
+    transform: translateX(3px);
+  }
+}
+.template-setup {
+  scroll-padding-bottom: 88px;
+  overflow-wrap: anywhere;
+}
+.template-setup > fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.template-setup > fieldset > h3 {
+  padding-right: 38px;
+}
+.template-setup .modal-actions {
+  position: sticky;
+  bottom: -22px;
+  background: var(--bg-1);
+  border-top: 1px solid var(--border-soft);
+  padding: 14px 0 18px;
+  margin-bottom: -18px;
+  justify-content: flex-end;
+}
+.template-setup .role-pick small {
+  grid-column: 1/-1;
+}
+.template-setup .role-pick select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.template-setup .wizard-row {
+  margin: 8px 0;
+}
+.template-setup .wizard-row .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.template-card .template-inputs code {
+  font-family: inherit;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.template-actions {
+  flex-wrap: wrap;
+}
+.empty-state .template-actions {
+  justify-content: center;
+}
+.draft-helper-change {
+  overflow-wrap: anywhere;
+  color: var(--text-0);
+}
+.react-flow__controls-button.minimap-toggle {
+  color: var(--text-1);
+}
+.react-flow__controls-button.minimap-toggle[aria-pressed='true'] {
+  color: var(--accent);
+}
+.react-flow__controls-button.minimap-toggle path {
+  fill: none;
 }
 
 /* Templates (v0.4.0): search, kind filters and what a template needs. */
@@ -6782,7 +6905,6 @@ details[open] > .gen-summary::after {
   display: flex;
   flex-direction: column;
 }
-.home-upcoming-text strong,
 .home-upcoming-text .field-hint {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6901,9 +7023,6 @@ details[open] > .gen-summary::after {
 .home-workflow-name {
   grid-area: name;
   font-weight: 650;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .home-workflow > .field-hint {
   grid-area: meta;

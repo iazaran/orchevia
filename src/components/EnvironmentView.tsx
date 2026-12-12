@@ -669,7 +669,7 @@ export function McpServerCard({
             </span>
           )}
           <div className="mcp-server-title">
-            <h3>{server.name}</h3>
+            <h3 title={server.name}>{server.name}</h3>
             {preset !== undefined && preset.name !== server.name && (
               <span className="field-hint">From the {preset.name} setup</span>
             )}

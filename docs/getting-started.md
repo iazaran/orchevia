@@ -17,7 +17,9 @@ where a human decision belongs.
 4. Orchevia opens **Runs** at the new run. Open **Print a message** to see
    `Hello from Orchevia`, then choose **Approve & continue**. The run succeeds
    and **Finish the run** shows `Approval received`. Select **Show on canvas** to
-   see the graph saved with the run.
+   see the graph saved with the run. On a small screen, use the **Minimap**
+   button under the zoom controls to hide or show the overview. Orchevia remembers
+   your choice.
 
 To try Simple JSON, paste [hello-workflow.json](./examples/hello-workflow.json)
 into a new workflow's **More → Edit as JSON** editor.
@@ -37,9 +39,11 @@ run from anywhere.
 
 ## Turn a few notes into a follow-up
 
-After [setting up an AI](#add-the-tools-you-need), open **Templates** and search
-for **Notes to a Follow-up Email**. Choose **Use template**, check the Writer
-and choose **Create workflow**. Choose **Run** and paste a few lines under
+After [setting up an AI](#add-the-tools-you-need), open **Templates** and
+choose **Notes to a Follow-up Email** at the top. If you searched for it,
+choose **Use template** on its card. Check the Writer and leave **Project
+folder** on its own workspace. Choose **Create workflow**, then **Run**.
+Paste a few lines under
 **Your notes**. Try this fictional example.
 
 > Alex will confirm the venue by Friday. We agreed on a morning event.
@@ -53,17 +57,23 @@ Use notes you can share with your AI provider.
 ## Draft and refine a workflow
 
 1. On **Home**, describe the result you want and choose **Draft a workflow**.
-   Pick your AI under **Who drafts it** and generate the draft.
+   You can also choose **Draft from this search** when a template search
+   has no matches. Review the goal and add any project folder or inputs this
+   task needs. Pick your AI under **Who drafts it** and generate the draft.
 2. Expand **Proposed steps**. Change a helper or choose an app that offers
    the requested tool. **Reset choice** restores the original suggestion.
    Inspect prompts in **Exact draft (JSON)**. Choose **Accept & edit** to open
    the workflow on the canvas. Finish any missing app setup before running.
 3. Select the workflow and choose **Refine** to describe a change, such as
    adding an approval after the review. Choose **Preview changes** to open the review view.
-   It names step types and calls out prompt or command edits. Open **Exact changes
+   Check any helper changes and the permissions the new helper will have.
+   Choose helpers for new steps here. Change existing steps on the canvas.
+   Open **Exact changes
    (JSON)** for details, choose **Edit request** to revise your instructions, or
    choose **Apply reviewed changes**. If the proposal is blocked, review the
-   reported issues and use **Ask AI to fix it** to request a repair.
+   reported issues and use **Ask AI to fix it** to request a repair. If the
+   repair exceeds 12,000 characters, shorten your hint or use **Edit request**
+   to shorten the goal or inputs. This does not spend a repair attempt.
 
 ## Work beyond code
 

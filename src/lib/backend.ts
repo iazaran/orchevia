@@ -179,6 +179,7 @@ import {
 } from './abilities';
 import {
   validateMcpServer,
+  matchMcpPreset,
   type GitHubState,
   type McpServerConfig,
   type McpToolInfo,
@@ -3953,7 +3954,15 @@ class MockBackend implements Backend {
     return removed;
   }
 
-  async mcpListTools(): Promise<McpToolInfo[]> {
+  async mcpListTools(serverId: string): Promise<McpToolInfo[]> {
+    const server = this.mcpServers.get(serverId);
+    if (!server) throw new Error(`Unknown MCP server '${serverId}'.`);
+    const preset = matchMcpPreset(server);
+    if (preset?.tools.length)
+      return preset.tools.map(({ name, args }) => ({
+        name,
+        description: `Mock tool (browser dev). ${args}`,
+      }));
     return [{ name: 'example_tool', description: 'Mock tool (browser dev).' }];
   }
 

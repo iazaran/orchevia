@@ -1,5 +1,8 @@
+import type { WorkflowTemplate } from '../lib/generation';
+import type { AgentProfile } from '../lib/agents';
+import type { McpServerConfig } from '../lib/integrations';
 import { afterEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
@@ -147,9 +150,18 @@ it('asks for the repository before creating a workflow from a template', async (
   });
   const create = within(dialog).getByRole('button', { name: 'Create workflow' });
   expect(create).toBeDisabled();
-  expect(within(dialog).getByRole('combobox', { name: 'MCP server' })).toHaveValue(
-    'jira',
-  );
+  const jiraPick = within(dialog).getByRole('combobox', {
+    name: 'App for Load Jira ticket',
+  });
+  expect(jiraPick).toHaveValue('');
+  const list = vi
+    .spyOn(backend, 'mcpListTools')
+    .mockResolvedValue([{ name: 'jira_get_issue', description: 'Read ticket' }]);
+  await user.click(within(dialog).getByRole('button', { name: 'Check Jira' }));
+  await within(dialog).findByRole('option', { name: /Jira · jira_get_issue/ });
+  expect(list).toHaveBeenCalledWith('jira');
+  expect(jiraPick).toHaveValue('');
+  await user.selectOptions(jiraPick, 'jira');
   expect(dialog).toHaveTextContent('Expects the Jira & Confluence or Shortcut setup');
   expect(dialog).toHaveTextContent('Jira ticket key or URL');
   // The one-time agent permissions question comes with the first template.
@@ -276,6 +288,15 @@ it('creates an MCP research workflow without asking for a repository', async () 
   // Agent steps may still use a folder: offered, not required.
   expect(within(dialog).getByLabelText('Project folder (optional)')).toHaveValue('');
   expect(dialog).toHaveTextContent('Expects the Fetch web pages setup');
+  vi.spyOn(backend, 'mcpListTools').mockResolvedValue([
+    { name: 'fetch', description: 'Fetch a web page' },
+  ]);
+  await user.click(within(dialog).getByRole('button', { name: 'Check Fetch' }));
+  await within(dialog).findByRole('option', { name: /Fetch · fetch/ });
+  await user.selectOptions(
+    within(dialog).getByLabelText('App for Fetch the page'),
+    'fetch',
+  );
   await user.click(within(dialog).getByRole('button', { name: 'Create workflow' }));
   await waitFor(async () => {
     const created = (await backend.listWorkflows()).find(
@@ -328,6 +349,10 @@ it('filters templates by kind and search, and content needs no repository', asyn
   // A content template never borrows a code repository.
   const folder = within(dialog).getByLabelText('Project folder (optional)');
   expect(folder).toHaveValue('');
+  const workspace = within(dialog).getByText('Project folder · Use a separate workspace');
+  expect(workspace.closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(workspace);
+  expect(workspace.closest('details')).toHaveAttribute('open');
   expect(folder).toHaveAttribute(
     'placeholder',
     'Blank: a new folder in /home/me/Documents/Orchevia',
@@ -519,4 +544,304 @@ it('says which profiles cannot run here when picking them for a template', async
   expect(labels.find((l) => l.startsWith('Codex'))).toMatch(/CLI not found here$/);
   expect(labels.find((l) => l.startsWith('Claude — Maker'))).not.toMatch(/not found/);
   useAppStore.setState({ tools: [] });
+});
+
+async function templateSetup(): Promise<{
+  backend: ReturnType<typeof __setMockBackendForTests>;
+  open: (name: string) => Promise<HTMLElement>;
+  user: ReturnType<typeof userEvent.setup>;
+  writer: AgentProfile;
+  app: McpServerConfig;
+  builtin: WorkflowTemplate[];
+}> {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const { builtin } = await backend.listTemplates();
+  const writer = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'My Writer',
+    role: 'writer',
+    bestFor: 'Weekly email',
+  });
+  const app = await backend.saveMcpServer({
+    id: 'a',
+    name: 'Demo',
+    command: 'demo',
+    args: [],
+    enabled: true,
+  });
+  useAppStore.setState({
+    builtinTemplates: builtin,
+    userTemplates: [],
+    profiles: [writer],
+    mcpServers: [app],
+    tools: [],
+    view: 'templates',
+    templateDomain: 'all',
+    templateQuery: '',
+    pendingIntent: null,
+    knownFolders: [],
+    agentPermissionDefault: 'cliSettings',
+  });
+  const user = userEvent.setup();
+  const open = async (name: string): Promise<HTMLElement> => {
+    const card = screen
+      .getByRole('heading', { name })
+      .closest<HTMLElement>('.template-card');
+    if (!card) throw new Error('template card');
+    await user.click(within(card).getByRole('button', { name: 'Use template' }));
+    return screen.findByRole('dialog', { name: 'Use template ' + name });
+  };
+  return { backend, user, open, writer, app, builtin };
+}
+
+it('offers no-AI and email shortcuts and can turn an empty search result into a draft', async () => {
+  const { user } = await templateSetup();
+  render(<TemplatesView />);
+  const quick = within(screen.getByRole('group', { name: 'Quick start' }));
+  await user.click(quick.getByRole('button', { name: /First Workflow/ }));
+  expect(await screen.findByRole('dialog', { name: /First Workflow/ })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(quick.getByRole('button', { name: /Notes to a Follow-up Email/ }));
+  expect(await screen.findByText('Weekly email')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  const search = screen.getByLabelText('Search templates');
+  fireEvent.change(search, { target: { value: 'prepare a store opening speech' } });
+  await user.click(screen.getByRole('button', { name: 'Draft from this search' }));
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    pendingIntent: { kind: 'generate', goal: 'prepare a store opening speech' },
+  });
+  useAppStore.setState({ pendingIntent: null });
+});
+
+it('requires an explicit app even with one connection and lets a failed check retry without making a tool call', async () => {
+  const { backend, user, open } = await templateSetup();
+  const list = vi
+    .spyOn(backend, 'mcpListTools')
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValue([{ name: 'calendar', description: 'List events' }]);
+  render(<TemplatesView />);
+  const dialog = within(await open('Summarize a Web Page'));
+  expect(list).not.toHaveBeenCalled();
+  const check = dialog.getByRole('button', { name: 'Check Demo' });
+  await user.click(check);
+  expect(await dialog.findByText(/Offline/)).toBeVisible();
+  await user.click(check);
+  expect(await dialog.findByText(/no matching tools/i)).toBeVisible();
+  const pick = dialog.getByLabelText('App for Fetch the page');
+  expect(pick).toBeDisabled();
+  expect(pick).toHaveValue('');
+  const role = await dialog.findByLabelText(/Researcher|Planner|Writer|Analyst/);
+  await user.selectOptions(role, 'My Writer (Claude Code)');
+  await user.click(dialog.getByRole('button', { name: 'Create workflow' }));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  const w = (await backend.listWorkflows()).find(
+    (w) => w.name === 'Summarize a Web Page',
+  );
+  expect(w).toBeDefined();
+  expect(
+    w?.definition.nodes.find((n) => n.type === 'mcp')?.config.mcpServerId,
+  ).toBeUndefined();
+});
+
+it('checks the app snapshot again before creating a workflow and keeps the form on failure', async () => {
+  const { backend, user, open, app } = await templateSetup();
+  vi.spyOn(backend, 'mcpListTools').mockResolvedValue([
+    { name: 'fetch', description: 'page' },
+  ]);
+  render(<TemplatesView />);
+  const dialog = within(await open('Summarize a Web Page'));
+  await user.click(dialog.getByRole('button', { name: 'Check Demo' }));
+  await user.selectOptions(dialog.getByLabelText('App for Fetch the page'), app.id);
+  const role = await dialog.findByLabelText(/Researcher|Planner|Writer|Analyst/);
+  await user.selectOptions(role, 'My Writer (Claude Code)');
+  await backend.saveMcpServer({ ...app, args: ['new-account'] });
+  const save = vi.spyOn(backend, 'saveWorkflow');
+  await user.click(dialog.getByRole('button', { name: 'Create workflow' }));
+  expect(await dialog.findByText(/selected app changed/i)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  expect(role).toHaveValue(useAppStore.getState().profiles[0]?.id);
+  expect(dialog.getByLabelText('App for Fetch the page')).toHaveValue('');
+  await user.click(dialog.getByRole('button', { name: 'Check Demo' }));
+  await user.selectOptions(dialog.getByLabelText('App for Fetch the page'), app.id);
+  await user.click(dialog.getByRole('button', { name: 'Create workflow' }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+});
+
+it('recovers from a failed role lookup without losing the template and retries a failed save once', async () => {
+  const { backend, user, open } = await templateSetup();
+  vi.spyOn(backend, 'roleMapDefault').mockRejectedValueOnce(
+    new Error('Could not read preferences'),
+  );
+  const save = vi
+    .spyOn(backend, 'saveWorkflow')
+    .mockRejectedValueOnce(new Error('No space left'));
+  render(<TemplatesView />);
+  const dialog = within(await open('Notes to a Follow-up Email'));
+  expect(await dialog.findByText(/Could not read preferences/)).toBeVisible();
+  const create = dialog.getByRole('button', { name: 'Create workflow' });
+  expect(create).toBeDisabled();
+  await user.click(dialog.getByRole('button', { name: 'Retry profiles' }));
+  await waitFor(() => expect(create).toBeEnabled());
+  await user.click(create);
+  expect(await dialog.findByText(/No space left/)).toBeVisible();
+  await user.click(create);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it('clears previously checked choices after a failed recheck', async () => {
+  const { user, open, backend, app } = await templateSetup();
+  vi.spyOn(backend, 'mcpListTools')
+    .mockResolvedValueOnce([{ name: 'fetch', description: 'page' }])
+    .mockRejectedValue(new Error('Disconnected'));
+  render(<TemplatesView />);
+  const dialog = within(await open('Summarize a Web Page'));
+  await user.click(dialog.getByRole('button', { name: 'Check Demo' }));
+  const field = dialog.getByLabelText('App for Fetch the page');
+  await user.selectOptions(field, app.id);
+  expect(field).toHaveValue(app.id);
+  await user.click(dialog.getByRole('button', { name: 'Recheck Demo' }));
+  expect(await dialog.findByText(/Disconnected/)).toBeVisible();
+  expect(field).toHaveValue('');
+  expect(field).toBeDisabled();
+});
+
+it('remaps two different checked apps independently and preserves a saved connection', async () => {
+  const { user, open, backend, app, builtin } = await templateSetup();
+  const second = await backend.saveMcpServer({ ...app, id: 'b', name: 'Team' });
+  const base = builtin.find((t) => t.name === 'Summarize a Web Page');
+  if (!base) throw new Error('missing sample');
+  const wf = structuredClone(base.workflow);
+  const first = wf.nodes[1];
+  const next = wf.nodes[2];
+  if (!first || !next) throw new Error('missing steps');
+  wf.name = 'App pair';
+  wf.nodes.splice(
+    2,
+    0,
+    { ...first, id: 'team', label: 'Read replies', config: { mcpTool: 'replies' } },
+    {
+      ...first,
+      id: 'fixed',
+      label: 'Read archive',
+      config: { mcpTool: 'fetch', mcpServerId: 'a' },
+    },
+  );
+  wf.edges = wf.nodes.slice(1).map((n, i) => ({
+    source: wf.nodes[i]?.id ?? '',
+    target: n.id,
+    id: `e${String(i)}`,
+    label: 'success',
+  }));
+  const pair = await backend.saveUserTemplate({
+    ...base,
+    name: wf.name,
+    id: 'pair',
+    workflow: wf,
+  });
+  useAppStore.setState({ userTemplates: [pair], mcpServers: [app, second] });
+  vi.spyOn(backend, 'mcpListTools')
+    .mockResolvedValueOnce([{ name: 'fetch', description: 'page' }])
+    .mockResolvedValueOnce([{ name: 'replies', description: 'read' }]);
+  render(<TemplatesView />);
+  const dialog = within(await open('App pair'));
+  await user.click(dialog.getByRole('button', { name: 'Check Demo' }));
+  await user.selectOptions(dialog.getByLabelText('App for Fetch the page'), 'a');
+  await user.click(dialog.getByRole('button', { name: 'Check Team' }));
+  await user.selectOptions(dialog.getByLabelText('App for Read replies'), 'b');
+  expect(dialog.queryByLabelText('App for Read archive')).toBeNull();
+  expect(dialog.getByText(/Read archive · Demo/)).toBeVisible();
+  await user.selectOptions(
+    await dialog.findByLabelText(/Planner/),
+    'My Writer (Claude Code)',
+  );
+  await user.click(dialog.getByRole('button', { name: 'Create workflow' }));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  const created = (await backend.listWorkflows()).find((w) => w.name === 'App pair');
+  expect(
+    created?.definition.nodes
+      .filter((n) => n.type === 'mcp')
+      .map((n) => n.config.mcpServerId),
+  ).toEqual(['a', 'b', 'a']);
+});
+
+it('ignores profile defaults returned after the person opened a different template', async () => {
+  const { backend, user, open, writer } = await templateSetup();
+  let finish: (map: Record<string, string>) => void = () => {};
+  vi.spyOn(backend, 'roleMapDefault')
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValue({ writer: writer.id });
+  render(<TemplatesView />);
+  const first = within(await open('Summarize a Web Page'));
+  await user.click(first.getByRole('button', { name: 'Cancel' }));
+  const second = within(await open('Notes to a Follow-up Email'));
+  const select = await second.findByLabelText(/Writer ·/);
+  expect(select).toHaveValue(writer.id);
+  await act(async () => {
+    finish({});
+    await Promise.resolve();
+  });
+  expect(select).toHaveValue(writer.id);
+});
+
+it('lets people choose manually when the saved role defaults are unreadable', async () => {
+  const { backend, user, open, writer } = await templateSetup();
+  vi.spyOn(backend, 'roleMapDefault').mockRejectedValue(new Error('Unavailable'));
+  render(<TemplatesView />);
+  const dialog = within(await open('Notes to a Follow-up Email'));
+  await user.click(await dialog.findByRole('button', { name: 'Choose manually' }));
+  const create = dialog.getByRole('button', { name: 'Create workflow' });
+  expect(create).toBeDisabled();
+  await user.selectOptions(dialog.getByLabelText(/Writer/), writer.id);
+  await user.click(create);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+});
+
+it('refreshes a changed helper in place and requires an explicit new selection', async () => {
+  const { backend, user, open, writer } = await templateSetup();
+  const save = vi.spyOn(backend, 'saveWorkflow');
+  render(<TemplatesView />);
+  const dialog = within(await open('Notes to a Follow-up Email'));
+  await dialog.findByText('Weekly email');
+  const create = dialog.getByRole('button', { name: 'Create workflow' });
+  await backend.saveAgentProfile({
+    ...writer,
+    name: 'Revised writer',
+    extraArgs: ['--test'],
+  });
+  await user.click(create);
+  expect(await dialog.findByText(/selected helper changed/i)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  expect(create).toBeDisabled();
+  await user.selectOptions(
+    dialog.getByLabelText(/Writer/),
+    'Revised writer (Claude Code)',
+  );
+  await user.click(create);
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+});
+
+it('allows creating an unbound workflow while a slow first check is still running', async () => {
+  const { backend, user, open, writer } = await templateSetup();
+  vi.spyOn(backend, 'mcpListTools').mockReturnValue(new Promise(() => {}));
+  render(<TemplatesView />);
+  const dialog = within(await open('Summarize a Web Page'));
+  await user.selectOptions(
+    await dialog.findByLabelText(/Researcher|Planner|Writer|Analyst/),
+    writer.id,
+  );
+  await user.click(dialog.getByRole('button', { name: 'Check Demo' }));
+  await user.click(dialog.getByRole('button', { name: 'Create workflow' }));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  const [stored] = await backend.listWorkflows();
+  expect(
+    stored?.definition.nodes.find((n) => n.type === 'mcp')?.config.mcpServerId,
+  ).toBeUndefined();
 });

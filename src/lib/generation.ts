@@ -9,6 +9,7 @@ import {
   type AdapterKind,
   type AgentProfile,
 } from './agents';
+import type { Backend } from './backend';
 import { TICKET_TOOLS, type McpServerConfig } from './integrations';
 import {
   commandArgv,
@@ -39,6 +40,8 @@ export interface GenerationPreview {
   stepRoles?: Record<string, string>;
 }
 
+export type AppDiscovery = Pick<GenerationPreview, 'mcpSources' | 'mcpTools'>;
+
 export function sameApp(a: McpServerConfig, b: McpServerConfig): boolean {
   return (
     a.id === b.id &&
@@ -50,7 +53,7 @@ export function sameApp(a: McpServerConfig, b: McpServerConfig): boolean {
   );
 }
 
-export function checkedApp(preview: GenerationPreview, app: McpServerConfig): boolean {
+export function checkedApp(preview: AppDiscovery, app: McpServerConfig): boolean {
   return (
     app.enabled &&
     Object.hasOwn(preview.mcpTools ?? {}, app.id) &&
@@ -58,9 +61,30 @@ export function checkedApp(preview: GenerationPreview, app: McpServerConfig): bo
   );
 }
 
+/** A check starts the approved server and lists tools. Never invoke a tool. */
+export async function discoverApp(
+  backend: Pick<Backend, 'listMcpServers' | 'mcpListTools'>,
+  app: McpServerConfig,
+  discovery: AppDiscovery,
+  refreshConnections: () => Promise<void>,
+): Promise<AppDiscovery> {
+  if (!app.enabled || !(await backend.listMcpServers()).some((s) => sameApp(app, s))) {
+    await refreshConnections();
+    throw new Error('This app changed. Review the available connections and try again.');
+  }
+  const tools = await backend.mcpListTools(app.id);
+  return {
+    mcpTools: { ...discovery.mcpTools, [app.id]: tools.map((tool) => tool.name) },
+    mcpSources: [
+      ...(discovery.mcpSources ?? []).filter((source) => source.id !== app.id),
+      app,
+    ],
+  };
+}
+
 export function matchingApps(
   node: WorkflowNode,
-  preview: GenerationPreview,
+  preview: AppDiscovery,
   servers: readonly McpServerConfig[],
 ): McpServerConfig[] {
   const tools = preview.mcpTools;
@@ -221,6 +245,37 @@ export function parseInputDeclarations(text: string): {
     });
   }
   return { inputs, problems };
+}
+
+/** The desktop limit covers the complete request, including any repair. */
+export function generationRequest(
+  goal: string,
+  inputs: readonly DeclaredInput[],
+  mode: AssistanceMode | null,
+  repair?: string | null,
+): string {
+  let request = goal.trim();
+  if (!request && mode !== null) {
+    request =
+      mode === 'arrange'
+        ? 'Arrange this workflow for readability.'
+        : 'Improve this workflow using repository instructions and relevant run evidence.';
+  }
+  if (inputs.length > 0 && mode === null) {
+    const lines = inputs.map((d) =>
+      d.default !== undefined ? `${d.name} (default: ${d.default})` : d.name,
+    );
+    request +=
+      '\n\nAvailable workflow inputs — reference ONLY these as {{input.NAME}} ' +
+      'and declare each one you use in top-level "inputs": ' +
+      lines.join(', ');
+  }
+  if (repair) {
+    request +=
+      '\n\nRepair round: the previous proposal had these problems. Fix EVERY item and keep everything else valid:\n' +
+      repair;
+  }
+  return request;
 }
 
 export interface WorkflowTemplate {
@@ -423,6 +478,29 @@ function comparisonJson(value: unknown): string | undefined {
         .map((key) => [key, record[key]]),
     );
   });
+}
+
+/** A saved CLI command, model or permission may have changed during review. */
+export function changedReviewedHelpers(
+  workflow: Workflow,
+  reviewed: readonly AgentProfile[],
+  current: readonly AgentProfile[],
+  base: Workflow | null = null,
+): { id: string; step: string }[] {
+  const changed: { id: string; step: string }[] = [];
+  const unchanged = new Map(base?.nodes.map((n) => [n.id, n.config.agentProfileId]));
+  const checked = new Set<string>();
+  for (const node of workflow.nodes) {
+    const id = node.config.agentProfileId;
+    if (node.type !== 'agent' || !id || id === unchanged.get(node.id) || checked.has(id))
+      continue;
+    const before = reviewed.find((p) => p.id === id);
+    const after = current.find((p) => p.id === id);
+    if (!before || !after || comparisonJson(before) !== comparisonJson(after))
+      changed.push({ id, step: node.label ?? node.id });
+    checked.add(id);
+  }
+  return changed;
 }
 
 /** Keep the review grounded in the proposed workflow, including its exact settings. */

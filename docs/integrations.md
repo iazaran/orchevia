@@ -164,6 +164,19 @@ without redrafting the workflow. If the server configuration changes,
 check it again. You can also save the workflow and finish setup in the
 editor before running.
 
+## Choose an app in a template
+
+In **Templates**, choose **Use template**. Under **Connected apps**, check
+an enabled app to see which steps it can handle. For example, in **Summarize
+a Web Page**, choose **Check Fetch web pages**, then select the account
+offering `fetch` for **Fetch the page**. Checking launches the configured
+server and lists tools. It does not fetch the page.
+
+Choose each app explicitly, even with a single connection. Saved assignments
+are listed separately. If an app changes before you save, review its updated
+settings and check it again. You can also leave the choice blank and complete
+setup on the canvas before running.
+
 ## Connection recipes
 
 Open **Settings → Apps (MCP) → + New MCP server** and pick a setup, or start from a blank

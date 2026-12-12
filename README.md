@@ -100,9 +100,10 @@ over the old one. Your workflows and history are kept.
 3. To try your own AI, open **Settings → General → Run setup again**. On
    **Your AI**, search for the tool you use, follow its install and sign-in
    steps and choose **Check again**. Review the helpers under **Your setup**.
-4. Try **Templates → Notes to a Follow-up Email**. Paste a few notes and run
-   the workflow. The Writer returns an email and a checklist in **Runs**.
-   You don’t need a project folder, an email account or a connected app.
+4. Choose **Notes to a Follow-up Email** at the top of **Templates**. Review
+   the Writer and choose **Create workflow**. Choose **Run**, paste a few notes
+   and start the run. Read the draft and checklist in **Runs**. Nothing is sent
+   by email. You don’t need a project folder or a connected app.
 
 [First-run guide](./docs/getting-started.md) · [Agent setup](./docs/agents.md#supported-clis) ·
 [MCP setups](./docs/integrations.md#connection-recipes) · [Import and export](./docs/integrations.md#n8n-import-and-export)
@@ -221,9 +222,10 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 <td width="50%" valign="top">
 
 **Start from a template.** Search 36 templates for code, content, research, media
-and data. Check the tools, profiles and inputs each needs before creating it.
+and data. Choose a helper and check the apps each step needs. If nothing
+matches, **Draft from this search** opens your words in the workflow editor.
 
-<img src="./docs/images/templates.webp" alt="Template filters and software workflows showing the steps, inputs and tools needed to start." />
+<img src="./docs/images/templates.webp" alt="Templates with First Workflow and Notes to a Follow-up Email shortcuts, filters and cards showing the required inputs." />
 
 </td>
 </tr>
@@ -270,7 +272,8 @@ The screenshots show the browser build with fictional projects and run data.
 3. Under **Proposed steps**, check the suggested profiles. Change an individual
    helper or choose an app that offers the required tool. Review risk labels,
    setup items and any repairs. **Ask AI to fix it** sends blocking problems
-   back for another round.
+   back for another round. Check the request size before retrying. The
+   12,000-character limit includes inputs and repair notes.
 4. **Accept & edit** opens it on the canvas. Run it with **Dry run** fixtures first if you
    want to test the routing without executing anything.
 

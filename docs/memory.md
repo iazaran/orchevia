@@ -8,8 +8,10 @@ an inspectable preference table — all local.
 
 Choose **Workflows → Generate**, describe the goal and select a trusted CLI
 or profile under **Who drafts it**. Add a repository under **More options**
-when the draft should follow its playbook. Choosing **Generate** starts the
-following process.
+when the draft should follow its playbook. Each new request starts without
+the last goal’s folder, branch or declared inputs. **Edit request** keeps
+those choices for the same draft. Choosing **Generate** starts the following
+process.
 
 1. Orchevia sends a constraining prompt (schema, known kinds, bounded numbers, role
    refs — never raw profile ids).
@@ -24,7 +26,8 @@ The generator cannot invent executable kinds (`shell` rejected), credentials,
 unlimited loops, hidden triggers/schedules, or path-like commands (bare tool
 names only — edit explicitly if you mean otherwise). Generated Command nodes
 surface as risky writes in the preview. Ticket/MCP nodes are never generated
-with servers bound — add them explicitly after preview.
+with servers bound. [Choose the app](./integrations.md#choose-an-app-in-a-draft)
+yourself in the preview or on the canvas.
 
 ## Role resolution
 
@@ -58,10 +61,13 @@ a local command and approval, **Ticket to Draft PR** for a code review loop,
 or **Product Launch Kit** for writing. [Motif](./scheduling.md#motif-change-reports)
 compares changes between runs. Templates use the `v1` schema.
 
-- **Use template** asks for the repository folder for development starters (and the Jira/MCP server for ticket
-  steps), lists the inputs each run asks for and any tool permissions the mapped
-  profiles lack, then instantiates with your role map (fresh ids). Every step works
-  in that repository.
+- **Use template** shows run inputs and any tool permissions the selected
+  helpers lack. Development starters ask for the repository. For other work,
+  expand **Project folder** only if you need a particular folder.
+- Check the suggested profiles. If Orchevia cannot load the defaults, choose
+  **Retry profiles** or **Choose manually**. Check a connected app to list its
+  tools. Choose the account for each unassigned step or finish on the canvas.
+  **Create workflow** opens a new copy with fresh IDs.
 - Each development starter asks for what it needs as run inputs (task, bug, PR number, test
   command, branch, base branch), declares the tools its implementation steps need,
   and is replayed end to end in the core tests with stub CLIs.
@@ -96,8 +102,8 @@ No vectors, no hidden profile, no telemetry: open **Playbooks** to inspect the s
 `generations`, `user_templates`); export from **Playbooks → Import, export and reset**; profile references stay
 local (re-map by name after moving machines).
 
-The Templates library includes thirteen starters, including **First Workflow** for commands and approval without setup. Test steps require your project's `testCommand`; blank values
-cannot run. Clone a starter and edit it with Simple JSON, or save a configured
+For development starters with a Test step, enter your project's `testCommand`
+before running. Clone a starter and edit it with Simple JSON, or save a configured
 workflow as a user template. Portable export retains explicit reviewer names.
 
 ## Project playbooks

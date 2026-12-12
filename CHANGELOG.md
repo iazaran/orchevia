@@ -34,6 +34,13 @@ All notable changes are recorded here, following
 - Setup respects the chosen AI, including custom presets. Missing roles on a
   custom drafter reuse that profile. A lone connected app is no longer
   assigned to new ticket and tool steps automatically.
+- Templates opens with a local approval sample and a follow-up email. Start
+  a draft from an unmatched search. Check the apps available to each step
+  and choose profiles manually if the defaults cannot load.
+- New requests start without inputs, branches or folders from unrelated
+  drafts. Review helper changes during refinement. See the full request
+  limit before a repair, including its notes.
+- The workflow minimap shrinks in narrow editors and remembers when you hide it.
 - Runs lists attributable outputs only. Preview and **Save a copy** use the same
   checks. Explicitly return requested logs, patches, images or JSON files.
 - Drafts and refinements ask for evidence and next actions. Run reports make

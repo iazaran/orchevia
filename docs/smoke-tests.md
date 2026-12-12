@@ -74,7 +74,15 @@ sign in separately, then use **Check again**. Verify a helper with **Check
 setup**. Try **Notes to a Follow-up Email** with fictional notes and check
 the step response. Name a writer in a new draft, switch profiles and verify
 the selection in the saved workflow. With one unrelated app connected,
-confirm that a ticket step stays unassigned.
+confirm that a ticket step stays unassigned. Refine a workflow, check
+the helper changes and choose **Edit request**. Cancel and open a new goal.
+Confirm that prior inputs, folder and branch are absent.
+
+**Template handoff.** Search for a fictional task with no matches. Choose
+**Draft from this search** and check that the goal is editable and generation
+has not started. At 960 × 660, open a template, reach all setup controls with
+the keyboard and check that the action buttons stay visible. Hide the minimap,
+reopen the workflow and show the minimap again.
 
 **Run files.** In a disposable step folder, create `summary.json` and print
 `Output: summary.json` on a line of its own. During the run also make a
@@ -161,8 +169,10 @@ left from that run.
 
 **MCP setups and templates (v0.3.1).** In **Settings → Apps (MCP) → + New MCP server**, set up
 Fetch web pages (no account), save it and choose **Check server**: it starts and
-lists `fetch`. Run **Templates → Summarize a Web Page** with a public changelog URL
-and a planning profile; the brief cites the page. With your own accounts, repeat the
+lists `fetch`. In **Templates → Summarize a Web Page**, confirm that no app
+is preselected. Check Fetch, choose it for **Fetch the page** and choose a
+planning profile. Create the workflow and run it with a public changelog URL.
+The brief should cite the page. With your own accounts, repeat the
 check for Google Workspace (the first tool call opens Google sign-in) and Slack, then
 run **Slack Channel Digest** on a channel the token can read.
 

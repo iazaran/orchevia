@@ -1142,7 +1142,7 @@ export function HomeView(): React.JSX.Element {
                         />
                       </span>
                       <span className="home-upcoming-text">
-                        <strong>{item.name}</strong>
+                        <strong title={item.name}>{item.name}</strong>
                         <span className="field-hint">
                           {item.kind === 'schedule' ? 'Runs' : 'Watches for'}{' '}
                           {item.workflowName}
@@ -1376,6 +1376,7 @@ export function HomeView(): React.JSX.Element {
                     <button
                       type="button"
                       className="home-link home-workflow-name"
+                      title={workflow.name}
                       onClick={() => {
                         openWorkflow(workflow.id, false);
                       }}
