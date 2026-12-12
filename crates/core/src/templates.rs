@@ -3297,6 +3297,11 @@ done
             match template.id.as_str() {
                 "motif-briefing" => {
                     assert_eq!(visits("brief"), 1, "{summary:?}");
+                    assert!(
+                        rows.iter()
+                            .any(|row| row.stdout.contains("2 items in the first snapshot")),
+                        "{rows:?}"
+                    );
                     assert!(crate::outputs::list_run_files(&db, &run_id)
                         .unwrap()
                         .folders
@@ -3325,6 +3330,13 @@ done
                         );
                         let rows = db.list_node_results(id).unwrap();
                         assert!(rows.iter().any(|r| r.stdout.contains(expected)), "{rows:?}");
+                        if id == "limited" {
+                            assert!(
+                                rows.iter()
+                                    .any(|row| row.stdout.contains("**1 new or updated item**")),
+                                "{rows:?}"
+                            );
+                        }
                         assert!(!rows
                             .iter()
                             .any(|r| r.node_id == "brief" && r.status == "succeeded"));

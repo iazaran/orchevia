@@ -186,6 +186,18 @@ it('draws skipped steps as finished work, never as the empty track', () => {
   expect(rule('.run-progress-bar')).toContain('background: var(--bg-3)');
 });
 
+it('keeps General setup and help actions reachable in short windows', () => {
+  render(
+    <div className="view settings-view">
+      <section className="settings-about" aria-label="About Orchevia">
+        <button>Run setup again</button>
+      </section>
+    </div>,
+  );
+  const about = screen.getByRole('region', { name: 'About Orchevia' });
+  expect(getComputedStyle(about).flexShrink).toBe('0');
+});
+
 it('matches collapsed card heights across groups and can shrink after reflow', async () => {
   const { container } = render(
     <main>

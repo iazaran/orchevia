@@ -7583,6 +7583,8 @@ details[open] > .gen-summary::after {
 .settings-about {
   position: relative;
   display: flex;
+  /* The view scrolls. Never compress the setup and help actions out of sight. */
+  flex-shrink: 0;
   align-items: center;
   gap: 18px;
   padding: 20px 22px;

@@ -261,14 +261,15 @@ pub(crate) fn collect(
     let mut text = if items.is_empty() {
         "**No changes since the last successful check.** No AI summary requested.".to_owned()
     } else {
-        let label = if previous.is_some() {
-            "new or updated"
+        let count = items.len();
+        let noun = if count == 1 { "item" } else { "items" };
+        let heading = if previous.is_some() {
+            format!("{count} new or updated {noun}")
         } else {
-            "in the first snapshot"
+            format!("{count} {noun} in the first snapshot")
         };
         let mut text = format!(
-            "**{} items {label}**\n\n| Source | Activity | Evidence |\n| --- | --- | --- |\n{}",
-            items.len(),
+            "**{heading}**\n\n| Source | Activity | Evidence |\n| --- | --- | --- |\n{}",
             items.join("\n")
         );
         if allowed {

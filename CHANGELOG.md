@@ -31,7 +31,8 @@ All notable changes are recorded here, following
   If the run finishes before its last steps load, the report waits for them.
 - Search configured and missing providers separately from CLI discovery.
   Settings puts section actions below the tabs. Cards align across rows, and
-  disclosures stay next to their controls.
+  disclosures stay next to their controls. General keeps setup and help actions
+  visible in shorter windows.
 
 ## [0.7.4] - 2026-12-11
 
