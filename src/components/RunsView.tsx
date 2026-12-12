@@ -677,6 +677,9 @@ export function RunsView(): React.JSX.Element {
   const activeRunId = useAppStore((s) => s.activeRunId);
   const selectRun = useAppStore((s) => s.selectRun);
   const runResults = useAppStore((s) => s.runResults);
+  const resultStatus = useAppStore((s) =>
+    s.activeRunId === null ? undefined : s.runResultStatus[s.activeRunId],
+  );
   const refreshRuns = useAppStore((s) => s.refreshRuns);
   const pending = useRef(new Set<string>());
   const refreshBusy = useRef(false);
@@ -709,6 +712,14 @@ export function RunsView(): React.JSX.Element {
 
   const activeRun = runs.find((r) => r.id === activeRunId) ?? null;
   const results = activeRunId !== null ? (runResults[activeRunId] ?? []) : [];
+  // The sidebar can refresh the run list before the detail poll fetches the
+  // last steps. An earlier command's output is not the completed report.
+  const finished =
+    activeRun !== null &&
+    (activeRun.status === 'succeeded' ||
+      activeRun.status === 'failed' ||
+      activeRun.status === 'cancelled');
+  const updatingFinalSteps = finished && resultStatus !== activeRun.status;
   const pendingApproval = [...results].reverse().find((r) => r.status === 'paused');
   // AI steps waiting for the person's answers (v0.5.3).
   const waitingQuestions =
@@ -870,17 +881,19 @@ export function RunsView(): React.JSX.Element {
   // Keep one timer, independent of changes to result/list object identities.
   // While nothing runs it still checks now and then, so a run a schedule or
   // watcher starts appears without pressing Refresh.
-  const hasActiveRuns = runs.some((r) => r.status === 'running' || r.status === 'paused');
+  const pollFrequently =
+    (updatingFinalSteps && (resultStatus === 'running' || resultStatus === 'paused')) ||
+    runs.some((r) => r.status === 'running' || r.status === 'paused');
   useEffect(() => {
     const timer = setInterval(
       () => {
         setNow(Date.now());
         void refreshRunData({ poll: true });
       },
-      hasActiveRuns ? 1500 : 10_000,
+      pollFrequently ? 1500 : 10_000,
     );
     return () => clearInterval(timer);
-  }, [hasActiveRuns, refreshRunData]);
+  }, [pollFrequently, refreshRunData]);
 
   const actOnRun = async (
     runId: string,
@@ -1365,7 +1378,12 @@ export function RunsView(): React.JSX.Element {
                     workflowLoaded={snapshot?.runId === activeRun.id}
                     now={now}
                   />
-                  {countingWorkflow !== null && (
+                  {updatingFinalSteps && (
+                    <p className="field-hint" role="status">
+                      Updating final steps…
+                    </p>
+                  )}
+                  {!updatingFinalSteps && countingWorkflow !== null && (
                     <RunProgressLine
                       run={activeRun}
                       workflow={countingWorkflow}
@@ -1552,9 +1570,7 @@ export function RunsView(): React.JSX.Element {
                     </div>
                   )}
                 {(() => {
-                  const finished =
-                    activeRun.status !== 'running' && activeRun.status !== 'paused';
-                  if (!finished) return null;
+                  if (!finished || updatingFinalSteps) return null;
                   const report = reportResult(runWorkflow, results);
                   // A rejected approval stops a run as surely as a failed step.
                   const failedRow =

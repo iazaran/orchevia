@@ -28,6 +28,7 @@ All notable changes are recorded here, following
   checks. Explicitly return requested logs, patches, images or JSON files.
 - Drafts and refinements ask for evidence and next actions. Run reports make
   links and item outcomes easier to read and preserve the original output.
+  If the run finishes before its last steps load, the report waits for them.
 - Search configured and missing providers separately from CLI discovery.
   Settings puts section actions below the tabs. Cards align across rows, and
   disclosures stay next to their controls.

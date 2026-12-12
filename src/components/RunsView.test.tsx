@@ -483,6 +483,51 @@ it('fetches final results and findings on a terminal transition, then stops poll
   expect(results).toHaveBeenCalledTimes(3);
 });
 
+it('waits for final steps when the sidebar sees completion before the Runs poll', async () => {
+  vi.useFakeTimers();
+  const backend = __setMockBackendForTests();
+  let run = liveRun('approval', 'paused');
+  const early = { ...resultRow(run.id, 1), stdout: 'First command' };
+  const final = { ...resultRow(run.id, 2), stdout: 'Approval received' };
+  vi.spyOn(backend, 'listRuns').mockImplementation(() => Promise.resolve([run]));
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue({
+    schemaVersion: 6,
+    id: 'wf',
+    name: 'First Workflow',
+    edges: [],
+    nodes: [node('step-1', 'command'), node('step-2', 'command')],
+  });
+  const results = vi
+    .spyOn(backend, 'getRunResults')
+    .mockResolvedValueOnce([early])
+    .mockResolvedValue([early, final]);
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: run.id,
+    runResults: {},
+    runResultStatus: {},
+    workflows: [],
+    profiles: [],
+  });
+  render(<RunsView />);
+  await advance(0);
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+  run = liveRun(run.id, 'succeeded');
+  await act(async () => useAppStore.getState().refreshRuns());
+  expect(screen.queryByRole('region', { name: 'Run report' })).toBeNull();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.getByText('Updating final steps…')).toBeInTheDocument();
+  await advance(1500);
+  expect(screen.getByRole('region', { name: 'Run report' })).toHaveTextContent(
+    'Approval received',
+  );
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2');
+  // Let the idle poll run. It must reuse the completed steps.
+  await advance(10_000);
+  expect(results).toHaveBeenCalledTimes(2);
+});
+
 it('keeps paused runs and spend pauses current without refetching unchanged findings', async () => {
   vi.useFakeTimers();
   const backend = __setMockBackendForTests();
