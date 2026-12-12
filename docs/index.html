@@ -6,7 +6,7 @@
     <title>Orchevia — Your AI agents as one reviewable workflow</title>
     <meta
       name="description"
-      content="Orchevia is a free, open-source desktop app that runs Claude Code, Codex, Gemini CLI, Copilot CLI and other AI agents as visual workflows on your machine, set up for your work: code changes and reviews, videos, trips, weekly briefings, specs, customer replies and training plans, with short results and tables, approvals, review rounds, questions you answer one at a time, memory between runs, files of any type, 76 MCP setups and n8n import and export."
+      content="Run Claude Code, Codex and Gemini CLI in visual workflows on macOS and Linux. Review each step, schedule reports and connect tools with 76 MCP setups and n8n."
     />
     <link rel="canonical" href="https://iazaran.github.io/orchevia/" />
     <meta name="robots" content="index, follow" />
@@ -18,7 +18,7 @@
     />
     <meta
       property="og:description"
-      content="Tell it what you do and it sets up your AI and the workflows for your job: code, content, travel, briefings, specs and more, on your own machine, with a short result first. Uses the AI subscriptions you already have."
+      content="Connect Claude Code, Codex and Gemini CLI on your desktop. Follow parallel reviews, check the evidence and schedule a report on what changed."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://iazaran.github.io/orchevia/" />
@@ -30,17 +30,17 @@
     <meta property="og:image:height" content="640" />
     <meta
       property="og:image:alt"
-      content="Orchevia: your AI coding agents as one reviewable workflow, next to a finished ticket-to-PR run on the canvas"
+      content="Orchevia on macOS and Linux with a completed Ticket to Draft PR workflow, 32 AI CLIs, 35 templates and 76 MCP setups"
     />
     <meta property="og:site_name" content="Orchevia" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="Orchevia — Your AI coding agents as one reviewable workflow"
+      content="Orchevia — Your AI agents as one reviewable workflow"
     />
     <meta
       name="twitter:description"
-      content="Local visual workflows for coding agents, MCP tools, tests, approvals and review rounds. Import and export n8n."
+      content="Connect Claude Code, Codex and Gemini CLI on your desktop. Follow parallel reviews, check the evidence and schedule a report on what changed."
     />
     <meta
       name="twitter:image"
@@ -48,7 +48,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="Orchevia: your AI coding agents as one reviewable workflow, next to a finished ticket-to-PR run on the canvas"
+      content="Orchevia on macOS and Linux with a completed Ticket to Draft PR workflow, 32 AI CLIs, 35 templates and 76 MCP setups"
     />
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="./favicon.png" />
@@ -243,6 +243,17 @@
         }
       }
 
+      @media (max-width: 360px) {
+        header.site .wrap {
+          gap: 8px;
+        }
+        nav.site a.gh {
+          font-size: 12px;
+          padding-inline: 6px;
+          margin-left: 0;
+        }
+      }
+
       /* Buttons */
       .btn {
         display: inline-flex;
@@ -353,6 +364,9 @@
         margin: 18px 0 0;
         color: var(--faint);
         font-size: 14px;
+      }
+      .fineprint span {
+        display: inline-block;
       }
       .fineprint span + span::before {
         content: '·';
@@ -740,6 +754,7 @@
       }
       .demo-graph {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: 10px;
         background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
         background-size: 18px 18px;
@@ -782,6 +797,7 @@
       }
       .demo-node .kind {
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
         gap: 8px;
         font-size: 11px;
@@ -796,6 +812,23 @@
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+      @media (max-width: 560px) {
+        .demo-panel,
+        .demo-graph {
+          padding: 10px;
+        }
+        .demo-spacer {
+          display: none;
+        }
+        .demo-node .kind {
+          gap: 2px 8px;
+          overflow-wrap: anywhere;
+        }
+        .demo-node .title {
+          white-space: normal;
+          overflow-wrap: anywhere;
+        }
       }
       .demo-node .visits {
         position: absolute;
@@ -1036,6 +1069,13 @@
           grid-template-columns: 1fr;
           margin-bottom: 32px;
         }
+      }
+      a[href$='.webp'] {
+        display: block;
+        cursor: zoom-in;
+      }
+      a[href$='.webp']:focus-visible {
+        outline-offset: -3px;
       }
       .shot img {
         border-radius: 14px;
@@ -1487,11 +1527,9 @@
             <span class="grad">one reviewable workflow</span>.
           </h1>
           <p class="lead">
-            Orchevia runs Claude Code, Codex, Gemini CLI, Copilot CLI and other agents as
-            a visual workflow on your machine. Tell it what you do and it sets up your AI
-            and the workflows for your job: a reviewed pull request, a YouTube script, a
-            trip plan with a budget, a weekly briefing, a fact-checked post. Every run
-            starts with a short result.
+            Connect Claude Code, Codex and your other AI tools on one canvas. Run reviews
+            in parallel, pause for approval and see which steps produced your report,
+            draft pull request or launch files.
           </p>
           <div class="cta">
             <a class="btn primary" href="#install" data-download-cta>Download Orchevia</a>
@@ -1500,7 +1538,7 @@
           </div>
           <p class="fineprint">
             <span>Free &amp; open source</span><span>macOS &amp; Linux</span
-            ><span>No account</span><span>No API keys</span><span>No telemetry</span>
+            ><span>No Orchevia account</span><span>No telemetry</span>
           </p>
         </div>
 
@@ -1509,17 +1547,26 @@
             <div class="window-bar" aria-hidden="true">
               <i></i><i></i><i></i><span>Orchevia — Ticket → Reviewed Draft PR</span>
             </div>
-            <img
-              src="./images/run-on-canvas.webp"
-              alt="A finished Ticket to Draft PR run on the canvas: Jira ticket, branch, implementation, tests, fast and deep reviews in parallel, a fix loop, human review, commit, push and draft PR. The side panel shows the deep review's P1 finding and the clean second round."
-              width="1440"
-              height="1000"
-              fetchpriority="high"
-            />
+            <a href="./images/run-on-canvas.webp" aria-describedby="full-image-hint"
+              ><img
+                src="./images/run-on-canvas.webp"
+                srcset="
+                  ./images/run-on-canvas-1x.webp 1440w,
+                  ./images/run-on-canvas.webp    2880w
+                "
+                sizes="(max-width: 1220px) calc(100vw - 40px), 1180px"
+                alt="Ticket to Draft PR on the canvas. The Deep review step shows a discount bug and the follow-up review confirming the fix."
+                width="1440"
+                height="1000"
+                fetchpriority="high"
+            /></a>
           </div>
           <figcaption>
-            A finished run, read-only on the canvas: every step, its output and its
-            findings stay attached to the graph that produced them.
+            The first review found a lost discount. Open the same step after the fix to
+            compare both results. Screenshots use fictional projects and run data.
+            <span id="full-image-hint"
+              >Select any screenshot to open the full-size image.</span
+            >
           </figcaption>
         </figure>
 
@@ -1655,26 +1702,65 @@ Press ▶ Run demo to start.</pre>
           <p class="eyebrow">New in 0.7.5</p>
           <h2 id="new-h">See what changed and what needs you</h2>
           <div class="bento">
-            <article class="card wide reveal">
+            <article class="card half reveal">
               <span class="new-tag">New</span>
-              <h3>Follow a run from start to result</h3>
+              <h3>Follow a run</h3>
               <p>
-                Activity shows parallel work and steps waiting for an answer. Compare
-                durations in Timing. Read the report, follow its evidence links and save a
-                copy of the files your workflow returned.
+                Open a step in Activity to read its log. Switch to Timing to compare
+                parallel reviews. Follow the evidence in the report and
+                <a
+                  href="https://github.com/iazaran/orchevia/blob/main/docs/getting-started.md#work-beyond-code"
+                  >save a copy of the files</a
+                >
+                the workflow returned.
               </p>
+              <a href="./images/activity.webp" aria-describedby="full-image-hint">
+                <img
+                  src="./images/activity.webp"
+                  srcset="./images/activity-1x.webp 1440w, ./images/activity.webp 2880w"
+                  sizes="(max-width: 900px) calc(100vw - 90px), (max-width: 1220px) calc(50vw - 78px), 532px"
+                  alt="Activity shows step outcomes and durations with links to the run details below."
+                  width="1440"
+                  height="1000"
+                  loading="lazy"
+                />
+              </a>
             </article>
-            <article class="card narrow reveal">
-              <h3>A report on your schedule</h3>
+            <article class="card half reveal">
+              <h3>Get a morning change report</h3>
               <p>
-                Choose inputs for each automation. Try Motif for a local report on
-                commits, workflow runs and pull requests. Optional AI briefings skip
-                unchanged checks.
+                <a
+                  href="https://github.com/iazaran/orchevia/blob/main/docs/scheduling.md#motif-change-reports"
+                  >Schedule Motif</a
+                >
+                to compare local commits while Orchevia runs. Add workflow history or
+                GitHub PRs if you need them. A separate Claude briefing skips unchanged
+                checks.
               </p>
+              <a href="./images/automations.webp" aria-describedby="full-image-hint">
+                <img
+                  src="./images/automations.webp"
+                  srcset="
+                    ./images/automations-1x.webp 1440w,
+                    ./images/automations.webp    2880w
+                  "
+                  sizes="(max-width: 900px) calc(100vw - 90px), (max-width: 1220px) calc(50vw - 78px), 532px"
+                  alt="A daily Motif schedule with Ticket to Draft PR history selected and the optional GitHub field empty."
+                  width="1440"
+                  height="1000"
+                  loading="lazy"
+                />
+              </a>
             </article>
           </div>
           <p class="section-intro" style="margin: 28px 0 0">
-            <a href="#history">See earlier releases</a> or read the
+            Also in this release, check
+            <a
+              href="https://github.com/iazaran/orchevia/blob/main/docs/agents.md#profile-speed"
+              >Fast availability</a
+            >
+            per profile, try release highlights or build triage, and connect Microsoft
+            Learn or OpenAI Docs. <a href="#history">See earlier releases</a> or read the
             <a href="https://github.com/iazaran/orchevia/blob/main/CHANGELOG.md"
               >changelog</a
             >.
@@ -2146,13 +2232,14 @@ Press ▶ Run demo to start.</pre>
                   requests they opened. Each run adds its own notes when it ends, with
                   tokens scrubbed, and you can read, edit or delete all of it.
                 </p>
-                <img
-                  src="./images/memory.webp"
-                  alt="Settings → Memory: the Epic WEB-470 · Saved carts memory with three runs, Claude Code — Planner as its summarizer, an editable summary of what is done, decided and open, and how much of the 8,000-character budget the next run reads."
-                  width="1440"
-                  height="1000"
-                  loading="lazy"
-                />
+                <a href="./images/memory.webp" aria-describedby="full-image-hint"
+                  ><img
+                    src="./images/memory.webp"
+                    alt="An editable Checkout redesign summary and its character budget in Settings under Memory."
+                    width="1440"
+                    height="1000"
+                    loading="lazy"
+                /></a>
               </article>
               <article class="card narrow reveal">
                 <div class="icon-badge" aria-hidden="true">
@@ -2247,13 +2334,14 @@ Press ▶ Run demo to start.</pre>
                   the workspace folder, desktop alerts and a first run, all without
                   leaving the wizard.
                 </p>
-                <img
-                  src="./images/setup-wizard.webp"
-                  alt="Step 4 of 7 of the setup wizard: AI helpers to add (Planner, Writer, Researcher, Maker, reviewers and more) and ready-made workflows picked for a marketer, developer and product manager, four of them checked."
-                  width="1440"
-                  height="1000"
-                  loading="lazy"
-                />
+                <a href="./images/setup-wizard.webp" aria-describedby="full-image-hint"
+                  ><img
+                    src="./images/setup-wizard.webp"
+                    alt="The Your work step of setup, with job roles and optional suggestions from local history."
+                    width="1440"
+                    height="1000"
+                    loading="lazy"
+                /></a>
               </article>
               <article class="card third reveal">
                 <div class="icon-badge v" aria-hidden="true">
@@ -2346,13 +2434,14 @@ Press ▶ Run demo to start.</pre>
                   Vercel) count as publishing, so they wait for your approval and
                   feedback.
                 </p>
-                <img
-                  src="./images/mcp-setups.webp"
-                  alt="The Add an MCP server picker: a search box, category filters (Work &amp; docs, Business &amp; sales, Code &amp; tickets, Apps &amp; releases and more) and brand-logo tiles for Google Workspace, Microsoft 365, Slack, Notion, MarkItDown, Pandoc, Todoist, monday.com and Zapier, with sign-in and read-only badges."
-                  width="1440"
-                  height="1000"
-                  loading="lazy"
-                />
+                <a href="./images/mcp-setups.webp" aria-describedby="full-image-hint"
+                  ><img
+                    src="./images/mcp-setups.webp"
+                    alt="The MCP setup picker with search, categories and sign-in requirements for Google Workspace, Slack and other services."
+                    width="1440"
+                    height="1000"
+                    loading="lazy"
+                /></a>
               </article>
               <article class="card narrow reveal">
                 <div class="icon-badge" aria-hidden="true">
@@ -2559,7 +2648,7 @@ Press ▶ Run demo to start.</pre>
             Settings → Apps (MCP) → <strong>+ New MCP server</strong> opens a searchable
             picker. Each setup fills in the command, explains the sign-in, writes the
             <code>export</code> lines for your shell and checks that Orchevia can see
-            them. Values never enter Orchevia.
+            them. The check reports variable names without showing their values.
           </p>
           <div class="mcp-groups">
             <div class="card reveal">
@@ -2758,6 +2847,16 @@ Press ▶ Run demo to start.</pre>
                   >
                 </li>
                 <li>
+                  <span class="m" style="--c: #60a5fa">ML</span>Microsoft Learn<small
+                    >docs and code samples</small
+                  >
+                </li>
+                <li>
+                  <span class="m" style="--c: #34d399">AI</span>OpenAI Docs<small
+                    >API reference</small
+                  >
+                </li>
+                <li>
                   <span class="m" style="--c: #a78bfa">C7</span>Context7<small
                     >library docs</small
                   >
@@ -2859,9 +2958,13 @@ Press ▶ Run demo to start.</pre>
         <section class="block compact-band" id="n8n" aria-labelledby="n8n-h">
           <h2 id="n8n-h">Bring workflows in, take them out</h2>
           <p class="section-intro">
-            Share workflows and templates as portable JSON with no secrets inside. Moving
-            from another tool? Orchevia also imports and exports n8n workflow JSON, and
-            lists what changed in each conversion.
+            Share workflows and templates as portable JSON. Check prompts and commands for
+            sensitive details before sharing. Orchevia also imports and exports
+            <a
+              href="https://github.com/iazaran/orchevia/blob/main/docs/integrations.md#n8n-import-and-export"
+              >n8n workflow JSON</a
+            >
+            and lists what changed in each conversion.
           </p>
         </section>
 
@@ -2937,13 +3040,16 @@ Press ▶ Run demo to start.</pre>
               aria-labelledby="tab-editor"
             >
               <figure class="shot">
-                <img
-                  src="./images/editor-inspector.webp"
-                  alt="The workflow editor showing the Ticket to Draft PR graph with the Implement agent step selected; the inspector shows its label, agent profile (Claude Code — Maker), prompt, required tools (Edit, Write), session group and turn limit."
-                  width="1440"
-                  height="1000"
-                  loading="lazy"
-                />
+                <a
+                  href="./images/editor-inspector.webp"
+                  aria-describedby="full-image-hint"
+                  ><img
+                    src="./images/editor-inspector.webp"
+                    alt="The Implement step selected on the workflow canvas with its Claude Code profile, prompt, tool permissions and session settings."
+                    width="1440"
+                    height="1000"
+                    loading="lazy"
+                /></a>
               </figure>
               <div>
                 <h3>Design on the canvas</h3>
@@ -2962,20 +3068,20 @@ Press ▶ Run demo to start.</pre>
               aria-labelledby="tab-runs"
             >
               <figure class="shot">
-                <img
-                  src="./images/run-timeline.webp"
-                  alt="The Runs view: a succeeded Ticket to Draft PR run for WEB-482 that continues the Epic WEB-470 memory, with its cost on your plans, its API value, a full progress bar with one skipped step, the draft PR #318 report, and the start of a timeline where the fast and deep reviews run in parallel."
-                  width="1440"
-                  height="1000"
-                  loading="lazy"
-                />
+                <a href="./images/run-timeline.webp" aria-describedby="full-image-hint"
+                  ><img
+                    src="./images/run-timeline.webp"
+                    alt="Timing bars for two rounds of parallel reviews, a fix and human approval in Ticket to Draft PR."
+                    width="1440"
+                    height="1000"
+                    loading="lazy"
+                /></a>
               </figure>
               <div>
                 <h3>Follow every step</h3>
                 <p>
-                  A full-width progress bar, a timeline on one time axis, readable step
-                  summaries, review rounds and the final report, all stored locally with
-                  the exact graph that ran.
+                  Timing shows which reviews overlapped, how long each took and when
+                  approval arrived. Open a step to inspect its output and CLI usage.
                 </p>
               </div>
             </div>
@@ -2987,19 +3093,20 @@ Press ▶ Run demo to start.</pre>
               aria-labelledby="tab-usage"
             >
               <figure class="shot">
-                <img
-                  src="./images/usage.webp"
-                  alt="Settings → Usage &amp; costs for the last 30 days: 21 workflow runs, 67 agent attempts, about USD 50.80 estimated on the entered plans, USD 17.81 API value, a cost-by-provider table for Claude Code, Codex and Gemini CLI, and the top of the daily agent-attempts chart."
-                  width="1440"
-                  height="1000"
-                  loading="lazy"
-                />
+                <a href="./images/usage.webp" aria-describedby="full-image-hint"
+                  ><img
+                    src="./images/usage.webp"
+                    alt="Usage and costs for the last 30 days with estimated plan costs and CLI-reported API values by provider."
+                    width="1440"
+                    height="1000"
+                    loading="lazy"
+                /></a>
               </figure>
               <div>
-                <h3>Know what the work cost</h3>
+                <h3>Compare cost estimates</h3>
                 <p>
-                  Tokens and the API value each CLI reports, per day, workflow, profile
-                  and model. Enter your monthly plans to see what the work cost on them.
+                  Compare the API value reported by your CLIs with the estimated cost on
+                  your own plans. Filter by date, workflow, provider or model.
                 </p>
               </div>
             </div>
@@ -3011,20 +3118,20 @@ Press ▶ Run demo to start.</pre>
               aria-labelledby="tab-agents"
             >
               <figure class="shot">
-                <img
-                  src="./images/agents.webp"
-                  alt="Settings → AI agents: six agent profiles named for the work (Claude Code — Maker, Planner, Researcher and Writer; Codex — Thorough reviewer; Gemini CLI — Quick reviewer), each marked available with its model, effort, timeout and permissions."
-                  width="1440"
-                  height="1000"
-                  loading="lazy"
-                />
+                <a href="./images/agents.webp" aria-describedby="full-image-hint"
+                  ><img
+                    src="./images/agents.webp"
+                    alt="AI agents grouped under Claude Code, Codex and Gemini CLI, with filters, profile checks and a link to plan settings."
+                    width="1440"
+                    height="1000"
+                    loading="lazy"
+                /></a>
               </figure>
               <div>
                 <h3>Your CLIs, your sign-in</h3>
                 <p>
-                  Profiles pick a CLI, model, effort and permissions for each role.
-                  Missing CLIs show their install command; seven more CLIs set up in one
-                  click.
+                  Find installed, configured or missing CLIs. Choose a profile for each
+                  role, check its setup and review permissions before running it.
                 </p>
               </div>
             </div>
@@ -3036,13 +3143,14 @@ Press ▶ Run demo to start.</pre>
               aria-labelledby="tab-playbooks"
             >
               <figure class="shot">
-                <img
-                  src="./images/playbooks.webp"
-                  alt="Settings → Playbooks: the acme-web repository's playbook with its test, lint and build commands, repository conventions, preferred fast and deep reviewers, and an evidence note."
-                  width="1440"
-                  height="1000"
-                  loading="lazy"
-                />
+                <a href="./images/playbooks.webp" aria-describedby="full-image-hint"
+                  ><img
+                    src="./images/playbooks.webp"
+                    alt="A project playbook with pnpm commands for tests, lint and build, coding conventions and reviewer choices."
+                    width="1440"
+                    height="1000"
+                    loading="lazy"
+                /></a>
               </figure>
               <div>
                 <h3>Teach it each repository</h3>
@@ -3060,20 +3168,20 @@ Press ▶ Run demo to start.</pre>
               aria-labelledby="tab-templates"
             >
               <figure class="shot">
-                <img
-                  src="./images/templates.webp"
-                  alt="The Templates page with built-in templates and filters by kind of work, and Software cards such as Implement a Task, Review Pull Request, Investigate Bug and Ticket to Draft PR, each with its steps, what it asks for, and Use template and Export JSON buttons."
-                  width="1440"
-                  height="1000"
-                  loading="lazy"
-                />
+                <a href="./images/templates.webp" aria-describedby="full-image-hint"
+                  ><img
+                    src="./images/templates.webp"
+                    alt="Template filters and software workflows showing the steps, inputs and tools needed to start."
+                    width="1440"
+                    height="1000"
+                    loading="lazy"
+                /></a>
               </figure>
               <div>
                 <h3>Start from a template</h3>
                 <p>
-                  35 templates for code, business, content, research, media and data, each
-                  replayed end to end in the test suite. Search them, filter by kind, see
-                  what each needs, and share your own as JSON or n8n.
+                  Search 35 templates for code, business, writing, research and media.
+                  Check the tools and inputs each needs. Share your own as JSON or n8n.
                 </p>
               </div>
             </div>
@@ -3084,29 +3192,30 @@ Press ▶ Run demo to start.</pre>
           <p class="eyebrow">Templates</p>
           <h2 id="workflows-h">Start with a workflow you already do</h2>
           <p class="section-intro">
-            35 templates for code, business, content, research, media and data. Use one,
-            choose a repository or let it work in its own folder, and run it. Every
-            template asks for what it needs when it runs. Runs shows the files it made and
-            lets you open their previews.
+            Browse 35 templates for code, business, content, research, media and data.
+            Choose a repository or use a workspace folder. Preview the files a workflow
+            returns in Runs.
           </p>
           <div class="shot-pair">
             <figure class="shot reveal">
-              <img
-                src="./images/home.webp"
-                alt="Orchevia's Home: a box asking what you want done with example goals, Get set up at 2 of 3, last-7-days stats (10 runs, 88% success, 1h 57m run time, USD 16.13 estimated cost this month), a Ticket to Draft PR run in progress under Running now, and a Blog Post from a Brief run waiting for review under Needs you."
-                width="1440"
-                height="1000"
-                loading="lazy"
-              />
+              <a href="./images/home.webp" aria-describedby="full-image-hint"
+                ><img
+                  src="./images/home.webp"
+                  alt="Home with a workflow prompt, recent runs, usage and a review waiting for a decision."
+                  width="1440"
+                  height="1000"
+                  loading="lazy"
+              /></a>
             </figure>
             <figure class="shot reveal">
-              <img
-                src="./images/run-files.webp"
-                alt="A finished Product Launch Kit run in Runs: the Files panel lists landing-page.md, ads.csv, social-posts.md, launch-email.md and positioning.md made in the workflow's folder, above the run timeline."
-                width="1440"
-                height="1000"
-                loading="lazy"
-              />
+              <a href="./images/run-files.webp" aria-describedby="full-image-hint"
+                ><img
+                  src="./images/run-files.webp"
+                  alt="The Product Launch Kit report and five returned files, including the landing page, launch email and ads spreadsheet."
+                  width="1440"
+                  height="1000"
+                  loading="lazy"
+              /></a>
             </figure>
           </div>
           <div class="templates">
@@ -3114,6 +3223,38 @@ Press ▶ Run demo to start.</pre>
               <span class="tag new">Getting started</span>
               <h3>First Workflow</h3>
               <p>Commands, Runs and an approval, with no repository or agent.</p>
+            </article>
+            <article class="card">
+              <span class="tag">Local Git</span>
+              <h3>Motif · Local change report</h3>
+              <p>
+                Compare recent commits with the last successful check. Start with Git
+                alone.
+              </p>
+            </article>
+            <article class="card">
+              <span class="tag">Claude Code</span>
+              <h3>Motif · AI briefing</h3>
+              <p>
+                Summarize changes within a rolling 24-hour allowance. AI is off until you
+                set a limit above zero.
+              </p>
+            </article>
+            <article class="card">
+              <span class="tag">Release</span>
+              <h3>Release highlights</h3>
+              <p>
+                Draft release notes from up to 20 local commits. Keep commit IDs alongside
+                the changes.
+              </p>
+            </article>
+            <article class="card">
+              <span class="tag">Troubleshooting</span>
+              <h3>Triage a failing build</h3>
+              <p>
+                Paste a redacted log to find the first failing check and a way to
+                reproduce it.
+              </p>
             </article>
             <article class="card">
               <span class="tag">Feature</span>
@@ -3237,13 +3378,14 @@ Press ▶ Run demo to start.</pre>
         <section class="block" id="generate" aria-labelledby="generate-h">
           <div class="split">
             <figure class="shot reveal">
-              <img
-                src="./images/generate-dialog.webp"
-                alt="The Generate workflow dialog: a goal describing a ticket-to-PR flow, Claude Code — Planner as the drafter, a repository directory, and a preview with 15 steps, 5 risks, one setup item, two compiler notes and the first proposed steps."
-                width="780"
-                height="1217"
-                loading="lazy"
-              />
+              <a href="./images/generate-dialog.webp" aria-describedby="full-image-hint"
+                ><img
+                  src="./images/generate-dialog.webp"
+                  alt="A proposed Ticket to Draft PR workflow with 15 steps, risks and controls to edit, retry or accept the draft."
+                  width="780"
+                  height="1214"
+                  loading="lazy"
+              /></a>
             </figure>
             <div>
               <p class="eyebrow">Workflow generator</p>
@@ -3262,8 +3404,8 @@ Press ▶ Run demo to start.</pre>
                 </li>
                 <li>
                   <span
-                    ><strong>Safe by construction:</strong> no invented tools, credentials
-                    or unbounded loops.</span
+                    >Check the <strong>Exact draft (JSON)</strong> and review commands,
+                    permissions and publishing steps before accepting.</span
                   >
                 </li>
                 <li>
@@ -3347,8 +3489,9 @@ Press ▶ Run demo to start.</pre>
             <article class="card reveal">
               <h3>History stays local</h3>
               <p>
-                Workflows, runs and outputs live in SQLite on your machine. Orchevia only
-                asks GitHub for its latest release, and you can turn that off.
+                Workflows and run history live in local SQLite. Output files stay in the
+                working folder. Your CLIs and connected apps may send data to their
+                providers.
               </p>
             </article>
           </div>
@@ -3369,7 +3512,8 @@ Press ▶ Run demo to start.</pre>
             <li><strong>Install</strong>Download the app for macOS or Linux below.</li>
             <li>
               <strong>Try it</strong>Skip setup, then choose Try First Workflow on Home.
-              Run it and approve the next step in Runs.
+              Choose Use template, Create workflow, then Run and Start run. In Runs,
+              choose Approve &amp; continue.
             </li>
             <li>
               <strong>Make it yours</strong>With your AI CLI signed in, draft a workflow
@@ -3522,17 +3666,16 @@ pnpm tauri dev</code></pre>
               Built in: Claude Code, Codex, Gemini CLI, Google Antigravity CLI, OpenCode
               and Muse Code. One click through the Custom CLI adapter: GitHub Copilot CLI,
               Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI, Ollama, Auggie, Cline,
-              Junie, Rovo Dev, Qoder, Kilo and more. Any local (stdio) MCP server works;
-              76 have ready-made setups, and remote servers connect through
+              Junie, Rovo Dev, Qoder, Kilo and more. Choose from 76 MCP setups or
+              configure a local stdio server. Remote servers can connect through
               <code>mcp-remote</code>.
             </p>
           </details>
           <details>
             <summary>Can I bring workflows from other tools?</summary>
             <p>
-              Yes. Workflows and templates move as portable JSON with no secrets inside,
-              and Orchevia also imports and exports n8n workflow JSON, listing what
-              changed in each conversion.
+              Yes. Import portable workflow or template JSON, or use n8n JSON. Review the
+              conversion notes, permissions and commands before you run the result.
             </p>
           </details>
           <details>
@@ -3540,17 +3683,17 @@ pnpm tauri dev</code></pre>
             <p>
               Orchevia is free and open source (Apache-2.0). Your AI CLIs are billed by
               their providers as usual. Runs show the tokens and the API value a CLI
-              reports; enter your monthly plans in Usage &amp; costs to see what the work
-              cost on them.
+              reports. Enter your monthly plans in Usage &amp; costs for an estimate.
+              Check your provider for actual charges and remaining quota.
             </p>
           </details>
           <details>
             <summary>Does local-first mean everything stays offline?</summary>
             <p>
               Workflows and run history live in local SQLite, and Orchevia has no
-              telemetry or hosted worker. Orchevia itself only asks GitHub for its latest
-              release, and you can turn that off. Your AI CLIs, GitHub operations and MCP
-              servers may contact their own services.
+              telemetry or hosted worker. Update checks contact GitHub and can be
+              disabled. Your CLIs, GitHub operations and MCP servers may contact external
+              services. Try First Workflow for a local example without AI.
             </p>
           </details>
           <details>
@@ -3605,7 +3748,7 @@ pnpm tauri dev</code></pre>
     </main>
     <footer class="site">
       <div class="wrap">
-        <span>Orchevia — local-first orchestration for coding agents · Apache-2.0</span>
+        <span>Orchevia — local workflows for AI agents · Apache-2.0</span>
         <nav aria-label="Footer">
           <a href="https://github.com/iazaran/orchevia">GitHub</a>
           <a href="https://github.com/iazaran/orchevia/releases">Releases</a>

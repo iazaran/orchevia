@@ -16,9 +16,9 @@ All notable changes are recorded here, following
   see trigger values and review risks directly below the schedule.
 - Choose profile speed separately from reasoning effort on supported Claude Code
   and Codex installations. Check availability before requesting Fast.
-- Four templates bring the library to 35. Try **Motif** for a local change
-  report or a limited Claude briefing, draft release highlights or triage a build
-  log. Microsoft Learn and OpenAI Docs bring the MCP catalog to 76 setups.
+- Four templates bring the library to 35. Try **Motif · Local change report**,
+  **Motif · AI briefing**, **Release highlights** or **Triage a failing build**.
+  Microsoft Learn and OpenAI Docs bring the MCP catalog to 76 setups.
 - Release maintainers can opt in to Developer ID signing, notarization and
   verification for both macOS builds.
 
@@ -33,6 +33,11 @@ All notable changes are recorded here, following
   Settings puts section actions below the tabs. Cards align across rows, and
   disclosures stay next to their controls. General keeps setup and help actions
   visible in shorter windows.
+- The README, website and guides show the current desktop interface, including
+  Activity, Timing and per-schedule inputs. Playbooks now uses the **Refine**
+  label. General explains what stays local and when a provider may receive data.
+- The website offers full-size screenshots, loads smaller previews where
+  appropriate and keeps the interactive workflow demo within narrow screens.
 
 ## [0.7.4] - 2026-12-11
 

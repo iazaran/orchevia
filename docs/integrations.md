@@ -38,7 +38,7 @@ executing untrusted branches.
 ## GitHub (`github` node, via `gh`)
 
 Uses your authenticated `gh`. Detected states: installed / authenticated /
-configured / unavailable / error (see Environment). Operations: PR-for-branch,
+configured / unavailable / error (see **Settings → Tools & folders**). Operations: PR-for-branch,
 list PRs, PR details/files/checks/comments, create PR (draft supported), and
 post comment. Reviewer requests currently need an explicit Command node using
 `gh pr edit --add-reviewer`; they are not a native GitHub node operation. Tolerant `--json` parsing: unknown fields ignored.
@@ -91,7 +91,7 @@ Nothing pushes or comments unless the workflow explicitly contains that node.
 
 ## Tickets (`ticket` node, Jira or Shortcut over MCP)
 
-Register an MCP server in Environment (command + args only — no secrets
+Register an MCP server in **Settings → Apps (MCP)** (command + args only — no secrets
 stored), then reference it with a key like `{{input.ticket}}`. The ticket is
 normalized (`key`, `title`, `description`, `acceptanceCriteria`, `status`,
 `url`, `labels`) into `ticket.*` prompt variables with a bounded context
@@ -136,7 +136,7 @@ schema asks for when it reads as one: `5` for a number, `true` for true/false,
 `["a","b"]` or a single value for a list, `{"key": 1}` for an object. Properties the
 schema allows as text, and values that do not read as the asked type, stay text.
 
-**Check server** (Environment, v0.2.0) checks one server when you click it: the
+**Settings → Apps (MCP) → Check server** checks one server when you click it: the
 program is found, it starts and completes the MCP handshake, it lists its tools, and
 the tools your saved workflows use on it are there (MCP steps' tools and the
 `jira_get_issue` or `stories-get-by-id` lookup Ticket steps call, of which one is
@@ -154,6 +154,8 @@ the `export` lines for your shell profile, checks which of those variables the
 running app can see (names only, never values), and lists tools you can call.
 Save the server, choose **Check server**, then select the server and one of its
 tools in an **MCP Tool** step. Jira and Shortcut also work in a **Ticket** step.
+
+![Saved MCP servers including Microsoft Learn and OpenAI Docs](./images/settings-apps.webp)
 
 The list leaves out setups you already saved (they are named under it, with
 **Add another one** for a second copy), and each saved server says which setup it
@@ -317,11 +319,13 @@ data. They need no repository; the Use dialog names the setup each expects.
 
 ## n8n import and export
 
-Workflows → **Import / Export** exports the open workflow as n8n workflow JSON or
+**Workflows → More → Import / Export** exports the open workflow as n8n workflow JSON or
 Orchevia Simple JSON, and imports either as a new workflow (laid out
 automatically). Templates → **Import JSON…** accepts n8n JSON too, and **Export
 JSON** offers both formats. Paste exported n8n JSON onto an n8n canvas (Ctrl+V or
 ⌘V), or save it as a `.json` file and use _Import from File_.
+
+![The n8n export preview lists conversion notes before copying the JSON](./images/n8n-export.webp)
 
 | Orchevia step        | n8n node                                      | Notes                                                                        |
 | -------------------- | --------------------------------------------- | ---------------------------------------------------------------------------- |

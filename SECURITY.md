@@ -8,6 +8,8 @@
 
 ## Reporting a vulnerability
 
+Include your exact version from **Settings → General**.
+
 Please **do not** open a public issue for security vulnerabilities. Instead, open a
 [private security advisory](https://github.com/iazaran/orchevia/security/advisories/new)
 or contact the maintainers directly. We aim to acknowledge reports within 72 hours.
@@ -16,8 +18,10 @@ or contact the maintainers directly. We aim to acknowledge reports within 72 hou
 
 Orchevia executes local commands **on your behalf**. The design principles:
 
-- **Explicit execution only.** Opening, importing, or previewing a workflow never runs
-  anything. Runs start from the ▶ Run button or an approved resume.
+- **Execution.** Opening, importing or previewing a workflow never starts it.
+  Asking an AI to generate or refine a workflow runs the selected CLI. Runs
+  can start manually or through an enabled schedule or watcher. Review
+  automation inputs and permissions before enabling a trigger.
 - **No implicit shell.** Executables and argument lists are passed separately to the OS; shell
   metacharacters in arguments are inert. Command previews are shell-escaped for display
   only. Command nodes can explicitly invoke a shell or interpreter.
@@ -34,13 +38,14 @@ Orchevia executes local commands **on your behalf**. The design principles:
   untrusted input — review before running.
 - **Local-first.** No analytics, no telemetry, no accounts, no Orchevia cloud. Third-party
   CLIs (Claude Code, Codex) may contact their own providers per their own behavior; that is
-  outside Orchevia's control and is disclosed in the Environment screen.
+  outside Orchevia’s control and is explained in **Settings → General**.
 
 ## Known limitations (honest)
 
-- macOS builds are ad-hoc signed but **not notarized**, so the first launch needs
-  **Open Anyway** (documented in README). Each release refuses an app that is not
-  signed as a whole bundle and launches the DMG's copy before publishing.
+- macOS pull request builds use ad-hoc signing, as do releases by default.
+  Verify the download first. An ad-hoc build may then require **Open Anyway**
+  on first launch. Release maintainers can enable [Developer ID signing and
+  notarization](./docs/macOS-signing.md). Updater signatures are separate.
 - Approval gates pause durably, but a run interrupted by a crash mid-command is marked
   failed on next launch rather than resumed mid-command — resuming arbitrary external
   processes automatically would be unsafe.

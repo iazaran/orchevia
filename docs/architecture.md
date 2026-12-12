@@ -47,9 +47,9 @@
                    agents.rs only
 ```
 
-- `crates/core/src/agents.rs`: `AdapterKind` (Claude/Codex), `AgentProfile` +
-  validation, per-adapter argv construction, `AdapterInfo` for the UI. The engine
-  never branches on adapter names — it calls `build_agent_command`. Optional
+- `crates/core/src/agents.rs`: `AdapterKind`, `AgentProfile`, validation,
+  per-adapter argv construction and `AdapterInfo` for the UI. Profiles carry
+  model, effort and optional speed choices. See [supported CLIs](agents.md#supported-clis). Optional
   profile skills become CLI-native prompt mentions (`/name` for Claude Code,
   `$name` for Codex). Discovery reads only local `SKILL.md` metadata from the
   selected CLI's personal and fixed-profile repository directories. It never
@@ -88,7 +88,10 @@
 
 - `schedule.rs`: schedule/watcher types, minimal 5-field cron, explicit-offset
   timezones, pure `next_run`/`evaluate` over injected `now` (fake clocks in
-  tests), missed-run Skip/RunOnce, disabled-by-default.
+  tests), missed-run Skip/RunOnce, disabled-by-default. Each automation
+  stores explicit overrides. Dispatch resolves current defaults and validates
+  inputs, including values supplied by a trigger. [Motif](scheduling.md#motif-change-reports)
+  uses the same workflow engine and scheduler.
 - `scheduler.rs`: thin async driver over a `RunStarter` seam — claims due
   schedules (bounded concurrency, fire-time trust re-check), polls watchers
   with SHA/handled-set dedup and bot-loop guards, records notifications.
@@ -118,7 +121,7 @@
   capabilities while respecting explicit node restrictions. Ticket/MCP server
   wiring remains an after-preview setup step, while generated `mcpArgs` are
   preserved for the selected tool. Preview and accept never run the workflow.
-- `templates.rs`: 8 versioned built-ins (role refs only) + user templates in
+- `templates.rs`: versioned built-ins shared with the frontend and user templates in
   SQLite; setup-tolerant instantiation (machine-local config reported, not
   fatal); import/export with credential scans.
 - `memory.rs`: structured preferences, threshold suggestions (N=3, no
@@ -128,8 +131,8 @@
 - `workflow.rs`: `agent_role` refs + `resolve_agent_roles` (schema v5);
   engine rejects unresolved roles at start.
 - Tauri: ~19 commands (generation flow, templates, memory, role map).
-  Frontend: goal bar with preview/accept/retry/discard, Templates gallery,
-  Memory view (suggestions, prefs, history), role-change observation.
+  The frontend exposes **Generate** and **Refine** in Workflows. The template
+  gallery lists starters. Settings separates project Playbooks from run Memory.
 
 ## Readable runs and feedback (v0.2.0)
 
@@ -156,11 +159,11 @@
 
 ## Data flow of a run
 
-1. User clicks ▶ Run (explicit action — nothing auto-executes), optionally filling
-   workflow inputs (defaults apply otherwise; required inputs block the start).
-2. `run_workflow` loads the workflow, validates (errors block), merges input
-   values, creates a `runs` row, and spawns a Tokio task; the command returns the
-   run id immediately.
+1. A user starts a workflow or an enabled automation dispatches it. The engine
+   resolves inputs from defaults, overrides and trigger data. Missing required
+   values block the start.
+2. For manual runs, `run_workflow` validates the workflow, creates a `runs` row
+   and spawns a Tokio task. The command returns the run ID immediately.
 3. The DAG engine schedules ready nodes in definition order (up to 4 concurrent):
    `Start`/`End` record instantly; `Command`/`Agent` run via `tokio::process`
    (no shell, piped output, prompt on stdin, timeout, process-group stop on
@@ -198,8 +201,8 @@ attempt, duration_ms, structured_json, …)`,
   `localStorage` mock simulates execution so contributors can iterate on UI without
   system deps. Real execution happens only in the desktop app.
 - Settings pages (`SettingsView.tsx`) share `SettingsHeader`: the page header with
-  its actions, then the tabs General, AI agents, Apps (MCP), Tools & folders,
-  Playbooks, Memory and Usage & costs. `pendingSettingsSection` scrolls a page to a
+  tabs for General, AI agents, Apps (MCP), Tools & folders, Playbooks, Memory
+  and Usage & costs. Section actions sit below the tabs. `pendingSettingsSection` scrolls a page to a
   section (the update banner opens General → Updates).
 - `BrandIcon.tsx` draws app, AI CLI and local-tool marks from Simple Icons (CC0,
   bundled through named imports so only the used glyphs ship); brands Simple Icons
@@ -207,6 +210,9 @@ attempt, duration_ms, structured_json, …)`,
 - App-wide keys live in `lib/shortcuts.ts` (pure, tested) and the sheet ? opens
   lists them from the same table. `lib/whats-new.ts` holds the release notes Home
   shows once per version (`whatsNew.seen`).
+- Runs uses the same stored results for **Activity**, **Timing** and step
+  details. [File outputs](workflow-schema.md#run-outputs) are associated with
+  the selected run. Preview and save operations recheck that association.
 
 ## Performance notes
 
@@ -214,10 +220,10 @@ attempt, duration_ms, structured_json, …)`,
   status badges — raw log tails never sit in high-frequency UI state, so
   200-node graphs and long agent sessions stay interactive (see validation
   benchmarks in core/frontend tests).
-- No background polling except the active-run poller (plus the 60 s scheduler
-  tick when automations exist); tool detection runs on demand.
+- When automations exist, the scheduler checks for due work at least once
+  a minute while the app runs. Users can disable update checks in Settings.
 - Parallel branches are bounded (≤4 concurrent nodes); SQLite writes serialize
   briefly on the DB mutex.
-- Startup work: open one SQLite file, list workflows, recompute schedule slots
-  — at launch, one background login-shell probe for `PATH` (5 s limit) and
-  on-demand `--version` probes; nothing else is spawned.
+- Startup opens local SQLite storage, lists workflows, recomputes schedule
+  slots and probes the login shell for `PATH` in the background with a
+  five-second limit. Tool detection checks executable versions locally.

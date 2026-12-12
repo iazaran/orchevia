@@ -258,17 +258,28 @@ tabs and download recommendation.
 
 ### Screenshots
 
-The images in `docs/images/` are real screens of the browser build (`pnpm dev`)
-seeded with demo data, captured at 2× scale as WebP. Retake them when the screens
-they show change noticeably; keep the file names so the README and the page do not
-change. For 0.3.1 the mock backend's `localStorage` key (`orchevia.mock-backend.v1`)
-was filled with profiles, MCP servers, a ticket-to-PR run with a review fix round
-and 30 days of runs with CLI usage, then headless Chrome captured each view at
-1440 × 1000 through the DevTools protocol (`Page.captureScreenshot` writes WebP
-directly), in the dark theme. For 0.3.2 the Playbooks and run timeline shots were
-retaken the same way, with the run and its results written through the mock
-backend so the header and progress bar show real counts. `social-preview.jpg` (1280×640) is the link-preview image; upload it under
-**Settings → Social preview** too.
+Use the running browser build (`pnpm dev`) with a fresh browser profile and
+fictional data. The website serves `docs/images/` directly. The README and guides
+reference the same files. Keep each filename stable when refreshing a view.
+
+1. Seed `orchevia.mock-backend.v1` with demo workflows, profiles, MCP setups,
+   plan estimates and saved runs. Use fictional paths, links and output. Never
+   copy a personal database, sign-in, terminal history or customer data.
+2. In the dark theme, open the real views and dialogs. Capture **Activity** and
+   **Timing** on the same run. Include an approval, parallel reviews, a
+   return to the reviewer and a run with named files. The Generate preview
+   uses a sample proposal because the browser backend cannot invoke an AI CLI.
+3. Capture WebP directly with Chrome DevTools `Page.captureScreenshot` at
+   1440 × 1000 CSS pixels and 2× device scale. Verify **2880 × 2000** in the
+   output. For Generate, capture just the panel and set the website dimensions
+   to its CSS size. For the hero, Activity and schedule editor, capture a
+   second WebP at 1× (1440 × 1000) with the `-1x` suffix for smaller displays.
+   Check each caption and alt text against the new image.
+4. Check the page at phone and desktop widths. Scroll to lazy-loaded images,
+   open each tour tab and try the interactive demo. Run `pnpm check`.
+5. Update `social-preview.jpg` (1280 × 640) when the brand, catalog totals or
+   featured screen change. Pages uses it for link previews. GitHub's repository
+   card uses a separate upload in **Settings → Social preview**.
 
 ## Dependency updates
 

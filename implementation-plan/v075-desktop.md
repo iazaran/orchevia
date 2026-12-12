@@ -21,6 +21,13 @@
 - Keep ordinary card actions aligned across sections. Measure after layout
   changes and exclude expanded details. Preserve keyboard and reduced motion.
 
+## Public walkthrough
+
+Keep the README, website and first-run guide aligned with the desktop controls.
+Capture the [screenshots](../docs/development.md#screenshots) with fictional
+projects. Check the Activity and Timing views against the same saved run,
+and show how to schedule a local Motif report without selecting an AI profile.
+
 ## Verification
 
 Use the core, desktop, delivery and frontend suites and the

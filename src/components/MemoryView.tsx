@@ -623,7 +623,7 @@ export function MemoryView(): React.JSX.Element {
             <p>
               Save the commands that test, lint and build a repository, its conventions
               and your preferred reviewers. When you <strong>Generate</strong> or{' '}
-              <strong>Assist</strong> a workflow for that repository, Orchevia hands these
+              <strong>Refine</strong> a workflow for that repository, Orchevia hands these
               to your AI CLI so it uses your real commands instead of guessing. Nothing
               runs from this page.
             </p>
@@ -639,7 +639,7 @@ export function MemoryView(): React.JSX.Element {
             </li>
             <li>
               <strong>Save playbook</strong>
-              <span>Generate and Assist use it from then on.</span>
+              <span>Generate and Refine use it from then on.</span>
             </li>
           </ol>
         </section>

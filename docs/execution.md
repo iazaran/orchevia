@@ -149,10 +149,16 @@ failed steps, agent attempts, cost on your plans and API value), then a
 step), falling back to the last agent output. Leading `Key: value` and
 `KEY=value` lines show as a two-column list; the rest is formatted text. A
 failed run's report names the step it stopped at, or the approval that was
-rejected. Condition and approval steps never supply the report themselves. The timeline and each step
-card carry the same step number; every step is its own card with its status
-colour down the left edge, and its controls (such as saving a command to the
-project playbook) stay inside that card.
+rejected. Condition and approval steps never supply the report themselves.
+
+Open **Raw** for the original text, **Open full report** for the expanded view
+or **Save as .md…** for a Markdown copy. Check links and receipts before treating
+an external action as confirmed. A successful process exit alone cannot prove it.
+
+![Activity lists the latest step results with links to their details](./images/activity.webp)
+
+**Activity** and **Timing** link to the same numbered step cards. Each card
+shows status and actions such as saving a command to the project playbook.
 
 Command and Agent output is capped at 200,000 characters per stream; capture
 retains at most 800,004 bytes per stream to accommodate UTF-8. Additional output
@@ -308,8 +314,13 @@ return the existing child; conflicting decisions are rejected.
 
 ## Timeline, spend and usage pauses
 
-Runs places attempts and repeated visits on a common timestamp axis. Concurrent
-bars overlap; elapsed time comes from run start/end instead of summed durations.
+Open **Runs → Activity** to see which steps ran together, where the workflow
+waited and which step needs attention. Select a step to read its details and log.
+Switch to **Timing** to compare attempts and repeated visits on a common axis.
+
+![Timing view of two rounds of parallel reviews and an approval](./images/run-timeline.webp)
+
+Concurrent bars overlap. Elapsed time comes from the run start and end times.
 Approval and spend waiting extend to the decision or terminal run timestamp.
 Unknown timing is labeled, and reused outputs appear as historical reuse with no
 new duration. Older integration rows with only measured duration show that duration

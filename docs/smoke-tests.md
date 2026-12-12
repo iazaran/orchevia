@@ -115,14 +115,14 @@ feedback after the push started and check that it reads _Arrived after publishin
 Quit Orchevia during a feedback check, reopen it, and check that the run failed, the
 feedback reads _Not processed_, and **Recover failed run** carries it over.
 
-**MCP server check (v0.2.0).** In Environment, **Check server** on a working server
+**MCP server check (v0.2.0).** In **Settings → Apps (MCP)**, **Check server** on a working server
 lists its tools; on a server whose command is wrong it fails at _Program found_ or
 _Starts and completes the MCP handshake_ with the server's error output. Check that
 no MCP process is left afterwards (`ps -ef | grep <server>`).
 
 **Approvals.** Run a workflow with an approval step. The run pauses; approve once
 and reject once. Approving continues the run, rejecting fails it, and both show in
-the run's timeline.
+the run’s **Activity** and **Timing** views.
 
 **New CLI profiles (v0.3.0).** For Muse Code (`muse`), Antigravity (`agy`), Gemini
 CLI (`gemini`), and OpenCode (`opencode`), record the installed version and run

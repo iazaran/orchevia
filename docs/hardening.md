@@ -30,8 +30,9 @@ project accepts. Honest limitations beat aspirational claims.
 - Commands are **not sandboxed**: a destructive node does what it says.
   Mitigation is visibility (previews, history, risk summaries), not containment.
 - Third-party CLIs act under their own permissions and may phone home.
-- macOS builds are ad-hoc signed, not notarized: the first launch needs Open
-  Anyway in Privacy & Security; verify SHA256SUMS.
+- Verify the installer against `SHA256SUMS`. macOS builds use ad-hoc signing
+  unless the release enables [Developer ID signing and notarization](macOS-signing.md).
+  Only ad-hoc builds may need **Open Anyway** on first launch.
 - Loop-exit reasoning for exotic re-convergent diamonds across loop
   iterations is best-effort (review/fix cycles, also nested ones, are exact).
 - Timezones are fixed offsets (`local`/`utc`/`±HH:MM`); no IANA database.

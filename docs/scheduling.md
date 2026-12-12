@@ -39,6 +39,8 @@ Inputs are saved locally with the automation and run. Keep secrets out of them.
    Pause with the switch. The computer must be awake with Orchevia running,
    including when using background mode.
 
+![A daily Motif schedule includes Ticket to Draft PR history and leaves GitHub blank](./images/automations.webp)
+
 For a summary, use **Motif · AI briefing** with a Claude Code profile and the
 model you want. The default allowance is **0**, which disables AI. A positive
 value allows one attempt per changed check up to that workflow’s rolling

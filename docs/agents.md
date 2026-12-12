@@ -1,8 +1,8 @@
 # AI CLI adapters & Agent Profiles
 
 Orchevia orchestrates AI tools you already installed and authenticated locally.
-It is **not** an AI provider: there are no model API keys, accounts, or cloud calls
-in Orchevia itself.
+Use the CLI’s own sign-in. Orchevia needs no account or model API key.
+Your CLI may send prompts and context to its provider.
 
 ## How Orchevia finds local AI CLIs
 
@@ -29,6 +29,8 @@ in Orchevia itself.
   Playbooks stays chosen. Template role pickers mark a profile whose CLI is not
   found here.
 
+![Profiles grouped by provider with setup checks and plan settings](./images/agents.webp)
+
 ## Supported CLIs
 
 | CLI                    | Executable      | Setup                                                                                                                                              |
@@ -41,8 +43,9 @@ in Orchevia itself.
 | OpenCode               | `opencode`      | [Install](https://opencode.ai/docs/) and use `/connect` to configure a model provider.                                                             |
 | Custom CLI             | Your executable | Set its full path and list any arguments before the prompt.                                                                                        |
 
-**Settings → AI agents** lists each supported CLI with its install command (or the version it
-found) and a **Create profile** button. Install commands checked in November 2026:
+Open **Settings → AI agents → Find a CLI to install** for installation instructions.
+After **Refresh detection**, select the CLI and choose **Create profile** or
+**Add profile** if it already has one. Install commands checked in November 2026:
 `curl -fsSL https://claude.ai/install.sh | bash`, `npm install -g @openai/codex`,
 `curl -fsSL https://dev.meta.ai/install.sh | bash`,
 `curl -fsSL https://antigravity.google/cli/install.sh | bash`,
@@ -156,8 +159,7 @@ of work** adds the missing ones on the CLIs you have.
 
 1. Install and authenticate the CLIs yourself (e.g. `claude` from Claude Code,
    `codex` from Codex CLI) and verify they work in a terminal. Orchevia reads your
-   login shell's `PATH` once at startup (and on **Refresh detection** in AI agents or
-   Agents), so CLIs installed through nvm, fnm, Homebrew or `~/.local/bin` are found
+   login shell's `PATH` at startup and on **Refresh detection** in AI agents, so CLIs installed through nvm, fnm, Homebrew or `~/.local/bin` are found
    even when the app is launched from the desktop menu. When Orchevia is started from
    a terminal it keeps that terminal's `PATH` (including `nvm use` changes). Set the
    profile's executable to a full path to bypass lookup.
@@ -244,16 +246,16 @@ sessions.
 **App default** level, which is what new profiles and every profile saved without
 an explicit level use:
 
-- **Let agents work without asking (full access)**: Claude Code and Codex skip
-  their permission checks, so a step is never refused a tool.
-- **Follow each CLI's own settings**: no flag, as before v0.1.19. A tool those
-  settings do not allow is refused, and the step fails.
+- **Let agents work without asking (full access)** lets Claude Code and Codex
+  run commands, change files and call tools without prompting.
+- **Follow each CLI’s own settings** leaves permissions to the CLI. A tool
+  those settings disallow is refused and the step fails.
 
 Until you choose, the app default means the CLI's own settings, so upgrading
-widens nothing. The setup wizard asks on its **Permissions** step. Starting a run,
+widens nothing. The setup wizard asks on its **Safety** step. Starting a run,
 using a template or importing one asks once more while nothing is chosen, and that
 question can also switch profiles that kept their own allow-list (for example from
-earlier "Add to allowed tools" grants) back to the app default. Environment lists
+earlier "Add to allowed tools" grants) back to the app default. **AI agents** lists
 the profiles that set their own level and can make them follow the app default.
 The choice is stored as the `agents.permissionDefault` setting (`cliSettings` or
 `fullAccess`).
@@ -433,7 +435,7 @@ Generated steps may select an exact `profileName` in addition to their role;
 missing or duplicate profile names are reported rather than substituted.
 
 The wizard lets you choose the workflow assistant's CLI, model and effort, or
-select an existing profile. It remembers the selection for Workflows → Assist.
+select an existing profile. It remembers the selection for **Workflows → Refine**.
 The default recommendation uses Claude Code, Fable and high effort; existing
 profiles are preserved. You can change the profile on each assistance request.
 

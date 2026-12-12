@@ -1,39 +1,25 @@
 # Roadmap
 
-Orchevia focuses on repeatable developer workflows using local CLI agents and
-integrations. The 0.2 line adds a run you can read and steer while it works: step
-cards that say what each step is doing and achieved, and feedback on a step that is
-checked, applied and rerun before anything is published. Source, installers and the
-project page are public. The 0.3 release adds review comparisons, a repository-first
-Playbooks page and setup for more agents and MCP servers; 0.3.1 connects Orchevia to
-more of a team's stack (22 MCP setups, seven more coding CLIs), moves workflows to and
-from n8n, and refreshes the interface. 0.3.3 lets workflow steps keep what your agents
-already have: your browser through Claude in Chrome, and the connectors and MCP servers
-you set up in Claude Code and Codex, chosen once. 0.4 takes the same agents, reviews and
-approvals beyond code: content, research, media and data templates that work in their
-own workspace folder, a Files panel on every run, a Home page that starts from a goal,
-and a command palette. 0.4.1 turns Home into a dashboard (live runs, what needs you,
-what runs next, activity and usage) and gives every page one layout. 0.5 lets work
-continue across runs with memories that compact themselves, makes the setup wizard
-connect GitHub, MCP servers and the workspace in place, fills the window on every
-page, and fixes what a full audit of 0.4.1 found. 0.5.3 lets an AI step ask before it
-starts, as skills and plugins that interview you do, with the questions answered one
-at a time in Runs, and offers only the AI CLIs installed on the computer.
+Orchevia runs visual workflows on your computer. You can start with local
+commands, add an AI CLI or a connected app, and decide which steps need your
+approval. See the [first-run guide](./docs/getting-started.md) for a short
+walkthrough and the [changelog](./CHANGELOG.md) for release history.
 
 ## Implemented
 
-| Area            | Current capabilities                                                                                                                                                                                                                                                                                        |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workflow editor | Autosaved graph editing, dependency-aware layout, reviewable workflow assistance, JSON, run overlays, script-file Command steps, publishing-step marker                                                                                                                                                     |
-| Agent profiles  | Claude Code, Codex, Muse Code, Google Antigravity CLI, Gemini CLI, OpenCode and custom profiles (20 one-click CLIs, offered when installed), roles for every kind of work that prefer installed CLIs, setup checks, abilities from your own setup (browser, connectors)                                     |
-| Execution       | Parallel paths/joins, bounded and nested loops, retries, approvals, dry-run fixtures, deliberate failed-run recovery, spend guard, feedback on steps during a run with correction rounds, AI questions answered one at a time before a step works                                                           |
-| Integrations    | Native Git and GitHub operations (waiting for CI, Actions runs with artifacts, issues as tickets), Jira and Shortcut tickets through MCP, 55 MCP setups (Google Workspace, Microsoft 365, Slack, Notion, GitHub, Linear, Airtable, Miro, PostHog, Grafana, Obsidian…), server checks, n8n import and export |
-| Reuse           | 24 built-in templates for code, content, research, media and data (three with MCP, three that ask first), search and kind filters, JSON and n8n import, project playbooks with command detection, reviewed suggestions, generation history                                                                  |
-| Outputs         | Workspace folders for work without a repository, a Files panel with previews (documents, images, audio, video, PDF) on every run, media-tool detection (FFmpeg, ImageMagick, Pandoc, Python)                                                                                                                |
-| Automation      | On-time local schedules/watchers, pause switches, requested-review scope, revision tracking, inbox, background mode                                                                                                                                                                                         |
-| Memory          | Named memories that runs continue (per run or per workflow, `{{input.…}}` names), bounded prompt sections, run notes with scrubbing, automatic compaction by a summarizer profile, an editable Memory page                                                                                                  |
-| Onboarding      | Tool detection, a setup wizard that adds MCP servers, checks GitHub and sets the workspace in place, install/auth guidance, setup check for every profile, system/light/dark themes                                                                                                                         |
-| Delivery        | Gated validation, tag-driven Linux/macOS installers launched before release, checksums, signed in-place updates (AppImage, macOS), apt repository, weekly CLI canary, project page with demo                                                                                                                |
+| Area            | Current capabilities                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workflow editor | Autosaved canvas, Generate and Refine with a preview, JSON editing, dependency-aware layout, run snapshots and script-file commands                                |
+| Agent profiles  | 32 AI CLIs across built-in adapters and presets, custom executables, roles, setup checks, separate model, effort and speed controls where supported                |
+| Execution       | Parallel branches and joins, bounded loops, retries, approvals, dry runs, failed-run recovery, usage limits, feedback and interactive questions                    |
+| Runs            | Activity and Timing views, step logs, reports with links, review comparisons, plan estimates and CLI-reported usage                                                |
+| Integrations    | Git and GitHub operations, Jira and Shortcut tickets, 76 MCP setups including Microsoft Learn and OpenAI Docs, server checks and n8n import and export             |
+| Reuse           | 35 built-in templates, searchable by kind, portable JSON, project playbooks with command detection and generation history                                          |
+| Outputs         | Workspace folders, previews of returned files, Save a copy, media and document tool detection                                                                      |
+| Automation      | Schedules and watchers with saved inputs, [Motif change reports](./docs/scheduling.md#motif-change-reports), optional Claude briefings, Inbox and background mode  |
+| Memory          | Named memories, bounded context, run notes, optional summary compaction and editable summaries                                                                     |
+| Onboarding      | Setup for your work, CLI discovery, workspace and app connections, system, light and dark themes                                                                   |
+| Delivery        | Linux and macOS installers, checksums, signed in-place updates, APT repository, optional Developer ID signing and notarization, weekly CLI canary and website demo |
 
 ## Current priorities
 
@@ -59,8 +45,8 @@ concrete use case, fit the existing architecture, and include tests and document
   people run, whether Codex's image tool in `codex exec` copies images into the
   workspace as asked, and which media MCP servers (ComfyUI, Hugging Face, Replicate)
   are worth a ready-made setup.
-- Files on runs with large repositories: whether the 300-file limit and the skipped
-  folders fit, and whether runs should record each step's own files.
+- Run outputs on large projects. Check how well explicit file paths and
+  per-run output folders work with older scripts and the 300-file limit.
 
 - n8n round trips with real workflows: which nodes people need converted next, and
   whether MCP steps should become an n8n AI Agent with the MCP Client tool.
@@ -83,8 +69,7 @@ concrete use case, fit the existing architecture, and include tests and document
   architectures (cancel, timeout, MCP shutdown and app exit are tested in CI on Linux
   and Apple Silicon); tools that detach into their own session remain out of reach.
 - Keep the manual rows of the [desktop smoke-test matrix](docs/smoke-tests.md)
-  current for every release, including the first in-place update from 0.1.24 to
-  0.2.0.
+  current for every release, including fresh installs and upgrades on each supported platform.
 
 ## Product boundaries
 

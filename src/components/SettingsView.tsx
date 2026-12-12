@@ -233,8 +233,9 @@ export function GeneralSettings({
               </span>
             </div>
             <p className="field-hint">
-              Local-first: no account, no telemetry, no API keys. Your AI CLIs sign in
-              with your own plans, and everything stays on this computer.
+              Orchevia stores workflows and run history on this computer. No Orchevia
+              account or telemetry. Your CLIs and connected apps may send data to their
+              providers.
             </p>
             <div className="settings-row">
               <button
