@@ -78,6 +78,12 @@ const ROLE_PREFERENCE_FIELDS: Partial<Record<string, string>> = {
   implementation: 'implementationProfile',
   fastReview: 'fastReviewProfile',
   deepReview: 'deepReviewProfile',
+  writer: 'writerProfile',
+  researcher: 'researcherProfile',
+  analyst: 'analystProfile',
+  designer: 'designerProfile',
+  generalPurpose: 'generalPurposeProfile',
+  workflowAssistance: 'workflowAssistanceProfile',
   workflowGenerator: 'generatorProfile',
 };
 
@@ -488,6 +494,7 @@ export function AgentsView(): React.JSX.Element {
           p.name,
           effectiveExecutable(p),
           p.model,
+          p.bestFor,
           roleLabel(p.role ?? ''),
           p.role,
         ].join(' '),
@@ -1404,6 +1411,24 @@ function ProfileEditor({
               : 'Templates give each step to the profile for its kind of work; any step can still pick a profile by name.'}
           </span>
         </div>
+      </div>
+      <div className="field">
+        <label className="field-label" htmlFor="prof-best-for">
+          Best for (optional)
+        </label>
+        <input
+          className="input"
+          id="prof-best-for"
+          value={form.bestFor ?? ''}
+          maxLength={160}
+          placeholder="e.g. Friendly customer emails in French"
+          aria-describedby="prof-best-for-help"
+          onChange={(e) => set({ bestFor: e.target.value || undefined })}
+        />
+        <span className="field-hint" id="prof-best-for-help">
+          Help Orchevia choose between profiles with the same role. This line goes to the
+          AI that drafts workflows. Leave out private details and credentials.
+        </span>
       </div>
       <div className="profile-editor-grid">
         <div className="field">

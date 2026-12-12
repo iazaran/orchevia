@@ -28,13 +28,24 @@ with servers bound — add them explicitly after preview.
 
 ## Role resolution
 
-Proposals and templates reference logical roles (`planning`,
-`implementation`, `fastReview`, `deepReview`, `workflowGenerator`,
-`workflowAssistance`), resolved
-from accepted global role preferences referencing existing profiles, then the
-first configured profile per role. An explicit node profile or exact unique
-`profileName` takes precedence over this fallback. Unmapped roles block acceptance with a message
-naming the role — never silently.
+Choose a default for any of the [11 roles](./agents.md#roles) under
+**Settings → Playbooks → All repositories**. Templates use configured
+defaults, then prefer installed tools with matching roles or their fallback.
+Setup limits its new helpers to your chosen tools. **Who drafts it** is a
+separate choice from who runs each step.
+
+For generation, describe the work or name a profile. The drafting CLI sees
+profile names, role defaults, adapter and recognized preset, model, effort,
+speed, installation status, text-only hints and optional **Best for** text.
+The profile list omits executable paths, launch arguments, working directories
+and skills. The goal, any included project context and app discovery are
+separate inputs. A specialty is a suggestion. Check the proposed assignment.
+
+An exact unique `profileName` takes priority over the role map. A missing
+or ambiguous name needs correction. For a role with no mapping, pick a
+profile in the preview or approve creating one on the drafter’s built-in
+CLI. A custom drafter reuses its own profile. Choosing another helper
+changes just that step. Retrying generates a new proposal.
 
 New generated workflows use fresh sessions for profiles that cannot resume a
 managed session. The preview or acceptance message lists the affected steps.
@@ -42,7 +53,7 @@ Use output handoffs to pass context between these steps.
 
 ## Templates
 
-Search the 35 built-in templates by name or kind. Try **First Workflow** for
+Search the 36 built-in templates by name or kind. Try **First Workflow** for
 a local command and approval, **Ticket to Draft PR** for a code review loop,
 or **Product Launch Kit** for writing. [Motif](./scheduling.md#motif-change-reports)
 compares changes between runs. Templates use the `v1` schema.

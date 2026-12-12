@@ -105,6 +105,10 @@ describe('provider browser', () => {
     const user = userEvent.setup();
     render(<AgentsView />);
     await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.type(
+      screen.getByLabelText('Best for (optional)'),
+      'Short monthly reports',
+    );
     const speed = screen.getByLabelText('Speed');
     expect(speed).toHaveValue('normal');
     const fast = within(speed).getByRole('option', { name: 'Fast' });
@@ -131,6 +135,7 @@ describe('provider browser', () => {
     await waitFor(async () =>
       expect((await backend.listAgentProfiles())[0]).toMatchObject({
         speed: 'fast',
+        bestFor: 'Short monthly reports',
         model: 'opus',
       }),
     );

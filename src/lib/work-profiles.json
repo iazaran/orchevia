@@ -912,7 +912,12 @@
         "communication": 1
       },
       "profileRoles": ["planning", "writer", "researcher", "deepReview"],
-      "templates": ["write-after-questions", "research-report", "meeting-actions"],
+      "templates": [
+        "quick-follow-up",
+        "write-after-questions",
+        "research-report",
+        "meeting-actions"
+      ],
       "ideas": [
         "Turn my notes into a clear email and a checklist of next steps",
         "Research a question I ask and answer it with sources and a comparison table"

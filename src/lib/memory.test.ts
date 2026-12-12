@@ -143,6 +143,17 @@ it('accepted reviewer defaults beat fallback, stale references are ignored', asy
   expect((await backend.roleMapDefault()).deepReview).toBe(b.id);
   await backend.savePreference({ ...preference, value: 'gone' });
   expect((await backend.roleMapDefault()).deepReview).toBe(a.id);
+  for (const role of [
+    'writer',
+    'researcher',
+    'analyst',
+    'designer',
+    'workflowAssistance',
+    'generalPurpose',
+  ]) {
+    await backend.savePreference({ ...preference, key: `role.${role}.profile` });
+    expect((await backend.roleMapDefault())[role]).toBe(b.id);
+  }
 });
 it('promotes only successful saved commands and observes concrete edits', () => {
   const workflow = createEmptyWorkflow('Commands');

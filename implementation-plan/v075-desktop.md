@@ -21,6 +21,18 @@
 - Keep ordinary card actions aligned across sections. Measure after layout
   changes and exclude expanded details. Preserve keyboard and reduced motion.
 
+## Profile selection and first use
+
+- Reuse CLI detection, the shared preset list and wizard. Keep installation
+  voluntary and show the difference between finding a tool and checking access.
+- Offer a one-step pasted-text template to text-only tools. Keep the existing
+  local approval sample available from Welcome without creating AI profiles.
+- Give the drafter explicit role choices, installation hints and bounded
+  user-written specialties. Keep CLI paths and arguments outside this list.
+- Review new bindings per step. Match apps using the existing discovery pass.
+  Require a person to choose the account or leave it for later setup. Preserve
+  existing bindings on refinement and avoid duplicating custom permissions.
+
 ## Public walkthrough
 
 Keep the README, website and first-run guide aligned with the desktop controls.

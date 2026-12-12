@@ -9,9 +9,11 @@
  */
 import catalog from './work-profiles.json';
 import {
+  CUSTOM_CLI_PRESETS,
   ROLE_LABELS,
   WELL_KNOWN_ROLES,
   newProfileId,
+  profilePreset,
   suggestedProfiles,
   withUniqueName,
   type AdapterKind,
@@ -275,7 +277,10 @@ export interface Recommendations {
  * no chosen kind covers brings the templates of the kind that is most about
  * it.
  */
-export function recommendFor(profile: PersonalProfile): Recommendations {
+export function recommendFor(
+  profile: PersonalProfile,
+  textOnly = false,
+): Recommendations {
   const roles = profile.roles
     .map((id) => WORK_ROLES.find((r) => r.id === id))
     .filter((r): r is WorkRole => r !== undefined);
@@ -305,12 +310,15 @@ export function recommendFor(profile: PersonalProfile): Recommendations {
       if (id !== undefined && !templates.includes(id)) templates.push(id);
     }
   return {
-    profileRoles: unique([
-      ...roles.flatMap((r) => r.profileRoles),
-      'workflowGenerator' as const,
-    ]),
-    templates: templates.slice(0, 8),
-    ideas: unique(roles.flatMap((r) => r.ideas)).slice(0, 6),
+    profileRoles: textOnly
+      ? ['writer', 'workflowGenerator']
+      : unique([...roles.flatMap((r) => r.profileRoles), 'workflowGenerator' as const]),
+    templates: textOnly ? ['quick-follow-up'] : templates.slice(0, 8),
+    ideas: textOnly
+      ? [
+          'Ask for text to summarize, then give me three key points in the same language. Use only pasted text and return the answer directly.',
+        ]
+      : unique(roles.flatMap((r) => r.ideas)).slice(0, 6),
     mcp: unique(
       profile.apps
         .map((id) => WORK_APPS.find((a) => a.id === id)?.mcp)
@@ -331,11 +339,22 @@ export function profilesToCreate(
   roles: readonly WellKnownRole[],
   preset?: AgentProfile,
 ): AgentProfile[] {
-  if (adapters.length > 0 || preset === undefined)
-    return suggestedProfiles(existing, adapters, adapters[0] ?? 'claude', roles);
+  if (adapters[0] !== undefined)
+    return suggestedProfiles(existing, adapters, adapters[0], roles);
+  if (preset === undefined) return [];
+  const presetId = profilePreset(preset)?.id;
   const taken: Pick<AgentProfile, 'id' | 'name'>[] = [...existing];
   return roles
-    .filter((role) => !existing.some((p) => p.role === role))
+    .filter(
+      (role) =>
+        !existing.some(
+          (p) =>
+            p.role === role &&
+            p.adapter === 'custom' &&
+            (p.executable === preset.executable ||
+              (presetId !== undefined && profilePreset(p)?.id === presetId)),
+        ),
+    )
     .map((role) => {
       const made = withUniqueName(
         {
@@ -356,11 +375,11 @@ export function isWellKnownRole(role: string): role is WellKnownRole {
   return (WELL_KNOWN_ROLES as readonly string[]).includes(role);
 }
 
-/** An AI people pay for, and the CLI that signs in with that account. */
+/** An AI tool offered during setup. */
 export interface AiSubscription {
   id: string;
   label: string;
-  /** The plans that include the CLI. */
+  /** A plan hint or the program name. */
   plans: string;
   /** The built-in CLI… */
   adapter?: Exclude<AdapterKind, 'custom'>;
@@ -368,8 +387,8 @@ export interface AiSubscription {
   preset?: string;
 }
 
-/** What setup offers under "Which AI do you already pay for?" (December 2026). */
-export const AI_SUBSCRIPTIONS: readonly AiSubscription[] = [
+// Keep familiar account names up front. The full catalog remains searchable.
+export const FEATURED_AI: readonly AiSubscription[] = [
   {
     id: 'claude',
     label: 'Claude',
@@ -396,6 +415,25 @@ export const AI_SUBSCRIPTIONS: readonly AiSubscription[] = [
   },
   { id: 'cursor', label: 'Cursor', plans: 'Any Cursor plan', preset: 'cursor' },
   { id: 'meta', label: 'Meta AI', plans: 'Your Meta account', adapter: 'muse' },
+];
+
+export const AI_SUBSCRIPTIONS: readonly AiSubscription[] = [
+  ...FEATURED_AI,
+  {
+    id: 'opencode',
+    label: 'OpenCode',
+    plans: 'Choose a model provider',
+    adapter: 'opencode',
+  },
+  {
+    id: 'gemini',
+    label: 'Gemini CLI',
+    plans: 'Enterprise or API key',
+    adapter: 'gemini',
+  },
+  ...CUSTOM_CLI_PRESETS.filter((p) => !FEATURED_AI.some((s) => s.preset === p.id)).map(
+    (p) => ({ id: `preset-${p.id}`, label: p.name, plans: p.executable, preset: p.id }),
+  ),
 ];
 
 /** The demo counts the browser preview shows (it reads no files). */

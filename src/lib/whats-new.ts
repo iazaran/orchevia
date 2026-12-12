@@ -39,7 +39,7 @@ export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
       id: 'agent-setup',
       icon: 'agents',
       title: 'Find a profile and choose its speed',
-      text: 'Search by name and check setup. Compatible Claude Code and Codex profiles can check for Fast mode before you enable it.',
+      text: 'Describe what a profile is best for. Review each helper in a draft. Claude Code and Codex can check whether Fast mode is available.',
       action: { label: 'Open AI agents', view: 'agents' },
     },
   ],

@@ -5,6 +5,7 @@ import {
   roleFromProfileName,
   createDefaultProfile,
   profileInstalled,
+  profilePreset,
   resolveRoleDefaults,
   switchProfileAdapter,
   uniqueProfileName,
@@ -761,4 +762,29 @@ describe('helper names (mirror of agents.rs)', () => {
     expect(adapterFromProfileName('Analyst')).toBeNull();
     expect(adapterFromProfileName('Nobody — Analyst')).toBeNull();
   });
+});
+
+it('keeps profile fit hints short and suitable for a draft', () => {
+  const p = createDefaultProfile('claude');
+  expect(validateProfile({ ...p, bestFor: 'Summarizing customer interviews' })).toEqual(
+    [],
+  );
+  for (const bestFor of ['a\nb', 'API_KEY=value', '🙂'.repeat(161)])
+    expect(validateProfile({ ...p, bestFor }).join()).toContain('Best for');
+});
+
+it('recognizes a text-only preset by program name without inferring that a pinned path exists', () => {
+  const pinned = { ...createDefaultProfile('custom'), executable: '/apps/Ollama.EXE' };
+  expect(profilePreset(pinned)?.textOnly).toBe(true);
+  expect(profileInstalled(pinned, [{ id: 'cli-ollama', installed: true }])).toBeNull();
+  const p = createDefaultProfile('codex');
+  expect(
+    validateProfile({
+      ...p,
+      bestFor: 'Task-based planning for a secretary and password-reset emails',
+    }),
+  ).toEqual([]);
+  expect(validateProfile({ ...p, bestFor: 'sk-1234567890abcdef' }).join()).toContain(
+    'Best for',
+  );
 });

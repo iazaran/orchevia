@@ -1685,6 +1685,11 @@ pub struct GenerationPreview {
     pub repairs: Vec<String>,
     pub setup_needed: Vec<String>,
     pub unmapped_roles: Vec<String>,
+    /// Local discovery results only. Server ids never enter the prompt.
+    pub mcp_tools: std::collections::BTreeMap<String, Vec<String>>,
+    // Same local DTO as list_mcp_servers. Compare to discovery, never to a refreshed store.
+    pub mcp_sources: Vec<McpServerConfig>,
+    pub step_roles: std::collections::BTreeMap<String, String>,
 }
 
 /// Max generator-goal length in characters. Covers the user goal plus the
@@ -1828,17 +1833,41 @@ pub async fn generate_workflow(
     // required argument keys prevent the generator from inventing Jira REST
     // credentials or an MCP method that the installed server does not expose.
     let servers = state.db.list_mcp_servers().map_err(|e| e.to_string())?;
-    for server in servers.into_iter().filter(|server| server.enabled).take(4) {
-        let server_name = prompt_label(&server.name);
-        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let tools = tauri::async_runtime::spawn_blocking(move || {
-            orchevia_core::mcp::list_tools(&server, std::time::Duration::from_secs(12), &cancel)
+    let mut mcp_tools = std::collections::BTreeMap::new();
+    // Keep the four-server bound, but overlap the waits. Collect in stable
+    // order so response time does not reorder the prompt.
+    let probes: Vec<_> = servers
+        .iter()
+        .filter(|s| s.enabled)
+        .take(4)
+        .cloned()
+        .map(|server| {
+            tauri::async_runtime::spawn_blocking(move || {
+                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let tools = orchevia_core::mcp::list_tools(
+                    &server,
+                    std::time::Duration::from_secs(12),
+                    &cancel,
+                );
+                (server, tools)
+            })
         })
-        .await
-        .map_err(|e| format!("MCP discovery task failed to join: {e}"))?;
+        .collect();
+    let mut mcp_sources = Vec::new();
+    for probe in probes {
+        let (server, tools) = probe
+            .await
+            .map_err(|e| format!("MCP discovery task failed to join: {e}"))?;
+        let server_name = prompt_label(&server.name);
         match tools {
             Ok(tools) => {
+                let server_id = server.id.clone();
+                mcp_sources.push(server);
                 profile_context.push_str(&format!("\n- MCP server {server_name} tools:"));
+                mcp_tools.insert(
+                    server_id,
+                    tools.iter().take(100).map(|tool| tool.name.clone()).collect(),
+                );
                 for tool in tools.iter().take(100) {
                     let required = tool
                         .input_schema
@@ -1969,6 +1998,13 @@ pub async fn generate_workflow(
                 repairs: preview.repairs,
                 setup_needed: preview.setup_needed,
                 unmapped_roles: preview.unmapped_roles,
+                mcp_tools,
+                mcp_sources,
+                step_roles: proposal
+                    .nodes
+                    .iter()
+                    .filter_map(|n| n.config.role.as_ref().map(|r| (n.key.clone(), r.clone())))
+                    .collect(),
             })
         }
         Err(e) => {

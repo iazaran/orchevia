@@ -6,7 +6,8 @@
     "alternatives": [],
     "extraArgs": ["-s", "-p"],
     "install": "npm install -g @github/copilot",
-    "notes": "Runs copilot -p and prints only the answer. Sign in with copilot first. Add --allow-all-tools to let it edit and run commands without asking."
+    "notes": "Runs copilot -p and prints only the answer. Sign in with copilot first. Add --allow-all-tools to let it edit and run commands without asking.",
+    "setup": "Open `copilot` and sign in to GitHub Copilot."
   },
   {
     "id": "cursor",
@@ -15,7 +16,8 @@
     "alternatives": ["cursor-agent"],
     "extraArgs": ["-p", "--output-format", "text"],
     "install": "curl https://cursor.com/install -fsS | bash",
-    "notes": "Runs the Cursor agent in print mode, which can edit files. Sign in with agent login first. Older installs name the program cursor-agent."
+    "notes": "Runs the Cursor agent in print mode, which can edit files. Sign in with agent login first. Older installs name the program cursor-agent.",
+    "setup": "Run `agent login` to sign in to Cursor. This tool can edit files."
   },
   {
     "id": "qwen",
@@ -24,7 +26,8 @@
     "alternatives": [],
     "extraArgs": ["-p"],
     "install": "npm install -g @qwen-code/qwen-code",
-    "notes": "Runs qwen -p headlessly. Sign in or set a provider key in Qwen Code first. Add --approval-mode yolo to let it act without asking."
+    "notes": "Runs qwen -p headlessly. Sign in or set a provider key in Qwen Code first. Add --approval-mode yolo to let it act without asking.",
+    "setup": "Sign in or configure a provider in Qwen Code before using it here."
   },
   {
     "id": "amp",
@@ -33,7 +36,8 @@
     "alternatives": [],
     "extraArgs": ["-x"],
     "install": "curl -fsSL https://ampcode.com/install.sh | bash",
-    "notes": "Runs amp in execute mode. Sign in with amp login first."
+    "notes": "Runs amp in execute mode. Sign in with amp login first.",
+    "setup": "Run `amp login` to sign in."
   },
   {
     "id": "aider",
@@ -42,7 +46,8 @@
     "alternatives": [],
     "extraArgs": ["--no-auto-commits", "--yes-always", "--message"],
     "install": "python -m pip install aider-chat",
-    "notes": "Runs one aider message and leaves commits to the workflow. It answers yes to its own questions, so use it in repositories you trust."
+    "notes": "Runs one aider message and leaves commits to the workflow. It answers yes to its own questions, so use it in repositories you trust.",
+    "setup": "Configure your model in Aider. Only use it in trusted folders because this preset answers yes to questions."
   },
   {
     "id": "goose",
@@ -51,7 +56,8 @@
     "alternatives": [],
     "extraArgs": ["run", "--no-session", "-t"],
     "install": "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash",
-    "notes": "Runs goose run with your configured provider. Leave Model empty and choose it with goose configure: the model flag would come before run."
+    "notes": "Runs goose run with your configured provider. Leave Model empty and choose it with goose configure: the model flag would come before run.",
+    "setup": "Run `goose configure` and choose your provider and model."
   },
   {
     "id": "kiro",
@@ -60,7 +66,8 @@
     "alternatives": [],
     "extraArgs": ["chat", "--no-interactive"],
     "install": "curl -fsSL https://cli.kiro.dev/install | bash",
-    "notes": "Runs kiro-cli chat without prompts; tools it would ask about are refused unless you add --trust-all-tools. Leave Model empty: the model flag would come before chat."
+    "notes": "Runs kiro-cli chat without prompts; tools it would ask about are refused unless you add --trust-all-tools. Leave Model empty: the model flag would come before chat.",
+    "setup": "Finish setup in Kiro CLI. A tool that needs approval may be unavailable during a workflow."
   },
   {
     "id": "ollama",
@@ -69,7 +76,9 @@
     "alternatives": [],
     "extraArgs": ["run", "gemma4", "--hidethinking", "--nowordwrap", "--"],
     "install": "curl -fsSL https://ollama.com/install.sh | sh",
-    "notes": "Runs a model on this computer: no account, nothing leaves it. Replace gemma4 with a model you pulled (ollama pull <model>) and leave Model empty. It answers in text only and cannot read or write files, so use it for drafts, summaries and translations whose answer is the step output."
+    "notes": "Runs a model on this computer: no account, nothing leaves it. Replace gemma4 with a model you pulled (ollama pull <model>) and leave Model empty. It answers in text only and cannot read or write files, so use it for drafts, summaries and translations whose answer is the step output.",
+    "setup": "Set up a local model in Ollama. This preset uses gemma4. If you use another model, replace gemma4 in the profile’s extra arguments. This setup works with pasted text.",
+    "textOnly": true
   },
   {
     "id": "llm",
@@ -78,7 +87,9 @@
     "alternatives": [],
     "extraArgs": ["--no-stream", "--"],
     "install": "uv tool install llm",
-    "notes": "Asks one model and prints its answer: OpenAI, Anthropic, Gemini or local Ollama models through plugins (llm install llm-anthropic). Set keys with llm keys set first. Model works here. Text only: no files or commands."
+    "notes": "Asks one model and prints its answer: OpenAI, Anthropic, Gemini or local Ollama models through plugins (llm install llm-anthropic). Set keys with llm keys set first. Model works here. Text only: no files or commands.",
+    "setup": "Use `llm keys set` to configure your chosen provider or use a local model plugin. This setup works with pasted text.",
+    "textOnly": true
   },
   {
     "id": "crush",
@@ -87,7 +98,8 @@
     "alternatives": [],
     "extraArgs": ["run", "--quiet", "--"],
     "install": "npm install -g @charmland/crush",
-    "notes": "Runs crush run with your configured provider (or a local Ollama or LM Studio model). It edits files and runs commands without asking, so use it in folders you trust. Leave Model empty: add -m provider/model after run instead. The closing -- keeps a prompt that starts with a dash from reading as a flag."
+    "notes": "Runs crush run with your configured provider (or a local Ollama or LM Studio model). It edits files and runs commands without asking, so use it in folders you trust. Leave Model empty: add -m provider/model after run instead. The closing -- keeps a prompt that starts with a dash from reading as a flag.",
+    "setup": "Choose your model provider in Crush. It can edit files and run commands without asking."
   },
   {
     "id": "droid",
@@ -96,7 +108,8 @@
     "alternatives": [],
     "extraArgs": ["exec"],
     "install": "curl -fsSL https://app.factory.ai/cli | sh",
-    "notes": "Runs droid exec, which only reads by default. Add --auto low to let it edit files, medium for builds, tests and git. Sign in with droid first. Leave Model empty: the model flag belongs after exec. Start prompts with a word: a prompt that begins with a dash can read as a flag."
+    "notes": "Runs droid exec, which only reads by default. Add --auto low to let it edit files, medium for builds, tests and git. Sign in with droid first. Leave Model empty: the model flag belongs after exec. Start prompts with a word: a prompt that begins with a dash can read as a flag.",
+    "setup": "Open `droid` and sign in. This preset starts with read access."
   },
   {
     "id": "vibe",
@@ -105,7 +118,8 @@
     "alternatives": [],
     "extraArgs": ["--max-turns", "20", "-p"],
     "install": "curl -LsSf https://mistral.ai/vibe/install.sh | bash",
-    "notes": "Runs vibe -p with your Mistral sign-in or key (run vibe once first). It may edit files; tool calls that need approval are refused unless you add --auto-approve before -p. Model works here."
+    "notes": "Runs vibe -p with your Mistral sign-in or key (run vibe once first). It may edit files; tool calls that need approval are refused unless you add --auto-approve before -p. Model works here.",
+    "setup": "Open `vibe` and set up your Mistral account. This tool can edit files."
   },
   {
     "id": "kimi",
@@ -114,7 +128,8 @@
     "alternatives": [],
     "extraArgs": ["-p"],
     "install": "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
-    "notes": "Runs kimi -p after kimi login. Print mode edits files and runs commands without asking, so use it in folders you trust. Model works here."
+    "notes": "Runs kimi -p after kimi login. Print mode edits files and runs commands without asking, so use it in folders you trust. Model works here.",
+    "setup": "Run `kimi login` to sign in. This tool can edit files and run commands without asking."
   },
   {
     "id": "grok",
@@ -123,7 +138,8 @@
     "alternatives": [],
     "extraArgs": ["--no-auto-update", "-p"],
     "install": "curl -fsSL https://x.ai/cli/install.sh | bash",
-    "notes": "Runs xAI’s grok -p after you sign in (grok login). Add --always-approve before -p to let it use tools without asking. Model works here; grok models lists them."
+    "notes": "Runs xAI’s grok -p after you sign in (grok login). Add --always-approve before -p to let it use tools without asking. Model works here; grok models lists them.",
+    "setup": "Run `grok login` to sign in."
   },
   {
     "id": "auggie",
@@ -132,7 +148,8 @@
     "alternatives": [],
     "extraArgs": ["--print"],
     "install": "npm install -g @augmentcode/auggie",
-    "notes": "Runs auggie --print and prints the answer. Sign in with auggie auth login first (Node 20+). Some enterprise plans turn print mode off. For reading only, add --tools read,grep,find,ls before --print."
+    "notes": "Runs auggie --print and prints the answer. Sign in with auggie auth login first (Node 20+). Some enterprise plans turn print mode off. For reading only, add --tools read,grep,find,ls before --print.",
+    "setup": "Run `auggie auth login` to sign in. Check with your administrator that print mode is available."
   },
   {
     "id": "cline",
@@ -141,7 +158,8 @@
     "alternatives": [],
     "extraArgs": [],
     "install": "npm install -g cline",
-    "notes": "Runs cline with the task and prints the result. Choose a provider and model with cline auth first. It edits files and runs commands without asking; add --plan to have it plan only."
+    "notes": "Runs cline with the task and prints the result. Choose a provider and model with cline auth first. It edits files and runs commands without asking; add --plan to have it plan only.",
+    "setup": "Run `cline auth` and choose your provider and model. This tool can edit files and run commands without asking."
   },
   {
     "id": "junie",
@@ -150,7 +168,8 @@
     "alternatives": [],
     "extraArgs": [],
     "install": "curl -fsSL https://junie.jetbrains.com/install.sh | bash",
-    "notes": "Runs junie with the task, without its interactive screen. Run junie once to sign in, or export JUNIE_API_KEY. Try a small task first to see what it does when it would ask before running a command."
+    "notes": "Runs junie with the task, without its interactive screen. Run junie once to sign in, or export JUNIE_API_KEY. Try a small task first to see what it does when it would ask before running a command.",
+    "setup": "Open `junie` once to sign in."
   },
   {
     "id": "rovodev",
@@ -159,7 +178,8 @@
     "alternatives": [],
     "extraArgs": ["rovodev", "run"],
     "install": "See Atlassian's guide to install acli (an apt repository or one download)",
-    "notes": "Runs acli rovodev run with the task. Sign in with acli rovodev auth login; it needs a site with Rovo Dev and credits. Most tools ask first: allow them in ~/.rovodev/config.yml or add --yolo after run. Leave Model empty."
+    "notes": "Runs acli rovodev run with the task. Sign in with acli rovodev auth login; it needs a site with Rovo Dev and credits. Most tools ask first: allow them in ~/.rovodev/config.yml or add --yolo after run. Leave Model empty.",
+    "setup": "Run `acli rovodev auth login` to connect a site with Rovo Dev and available credits."
   },
   {
     "id": "qoder",
@@ -168,7 +188,8 @@
     "alternatives": ["qodercli"],
     "extraArgs": ["-p"],
     "install": "curl -fsSL https://qoder.com/install | bash",
-    "notes": "Runs qoder -p and prints the answer. Sign in with qoder login or export QODER_PERSONAL_ACCESS_TOKEN. Anything that would ask is refused: add --permission-mode accept_edits to let it edit files, or --yolo to allow everything."
+    "notes": "Runs qoder -p and prints the answer. Sign in with qoder login or export QODER_PERSONAL_ACCESS_TOKEN. Anything that would ask is refused: add --permission-mode accept_edits to let it edit files, or --yolo to allow everything.",
+    "setup": "Run `qoder login` to sign in."
   },
   {
     "id": "kilo",
@@ -177,7 +198,8 @@
     "alternatives": [],
     "extraArgs": ["run"],
     "install": "npm install -g @kilocode/cli",
-    "notes": "Runs kilo run with the task. Run kilo and use /connect to add a provider first. It edits files and runs commands by default; anything that would ask is refused unless you add --auto after run. Leave Model empty and add -m provider/model after run instead."
+    "notes": "Runs kilo run with the task. Run kilo and use /connect to add a provider first. It edits files and runs commands by default; anything that would ask is refused unless you add --auto after run. Leave Model empty and add -m provider/model after run instead.",
+    "setup": "Open `kilo` and use `/connect` to add your provider. This tool can edit files and run commands."
   },
   {
     "id": "continue",
@@ -186,7 +208,8 @@
     "alternatives": [],
     "extraArgs": ["-p"],
     "install": "npm install -g @continuedev/cli",
-    "notes": "Runs cn -p and prints the answer. Sign in with cn login, or export CONTINUE_API_KEY. In this mode it cannot edit files or run commands unless allowed: add --allow Write --allow Edit to let it edit files, or --auto to allow everything. Needs Node.js 20 or later."
+    "notes": "Runs cn -p and prints the answer. Sign in with cn login, or export CONTINUE_API_KEY. In this mode it cannot edit files or run commands unless allowed: add --allow Write --allow Edit to let it edit files, or --auto to allow everything. Needs Node.js 20 or later.",
+    "setup": "Sign in with `cn login`. This tool needs Node.js 20 or later."
   },
   {
     "id": "letta",
@@ -195,7 +218,8 @@
     "alternatives": [],
     "extraArgs": ["-p"],
     "install": "npm install -g @letta-ai/letta-code",
-    "notes": "Runs letta -p and prints the answer. Run letta once and use /login for Letta Cloud, or /connect to add your own provider keys. Add --permission-mode acceptEdits to let it edit files, or --yolo to allow everything. Needs Node.js 22.19 or later."
+    "notes": "Runs letta -p and prints the answer. Run letta once and use /login for Letta Cloud, or /connect to add your own provider keys. Add --permission-mode acceptEdits to let it edit files, or --yolo to allow everything. Needs Node.js 22.19 or later.",
+    "setup": "Open `letta` and use `/login` or `/connect`. This tool needs Node.js 22.19 or later."
   },
   {
     "id": "pi",
@@ -204,7 +228,8 @@
     "alternatives": [],
     "extraArgs": ["-p"],
     "install": "npm install -g @earendil-works/pi-coding-agent",
-    "notes": "Runs pi -p and prints the answer. Run pi once and use /login to connect a subscription or an API key. It reads, edits files and runs commands without asking; add --tools read to let it only read."
+    "notes": "Runs pi -p and prints the answer. Run pi once and use /login to connect a subscription or an API key. It reads, edits files and runs commands without asking; add --tools read to let it only read.",
+    "setup": "Open `pi` and use `/login`. This tool can edit files and run commands without asking."
   },
   {
     "id": "hermes",
@@ -213,7 +238,8 @@
     "alternatives": [],
     "extraArgs": ["-z"],
     "install": "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
-    "notes": "Runs hermes -z: one prompt in, only the final answer out. Choose a provider first with hermes setup (or hermes model). Commands it considers dangerous need approval; add --yolo before -z to skip those prompts."
+    "notes": "Runs hermes -z: one prompt in, only the final answer out. Choose a provider first with hermes setup (or hermes model). Commands it considers dangerous need approval; add --yolo before -z to skip those prompts.",
+    "setup": "Run `hermes setup` and choose your provider."
   },
   {
     "id": "devin",
@@ -222,7 +248,8 @@
     "alternatives": [],
     "extraArgs": ["-p", "--"],
     "install": "curl -fsSL https://cli.devin.ai/install.sh | bash",
-    "notes": "Runs devin -p and prints the answer. Sign in with devin auth login (it needs a Devin account), and run devin once in the working folder to trust it. Anything that needs approval is refused and it answers anyway: add --permission-mode accept-edits before -p to let it edit files."
+    "notes": "Runs devin -p and prints the answer. Sign in with devin auth login (it needs a Devin account), and run devin once in the working folder to trust it. Anything that needs approval is refused and it answers anyway: add --permission-mode accept-edits before -p to let it edit files.",
+    "setup": "Run `devin auth login` with your Devin account. Open Devin in a trusted working folder first."
   },
   {
     "id": "openclaw",
@@ -231,6 +258,7 @@
     "alternatives": [],
     "extraArgs": ["agent", "exec"],
     "install": "curl -fsSL https://openclaw.ai/install.sh | bash",
-    "notes": "Runs openclaw agent exec and prints only the final answer, with the providers and logins you set up during onboarding. It runs shell commands without asking and keeps file tools to the working folder; add --config-override '{\"tools\":{\"deny\":[\"exec\"]}}' after exec to block the shell."
+    "notes": "Runs openclaw agent exec and prints only the final answer, with the providers and logins you set up during onboarding. It runs shell commands without asking and keeps file tools to the working folder; add --config-override '{\"tools\":{\"deny\":[\"exec\"]}}' after exec to block the shell.",
+    "setup": "Complete OpenClaw onboarding and connect your provider. This tool can run commands without asking."
   }
 ]

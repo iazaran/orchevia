@@ -9,8 +9,9 @@ where a human decision belongs.
 
 1. Install the desktop app using the [README downloads](../README.md#download).
    Pick your platform there; every link points to the latest release.
-2. Skip setup and choose **Try First Workflow** on Home. Choose **Use template**,
-   then **Create workflow**.
+2. Choose **Try a sample without AI** on Welcome and **Create and open it** on
+   Ready. If you already finished setup, choose **Try First Workflow** on Home,
+   **Use template**, then **Create workflow**.
 3. Choose **Run**, then **Start run** to execute the local echo commands. To try
    the routing first, choose **Dry run** instead.
 4. Orchevia opens **Runs** at the new run. Open **Print a message** to see
@@ -34,12 +35,29 @@ run from anywhere.
 
 ![Home with a workflow prompt, suggested goals and the next scheduled run](./images/home.webp)
 
+## Turn a few notes into a follow-up
+
+After [setting up an AI](#add-the-tools-you-need), open **Templates** and search
+for **Notes to a Follow-up Email**. Choose **Use template**, check the Writer
+and choose **Create workflow**. Choose **Run** and paste a few lines under
+**Your notes**. Try this fictional example.
+
+> Alex will confirm the venue by Friday. We agreed on a morning event.
+> Someone still needs to arrange lunch.
+
+Choose **Start run** and read **Draft a follow-up** in Runs. Check that the
+email keeps Friday with Alex and marks the lunch owner as unknown. Review
+the output before copying it. The template has one AI step and no send step.
+Use notes you can share with your AI provider.
+
 ## Draft and refine a workflow
 
 1. On **Home**, describe the result you want and choose **Draft a workflow**.
    Pick your AI under **Who drafts it** and generate the draft.
-2. Review the steps and open **Exact draft (JSON)** to inspect prompts and
-   settings. Choose **Accept & edit** to open the workflow on the canvas.
+2. Expand **Proposed steps**. Change a helper or choose an app that offers
+   the requested tool. **Reset choice** restores the original suggestion.
+   Inspect prompts in **Exact draft (JSON)**. Choose **Accept & edit** to open
+   the workflow on the canvas. Finish any missing app setup before running.
 3. Select the workflow and choose **Refine** to describe a change, such as
    adding an approval after the review. Choose **Preview changes** to open the review view.
    It names step types and calls out prompt or command edits. Open **Exact changes
@@ -101,15 +119,21 @@ the top to jump to it.
    reads your past requests to Claude Code, Codex and Gemini CLI (and your terminal
    history if you tick it) on this computer, counts their topics and suggests your
    answers. Nothing is sent anywhere; only the answers you confirm are saved.
-2. **Your AI.** Pick the AI you already pay for (Claude, ChatGPT, Gemini, Copilot,
-   Cursor, Meta AI). If its CLI is not installed, setup explains what a CLI is,
-   shows the install command and how to sign in, and checks again.
-3. **Your setup.** Setup creates AI profiles named for your work and adds the
-   ready-made workflows that fit, wired to those profiles, plus ideas your AI can
-   turn into a workflow in a few minutes.
+2. **Your AI.** Search the 32 tools by name, such as ChatGPT or Codex. A CLI
+   is the program Orchevia uses to talk to the AI. Review the instructions
+   for your computer. If needed, copy the install command into a terminal,
+   sign in with the tool and choose **Check again**. **Found** means the
+   program is installed. Access and provider charges depend on your setup.
+3. **Your setup.** With multiple tools selected, choose which to use for
+   these helpers. Open **What will each helper do?**, check the suggestions
+   and choose **Set it up**. The text-only Ollama and LLM presets start with
+   a Writer, a workflow generator and a pasted-notes template. You can save
+   helpers for a tool you selected before installing it.
 4. **Safety, Apps and Ready.** Decide once what headless agents may do, connect
    the apps you use (and free tools for your work, such as flights and weather for
    travel), and finish on a workflow to run.
+
+![Search for ChatGPT, check for Codex and follow the sign-in instructions](./images/setup-ai.webp)
 
 Settings (the gear at the bottom of the sidebar) holds the full pages: **General**
 (version, updates, appearance), **AI agents** (profiles, permissions, abilities),

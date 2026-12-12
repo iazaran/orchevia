@@ -24,6 +24,7 @@ it('puts every built-in in a domain shown on Home and Templates', () => {
     'youtube-video-kit',
     'content-calendar',
     'write-after-questions',
+    'quick-follow-up',
   ]);
   expect(byDomain.get('business')).toEqual([
     'trip-itinerary',

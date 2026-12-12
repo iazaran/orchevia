@@ -1,22 +1,36 @@
 import { StartRunDialog, UsageLimitsDialog } from './RunControls';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ADAPTER_LABELS,
+  AGENT_INSTALL,
+  AGENT_SETUP_GUIDE,
+  AGENT_SIGN_IN,
+  installIsCommand,
+  profilePreset,
+  hasFullAccess,
+  withAppDefault,
+  withUniqueName,
+  supportsProfileControls,
   BUILTIN_ADAPTERS,
   applySupportedSessions,
   createDefaultProfile,
   profileInstalled,
   profileOptionLabel,
   roleLabel,
-  type AdapterKind,
   type AgentProfile,
 } from '../lib/agents';
+import { CopyButton } from './CopyButton';
+import { MCP_SETUP_GUIDE, TICKET_TOOLS, type McpServerConfig } from '../lib/integrations';
 import { getBackend } from '../lib/backend';
 import {
   DRAFTER_STORAGE_KEY,
   applyAssistancePreview,
   assistanceChanges,
   defaultDrafter,
+  reviewAssignments,
+  matchingApps,
+  checkedApp,
+  sameApp,
   drafterOptions,
   drafterValue,
   liveDrafter,
@@ -41,6 +55,7 @@ import {
   validateWorkflowLocal,
   type ValidationIssue,
   type Workflow,
+  type WorkflowNode,
   type StoredWorkflow,
 } from '../lib/workflow';
 import { selectActiveWorkflow, useAppStore, type WorkflowIntent } from '../store';
@@ -85,14 +100,138 @@ function explainGenerationError(raw: string): string {
   return raw;
 }
 
-function roleMappingMessage(role: string): string {
-  return `Role '${role}' has no Agent Profile mapping.`;
-}
-
 /// Max generator-goal length in characters — mirrors `MAX_GOAL_CHARS` in the
 /// desktop backend (which also counts the inputs/repair context appended here).
 const MAX_GOAL_CHARS = 12_000;
 const MAX_REPAIR_ROUNDS = 3;
+
+function DraftStepChoice({
+  node,
+  preview,
+  choose,
+  busy,
+  drafter,
+}: {
+  node: WorkflowNode;
+  preview: GenerationPreview;
+  choose: (nodeId: string, id: string) => void;
+  busy: boolean;
+  drafter: AgentProfile | undefined;
+}): React.JSX.Element | null {
+  const profiles = useAppStore((s) => s.profiles);
+  const tools = useAppStore((s) => s.tools);
+  const servers = useAppStore((s) => s.mcpServers);
+  const permissionDefault = useAppStore((s) => s.agentPermissionDefault);
+  const label = node.label ?? node.id;
+  if (node.type === 'agent') {
+    const current = profiles.find((p) => p.id === node.config.agentProfileId);
+    const role =
+      node.config.agentRole ??
+      (preview.stepRoles && Object.hasOwn(preview.stepRoles, node.id)
+        ? preview.stepRoles[node.id]
+        : undefined);
+    const willCreate =
+      node.config.agentRole !== undefined &&
+      preview.unmappedRoles.includes(node.config.agentRole);
+    const missing = current !== undefined && profileInstalled(current, tools) === false;
+    const full = current
+      ? hasFullAccess(withAppDefault(current, permissionDefault))
+      : willCreate &&
+        drafter &&
+        supportsProfileControls(drafter.adapter) &&
+        permissionDefault === 'fullAccess';
+    return (
+      <div className="draft-binding">
+        <span className="field-label">{role ? roleLabel(role) : 'AI helper'}</span>
+        <select
+          aria-label={`AI helper for ${label}`}
+          className="select"
+          disabled={busy}
+          value={current?.id ?? ''}
+          onChange={(e) => choose(node.id, e.target.value)}
+        >
+          {current === undefined && (
+            <option value="">
+              {willCreate && drafter
+                ? `Create ${ADAPTER_LABELS[drafter.adapter]} — ${roleLabel(role ?? '')}`
+                : 'Choose a profile'}
+            </option>
+          )}
+          {profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {profileOptionLabel(p)}
+              {profileInstalled(p, tools) === false ? ' · not found' : ''}
+            </option>
+          ))}
+        </select>
+        {current?.bestFor && <small>{current.bestFor}</small>}
+        {current && profilePreset(current)?.textOnly && (
+          <small>Text only · use pasted input or a previous step’s answer.</small>
+        )}
+        {missing && (
+          <small className="draft-warning">
+            Tool not found. Choose another profile or install it before running.
+          </small>
+        )}
+        {full && (
+          <small className="draft-warning">
+            Full access · this helper can run commands and change files without asking.
+          </small>
+        )}
+      </div>
+    );
+  }
+  if (node.type !== 'ticket' && node.type !== 'mcp') return null;
+  const apps = matchingApps(node, preview, servers);
+  return (
+    <div className="draft-binding">
+      <span className="field-label">Connected app</span>
+      <select
+        className="select"
+        aria-label={`App for ${label}`}
+        disabled={busy || !apps.length}
+        value={node.config.mcpServerId ?? ''}
+        onChange={(e) => choose(node.id, e.target.value)}
+      >
+        <option value="">
+          {apps.length ? 'Choose an app or set up later' : 'No matching app found'}
+        </option>
+        {apps.map((server) => (
+          <option key={server.id} value={server.id}>
+            {server.name} ·{' '}
+            {preview.mcpTools?.[server.id]
+              ?.filter((t) =>
+                node.type === 'ticket'
+                  ? TICKET_TOOLS.some((tool) => tool === t)
+                  : node.config.mcpTool === t,
+              )
+              .join(', ')}
+          </option>
+        ))}
+      </select>
+      {!node.config.mcpServerId && (
+        <small>
+          Before running, choose an app that offers{' '}
+          {node.type === 'ticket'
+            ? 'Jira or Shortcut ticket lookup'
+            : node.config.mcpTool}
+          . Add or check connections in Settings → Apps (MCP).{' '}
+          <button
+            type="button"
+            className="btn btn-ghost btn-inline"
+            onClick={() => {
+              void getBackend()
+                .openExternalUrl(MCP_SETUP_GUIDE)
+                .catch(() => undefined);
+            }}
+          >
+            Connection guide
+          </button>
+        </small>
+      )}
+    </div>
+  );
+}
 
 export function WorkflowsView(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
@@ -111,6 +250,20 @@ export function WorkflowsView(): React.JSX.Element {
   const selectNode = useAppStore((s) => s.selectNode);
   const profiles = useAppStore((s) => s.profiles);
   const tools = useAppStore((s) => s.tools);
+  const servers = useAppStore((s) => s.mcpServers);
+  const preferences = useAppStore((s) => s.preferences);
+  const refreshTools = useAppStore((s) => s.refreshTools);
+  const [checkingTools, setCheckingTools] = useState(false);
+  const chosenProfile = (role: string): string | null => {
+    const value = preferences.find(
+      (p) =>
+        p.enabled &&
+        p.scope === '*' &&
+        ['accepted', 'manual'].includes(p.source) &&
+        p.key === `role.${role}.profile`,
+    )?.value;
+    return typeof value === 'string' ? value : null;
+  };
   const overlayRunId = useAppStore((s) => s.overlayRunId);
   const overlayRun = useAppStore((s) => s.runs.find((run) => run.id === s.overlayRunId));
   const overlayWorkflow = useAppStore((s) => s.overlayWorkflow);
@@ -165,7 +318,11 @@ export function WorkflowsView(): React.JSX.Element {
   const [assistanceBase, setAssistanceBase] = useState<Workflow | null>(null);
   const [assistanceMode, setAssistanceMode] = useState<AssistanceMode>('optimize');
   // Who drafts: exactly what the picker shows (see `DrafterChoice`).
-  const [drafterPick, setDrafterPick] = useState<string | null>(null);
+  const [drafterPick, setDrafterPick] = useState<string | null>(() =>
+    intent?.kind === 'generate' && intent.profileId
+      ? drafterValue({ kind: 'profile', id: intent.profileId })
+      : null,
+  );
   const [assistanceDefault, setAssistanceDefault] = useState<string | null>(null);
   const installedAdapters = BUILTIN_ADAPTERS.filter((a) =>
     tools.some((t) => t.id === a && t.installed),
@@ -176,17 +333,31 @@ export function WorkflowsView(): React.JSX.Element {
       profiles,
       installedAdapters,
       assistanceBase === null ? 'generate' : 'assist',
-      { last: readLocal(DRAFTER_STORAGE_KEY), assistance: assistanceDefault },
+      {
+        last: readLocal(DRAFTER_STORAGE_KEY),
+        assistance: chosenProfile('workflowAssistance') ?? assistanceDefault,
+        generator: chosenProfile('workflowGenerator'),
+      },
+      (p) => profileInstalled(p, tools),
     );
   const drafterProfile =
     drafter.kind === 'profile' ? profiles.find((p) => p.id === drafter.id) : undefined;
-  // New profiles for roles a draft asks for go on the drafter's CLI.
-  const drafterAdapter: AdapterKind =
+  const drafterAdapter =
+    drafter.kind === 'new' ? drafter.adapter : drafterProfile?.adapter;
+  const missingDrafter =
     drafter.kind === 'new'
-      ? drafter.adapter
-      : drafterProfile !== undefined && drafterProfile.adapter !== 'custom'
-        ? drafterProfile.adapter
-        : (installedAdapters[0] ?? 'claude');
+      ? tools.some((t) => t.id === drafter.adapter && !t.installed)
+      : drafterProfile !== undefined && profileInstalled(drafterProfile, tools) === false;
+  const drafterPreset =
+    drafterProfile === undefined ? undefined : profilePreset(drafterProfile);
+  const install =
+    drafterAdapter !== undefined && drafterAdapter !== 'custom'
+      ? AGENT_INSTALL[drafterAdapter]
+      : drafterPreset?.install;
+  const signIn =
+    drafterAdapter !== undefined && drafterAdapter !== 'custom'
+      ? AGENT_SIGN_IN[drafterAdapter]
+      : drafterPreset?.setup;
   const [generating, setGenerating] = useState(false);
   const [acceptingPreview, setAcceptingPreview] = useState(false);
   const [showGoalInputs, setShowGoalInputs] = useState(false);
@@ -260,12 +431,90 @@ export function WorkflowsView(): React.JSX.Element {
   const [repairHint, setRepairHint] = useState('');
   const [repairRound, setRepairRound] = useState(0);
   const repairLimitReached = repairRound >= MAX_REPAIR_ROUNDS;
-  const [preview, setPreview] = useState<GenerationPreview | null>(null);
+  const [proposal, setPreview] = useState<GenerationPreview | null>(null);
+  const [draftedBy, setDraftedBy] = useState<AgentProfile>();
+  const [picks, setPicks] = useState(new Map<string, string>());
+  const choose = (nodeId: string, id: string): void =>
+    setPicks((before) => {
+      const next = new Map(before);
+      if (id === '') next.delete(nodeId);
+      else next.set(nodeId, id);
+      return next;
+    });
+  const preview = useMemo(
+    () =>
+      proposal === null
+        ? null
+        : reviewAssignments(
+            proposal,
+            picks,
+            draftedBy,
+            profiles,
+            servers,
+            assistanceBase,
+          ),
+    [proposal, picks, draftedBy, profiles, servers, assistanceBase],
+  );
+  const [appMessage, setAppMessage] = useState<{
+    draft: GenerationPreview;
+    text: string;
+  } | null>(null);
+  const [checkingApp, setCheckingApp] = useState<string | null>(null);
+  const pendingApps = preview?.workflow.nodes.some(
+    (node) =>
+      (node.type === 'mcp' || node.type === 'ticket') &&
+      !node.config.mcpServerId &&
+      !assistanceBase?.nodes.some((old) => old.id === node.id),
+  )
+    ? servers.filter((s) => s.enabled && !checkedApp(preview, s))
+    : [];
+  const checkApp = (app: McpServerConfig): void => {
+    if (!proposal || checkingApp !== null) return;
+    const initial = proposal;
+    setCheckingApp(app.id);
+    setAppMessage(null);
+    setGenError(null);
+    void (async () => {
+      try {
+        const backend = getBackend();
+        const configured = (await backend.listMcpServers()).some((s) => sameApp(app, s));
+        if (!configured)
+          throw new Error('This app changed. Refresh your connections and try again.');
+        const tools = await backend.mcpListTools(app.id);
+        setPreview((current) =>
+          current !== initial
+            ? current
+            : {
+                ...current,
+                mcpTools: {
+                  ...current.mcpTools,
+                  [app.id]: tools.map((tool) => tool.name),
+                },
+                mcpSources: [
+                  ...(current.mcpSources ?? []).filter((source) => source.id !== app.id),
+                  app,
+                ],
+              },
+        );
+      } catch (error) {
+        setAppMessage({
+          draft: initial,
+          text: `Could not check ${app.name}. ${errorMessage(error)}`,
+        });
+      } finally {
+        setCheckingApp(null);
+      }
+    })();
+  };
   const requestInput = useRef<HTMLTextAreaElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (showGenerator) (preview === null ? requestInput : reviewTitle).current?.focus();
-  }, [showGenerator, preview]);
+    if (showGenerator)
+      (proposal?.generationId === undefined
+        ? requestInput
+        : reviewTitle
+      ).current?.focus();
+  }, [showGenerator, proposal?.generationId]);
   const refreshLibrary = useAppStore((s) => s.refreshLibrary);
   const knownFolders = useAppStore((s) => s.knownFolders);
   const [commitPrDir, setCommitPrDir] = useState('');
@@ -548,7 +797,9 @@ export function WorkflowsView(): React.JSX.Element {
       setPreview(null);
       setGoal(next.goal);
       setGenRepoDir('');
-      setDrafterPick(null);
+      setDrafterPick(
+        next.profileId ? drafterValue({ kind: 'profile', id: next.profileId }) : null,
+      );
       setShowGenerator(true);
     }
   };
@@ -637,6 +888,10 @@ export function WorkflowsView(): React.JSX.Element {
 
   const generateFromGoal = (repairFeedback: string | null = null): void => {
     if (generating || acceptingPreview) return;
+    if (missingDrafter || checkingTools || drafterAdapter === undefined) {
+      setGenError('Install the selected AI tool or choose another profile.');
+      return;
+    }
     if (goal.trim() === '' && assistanceBase === null) {
       setRunMessage('Describe the goal first.');
       setGenError('Describe the goal first.');
@@ -747,7 +1002,9 @@ export function WorkflowsView(): React.JSX.Element {
             ? undefined
             : { workflowId: savedBase.id, mode: assistanceMode },
         );
-        setPreview(result);
+        setPicks(new Map());
+        setDraftedBy(useAppStore.getState().profiles.find((p) => p.id === profileId));
+        setPreview({ ...result, mcpSources: result.mcpSources ?? servers });
       } catch (err) {
         const mapped = explainGenerationError(errorMessage(err));
         setLastGenError(mapped);
@@ -762,10 +1019,7 @@ export function WorkflowsView(): React.JSX.Element {
 
   const acceptPreview = (): void => {
     if (preview === null || acceptingPreview) return;
-    // Role-mapping messages are auto-fixable (profiles get created below);
-    // anything else blocks.
-    const roleMsgs = new Set(preview.unmappedRoles.map(roleMappingMessage));
-    const hard = preview.blocking.filter((b) => !roleMsgs.has(b));
+    const hard = preview.blocking;
     if (hard.length > 0) {
       setRunMessage(`Cannot accept: ${hard[0] ?? 'validation failed.'}`);
       return;
@@ -785,7 +1039,9 @@ export function WorkflowsView(): React.JSX.Element {
       if (ix >= 0) mergedInputs[ix] = { ...mergedInputs[ix], ...entry };
       else mergedInputs.push(entry);
     }
-    const missingRoles = [...preview.unmappedRoles];
+    const missingRoles = preview.unmappedRoles;
+    const created: AgentProfile[] = [];
+    let committed = false;
     setAcceptingPreview(true);
     void (async () => {
       try {
@@ -805,19 +1061,19 @@ export function WorkflowsView(): React.JSX.Element {
             throw new Error('The original workflow no longer exists.');
           applyAssistancePreview(assistanceBase, persisted.definition, preview.workflow);
         }
-        const created: AgentProfile[] = [];
-        // Auto-wire the MCP server when there is exactly one enabled choice:
-        // ticket/mcp nodes without a server get it, so Jira flows accept
-        // immediately when the user has their server configured.
-        let autoServer: string | null = null;
-        try {
-          const servers = await backend.listMcpServers();
-          const enabled = servers.filter((s) => s.enabled);
-          if (enabled.length === 1 && enabled[0] !== undefined) {
-            autoServer = enabled[0].id;
+        const bound = preview.workflow.nodes.filter(
+          (n) => (n.type === 'mcp' || n.type === 'ticket') && picks.has(n.id),
+        );
+        if (bound.length > 0) {
+          const current = await backend.listMcpServers();
+          for (const node of bound) {
+            const target = current.find((s) => s.id === node.config.mcpServerId);
+            if (!target || !checkedApp(preview, target)) {
+              throw new Error(
+                'A selected app changed. Refresh the draft or choose to set up the app later.',
+              );
+            }
           }
-        } catch {
-          autoServer = null;
         }
         let workflow: Workflow = {
           ...structuredClone(preview.workflow),
@@ -830,34 +1086,40 @@ export function WorkflowsView(): React.JSX.Element {
             throw new Error('Select the original workflow before applying assistance.');
           workflow = applyAssistancePreview(assistanceBase, current.definition, workflow);
         }
-        if (autoServer !== null && assistanceBase === null) {
-          for (const node of workflow.nodes) {
-            if (
-              (node.type === 'ticket' || node.type === 'mcp') &&
-              (node.config.mcpServerId ?? '').trim() === ''
-            ) {
-              node.config.mcpServerId = autoServer;
-            }
-          }
-        }
         for (const role of missingRoles) {
-          const fresh = {
-            ...createDefaultProfile(drafterAdapter),
-            name: `${ADAPTER_LABELS[drafterAdapter]} — ${roleLabel(role)}`,
-            role,
-          };
+          const adapter = draftedBy?.adapter;
+          if (adapter === undefined || adapter === 'custom')
+            throw new Error('Choose a profile for each missing role before accepting.');
+          const fresh = withUniqueName(
+            {
+              ...createDefaultProfile(adapter),
+              name: `${ADAPTER_LABELS[adapter]} — ${roleLabel(role)}`,
+              role,
+            },
+            [...profiles, ...created],
+          );
           const saved = await backend.saveAgentProfile(fresh);
           created.push(saved);
           for (const node of workflow.nodes) {
-            if (node.type === 'agent' && node.config.agentRole === role) {
+            if (
+              node.type === 'agent' &&
+              node.config.agentRole === role &&
+              !assistanceBase?.nodes.some((n) => n.id === node.id)
+            ) {
               node.config.agentProfileId = saved.id;
               delete node.config.agentRole;
             }
           }
         }
-        if (created.length > 0) await refreshProfiles();
-        const fresh =
-          assistanceBase === null ? applySupportedSessions(workflow, created) : [];
+        const fresh = applySupportedSessions(
+          {
+            ...workflow,
+            nodes: workflow.nodes.filter(
+              (n) => !assistanceBase?.nodes.some((old) => old.id === n.id),
+            ),
+          },
+          created,
+        );
         if (assistanceBase !== null) {
           const persisted = await backend.getWorkflow(assistanceBase.id);
           if (persisted === null)
@@ -881,6 +1143,8 @@ export function WorkflowsView(): React.JSX.Element {
             ? await backend.saveWorkflow(workflow)
             : await saveActiveWorkflow(workflow);
         if (!stored) throw new Error('The workflow is no longer editable.');
+        committed = true;
+        if (created.length > 0) await refreshProfiles();
         await backend
           .markGenerationStatus(preview.generationId, 'accepted')
           .catch(() => {});
@@ -900,9 +1164,7 @@ export function WorkflowsView(): React.JSX.Element {
             `created profiles for missing roles: ${created.map((profile) => profile.name).join(', ')}`,
           );
         }
-        if (autoServer !== null && assistanceBase === null) {
-          notes.push('wired your MCP server into ticket/MCP nodes');
-        }
+        if (bound.length > 0) notes.push('connected the selected apps');
         setPreview(null);
         setGoal('');
         setRepairHint('');
@@ -917,8 +1179,27 @@ export function WorkflowsView(): React.JSX.Element {
           'info',
         );
       } catch (err) {
-        setRunMessage(errorMessage(err), 'error');
-        setGenError(errorMessage(err));
+        // Only undo profiles made by this attempt, never an existing one.
+        let message = errorMessage(err);
+        if (!committed && created.length > 0) {
+          const backend = getBackend();
+          try {
+            const saved = await backend.listWorkflows();
+            for (const item of created) {
+              if (
+                !saved.some((w) =>
+                  w.definition.nodes.some((n) => n.config.agentProfileId === item.id),
+                )
+              )
+                await backend.deleteAgentProfile(item.id);
+            }
+            await refreshProfiles();
+          } catch {
+            message += ' Check Settings → AI agents for helpers left by this attempt.';
+          }
+        }
+        setRunMessage(message, 'error');
+        setGenError(message);
       } finally {
         setAcceptingPreview(false);
       }
@@ -1405,7 +1686,9 @@ export function WorkflowsView(): React.JSX.Element {
                 </div>
                 <button
                   className="btn btn-primary btn-generate"
-                  disabled={generating || acceptingPreview}
+                  disabled={
+                    generating || acceptingPreview || missingDrafter || checkingTools
+                  }
                   onClick={() => generateFromGoal()}
                 >
                   {generating
@@ -1417,12 +1700,57 @@ export function WorkflowsView(): React.JSX.Element {
                         : 'Preview changes'}
                 </button>
               </div>
+              {missingDrafter ? (
+                <Notice variant="warn">
+                  <strong>AI tool not found.</strong> Choose another profile or install
+                  this tool. Review any command before running it in a terminal.
+                  {install &&
+                    (installIsCommand(install) ? (
+                      <div className="wizard-command">
+                        <code>{install}</code>
+                        <CopyButton className="btn btn-ghost btn-inline" text={install} />
+                      </div>
+                    ) : (
+                      <p>{install}</p>
+                    ))}
+                  {signIn && <p>{signIn.replaceAll('`', '')}</p>}
+                  <button
+                    className="btn btn-inline"
+                    disabled={checkingTools}
+                    onClick={() => {
+                      setCheckingTools(true);
+                      setGenError(null);
+                      void refreshTools()
+                        .catch((err: unknown) => setGenError(errorMessage(err)))
+                        .finally(() => setCheckingTools(false));
+                    }}
+                  >
+                    {checkingTools ? 'Checking…' : 'Check again'}
+                  </button>{' '}
+                  <button
+                    className="btn btn-ghost btn-inline"
+                    onClick={() => {
+                      void getBackend()
+                        .openExternalUrl(AGENT_SETUP_GUIDE)
+                        .catch((err: unknown) => setGenError(errorMessage(err)));
+                    }}
+                  >
+                    Setup guide
+                  </button>
+                </Notice>
+              ) : (
+                <p className="field-hint generator-note">
+                  {drafter.kind === 'new'
+                    ? `Orchevia sets up a ${ADAPTER_LABELS[drafter.adapter]} profile, drafts with it and shows a preview.`
+                    : `${drafterProfile?.name ?? 'This profile'} drafts the workflow for you to review.`}{' '}
+                  Usually one to five minutes. Connected apps may be checked for available
+                  tools.
+                </p>
+              )}
               <p className="field-hint generator-note">
-                {drafter.kind === 'new'
-                  ? `Orchevia sets up a ${ADAPTER_LABELS[drafter.adapter]} profile, drafts with it and shows a preview.`
-                  : `${drafterProfile?.name ?? 'This profile'} drafts it with your own sign-in and shows a preview.`}{' '}
-                Usually one to five minutes. Nothing runs until you review it and press ▶
-                Run.
+                Name a profile or describe the job, language and audience. The drafting AI
+                sees profile names, models, roles and “Best for” notes. You can change the
+                helper for each new step.
               </p>
               <details
                 className="gen-context"
@@ -1631,6 +1959,34 @@ export function WorkflowsView(): React.JSX.Element {
                     {repairHintField}
                   </>
                 )}
+                {pendingApps.length > 0 && (
+                  <details className="preview-details">
+                    <summary>Apps still to check ({pendingApps.length})</summary>
+                    {appMessage?.draft === proposal && (
+                      <Notice inline variant="warn">
+                        {appMessage.text}
+                      </Notice>
+                    )}
+                    <p className="field-hint">
+                      These apps were skipped, changed or didn’t respond. Check one to
+                      list its tools without running a workflow. Then choose it on a
+                      matching step.
+                    </p>
+                    <div className="wizard-row">
+                      {pendingApps.map((app) => (
+                        <button
+                          type="button"
+                          className="btn btn-inline"
+                          key={app.id}
+                          disabled={checkingApp !== null || acceptingPreview}
+                          onClick={() => checkApp(app)}
+                        >
+                          {checkingApp === app.id ? 'Checking…' : `Check ${app.name}`}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
                 {preview.setupNeeded.length > 0 && (
                   <Notice inline variant="warn">
                     <strong>Setup before running ({preview.setupNeeded.length})</strong>
@@ -1684,9 +2040,21 @@ export function WorkflowsView(): React.JSX.Element {
                   open={refinementChanges === null || undefined}
                 >
                   <summary>Proposed steps ({preview.workflow.nodes.length})</summary>
+                  {picks.size > 0 && (
+                    <p className="field-hint">
+                      Your choices apply to this draft. Generating again starts a new
+                      proposal.
+                    </p>
+                  )}
                   <ol className="preview-steps">
                     {preview.workflow.nodes.map((n) => {
-                      const detail = describeGeneratedStep(n, profiles);
+                      const editable =
+                        !assistanceBase?.nodes.some((old) => old.id === n.id) &&
+                        ['agent', 'mcp', 'ticket'].includes(n.type);
+                      const detail =
+                        editable && n.type === 'agent'
+                          ? ''
+                          : describeGeneratedStep(n, profiles);
                       return (
                         <li key={n.id}>
                           <div className="preview-step-heading">
@@ -1697,6 +2065,28 @@ export function WorkflowsView(): React.JSX.Element {
                             <span className="preview-step-detail" title={detail}>
                               {detail}
                             </span>
+                          )}
+                          {editable && (
+                            <>
+                              <DraftStepChoice
+                                node={n}
+                                preview={preview}
+                                choose={choose}
+                                busy={acceptingPreview}
+                                drafter={draftedBy}
+                              />
+                              {picks.has(n.id) && (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-inline"
+                                  disabled={acceptingPreview}
+                                  aria-label={`Reset choice for ${n.label ?? n.id}`}
+                                  onClick={() => choose(n.id, '')}
+                                >
+                                  Reset choice
+                                </button>
+                              )}
+                            </>
                           )}
                         </li>
                       );
@@ -1744,8 +2134,7 @@ export function WorkflowsView(): React.JSX.Element {
                 </button>
                 {preview.blocking.length > 0 && repairButton}
                 {(() => {
-                  const roleMsgs = new Set(preview.unmappedRoles.map(roleMappingMessage));
-                  const hard = preview.blocking.filter((b) => !roleMsgs.has(b));
+                  const hard = preview.blocking;
                   const autoCreatable = preview.unmappedRoles.length;
                   return (
                     <button

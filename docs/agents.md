@@ -125,6 +125,7 @@ A profile is a persisted, inspectable recipe for invoking one CLI:
 | Default timeout        | 1–43200 s per run (12-hour cap; default 3600 s)                                                                                       |
 | Skills                 | Optional Claude/Codex skill names; leave empty for automatic CLI selection                                                            |
 | Permissions            | App default (the default), the CLI's settings, Allowed tools (Claude Code), or Full access; see [Tool permissions](#tool-permissions) |
+| Best for               | Optional description of the work this profile does well, shared with the drafting CLI                                                 |
 | Role                   | Optional default mapping for template steps of one kind of work; see [Roles](#roles)                                                  |
 
 Manage profiles under **Settings → AI agents**. **Check setup** sends a short
@@ -154,6 +155,19 @@ one of them, its steps use your Maker (`implementation`) profile, then your Gene
 purpose one, which is what those template steps used before; so a setup from an
 earlier version runs every template unchanged. **Settings → AI agents → Profiles for every kind
 of work** adds the missing ones on the CLIs you have.
+
+### Choose between helpers
+
+Give profiles distinct names. In **Best for**, describe a specialty in one
+line of up to 160 characters, such as “Short client emails in French” or
+“Check prices and dates against pasted notes.” This text goes to the AI
+drafting a workflow. Leave out private details and credentials. It does
+not install a skill, grant tools or change the command used to run a step.
+
+In **Settings → Playbooks → All repositories**, choose **AI helper role**
+and a profile. **Automatic** restores normal role matching. New drafts can
+ask for a particular profile by name. Check each choice in **Proposed steps**
+before saving. Existing workflows retain their saved bindings.
 
 ## Configure a profile
 

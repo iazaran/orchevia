@@ -1,4 +1,11 @@
 import { PROJECT_FIELDS, projectKey, type DetectedCommand } from '../lib/memory';
+import {
+  WELL_KNOWN_ROLES,
+  ROLE_LABELS,
+  ROLE_PURPOSES,
+  profileOptionLabel,
+  profileInstalled,
+} from '../lib/agents';
 import { DirPicker } from './DirPicker';
 import { Modal } from './Modal';
 import { readLocal } from '../lib/storage';
@@ -17,6 +24,9 @@ import { Switch } from './Switch';
 
 export function MemoryView(): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
+  const tools = useAppStore((s) => s.tools);
+  const [role, setRole] = useState<(typeof WELL_KNOWN_ROLES)[number]>('deepReview');
+  const roleKey = `role.${role}.profile`;
   const userTemplates = useAppStore((s) => s.userTemplates);
   const workflows = useAppStore((s) => s.workflows);
   const activeWorkflowId = useAppStore((s) => s.activeWorkflowId);
@@ -773,16 +783,41 @@ export function MemoryView(): React.JSX.Element {
           </header>
           <div className="playbook-grid">
             <div className="field">
-              <label className="field-label" htmlFor="default-deep-reviewer">
-                Default deep reviewer
+              <label className="field-label" htmlFor="default-job">
+                AI helper role
               </label>
               <select
-                id="default-deep-reviewer"
+                id="default-job"
+                className="select"
+                value={role}
+                onChange={(e) => {
+                  const choice = WELL_KNOWN_ROLES.find((r) => r === e.target.value);
+                  if (choice) setRole(choice);
+                }}
+              >
+                {WELL_KNOWN_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </option>
+                ))}
+              </select>
+              <span className="field-hint">{ROLE_PURPOSES[role]}</span>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="default-role-profile">
+                {role === 'deepReview'
+                  ? 'Default deep reviewer'
+                  : `Default ${ROLE_LABELS[role].toLowerCase()}`}
+              </label>
+              <select
+                id="default-role-profile"
                 className="select"
                 value={String(
                   preferences.find(
                     (p) =>
-                      p.key === 'role.deepReview.profile' &&
+                      p.key === roleKey &&
+                      p.scope === '*' &&
+                      profiles.some((profile) => profile.id === p.value) &&
                       p.enabled &&
                       ['manual', 'accepted'].includes(p.source),
                   )?.value ?? '',
@@ -790,12 +825,12 @@ export function MemoryView(): React.JSX.Element {
                 onChange={(e) => {
                   const value = e.target.value;
                   if (!value) {
-                    remove('role.deepReview.profile');
+                    remove(roleKey);
                     return;
                   }
                   void getBackend()
                     .savePreference({
-                      key: 'role.deepReview.profile',
+                      key: roleKey,
                       scope: '*',
                       value,
                       source: 'manual',
@@ -806,15 +841,18 @@ export function MemoryView(): React.JSX.Element {
                     .catch((err: unknown) => setMessage(errorMessage(err), 'error'));
                 }}
               >
-                <option value="">First configured profile with the role</option>
-                {profiles
-                  .filter((p) => p.role === 'deepReview')
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.adapter})
-                    </option>
-                  ))}
+                <option value="">Automatic · prefer installed tools</option>
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {profileOptionLabel(p)}
+                    {profileInstalled(p, tools) === false ? ' · not found' : ''}
+                  </option>
+                ))}
               </select>
+              <span className="field-hint">
+                Applies to new drafts and templates. You can still ask for a different
+                profile.
+              </span>
             </div>
             <div className="field">
               <span className="field-label">Learn from edits</span>

@@ -143,6 +143,7 @@ fn profile(
             .to_string(),
         ),
         effort: effort.map(str::to_string),
+        best_for: None,
         speed: None,
         extra_args: Vec::new(),
         skills: Vec::new(),

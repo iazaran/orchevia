@@ -206,9 +206,12 @@ describe('profiles to create', () => {
     expect(new Set(made.map((p) => p.id)).size).toBe(2);
   });
 
-  it('offers the recommendations when no CLI is known', () => {
-    const made = profilesToCreate([], [], SUGGESTED_ROLES);
-    expect(made.length).toBeGreaterThanOrEqual(SUGGESTED_ROLES.length);
+  it('creates nothing without a choice and offers each catalog tool exactly once', () => {
+    expect(profilesToCreate([], [], SUGGESTED_ROLES)).toEqual([]);
+    expect(AI_SUBSCRIPTIONS.map((s) => s.adapter ?? s.preset).sort()).toEqual(
+      [...BUILTIN_ADAPTERS, ...CUSTOM_CLI_PRESETS.map((p) => p.id)].sort(),
+    );
+    expect(new Set(AI_SUBSCRIPTIONS.map((s) => s.id)).size).toBe(AI_SUBSCRIPTIONS.length);
   });
 });
 
@@ -224,4 +227,15 @@ describe('the saved setting', () => {
         'The work profile must be a JSON object of text lists.',
       );
   });
+});
+
+it('covers a preset role through a pinned alias without mixing unrelated tools', () => {
+  const cursor = CUSTOM_CLI_PRESETS.find((p) => p.id === 'cursor');
+  if (!cursor) throw new Error('needs Cursor preset');
+  const preset = profileFromPreset(cursor);
+  const saved = { ...preset, role: 'writer', executable: '/apps/Cursor-Agent.EXE' };
+  expect(profilesToCreate([saved], [], ['writer'], preset)).toEqual([]);
+  expect(
+    profilesToCreate([{ ...saved, executable: 'ollama' }], [], ['writer'], preset),
+  ).toHaveLength(1);
 });

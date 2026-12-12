@@ -146,6 +146,24 @@ silent server is stopped after 45 seconds, and **Cancel check** stops it sooner.
 check proves the server answers and lists its tools, not that a tool works with your
 data or credentials.
 
+## Choose an app in a draft
+
+In setup, choose **Apps → + Connect an app**. You can also use
+**Settings → Apps (MCP) → + New MCP server**. Review the program and its
+access before connecting. Follow the preset’s sign-in instructions and
+check the tools the server offers.
+
+During generation, Orchevia checks up to four enabled servers in parallel
+and includes up to 100 tools per server in the draft context. In **Proposed
+steps**, choose a matching app for each new tool step. Ticket steps need
+Jira or Shortcut lookup. Choose the account you intend to use, even if only
+one appears. Refining an existing step preserves its connection.
+
+Open **Apps still to check** to retry a skipped or unavailable server
+without redrafting the workflow. If the server configuration changes,
+check it again. You can also save the workflow and finish setup in the
+editor before running.
+
 ## Connection recipes
 
 Open **Settings → Apps (MCP) → + New MCP server** and pick a setup, or start from a blank

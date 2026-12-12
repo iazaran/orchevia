@@ -5,11 +5,15 @@ import {
   AGENT_INSTALL,
   AGENT_SETUP_GUIDE,
   AGENT_SIGN_IN,
-  BUILTIN_ADAPTERS,
+  profileInstalled,
+  profilePreset,
+  withUniqueName,
+  resolveRoleDefaults,
   CUSTOM_CLI_PRESETS,
   ROLE_LABELS,
   ROLE_PURPOSES,
   presetToolId,
+  installIsCommand,
   profileFromPreset,
   type AdapterKind,
   type WellKnownRole,
@@ -23,6 +27,7 @@ import {
 } from '../lib/integrations';
 import {
   AI_SUBSCRIPTIONS,
+  FEATURED_AI,
   EMPTY_PROFILE,
   MAX_ROLES,
   PERSONAL_SETTING,
@@ -73,7 +78,7 @@ type StepName = (typeof STEPS)[number];
 const STEP_TITLES: Record<StepName, string> = {
   Welcome: 'Make Orchevia yours',
   'Your work': 'What kind of work do you do?',
-  'Your AI': 'Which AI do you already pay for?',
+  'Your AI': 'Which AI would you like to use?',
   'Your setup': 'Your AI helpers and workflows',
   Safety: 'How much may your AI do on its own?',
   Apps: 'Connect the apps you use',
@@ -127,7 +132,7 @@ function subscriptionCli(sub: AiSubscription): {
     name: preset?.name ?? sub.label,
     toolId: preset === undefined ? '' : presetToolId(preset),
     install: preset?.install ?? '',
-    signIn: preset?.notes ?? '',
+    signIn: preset?.setup ?? '',
   };
 }
 
@@ -332,7 +337,11 @@ function AiStep({
   onChange: (next: string[]) => void;
 }): React.JSX.Element {
   const tools = useAppStore((s) => s.tools);
-  const refreshAll = useAppStore((s) => s.refreshAll);
+  const refreshTools = useAppStore((s) => s.refreshTools);
+  const [query, setQuery] = useState('');
+  const [more, setMore] = useState(false);
+  const [status, setStatus] = useState('');
+  const search = query.trim().toLowerCase();
   const [checking, setChecking] = useState(false);
   const [explain, setExplain] = useState(false);
   const installed = (toolId: string): boolean =>
@@ -340,18 +349,55 @@ function AiStep({
 
   const recheck = (): void => {
     setChecking(true);
-    void refreshAll().finally(() => {
-      setChecking(false);
-    });
+    setStatus('');
+    void refreshTools()
+      .then(() => {
+        const fresh = useAppStore.getState().tools;
+        const found = AI_SUBSCRIPTIONS.filter(
+          (s) =>
+            chosen.includes(s.id) &&
+            fresh.some((t) => t.id === subscriptionCli(s).toolId && t.installed),
+        );
+        setStatus(
+          chosen.length === 0
+            ? 'Checked this computer for AI tools.'
+            : `Found ${String(found.length)} of ${String(chosen.length)} selected tools. Check the steps below.`,
+        );
+      })
+      .catch((err: unknown) => {
+        setStatus(errorMessage(err));
+      })
+      .finally(() => {
+        setChecking(false);
+      });
   };
 
+  const visible = AI_SUBSCRIPTIONS.filter((sub) => {
+    const cli = subscriptionCli(sub);
+    if (search)
+      return [
+        sub.label,
+        cli.name,
+        sub.adapter,
+        sub.preset,
+        cli.toolId,
+        sub.plans,
+        sub.adapter ? ADAPTERS[sub.adapter].executable : undefined,
+      ].some((v) => v?.toLowerCase().includes(search));
+    return (
+      more ||
+      FEATURED_AI.includes(sub) ||
+      chosen.includes(sub.id) ||
+      installed(cli.toolId)
+    );
+  });
   return (
     <>
       <div className="wizard-explain">
         <p>
-          Orchevia works with the AI you already have. Each AI has a small app for the
-          terminal, called a <strong>CLI</strong>: it comes with your plan and signs in
-          with the same account. Orchevia hands it work and shows you the results here.
+          Choose a tool to see how to install it. Orchevia uses a small program on your
+          computer called a <strong>CLI</strong>. Found tools are selected for you. You
+          can change this or skip ahead.
         </p>
         <button
           type="button"
@@ -366,27 +412,51 @@ function AiStep({
         {explain && (
           <ul className="wizard-points">
             <li>
-              <strong>You set it up once.</strong> Paste one line in a terminal, sign in,
-              and you never need to open the terminal again.
+              <strong>You stay in control.</strong> Review each command before copying it.
+              Orchevia never installs a tool for you.
             </li>
             <li>
-              <strong>No API keys, no extra bill.</strong> Work counts against your plan,
-              like using the AI’s own app.
+              <strong>Check your plan.</strong> Some tools need a subscription, API key or
+              local model. Your provider’s usage limits and charges apply.
             </li>
             <li>
-              <strong>It stays on your computer.</strong> The CLI talks to your AI;
-              Orchevia keeps your workflows, runs and memory locally.
+              <strong>Know what’s shared.</strong> Workflows and run history stay here. A
+              tool can send prompts and files to its provider.
             </li>
           </ul>
         )}
       </div>
 
-      <div
-        className="choice-grid choice-grid-compact"
-        role="group"
-        aria-label="AI you pay for"
-      >
-        {AI_SUBSCRIPTIONS.map((sub) => {
+      <div className="wizard-ai-search">
+        <input
+          type="search"
+          className="input"
+          aria-label="Find an AI tool"
+          placeholder="Search by name, like ChatGPT, Codex or Ollama"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+          }}
+        />
+        <button
+          className="btn btn-inline"
+          type="button"
+          aria-expanded={more}
+          onClick={() => {
+            setQuery('');
+            setMore(!more);
+          }}
+        >
+          {more ? 'Show fewer' : `All ${String(AI_SUBSCRIPTIONS.length)} tools`}
+        </button>
+      </div>
+      {visible.length === 0 && (
+        <p className="field-hint">
+          No match. Add your own tool in Settings → AI agents → Custom CLI.
+        </p>
+      )}
+      <div className="choice-grid choice-grid-compact" role="group" aria-label="AI tools">
+        {visible.map((sub) => {
           const cli = subscriptionCli(sub);
           const ready = installed(cli.toolId);
           return (
@@ -396,6 +466,7 @@ function AiStep({
               className="choice-card"
               aria-pressed={chosen.includes(sub.id)}
               onClick={() => {
+                setStatus('');
                 onChange(toggled(chosen, sub.id));
               }}
             >
@@ -403,7 +474,7 @@ function AiStep({
                 <strong>{sub.label}</strong>
                 <span>{sub.plans}</span>
               </span>
-              {ready && <span className="status-pill status-succeeded">Ready</span>}
+              {ready && <span className="status-pill status-succeeded">Found</span>}
             </button>
           );
         })}
@@ -411,18 +482,23 @@ function AiStep({
 
       {chosen.length === 0 && (
         <p className="field-hint">
-          Pick the AI you pay for. None yet? Claude (Pro) and ChatGPT (Plus) work best
-          with Orchevia and include their CLI. You can also skip this and add one later in
-          Settings → AI agents, where {String(CUSTOM_CLI_PRESETS.length)} more CLIs are
-          ready to use.
+          No AI yet? You can try the First Workflow on the Ready step and add a tool later
+          in Settings → AI agents.
         </p>
       )}
 
+      {status && (
+        <p role="status" className="field-hint">
+          {status}
+        </p>
+      )}
       <div className="wizard-cli-list">
         {AI_SUBSCRIPTIONS.filter((sub) => chosen.includes(sub.id)).map((sub) => {
           const cli = subscriptionCli(sub);
           const ready = installed(cli.toolId);
           const needsNode = cli.install.startsWith('npm ');
+          const command = installIsCommand(cli.install);
+          const login = /`([^`]+)`/.exec(cli.signIn)?.[1];
           return (
             <section
               key={sub.id}
@@ -431,7 +507,7 @@ function AiStep({
             >
               <div className="wizard-card-head">
                 <h3 id={`setup-cli-${sub.id}`}>
-                  {sub.label}: {cli.name}
+                  {sub.label === cli.name ? cli.name : `${sub.label}: ${cli.name}`}
                 </h3>
                 <span
                   className={`status-pill ${ready ? 'status-succeeded' : 'status-paused'}`}
@@ -441,31 +517,41 @@ function AiStep({
               </div>
               {ready ? (
                 <p className="field-hint">
-                  Found on this computer. If you have never used it, sign in once:{' '}
-                  {rich(cli.signIn)}
+                  Found on this computer. Access hasn’t been checked. {rich(cli.signIn)}
                 </p>
               ) : (
                 <ol className="wizard-steps wizard-steps-big">
-                  <li>{OPEN_TERMINAL}</li>
-                  <li>
-                    Paste this line and press Return:
-                    <div className="wizard-command">
-                      <code>{cli.install}</code>
-                      <CopyButton
-                        className="btn btn-ghost btn-inline"
-                        text={cli.install}
-                      />
-                    </div>
-                    {needsNode && (
-                      <span className="field-hint">
-                        Needs Node.js: if the terminal says “npm: command not found”,
-                        install the LTS version from nodejs.org first.
-                      </span>
-                    )}
-                  </li>
-                  <li>Sign in: {rich(cli.signIn)}</li>
+                  {command && <li>{OPEN_TERMINAL}</li>}
+                  {command ? (
+                    <li>
+                      Review this command, then paste it and press Return.
+                      <div className="wizard-command">
+                        <code>{cli.install}</code>
+                        <CopyButton
+                          className="btn btn-ghost btn-inline"
+                          text={cli.install}
+                        />
+                      </div>
+                      {needsNode && (
+                        <span className="field-hint">
+                          Needs Node.js: if the terminal says “npm: command not found”,
+                          install the LTS version from nodejs.org first.
+                        </span>
+                      )}
+                    </li>
+                  ) : (
+                    <li>{rich(cli.install)}</li>
+                  )}
+                  <li>{rich(cli.signIn)}</li>
                   <li>Come back here and choose Check again.</li>
                 </ol>
+              )}
+              {login && (
+                <CopyButton
+                  className="btn btn-inline btn-ghost"
+                  text={login}
+                  label={`Copy “${login}”`}
+                />
               )}
             </section>
           );
@@ -494,6 +580,7 @@ function AiStep({
 // --------------------------------------------------------------- Your setup
 
 export interface SetupResult {
+  drafter: string | undefined;
   profiles: string[];
   workflows: { id: string; name: string }[];
   problems: string[];
@@ -512,7 +599,13 @@ export interface SetupStepApi {
 
 function SetupStep({
   profile,
-  subscriptions,
+  subs,
+  explicitTools,
+  preferred,
+  setPreferred,
+  profileAdapters,
+  preset,
+  recs,
   templatesPicked,
   onTemplates,
   ideasPicked,
@@ -524,11 +617,18 @@ function SetupStep({
   repoDir,
   onRepoDir,
   onEditWork,
+  onEditAi,
   onMessage,
   apiRef,
 }: {
   profile: PersonalProfile;
-  subscriptions: string[];
+  subs: AiSubscription[];
+  explicitTools: boolean;
+  preferred: string;
+  setPreferred: (value: string) => void;
+  profileAdapters: AdapterKind[];
+  preset: (typeof CUSTOM_CLI_PRESETS)[number] | undefined;
+  recs: ReturnType<typeof recommendFor>;
   templatesPicked: string[];
   onTemplates: (ids: string[]) => void;
   ideasPicked: string[];
@@ -542,6 +642,7 @@ function SetupStep({
   repoDir: string;
   onRepoDir: (dir: string) => void;
   onEditWork: () => void;
+  onEditAi: () => void;
   onMessage: OnMessage;
   /** Filled in on every render for the wizard's Next button. */
   apiRef?: React.RefObject<SetupStepApi | null>;
@@ -549,10 +650,9 @@ function SetupStep({
   const profiles = useAppStore((s) => s.profiles);
   const tools = useAppStore((s) => s.tools);
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
-  const refreshAll = useAppStore((s) => s.refreshAll);
+  const refreshProfiles = useAppStore((s) => s.refreshProfiles);
   const refreshWorkflows = useAppStore((s) => s.refreshWorkflows);
 
-  const recs = useMemo(() => recommendFor(profile), [profile]);
   const offered = recs.templates
     .map((id) => builtinTemplates.find((t) => t.id === id))
     .filter((t): t is NonNullable<typeof t> => t !== undefined);
@@ -560,44 +660,25 @@ function SetupStep({
 
   const installed = (toolId: string): boolean =>
     tools.some((t) => t.id === toolId && t.installed);
-  const subs = AI_SUBSCRIPTIONS.filter((s) => subscriptions.includes(s.id));
-  // Of the More-CLIs AIs chosen (Copilot, Cursor…), one found here first.
-  const chosenPresets = subs.flatMap((s) => {
-    const found = CUSTOM_CLI_PRESETS.find((p) => p.id === s.preset);
-    return found === undefined ? [] : [found];
-  });
-  const preset =
-    chosenPresets.find((p) => installed(presetToolId(p))) ?? chosenPresets[0];
-  // CLIs the person pays for and has here first; when none of those is here
-  // (a chosen More-CLIs one such as Copilot counts), other built-in CLIs
-  // found here that no subscription covers (OpenCode, Gemini CLI); then the
-  // ones they pay for but have not installed yet.
-  const covered = new Set(AI_SUBSCRIPTIONS.map((s) => s.adapter));
-  const chosenHere = subs.flatMap((s) =>
-    s.adapter !== undefined && installed(s.adapter) ? [s.adapter] : [],
-  );
-  const presetHere = preset !== undefined && installed(presetToolId(preset));
-  const adapters = unique<AdapterKind>([
-    ...chosenHere,
-    ...(chosenHere.length > 0 || presetHere
-      ? []
-      : BUILTIN_ADAPTERS.filter((a) => !covered.has(a) && installed(a))),
-    ...subs.flatMap((s) => (s.adapter !== undefined ? [s.adapter] : [])),
-  ]);
-  // Profiles go on CLIs found here, so the workflows added now can run; a CLI
-  // that is only paid for counts when none is installed yet (Claude Code when
-  // nothing is chosen at all).
-  const ready = adapters.filter((a) => installed(a));
-  const profileAdapters: AdapterKind[] =
-    ready.length > 0
-      ? ready
-      : presetHere
-        ? []
-        : adapters.length > 0
-          ? adapters
-          : preset !== undefined
-            ? []
-            : ['claude'];
+  const toolIds = new Set<string>(preset ? [presetToolId(preset)] : profileAdapters);
+  // Suggested tools are where new helpers go. Existing helpers remain
+  // eligible on every selected tool unless one was explicitly preferred.
+  const selectedIds = preferred
+    ? toolIds
+    : new Set(subs.map((sub) => subscriptionCli(sub).toolId));
+  const known =
+    toolIds.size === 0
+      ? profiles
+      : profiles.filter((p) => {
+          // Recognize a preset by filename, including paths and aliases. This
+          // identifies the tool without claiming a pinned path was detected.
+          const custom = p.adapter === 'custom' ? profilePreset(p) : undefined;
+          const id = custom ? presetToolId(custom) : p.adapter;
+          return (
+            selectedIds.has(id) &&
+            (!installed(id) || profileInstalled(p, tools) !== false)
+          );
+        });
   const roles = unique<WellKnownRole>([
     ...recs.profileRoles,
     ...picked.flatMap((t) =>
@@ -616,25 +697,46 @@ function SetupStep({
     .filter((l): l is string => l !== undefined);
 
   const needsRepo = picked.some(templateNeedsRepository);
-  // Helpers still to create: the chips marked new below.
-  const newHelpers = roles.filter((role) => !profiles.some((p) => p.role === role));
+  // Keep the preview and the save operation on exactly the same list.
+  const taken = [...profiles];
+  const newHelpers = profilesToCreate(
+    known,
+    profileAdapters,
+    roles.filter(
+      (role) =>
+        !known.some((p) => p.role === role && profileInstalled(p, tools) !== false),
+    ),
+    preset ? profileFromPreset(preset, tools) : undefined,
+  ).map((item) => {
+    const named = withUniqueName(item, taken);
+    taken.push(named);
+    return named;
+  });
+  const needsInstall = [...toolIds].some((id) => !installed(id));
   const nothingPicked = picked.length === 0 && ideasPicked.length === 0;
   const runSetUp = async (): Promise<boolean> => {
     if (busy) return true;
     onBusy(true);
     const backend = getBackend();
     try {
-      const made = profilesToCreate(
-        profiles,
-        profileAdapters,
-        roles,
-        profileAdapters.length === 0 && preset !== undefined
-          ? profileFromPreset(preset, tools)
-          : undefined,
-      );
+      const made = newHelpers;
       for (const item of made) await backend.saveAgentProfile(item);
-      await refreshAll();
-      const roleMap = await backend.roleMapDefault();
+      if (made.length > 0) await refreshProfiles();
+      const defaults = await backend.roleMapDefault();
+      const chosen = [...known, ...made];
+      // Preserve existing defaults on the selected tools. A different
+      // provider must not take over a new workflow silently.
+      const ids = new Set(chosen.map((p) => p.id));
+      const roleMap =
+        !explicitTools || toolIds.size === 0
+          ? defaults
+          : resolveRoleDefaults(
+              chosen,
+              Object.fromEntries(
+                Object.entries(defaults).filter(([, id]) => ids.has(id)),
+              ),
+              (p) => profileInstalled(p, tools) !== false,
+            );
       const workflows: SetupResult['workflows'] = [];
       const problems: string[] = [];
       // Pressing again (or after an error) never adds a second copy.
@@ -689,12 +791,21 @@ function SetupStep({
         serializePersonalProfile({ ...profile, ideas: ideasPicked }),
       );
       await refreshWorkflows();
-      onResult({ profiles: made.map((p) => p.name), workflows, problems });
+      onResult({
+        drafter: toolIds.size > 0 ? roleMap.workflowGenerator : undefined,
+        profiles: made.map((p) => p.name),
+        workflows,
+        problems,
+      });
       // Keep the ticks on what was set up, not on the next suggestions.
       onTemplates(picked.map((t) => t.id));
       const parts = [
-        made.length > 0 ? `${String(made.length)} AI helpers` : null,
-        workflows.length > 0 ? `${String(workflows.length)} workflows` : null,
+        made.length > 0
+          ? `${String(made.length)} AI helper${made.length === 1 ? '' : 's'}`
+          : null,
+        workflows.length > 0
+          ? `${String(workflows.length)} workflow${workflows.length === 1 ? '' : 's'}`
+          : null,
         foldersSet > 0
           ? `the project folder to ${String(foldersSet)} code workflow${foldersSet === 1 ? '' : 's'}`
           : null,
@@ -710,7 +821,7 @@ function SetupStep({
     } catch (err) {
       onMessage(errorMessage(err), 'error');
       // What did save is listed now, so trying again adds only the rest.
-      await refreshAll().catch(() => undefined);
+      await refreshProfiles().catch(() => undefined);
       return false;
     } finally {
       onBusy(false);
@@ -745,32 +856,117 @@ function SetupStep({
 
       <section className="wizard-block" aria-labelledby="setup-helpers-title">
         <h3 id="setup-helpers-title">AI helpers</h3>
-        <p className="field-hint">
-          Each helper is your AI with a job. They run on {runsOn}; change any of them
-          later in Settings → AI agents.
-        </p>
-        <ul className="helper-chips">
-          {roles.map((role) => {
-            const have = profiles.some((p) => p.role === role);
-            return (
-              <li
-                key={role}
-                className={have ? 'is-have' : undefined}
-                title={ROLE_PURPOSES[role]}
-              >
-                <Icon name={have ? 'check' : 'plus'} size={14} />
-                {ROLE_LABELS[role]}
-                <span className="sr-only">{have ? ' (already set up)' : ' (new)'}</span>
-              </li>
-            );
-          })}
-        </ul>
+        {subs.length > 1 && (
+          <label className="field">
+            Use for these helpers
+            <select
+              className="input"
+              value={preferred}
+              disabled={busy}
+              onChange={(e) => setPreferred(e.target.value)}
+            >
+              <option value="">Suggested tools{preferred ? '' : ` · ${runsOn}`}</option>
+              {subs.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {subscriptionCli(sub).name}
+                  {installed(subscriptionCli(sub).toolId) ? '' : ' · not found'}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {toolIds.size === 0 ? (
+          <p className="field-hint">
+            No new AI helpers will be created.{' '}
+            {profiles.length === 0
+              ? 'Try the First Workflow on Ready, or choose an AI to run steps that need one.'
+              : 'Your existing profiles are still available.'}{' '}
+            <button
+              className="btn btn-inline btn-ghost"
+              type="button"
+              disabled={busy}
+              onClick={onEditAi}
+            >
+              Choose an AI
+            </button>
+          </p>
+        ) : (
+          <p className="field-hint">
+            Each helper is your AI with a job. New helpers use <strong>{runsOn}</strong>.
+            You can change them in Settings → AI agents.
+            {needsInstall && (
+              <>
+                {' '}
+                This tool hasn’t been found. You can save helpers now and install it
+                before running.{' '}
+                <button
+                  type="button"
+                  className="btn btn-inline btn-ghost"
+                  disabled={busy}
+                  onClick={onEditAi}
+                >
+                  Show install steps
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {preset?.textOnly && (
+          <p className="field-hint">
+            This preset works with text. Start by pasting notes, with no files, web
+            searches or connected apps needed.
+          </p>
+        )}
+        {(toolIds.size > 0 || profiles.length > 0) && (
+          <>
+            <ul className="helper-chips">
+              {roles.map((role) => {
+                if (
+                  !newHelpers.some((p) => p.role === role) &&
+                  !known.some((p) => p.role === role)
+                )
+                  return null;
+                const have = !newHelpers.some((p) => p.role === role);
+                return (
+                  <li
+                    key={role}
+                    className={have ? 'is-have' : undefined}
+                    title={ROLE_PURPOSES[role]}
+                  >
+                    <Icon name={have ? 'check' : 'plus'} size={14} />
+                    {ROLE_LABELS[role]}
+                    <span className="sr-only">
+                      {have ? ' (already set up)' : ' (new)'}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <details className="wizard-helper-plan">
+              <summary>What will each helper do?</summary>
+              {roles.map((role) => {
+                const helpers = [...known, ...newHelpers].filter((p) => p.role === role);
+                return helpers.length ? (
+                  <div key={role}>
+                    <strong>{ROLE_LABELS[role]}</strong>
+                    <span>
+                      {ROLE_PURPOSES[role]}{' '}
+                      <small>{helpers.map((p) => p.name).join(', ')}</small>
+                    </span>
+                  </div>
+                ) : null;
+              })}
+            </details>
+          </>
+        )}
       </section>
 
       {offered.length > 0 && (
         <section className="wizard-block" aria-labelledby="setup-ready-title">
           <h3 id="setup-ready-title">Ready-made workflows</h3>
-          <p className="field-hint">Added now, ready to run. No AI time to set up.</p>
+          <p className="field-hint">
+            Add these now. Review required tools and inputs before running.
+          </p>
           <div className="pick-list">
             {offered.map((template) => (
               <label key={template.id} className="pick-row">
@@ -842,8 +1038,8 @@ function SetupStep({
           </span>
           <span>
             <strong>Recommended: create your AI helpers now.</strong> You picked no
-            workflow yet, and that is fine. With your helpers ready, anything you add
-            later, from Templates, a file or a draft, runs straight away.
+            workflow yet, and that is fine. You can use your helpers later in a template
+            or a new draft.
           </span>
         </div>
       )}
@@ -854,14 +1050,18 @@ function SetupStep({
             ? 'Setting up…'
             : result !== null
               ? 'Set up again'
-              : nothingPicked
-                ? 'Create my AI helpers'
-                : 'Set it up'}
+              : nothingPicked && newHelpers.length === 0
+                ? 'Save my choices'
+                : nothingPicked
+                  ? 'Create my AI helpers'
+                  : 'Set it up'}
         </button>
         {result !== null && (
           <span className="field-hint" role="status">
-            ✓ {String(result.workflows.length)} workflows and{' '}
-            {String(result.profiles.length)} helpers added
+            ✓ {String(result.workflows.length)} workflow
+            {result.workflows.length === 1 ? '' : 's'} and{' '}
+            {String(result.profiles.length)} helper
+            {result.profiles.length === 1 ? '' : 's'} added
           </span>
         )}
       </div>
@@ -1192,7 +1392,11 @@ function ReadyStep({
   const [goal, setGoal] = useState('');
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState(false);
-  const canDraft = profiles.length > 0;
+  const tools = useAppStore((s) => s.tools);
+  const chosen = profiles.find((p) => p.id === result?.drafter);
+  const drafter =
+    chosen && profileInstalled(chosen, tools) !== false ? chosen : undefined;
+  const canDraft = profiles.some((p) => profileInstalled(p, tools) !== false);
 
   const open = (id: string): void => {
     void onDone().then((done) => {
@@ -1223,7 +1427,11 @@ function ReadyStep({
     if (trimmed === '') return;
     void onDone().then((done) => {
       if (!done) return;
-      setPendingIntent({ kind: 'generate', goal: trimmed });
+      setPendingIntent({
+        kind: 'generate',
+        goal: trimmed,
+        ...(drafter ? { profileId: drafter.id } : {}),
+      });
       setView('workflows');
     });
   };
@@ -1279,6 +1487,33 @@ function ReadyStep({
       <div className="wizard-start-grid">
         <section className="tool-card wizard-card" aria-labelledby="setup-goal-title">
           <h3 id="setup-goal-title">Describe something else</h3>
+          {chosen && (
+            <p className="field-hint">
+              {drafter
+                ? `Draft with ${drafter.name}. You can change it before generating.`
+                : canDraft
+                  ? `${chosen.name} wasn’t found. Choose another helper on the draft screen or go back to Your AI to install it.`
+                  : `Install the tool for ${chosen.name} on Your AI, then choose Check again.`}
+            </p>
+          )}
+          {canDraft ? (
+            <button
+              className="btn btn-inline btn-ghost"
+              type="button"
+              onClick={() =>
+                setGoal(
+                  'Ask me for my meeting notes. Turn them into a friendly follow-up email and an action list with owners and dates. Flag missing details and let me review the draft without sending it.',
+                )
+              }
+            >
+              Try meeting notes → follow-up email
+            </button>
+          ) : chosen ? null : (
+            <p className="field-hint">
+              Choose a tool on Your AI and create helpers on Your setup to draft your own
+              workflow.
+            </p>
+          )}
           <label className="sr-only" htmlFor="setup-goal">
             What you want done
           </label>
@@ -1401,17 +1636,36 @@ export function OnboardingWizard({
   const subscriptions =
     pickedSubs ??
     AI_SUBSCRIPTIONS.filter((s) => installed(subscriptionCli(s).toolId)).map((s) => s.id);
-  const recs = useMemo(() => recommendFor(profile), [profile]);
+  const subs = AI_SUBSCRIPTIONS.filter((s) => subscriptions.includes(s.id));
+  // Prefer detected choices. A person with several tools can also pick
+  // one for these helpers, without changing their saved defaults.
+  const [preferred, setPreferred] = useState('');
+  const ready = subs.filter((sub) => installed(subscriptionCli(sub).toolId));
+  const pool = ready.length > 0 ? ready : subs;
+  const selected = subs.find((sub) => sub.id === preferred);
+  const featured = pool.filter((sub) => FEATURED_AI.includes(sub));
+  const candidates = selected ? [selected] : featured.length > 0 ? featured : pool;
+  const profileAdapters: AdapterKind[] = candidates.flatMap((s) =>
+    s.adapter ? [s.adapter] : [],
+  );
+  const preset =
+    profileAdapters.length === 0
+      ? CUSTOM_CLI_PRESETS.find((p) => p.id === candidates[0]?.preset)
+      : undefined;
+  const textOnly = preset?.textOnly === true;
+  const recs = useMemo(() => recommendFor(profile, textOnly), [profile, textOnly]);
+  const [textTemplates, setTextTemplates] = useState<string[] | null>(null);
+  const [textIdeas, setTextIdeas] = useState<string[] | null>(null);
   const names = new Set(workflows.map((w) => w.name));
   const templates =
-    pickedTemplates ??
+    (textOnly ? textTemplates : pickedTemplates) ??
     recs.templates
       .filter((id) => {
         const template = builtinTemplates.find((t) => t.id === id);
         return template !== undefined && !names.has(template.name);
       })
       .slice(0, 4);
-  const ideas = pickedIdeas ?? recs.ideas;
+  const ideas = (textOnly ? textIdeas : pickedIdeas) ?? recs.ideas;
 
   const changeProfile = (
     next: PersonalProfile,
@@ -1523,8 +1777,10 @@ export function OnboardingWizard({
         ? 'Create your AI helpers first?'
         : 'Set up what you picked first?',
       message: helpersOnly
-        ? 'Nothing is set up on this step yet. Creating your AI helpers is recommended: any workflow you add later, from Templates, a file or a draft, then runs straight away. Change them any time in Settings → AI agents.'
-        : 'Nothing is set up on this step yet. Setting it up now adds your AI helpers and the workflows you picked, ready to run.',
+        ? 'Nothing is set up on this step yet. Creating your AI helpers is recommended: you can use them in a template or a new draft. Change them any time in Settings → AI agents.'
+        : api.newHelpers === 0
+          ? 'Add the workflows you picked for review. You can connect any missing AI tools before running them.'
+          : 'Add your AI helpers and the workflows you picked for review.',
       confirmLabel: helpersOnly ? 'Create my AI helpers' : 'Set it up',
       cancelLabel: 'Skip for now',
     });
@@ -1580,9 +1836,8 @@ export function OnboardingWizard({
         {current === 'Welcome' && (
           <>
             <p className="wizard-lead">
-              Orchevia turns the AI you already pay for into a team that does your
-              recurring work: it plans, makes, checks and reports back, on a schedule or
-              when you press Run. Everything stays on this computer.
+              Turn a task you repeat into a workflow you can run again. Start with a local
+              example or choose AI helpers for your work.
             </p>
             <ul className="wizard-points">
               <li>
@@ -1591,17 +1846,19 @@ export function OnboardingWizard({
               </li>
               <li>
                 <strong>Use the AI you have.</strong> Claude, ChatGPT, Gemini, Copilot,
-                Cursor and more, with your own sign-in: no API keys, no new bill.
+                Cursor and more. Your provider’s limits and charges apply.
               </li>
               <li>
-                <strong>Get results, not chats.</strong> Each run ends in a short report
-                with tables and the files it made.
+                <strong>See what happened.</strong> Read the result and open any files the
+                workflow made in Runs.
               </li>
             </ul>
             <p className="field-hint">
-              About three minutes. Skip any step: everything can be changed later in
-              Settings.
+              Skip any step and return from Settings whenever you like.
             </p>
+            <button type="button" className="btn" onClick={() => go(6)}>
+              Try a sample without AI
+            </button>
           </>
         )}
 
@@ -1616,17 +1873,29 @@ export function OnboardingWizard({
         )}
 
         {current === 'Your AI' && (
-          <AiStep chosen={subscriptions} onChange={setPickedSubs} />
+          <AiStep
+            chosen={subscriptions}
+            onChange={(next) => {
+              setPickedSubs(next);
+              if (!next.includes(preferred)) setPreferred('');
+            }}
+          />
         )}
 
         {current === 'Your setup' && (
           <SetupStep
             profile={profile}
-            subscriptions={subscriptions}
+            subs={subs}
+            explicitTools={pickedSubs !== null || selected !== undefined}
+            preferred={selected?.id ?? ''}
+            setPreferred={setPreferred}
+            profileAdapters={profileAdapters}
+            preset={preset}
+            recs={recs}
             templatesPicked={templates}
-            onTemplates={setPickedTemplates}
+            onTemplates={textOnly ? setTextTemplates : setPickedTemplates}
             ideasPicked={ideas}
-            onIdeas={setPickedIdeas}
+            onIdeas={textOnly ? setTextIdeas : setPickedIdeas}
             result={result}
             busy={settingUp}
             onBusy={setSettingUp}
@@ -1642,9 +1911,11 @@ export function OnboardingWizard({
                       profiles: [...prev.profiles, ...next.profiles],
                       workflows: [...prev.workflows, ...next.workflows],
                       problems: next.problems,
+                      drafter: next.drafter,
                     },
               );
             }}
+            onEditAi={() => go(2)}
             onEditWork={() => {
               go(1);
             }}

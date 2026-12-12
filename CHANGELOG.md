@@ -16,7 +16,14 @@ All notable changes are recorded here, following
   see trigger values and review risks directly below the schedule.
 - Choose profile speed separately from reasoning effort on supported Claude Code
   and Codex installations. Check availability before requesting Fast.
-- Four templates bring the library to 35. Try **Motif · Local change report**,
+- Search 32 AI tools in setup, copy install and sign-in commands where
+  available, or try a local sample without an account. The wizard offers a
+  text-only starting point for Ollama and LLM.
+- Describe a profile’s specialties with **Best for** and set a preferred
+  profile for any of 11 roles in Playbooks. Review each new AI step and
+  select compatible connected apps in the proposal.
+- Five templates bring the library to 36. Try **Notes to a Follow-up Email**,
+  **Motif · Local change report**,
   **Motif · AI briefing**, **Release highlights** or **Triage a failing build**.
   Microsoft Learn and OpenAI Docs bring the MCP catalog to 76 setups.
 - Release maintainers can opt in to Developer ID signing, notarization and
@@ -24,6 +31,9 @@ All notable changes are recorded here, following
 
 ### Changed
 
+- Setup respects the chosen AI, including custom presets. Missing roles on a
+  custom drafter reuse that profile. A lone connected app is no longer
+  assigned to new ticket and tool steps automatically.
 - Runs lists attributable outputs only. Preview and **Save a copy** use the same
   checks. Explicitly return requested logs, patches, images or JSON files.
 - Drafts and refinements ask for evidence and next actions. Run reports make

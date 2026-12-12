@@ -608,6 +608,7 @@ pub fn builtin_templates() -> Vec<Template> {
         motif(true),
         release_notes(),
         triage_log(),
+        quick_follow_up(),
     ]
 }
 
@@ -737,6 +738,35 @@ fn release_notes() -> Template {
             end(row(3)),
         ],
         edges(&[("start", "commits", None), ("commits", "notes", None), ("notes", "end", None)]),
+    )
+}
+
+/// One text response. No project, file access, app or second AI is required.
+fn quick_follow_up() -> Template {
+    let mut draft = analyst(
+        "draft",
+        row(1),
+        "Draft a follow-up",
+        "Write a short follow-up email in the language of the notes. Include a subject, a friendly recap and a checklist of agreed actions with owners and dates. Flag missing details as unconfirmed. Never invent a commitment. Return the draft as text here. Do not send anything, open files or use external tools.",
+        &[],
+    );
+    draft.config.agent_role = Some("writer".into());
+    if let Some(prompt) = &mut draft.config.prompt {
+        prompt.push_str("\n<notes>\n{{input.notes}}\n</notes>");
+    }
+    template(
+        "quick-follow-up",
+        "Notes to a Follow-up Email",
+        "content",
+        "Paste rough notes and get a draft email with a checklist, owners and dates in Runs. One AI step. No files or connected apps needed.",
+        vec![long_text(
+            "notes",
+            "Your notes",
+            None,
+            "Paste notes you can share with this AI. For example, Alex will confirm the venue by Friday. We still need someone to book lunch.",
+        )],
+        vec![start(), draft, end(row(2))],
+        edges(&[("start", "draft", None), ("draft", "end", None)]),
     )
 }
 
@@ -3668,6 +3698,20 @@ done
     }
 
     #[test]
+    fn follow_up_only_needs_pasted_text_and_one_writer() {
+        let wf = quick_follow_up().workflow;
+        assert_eq!(wf.nodes.len(), 3);
+        assert!(wf.inputs[0].multiline && wf.inputs[0].required);
+        let node = &wf.nodes[1];
+        assert_eq!(node.kind, NodeKind::Agent);
+        assert!(node.config.required_tools.is_empty());
+        assert_eq!(node.config.agent_role.as_deref(), Some("writer"));
+        let prompt = node.config.prompt.as_ref().unwrap();
+        assert!(prompt.contains("{{input.notes}}") && prompt.contains("Do not send"));
+        assert!(!prompt.contains("repository"));
+    }
+
+    #[test]
     fn work_beyond_code_uses_its_own_roles() {
         let role_of = |template: &str, node: &str| {
             builtin_templates()
@@ -3813,7 +3857,7 @@ done
                 template.id
             );
         }
-        assert_eq!(builtin_templates().len(), 35);
+        assert_eq!(builtin_templates().len(), 36);
     }
 
     #[test]

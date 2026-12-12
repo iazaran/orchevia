@@ -68,6 +68,14 @@ Check that the run waits after printing `Hello from Orchevia`, succeeds after
 **Approve & continue**, and shows `Approval received` when you select
 **Open full report** above the Report preview.
 
+**Personal setup and draft review.** Start with no tools selected and
+confirm setup adds no AI profiles. Select a CLI in **Your AI**, install and
+sign in separately, then use **Check again**. Verify a helper with **Check
+setup**. Try **Notes to a Follow-up Email** with fictional notes and check
+the step response. Name a writer in a new draft, switch profiles and verify
+the selection in the saved workflow. With one unrelated app connected,
+confirm that a ticket step stays unassigned.
+
 **Run files.** In a disposable step folder, create `summary.json` and print
 `Output: summary.json` on a line of its own. During the run also make a
 clipboard screenshot, a queue file, scratch patches and a bare Git clone.

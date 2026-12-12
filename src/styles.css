@@ -8280,3 +8280,64 @@ details[open] > .gen-summary::after {
     animation: none !important;
   }
 }
+
+.wizard-ai-search {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 14px 0;
+}
+.wizard-ai-search input {
+  min-width: 0;
+  flex: 1;
+}
+.wizard-helper-plan {
+  font-size: 13px;
+  margin-top: 10px;
+}
+.wizard-helper-plan > summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.wizard-helper-plan > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 25%) 1fr;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.wizard-helper-plan small {
+  display: block;
+  color: var(--text-2);
+}
+
+.draft-binding {
+  display: grid;
+  grid-template-columns: minmax(90px, 25%) minmax(0, 1fr);
+  align-items: center;
+  gap: 5px 12px;
+  margin: 8px 0 3px;
+}
+.draft-binding .select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.draft-binding .field-label {
+  margin: 0;
+  font-size: 12px;
+}
+.draft-binding small {
+  grid-column: 1/-1;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.draft-binding .draft-warning {
+  color: var(--warning, var(--text));
+}
+@media (max-width: 640px) {
+  .draft-binding {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

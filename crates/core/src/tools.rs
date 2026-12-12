@@ -89,20 +89,43 @@ const CLI_PRESETS_JSON: &str = include_str!("../../../src/lib/cli-presets.json")
 pub const CLI_PRESET_PREFIX: &str = "cli-";
 
 #[derive(Deserialize)]
-struct CliPresetEntry {
+pub(crate) struct CliPresetEntry {
     id: String,
     name: String,
     executable: String,
     #[serde(default)]
     alternatives: Vec<String>,
+    #[serde(default, rename = "textOnly")]
+    pub(crate) text_only: bool,
+}
+
+impl CliPresetEntry {
+    pub(crate) fn matches(&self, exe: &str) -> bool {
+        let name = exe
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let program = [".exe", ".cmd", ".bat"]
+            .into_iter()
+            .find_map(|suffix| name.strip_suffix(suffix))
+            .unwrap_or(&name);
+        self.executable == program || self.alternatives.iter().any(|alt| alt == program)
+    }
+    pub(crate) fn label(&self) -> &str {
+        &self.name
+    }
+}
+
+pub(crate) fn cli_presets() -> Vec<CliPresetEntry> {
+    serde_json::from_str(CLI_PRESETS_JSON).unwrap_or_default()
 }
 
 /// The preset CLIs, looked up on `PATH` so Agents offers only the ones
 /// installed here (v0.5.3). They are never started to read a version: some
 /// update themselves or open a session when run.
 pub(crate) fn cli_preset_tools() -> Vec<ToolDefinition> {
-    serde_json::from_str::<Vec<CliPresetEntry>>(CLI_PRESETS_JSON)
-        .unwrap_or_default()
+    cli_presets()
         .into_iter()
         .map(|preset| ToolDefinition {
             id: format!("{CLI_PRESET_PREFIX}{}", preset.id),

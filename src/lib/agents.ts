@@ -120,6 +120,8 @@ export interface CustomCliPreset {
   alternatives: string[];
   extraArgs: string[];
   install: string;
+  setup: string;
+  textOnly?: boolean;
   /** What the preset does and anything to know before the first run. */
   notes: string;
 }
@@ -131,6 +133,18 @@ export const CUSTOM_CLI_PRESETS: CustomCliPreset[] = cliPresets;
 /** The detected-tool id of a preset (Rust `cli_preset_tools`). */
 export function presetToolId(preset: CustomCliPreset): string {
   return `${CLI_PRESET_TOOL_PREFIX}${preset.id}`;
+}
+export function profilePreset(profile: AgentProfile): CustomCliPreset | undefined {
+  const program = programName(effectiveExecutable(profile));
+  return program === undefined
+    ? undefined
+    : CUSTOM_CLI_PRESETS.find(
+        (p) => p.executable === program || p.alternatives.includes(program),
+      );
+}
+
+export function installIsCommand(install: string): boolean {
+  return /^(?:npm|curl|python|uv) /.test(install);
 }
 export const CLI_PRESET_TOOL_PREFIX = 'cli-';
 
@@ -503,6 +517,8 @@ export interface AgentProfile {
   workingDir?: string | undefined;
   defaultTimeoutSecs: number;
   role?: string | undefined;
+  /** Optional task preference included in generator context. */
+  bestFor?: string | undefined;
   /** Absent reads as `appDefault` (the app-wide agent permission setting). */
   permissionLevel?: PermissionLevel | undefined;
   /** Claude Code allow rules, used at the `allowedTools` level. */
@@ -1136,6 +1152,15 @@ export function speedIssue(profile: AgentProfile): string | null {
 export function validateProfile(profile: AgentProfile): string[] {
   const errors: string[] = [];
   if (profile.name.trim() === '') errors.push('Profile name must not be empty.');
+  const hint = profile.bestFor ?? '';
+  if (
+    Array.from(hint).length > 160 ||
+    /[\p{Cc}\u2028\u2029]|(?:api[-_ ]?key|password|secret|token)\s*[:=]|bearer \s*\S{16,}/iu.test(
+      hint,
+    ) ||
+    hint.split(/\s+/u).some((word) => word.length >= 19 && /^[^a-z0-9]*sk-/i.test(word))
+  )
+    errors.push('Best for must be one line up to 160 characters, without credentials.');
   if (profile.id.trim() === '') errors.push('Profile id must not be empty.');
   if (
     !Number.isInteger(profile.defaultTimeoutSecs) ||

@@ -4308,7 +4308,7 @@ class MockBackend implements Backend {
       )
         continue;
       const role =
-        /^role\.(planning|implementation|fastReview|deepReview|workflowGenerator)\.profile$/.exec(
+        /^role\.(planning|implementation|fastReview|deepReview|writer|researcher|analyst|designer|workflowAssistance|generalPurpose|workflowGenerator)\.profile$/.exec(
           p.key,
         )?.[1];
       if (role) roles[role] = p.value;

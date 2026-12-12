@@ -3410,6 +3410,7 @@ mod tests {
             executable: None,
             model: Some("opus".to_string()),
             effort: None,
+            best_for: None,
             speed: None,
             extra_args: vec![],
             skills: vec![],
@@ -3427,7 +3428,19 @@ mod tests {
             .expect("get")
             .expect("exists");
         assert_eq!(fetched, profile);
-        assert_eq!(db.list_agent_profiles().expect("list").len(), 1);
+        // Older definitions have no bestFor field. Saving a specialty on one
+        // of those profiles should make it available after the next reload.
+        assert!(fetched.best_for.is_none());
+        let updated = AgentProfile {
+            best_for: Some("Release notes in English and French".into()),
+            ..fetched
+        };
+        db.upsert_agent_profile(&updated).expect("save specialty");
+        assert_eq!(
+            db.get_agent_profile("prof-1").expect("reload").as_ref(),
+            Some(&updated)
+        );
+        assert_eq!(db.list_agent_profiles().expect("list"), vec![updated]);
         assert!(db.delete_agent_profile("prof-1").expect("delete"));
         assert!(db.get_agent_profile("prof-1").expect("get").is_none());
     }
@@ -3445,6 +3458,7 @@ mod tests {
             executable: None,
             model: None,
             effort: None,
+            best_for: None,
             speed: None,
             extra_args: vec![],
             skills: vec![],
@@ -3510,6 +3524,7 @@ mod tests {
             executable: None,
             model: None,
             effort: None,
+            best_for: None,
             speed: None,
             extra_args: vec![],
             skills: vec![],
@@ -3558,6 +3573,7 @@ mod tests {
             executable: None,
             model: None,
             effort: None,
+            best_for: None,
             speed: None,
             extra_args: vec![],
             skills: vec![],

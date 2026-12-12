@@ -887,7 +887,10 @@ it('sets up a profile on a CLI picked without one, and remembers the pick', asyn
     workflows: [],
     activeWorkflowId: null,
     profiles: [claude],
-    tools: [{ id: 'codex', displayName: 'Codex', installed: true }],
+    tools: [
+      { id: 'codex', displayName: 'Codex', installed: true },
+      { id: 'claude', displayName: 'Claude Code', installed: true },
+    ],
     overlayRunId: null,
     overlayWorkflow: null,
     validation: [],
@@ -922,4 +925,290 @@ it('sets up a profile on a CLI picked without one, and remembers the pick', asyn
   render(<WorkflowsView />);
   await user.click(screen.getByRole('button', { name: /Generate/ }));
   expect(screen.getByLabelText('Who drafts it')).toHaveValue(`profile:${made?.id ?? ''}`);
+});
+
+async function reviewPersonalDraft(): Promise<{
+  backend: ReturnType<typeof __setMockBackendForTests>;
+  user: ReturnType<typeof userEvent.setup>;
+  writer: ReturnType<typeof createDefaultProfile>;
+  drafter: ReturnType<typeof createDefaultProfile>;
+  tracker: Awaited<
+    ReturnType<ReturnType<typeof __setMockBackendForTests>['saveMcpServer']>
+  >;
+  wf: ReturnType<typeof createEmptyWorkflow>;
+}> {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const drafter = await backend.saveAgentProfile({
+    ...createDefaultProfile('custom'),
+    name: 'My local helper',
+    executable: 'ollama',
+    role: 'workflowGenerator',
+    extraArgs: ['run', 'example'],
+  });
+  const writer = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'French writer',
+    bestFor: 'Customer emails in French',
+    role: 'writer',
+    permissionLevel: 'fullAccess',
+  });
+  const tracker = await backend.saveMcpServer({
+    id: 'tickets',
+    name: 'Work Jira',
+    enabled: true,
+    command: 'jira',
+    args: [],
+  });
+  const other = await backend.saveMcpServer({ ...tracker, id: 'search', name: 'Search' });
+  const wf = createEmptyWorkflow('Weekly notes');
+  const position = { x: 0, y: 100 };
+  wf.nodes.push(
+    {
+      id: 'notes',
+      type: 'agent',
+      label: 'Summarize',
+      position,
+      config: { prompt: 'Summarize', agentRole: 'researcher', sessionGroup: 'notes' },
+    },
+    {
+      id: 'reply',
+      type: 'agent',
+      label: 'Write',
+      position,
+      config: { prompt: 'Write', agentRole: 'writer' },
+    },
+    {
+      id: 'ticket',
+      type: 'ticket',
+      label: 'Read',
+      position,
+      config: { ticketKey: 'ENG-1' },
+    },
+    {
+      id: 'files',
+      type: 'mcp',
+      label: 'Browse',
+      position,
+      config: { mcpTool: 'list_files' },
+    },
+  );
+  const proposal = {
+    ...emptyPreview(wf),
+    unmappedRoles: ['researcher', 'writer'],
+    blocking: [
+      "Role 'researcher' has no Agent Profile mapping.",
+      "Role 'writer' has no Agent Profile mapping.",
+    ],
+    mcpTools: { tickets: ['jira_get_issue'], search: ['search_pages'] },
+    setupNeeded: ['Connect ticket', 'Connect files'],
+    issues: [
+      {
+        code: 'ticket-server-required',
+        nodeId: 'ticket',
+        message: 'Connect ticket',
+        severity: 'error' as const,
+      },
+      {
+        code: 'mcp-server-required',
+        nodeId: 'files',
+        message: 'Connect files',
+        severity: 'error' as const,
+      },
+    ],
+  };
+  vi.spyOn(backend, 'generateWorkflow').mockResolvedValue(proposal);
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [writer, drafter],
+    tools: [{ id: 'cli-ollama', displayName: 'Ollama', installed: true }],
+    preferences: [],
+    mcpServers: [tracker, other],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  expect(screen.getByLabelText('Who drafts it')).toHaveValue(`profile:${drafter.id}`);
+  await user.type(
+    screen.getByLabelText('Describe what you want to do'),
+    'Write an email',
+  );
+  await user.click(
+    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
+      'button',
+      { name: '✦ Generate' },
+    ),
+  );
+  await screen.findByLabelText('AI helper for Write');
+  return { backend, user, writer, drafter, tracker, wf };
+}
+it('reviews the actual custom helper and only explicitly chosen, compatible apps before saving', async () => {
+  const { backend, user, writer, drafter, tracker, wf } = await reviewPersonalDraft();
+  const helper = screen.getByLabelText('AI helper for Write');
+  expect(helper).toHaveValue(drafter.id);
+  await user.selectOptions(helper, writer.id);
+  expect(screen.getByText('Customer emails in French')).toBeVisible();
+  expect(screen.getByText(/Full access ·/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Reset choice for Write' }));
+  expect(helper).toHaveValue(drafter.id);
+  await user.selectOptions(helper, writer.id);
+  const app = screen.getByLabelText('App for Read');
+  expect(app).toHaveValue('');
+  expect(within(app).queryByRole('option', { name: /Search/ })).toBeNull();
+  expect(screen.getByLabelText('App for Browse')).toBeDisabled();
+  await user.selectOptions(app, tracker.id);
+  expect(screen.queryByText('Connect ticket')).toBeNull();
+  expect(screen.getByText('Connect files')).toBeVisible();
+  await user.click(screen.getByText('Exact draft (JSON)'));
+  expect(screen.getByText(/"mcpServerId": "tickets"/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Generate workflow' })).toBeNull(),
+  );
+  const saved = (await backend.getWorkflow(wf.id))?.definition.nodes;
+  expect(saved?.find((n) => n.id === 'notes')?.config).toEqual({
+    agentProfileId: drafter.id,
+    prompt: 'Summarize',
+  });
+  expect(saved?.find((n) => n.id === 'reply')?.config.agentProfileId).toBe(writer.id);
+  expect(saved?.find((n) => n.id === 'ticket')?.config.mcpServerId).toBe(tracker.id);
+  expect(saved?.find((n) => n.id === 'files')?.config.mcpServerId).toBeUndefined();
+  expect(wf.nodes.find((n) => n.id === 'notes')?.config.sessionGroup).toBe('notes');
+  expect(await backend.listAgentProfiles()).toHaveLength(2);
+});
+it('rejects an app changed since discovery and allows deferring setup without rebinding it', async () => {
+  const { backend, user, tracker, wf } = await reviewPersonalDraft();
+  await user.selectOptions(screen.getByLabelText('App for Read'), tracker.id);
+  await backend.saveMcpServer({ ...tracker, enabled: false });
+  const accept = screen.getByRole('button', { name: 'Accept & edit' });
+  await user.click(accept);
+  expect((await screen.findAllByText(/A selected app changed/)).length).toBeGreaterThan(
+    0,
+  );
+  expect(await backend.getWorkflow(wf.id)).toBeNull();
+  await user.selectOptions(screen.getByLabelText('App for Read'), '');
+  await user.click(accept);
+  await waitFor(async () =>
+    expect(
+      (await backend.getWorkflow(wf.id))?.definition.nodes.every(
+        (n) => n.config.mcpServerId === undefined,
+      ),
+    ).toBe(true),
+  );
+});
+it('shows installation help for a missing saved drafter and rechecks before creating any profile', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const tool = { id: 'codex', displayName: 'Codex', installed: false };
+  const profile = await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    name: 'Drafts',
+  });
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [profile],
+    tools: [tool],
+    preferences: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  const detect = vi
+    .spyOn(backend, 'detectTools')
+    .mockResolvedValue([{ ...tool, installed: true }]);
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  expect(screen.getByText('npm install -g @openai/codex')).toBeVisible();
+  const button = within(
+    screen.getByRole('dialog', { name: 'Generate workflow' }),
+  ).getByRole('button', { name: '✦ Generate' });
+  expect(button).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Check again' }));
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(detect).toHaveBeenCalledTimes(1);
+  expect(await backend.listAgentProfiles()).toEqual([profile]);
+});
+it('cleans up temporary role profiles after a failed save and retries without duplicates', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const writer = await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    role: 'workflowGenerator',
+  });
+  const wf = createEmptyWorkflow('Draft');
+  wf.nodes.push({
+    id: 'notes',
+    type: 'agent',
+    label: 'Write',
+    position: { x: 0, y: 0 },
+    config: { prompt: 'Explain', agentRole: 'writer' },
+  });
+  vi.spyOn(backend, 'generateWorkflow').mockResolvedValue({
+    ...emptyPreview(wf),
+    unmappedRoles: ['writer'],
+  });
+  vi.spyOn(backend, 'saveWorkflow').mockRejectedValueOnce(new Error('Save failed'));
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [writer],
+    tools: [],
+    preferences: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  await user.type(screen.getByLabelText('Describe what you want to do'), 'Explain');
+  await user.click(
+    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
+      'button',
+      { name: '✦ Generate' },
+    ),
+  );
+  const accept = await screen.findByRole('button', { name: 'Create 1 profile & accept' });
+  await user.click(accept);
+  await screen.findAllByText('Save failed');
+  expect(await backend.listAgentProfiles()).toEqual([writer]);
+  await user.click(accept);
+  await waitFor(async () => expect(await backend.getWorkflow(wf.id)).not.toBeNull());
+  expect(await backend.listAgentProfiles()).toHaveLength(2);
+});
+
+it('compares apps to discovery even after a store refresh and can check a skipped app on request', async () => {
+  const { backend, user, tracker } = await reviewPersonalDraft();
+  const pick = screen.getByLabelText('App for Read');
+  await user.selectOptions(pick, tracker.id);
+  const changed = await backend.saveMcpServer({
+    ...tracker,
+    args: ['different-workspace'],
+  });
+  const list = vi
+    .spyOn(backend, 'mcpListTools')
+    .mockRejectedValueOnce(new Error('Could not reach app'))
+    .mockResolvedValue([{ name: 'jira_get_issue', description: 'Read an issue' }]);
+  act(() => {
+    useAppStore.setState({ mcpServers: [changed] });
+  });
+  expect(screen.getByRole('button', { name: 'Accept & edit' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Reset choice for Read' }));
+  await user.click(screen.getByText(/Apps still to check/));
+  expect(list).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Check Work Jira' }));
+  expect(await screen.findByText(/Could not check Work Jira/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Check Work Jira' }));
+  await waitFor(() => expect(pick).toBeEnabled());
+  expect(pick).toHaveValue('');
+  expect(screen.queryByText(/Could not check Work Jira/)).toBeNull();
+  expect(list).toHaveBeenCalledTimes(2);
+  await user.selectOptions(pick, tracker.id);
+  expect(screen.getByRole('button', { name: 'Accept & edit' })).toBeEnabled();
 });

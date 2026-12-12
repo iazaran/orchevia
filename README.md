@@ -93,13 +93,16 @@ over the old one. Your workflows and history are kept.
 
 ## Your first workflow
 
-1. Install Orchevia. To try it without signing in, skip setup and choose
-   **Try First Workflow** on Home. Choose **Use template**, then **Create workflow**.
+1. Install Orchevia. In the welcome screen, choose **Try a sample without AI**,
+   then **Create and open it**. On Home, the same sample is **Try First Workflow**.
 2. Choose **Run → Start run**. In **Runs**, open **Print a message** to see its output.
    Choose **Approve & continue** to finish the run.
-3. When your AI CLI is signed in, describe what you want on **Home → Draft a
-   workflow**. Review the draft, choose **Accept & edit**, then use **Refine** to
-   preview further changes. To reopen setup, choose **Settings → General → Run setup again**.
+3. To try your own AI, open **Settings → General → Run setup again**. On
+   **Your AI**, search for the tool you use, follow its install and sign-in
+   steps and choose **Check again**. Review the helpers under **Your setup**.
+4. Try **Templates → Notes to a Follow-up Email**. Paste a few notes and run
+   the workflow. The Writer returns an email and a checklist in **Runs**.
+   You don’t need a project folder, an email account or a connected app.
 
 [First-run guide](./docs/getting-started.md) · [Agent setup](./docs/agents.md#supported-clis) ·
 [MCP setups](./docs/integrations.md#connection-recipes) · [Import and export](./docs/integrations.md#n8n-import-and-export)
@@ -113,6 +116,8 @@ compare parallel steps in **Timing** and [save the files a workflow returns](./d
 Set inputs on each schedule or watcher and [check Fast availability](./docs/agents.md#profile-speed)
 for supported Claude Code and Codex profiles. Try a [Motif change report](./docs/scheduling.md#motif-change-reports)
 without an AI call, draft release highlights or triage a failing build.
+Tell each profile [what it’s best for](./docs/agents.md#roles), choose role
+defaults and check each helper and connected app before you accept a draft.
 
 **In 0.7.4:** AI profiles are grouped by CLI, [Usage & costs](./docs/workflow-costs.md)
 supports individual plans and Runs shows files in a preview gallery.
@@ -215,7 +220,7 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 35 templates for code, content, research, media
+**Start from a template.** Search 36 templates for code, content, research, media
 and data. Check the tools, profiles and inputs each needs before creating it.
 
 <img src="./docs/images/templates.webp" alt="Template filters and software workflows showing the steps, inputs and tools needed to start." />
@@ -246,23 +251,26 @@ The screenshots show the browser build with fictional projects and run data.
 
 ## Generate a workflow from a goal
 
-<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A proposed Ticket to Draft PR workflow with 15 steps, risks and controls to edit, retry or accept the draft." />
+<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A client follow-up draft with separate profile pickers for writing a French email and checking dates before approval." />
 
 1. Open **Workflows → ✦ Generate**, choose **Who drafts it** (an AI profile, or the AI CLI you
    use), and optionally point it at
    a repository so the draft uses your real paths and conventions. The AI is asked to
    inspect it without changing anything, but it runs with that profile's permissions.
-2. Write the goal like a short spec. Name the agents, the commands that prove the change
-   works, where you want to approve, and which writes are allowed:
+2. Describe the result and any limits in your own words. For example, “Use
+   Client updates to draft an email in French from my notes. Have a different
+   helper check dates and promises. Let me review it without sending it.”
+   For software work, you can also specify commands and approval points.
 
    > Read Jira ticket {{input.ticket}} and plan it with Claude, then pause for my
    > approval. Implement it on branch {{input.branch}}, run pnpm test, and have Claude
    > and Codex review the diff in parallel. Fix P0/P1 findings (at most twice), then open
    > a draft PR.
 
-3. Review the preview: steps, risk categories, setup items (such as picking the Jira MCP
-   server) and every compiler repair. **Ask AI to fix it** sends blocking problems back for
-   another round.
+3. Under **Proposed steps**, check the suggested profiles. Change an individual
+   helper or choose an app that offers the required tool. Review risk labels,
+   setup items and any repairs. **Ask AI to fix it** sends blocking problems
+   back for another round.
 4. **Accept & edit** opens it on the canvas. Run it with **Dry run** fixtures first if you
    want to test the routing without executing anything.
 
@@ -323,7 +331,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   guards, a notification inbox and opt-in background mode. [Save inputs per
   automation](./docs/scheduling.md#inputs-for-schedules-and-watchers) or follow
   workflow defaults. Write-capable automations require explicit trust.
-- **Templates and Playbooks.** Thirty-five built-in templates for code, business and
+- **Templates and Playbooks.** Thirty-six built-in templates for code, business and
   daily work, content, research, media and data (three use MCP), searchable by kind, versioned JSON import
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,

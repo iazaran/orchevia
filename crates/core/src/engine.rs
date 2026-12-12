@@ -8264,6 +8264,7 @@ mod tests {
             executable: Some("echo".to_string()),
             model: None,
             effort: None,
+            best_for: None,
             speed: None,
             extra_args: vec![],
             skills: vec![],

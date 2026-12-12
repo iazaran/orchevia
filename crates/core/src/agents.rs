@@ -459,6 +459,9 @@ impl AgentSpeed {
 pub struct AgentProfile {
     pub id: String,
     pub name: String,
+    /// An optional task preference shared with the drafting CLI, never an argv setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_for: Option<String>,
     pub adapter: AdapterKind,
     /// Explicit executable path/name. `None` = auto-detect default on PATH.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -507,6 +510,35 @@ fn default_timeout() -> u64 {
     3600
 }
 
+/// Also checked at the prompt boundary for old or imported profiles.
+pub(crate) fn valid_profile_hint(hint: &str) -> bool {
+    let lower = hint.to_ascii_lowercase();
+    hint.chars().count() <= 160
+        && !hint
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        && ![
+            "api-key", "api_key", "api key", "apikey", "password", "secret", "token",
+        ]
+        .iter()
+        .any(|key| {
+            lower
+                .split(key)
+                .skip(1)
+                .any(|tail| tail.trim_start().starts_with([':', '=']))
+        })
+        && !lower.split_whitespace().any(|word| {
+            word.trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
+                .starts_with("sk-")
+                && word.len() >= 19
+        })
+        && !lower.split("bearer ").skip(1).any(|tail| {
+            tail.split_whitespace()
+                .next()
+                .is_some_and(|value| value.len() >= 16)
+        })
+}
+
 impl AgentProfile {
     /// Validate configuration without touching the filesystem/network.
     /// Returns human-readable error strings.
@@ -525,6 +557,15 @@ impl AgentProfile {
         let mut errors = Vec::new();
         if self.name.trim().is_empty() {
             errors.push("Profile name must not be empty.".to_string());
+        }
+        if self
+            .best_for
+            .as_deref()
+            .is_some_and(|text| !valid_profile_hint(text))
+        {
+            errors.push(
+                "Best for must be one line up to 160 characters, without credentials.".into(),
+            );
         }
         if self.id.trim().is_empty() {
             errors.push("Profile id must not be empty.".to_string());
@@ -1451,6 +1492,7 @@ mod tests {
             executable: None,
             model: Some("opus".to_string()),
             effort: None,
+            best_for: None,
             speed: None,
             extra_args: vec![],
             skills: vec![],
@@ -1480,6 +1522,24 @@ mod tests {
         };
         let error = build_agent_command(&custom, &"x".repeat(130 * 1024), None).unwrap_err();
         assert!(error.contains("Custom CLI takes prompts"), "{error}");
+    }
+
+    #[test]
+    fn profile_hint_is_optional_bounded_and_not_a_command_argument() {
+        let mut p = claude_profile();
+        assert!(serde_json::to_value(&p).unwrap().get("bestFor").is_none());
+        let before = preview_agent_command(&p, "Hello");
+        p.best_for = Some("Risk-based checks and secretary tasks".into());
+        assert!(p.validate().is_empty());
+        assert_eq!(
+            serde_json::to_value(&p).unwrap()["bestFor"],
+            "Risk-based checks and secretary tasks"
+        );
+        assert_eq!(preview_agent_command(&p, "Hello"), before);
+        for hint in ["x\nx", "API_KEY=value", &"🙂".repeat(161)] {
+            p.best_for = Some(hint.to_string());
+            assert!(p.validate().iter().any(|e| e.starts_with("Best for")));
+        }
     }
 
     #[test]
