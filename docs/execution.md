@@ -60,7 +60,7 @@ Small deterministic formulas: `<variable> <operator> <literal>`, joined by one
 logic (`and` / `or`; mixing is rejected). Operators: `==`, `!=`, `contains`,
 `not contains`, `>`, `<`, `>=`, `<=`. No scripting, no function calls, no eval.
 
-Namespaces: `workflow.name`, `workflow.id`, `input.<name>` (declared workflow
+Conditions can use `workflow.name`, `workflow.id`, `run.id`, `input.<name>` (declared workflow
 inputs), `node.<id>`, `node.<id>.output`, `node.<id>.status`,
 `node.<id>.exitCode`, `node.<id>.severity`, `node.<id>.visits`. Unknown names
 fail validation (`condition-unknown-ref` / `prompt-unknown-variable`) and, if

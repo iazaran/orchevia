@@ -68,40 +68,56 @@ agents, and never replace a different file already there: the copy takes a new
 name (`inputs/2-sales.csv`), is created exclusively, and links are not followed.
 Video templates accept a local file only.
 
-Runs → **Files** lists what a run's steps created or changed in these folders
-(modified, or on Unix copied in, between its start and end, outputs first and
-newest first within each group, up to 300 outputs and 300 internal files,
-skipping hidden entries and `node_modules`, `target`, `dist`, `build`,
-`vendor`, virtual environments, caches and generated report sites such as
-`htmlcov`, `_build`, `playwright-report` and `storybook-static`). It also leaves
-out what nobody needs to see or download: the copies of your own files in
-`inputs/`, package-manager lock files (`package-lock.json`, `Cargo.lock`,
-`composer.lock` and the like), and editor, download and compiler leftovers
-(`*.tmp`, `*.swp`, `*.part`, `*~`, `~$*` Office lock files, `*.pyc`). In a Git
-repository Orchevia asks Git about the files it found: files that match the last
-commit and the index (a step rewrote a config file without changing it, or the
-run committed its work) are left out. Ignored files are left out too, except for
-documents, media, reports, files under `outputs/`, and internal logs or queue
-files. **Show all files** reveals `queue.json` and `.log` files. Save a requested
-log or queue file in `outputs/` at the root of the step folder, or run the step
-in that output directory, to show the file by default. Each group has its own
-limit, so diagnostics never fill the space for outputs. Git is asked when you look, so
-committing a run's changes later also takes them off its list. Each file follows
-the rules of the innermost folder a step works in (folders inside skipped ones
-are never looked in): a step folder's own `inputs/`, and a step folder where a
-new file would be ignored (an output folder kept out of the repository), which
-is listed as before. So are files Git gives no answer for (inside another
-repository, or names it spells differently) and any batch Git fails to answer.
-When nothing is left, a finished run shows no **Files** panel at all, unless the
-folders held too many entries to look through all of them, which the panel then
-says. A paused run (waiting for an approval, feedback or a limit) keeps listing
-edits made while it waits, including your own edits in a repository folder;
-**Refresh** on the panel lists them again. A file counts when its modification
-time or its status change time falls inside the window, so a later rename never
-hides it. Previews show text and Markdown up to 512 KB and images, audio, video
-and PDFs up to 20 MB; **Open** hands documents and media to the default app
-(never scripts, programs, web pages or XML), and **Show in folder** reveals the
-file.
+### Run outputs
+
+Runs → **Files** shows deliverables from Command and Agent steps. For a new
+workflow, tell the step to create `outputs/{{run.id}}/` in its working folder
+and put only finished results there. Each run gets a distinct name, even when
+several runs share a workspace. Use the same path in later steps that read the
+result. Keep temporary files and copied inputs outside that directory.
+
+For example, a Command step can write a report using these settings.
+
+```json
+{
+  "executable": "sh",
+  "args": [
+    "-c",
+    "mkdir -p \"$1\" && printf 'Done\\n' > \"$1/report.txt\"",
+    "orchevia",
+    "outputs/{{run.id}}"
+  ]
+}
+```
+
+If a file must stay elsewhere in the step folder, the step can print
+`Output: reports/final.csv` on its own line for each returned file. A JSON
+result can name files with `{"outputs":["reports/final.csv","proof.png"]}`.
+Keep the original output format when another step relies on it. A command
+can also declare its destination with `--output reports/final.csv`.
+
+Older workflows can still return named files. Orchevia recognizes explicit
+Agent requests such as `Write report.md`, the file lists requested by older
+creator templates, and literal Command writes such as `> outputs/result.csv`.
+A shared `outputs/` folder or a recent change alone does not identify a result.
+A requested screenshot, JSON file, patch or log follows the same rules as any
+other deliverable.
+
+The app checks that a file changed during this run and still resolves inside
+the step folder. It skips links, hidden entries, Git metadata including bare
+repositories, copied inputs in `inputs/`, package locks, caches, build and
+dependency folders, and temporary files. A dry run returns no local files.
+The panel flags a missing named result as unavailable. If someone rewrites
+the file after the run, it drops out of the earlier run. **Refresh** checks
+the original paths again.
+
+The panel shows up to 12 tiles at first. **Show all outputs** expands the
+same verified list, capped at 300 files, newest first. Preview text and
+Markdown up to 512 KiB and images, audio, video and PDFs up to 20 MiB.
+**Save a copy** copies the complete file to a location you choose, including
+files too large to preview. **Open** uses the default app for supported
+documents and media. **Show in folder** reveals the original. Orchevia
+checks the output again for each action.
 
 ### Script files
 
@@ -141,6 +157,13 @@ flow. It uses the existing workflow validator for required operation fields.
 {"type":"git","config":{"gitOp":{"op":"branchCreate","name":"feature/x"}}}
 {"type":"github","config":{"githubOp":{"op":"createPr","title":"Feature x","base":"main","head":"feature/x","draft":true}}}
 ```
+
+The [Motif templates](scheduling.md#motif-change-reports) use
+`{"op":"activity"}` for a bounded, read-only change report. This operation
+restricts the entire workflow to one activity source, routing and at most one
+fresh Claude Code summary. Choose it only for dedicated reports. The optional
+`motifWorkflow`, `motifGitHub` and `motifLimit` values must be declared to
+use them. Export to n8n marks the local report and briefing as placeholders.
 
 Git push has no native `GitOp` variant. A goal that needs it can use a
 reviewable Command node with `executable: "git"` and explicit `args`; this is
@@ -190,6 +213,7 @@ No schema bump: older workflows never ask.
 Templates support `{{dotted.path}}` placeholders (no expressions, no eval):
 
 - `{{workflow.name}}`, `{{workflow.id}}`
+- `{{run.id}}` — the current run's unique ID, also available in Command arguments
 - `{{input.<name>}}` — declared workflow inputs (merged defaults + run values)
 - `{{node.<id>}}` / `{{node.<id>.output}}` — stdout of a completed upstream node
 - `{{node.<id>.status}}`, `{{node.<id>.exitCode}}`, `{{node.<id>.severity}}`,

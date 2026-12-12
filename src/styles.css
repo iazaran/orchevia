@@ -11,12 +11,12 @@
   --border-soft: #263247;
   --text-0: #f2f5f9;
   --text-1: #c3ccd9;
-  --text-2: #8b96a9;
-  --accent: #6ea8fe;
-  --accent-strong: #4c8dff;
-  --success: #34d399;
+  --text-2: #a6b3cc;
+  --accent: #9cafff;
+  --accent-strong: #4756cc;
+  --success: #48dbba;
   --warning: #fbbf24;
-  --danger: #f87171;
+  --danger: #ff8898;
   --radius-s: 6px;
   --radius-m: 10px;
   --radius-l: 14px;
@@ -55,9 +55,12 @@
   --border-soft: #e6ebf3;
   --text-0: #141a24;
   --text-1: #3d4657;
-  --text-2: #6b7689;
-  --accent: #2f6fed;
-  --accent-strong: #2059cc;
+  --text-2: #53627b;
+  --accent: #3549be;
+  --accent-strong: #3647bb;
+  --success: #006957;
+  --warning: #8b4b02;
+  --danger: #b02146;
   --shadow: 0 8px 24px rgba(20, 30, 50, 0.1);
   --shadow-s: 0 1px 2px rgba(20, 30, 50, 0.08);
   --shadow-l: 0 24px 64px rgba(20, 30, 50, 0.18), 0 2px 8px rgba(20, 30, 50, 0.08);
@@ -382,7 +385,7 @@ textarea {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #5b93ff, var(--accent-strong));
+  background: linear-gradient(165deg, #5262da, var(--accent-strong));
   border-color: color-mix(in srgb, var(--accent-strong) 70%, #000);
   color: #fff;
   box-shadow:
@@ -392,11 +395,11 @@ textarea {
 }
 
 .btn-primary:hover {
-  background: linear-gradient(180deg, #6fa1ff, #4a88ff);
+  background: linear-gradient(165deg, #4758c6, #3949b8);
 }
 
 [data-theme='light'] .btn-primary {
-  background: linear-gradient(180deg, #3d7cf5, var(--accent-strong));
+  background: linear-gradient(165deg, #4859cc, var(--accent-strong));
   border-color: var(--accent-strong);
 }
 
@@ -8007,7 +8010,7 @@ details[open] > .gen-summary::after {
    cards lift a little under the pointer. Reduced motion turns all of it off
    (see the prefers-reduced-motion rule near the top). */
 .view {
-  animation: view-in 0.24s ease-out both;
+  animation: view-in 0.16s ease-out both;
 }
 @keyframes view-in {
   from {
@@ -8018,7 +8021,7 @@ details[open] > .gen-summary::after {
   }
 }
 .nav-btn.active::before {
-  animation: marker-in 0.28s var(--ease) both;
+  animation: marker-in 0.16s var(--ease) both;
 }
 @keyframes marker-in {
   from {
@@ -8039,4 +8042,239 @@ details[open] > .gen-summary::after {
 .tool-card:hover,
 .home-card:hover {
   box-shadow: var(--shadow);
+}
+
+/* Short status transitions keep the text still while a run is changing. */
+.settings-section-head,
+.settings-section-copy,
+.activity-header,
+.activity-facts,
+.activity-now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.settings-section-head,
+.activity-header,
+.activity-now {
+  flex-wrap: wrap;
+}
+.settings-section-head {
+  padding: 14px var(--page-gutter) 0;
+  max-height: 35vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.settings-section-copy {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+.settings-section-copy > svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.settings-section-copy h2 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.settings-section-copy p {
+  margin: 2px 0 0;
+}
+.settings-section-head .topbar-actions {
+  max-width: 100%;
+  margin-left: 0;
+}
+.settings-section-head .agent-create-actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.settings-section-head .agent-create-actions .input {
+  max-width: 100%;
+}
+.activity-header {
+  margin-bottom: 10px;
+  gap: 8px 14px;
+}
+.activity-header .run-report-action-group {
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.activity-now {
+  padding: 8px 12px;
+  border-radius: var(--radius-m);
+  margin-bottom: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-1));
+  color: var(--text-0);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  max-height: 140px;
+  overflow: auto;
+}
+.activity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 8px 2px;
+  align-items: center;
+  border-bottom: 1px solid var(--border-soft);
+}
+.activity-row a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-0);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.activity-row a:hover,
+.activity-row a:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.activity-row .timeline-step {
+  flex-shrink: 0;
+}
+.activity-state {
+  font-size: 12px;
+  font-weight: 600;
+}
+.activity-state::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: currentColor;
+  vertical-align: middle;
+}
+.activity-facts {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.activity-facts .field-hint {
+  min-width: 52px;
+  text-align: right;
+}
+.timeline-rows details > summary {
+  cursor: pointer;
+  color: var(--text-1);
+  font-size: 13px;
+  padding: 8px 2px;
+}
+.report-prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  color: var(--text-1);
+}
+.run-report .report-prose a {
+  overflow-wrap: anywhere;
+  text-underline-offset: 3px;
+}
+.run-report {
+  border-inline-start: 3px solid var(--accent);
+}
+.run-step:target {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  scroll-margin: 12px;
+}
+@media (max-width: 900px) {
+  .activity-facts {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .activity-header .run-report-action-group {
+    margin-left: 0;
+  }
+  .timeline-row {
+    grid-template-columns: minmax(90px, 1fr) minmax(60px, 1fr) minmax(90px, 0.8fr);
+    gap: 6px;
+  }
+}
+
+.tool-grid,
+.usage-cards {
+  align-items: start;
+}
+.tool-grid > .tool-card,
+.tool-grid > .mcp-pair,
+.tool-grid > .automation-pair {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-server-card,
+.tool-grid .automation-card {
+  display: flex;
+  flex-direction: column;
+}
+.tool-grid .mcp-server-actions,
+.tool-grid .automation-card .profile-actions {
+  margin-top: auto;
+  padding-top: 12px;
+  flex-wrap: wrap;
+}
+.attached-details {
+  border-inline-start: 2px solid var(--accent);
+  margin: 6px 8px 0;
+  padding: 10px 14px;
+  background: var(--bg-1);
+  border-radius: 0 var(--radius-m) var(--radius-m) 0;
+}
+.btn:focus-visible,
+.segmented-option:focus-visible {
+  box-shadow: var(--ring);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .attached-details,
+  .automation-risks,
+  .activity-now,
+  .settings-section-copy,
+  .timeline-rows details[open] > .activity-row {
+    animation: reveal-detail 150ms var(--ease) both;
+  }
+  .tool-grid > .automation-pair > .tool-card,
+  .tool-grid > .mcp-pair > .tool-card,
+  .tool-grid > .tool-card,
+  .home-col > .home-card {
+    transition:
+      transform 150ms var(--ease),
+      border-color 150ms ease;
+  }
+  @media (hover: hover) {
+    .tool-grid > .automation-pair > .tool-card:hover,
+    .tool-grid > .mcp-pair > .tool-card:hover,
+    .tool-grid > .tool-card:hover,
+    .home-col > .home-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-s);
+    }
+  }
+}
+@keyframes reveal-detail {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.window-hidden *,
+.window-hidden *::before,
+.window-hidden *::after {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

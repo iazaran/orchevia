@@ -1,25 +1,13 @@
-//! Files a run made (v0.4.0): what its steps created or changed in the
-//! folders they ran in, so Runs can preview a report, an image or a video
-//! next to the log. Everything here only reads, except `open_run_file`, which
-//! hands a listed document to the system's default app.
-//!
-//! A run's folders come from its workflow snapshot: the repository folder,
-//! each Command or Agent step's own folder, the folder of a profile that sets
-//! its own, and the workflow's workspace folder when a step uses it. A file
-//! counts when it changed between the run's start and end. Hidden entries and
-//! dependency or build folders are never listed, read or opened. Since 0.5.1
-//! a listing also leaves out what nobody needs to see: copies of your own
-//! files in `inputs/`, lock files, scratch leftovers and, in a Git
-//! repository, files that match the last commit and ignored files that are
-//! not documents, media, reports, diagnostics or files under `outputs/`.
-//! Each file follows the innermost step folder holding it. Runs shows
-//! deliverables first and offers to reveal internal files.
+//! Run deliverables. A step can return an explicit path or write inside
+//! outputs/{{run.id}}/ in its own folder. Timestamps only check freshness.
+//! They never turn a shared folder's unrelated files into run outputs.
 
 use crate::agents::WorkingDirMode;
-use crate::db::SqliteDb;
-use crate::workflow::NodeKind;
+use crate::db::{SqliteDb, StoredNodeResult};
+use crate::workflow::{Node, NodeKind, Workflow};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -40,6 +28,11 @@ const SKIPPED_DIRS: &[&str] = &[
     "_build",
     "playwright-report",
     "storybook-static",
+    "inputs",
+    "scratch",
+    "cache",
+    "tmp",
+    "temp",
 ];
 /// Lock files package managers rewrite on every install.
 const LOCK_FILES: &[&str] = &[
@@ -75,24 +68,19 @@ const SCRATCH_EXTENSIONS: &[&str] = &[
 ];
 /// Files the system writes on its own (compared in lower case).
 const SYSTEM_FILES: &[&str] = &["thumbs.db", "desktop.ini"];
-/// Where a "Copy the file in" step puts a copy of your own file.
-const INPUTS_DIR: &str = "inputs";
 /// How deep below a run folder files are looked for.
 const MAX_DEPTH: usize = 8;
 /// Entries visited in each run folder, so a home-folder repository stays
 /// quick and one large folder cannot hide the others.
 const MAX_VISITED: usize = 50_000;
-/// Files returned per group, newest first. Each view retains its own budget.
-const MAX_FILES_PER_GROUP: usize = 300;
+/// Maximum number of verified outputs, newest first.
+const MAX_FILES: usize = 300;
 /// Text shown in a preview.
 pub const MAX_TEXT_BYTES: u64 = 512 * 1024;
 /// Images, audio, video and PDFs previewed inline.
 pub const MAX_MEDIA_BYTES: u64 = 20 * 1024 * 1024;
 /// File-system clocks and the run's clock can differ by a moment.
-const CLOCK_SLACK: Duration = Duration::from_secs(2);
-/// Writes that land just after a step reports back still belong to the run.
-const FINISH_SLACK: Duration = Duration::from_secs(10);
-
+const CLOCK_SLACK: Duration = Duration::from_millis(10);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RunFileKind {
@@ -115,9 +103,6 @@ pub struct RunFile {
     pub size: u64,
     pub modified_at: DateTime<Utc>,
     pub kind: RunFileKind,
-    /// Hidden in the default Files view and available in Show all files.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub internal: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -126,11 +111,11 @@ pub struct RunFiles {
     /// Folders looked in, as they exist now.
     pub folders: Vec<String>,
     pub files: Vec<RunFile>,
-    /// More files changed than are listed, or the walk stopped early.
+    /// The output cap or walk budget was reached.
     pub truncated: bool,
-    /// The default view was limited by the output cap or scan budget.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub outputs_truncated: bool,
+    /// Named files that could not be verified when a run finished.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -169,9 +154,8 @@ pub fn kind_of(path: &Path) -> RunFileKind {
         "txt" | "csv" | "tsv" | "json" | "jsonl" | "yaml" | "yml" | "toml" | "xml" | "html"
         | "htm" | "css" | "js" | "mjs" | "ts" | "tsx" | "jsx" | "py" | "rs" | "go" | "rb"
         | "java" | "kt" | "swift" | "c" | "h" | "cpp" | "sh" | "sql" | "log" | "ini" | "cfg"
-        | "conf" | "srt" | "vtt" | "tex" | "rst" | "adoc" | "php" | "vue" | "svelte" => {
-            RunFileKind::Text
-        }
+        | "patch" | "diff" | "conf" | "srt" | "vtt" | "tex" | "rst" | "adoc" | "php" | "vue"
+        | "svelte" => RunFileKind::Text,
         "docx" | "doc" | "xlsx" | "xls" | "pptx" | "ppt" | "odt" | "ods" | "odp" | "rtf"
         | "epub" | "key" | "pages" | "numbers" => RunFileKind::Document,
         _ => RunFileKind::Other,
@@ -237,7 +221,14 @@ fn hidden(name: &std::ffi::OsStr) -> bool {
 }
 
 fn skipped_dir(name: &std::ffi::OsStr) -> bool {
-    hidden(name) || SKIPPED_DIRS.iter().any(|skip| name == *skip)
+    hidden(name)
+        || SKIPPED_DIRS
+            .iter()
+            .any(|skip| name.eq_ignore_ascii_case(skip))
+        || name
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with(".git")
 }
 
 /// Whether a changed file is worth listing, by its path inside the run
@@ -260,9 +251,6 @@ pub fn listed(rel: &Path) -> bool {
     if hidden(name) || dirs.iter().any(|dir| skipped_dir(dir)) {
         return false;
     }
-    if dirs.first().is_some_and(|dir| *dir == INPUTS_DIR) {
-        return false;
-    }
     let name = name.to_string_lossy();
     let lower = name.to_lowercase();
     !(LOCK_FILES.contains(&name.as_ref())
@@ -272,126 +260,343 @@ pub fn listed(rel: &Path) -> bool {
         || SCRATCH_EXTENSIONS.contains(&extension(Path::new(name.as_ref())).as_str()))
 }
 
-/// `outputs/` at the step folder's root, or a step already in that tree.
-fn in_output_folder(folder: &Path, rel: &Path) -> bool {
-    let is_outputs =
-        |part: std::path::Component<'_>| part.as_os_str().eq_ignore_ascii_case("outputs");
-    folder
-        .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("outputs"))
-        || rel
-            .parent()
-            .and_then(|parent| parent.components().next())
-            .is_some_and(is_outputs)
-}
-
-/// The default-view filter. Mirrors `isInternalRunFile` in `src/lib/outputs.ts`.
-fn internal_file(rel: &Path, output: bool) -> bool {
-    !output
-        && (extension(rel) == "log"
-            || rel
-                .file_name()
-                .is_some_and(|name| name.eq_ignore_ascii_case("queue.json")))
-}
-
-/// Text formats that are reports rather than logs or code.
-const REPORT_EXTENSIONS: &[&str] = &["csv", "tsv", "txt", "html", "htm", "srt", "vtt"];
-
-/// Whether Git's view of a file keeps it listed. New or changed files stay;
-/// files that match the last commit (a step wrote them again unchanged, or
-/// the run committed them) go. Keep ignored deliverables in `outputs/`,
-/// documents, media and reports, and diagnostics users can inspect on demand.
-/// Without an answer a file stays.
-fn kept_by_git(path: &Path, file: &RunFile, output: bool, state: crate::git::FileState) -> bool {
-    use crate::git::FileState;
-    match state {
-        FileState::Changed | FileState::Unknown => true,
-        FileState::Unchanged => false,
-        FileState::Ignored if file.internal || output => true,
-        FileState::Ignored => match file.kind {
-            RunFileKind::Image
-            | RunFileKind::Video
-            | RunFileKind::Audio
-            | RunFileKind::Pdf
-            | RunFileKind::Markdown
-            | RunFileKind::Document => true,
-            RunFileKind::Text => REPORT_EXTENSIONS.contains(&extension(path).as_str()),
-            RunFileKind::Other => false,
-        },
-    }
-}
-
-/// The run's folders that exist now, canonical, without one nested in
-/// another (the outer one already covers it).
-pub fn run_folders(db: &SqliteDb, run_id: &str) -> Result<Vec<PathBuf>, String> {
-    Ok(outermost(step_folders(db, run_id)?))
-}
-
-/// Every folder the run's steps work in that exists now, canonical, nested
-/// ones included.
-fn step_folders(db: &SqliteDb, run_id: &str) -> Result<Vec<PathBuf>, String> {
-    let workflow = db
-        .get_run_workflow(run_id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Run not found.".to_string())?;
-    // The folder recorded when the run started wins over today's settings.
-    let recorded = db
-        .get_run(run_id)
-        .map_err(|e| e.to_string())?
-        .and_then(|run| run.execution.workspace);
-    let profiles = db.list_agent_profiles().unwrap_or_default();
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    let mut add = |dir: Option<&str>| {
-        if let Some(dir) = dir.map(str::trim).filter(|d| !d.is_empty()) {
-            let path = PathBuf::from(dir);
-            if path.is_absolute() {
-                candidates.push(path);
+/// A name alone never identifies a deliverable. Legacy authoring steps name
+/// files after write verbs. Keep the grammar narrow: a read, a negation or a
+/// new sentence ends a list, and a source in "write ... in source as target"
+/// is not a destination. The mock uses the same examples and rules.
+fn requested_paths(prompt: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut writing = false;
+    let mut destination = false;
+    let mut negated = false;
+    let mut conditional = false;
+    let mut checking = false;
+    let mut words = prompt.split_whitespace();
+    while let Some(word) = words.next() {
+        let mut token = word.to_string();
+        if let Some(quote @ ('"' | '\'' | '`')) = word.chars().next() {
+            while !token[1..].contains(quote) && token.len() < 1024 {
+                let Some(next) = words.next() else { break };
+                token.push(' ');
+                token.push_str(next);
             }
         }
-    };
-    add(workflow
-        .defaults
-        .as_ref()
-        .and_then(|d| d.repo_dir.as_deref()));
-    let mut workspace = false;
-    for node in &workflow.nodes {
-        if !matches!(node.kind, NodeKind::Command | NodeKind::Agent) {
+        let name = token
+            .trim_matches(['"', '\'', '`', '*', ',', ':', ';', '(', ')'])
+            .trim_end_matches('.')
+            .trim_matches(['"', '\'', '`']);
+        let lower = name.to_ascii_lowercase();
+        let sentence_end = token.ends_with(['.', ';', '!', '?']);
+        match lower.as_str() {
+            "if" | "unless" => {
+                // "Check if X, then write Y" still requests Y. A conditional
+                // deliverable ("if X, write Y") needs an actual result marker.
+                conditional |= !checking;
+                writing = false;
+            }
+            "never" | "avoid" | "don't" | "not" | "without" | "no" => {
+                negated = true;
+                writing = false;
+            }
+            "write" | "save" | "draw" | "render" | "create" | "generate" | "export" | "deliver"
+            | "return" | "produce" | "capture" | "provide" | "make" | "update" | "append" => {
+                writing = !negated && !conditional;
+                destination = writing;
+            }
+            // The old image creator explicitly copies generated images. Other
+            // copies (notably original inputs) aren't deliverable declarations.
+            "copy" => {
+                writing = !negated
+                    && !conditional
+                    && words.clone().take(3).eq(["each", "generated", "image"]);
+                destination = false;
+            }
+            "read" | "open" | "check" | "review" | "use" | "using" | "scratch" | "temporary"
+            | "intermediate" | "internal" | "debug" => writing = false,
+            "in" if !matches!(words.clone().nth(1), Some("as" | "into")) => destination = writing,
+            "as" | "named" | "to" | "into" | "called" => destination = writing,
+            "and" | "then" | "only" | "file" | "files" | "a" | "the" => {}
+            _ => {
+                if writing
+                    && destination
+                    && file_token(name)
+                    && !matches!(lower.as_str(), "next.js" | "node.js" | "e.g" | "i.e")
+                    && !extension(Path::new(name))
+                        .bytes()
+                        .all(|b| b.is_ascii_digit())
+                {
+                    let suffix = words
+                        .clone()
+                        .take(3)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .to_ascii_lowercase();
+                    if sentence_end
+                        || ![
+                            "if ",
+                            "unless ",
+                            "for internal ",
+                            "as scratch",
+                            "as a temporary",
+                            "as an intermediate",
+                            "for debugging",
+                            "as input",
+                        ]
+                        .iter()
+                        .any(|marker| suffix.starts_with(marker))
+                    {
+                        paths.push(name.to_string());
+                    }
+                } else {
+                    destination = false;
+                }
+            }
+        }
+        checking = matches!(lower.as_str(), "check" | "verify" | "see" | "determine")
+            && !token.ends_with(['.', ';', '!', '?', ',']);
+        if sentence_end {
+            writing = false;
+            negated = false;
+            conditional = false;
+        } else if token.ends_with(',') || lower == "then" {
+            negated = false;
+        }
+    }
+    paths
+}
+
+fn file_token(name: &str) -> bool {
+    let ext = extension(Path::new(name));
+    !ext.is_empty()
+        && ext.len() <= 16
+        && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        && !name.contains(['$', '{', '}', '*', '?', ':', '\\', '\0', '\n', '\r'])
+}
+
+// Explicit markers and structured results can also name extensionless
+// files. Keep URLs and arbitrary text out of local path resolution.
+fn declared_path(name: &str) -> bool {
+    file_token(name)
+        || (!name.is_empty()
+            && name.len() <= 1024
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || "/._-".contains(c)))
+}
+
+/// Only intentional, named results. Never mine arbitrary logs, code blocks,
+/// JSON strings, CLI activity, input arguments or file extensions for paths.
+fn returned_paths(stdout: &str, metadata: &serde_json::Value, legacy_creator: bool) -> Vec<String> {
+    let mut paths = Vec::new();
+    let json = serde_json::from_str::<serde_json::Value>(stdout.trim()).ok();
+    for data in [Some(metadata), json.as_ref()].into_iter().flatten() {
+        for key in [
+            "outputs",
+            "outputFiles",
+            "deliverables",
+            "evidence",
+            "outputPath",
+            "outputFile",
+        ] {
+            let value = &data[key];
+            let entries = value
+                .as_array()
+                .map_or(std::slice::from_ref(value), Vec::as_slice);
+            for entry in entries {
+                if let Some(path) = entry.as_str().or_else(|| entry["path"].as_str()) {
+                    if declared_path(path) {
+                        paths.push(path.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if json.is_some() {
+        return paths;
+    }
+    let sole_line = stdout.trim().lines().count() == 1;
+    let mut fenced = false;
+    for line in stdout.lines() {
+        let line = line.trim();
+        if line.starts_with("```") {
+            fenced = !fenced;
             continue;
         }
-        add(node.config.working_dir.as_deref());
-        if node.kind == NodeKind::Agent {
-            let profile = node
-                .config
-                .agent_profile_id
-                .as_deref()
-                .and_then(|id| profiles.iter().find(|p| p.id == id));
-            if let Some(profile) = profile.filter(|p| p.working_dir_mode == WorkingDirMode::Profile)
-            {
-                add(profile.working_dir.as_deref());
+        if fenced || line.len() > 1024 {
+            continue;
+        }
+        let line = line.trim_start_matches(['-', '*', ' ']);
+        // Older video templates say "Wrote cuts/…"; creator templates
+        // explicitly ask for a final list of the files written.
+        let marker = line.split_once(':').and_then(|(label, path)| {
+            matches!(
+                label.trim_matches('*').to_ascii_lowercase().as_str(),
+                "output" | "deliverable" | "evidence" | "output file"
+            )
+            .then_some(path)
+        });
+        let path = marker.or_else(|| {
+            // Multi-line command logs often say "Wrote" for scratch files.
+            if legacy_creator || sole_line || line.starts_with("Wrote cuts/") {
+                line.strip_prefix("Wrote ")
+                    .or_else(|| line.strip_prefix("Saved "))
+                    .or_else(|| {
+                        (legacy_creator
+                            && (!line.contains(' ')
+                                || line.starts_with('`')
+                                || line.starts_with('[')))
+                        .then_some(line)
+                    })
+            } else {
+                None
+            }
+        });
+        if let Some(path) = path {
+            let path = path
+                .trim_matches([' ', '*', '"', '\'', '`'])
+                .trim_end_matches('.')
+                .trim_matches('`');
+            let path = path
+                .split_once("](")
+                .and_then(|(_, target)| target.strip_suffix(')'))
+                .unwrap_or(path);
+            if file_token(path) || (marker.is_some() && declared_path(path)) {
+                paths.push(path.to_string());
             }
         }
-        workspace |=
-            crate::workspace::step_uses_workspace(node, workflow.defaults.as_ref(), &profiles);
     }
-    if workspace {
-        if let Some(folder) = recorded {
-            candidates.push(PathBuf::from(folder));
-        } else if let Some(root) = crate::workspace::root(db) {
-            candidates.push(crate::workspace::workflow_folder(
-                &root,
-                &workflow.name,
-                &workflow.id,
-            ));
+    paths
+}
+
+/// Older image and spreadsheet templates give numbered examples, with
+/// alternative formats and optional charts. Only a snapshot with the exact
+/// output instructions can claim that series. Missing alternatives are normal.
+fn creator_series(prompt: &str, count: usize) -> Vec<String> {
+    let mut names = Vec::new();
+    if prompt.contains("end by listing the files you wrote") {
+        for (prefix, ext, limit) in [
+            ("image", "png", count.min(4)),
+            ("image", "svg", count.min(4)),
+            ("chart", "png", 3),
+        ] {
+            if prompt.contains(&format!("{prefix}-1.{ext}, {prefix}-2.{ext} and so on")) {
+                names.extend((1..=limit).map(|i| format!("{prefix}-{i}.{ext}")));
+            }
         }
     }
-    let mut folders: Vec<PathBuf> = candidates
+    names
+}
+
+/// Resolve only template values that can name a path. In particular, prose
+/// supplied by a previous step or an input is never parsed as an instruction.
+fn output_paths(
+    node: &Node,
+    row: &StoredNodeResult,
+    metadata: &serde_json::Value,
+    vars: &HashMap<String, String>,
+) -> Vec<String> {
+    let prompt = node.config.prompt.as_deref().unwrap_or_default();
+    let creator =
+        node.kind == NodeKind::Agent && prompt.contains("end by listing the files you wrote");
+    let mut paths = returned_paths(&row.stdout, metadata, creator);
+    if node.kind == NodeKind::Agent {
+        let rendered = crate::prompt::render_prompt_lenient(prompt, vars);
+        let examples = creator_series(prompt, 2);
+        paths.extend(
+            requested_paths(&rendered)
+                .into_iter()
+                .filter(|name| !examples.contains(name)),
+        );
+    } else if node.kind == NodeKind::Command && paths.is_empty() {
+        // Older direct commands can declare a destination without a report.
+        // Don't treat every redirection or filename in shell code as a file
+        // to return. Shared outputs/ needs an explicit write to an exact name.
+        let mut previous = "";
+        for raw in &node.config.args {
+            let arg = crate::prompt::render_prompt_lenient(raw, vars);
+            if let Some(path) = arg.strip_prefix("--output=").or_else(|| {
+                (previous == "--output" || (previous == "-o" && arg.starts_with("outputs/")))
+                    .then_some(arg.as_str())
+            }) {
+                if declared_path(path) {
+                    paths.push(path.to_string());
+                }
+            }
+            if previous.starts_with('-') && previous.ends_with('c') && !raw.contains("{{run.id}}") {
+                let mut prior = "";
+                for token in arg.split_whitespace() {
+                    let path = token.trim_matches(['"', '\'', ';']);
+                    if matches!(prior, ">" | ">>" | "--output" | "-o")
+                        && path.starts_with("outputs/")
+                        && file_token(path)
+                    {
+                        paths.push(path.to_string());
+                    }
+                    prior = token;
+                }
+            }
+            previous = raw;
+        }
+    }
+    paths
+}
+
+/// Never walk a bare repository, including one with no .git suffix, even
+/// when a step's own directory is inside it.
+fn git_storage(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().ends_with(".git"))
+        || (path.join("HEAD").is_file() && path.join("objects").is_dir())
+}
+
+/// Only a run-specific subtree can contribute unnamed files. Never walk
+/// shared workspaces or shared outputs/ looking for recent changes.
+fn owned_paths(folder: &Path, run_id: &str, candidates: &mut BTreeSet<PathBuf>) -> bool {
+    if run_id.is_empty()
+        || !run_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return false;
+    }
+    let owned = folder.join("outputs").join(run_id);
+    if std::fs::canonicalize(&owned).as_ref().ok() != Some(&owned) {
+        return false;
+    }
+    let mut stack = vec![(owned, 0)];
+    let mut visited = 0;
+    while let Some((dir, depth)) = stack.pop() {
+        if git_storage(&dir) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            visited += 1;
+            if visited > MAX_VISITED {
+                return true;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() && depth + 1 < MAX_DEPTH && !skipped_dir(&entry.file_name()) {
+                stack.push((entry.path(), depth + 1));
+            } else if kind.is_file() && listed(Path::new(&entry.file_name())) {
+                candidates.insert(entry.path());
+            }
+        }
+    }
+    false
+}
+
+/// Canonical roots of the run's effective step folders.
+pub fn run_folders(db: &SqliteDb, run_id: &str) -> Result<Vec<PathBuf>, String> {
+    Ok(list_run_files(db, run_id)?
+        .folders
         .into_iter()
-        .filter_map(|p| std::fs::canonicalize(p).ok())
-        .filter(|p| p.is_dir())
-        .collect();
-    folders.sort();
-    folders.dedup();
-    Ok(folders)
+        .map(PathBuf::from)
+        .collect())
 }
 
 /// `folders` without one nested in another.
@@ -403,10 +608,6 @@ fn outermost(mut folders: Vec<PathBuf>) -> Vec<PathBuf> {
         .collect();
     folders.retain(|f| !nested.contains(f));
     folders
-}
-
-fn system_time(at: DateTime<Utc>) -> SystemTime {
-    SystemTime::from(at)
 }
 
 /// A file's status change time (Unix), when the system reports one.
@@ -436,209 +637,289 @@ fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<Sys
     meta.modified().is_ok_and(inside) || status_changed_at(meta).is_some_and(inside)
 }
 
-/// Files under `folders` modified in `[since, until]` that are worth listing
-/// (see `listed` and `kept_by_git`), with outputs before internal files.
-pub fn scan(folders: &[PathBuf], since: SystemTime, until: Option<SystemTime>) -> RunFiles {
-    scan_in(folders, folders, since, until)
-}
-
-/// `scan`, where `steps` are the folders steps work in, nested ones
-/// included. A file belongs to the innermost one holding it: that folder's
-/// own `inputs/` and Git rules decide whether it is listed, so a step's
-/// output folder keeps its own exception inside a repository folder, and a
-/// worktree inside another checkout answers for itself.
-fn scan_in(
-    folders: &[PathBuf],
-    steps: &[PathBuf],
-    since: SystemTime,
-    until: Option<SystemTime>,
-) -> RunFiles {
-    let mut files: Vec<RunFile> = Vec::new();
-    let mut truncated = false;
-    for folder in folders {
-        // Innermost first, so the first holding a file is its own.
-        let mut scopes: Vec<&PathBuf> = steps
+/// An attempt's recorded folder wins. Older runs have the workflow snapshot,
+/// the recorded workspace and, for profile-bound steps, the profile folder.
+fn step_folder(
+    node: &Node,
+    metadata: &serde_json::Value,
+    workflow: &Workflow,
+    profiles: &[crate::agents::AgentProfile],
+    workspace: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(folder) = metadata.get("outputFolder") {
+        return folder.as_str().map(PathBuf::from);
+    }
+    if node.kind == NodeKind::Agent {
+        if let Some(profile) = profiles
             .iter()
-            .filter(|step| step.starts_with(folder) && *step != folder)
-            .collect();
-        scopes.sort_by_key(|scope| std::cmp::Reverse(scope.components().count()));
-        scopes.push(folder);
-        let mut found: Vec<(usize, PathBuf, RunFile, bool)> = Vec::new();
-        let mut visited = 0usize;
-        let mut stack: Vec<(PathBuf, usize)> = vec![(folder.clone(), 0)];
-        while let Some((dir, depth)) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                visited += 1;
-                if visited > MAX_VISITED {
-                    truncated = true;
-                    break;
+            .find(|p| Some(&p.id) == node.config.agent_profile_id.as_ref())
+        {
+            match profile.working_dir_mode {
+                WorkingDirMode::Profile => {
+                    return profile.working_dir.as_deref().map(PathBuf::from)
                 }
-                let name = entry.file_name();
-                // `file_type` does not follow links: a link is never walked
-                // into or listed, so nothing outside the folder is reached.
-                let Ok(kind) = entry.file_type() else {
-                    continue;
-                };
-                if kind.is_dir() {
-                    if depth + 1 < MAX_DEPTH && !skipped_dir(&name) {
-                        stack.push((entry.path(), depth + 1));
-                    }
-                    continue;
-                }
-                if !kind.is_file() || hidden(&name) {
-                    continue;
-                }
-                let Ok(meta) = entry.metadata() else {
-                    continue;
-                };
-                if !changed_within(&meta, since, until) {
-                    continue;
-                }
-                let Ok(modified) = meta.modified() else {
-                    continue;
-                };
-                let path = entry.path();
-                let scope = scopes
-                    .iter()
-                    .position(|scope| path.starts_with(scope))
-                    .unwrap_or(scopes.len() - 1);
-                let own = scopes.get(scope).map_or(folder, |s| *s);
-                let own_rel = path.strip_prefix(own).unwrap_or(Path::new(&name));
-                if !listed(own_rel) {
-                    continue;
-                }
-                let rel = path.strip_prefix(folder).unwrap_or(Path::new(&name));
-                let output = in_output_folder(folder, rel) || in_output_folder(own, own_rel);
-                let file = RunFile {
-                    kind: kind_of(&path),
-                    path: path.to_string_lossy().into_owned(),
-                    folder: folder.to_string_lossy().into_owned(),
-                    rel_path: rel.to_string_lossy().into_owned(),
-                    internal: internal_file(rel, output),
-                    size: meta.len(),
-                    modified_at: DateTime::<Utc>::from(modified),
-                };
-                found.push((scope, path, file, output));
-            }
-            if visited > MAX_VISITED {
-                break;
+                WorkingDirMode::Inherit => return None,
+                WorkingDirMode::Node => {}
             }
         }
-        // Git is asked only about what was found, from the folder each file
-        // belongs to.
-        let mut keep = vec![true; found.len()];
-        for (index, scope) in scopes.iter().enumerate() {
-            let members: Vec<usize> = (0..found.len())
-                .filter(|&i| found.get(i).is_some_and(|f| f.0 == index))
-                .collect();
-            let paths: Vec<PathBuf> = members
-                .iter()
-                .filter_map(|&i| found.get(i).map(|f| f.1.clone()))
-                .collect();
-            if let Some(states) = crate::git::file_states(scope, &paths) {
-                for (&i, state) in members.iter().zip(states) {
-                    if let (Some(slot), Some((_, path, file, output))) =
-                        (keep.get_mut(i), found.get(i))
-                    {
-                        *slot = kept_by_git(path, file, *output, state);
-                    }
-                }
-            }
-        }
-        files.extend(
-            found
-                .into_iter()
-                .zip(keep)
-                .filter_map(|((_, _, file, _), keep)| keep.then_some(file)),
-        );
     }
-    files.sort_by(|a, b| {
-        a.internal
-            .cmp(&b.internal)
-            .then_with(|| b.modified_at.cmp(&a.modified_at))
-            .then_with(|| a.path.cmp(&b.path))
-    });
-    let output_count = files.partition_point(|f| !f.internal);
-    let outputs_truncated = truncated || output_count > MAX_FILES_PER_GROUP;
-    if files.len() - output_count > MAX_FILES_PER_GROUP {
-        files.truncate(output_count + MAX_FILES_PER_GROUP);
-        truncated = true;
-    }
-    if output_count > MAX_FILES_PER_GROUP {
-        files.drain(MAX_FILES_PER_GROUP..output_count);
-        truncated = true;
-    }
-    RunFiles {
-        folders: folders
-            .iter()
-            .map(|f| f.to_string_lossy().into_owned())
-            .collect(),
-        files,
-        truncated,
-        outputs_truncated,
-    }
+    let repo = workflow
+        .defaults
+        .as_ref()
+        .and_then(|d| d.repo_dir.as_deref());
+    [node.config.working_dir.as_deref(), repo]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| workspace.map(Path::to_path_buf))
 }
 
-/// Files the run's steps created or changed, outputs first.
+/// The same verified list gates the gallery, preview, open, reveal and save.
+/// Resolve named results directly, so unrelated files never use its budget.
 pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
     let run = db
         .get_run(run_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "Run not found.".to_string())?;
-    let steps = step_folders(db, run_id)?;
-    let folders = outermost(steps.clone());
-    let since = system_time(run.started_at)
+    let snapshot = db.get_run_snapshot(run_id).map_err(|e| e.to_string())?;
+    let immutable = snapshot.is_some();
+    let workflow = match snapshot {
+        Some(wf) => wf,
+        None => db
+            .get_run_workflow(run_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Run not found.".to_string())?,
+    };
+    // A Motif summary has no file tools. Its neutral cwd must never
+    // become a search root, even if a title looks like an output marker.
+    if crate::motif::enabled(&workflow) {
+        return Ok(RunFiles {
+            folders: vec![],
+            files: vec![],
+            truncated: false,
+            missing: vec![],
+        });
+    }
+    let profiles = db.list_agent_profiles().unwrap_or_default();
+    let workspace = run
+        .execution
+        .workspace
+        .as_ref()
+        .map(PathBuf::from)
+        .or_else(|| {
+            crate::workspace::root(db)
+                .map(|root| crate::workspace::workflow_folder(&root, &workflow.name, &workflow.id))
+        });
+    let mut vars = HashMap::from([
+        ("workflow.id".to_string(), workflow.id.clone()),
+        ("run.id".to_string(), run_id.to_string()),
+    ]);
+    for (key, value) in &run.inputs {
+        if value.len() <= 255 && !value.contains(char::is_whitespace) {
+            vars.insert(format!("input.{key}"), value.clone());
+        }
+    }
+    let mut roots = BTreeSet::new();
+    let mut requested = BTreeSet::new();
+    let mut candidates = BTreeSet::new();
+    let rows = db.list_node_results(run_id).map_err(|e| e.to_string())?;
+    for row in rows.iter().filter(|_| !run.execution.options.dry_run) {
+        if !matches!(
+            row.status.as_str(),
+            "running" | "succeeded" | "failed" | "cancelled" | "retrying"
+        ) {
+            continue;
+        }
+        let Some(node) = workflow
+            .nodes
+            .iter()
+            .find(|n| n.id == row.node_id && matches!(n.kind, NodeKind::Agent | NodeKind::Command))
+        else {
+            continue;
+        };
+        let metadata =
+            serde_json::from_str(&row.structured_json).unwrap_or(serde_json::Value::Null);
+        if metadata.get("reusedFrom").is_some()
+            || metadata.get("feedbackCheck").is_some()
+            || metadata["notDispatched"] == true
+            || metadata["simulated"] == true
+        {
+            continue;
+        }
+        let Some(folder) = step_folder(node, &metadata, &workflow, &profiles, workspace.as_deref())
+        else {
+            continue;
+        };
+        if !folder.is_absolute() {
+            continue;
+        }
+        let canonical = std::fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
+        // Recorded canonical folders must not silently follow a replacement link.
+        if metadata.get("outputFolder").is_some() && canonical != folder {
+            continue;
+        }
+        if canonical.ancestors().any(git_storage) {
+            continue;
+        }
+        // A workflow edited since a pre-snapshot run must never be able to
+        // add outputs retroactively. Honor only the old step's own reply.
+        let paths = if immutable {
+            if node.kind == NodeKind::Agent {
+                let count = run
+                    .inputs
+                    .get("count")
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(2);
+                let prompt = node.config.prompt.as_deref().unwrap_or_default();
+                candidates.extend(
+                    creator_series(prompt, count)
+                        .iter()
+                        .map(|name| canonical.join(name)),
+                );
+            }
+            output_paths(node, row, &metadata, &vars)
+        } else {
+            returned_paths(&row.stdout, &metadata, false)
+        };
+        for path in paths {
+            let path = Path::new(&path);
+            let rel = if path.is_absolute() {
+                let Ok(rel) = path
+                    .strip_prefix(&folder)
+                    .or_else(|_| path.strip_prefix(&canonical))
+                else {
+                    continue;
+                };
+                rel
+            } else {
+                path
+            };
+            if listed(rel) {
+                requested.insert(canonical.join(rel));
+            }
+        }
+        roots.insert(canonical);
+    }
+    let since = SystemTime::from(run.started_at)
         .checked_sub(CLOCK_SLACK)
         .unwrap_or(SystemTime::UNIX_EPOCH);
-    // A run waiting for an approval or for feedback has a finish time too;
-    // edits made while it waits (a prompt file reviewed before approving)
-    // still belong to it, so only a finished run closes the window.
     let finished = matches!(
         run.status,
         crate::db::RunStatus::Succeeded
             | crate::db::RunStatus::Failed
             | crate::db::RunStatus::Cancelled
     );
-    let until = run
-        .finished_at
-        .filter(|_| finished)
-        .map(|at| system_time(at) + FINISH_SLACK);
-    Ok(scan_in(&folders, &steps, since, until))
-}
-
-/// The canonical path of a file inside one of the run's folders, outside any
-/// hidden or skipped folder. Anything else is refused.
-fn run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<(PathBuf, Vec<PathBuf>), String> {
-    let folders = run_folders(db, run_id)?;
-    let file =
-        std::fs::canonicalize(path).map_err(|_| "That file no longer exists.".to_string())?;
-    check_inside(&folders, &file)?;
-    if !file.is_file() {
-        return Err("Only files can be opened.".into());
-    }
-    Ok((file, folders))
-}
-
-/// A canonical path inside one of `folders`, outside any hidden or skipped
-/// folder, or why not.
-fn check_inside(folders: &[PathBuf], file: &Path) -> Result<(), String> {
-    let folder = folders
-        .iter()
-        .find(|folder| file.starts_with(folder))
-        .ok_or_else(|| "Only files in this run's folders can be opened.".to_string())?;
-    let inside = file.strip_prefix(folder).unwrap_or(file);
-    let mut parts = inside.components().peekable();
-    while let Some(part) = parts.next() {
-        let name = part.as_os_str();
-        let last = parts.peek().is_none();
-        if hidden(name) || (!last && skipped_dir(name)) {
-            return Err("Hidden files and dependency folders are not shown.".into());
+    let until = run.finished_at.filter(|_| finished).map(SystemTime::from);
+    let mut truncated = false;
+    candidates.extend(requested.iter().cloned());
+    let mut inputs = BTreeSet::new();
+    for folder in &roots {
+        truncated |= owned_paths(folder, run_id, &mut candidates);
+        for input in workflow
+            .inputs
+            .iter()
+            .filter(|i| i.path_kind() == Some("file"))
+        {
+            if let Some(value) = run.inputs.get(&input.name) {
+                let input = folder.join(value);
+                inputs.insert(std::fs::canonicalize(&input).unwrap_or(input));
+            }
         }
     }
-    Ok(())
+    // Preserve paths relative to the repository in nested step folders.
+    // It is a display root only and cannot contribute additional files.
+    if let Some(repo) = workflow
+        .defaults
+        .as_ref()
+        .and_then(|d| d.repo_dir.as_deref())
+        .filter(|dir| Path::new(dir).is_absolute())
+        .and_then(|dir| std::fs::canonicalize(dir).ok())
+        .filter(|dir| roots.iter().any(|root| root.starts_with(dir)))
+    {
+        roots.insert(repo);
+    }
+    let folders = outermost(roots.into_iter().collect());
+    let mut files = Vec::new();
+    let mut missing = Vec::new();
+    for path in candidates {
+        let Some(folder) = folders.iter().find(|f| path.starts_with(f)) else {
+            continue;
+        };
+        let Ok(rel) = path.strip_prefix(folder) else {
+            continue;
+        };
+        // Named and owned outputs were both filtered inside their own
+        // step folder. A display root like repo/tmp must not filter twice.
+        if inputs.contains(&path)
+            || path.to_str().is_none()
+            || rel
+                .components()
+                .any(|part| part.as_os_str().eq_ignore_ascii_case("inputs"))
+        {
+            continue;
+        }
+        if path
+            .ancestors()
+            .skip(1)
+            .take_while(|p| p != folder)
+            .any(git_storage)
+        {
+            continue;
+        }
+        let meta = std::fs::symlink_metadata(&path).ok();
+        // A new run or the user may have replaced a deliverable since this
+        // run ended. It no longer belongs here and was not a failed delivery.
+        if let (Some(end), Some(m)) = (until, meta.as_ref()) {
+            if m.is_file() && m.modified().is_ok_and(|time| time > end) {
+                continue;
+            }
+        }
+        let meta = meta.filter(|m| m.is_file() && changed_within(m, since, until));
+        let Some((meta, modified)) = meta
+            .and_then(|m| m.modified().ok().map(|modified| (m, modified)))
+            .filter(|_| std::fs::canonicalize(&path).is_ok_and(|real| real == path))
+        else {
+            if finished && requested.contains(&path) && missing.len() < MAX_FILES {
+                missing.push(rel.to_string_lossy().into_owned());
+            }
+            continue;
+        };
+        files.push(RunFile {
+            kind: kind_of(&path),
+            path: path.to_string_lossy().into_owned(),
+            folder: folder.to_string_lossy().into_owned(),
+            rel_path: rel.to_string_lossy().into_owned(),
+            size: meta.len(),
+            modified_at: DateTime::<Utc>::from(modified),
+        });
+    }
+    files.sort_by(|a, b| {
+        b.modified_at
+            .cmp(&a.modified_at)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    truncated |= files.len() > MAX_FILES;
+    files.truncate(MAX_FILES);
+    Ok(RunFiles {
+        folders: folders
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect(),
+        files,
+        truncated,
+        missing,
+    })
+}
+
+/// Resolve only a path in this run’s current deliverables.
+pub fn run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<RunFile, String> {
+    list_run_files(db, run_id)?
+        .files
+        .into_iter()
+        .find(|f| f.path == path)
+        .ok_or_else(|| "This file is no longer an available output of this run.".to_string())
 }
 
 /// Where an open file really is, as the system reports it: a step still
@@ -669,40 +950,102 @@ fn open_file_path(_file: &std::fs::File) -> Option<PathBuf> {
     None
 }
 
-/// Open a checked file for reading and confirm the open file is still inside
-/// the run's folders. Without a way to ask the system, the file opened must
-/// be the one checked (same device and inode on Unix).
-fn open_checked(file: &Path, folders: &[PathBuf]) -> Result<std::fs::File, String> {
-    let handle = std::fs::File::open(file).map_err(|e| e.to_string())?;
-    match open_file_path(&handle) {
-        Some(real) => check_inside(folders, &real)?,
-        None => {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                let opened = handle.metadata().map_err(|e| e.to_string())?;
-                let checked = std::fs::symlink_metadata(file).map_err(|e| e.to_string())?;
-                if opened.dev() != checked.dev() || opened.ino() != checked.ino() {
-                    return Err("Only files in this run's folders can be opened.".into());
-                }
-            }
+/// Open exactly the listed regular file. Checking the descriptor as well as
+/// the path catches a folder or file replaced with a link after listing.
+fn open_checked(file: &RunFile) -> Result<std::fs::File, String> {
+    let path = Path::new(&file.path);
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let handle = options.open(path).map_err(|e| e.to_string())?;
+    let opened = handle.metadata().map_err(|e| e.to_string())?;
+    let changed = "That output changed. Refresh the run's files and try again.";
+    if !opened.is_file()
+        || opened.len() != file.size
+        || opened.modified().ok().map(DateTime::<Utc>::from) != Some(file.modified_at)
+        || open_file_path(&handle).is_some_and(|real| real != path)
+        || !std::fs::canonicalize(path).is_ok_and(|real| real == path)
+    {
+        return Err(changed.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let checked = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        if opened.dev() != checked.dev() || opened.ino() != checked.ino() {
+            return Err(changed.into());
         }
     }
     Ok(handle)
+}
+
+/// Only the native Save dialog supplies a destination. Recheck after the
+/// dialog, stream the original bytes (not a preview), then replace atomically.
+pub fn save_run_file(
+    db: &SqliteDb,
+    run_id: &str,
+    path: &str,
+    destination: &Path,
+) -> Result<(), String> {
+    use std::io::Read;
+    let file = run_file(db, run_id, path)?;
+    let mut source = open_checked(&file)?;
+    if !destination.is_absolute()
+        || destination.file_name().is_none()
+        || std::fs::canonicalize(destination).is_ok_and(|real| real == Path::new(path))
+        || destination.is_symlink()
+    {
+        return Err("Choose a different file for the copy.".into());
+    }
+    let temp =
+        destination.with_file_name(format!(".orchevia-{}.tmp", uuid::Uuid::new_v4().simple()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut output = options
+        .open(&temp)
+        .map_err(|e| format!("Could not save the file: {e}"))?;
+    let written =
+        std::io::copy(&mut source.by_ref().take(file.size), &mut output).and_then(|size| {
+            let meta = source.metadata()?;
+            if size == file.size
+                && size == meta.len()
+                && DateTime::<Utc>::from(meta.modified()?) == file.modified_at
+            {
+                output.sync_all()
+            } else {
+                Err(std::io::Error::other("The source file changed."))
+            }
+        });
+    drop(output);
+    if let Err(error) = written.and_then(|()| std::fs::rename(&temp, destination)) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("Could not save the file: {error}"));
+    }
+    Ok(())
 }
 
 /// A listed file's content for preview: text (cut at 512 KiB) or base64 for
 /// images, audio, video and PDFs up to 20 MiB. Other files have no content.
 pub fn read_run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<RunFilePreview, String> {
     use std::io::Read;
-    let (file, folders) = run_file(db, run_id, path)?;
-    let handle = open_checked(&file, &folders)?;
-    let size = handle.metadata().map_err(|e| e.to_string())?.len();
-    let kind = kind_of(&file);
+    let listed = run_file(db, run_id, path)?;
+    let handle = open_checked(&listed)?;
+    let file = Path::new(&listed.path);
+    let size = listed.size;
+    let kind = listed.kind;
     let mut preview = RunFilePreview {
         path: file.to_string_lossy().into_owned(),
         kind,
-        mime: mime_of(&file, kind).to_string(),
+        mime: mime_of(file, kind).to_string(),
         size,
         text: None,
         base64: None,
@@ -738,17 +1081,19 @@ pub fn read_run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<RunFileP
 pub fn open_run_file(db: &SqliteDb, run_id: &str, path: &str, reveal: bool) -> Result<(), String> {
     // The system opener takes a path, so a link swapped in after this check
     // is out of reach; the check is made as late as possible.
-    let (file, _) = run_file(db, run_id, path)?;
+    let listed = run_file(db, run_id, path)?;
+    let _handle = open_checked(&listed)?;
+    let file = Path::new(&listed.path);
     if reveal {
-        return crate::desktop::reveal_path(&file);
+        return crate::desktop::reveal_path(file);
     }
-    if !safe_to_open(&file) {
+    if !safe_to_open(file) {
         return Err(
             "Orchevia opens documents, images, audio and video only. Use Show in folder for other files."
                 .into(),
         );
     }
-    crate::desktop::open_path(&file)
+    crate::desktop::open_path(file)
 }
 
 /// Standard base64 with padding (RFC 4648), for data URLs.
@@ -834,61 +1179,84 @@ mod tests {
 
     /// Shared with `src/lib/outputs.test.ts`.
     #[test]
-    fn listing_and_default_visibility_match_the_mock() {
-        #[derive(serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Case {
-            path: String,
-            listed: bool,
-            folder: Option<String>,
-            run_folder: Option<String>,
-            run_path: Option<String>,
-            #[serde(default)]
-            internal: bool,
-        }
-        let cases: Vec<Case> =
+    fn listing_and_requests_match_the_mock() {
+        let cases: Vec<serde_json::Value> =
             serde_json::from_str(include_str!("../../../src/test/run-file-listing.json")).unwrap();
         assert!(cases.len() > 20);
         for case in cases {
-            let path = Path::new(&case.path);
-            assert_eq!(listed(path), case.listed, "{}", case.path);
-            if case.listed {
-                let folder = Path::new(case.folder.as_deref().unwrap_or("/workspace"));
-                let run_folder = case.run_folder.as_deref().map_or(folder, Path::new);
-                let run_path = case.run_path.as_deref().map_or(path, Path::new);
-                let output =
-                    in_output_folder(folder, path) || in_output_folder(run_folder, run_path);
-                assert_eq!(internal_file(path, output), case.internal, "{}", case.path);
+            let path = case["path"].as_str().unwrap();
+            assert_eq!(listed(Path::new(path)), case["listed"], "{path}");
+        }
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../src/test/run-file-outputs.json")).unwrap();
+        for case in cases {
+            if let Some(prompt) = case["prompt"].as_str() {
+                assert_eq!(
+                    serde_json::json!(requested_paths(prompt)),
+                    case["paths"],
+                    "{prompt}"
+                );
+            } else {
+                let stdout = case["stdout"].as_str().unwrap();
+                assert_eq!(
+                    serde_json::json!(returned_paths(
+                        stdout,
+                        &case["metadata"],
+                        case["creator"] == true
+                    )),
+                    case["paths"],
+                    "{stdout}"
+                );
             }
         }
     }
 
+    fn result(db: &SqliteDb, run: &str, step: &str, stdout: &str) {
+        db.record_node_result(crate::db::NewNodeResult {
+            stdout,
+            ..crate::db::NewNodeResult::simple(run, step, "succeeded", Some(0), None)
+        })
+        .unwrap();
+    }
+
     #[test]
-    fn outputs_and_diagnostics_each_get_their_own_listing_budget() {
+    fn listing_budget_and_access_apply_only_to_eligible_files() {
+        let db = SqliteDb::open_in_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let since = SystemTime::now() - Duration::from_secs(60);
-        let output = std::fs::File::create(dir.path().join("deliverable.csv")).unwrap();
-        output.set_modified(since + Duration::from_secs(5)).unwrap();
-        for n in 0..=MAX_FILES_PER_GROUP {
-            std::fs::write(dir.path().join(format!("step-{n}.log")), "log").unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let wf = workflow(
+            vec![step("export", NodeKind::Command, None)],
+            Some(root.to_str().unwrap()),
+        );
+        record_run(&db, &wf, "run-a");
+        result(&db, "run-a", "export", "Output: report.csv");
+        std::fs::write(root.join("report.csv"), "result").unwrap();
+        let outputs = root.join("outputs/run-a");
+        std::fs::create_dir_all(&outputs).unwrap();
+        std::fs::create_dir_all(root.join("outputs/run-b")).unwrap();
+        std::fs::write(root.join("outputs/run-b/unrelated.md"), "no").unwrap();
+        for n in 0..=MAX_FILES {
+            std::fs::write(root.join(format!("outputs/scratch-{n}.json")), "{}").unwrap();
         }
-        let listing = scan(&[dir.path().to_path_buf()], since, None);
-        assert!(listing.truncated);
-        assert!(!listing.outputs_truncated);
-        assert_eq!(listing.files.len(), MAX_FILES_PER_GROUP + 1);
-        assert_eq!(listing.files[0].rel_path, "deliverable.csv");
-        assert!(!listing.files[0].internal);
-        assert!(listing.files[1..].iter().all(|file| file.internal));
-        for n in 0..MAX_FILES_PER_GROUP {
-            std::fs::write(dir.path().join(format!("file-{n}.csv")), "data").unwrap();
+        let listing = list_run_files(&db, "run-a").unwrap();
+        assert!(!listing.truncated);
+        assert_eq!(listing.files.len(), 1);
+        assert_eq!(listing.files[0].rel_path, "report.csv");
+        for n in 0..=MAX_FILES {
+            std::fs::write(outputs.join(format!("file-{n}.csv")), "result").unwrap();
         }
-        let listing = scan(&[dir.path().to_path_buf()], since, None);
+        let listing = list_run_files(&db, "run-a").unwrap();
         assert!(listing.truncated);
-        assert!(listing.outputs_truncated);
-        assert_eq!(listing.files.len(), MAX_FILES_PER_GROUP * 2);
-        let (outputs, diagnostics) = listing.files.split_at(MAX_FILES_PER_GROUP);
-        assert!(outputs.iter().all(|file| !file.internal));
-        assert!(diagnostics.iter().all(|file| file.internal));
+        assert_eq!(listing.files.len(), MAX_FILES);
+        let unlisted = std::fs::read_dir(&outputs)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|p| listing.files.iter().all(|f| Path::new(&f.path) != p))
+            .unwrap();
+        assert!(read_run_file(&db, "run-a", unlisted.to_str().unwrap()).is_err());
+        assert!(
+            save_run_file(&db, "run-a", unlisted.to_str().unwrap(), &root.join("copy")).is_err()
+        );
     }
 
     fn git_in(dir: &Path, args: &[&str]) {
@@ -902,7 +1270,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_repository_only_what_git_sees_as_new_or_changed_is_listed() {
+    fn in_a_repository_only_declared_files_are_listed_even_if_ignored() {
         let has_git = std::process::Command::new("git")
             .arg("--version")
             .output()
@@ -928,80 +1296,91 @@ mod tests {
         std::fs::write(root.join("output/.gitignore"), "*\n!.gitignore\n").unwrap();
         git_in(&root, &["add", "."]);
         git_in(&root, &["commit", "-q", "-m", "init"]);
-        let since = SystemTime::now() - Duration::from_secs(1);
-        // Rewritten without a change, as a Docker step does with its config.
-        std::fs::write(root.join("docker/default.conf"), "listen 80;\n").unwrap();
-        std::fs::write(root.join("app.php"), "<?php echo 1;\n").unwrap();
-        std::fs::write(root.join("review \"final\" résumé.md"), "# Review").unwrap();
-        // Committed by the run: the commit is the record.
-        std::fs::write(root.join("CHANGES.txt"), "done").unwrap();
-        git_in(&root, &["add", "CHANGES.txt"]);
-        git_in(&root, &["commit", "-q", "-m", "run"]);
-        // Ignored diagnostics are available on demand; ignored reports and
-        // files in outputs/ are visible by default.
-        std::fs::create_dir_all(root.join("storage/framework/views")).unwrap();
-        std::fs::write(root.join("storage/framework/views/compiled.php"), "<?php").unwrap();
-        std::fs::create_dir_all(root.join("storage/cache/outputs")).unwrap();
-        std::fs::write(root.join("storage/cache/outputs/cached.json"), "{}").unwrap();
-        std::fs::write(root.join("test.log"), "ok").unwrap();
-        std::fs::create_dir_all(root.join("outputs/charts")).unwrap();
-        std::fs::write(root.join("outputs/charts/requested.log"), "report").unwrap();
-        std::fs::create_dir_all(root.join("reports")).unwrap();
-        std::fs::write(root.join("reports/audit.pdf"), "%PDF").unwrap();
-        // Another repository inside: Git does not answer for its files.
-        std::fs::create_dir_all(root.join("site")).unwrap();
+        let db = SqliteDb::open_in_memory().unwrap();
+        let wf = workflow(
+            vec![step("a", NodeKind::Command, None)],
+            Some(root.to_str().unwrap()),
+        );
+        db.upsert_workflow(&wf).unwrap();
+        db.create_run("repo", &wf.id, &Default::default()).unwrap();
+        result(
+            &db,
+            "repo",
+            "a",
+            "Output: outputs/charts/requested.log\nOutput: reports/audit.pdf",
+        );
+        // Even a changed source, an ignored report, or a new nested repository
+        // remains private unless the step declares a deliverable there.
+        for name in [
+            "docker/default.conf",
+            "app.php",
+            "review.md",
+            "test.log",
+            "storage/cache/outputs/cached.json",
+            "outputs/charts/requested.log",
+            "reports/audit.pdf",
+            "site/index.md",
+        ] {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "changed").unwrap();
+        }
         git_in(&root.join("site"), &["init", "-q"]);
-        std::fs::write(root.join("site/index.md"), "# Site").unwrap();
-        let listed = scan_in(
-            std::slice::from_ref(&root),
-            &[root.clone(), root.join("outputs/charts")],
-            since,
-            None,
+        git_in(
+            &root,
+            &["init", "-q", "--bare", "outputs/repo/nested/store"],
         );
-        let mut names: Vec<_> = listed.files.iter().map(|f| f.rel_path.clone()).collect();
+        std::fs::write(
+            root.join("outputs/repo/nested/store/objects/data.json"),
+            "{}",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("outputs/repo/nested/repo.git/objects")).unwrap();
+        std::fs::write(
+            root.join("outputs/repo/nested/repo.git/objects/id.json"),
+            "{}",
+        )
+        .unwrap();
+        let listing = list_run_files(&db, "repo").unwrap();
+        let mut names: Vec<_> = listing.files.iter().map(|f| f.rel_path.as_str()).collect();
         names.sort();
-        assert_eq!(
-            names,
-            [
-                "app.php",
-                "outputs/charts/requested.log",
-                "reports/audit.pdf",
-                "review \"final\" résumé.md",
-                "site/index.md",
-                "test.log",
-            ]
-        );
-        assert_eq!(
-            listed
-                .files
-                .iter()
-                .filter(|f| f.internal)
-                .map(|f| f.rel_path.as_str())
-                .collect::<Vec<_>>(),
-            ["test.log"]
-        );
-
-        // A run folder where new files are ignored lists everything in it,
-        // whether the folder keeps itself out or sits under an ignored one.
-        std::fs::write(root.join("output/data.csv"), "a,b").unwrap();
-        std::fs::write(root.join("output/run.log"), "x").unwrap();
-        let listed = scan(&[root.join("output")], since, None);
-        assert_eq!(listed.files.len(), 2);
-        std::fs::create_dir_all(root.join("out/charts")).unwrap();
-        std::fs::write(root.join("out/charts/data.csv"), "a,b").unwrap();
-        let listed = scan(&[root.join("out/charts")], since, None);
-        assert_eq!(listed.files.len(), 1);
-        // A tracked subfolder: paths from the run folder, unchanged files out.
-        let listed = scan(&[root.join("docker")], since, None);
-        assert!(listed.files.is_empty());
-        std::fs::write(root.join("docker/new.conf"), "x").unwrap();
-        let listed = scan(&[root.join("docker")], since, None);
-        assert_eq!(listed.files.len(), 1);
-        assert_eq!(listed.files[0].rel_path, "new.conf");
+        assert_eq!(names, ["outputs/charts/requested.log", "reports/audit.pdf"]);
     }
 
     #[test]
-    fn each_step_folder_keeps_its_own_inputs_and_git_rules() {
+    fn a_nested_working_directory_is_not_a_filter_and_rewrites_are_not_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = std::fs::canonicalize(dir.path()).unwrap();
+        let inside = repo.join("tmp/reports");
+        std::fs::create_dir_all(&inside).unwrap();
+        let wf = workflow(
+            vec![step("write", NodeKind::Command, inside.to_str())],
+            repo.to_str(),
+        );
+        let db = SqliteDb::open_in_memory().unwrap();
+        record_run(&db, &wf, "nested");
+        let file = inside.join("report.csv");
+        std::fs::write(&file, "first").unwrap();
+        result(
+            &db,
+            "nested",
+            "write",
+            "Output: report.csv\nOutput: absent.log",
+        );
+        db.finish_run("nested", crate::db::RunStatus::Succeeded)
+            .unwrap();
+        let before = list_run_files(&db, "nested").unwrap();
+        assert_eq!(before.files.len(), 1);
+        assert_eq!(before.files[0].rel_path, "tmp/reports/report.csv");
+        std::thread::sleep(Duration::from_millis(60));
+        std::fs::write(&file, "later").unwrap();
+        let after = list_run_files(&db, "nested").unwrap();
+        assert!(after.files.is_empty());
+        assert_eq!(after.missing, ["tmp/reports/absent.log"]);
+    }
+
+    #[test]
+    fn each_step_folder_keeps_its_own_requests_and_inputs() {
         let has_git = std::process::Command::new("git")
             .arg("--version")
             .output()
@@ -1039,45 +1418,24 @@ mod tests {
         );
         let db = SqliteDb::open_in_memory().unwrap();
         record_run(&db, &wf, "run-scopes");
-        // A step's own output folder, ignored by the repository.
+        result(&db, "run-scopes", "export", "Output: results.json");
+        result(
+            &db,
+            "run-scopes",
+            "copy",
+            "Output: summary.md\nOutput: inputs/sales.csv",
+        );
         std::fs::write(root.join("out/results.json"), "{}").unwrap();
         // A copy of the user's file in a nested step's `inputs/`.
         std::fs::create_dir_all(root.join("jobs/inputs")).unwrap();
         std::fs::write(root.join("jobs/inputs/sales.csv"), "a,b").unwrap();
         std::fs::write(root.join("jobs/summary.md"), "# Sum").unwrap();
-        // Ignored reports are outputs; ignored logs are available on demand.
+        std::fs::write(root.join("jobs/results.json"), "{}").unwrap();
         std::fs::write(root.join("reports/summary.csv"), "a,b").unwrap();
-        std::fs::write(root.join("reports/page.html"), "<p>").unwrap();
-        std::fs::write(root.join("reports/run.log"), "x").unwrap();
-        // Untracked but still on disk: the ignore rule wins.
-        git_in(&root, &["rm", "-q", "--cached", "app.log"]);
-        std::fs::write(root.join("app.log"), "rewritten").unwrap();
         let listed = list_run_files(&db, "run-scopes").unwrap();
-        let mut names: Vec<_> = listed
-            .files
-            .iter()
-            .filter(|file| !file.internal)
-            .map(|file| file.rel_path.as_str())
-            .collect();
+        let mut names: Vec<_> = listed.files.iter().map(|f| f.rel_path.as_str()).collect();
         names.sort();
-        assert_eq!(
-            names,
-            [
-                "jobs/summary.md",
-                "out/results.json",
-                "reports/page.html",
-                "reports/summary.csv",
-            ]
-        );
-        let mut internal: Vec<_> = listed
-            .files
-            .iter()
-            .filter(|file| file.internal)
-            .map(|file| file.rel_path.as_str())
-            .collect();
-        internal.sort();
-        assert_eq!(internal, ["app.log", "reports/run.log"]);
-        assert_eq!(listed.folders, [root.to_string_lossy()]);
+        assert_eq!(names, ["jobs/summary.md", "out/results.json"]);
     }
 
     fn workflow(nodes: Vec<Node>, repo: Option<&str>) -> Workflow {
@@ -1117,7 +1475,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_lists_what_changed_in_its_folders_and_nothing_hidden() {
+    fn named_outputs_keep_previews_and_skip_old_or_hidden_files() {
         let db = SqliteDb::open_in_memory().unwrap();
         let repo = tempfile::tempdir().unwrap();
         let old = repo.path().join("old.md");
@@ -1129,6 +1487,7 @@ mod tests {
             Some(&repo.path().to_string_lossy()),
         );
         record_run(&db, &wf, "run-files");
+        result(&db, "run-files", "a", "Output: old.md\nOutput: post.md\nOutput: out/images/cover.png\nOutput: node_modules/pkg/index.js");
         std::fs::create_dir_all(repo.path().join("out/images")).unwrap();
         std::fs::write(repo.path().join("post.md"), "# Post").unwrap();
         std::fs::write(repo.path().join("out/images/cover.png"), [137, 80, 78, 71]).unwrap();
@@ -1156,7 +1515,9 @@ mod tests {
         let post = read_run_file(
             &db,
             "run-files",
-            &repo.path().join("post.md").to_string_lossy(),
+            &std::fs::canonicalize(repo.path().join("post.md"))
+                .unwrap()
+                .to_string_lossy(),
         )
         .unwrap();
         assert_eq!(post.text.as_deref(), Some("# Post"));
@@ -1173,10 +1534,16 @@ mod tests {
             Some(&repo.path().to_string_lossy()),
         );
         record_run(&db, &wf, "run-guard");
+        result(
+            &db,
+            "run-guard",
+            "c",
+            "Output: run.sh\nOutput: link.md\nOutput: .env\nOutput: node_modules/readme.md",
+        );
         let outside = elsewhere.path().join("secret.md");
         std::fs::write(&outside, "no").unwrap();
         let err = read_run_file(&db, "run-guard", &outside.to_string_lossy()).unwrap_err();
-        assert!(err.contains("this run's folders"), "{err}");
+        assert!(err.contains("available output"), "{err}");
         std::fs::write(repo.path().join(".env"), "SECRET=1").unwrap();
         let err = read_run_file(
             &db,
@@ -1184,7 +1551,7 @@ mod tests {
             &repo.path().join(".env").to_string_lossy(),
         )
         .unwrap_err();
-        assert!(err.contains("Hidden"), "{err}");
+        assert!(err.contains("available output"), "{err}");
         std::fs::create_dir_all(repo.path().join("node_modules")).unwrap();
         std::fs::write(repo.path().join("node_modules/readme.md"), "x").unwrap();
         assert!(read_run_file(
@@ -1200,7 +1567,7 @@ mod tests {
             let link = repo.path().join("link.md");
             std::os::unix::fs::symlink(&outside, &link).unwrap();
             let err = read_run_file(&db, "run-guard", &link.to_string_lossy()).unwrap_err();
-            assert!(err.contains("this run's folders"), "{err}");
+            assert!(err.contains("available output"), "{err}");
             let listed = list_run_files(&db, "run-guard").unwrap();
             assert!(listed.files.iter().all(|f| !f.rel_path.contains("link")));
         }
@@ -1208,7 +1575,9 @@ mod tests {
         let err = open_run_file(
             &db,
             "run-guard",
-            &repo.path().join("run.sh").to_string_lossy(),
+            &std::fs::canonicalize(repo.path().join("run.sh"))
+                .unwrap()
+                .to_string_lossy(),
             false,
         )
         .unwrap_err();
@@ -1234,14 +1603,27 @@ mod tests {
             Some(&folder.join("sub").to_string_lossy()),
         ));
         record_run(&db, &wf, "run-ws");
+        result(&db, "run-ws", "a", "Output: big.txt\nOutput: large.png");
+        result(&db, "run-ws", "c", "");
         let folders = run_folders(&db, "run-ws").unwrap();
         assert_eq!(folders, [std::fs::canonicalize(&folder).unwrap()]);
         // A text preview stops at the limit and says so.
-        let big = folder.join("big.txt");
+        let big = std::fs::canonicalize(&folder).unwrap().join("big.txt");
         std::fs::write(&big, "x".repeat(MAX_TEXT_BYTES as usize + 10)).unwrap();
         let preview = read_run_file(&db, "run-ws", &big.to_string_lossy()).unwrap();
         assert!(preview.truncated);
         assert_eq!(preview.text.unwrap().len(), MAX_TEXT_BYTES as usize);
+        let copy = folder.join("copy.txt");
+        save_run_file(&db, "run-ws", big.to_str().unwrap(), &copy).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), std::fs::read(&big).unwrap());
+        let large = big.with_file_name("large.png");
+        std::fs::File::create(&large)
+            .unwrap()
+            .set_len(MAX_MEDIA_BYTES + 1)
+            .unwrap();
+        let preview = read_run_file(&db, "run-ws", large.to_str().unwrap()).unwrap();
+        assert!(preview.truncated);
+        assert!(preview.base64.is_none());
     }
 
     #[cfg(unix)]
@@ -1257,27 +1639,11 @@ mod tests {
             .set_modified(SystemTime::now() - Duration::from_secs(86_400))
             .unwrap();
         let since = SystemTime::now() - Duration::from_secs(60);
-        let listed = scan(&[dir.path().to_path_buf()], since, None);
-        assert_eq!(listed.files.len(), 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_file_renamed_after_the_run_still_belongs_to_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("insights.md");
-        std::fs::write(&file, "x").unwrap();
-        let written = std::fs::metadata(&file).unwrap().modified().unwrap();
-        let until = written + Duration::from_secs(1);
-        std::thread::sleep(Duration::from_millis(1100));
-        // A later rename (or chmod) changes only the status time.
-        let renamed = dir.path().join("insights-final.md");
-        std::fs::rename(&file, &renamed).unwrap();
-        let since = written - Duration::from_secs(5);
-        let listed = scan(&[dir.path().to_path_buf()], since, Some(until));
-        assert_eq!(listed.files.len(), 1);
-        // The time shown is when the run wrote it.
-        assert_eq!(listed.files[0].modified_at, DateTime::<Utc>::from(written));
+        assert!(changed_within(
+            &std::fs::metadata(file).unwrap(),
+            since,
+            None
+        ));
     }
 
     #[test]
@@ -1289,10 +1655,10 @@ mod tests {
             Some(&repo.path().to_string_lossy()),
         );
         record_run(&db, &wf, "run-paused");
+        result(&db, "run-paused", "a", "Output: prompts.md");
         db.finish_run("run-paused", crate::db::RunStatus::Paused)
             .unwrap();
-        // Long after the pause began: past the finished-run slack.
-        let later = SystemTime::now() + FINISH_SLACK + Duration::from_secs(60);
+        let later = SystemTime::now() + Duration::from_secs(60);
         let file = repo.path().join("prompts.md");
         std::fs::write(&file, "edited while waiting").unwrap();
         std::fs::File::options()
@@ -1304,29 +1670,207 @@ mod tests {
         assert_eq!(list_run_files(&db, "run-paused").unwrap().files.len(), 1);
         // A finished run's window closes: writes after it are not the run's.
         let before = SystemTime::now() - Duration::from_secs(120);
-        let closed = scan(
-            &[repo.path().to_path_buf()],
+        assert!(!changed_within(
+            &std::fs::metadata(file).unwrap(),
             before - Duration::from_secs(60),
-            Some(before),
-        );
-        assert!(closed.files.is_empty());
+            Some(before)
+        ));
     }
 
     #[test]
-    fn listings_stop_at_the_file_limit() {
+    fn named_legacy_outputs_must_have_been_requested_or_explicitly_returned_by_an_executed_step() {
+        let db = SqliteDb::open_in_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        for i in 0..(MAX_FILES_PER_GROUP + 5) {
-            std::fs::write(dir.path().join(format!("f{i}.txt")), "x").unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let mut author = step("a", NodeKind::Agent, None);
+        author.config.prompt = Some("Read source.md. Write report.md and requested.patch. Save screenshot.png and missing.log.".into());
+        let mut skipped = step("b", NodeKind::Agent, None);
+        skipped.config.prompt = Some("Write skipped.md.".into());
+        let wf = workflow(vec![author, skipped], Some(root.to_str().unwrap()));
+        record_run(&db, &wf, "legacy");
+        for name in [
+            "source.md",
+            "report.md",
+            "requested.patch",
+            "screenshot.png",
+            "skipped.md",
+            "clipboard.png",
+            "scratch.json",
+            "trace.log",
+            "usage.json",
+        ] {
+            std::fs::write(root.join(name), "result").unwrap();
         }
-        let since = SystemTime::now() - Duration::from_secs(60);
-        let listed = scan(&[dir.path().to_path_buf()], since, None);
-        assert_eq!(listed.files.len(), MAX_FILES_PER_GROUP);
-        assert!(listed.truncated);
-        let none = scan(
-            &[dir.path().to_path_buf()],
-            SystemTime::now() + Duration::from_secs(60),
-            None,
+        result(
+            &db,
+            "legacy",
+            "a",
+            r#"{"outputs":["trace.log"],"input":"usage.json"}"#,
         );
-        assert!(none.files.is_empty());
+        db.finish_run("legacy", crate::db::RunStatus::Succeeded)
+            .unwrap();
+        let listing = list_run_files(&db, "legacy").unwrap();
+        let mut names: Vec<_> = listing.files.iter().map(|f| f.rel_path.as_str()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "report.md",
+                "requested.patch",
+                "screenshot.png",
+                "trace.log"
+            ]
+        );
+        assert_eq!(listing.missing, ["missing.log"]);
+        let patch = root.join("requested.patch");
+        let path = patch.to_str().unwrap();
+        assert_eq!(
+            read_run_file(&db, "legacy", path).unwrap().text.as_deref(),
+            Some("result")
+        );
+        let copy = root.join("copy.patch");
+        save_run_file(&db, "legacy", path, &copy).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"result");
+        assert!(save_run_file(&db, "legacy", path, &patch).is_err());
+        std::fs::remove_file(&patch).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("source.md"), &patch).unwrap();
+        assert!(read_run_file(&db, "legacy", path).is_err());
+        assert!(open_run_file(&db, "legacy", path, true).is_err());
+        assert!(save_run_file(&db, "legacy", path, &copy).is_err());
+        assert_eq!(std::fs::read(&copy).unwrap(), b"result");
+    }
+
+    #[test]
+    fn legacy_creator_series_honor_the_run_count_and_skip_missing_alternatives() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let mut author = step("images", NodeKind::Agent, None);
+        author.config.prompt = Some("Write image-1.png, image-2.png and so on. Alternatively draw image-1.svg, image-2.svg and so on. Write images.md and end by listing the files you wrote.".into());
+        let wf = workflow(vec![author], Some(root.to_str().unwrap()));
+        db.upsert_workflow(&wf).unwrap();
+        db.create_run(
+            "series",
+            &wf.id,
+            &HashMap::from([("count".into(), "3".into())]),
+        )
+        .unwrap();
+        result(&db, "series", "images", "");
+        for name in [
+            "image-1.svg",
+            "image-2.svg",
+            "image-3.svg",
+            "image-4.svg",
+            "chart-1.png",
+            "images.md",
+        ] {
+            std::fs::write(root.join(name), "generated").unwrap();
+        }
+        db.finish_run("series", crate::db::RunStatus::Succeeded)
+            .unwrap();
+        let listing = list_run_files(&db, "series").unwrap();
+        let mut names: Vec<_> = listing.files.iter().map(|f| f.rel_path.as_str()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["image-1.svg", "image-2.svg", "image-3.svg", "images.md"]
+        );
+        assert!(listing.missing.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_id_is_available_to_commands_and_scopes_dynamic_files() {
+        use std::sync::Arc;
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let script = "set -eu; d=outputs/{{run.id}}; mkdir -p \"$d\"; echo data > \"$d/returned.log\"; echo other > outputs/unrelated.log";
+        let wf = Workflow::from_json(&serde_json::json!({
+            "schemaVersion": 6, "id":"wf", "name":"Run files", "defaults":{"repoDir": root},
+            "nodes":[{"id":"s","type":"start"},
+                {"id":"export","type":"command","config":{"executable":"sh","args":["-c",script]}},
+                {"id":"e","type":"end"}],
+            "edges":[{"id":"one","source":"s","target":"export"},{"id":"two","source":"export","target":"e"}]
+        }).to_string()).unwrap();
+        let engine = crate::engine::Engine::new(db.clone(), Default::default());
+        db.upsert_workflow(&wf).unwrap();
+        engine.start_run(&wf, "fresh", &Default::default()).unwrap();
+        engine.execute(wf, "fresh".into()).await;
+        let listing = list_run_files(&db, "fresh").unwrap();
+        assert_eq!(
+            listing
+                .files
+                .iter()
+                .map(|f| f.rel_path.as_str())
+                .collect::<Vec<_>>(),
+            ["outputs/fresh/returned.log"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn real_command_reports_one_deliverable_among_unrelated_activity() {
+        use std::sync::Arc;
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let script = r#"set -eu
+            mkdir -p outputs nested/data/objects nested/data/refs
+            touch running
+            for i in $(seq 1 80); do
+              if test -f clipboard.png; then break; fi
+              sleep 0.05
+            done
+            test -f clipboard.png
+            echo ref > nested/data/HEAD
+            echo metadata > nested/data/config
+            echo scratch > queue.json
+            echo intermediate > change.patch
+            echo diagnostic > outputs/trace.json
+            echo result > outputs/asked.json
+            echo 'Output: outputs/asked.json'"#;
+        let wf = Workflow::from_json(&serde_json::json!({
+            "schemaVersion": 6, "id":"wf", "name":"Run files",
+            "defaults":{"repoDir": root},
+            "nodes":[{"id":"s","type":"start"},
+                {"id":"export","type":"command","config":{"executable":"sh","args":["-c",script]}},
+                {"id":"e","type":"end"}],
+            "edges":[{"id":"one","source":"s","target":"export"},{"id":"two","source":"export","target":"e"}]
+        }).to_string()).unwrap();
+        let engine = crate::engine::Engine::new(db.clone(), Default::default());
+        db.upsert_workflow(&wf).unwrap();
+        engine.start_run(&wf, "live", &Default::default()).unwrap();
+        let unrelated = async {
+            for _ in 0..100 {
+                if root.join("running").exists() {
+                    std::fs::write(root.join("outputs/screenshot.png"), "unrelated").unwrap();
+                    std::fs::write(root.join("clipboard.png"), "unrelated").unwrap();
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("step never started");
+        };
+        tokio::join!(engine.execute(wf, "live".into()), unrelated);
+        assert_eq!(
+            db.get_run("live").unwrap().unwrap().status,
+            crate::db::RunStatus::Succeeded
+        );
+        let listing = list_run_files(&db, "live").unwrap();
+        assert_eq!(
+            listing
+                .files
+                .iter()
+                .map(|f| f.rel_path.as_str())
+                .collect::<Vec<_>>(),
+            ["outputs/asked.json"]
+        );
+        assert!(!listing.truncated);
+        assert!(read_run_file(&db, "live", &root.join("clipboard.png").to_string_lossy()).is_err());
+        let copy = root.join("copy.json");
+        save_run_file(&db, "live", &listing.files[0].path, &copy).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"result\n");
     }
 }

@@ -68,8 +68,8 @@ sha256sum -c SHA256SUMS --ignore-missing
 shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 
-- **macOS:** open the DMG and drag Orchevia to Applications. Builds are not notarized
-  yet, so macOS blocks the first launch with a warning that it cannot verify Orchevia.
+- **macOS:** open the DMG and drag Orchevia to Applications. For ad-hoc builds,
+  macOS may block the first launch with a warning that it cannot verify Orchevia.
   Close the warning, then choose **Open Anyway** in **System Settings → Privacy &
   Security** (**System Preferences → Security & Privacy** on macOS 12 and earlier), or
   run `xattr -dr com.apple.quarantine /Applications/Orchevia.app`. If an older copy says it
@@ -104,9 +104,11 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.7.4:** Runs shows workflow outputs first, with **Show all files** for
-internal logs and queue files. Generated drafts show their steps up front, and
-AI agents groups setup checks, profiles, and billing plans by CLI.
+**New in 0.7.5:** Follow parallel steps in **Activity**, compare their **Timing**
+and save a copy of the files a workflow returns. Set inputs on each automation
+and check Fast availability in supported agent profiles. Try a [Motif change
+report](./docs/scheduling.md#motif-change-reports) without an AI call or turn on
+a limited Claude briefing.
 
 **In 0.7.3:** macOS installer builds retry DMG packaging once if the disk image
 tool reports a busy resource.
@@ -132,7 +134,7 @@ your work, short results with tables and memory between runs.
   adds ready-made workflows for your job and explains what a CLI is when you need one.
 - **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
   no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 74 ready-made MCP setups — Google Workspace, Microsoft 365,
+- **Connect your stack.** 76 ready-made MCP setups — Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Trello, ClickUp, Attio, Square, Strava, flights, weather
   and more — with sign-in steps and a check that Orchevia can see your credentials,
   which never enter the app.
@@ -199,7 +201,7 @@ CLI, model, effort and permission level. Missing CLIs show their install command
 <tr>
 <td width="50%" valign="top">
 
-**Connect tools in one form.** Pick one of 74 MCP setups: it fills in the command, shows
+**Connect tools in one form.** Pick one of 76 MCP setups: it fills in the command, shows
 how to sign in, writes the `export` lines for your shell and lists the tools to call.
 
 <img src="./docs/images/mcp-setups.webp" alt="The Add an MCP server picker: a search box, category filters (Work &amp; docs, Business &amp; sales, Code &amp; tickets, Apps &amp; releases and more) and brand-logo tiles for Google Workspace, Microsoft 365, Slack, Notion, MarkItDown, Pandoc, Todoist, monday.com and Zapier, with sign-in and read-only badges." />
@@ -207,10 +209,10 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Thirty-one templates for code, content, research, media and
+**Start from a template.** Thirty-five templates for code, content, research, media and
 data, searchable by kind. Each runs as shipped; change any step on the canvas.
 
-<img src="./docs/images/templates.webp" alt="The Templates page: 31 built-in templates with filters by kind of work, and Software cards such as Implement a Task, Review Pull Request, Investigate Bug and Ticket to Draft PR, each with its steps, what it asks for, and Use template and Export JSON buttons." />
+<img src="./docs/images/templates.webp" alt="The Templates page with built-in templates and filters by kind of work, and Software cards such as Implement a Task, Review Pull Request, Investigate Bug and Ticket to Draft PR, each with its steps, what it asks for, and Use template and Export JSON buttons." />
 
 </td>
 </tr>
@@ -279,7 +281,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   rerun after it. Feedback that arrives after publishing is recorded, never applied.
 - **Integrations.** Safe Git operations (dirty or lossy states refused), GitHub through
   your own `gh` (draft PRs, waiting for CI, Actions runs with their artifacts, issues as
-  tickets, comments), and 74 ready-made MCP setups for Jira, Shortcut,
+  tickets, comments), and 76 ready-made MCP setups for Jira, Shortcut,
   Slack, Google Workspace, Microsoft 365, Notion, GitHub, Linear, Sentry, Firebase,
   Netlify, Vercel, Lovable, mobile devices, Maestro, Canva, Hugging Face, Replicate,
   MarkItDown, Zapier, Airtable, Miro, Perplexity, PostHog, Grafana, Obsidian, ClickUp,
@@ -293,7 +295,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 - **Local automation.** Durable schedules, PR review and feedback watchers with bot-loop
   guards, a notification inbox, and opt-in background mode. Schedules that write need a
   per-schedule trust opt-in.
-- **Templates and Playbooks.** Thirty-one built-in templates for code, business and
+- **Templates and Playbooks.** Thirty-five built-in templates for code, business and
   daily work, content, research, media and data (three use MCP), searchable by kind, versioned JSON import
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,
@@ -361,8 +363,8 @@ Details: [security model](./docs/security.md) and [SECURITY.md](./SECURITY.md).
 ## Current limits
 
 - **Beta:** Linux x86_64 and macOS (Apple Silicon and Intel). Windows is not supported
-  yet. macOS builds are ad-hoc signed but not notarized, so the first launch needs
-  **Open Anyway**.
+  yet. Check the release notes for [macOS signing](./docs/macOS-signing.md).
+  Ad-hoc builds may need **Open Anyway** on first launch.
 - **Tools and sign-in:** install and authenticate CLIs yourself. Orchevia reads only
   `PATH` from your login shell; Jira and other MCP servers may need credentials in the
   environment the app was started from.

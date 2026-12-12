@@ -8,6 +8,7 @@ import type { RunExecution } from './run-controls';
  */
 
 import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
+import { errorMessage } from './errors';
 import { validateToolRules } from './permissions';
 
 export const CURRENT_SCHEMA_VERSION = 6;
@@ -65,6 +66,7 @@ export interface RetryPolicy {
 export type GitOp =
   | { op: 'status' }
   | { op: 'diffSummary' }
+  | { op: 'activity' }
   | { op: 'branchCreate'; name: string }
   | { op: 'checkout'; name: string; allowDirty?: boolean | undefined }
   | { op: 'stage'; paths?: string[] | undefined }
@@ -192,12 +194,37 @@ export function cleanPathInputs(
     const value = out[input.name];
     if (
       inputPathKind(input) !== null &&
+      Object.hasOwn(out, input.name) &&
       value !== undefined &&
       exact[input.name] !== value
     )
       out[input.name] = normalizePathInput(value);
   }
   return out;
+}
+
+/** Merge defaults, clean paths and check choices like Engine::resolve_run_inputs.
+ * Only the desktop can expand ~ and check absolute paths on disk. */
+export function resolveRunInputs(
+  declared: WorkflowInput[],
+  inputs: Record<string, string> = {},
+): Record<string, string> {
+  const defaults = Object.fromEntries(
+    declared.flatMap((field) =>
+      field.default === undefined ? [] : [[field.name, field.default] as const],
+    ),
+  );
+  const values = cleanPathInputs({ inputs: declared }, { ...defaults, ...inputs });
+  for (const input of declared) {
+    const value = Object.hasOwn(values, input.name) ? (values[input.name] ?? '') : '';
+    if (input.required && !value.trim())
+      throw new Error(`Workflow input '${input.name}' is required.`);
+    const problem = inputChoiceProblem(input, value);
+    if (problem !== null) throw new Error(problem);
+    const named = (input.options ?? []).find((option) => option.trim() === value.trim());
+    if (named !== undefined) values[input.name] = named.trim();
+  }
+  return values;
 }
 
 /** Bounds mirror Rust `MAX_INPUT_*`. */
@@ -970,6 +997,7 @@ export const VALIDATION_CODES = [
   'condition-unknown-ref',
   'condition-branches-required',
   'git-op-required',
+  'motif-invalid',
   'git-dir-required',
   'git-branch-required',
   'git-branch-invalid',
@@ -1267,6 +1295,7 @@ function variableRefProblem(
   name: string,
   nodeIds: ReadonlySet<string>,
 ): string | null {
+  if (name === 'run.id') return null;
   const [head = '', second, third] = name.split('.');
   switch (head) {
     case 'workflow':
@@ -1314,6 +1343,7 @@ function gitOpIssues(op: GitOp, defaultBranch: string | undefined): GitIssue[] {
   switch (op.op) {
     case 'status':
     case 'diffSummary':
+    case 'activity':
     case 'worktreeList':
     case 'remotes':
       return [];
@@ -1532,6 +1562,16 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     return issues;
   }
   if (wf.name.trim() === '') error('name-required', 'Workflow name must not be empty.');
+  const source = wf.nodes.find(
+    (n) => n.type === 'git' && n.config.gitOp?.op === 'activity',
+  );
+  if (source) {
+    try {
+      validateMotif(wf, {});
+    } catch (err: unknown) {
+      error('motif-invalid', errorMessage(err), source.id);
+    }
+  }
   const starts = wf.nodes.filter((n) => n.type === 'start');
   if (starts.length !== 1)
     error(
@@ -2613,4 +2653,61 @@ export function createCommitPrWorkflow(repoDir: string, branch: string): Workflo
       { id: newId('edge'), source: ids.pr, target: ids.end },
     ],
   };
+}
+
+export function isMotif(workflow: Workflow): boolean {
+  return workflow.nodes.some(
+    (n) => n.type === 'git' && n.config.gitOp?.op === 'activity',
+  );
+}
+
+/** Mirror the desktop admission checks when starting or scheduling Motif. */
+export function validateMotif(
+  workflow: Workflow,
+  effectiveInputs: Record<string, string>,
+): void {
+  const motif = workflow.nodes.filter(
+    (n) => n.type === 'git' && n.config.gitOp?.op === 'activity',
+  );
+  if (!motif.length) return;
+  for (const key of ['motifGitHub', 'motifWorkflow', 'motifLimit']) {
+    if (
+      effectiveInputs[key]?.trim() &&
+      !workflow.inputs?.some((field) => field.name === key)
+    )
+      throw new Error('Declare ' + key + ' in the workflow before using it.');
+  }
+  const history = effectiveInputs.motifWorkflow?.trim();
+  if (history && history === workflow.id)
+    throw new Error('Choose another workflow for Motif history.');
+  const remote = effectiveInputs.motifGitHub?.trim() ?? '';
+  if (
+    remote &&
+    (!/^[a-z\d_.-]{1,100}\/[a-z\d_.-]{1,100}$/i.test(remote) ||
+      remote.split('/').some((v) => v === '.' || v === '..'))
+  )
+    throw new Error('Choose a GitHub repository as owner/repository or leave it blank.');
+  const limit = effectiveInputs.motifLimit?.trim() ?? '0';
+  if (!/^\+?\d+$/.test(limit) || Number(limit) > 24)
+    throw new Error('Set a Motif summary limit from 0 to 24.');
+  const agents = workflow.nodes.filter((n) => n.type === 'agent');
+  if (motif.length !== 1 || agents.length > 1)
+    throw new Error(
+      'Use one activity source and at most one summary in a Motif workflow.',
+    );
+  for (const node of workflow.nodes) {
+    const c = node.config;
+    if (['start', 'end', 'condition'].includes(node.type) || node === motif[0]) continue;
+    if (
+      node.type !== 'agent' ||
+      c.sessionGroup !== undefined ||
+      c.askQuestions ||
+      c.retry !== undefined ||
+      (c.maxVisits ?? 1) !== 1 ||
+      c.includeMemory !== false
+    )
+      throw new Error(
+        'Motif allows only a read-only activity check, conditions and one fresh summary without memory, questions or retries.',
+      );
+  }
 }

@@ -6,7 +6,7 @@
     <title>Orchevia — Your AI agents as one reviewable workflow</title>
     <meta
       name="description"
-      content="Orchevia is a free, open-source desktop app that runs Claude Code, Codex, Gemini CLI, Copilot CLI and other AI agents as visual workflows on your machine, set up for your work: code changes and reviews, videos, trips, weekly briefings, specs, customer replies and training plans, with short results and tables, approvals, review rounds, questions you answer one at a time, memory between runs, files of any type, 74 MCP setups and n8n import and export."
+      content="Orchevia is a free, open-source desktop app that runs Claude Code, Codex, Gemini CLI, Copilot CLI and other AI agents as visual workflows on your machine, set up for your work: code changes and reviews, videos, trips, weekly briefings, specs, customer replies and training plans, with short results and tables, approvals, review rounds, questions you answer one at a time, memory between runs, files of any type, 76 MCP setups and n8n import and export."
     />
     <link rel="canonical" href="https://iazaran.github.io/orchevia/" />
     <meta name="robots" content="index, follow" />
@@ -65,7 +65,7 @@
         "url": "https://iazaran.github.io/orchevia/",
         "downloadUrl": "https://github.com/iazaran/orchevia/releases/latest",
         "image": "https://iazaran.github.io/orchevia/images/social-preview.jpg",
-        "softwareVersion": "0.7.4",
+        "softwareVersion": "0.7.5",
         "description": "Local-first desktop app for visual workflows with AI agents: code changes and reviews, content, research, media and data work, with MCP tools, Git and GitHub, CI waits, approvals, review history, memory between runs and n8n import and export."
       }
     </script>
@@ -1481,7 +1481,7 @@
     <main id="main">
       <div class="wrap" id="top">
         <div class="hero">
-          <a class="pill" href="#new"><b>0.7.4</b> Clearer runs and agent setup</a>
+          <a class="pill" href="#new"><b>0.7.5</b> Follow runs and save results</a>
           <h1>
             Your AI agents,
             <span class="grad">one reviewable workflow</span>.
@@ -1582,10 +1582,10 @@
         <div class="stats reveal">
           <div><strong class="grad">32</strong><span>AI CLIs ready to run</span></div>
           <div>
-            <strong class="grad">74</strong><span>MCP setups with sign-in guides</span>
+            <strong class="grad">76</strong><span>MCP setups with sign-in guides</span>
           </div>
           <div>
-            <strong class="grad">31</strong><span>templates that run as shipped</span>
+            <strong class="grad">35</strong><span>templates that run as shipped</span>
           </div>
           <div>
             <strong class="grad">0</strong><span>accounts, API keys or telemetry</span>
@@ -1652,25 +1652,24 @@ Press ▶ Run demo to start.</pre>
         </section>
 
         <section class="block" id="new" aria-labelledby="new-h">
-          <p class="eyebrow">New in 0.7.4</p>
-          <h2 id="new-h">Find your results and set up agents faster</h2>
+          <p class="eyebrow">New in 0.7.5</p>
+          <h2 id="new-h">See what changed and what needs you</h2>
           <div class="bento">
             <article class="card wide reveal">
               <span class="new-tag">New</span>
-              <h3>Workflow outputs up front</h3>
+              <h3>Follow a run from start to result</h3>
               <p>
-                Open the full report from the top of a run. Files shows deliverables
-                first, with Show all files for logs and queue files. Generated workflow
-                drafts open with their proposed steps visible and the review actions close
-                at hand.
+                Activity shows parallel work and steps waiting for an answer. Compare
+                durations in Timing. Read the report, follow its evidence links and save a
+                copy of the files your workflow returned.
               </p>
             </article>
             <article class="card narrow reveal">
-              <h3>Agent setup and plans together</h3>
+              <h3>A report on your schedule</h3>
               <p>
-                Search local CLIs and saved profiles, check their setup, and jump to each
-                CLI's plan. Usage shows your estimated plan cost alongside the API value
-                the CLI reported.
+                Choose inputs for each automation. Try Motif for a local report on
+                commits, workflow runs and pull requests. Optional AI briefings skip
+                unchanged checks.
               </p>
             </article>
           </div>
@@ -2555,7 +2554,7 @@ Press ▶ Run demo to start.</pre>
 
         <section class="block" id="mcp" aria-labelledby="mcp-h">
           <p class="eyebrow">MCP connections</p>
-          <h2 id="mcp-h">74 ready-made MCP setups, credentials never stored</h2>
+          <h2 id="mcp-h">76 ready-made MCP setups, credentials never stored</h2>
           <p class="section-intro">
             Settings → Apps (MCP) → <strong>+ New MCP server</strong> opens a searchable
             picker. Each setup fills in the command, explains the sign-in, writes the
@@ -3063,7 +3062,7 @@ Press ▶ Run demo to start.</pre>
               <figure class="shot">
                 <img
                   src="./images/templates.webp"
-                  alt="The Templates page: 31 built-in templates with filters by kind of work, and Software cards such as Implement a Task, Review Pull Request, Investigate Bug and Ticket to Draft PR, each with its steps, what it asks for, and Use template and Export JSON buttons."
+                  alt="The Templates page with built-in templates and filters by kind of work, and Software cards such as Implement a Task, Review Pull Request, Investigate Bug and Ticket to Draft PR, each with its steps, what it asks for, and Use template and Export JSON buttons."
                   width="1440"
                   height="1000"
                   loading="lazy"
@@ -3072,7 +3071,7 @@ Press ▶ Run demo to start.</pre>
               <div>
                 <h3>Start from a template</h3>
                 <p>
-                  31 templates for code, business, content, research, media and data, each
+                  35 templates for code, business, content, research, media and data, each
                   replayed end to end in the test suite. Search them, filter by kind, see
                   what each needs, and share your own as JSON or n8n.
                 </p>
@@ -3085,7 +3084,7 @@ Press ▶ Run demo to start.</pre>
           <p class="eyebrow">Templates</p>
           <h2 id="workflows-h">Start with a workflow you already do</h2>
           <p class="section-intro">
-            31 templates for code, business, content, research, media and data. Use one,
+            35 templates for code, business, content, research, media and data. Use one,
             choose a repository or let it work in its own folder, and run it. Every
             template asks for what it needs when it runs. Runs shows the files it made and
             lets you open their previews.
@@ -3461,8 +3460,8 @@ sudo apt update &amp;&amp; sudo apt install orchevia</code></pre>
             <div class="card">
               <h3>macOS first launch</h3>
               <p style="margin-bottom: 12px">
-                Builds are not notarized yet, so macOS blocks the first launch with a
-                warning that it cannot verify Orchevia. Close the warning, then choose
+                For ad-hoc builds, macOS may block the first launch with a warning that it
+                cannot verify Orchevia. Close the warning, then choose
                 <em>Open Anyway</em> in System Settings → Privacy &amp; Security (System
                 Preferences → Security &amp; Privacy on macOS 12 and earlier), or run:
               </p>
@@ -3524,7 +3523,7 @@ pnpm tauri dev</code></pre>
               and Muse Code. One click through the Custom CLI adapter: GitHub Copilot CLI,
               Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI, Ollama, Auggie, Cline,
               Junie, Rovo Dev, Qoder, Kilo and more. Any local (stdio) MCP server works;
-              74 have ready-made setups, and remote servers connect through
+              76 have ready-made setups, and remote servers connect through
               <code>mcp-remote</code>.
             </p>
           </details>
@@ -3573,9 +3572,8 @@ pnpm tauri dev</code></pre>
             <summary>Which platforms are supported?</summary>
             <p>
               Linux x86_64 and macOS on Apple Silicon and Intel. Windows is not supported
-              yet. macOS installers are ad-hoc signed but not notarized, so the first
-              launch needs Open Anyway. Steps run with your user permissions and are not
-              sandboxed.
+              yet. Ad-hoc macOS installers may require Open Anyway on the first launch.
+              Steps run with your user permissions and are not sandboxed.
             </p>
           </details>
         </section>

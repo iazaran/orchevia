@@ -177,6 +177,12 @@ browser and keeps its tokens in `~/.mcp-auth`; a header such as
 `mcp-remote` expands it. Setups with a placeholder (a folder, a repository or a
 project reference) cannot be saved until you replace it.
 
+For public documentation, [Microsoft Learn](https://github.com/MicrosoftDocs/mcp)
+and [OpenAI Docs](https://developers.openai.com/learn/docs-mcp) support read-only
+searches without a key or sign-in. Pass a `query` to `microsoft_docs_search` or
+`search_openai_docs`. The selected service receives your search text, so keep
+credentials, private code and personal data out of the query.
+
 | Category         | Setup               | Command                                                                                                   | Sign-in                                                                  |
 | ---------------- | ------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Work & docs      | Google Workspace    | `uvx workspace-mcp --tools gmail drive calendar docs sheets --read-only`                                  | `GOOGLE_OAUTH_CLIENT_ID`/`SECRET`, `USER_GOOGLE_EMAIL`                   |
@@ -222,6 +228,8 @@ project reference) cannot be saved until you replace it.
 |                  | AWS Knowledge       | `uvx fastmcp run https://knowledge-mcp.global.api.aws`                                                    | None                                                                     |
 |                  | Context7            | `npx -y @upstash/context7-mcp`                                                                            | Optional `CONTEXT7_API_KEY`                                              |
 |                  | Brave Search        | `npx -y @brave/brave-search-mcp-server --transport stdio`                                                 | `BRAVE_API_KEY`                                                          |
+|                  | Microsoft Learn     | `npx -y mcp-remote https://learn.microsoft.com/api/mcp`                                                   | None                                                                     |
+|                  | OpenAI Docs         | `npx -y mcp-remote https://developers.openai.com/mcp`                                                     | None                                                                     |
 |                  | Cloudflare Docs     | `npx -y mcp-remote https://docs.mcp.cloudflare.com/mcp`                                                   | None                                                                     |
 |                  | Playwright browser  | `npx -y @playwright/mcp@latest --headless --isolated`                                                     | None                                                                     |
 |                  | Exa search          | `npx -y mcp-remote https://mcp.exa.ai/mcp`                                                                | None (optional `EXA_API_KEY` header)                                     |

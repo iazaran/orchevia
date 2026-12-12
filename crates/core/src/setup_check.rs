@@ -535,6 +535,7 @@ mod tests {
             executable: Some(executable),
             model: None,
             effort: None,
+            speed: None,
             extra_args: Vec::new(),
             skills: Vec::new(),
             working_dir_mode: WorkingDirMode::Inherit,

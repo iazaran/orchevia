@@ -1033,7 +1033,22 @@ it('shows only the short result a final AI step ended with, the rest under Open 
   expect(await screen.findByRole('dialog')).toHaveTextContent('Long research notes');
 });
 
-it('keeps the whole report of a step that was not asked for a short result', async () => {
+it.each([
+  {
+    kind: 'command output with its own result heading',
+    stdout:
+      'Long research notes about every hotel.\n\n## Result\n**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |',
+    first: 'Long research notes',
+    second: 'Booked 3 of 4 hotels.',
+  },
+  {
+    kind: 'command batch with a successful run but an unconfirmed item',
+    stdout:
+      '**One of two reviews confirmed.**\n\n| Pull request | Outcome |\n| --- | --- |\n| [PR 9](https://example.org/9) | Submitted |\n| PR 10 | Unconfirmed |\n\nCheck PR 10 manually.\nEvidence: /tmp/report.json',
+    first: 'One of two reviews confirmed.',
+    second: 'Check PR 10 manually.',
+  },
+])('preserves $kind', async ({ stdout, first, second }) => {
   const backend = __setMockBackendForTests();
   const run: StoredRun = {
     id: 'result-run',
@@ -1042,8 +1057,6 @@ it('keeps the whole report of a step that was not asked for a short result', asy
     startedAt: '2026-12-01T09:00:00.000Z',
     finishedAt: '2026-12-01T09:05:00.000Z',
   };
-  const stdout =
-    'Long research notes about every hotel.\n\n## Result\n**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |';
   const results: StoredNodeResult[] = [
     {
       id: 1,
@@ -1111,8 +1124,20 @@ it('keeps the whole report of a step that was not asked for a short result', asy
   });
   render(<RunsView />);
   const report = await screen.findByRole('region', { name: 'Run report' });
-  await waitFor(() => expect(report).toHaveTextContent('Long research notes'));
-  expect(report).toHaveTextContent('Booked 3 of 4 hotels.');
+  await waitFor(() => expect(report).toHaveTextContent(first));
+  expect(report).toHaveTextContent(second);
+  if (stdout.includes('Unconfirmed')) {
+    expect(within(report).getByRole('table')).toHaveTextContent('Unconfirmed');
+    expect(within(report).getByRole('link', { name: 'PR 9' })).toHaveAttribute(
+      'href',
+      'https://example.org/9',
+    );
+    expect(report).not.toHaveTextContent('/tmp/report.json');
+    await userEvent
+      .setup()
+      .click(within(report).getByRole('button', { name: 'Open full report' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('/tmp/report.json');
+  }
 });
 
 it('reports the final summary step and numbers every step in its own card', async () => {
@@ -1207,6 +1232,9 @@ it('reports the final summary step and numbers every step in its own card', asyn
   const fields = within(report).getByText('Ticket').closest('dl');
   expect(fields).toHaveTextContent('DEV-6195');
   expect(fields).toHaveTextContent('https://example.test/pull/3081');
+  expect(
+    within(report).getByRole('link', { name: 'https://example.test/pull/3081' }),
+  ).toHaveAttribute('href', 'https://example.test/pull/3081');
   expect(report).toHaveTextContent('All done.');
   // The header counts the same working steps as the progress bar: no Start or
   // End (v0.3.1 said "5 · 1 skipped" above a bar of 3 steps).

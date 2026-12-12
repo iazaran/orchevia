@@ -6,6 +6,7 @@
 
 pub mod abilities;
 mod agent_output;
+pub mod agent_speed;
 pub mod agents;
 pub mod conditions;
 pub mod db;
@@ -17,6 +18,7 @@ pub mod git;
 pub mod github;
 pub mod mcp;
 pub mod memory;
+mod motif;
 pub mod notify;
 pub mod outputs;
 pub mod permissions;

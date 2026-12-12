@@ -114,7 +114,7 @@ const CLI_PROMPT: Record<
   custom: (p, _m, q) => `your-cli ${q(p)}`,
 };
 
-function gitCommand(op: GitOp, q: Quote): string {
+function gitCommand(op: Exclude<GitOp, { op: 'activity' }>, q: Quote): string {
   switch (op.op) {
     case 'status':
       return 'git status --short --branch';
@@ -371,6 +371,18 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
     const name = names.get(node.id) ?? node.id;
     const id = stableUuid(`${workflow.id}:${node.id}`);
     const c = node.config;
+    if (
+      workflow.nodes.some((n) => n.type === 'git' && n.config.gitOp?.op === 'activity') &&
+      (node.type === 'agent' || node.type === 'git')
+    ) {
+      nodes.push(
+        placeholder(
+          node,
+          'Motif uses local run history and restricted profiles. Rebuild the report in Orchevia.',
+        ),
+      );
+      continue;
+    }
     switch (node.type) {
       case 'start':
         nodes.push({
@@ -437,7 +449,7 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
       case 'git': {
         const p = param();
         nodes.push(
-          c.gitOp === undefined
+          c.gitOp === undefined || c.gitOp.op === 'activity'
             ? placeholder(node, 'Git step without an operation.')
             : execute(node, p.done(cdPrefix(c) + gitCommand(c.gitOp, p.q))),
         );

@@ -6,6 +6,32 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-12
+
+### Added
+
+- **Activity** shows parallel work, waits and links to step details. **Timing**
+  keeps the shared time axis and individual attempts.
+- Save input overrides on each schedule or watcher. Reset to workflow defaults,
+  see trigger values and review risks directly below the schedule.
+- Choose profile speed separately from reasoning effort on supported Claude Code
+  and Codex installations. Check availability before requesting Fast.
+- Four templates bring the library to 35. Try **Motif** for a local change
+  report or a limited Claude briefing, draft release highlights or triage a build
+  log. Microsoft Learn and OpenAI Docs bring the MCP catalog to 76 setups.
+- Release maintainers can opt in to Developer ID signing, notarization and
+  verification for both macOS builds.
+
+### Changed
+
+- Runs lists attributable outputs only. Preview and **Save a copy** use the same
+  checks. Explicitly return requested logs, patches, images or JSON files.
+- Drafts and refinements ask for evidence and next actions. Run reports make
+  links and item outcomes easier to read and preserve the original output.
+- Search configured and missing providers separately from CLI discovery.
+  Settings puts section actions below the tabs. Cards align across rows, and
+  disclosures stay next to their controls.
+
 ## [0.7.4] - 2026-12-11
 
 ### Added

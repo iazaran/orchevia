@@ -15,6 +15,7 @@ import {
   renderPromptLenient,
   renderPromptStrict,
   validateProfile,
+  speedArgs,
   validateSessionProfile,
   type AgentProfile,
   mergeModelSuggestions,
@@ -55,6 +56,54 @@ describe('agent profiles', () => {
     expect(effectiveExecutable(createDefaultProfile('claude'))).toBe('claude');
   });
 
+  it('requests Normal by default without overriding legacy CLI choices', () => {
+    expect(createDefaultProfile('claude').speed).toBe('normal');
+    expect(createDefaultProfile('codex').speed).toBe('normal');
+    expect(createDefaultProfile('custom').speed).toBeUndefined();
+    expect(speedArgs(createDefaultProfile('claude'))).toEqual([
+      '--settings',
+      '{"fastMode":false}',
+    ]);
+    expect(speedArgs(createDefaultProfile('codex'))).toEqual([
+      '-c',
+      'service_tier="default"',
+    ]);
+    for (const [adapter, extraArgs] of [
+      ['claude', ['--settings', '{"fastMode":true}']],
+      ['claude', ['--settings=my-settings.json']],
+      ['codex', ['-c', 'service_tier="fast"']],
+      ['codex', ['--config=service_tier=fast']],
+      ['codex', ['-cservice_tier=fast']],
+      ['codex', ['-c', '"service_tier" = "fast"']],
+    ] as const) {
+      const managed = { ...createDefaultProfile(adapter), extraArgs: [...extraArgs] };
+      expect(validateProfile(managed).join()).toContain('conflicts with Speed');
+      const legacy = { ...managed, speed: undefined };
+      expect(validateProfile(legacy)).toEqual([]);
+      expect(speedArgs(legacy)).toEqual([]);
+    }
+    expect(
+      validateProfile({
+        ...createDefaultProfile('codex'),
+        extraArgs: ['-c', 'model_reasoning_effort="high"'],
+      }),
+    ).toEqual([]);
+    expect(
+      validateProfile({ ...createDefaultProfile('gemini'), speed: 'normal' }).join(),
+    ).toContain('Speed');
+    expect(
+      validateProfile({ ...createDefaultProfile('claude'), speed: 'fast' }).join(),
+    ).toContain('model');
+    expect(
+      validateProfile({
+        ...createDefaultProfile('claude'),
+        model: 'opus',
+        speed: 'fast',
+        executable: '/custom',
+      }).join(),
+    ).toContain('executable');
+  });
+
   it('uses explicit executable overrides', () => {
     expect(effectiveExecutable(profile({ executable: '/usr/local/bin/claude' }))).toBe(
       '/usr/local/bin/claude',
@@ -84,11 +133,17 @@ describe('agent profiles', () => {
 
   it('requires an explicit executable for custom CLIs', () => {
     expect(
-      validateProfile(profile({ adapter: 'custom', executable: undefined })).length,
+      validateProfile(
+        profile({ adapter: 'custom', speed: undefined, executable: undefined }),
+      ).length,
     ).toBeGreaterThan(0);
     expect(
       validateProfile(
-        profile({ adapter: 'custom', executable: '/home/user/.local/bin/aichat' }),
+        profile({
+          adapter: 'custom',
+          speed: undefined,
+          executable: '/home/user/.local/bin/aichat',
+        }),
       ),
     ).toHaveLength(0);
   });

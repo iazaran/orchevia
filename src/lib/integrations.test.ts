@@ -212,7 +212,7 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(74);
+    expect(MCP_PRESETS).toHaveLength(76);
     for (const category of MCP_CATEGORIES)
       expect(
         MCP_PRESETS.some((p) => p.category === category),
@@ -242,6 +242,25 @@ describe('MCP presets', () => {
       auth: 'none',
       readOnly: true,
     });
+  });
+
+  it('recognizes each anonymous documentation server by its official endpoint', () => {
+    for (const [id, endpoint, tool] of [
+      ['microsoft-learn', 'https://learn.microsoft.com/api/mcp', 'microsoft_docs_search'],
+      ['openai-docs', 'https://developers.openai.com/mcp', 'search_openai_docs'],
+    ] as const) {
+      const server = { command: 'npx', args: ['-y', 'mcp-remote', endpoint] };
+      const preset = matchMcpPreset(server);
+      expect(preset).toMatchObject({
+        ...server,
+        id,
+        readOnly: true,
+        auth: 'none',
+        env: [],
+        category: 'Web & research',
+      });
+      expect(preset?.tools).toContainEqual({ name: tool, args: 'query' });
+    }
   });
 
   it('moves a Notion server from the retired local package to the hosted one', () => {

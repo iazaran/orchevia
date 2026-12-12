@@ -52,7 +52,7 @@ pub struct RemoteInfo {
 }
 
 /// Run git with argv in `dir`. Short timeout; errors carry stderr.
-fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String, String> {
+pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String, String> {
     if !std::path::Path::new(dir).is_dir() {
         return Err(format!("Directory does not exist: {dir}"));
     }

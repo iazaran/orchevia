@@ -6,10 +6,13 @@ in Orchevia itself.
 
 ## How Orchevia finds local AI CLIs
 
-- **Settings → AI agents** groups saved profiles under their CLI. Search by
-  CLI, profile name, executable, model or role. Use **Installed**,
-  **Configured** or **Missing** to narrow the list.
-- **Find a CLI to install** shows available adapters and presets. Sign in
+- **Settings → AI agents** shows configured and detected CLIs. Select a provider
+  to see its profiles. Search by CLI, profile name, executable, model or role.
+  Use **Installed**, **Configured** or **Missing** to narrow the list.
+  Open **Profile details** for speed, permissions and other settings.
+- **Find a CLI to install** opens a separate, searchable catalog. **Back to my agents**
+  restores the previous search and selection. Open **Repair installation** if
+  a saved profile uses a missing CLI, or edit the profile to fix its path. Sign in
   through the CLI, then choose **Refresh detection**. Orchevia uses the login
   shell's `PATH`. A missing CLI leaves its profiles visible with their settings
   and any workflow references. Those workflows fail validation with
@@ -113,6 +116,7 @@ A profile is a persisted, inspectable recipe for invoking one CLI:
 | Provider/CLI           | A built-in adapter or a custom CLI with an explicit executable                                                                        |
 | Executable             | Blank = auto-detect the adapter default on `PATH`; or pin an explicit path                                                            |
 | Model                  | Free-form, adapter-specific (e.g. `opus`); validated lightly since names evolve                                                       |
+| Speed                  | Normal, Fast where verified, or the CLI’s own settings for Claude Code and Codex                                                      |
 | Additional arguments   | Passed verbatim as argv (no shell); credential-like flags are rejected                                                                |
 | Working directory mode | Per-node directory (blank uses the workflow's repository directory), fixed profile directory, or inherit (explicit opt-in)            |
 | Default timeout        | 1–43200 s per run (12-hour cap; default 3600 s)                                                                                       |
@@ -120,9 +124,8 @@ A profile is a persisted, inspectable recipe for invoking one CLI:
 | Permissions            | App default (the default), the CLI's settings, Allowed tools (Claude Code), or Full access; see [Tool permissions](#tool-permissions) |
 | Role                   | Optional default mapping for template steps of one kind of work; see [Roles](#roles)                                                  |
 
-Manage profiles under **Settings → AI agents**: create, rename, reconfigure, **Test** (probes the
-CLI without running a workflow), or delete (workflows referencing it fail validation
-until remapped).
+Manage profiles under **Settings → AI agents**. **Check setup** sends a short
+prompt using your plan. If you delete a profile, remap its workflows to another one.
 
 ## Roles
 
@@ -158,15 +161,15 @@ of work** adds the missing ones on the CLIs you have.
    even when the app is launched from the desktop menu. When Orchevia is started from
    a terminal it keeps that terminal's `PATH` (including `nvm use` changes). Set the
    profile's executable to a full path to bypass lookup.
-2. In Orchevia: Settings → AI agents → + New profile → pick the CLI → optionally set model,
-   working-directory mode, and timeout.
+2. In **Settings → AI agents**, pick a CLI and choose **+ New profile**.
+   You can set a model, speed, working directory mode and timeout.
 3. Add an **AI Agent** node in a workflow, pick the profile, write the prompt, and
    run explicitly with ▶ Run. Use **Preview agent command** to see the exact argv.
 
 Command shapes (built by the adapter, never by the engine or UI):
 
-- Claude: `claude -p --output-format stream-json --verbose [--model <model>] [--effort <level>] [permission flags] [extra args…]`, prompt on stdin
-- Codex: `codex exec --json [--model <model>] [-c model_reasoning_effort="high"] [permission flag] [extra args…] -`, prompt on stdin
+- Claude: `claude -p --output-format stream-json --verbose [--model <model>] [--effort <level>] [--settings <speed JSON>] [permission flags] [extra args…]`, prompt on stdin
+- Codex: `codex exec --json [--model <model>] [-c model_reasoning_effort="high"] [-c service_tier=<tier>] [permission flag] [extra args…] -`, prompt on stdin
 - Muse Code: `muse exec [--model <model>] [extra args…] -- <prompt>`
 - Antigravity: `agy [--model <model>] [--effort <level>] [extra args…] --output-format text --print=<prompt>`
 - Gemini CLI: `gemini [--model <model>] [extra args…] --output-format text --prompt=<prompt>`
@@ -202,6 +205,30 @@ Claude and Codex receive the prompt on **stdin**, so prompt text can never becom
 flags, is not limited by the operating system's argument size (128 KiB per argument
 on Linux), and does not appear in process listings. Previews show
 `<prompt via stdin, N chars>`. Custom CLIs receive it as the final argv element.
+
+## Profile speed
+
+New Claude Code and Codex profiles request **Normal**. **CLI settings** preserves
+the CLI’s own choices, including existing speed flags in older profiles. To use
+profile speed instead, remove any conflicting settings in **Additional arguments**.
+Claude accepts a single `--settings` value, so keep **CLI settings** if you pass
+your own settings file or JSON.
+
+To request **Fast**, select a model and choose **Check Fast availability**. The
+desktop app asks the detected CLI about that model and signed-in account without
+sending a prompt. It checks again when you save. Fast stays unavailable for a
+custom executable, conflicting model or provider overrides, an unverified
+account or the browser preview. Fast may consume more credits or plan allowance.
+It leaves the model, reasoning effort and timeout alone.
+
+The adapter applies these choices to each invocation, including new and resumed
+sessions, without writing CLI configuration. [Claude Code](https://code.claude.com/docs/en/fast-mode)
+gets `--settings '{"fastMode":false}'` for Normal or `--settings '{"fastMode":true}'`
+for Fast. [Codex](https://learn.chatgpt.com/docs/config-file/config-reference)
+gets `-c 'service_tier="default"'` or `-c 'service_tier="fast"'`.
+A provider may fall back to standard service. **Runs** shows the requested and
+reported speeds separately. The effective speed is unknown when the CLI omits
+it, including in Codex JSONL output that reports only token counts.
 
 ## Tool permissions
 
@@ -361,6 +388,7 @@ own message said that the command failed. Orchevia does not guess from that text
 Agent prompts are small deterministic templates:
 
 - `{{workflow.name}}`, `{{workflow.id}}`
+- `{{run.id}}` — the current run's unique ID, useful for [run outputs](./workflow-schema.md#run-outputs)
 - `{{node.<id>}}` / `{{node.<id>.output}}` — stdout of a completed upstream node
 - `{{node.<id>.status}}`, `{{node.<id>.exitCode}}`
 - `\{{` escapes to a literal `{{`; missing variables fail the node listing the names

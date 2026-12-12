@@ -53,10 +53,19 @@ Itinerary and Budget**, **Weekly Briefing from Your Notes**, **Customer Reply
 Drafts**, **Training Plan**, **Blog Post from a Brief** or **Research Report with
 Sources**. Leave **Project folder** empty: the workflow then works in its own
 folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Settings → Tools & folders →
-**Workspace**). Each run lists its deliverables under **Files**, with previews.
-Use **Show all files** for internal logs and queue files. If a workflow needs to
-deliver a log or `queue.json`, save it in `outputs/` so it appears by default.
-**Open** hands a document, image or video to its usual app.
+**Workspace**).
+
+Open **Runs → Files** and choose a tile to preview a result. **Save a copy**
+keeps the complete file wherever you choose. **Open** uses its usual app.
+For more than 12 results, choose **Show all outputs**. When there are no
+outputs, continue straight to **Activity**.
+
+For a new workflow, ask the step to create `outputs/{{run.id}}/` in its
+working folder and put only requested files there. This gives each run a
+separate folder. An existing script can keep its current paths and print
+`Output: reports/summary.csv` on a line of its own for each file it returns.
+The same rule works for a requested screenshot, patch, JSON file or log.
+See [Run outputs](./workflow-schema.md#run-outputs) for an example.
 
 The Report at the top of a finished run shows the short result the last AI step
 ended with: the outcome in bold, what matters in a few points and a table when it

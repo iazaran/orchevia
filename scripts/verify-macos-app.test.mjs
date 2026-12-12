@@ -69,6 +69,7 @@ if [ "$1" = --verify ]; then
   [ -f "$target/Contents/verify-error" ] || exit 0
   echo "$target: $(cat "$target/Contents/verify-error")" >&2; exit 1
 fi
+if [[ "$target" == *.dmg ]]; then echo "$FAKE_DMG_SIGNATURE" >&2; exit 0; fi
 cat "$target/Contents/signature" >&2`,
   );
   tool(
@@ -85,6 +86,19 @@ case $1 in
   attach) cp -R "$(cat "\${!#}")/." "\${@: -2:1}/" ;;
   detach) find "\${!#}" -mindepth 1 -delete ;;
 esac`,
+  );
+  tool(
+    bin,
+    'xcrun',
+    `printf 'xcrun %s\n' "$*" >> "$FAKE_LOG"
+[[ "$1 $2" == "stapler validate" ]] && [[ "$3" != *"$MISSING_TICKET"* || -z "$MISSING_TICKET" ]]`,
+  );
+  tool(
+    bin,
+    'spctl',
+    `printf 'spctl %s\n' "$*" >> "$FAKE_LOG"
+echo "source=\${SOURCE:-Notarized Developer ID}" >&2
+[[ "$*" != *"$REJECT"* || -z "$REJECT" ]]`,
   );
   tool(bin, 'lipo', 'echo "$FAKE_APP_ARCH"');
   tool(bin, 'uname', 'echo "$FAKE_HOST_ARCH"');
@@ -311,6 +325,51 @@ test('launches an Intel build under Rosetta and skips one this Mac cannot run', 
     result = run(['--launch'], { ...intel, FAKE_ROSETTA: 'yes' });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Launched from the DMG/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('notarized releases verify Developer ID, stapling and Gatekeeper on the apps and DMG', () => {
+  const { dir, run, ship, commands, leftovers } = fixture();
+  const identity = 'Developer ID Application: Test (ABCD123456)';
+  const signed = sealed()
+    .replace('Signature=adhoc', `Authority=${identity}\nTimestamp=2026-01-01`)
+    .replace('TeamIdentifier=not set', 'TeamIdentifier=ABCD123456')
+    .replace('adhoc,runtime', 'runtime');
+  const env = {
+    MACOS_NOTARIZE: 'true',
+    APPLE_SIGNING_IDENTITY: identity,
+    FAKE_DMG_SIGNATURE: signed,
+  };
+  try {
+    ship(sealed());
+    assert.notEqual(run([], env).status, 0, 'ad hoc signature');
+    ship(signed);
+    const result = run([], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(commands().match(/^xcrun stapler validate .*\.app$/gm)?.length, 2);
+    assert.match(commands(), /^xcrun stapler validate .*\.dmg$/m);
+    assert.match(
+      commands(),
+      /^spctl .*--type open --context context:primary-signature .*\.dmg$/m,
+    );
+    assert.equal(commands().match(/^spctl .*--type execute .*\.app$/gm)?.length, 2);
+    for (const failure of [
+      { APPLE_SIGNING_IDENTITY: '' },
+      { FAKE_DMG_SIGNATURE: sealed() },
+      { MISSING_TICKET: '.dmg' },
+      { MISSING_TICKET: '/dmg/Orchevia.app' },
+      { SOURCE: 'Developer ID' },
+      { REJECT: '.dmg' },
+      { REJECT: '/dmg/Orchevia.app' },
+    ]) {
+      const attempt = run([], { ...env, ...failure });
+      assert.notEqual(attempt.status, 0, JSON.stringify(failure));
+      assert.deepEqual(leftovers(), []);
+    }
+    ship(signed.replace('(runtime)', '()'));
+    assert.notEqual(run([], env).status, 0, 'missing hardened runtime');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -68,6 +68,8 @@ function describeGitOp(op: WorkflowNode['config']['gitOp']): string {
   switch (op.op) {
     case 'status':
       return 'git status';
+    case 'activity':
+      return 'Motif change report';
     case 'diffSummary':
       return 'git diff summary';
     case 'branchCreate':

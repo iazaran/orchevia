@@ -1,0 +1,29 @@
+# Desktop 0.7.5
+
+## Results and activity
+
+- Attribute files before counting or reading them. Use a per-run output directory,
+  explicit result paths or earlier recorded deliverable instructions. Recheck
+  membership and file identity before saving. See [Run outputs](../docs/workflow-schema.md#run-outputs).
+- Use recorded data for item outcomes, step links, attempts and elapsed time.
+  Keep exact results for copy, export, consumers and the step log.
+- Keep file results, the activity list and the full timing view on the same run.
+
+## Setup and automation
+
+- Group profiles under providers and keep detection and plan access in reach.
+  Apply verified speed choices to individual CLI invocations only.
+- Render shared input fields for Start, schedules and watchers. Validate saved
+  overrides against the current workflow and leave trigger fields authoritative.
+- Use one Git activity operation in the existing engine and scheduler for
+  [Motif](../docs/scheduling.md#motif-change-reports). Bound source reads,
+  store checkpoints with results and enforce the opt-in summary allowance.
+- Keep ordinary card actions aligned across sections. Measure after layout
+  changes and exclude expanded details. Preserve keyboard and reduced motion.
+
+## Verification
+
+Use the core, desktop, delivery and frontend suites and the
+[desktop smoke checks](../docs/smoke-tests.md). Test ad-hoc and opt-in
+[macOS packaging](../docs/macOS-signing.md) separately. Live notarization
+and fresh and upgrade installs require a configured release and actual Macs.

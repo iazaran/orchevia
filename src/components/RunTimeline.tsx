@@ -1,3 +1,5 @@
+import { useMemo, useState } from 'react';
+import { Segmented } from './Segmented';
 import type { StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
 import { reportedSpend, timelineEntries } from '../lib/run-controls';
 import { CLI_COST_EXPLANATION, formatDurationMs } from '../lib/usage';
@@ -8,11 +10,15 @@ export function RunTimeline({
   workflow,
   results,
   now,
+  controls,
+  hasQuestions,
 }: {
   run: StoredRun;
   workflow: Workflow;
   results: StoredNodeResult[];
   now?: number;
+  controls?: React.ReactNode;
+  hasQuestions?: boolean;
 }): React.JSX.Element {
   const current =
     now ?? Date.parse(run.finishedAt ?? results.at(-1)?.finishedAt ?? run.startedAt);
@@ -23,20 +29,140 @@ export function RunTimeline({
   const elapsed =
     Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
   const entries = timelineEntries(run, results, current);
-  const extent = Math.max(
-    1,
-    elapsed ?? 0,
-    ...entries.map((e) => (e.offsetMs ?? 0) + (e.durationMs ?? 0)),
+  const [mode, setMode] = useState<'activity' | 'timing'>('activity');
+  const timing = mode === 'timing';
+  const labels = useMemo(
+    () => new Map(workflow.nodes.map((n) => [n.id, n.label])),
+    [workflow],
   );
-  const spend = reportedSpend(workflow, results, run.execution?.options.dryRun);
+  const spend = useMemo(
+    () => reportedSpend(workflow, results, run.execution?.options.dryRun),
+    [workflow, results, run.execution?.options.dryRun],
+  );
+  const extent = timing
+    ? entries.reduce(
+        (max, e) => Math.max(max, (e.offsetMs ?? 0) + (e.durationMs ?? 0)),
+        Math.max(1, elapsed ?? 0),
+      )
+    : 1;
+  const live = run.status === 'running' || run.status === 'paused';
+  const latest = new Map<string, number>();
+  for (const entry of entries) latest.set(entry.nodeId, entry.id);
+  const active: string[] = [];
+  const earlier: number[] = [];
+  const skipped: number[] = [];
+  const visible: number[] = [];
+  entries.forEach((entry, i) => {
+    if (live && entry.status === 'running')
+      active.push(stepLabel(entry.nodeId, labels.get(entry.nodeId)));
+    if (!timing && entry.status === 'skipped') skipped.push(i);
+    else if (
+      !timing &&
+      latest.get(entry.nodeId) !== entry.id &&
+      ['failed', 'retrying', 'succeeded', 'correcting'].includes(entry.status)
+    )
+      earlier.push(i);
+    else visible.push(i);
+  });
+  const waiting =
+    run.execution?.spendPause ||
+    run.execution?.usagePause ||
+    run.execution?.feedback?.pause;
+  const renderRow = (index: number): React.JSX.Element | null => {
+    const entry = entries[index];
+    if (!entry) return null;
+    const row = results[index];
+    const label = stepLabel(entry.nodeId, labels.get(entry.nodeId));
+    const status =
+      entry.status === 'paused' && latest.get(entry.nodeId) !== entry.id
+        ? 'waited'
+        : stepStatusText(entry.status);
+    const time = entry.reused
+      ? 'Reused output'
+      : entry.durationMs === null
+        ? 'Timing unknown'
+        : entry.durationMs === 0
+          ? '0ms'
+          : formatDurationMs(entry.durationMs) +
+            (entry.offsetMs === null ? ' (position unknown)' : '');
+    return (
+      <div key={entry.id} className={timing ? 'timeline-row' : 'activity-row'}>
+        <a
+          href={'#run-result-' + String(entry.id)}
+          title={
+            label +
+            (row
+              ? ' · ' + row.startedAt + (row.finishedAt ? ' → ' + row.finishedAt : '')
+              : '')
+          }
+        >
+          <span className={'timeline-step step-' + entry.status} aria-hidden="true">
+            {index + 1}
+          </span>
+          <span className="sr-only">Step {index + 1}:</span> {label}
+          {entry.attempt > 1 && ' · attempt ' + String(entry.attempt)}
+        </a>
+        {timing && (
+          <div className="timeline-track" aria-hidden="true">
+            {entry.offsetMs !== null && entry.durationMs !== null && (
+              <span
+                className={'timeline-bar status-' + timelineBarStatus(entry.status)}
+                style={{
+                  left: String((entry.offsetMs / extent) * 100) + '%',
+                  width: String(Math.max(0.5, (entry.durationMs / extent) * 100)) + '%',
+                }}
+              />
+            )}
+          </div>
+        )}
+        <span className="activity-facts">
+          <span className={'activity-state status-' + timelineBarStatus(entry.status)}>
+            {status}
+          </span>
+          <span className="field-hint">{time}</span>
+        </span>
+      </div>
+    );
+  };
   return (
     <section className="tool-card run-timeline" aria-label="Run timeline">
-      <h3>Timeline</h3>
-      <p className="field-hint">
-        Elapsed:{' '}
-        {elapsed === null ? 'unknown' : elapsed === 0 ? '0ms' : formatDurationMs(elapsed)}{' '}
-        · Parallel bars share one time axis.
-      </p>
+      <div className="activity-header">
+        <Segmented
+          label="Run timeline view"
+          size="small"
+          value={mode}
+          options={[
+            { value: 'activity', label: 'Activity' },
+            { value: 'timing', label: 'Timing' },
+          ]}
+          onChange={setMode}
+        />
+        <span className="field-hint">
+          Elapsed:{' '}
+          {elapsed === null
+            ? 'unknown'
+            : elapsed === 0
+              ? '0ms'
+              : formatDurationMs(elapsed)}
+          {timing ? ' · Parallel bars share one time axis.' : ''}
+        </span>
+        {controls}
+      </div>
+      {live && (active.length > 0 || run.status === 'paused' || hasQuestions) && (
+        <div className="activity-now" aria-live="polite">
+          {(hasQuestions || run.execution?.questionsPause) && (
+            <a href="#run-questions">Answer questions</a>
+          )}
+          {run.status === 'paused' && !run.execution?.questionsPause && (
+            <a href="#run-actions">{waiting ? 'Review pause' : 'Review approval'}</a>
+          )}
+          {active.length > 0 && (
+            <span>
+              {active.length} running · {active.join(' · ')}
+            </span>
+          )}
+        </div>
+      )}
       {run.execution?.options.dryRun ? (
         <p className="field-hint">Simulated test — no actual spend.</p>
       ) : spend.reportedAttempts + spend.unknownAttempts > 0 ? (
@@ -58,56 +184,23 @@ export function RunTimeline({
         <p className="field-hint">No step timing yet.</p>
       ) : (
         <div className="timeline-rows">
-          {entries.map((entry, index) => {
-            const row = results.find((r) => r.id === entry.id);
-            const label = stepLabel(
-              entry.nodeId,
-              workflow.nodes.find((n) => n.id === entry.nodeId)?.label,
-            );
-            return (
-              <div className="timeline-row" key={entry.id}>
-                <a
-                  href={`#run-result-${String(entry.id)}`}
-                  title={
-                    row
-                      ? `${row.startedAt}${row.finishedAt ? ` → ${row.finishedAt}` : ''}`
-                      : ''
-                  }
-                >
-                  <span
-                    className={`timeline-step step-${entry.status}`}
-                    aria-hidden="true"
-                  >
-                    {index + 1}
-                  </span>
-                  <span className="sr-only">Step {index + 1}: </span>
-                  {label}
-                  {entry.attempt > 1 ? ` · attempt ${String(entry.attempt)}` : ''}
-                </a>
-                <div className="timeline-track" aria-hidden="true">
-                  {entry.offsetMs !== null && entry.durationMs !== null && (
-                    <span
-                      className={`timeline-bar status-${timelineBarStatus(entry.status)}`}
-                      style={{
-                        left: `${String((entry.offsetMs / extent) * 100)}%`,
-                        width: `${String(Math.max(0.5, (entry.durationMs / extent) * 100))}%`,
-                      }}
-                    />
-                  )}
-                </div>
-                <span className="field-hint">
-                  {entry.reused
-                    ? 'Reused output'
-                    : entry.durationMs === null
-                      ? 'Timing unknown'
-                      : entry.durationMs === 0
-                        ? '0ms'
-                        : `${formatDurationMs(entry.durationMs)}${entry.offsetMs === null ? ' (position unknown)' : ''}`}{' '}
-                  · {stepStatusText(entry.status)}
-                </span>
-              </div>
-            );
-          })}
+          {visible.map(renderRow)}
+          {earlier.length > 0 && (
+            <details>
+              <summary>
+                {earlier.length} earlier attempt{earlier.length > 1 ? 's' : ''}
+              </summary>
+              {earlier.map(renderRow)}
+            </details>
+          )}
+          {skipped.length > 0 && (
+            <details>
+              <summary>
+                {skipped.length} skipped step{skipped.length > 1 ? 's' : ''}
+              </summary>
+              {skipped.map(renderRow)}
+            </details>
+          )}
         </div>
       )}
     </section>

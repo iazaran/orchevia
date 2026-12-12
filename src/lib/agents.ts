@@ -179,6 +179,8 @@ export function profileFromPreset(
 
 export type WorkingDirMode = 'node' | 'profile' | 'inherit';
 
+export type AgentSpeed = 'normal' | 'fast';
+
 export type AgentEffort = 'low' | 'medium' | 'high' | 'xhigh';
 
 export const EFFORT_LEVELS: AgentEffort[] = ['low', 'medium', 'high', 'xhigh'];
@@ -493,6 +495,8 @@ export interface AgentProfile {
   executable?: string | undefined;
   model?: string | undefined;
   effort?: string | undefined;
+  /** Absent on older profiles that keep their own CLI settings. */
+  speed?: AgentSpeed | undefined;
   extraArgs: string[];
   skills?: string[];
   workingDirMode: WorkingDirMode;
@@ -816,6 +820,7 @@ export function createDefaultProfile(adapter: AdapterKind): AgentProfile {
           ? 'Codex — Thorough reviewer'
           : ADAPTERS[adapter].name,
     adapter,
+    ...(supportsProfileControls(adapter) ? { speed: 'normal' as const } : {}),
     extraArgs: [],
     skills: [],
     workingDirMode: 'node',
@@ -973,6 +978,7 @@ export function switchProfileAdapter(
     adapter,
     skills: [],
     effort: supportsEffort(adapter) ? form.effort : undefined,
+    speed: supportsProfileControls(adapter) ? 'normal' : undefined,
     permissionLevel: permissionLevels(adapter).includes(level) ? level : 'appDefault',
     allowedTools: adapter === 'claude' ? form.allowedTools : undefined,
     browser: adapter === 'claude' ? form.browser : undefined,
@@ -1061,6 +1067,71 @@ export function suggestedProfiles(
   return named(usable);
 }
 
+/** Mirror of AgentSpeed::arguments. Speed never selects a different model. */
+export function speedArgs(profile: AgentProfile): string[] {
+  if (profile.speed === undefined) return [];
+  const fast = profile.speed === 'fast';
+  if (profile.adapter === 'claude')
+    return ['--settings', JSON.stringify({ fastMode: fast })];
+  if (profile.adapter === 'codex')
+    return ['-c', fast ? 'service_tier="fast"' : 'service_tier="default"'];
+  return [];
+}
+
+function speedConflict(profile: AgentProfile): boolean {
+  return profile.extraArgs.some((arg, index) => {
+    const flag = arg.split('=')[0] ?? '';
+    if (['--fast', '--speed', '--service-tier'].includes(flag)) return true;
+    if (profile.adapter === 'claude') return flag === '--settings';
+    if (profile.adapter !== 'codex') return false;
+    const value =
+      arg === '-c' || arg === '--config'
+        ? profile.extraArgs[index + 1]
+        : arg.startsWith('--config=')
+          ? arg.slice('--config='.length)
+          : arg.startsWith('-c')
+            ? arg.slice(2).replace(/^=+/, '')
+            : undefined;
+    return value !== undefined && /^\s*["']?service_tier["']?\s*=/.test(value);
+  });
+}
+
+/** Only check the default executable and a specific model, never arbitrary arguments. */
+export function fastSpeedIssue(profile: AgentProfile): string | null {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(profile.model?.trim() ?? ''))
+    return 'Choose a specific model to verify Fast.';
+  if (effectiveExecutable(profile) !== ADAPTERS[profile.adapter].executable)
+    return 'Fast verification requires the auto-detected executable.';
+  if (
+    profile.extraArgs.some((arg) => {
+      const flag = arg.split('=')[0] ?? '';
+      return (
+        [
+          '--model',
+          '--fallback-model',
+          '--agent',
+          '--settings',
+          '--setting-sources',
+        ].includes(flag) ||
+        (profile.adapter === 'codex' &&
+          (['--oss', '--local-provider', '--profile', '--config'].includes(flag) ||
+            /^-[mcp]/.test(arg)))
+      );
+    })
+  )
+    return 'Remove extra model, provider or configuration overrides to verify Fast.';
+  return null;
+}
+
+export function speedIssue(profile: AgentProfile): string | null {
+  if (profile.speed === undefined) return null;
+  if (!supportsProfileControls(profile.adapter))
+    return 'Speed applies only to Claude Code and Codex profiles.';
+  if (speedConflict(profile))
+    return 'An extra argument conflicts with Speed. Remove the override or choose CLI settings.';
+  return profile.speed === 'fast' ? fastSpeedIssue(profile) : null;
+}
+
 /** Mirror of the Rust profile validation. Returns error strings. */
 export function validateProfile(profile: AgentProfile): string[] {
   const errors: string[] = [];
@@ -1097,6 +1168,8 @@ export function validateProfile(profile: AgentProfile): string[] {
       errors.push(`Extra argument '${arg}' contains invalid characters.`);
     }
   }
+  const speedError = speedIssue(profile);
+  if (speedError !== null) errors.push(speedError);
   const skills = profile.skills ?? [];
   if (!supportsProfileControls(profile.adapter) && skills.length > 0)
     errors.push('Skills are supported only for Claude Code and Codex profiles.');

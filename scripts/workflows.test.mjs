@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -585,4 +593,160 @@ test('the weekly CLI canary checks the newest CLIs without secrets or saved cach
     );
   }
   assert.equal(source.match(/#\[ignore = /g)?.length, 2);
+});
+
+test('the release freezes notarization opt-in and publishes matching macOS instructions', () => {
+  const workflow = '.github/workflows/release.yml';
+  const source = readFileSync(workflow, 'utf8');
+  assert.match(source, /on:\s+push:\s+tags:\s+- 'v\*\.\*\.\*'\s+permissions:/);
+  assert.match(source, /Sign and notarize the macOS app and DMG\s+timeout-minutes: 45/);
+  const select = runBlock(workflow, 'Select macOS signing mode');
+  const notes = runBlock(workflow, 'Write release notes');
+  const cwd = mkdtempSync(join(tmpdir(), 'orchevia-signing-mode-'));
+  try {
+    for (const value of ['', 'false', 'true', 'yes']) {
+      const env = { MACOS_NOTARIZE: value, GITHUB_OUTPUT: join(cwd, 'output') };
+      writeFileSync(env.GITHUB_OUTPUT, '');
+      const selected = execute(select, { cwd, env });
+      if (value === 'yes') {
+        assert.notEqual(selected.status, 0, 'typos must not silently disable signing');
+        continue;
+      }
+      assert.equal(selected.status, 0, selected.stderr);
+      const mode = readFileSync(env.GITHUB_OUTPUT, 'utf8').trim();
+      assert.equal(mode, value === 'true' ? 'notarize=true' : 'notarize=false');
+      const result = execute(notes, { cwd, env: { MACOS_NOTARIZE: mode.split('=')[1] } });
+      assert.equal(result.status, 0, result.stderr);
+      const copy = readFileSync(join(cwd, 'release-notes.md'), 'utf8');
+      if (value === 'true') {
+        assert.match(copy, /notarized by Apple/);
+        assert.doesNotMatch(copy, /Open Anyway|xattr/);
+      } else {
+        assert.match(copy, /Open Anyway/);
+        assert.doesNotMatch(copy, /have been notarized/);
+      }
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('both signed Mac bundles require Apple credentials, acceptance and stapling without logging secrets', () => {
+  const script = fileURLToPath(new URL('./package-macos.sh', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'orchevia-mac-sign-'));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  const tool = (name, body) =>
+    writeFileSync(join(bin, name), '#!/bin/bash\nset -eu\n' + body, { mode: 0o755 });
+  tool(
+    'pnpm',
+    `
+    echo "$APPLE_CERTIFICATE $APPLE_CERTIFICATE_PASSWORD $APPLE_API_KEY $APPLE_API_ISSUER"
+    cat "$APPLE_API_KEY_PATH"
+    [[ "$1 $2" == "tauri bundle" && "$*" != *"--verbose"* ]]
+    [[ "$(cat "$APPLE_API_KEY_PATH")" == 'FAKE-PRIVATE-KEY' ]]
+    [[ "$*" == *"createUpdaterArtifacts"* ]]
+    printf 'bundle %s\\n' "$*" >> calls
+    [[ "$SCENARIO" != bundle-failure ]] || exit 8
+    target="target/$RELEASE_TARGET/release/bundle"
+    mkdir -p "$target/dmg" "$target/macos/Orchevia.app"
+    echo dmg > "$target/dmg/Orchevia.dmg"
+  `,
+  );
+  tool(
+    'xcrun',
+    `
+    echo "$APPLE_API_ISSUER" >&2
+    printf '%s %s %s\\n' "$1" "$2" "$3" >> calls
+    case "$1 $2" in
+      "stapler validate") [[ "$3" == *.app && "$SCENARIO" != unstapled-app ]] ;;
+      "notarytool submit")
+        [[ "$3" == *.dmg && -f "$3" && "$*" == *"--wait"* && "$*" == *"--output-format json"* ]]
+        [[ "$*" == *"--key $APPLE_API_KEY_PATH"* && "$*" == *"--key-id $APPLE_API_KEY"* && "$*" == *"--issuer $APPLE_API_ISSUER"* ]]
+        if [[ "$SCENARIO" == rejected ]]; then echo '{"status":"Invalid"}'; else echo '{"status":"Accepted"}'; fi ;;
+      "stapler staple") [[ "$3" == *.dmg && "$SCENARIO" != stapler-failure ]] ;;
+      *) exit 5 ;;
+    esac
+  `,
+  );
+  tool(
+    'plutil',
+    `node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1])).status)' "$6"`,
+  );
+  const credentials = {
+    APPLE_SIGNING_IDENTITY: 'Developer ID Application: Test (ABCD123456)',
+    APPLE_CERTIFICATE: 'FAKE-CERTIFICATE',
+    APPLE_CERTIFICATE_PASSWORD: 'FAKE-PASSWORD',
+    APPLE_API_KEY: 'FAKE-KEY-ID',
+    APPLE_API_ISSUER: 'FAKE-ISSUER',
+    APPLE_API_PRIVATE_KEY: 'FAKE-PRIVATE-KEY',
+  };
+  const run = (target, scenario, override = {}) => {
+    const cwd = mkdtempSync(join(dir, 'build-'));
+    const temp = join(cwd, 'private');
+    mkdirSync(temp);
+    const result = spawnSync(
+      'bash',
+      [
+        script,
+        '--notarize-built-app',
+        target,
+        'app,dmg',
+        '--config',
+        '{"bundle":{"createUpdaterArtifacts":true}}',
+      ],
+      {
+        cwd,
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          TMPDIR: temp,
+          ...credentials,
+          RELEASE_TARGET: target,
+          SCENARIO: scenario,
+          ...override,
+        },
+      },
+    );
+    const read = (name) =>
+      existsSync(join(cwd, name)) ? readFileSync(join(cwd, name), 'utf8') : '';
+    assert.doesNotMatch(result.stdout + result.stderr + read('build.log'), /FAKE-/);
+    assert.deepEqual(
+      readdirSync(temp),
+      [],
+      'remove API key and private logs on success and failure',
+    );
+    return { ...result, calls: read('calls') };
+  };
+  try {
+    for (const target of ['aarch64-apple-darwin', 'x86_64-apple-darwin']) {
+      const signed = run(target, 'success');
+      assert.equal(signed.status, 0, signed.stderr);
+      assert.match(
+        signed.calls,
+        new RegExp(
+          `bundle .*--target ${target} .*[\\s\\S]*stapler validate .*\\.app\\nnotarytool submit .*\\.dmg\\nstapler staple .*\\.dmg`,
+        ),
+      );
+    }
+    const target = 'aarch64-apple-darwin';
+    for (const key of Object.keys(credentials)) {
+      const missing = run(target, 'success', { [key]: '' });
+      assert.notEqual(missing.status, 0, key);
+      assert.equal(missing.calls, '', key);
+    }
+    for (const failure of [
+      'bundle-failure',
+      'unstapled-app',
+      'rejected',
+      'stapler-failure',
+    ]) {
+      const attempt = run(target, failure);
+      assert.notEqual(attempt.status, 0, failure);
+      if (failure !== 'stapler-failure')
+        assert.doesNotMatch(attempt.calls, /stapler staple/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

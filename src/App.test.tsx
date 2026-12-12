@@ -185,7 +185,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   );
   const backend = __setMockBackendForTests();
   await backend.setSetting('onboarding.completed', '1');
-  useAppStore.setState({ view: 'home' });
+  useAppStore.setState({ view: 'home', shortcutsOpen: false });
   render(<App />);
   await screen.findByRole('heading', { name: /What do you want done/ });
   const sidebar = screen.getByRole('navigation', { name: 'Primary' });
@@ -236,7 +236,23 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
     'aria-current',
     'page',
   );
-  await user.click(within(tabs).getByRole('button', { name: 'General' }));
+  // A section change remounts the whole view. Move into that section so
+  // Tab reaches the first action, and Escape restores its opener.
+  within(tabs).getByRole('button', { name: 'Apps (MCP)' }).focus();
+  await user.keyboard('{Enter}');
+  expect(
+    await screen.findByRole('heading', { level: 2, name: 'Apps (MCP)' }),
+  ).toHaveFocus();
+  await user.tab();
+  const add = screen.getByRole('button', { name: '+ New MCP server' });
+  expect(add).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(
+    await screen.findByRole('dialog', { name: 'MCP server editor' }),
+  ).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  expect(add).toHaveFocus();
+  await user.click(screen.getByRole('button', { name: 'General' }));
   await user.click(screen.getByRole('button', { name: 'Personalize' }));
   expect(useAppStore.getState().wizardOpen).toBe(true);
   expect(

@@ -143,6 +143,7 @@ fn profile(
             .to_string(),
         ),
         effort: effort.map(str::to_string),
+        speed: None,
         extra_args: Vec::new(),
         skills: Vec::new(),
         working_dir_mode: WorkingDirMode::Node,
@@ -232,6 +233,16 @@ fn invocations(adapter: AdapterKind, executable: &str, repo: &str) -> Vec<Invoca
         Reading::Text,
     );
     if adapter == AdapterKind::Claude {
+        // An explicit canary path may be a wrapper or versioned binary.
+        // Only the standard Claude executable supports this profile.
+        if let Ok(briefing) = crate::motif::restricted(plain.clone()) {
+            push(
+                &mut list,
+                "Motif isolated briefing".into(),
+                build_agent_command(&briefing, PROMPT, Some(repo)),
+                Reading::Events,
+            );
+        }
         // A profile that sets its own input format gets the prompt as an argument.
         let mut own_input = plain;
         own_input.extra_args = vec!["--input-format".into(), "text".into()];
@@ -952,6 +963,8 @@ fn invocations_cover_every_permission_level_effort_and_output_mode() {
                 .any(|window| window == words)
         })
     };
+    let wrapper = invocations(AdapterKind::Claude, "claude-wrapper", &repo);
+    assert!(!wrapper.is_empty() && !wrapper.iter().any(|i| i.label == "Motif isolated briefing"));
     let claude = invocations(AdapterKind::Claude, "claude", &repo);
     for words in [
         &["-p", "--output-format", "stream-json", "--verbose"][..],
@@ -960,6 +973,8 @@ fn invocations_cover_every_permission_level_effort_and_output_mode() {
         &["--output-format", "text"],
         &["-p", PROMPT],
         &["--model", "sonnet"],
+        &["--tools", "", "--strict-mcp-config"],
+        &["--safe-mode", "--no-session-persistence"],
     ] {
         assert!(has(&claude, words), "{words:?}");
     }
@@ -983,9 +998,14 @@ fn invocations_cover_every_permission_level_effort_and_output_mode() {
     }
     // Workflow generation sends the text invocation; both labels stay visible.
     for list in [&claude, &codex] {
-        assert!(list
-            .iter()
-            .all(|i| i.spec.working_dir.as_deref() == Some(repo.as_str())));
+        for invocation in list.iter() {
+            let expected = if invocation.label == "Motif isolated briefing" {
+                std::path::MAIN_SEPARATOR_STR
+            } else {
+                repo.as_str()
+            };
+            assert_eq!(invocation.spec.working_dir.as_deref(), Some(expected));
+        }
         assert!(list
             .iter()
             .any(|i| i.label == "text output; workflow generation"));

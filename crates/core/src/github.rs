@@ -112,7 +112,7 @@ pub fn cli_available() -> bool {
 pub static GH_BIN_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 impl GhRunner {
-    fn run(&self, cwd: &str, args: &[&str]) -> Result<String, String> {
+    pub(crate) fn run(&self, cwd: &str, args: &[&str]) -> Result<String, String> {
         let result = self.run_result(cwd, args)?;
         if result.exit_code == Some(0) {
             Ok(result.stdout)

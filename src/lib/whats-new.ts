@@ -19,27 +19,27 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '0.7.4',
+  version: '0.7.5',
   items: [
     {
       id: 'run-results',
       icon: 'runs',
-      title: 'Find the files your workflow made',
-      text: 'Runs shows deliverables first and puts Open full report above the preview. Use Show all files to see diagnostics.',
+      title: 'Follow a run and save its results',
+      text: 'See what needs you in Activity, compare parallel steps in Timing and save a copy of a file the workflow returned.',
       action: { label: 'Open Runs', view: 'runs' },
     },
     {
-      id: 'draft-review',
+      id: 'automation-inputs',
       icon: 'workflows',
-      title: 'Read the proposed steps before accepting',
-      text: 'Generated drafts open with the steps visible. You can scroll through the details while keeping the review actions in view.',
-      action: { label: 'Open Workflows', view: 'workflows' },
+      title: 'Give every schedule its own inputs',
+      text: 'Choose the inputs for each schedule or watcher. Reset a value to follow changes to the workflow default.',
+      action: { label: 'Open Automations', view: 'automations' },
     },
     {
       id: 'agent-setup',
       icon: 'agents',
-      title: 'Set up agents and plans in one place',
-      text: 'Find your local CLIs and profiles, check setup, and go straight to the billing plan for each CLI.',
+      title: 'Find a profile and choose its speed',
+      text: 'Search by name and check setup. Compatible Claude Code and Codex profiles can check for Fast mode before you enable it.',
       action: { label: 'Open AI agents', view: 'agents' },
     },
   ],

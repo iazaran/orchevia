@@ -166,8 +166,9 @@ Publication accepts only artifacts from that tag workflow run, never PR artifact
 or a `workflow_run` handoff. It requires all four expected nonempty installer files
 before generating `SHA256SUMS` and publishing with generated notes. Builds and
 validation have read-only contents permission; only publication has contents write.
-The macOS app is signed ad-hoc (`bundle.macOS.signingIdentity: "-"`), not with a
-Developer ID, and is not notarized. Apple Silicon runs signed code only, and the
+Pull requests and unconfigured releases use ad-hoc macOS signing. For
+[Developer ID signing and notarization](macOS-signing.md), configure the
+release credentials and opt in before tagging. Apple Silicon runs signed code only, and the
 linker's automatic signature covers the executable alone: v0.1.20 shipped that,
 and macOS reported every downloaded copy as damaged. `scripts/verify-macos-app.sh`
 runs before staging and refuses an app whose signature does not bind

@@ -433,6 +433,26 @@ fn permission_flags(adapter: AdapterKind) -> &'static [&'static str] {
     }
 }
 
+/// A profile requests a tier. Only the provider can report the effective speed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentSpeed {
+    Normal,
+    Fast,
+}
+
+impl AgentSpeed {
+    pub(crate) fn arguments(self, adapter: AdapterKind) -> Option<[&'static str; 2]> {
+        match (adapter, self) {
+            (AdapterKind::Claude, Self::Normal) => Some(["--settings", r#"{"fastMode":false}"#]),
+            (AdapterKind::Claude, Self::Fast) => Some(["--settings", r#"{"fastMode":true}"#]),
+            (AdapterKind::Codex, Self::Normal) => Some(["-c", r#"service_tier="default""#]),
+            (AdapterKind::Codex, Self::Fast) => Some(["-c", r#"service_tier="fast""#]),
+            _ => None,
+        }
+    }
+}
+
 /// Persisted user configuration for invoking a local AI CLI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -449,6 +469,9 @@ pub struct AgentProfile {
     /// is mapped to adapter argv; when absent, the CLI default applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Absent in legacy profiles. Keep any CLI-native settings and flags intact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<AgentSpeed>,
     #[serde(default)]
     pub extra_args: Vec<String>,
     /// CLI-native skill names to invoke explicitly at the start of each run.
@@ -513,6 +536,17 @@ impl AgentProfile {
         for arg in &self.extra_args {
             if let Err(e) = validate_extra_arg(arg) {
                 errors.push(e);
+            }
+        }
+        if let Some(speed) = self.speed {
+            if !self.adapter.supports_profile_controls() {
+                errors.push("Speed applies only to Claude Code and Codex profiles.".into());
+            } else if self.speed_conflict() {
+                errors.push("An extra argument conflicts with Speed. Remove the override or choose CLI settings.".into());
+            } else if speed == AgentSpeed::Fast {
+                if let Some(issue) = self.fast_speed_issue() {
+                    errors.push(issue.into());
+                }
             }
         }
         if !self.adapter.supports_profile_controls() && !self.skills.is_empty() {
@@ -608,6 +642,61 @@ impl AgentProfile {
             }
         }
         errors
+    }
+
+    /// Claude accepts one --settings argument. Repeating it could silently
+    /// discard other settings. Codex allows independent -c overrides.
+    fn speed_conflict(&self) -> bool {
+        self.extra_args.iter().enumerate().any(|(i, arg)| {
+            let flag = arg.split('=').next().unwrap_or_default();
+            if matches!(flag, "--fast" | "--speed" | "--service-tier") {
+                return true;
+            }
+            match self.adapter {
+                AdapterKind::Claude => flag == "--settings",
+                AdapterKind::Codex => {
+                    let value = if matches!(arg.as_str(), "-c" | "--config") {
+                        self.extra_args.get(i + 1).map(String::as_str)
+                    } else {
+                        arg.strip_prefix("--config=")
+                            .or_else(|| arg.strip_prefix("-c").map(|v| v.trim_start_matches('=')))
+                    };
+                    value
+                        .and_then(|v| v.split_once('='))
+                        .is_some_and(|(key, _)| {
+                            key.trim().trim_matches(['"', '\'']) == "service_tier"
+                        })
+                }
+                _ => false,
+            }
+        })
+    }
+
+    /// The capability probe verifies a named model on the default executable.
+    /// Never probe an arbitrary program or profile-supplied arguments.
+    fn fast_speed_issue(&self) -> Option<&'static str> {
+        if !crate::agent_speed::valid_model(self.model.as_deref().unwrap_or_default().trim()) {
+            return Some("Choose a specific model to verify Fast.");
+        }
+        if self.effective_executable() != self.adapter.default_executable() {
+            return Some("Fast verification requires the auto-detected executable.");
+        }
+        if self.extra_args.iter().any(|arg| {
+            let flag = arg.split('=').next().unwrap_or_default();
+            matches!(
+                flag,
+                "--model" | "--fallback-model" | "--agent" | "--settings" | "--setting-sources"
+            ) || (self.adapter == AdapterKind::Codex
+                && (matches!(
+                    flag,
+                    "--oss" | "--local-provider" | "--profile" | "--config"
+                ) || arg.starts_with("-m")
+                    || arg.starts_with("-c")
+                    || arg.starts_with("-p")))
+        }) {
+            return Some("Remove extra model, provider or configuration overrides to verify Fast.");
+        }
+        None
     }
 
     /// The first extra argument that sets permissions itself, if any.
@@ -953,7 +1042,7 @@ fn push_codex_outside_repository(
 /// Codex's flag for working outside a Git repository.
 pub(crate) const CODEX_SKIP_GIT_CHECK: &str = "--skip-git-repo-check";
 
-fn push_model_and_effort(args: &mut Vec<String>, profile: &AgentProfile, effort: Option<&str>) {
+fn push_model_options(args: &mut Vec<String>, profile: &AgentProfile, effort: Option<&str>) {
     if let Some(model) = profile.model.as_deref().filter(|m| !m.trim().is_empty()) {
         args.push("--model".to_string());
         args.push(model.trim().to_string());
@@ -969,6 +1058,9 @@ fn push_model_and_effort(args: &mut Vec<String>, profile: &AgentProfile, effort:
             args.push("-c".to_string());
             args.push(format!("model_reasoning_effort=\"{effort}\""));
         }
+    }
+    if let Some(flags) = profile.speed.and_then(|s| s.arguments(profile.adapter)) {
+        args.extend(flags.map(str::to_string));
     }
 }
 
@@ -1058,7 +1150,7 @@ pub fn build_text_agent_command(
             args.push(prompt);
             args.push("--output-format".to_string());
             args.push("text".to_string());
-            push_model_and_effort(&mut args, profile, effort.as_deref());
+            push_model_options(&mut args, profile, effort.as_deref());
             push_permissions(&mut args, profile);
             push_browser(&mut args, profile);
             args.extend(profile.extra_args.iter().cloned());
@@ -1068,7 +1160,7 @@ pub fn build_text_agent_command(
             args.push("-p".to_string());
             args.push("--output-format".to_string());
             args.push("text".to_string());
-            push_model_and_effort(&mut args, profile, effort.as_deref());
+            push_model_options(&mut args, profile, effort.as_deref());
             push_permissions(&mut args, profile);
             push_browser(&mut args, profile);
             args.extend(profile.extra_args.iter().cloned());
@@ -1077,7 +1169,7 @@ pub fn build_text_agent_command(
         AdapterKind::Codex => {
             args.push("exec".to_string());
             push_codex_outside_repository(&mut args, profile, working_dir.as_deref());
-            push_model_and_effort(&mut args, profile, effort.as_deref());
+            push_model_options(&mut args, profile, effort.as_deref());
             push_permissions(&mut args, profile);
             args.push("-".to_string());
             args.extend(profile.extra_args.iter().cloned());
@@ -1092,13 +1184,13 @@ pub fn build_text_agent_command(
                 }
                 .into(),
             );
-            push_model_and_effort(&mut args, profile, None);
+            push_model_options(&mut args, profile, None);
             args.extend(profile.extra_args.iter().cloned());
             args.extend(["--".into(), prompt]);
             None
         }
         AdapterKind::Gemini | AdapterKind::Antigravity => {
-            push_model_and_effort(&mut args, profile, effort.as_deref());
+            push_model_options(&mut args, profile, effort.as_deref());
             args.extend(profile.extra_args.iter().cloned());
             args.extend(["--output-format".into(), "text".into()]);
             let flag = if profile.adapter == AdapterKind::Gemini {
@@ -1110,7 +1202,7 @@ pub fn build_text_agent_command(
             None
         }
         AdapterKind::Custom => {
-            push_model_and_effort(&mut args, profile, None);
+            push_model_options(&mut args, profile, None);
             args.extend(profile.extra_args.iter().cloned());
             args.push(prompt);
             None
@@ -1153,7 +1245,7 @@ fn build_structured_command(
     if profile.adapter == AdapterKind::Codex {
         push_codex_outside_repository(&mut args, profile, working_dir.as_deref());
     }
-    push_model_and_effort(&mut args, profile, effort.as_deref());
+    push_model_options(&mut args, profile, effort.as_deref());
     push_permissions(&mut args, profile);
     push_browser(&mut args, profile);
     args.extend(profile.extra_args.iter().cloned());
@@ -1359,6 +1451,7 @@ mod tests {
             executable: None,
             model: Some("opus".to_string()),
             effort: None,
+            speed: None,
             extra_args: vec![],
             skills: vec![],
             working_dir_mode: WorkingDirMode::Inherit,
@@ -1387,6 +1480,65 @@ mod tests {
         };
         let error = build_agent_command(&custom, &"x".repeat(130 * 1024), None).unwrap_err();
         assert!(error.contains("Custom CLI takes prompts"), "{error}");
+    }
+
+    #[test]
+    fn speed_is_explicit_for_text_structured_fresh_and_resumed_profiles() {
+        for (adapter, model, flag, normal, fast) in [
+            (
+                "claude",
+                "opus",
+                "--settings",
+                r#"{"fastMode":false}"#,
+                r#"{"fastMode":true}"#,
+            ),
+            (
+                "codex",
+                "gpt-6.1-sol",
+                "-c",
+                r#"service_tier="default""#,
+                r#"service_tier="fast""#,
+            ),
+        ] {
+            let id = "00000000-0000-4000-8000-000000000001";
+            for (speed, value) in [("normal", normal), ("fast", fast)] {
+                let profile: AgentProfile = serde_json::from_value(serde_json::json!({
+                    "id":"p","name":"test","adapter":adapter,"model":model,"effort":"high","speed":speed
+                })).unwrap();
+                for spec in [
+                    build_agent_command(&profile, "hello", None).unwrap(),
+                    build_text_agent_command(&profile, "hello", None).unwrap(),
+                    build_session_command(&profile, "hello", None, None).unwrap(),
+                    build_session_command(&profile, "hello", None, Some(id)).unwrap(),
+                ] {
+                    assert!(
+                        spec.args.windows(2).any(|args| args == [flag, value]),
+                        "{:?}",
+                        spec.args
+                    );
+                    assert!(spec.args.windows(2).any(|args| args == ["--model", model]));
+                    assert_eq!(spec.stdin.as_deref(), Some("hello"));
+                }
+            }
+            let json = serde_json::json!({"id":"p","name":"test","adapter":adapter,"extraArgs":[flag,fast]});
+            let legacy: AgentProfile = serde_json::from_value(json.clone()).unwrap();
+            let legacy_spec = build_agent_command(&legacy, "hello", None).unwrap();
+            assert_eq!(
+                legacy_spec.args.iter().filter(|arg| *arg == fast).count(),
+                1
+            );
+            assert!(!legacy_spec.args.iter().any(|arg| arg == normal));
+            assert!(serde_json::to_value(&legacy)
+                .unwrap()
+                .get("speed")
+                .is_none());
+            let mut conflicting = json;
+            conflicting["speed"] = "normal".into();
+            let profile = serde_json::from_value(conflicting).unwrap();
+            assert!(build_agent_command(&profile, "hello", None)
+                .unwrap_err()
+                .contains("conflicts with Speed"));
+        }
     }
 
     #[test]

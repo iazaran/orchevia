@@ -16,6 +16,7 @@ import { ToolGrantNotice } from './ToolGrantNotice';
 import { errorMessage } from '../lib/errors';
 import {
   inputPathKind,
+  isMotif,
   setWorkflowDefaults,
   validateWorkflowLocal,
 } from '../lib/workflow';
@@ -133,10 +134,18 @@ export function TemplatesView(): React.JSX.Element {
   const expectedSetups = useTarget === null ? [] : expectedMcpSetups(useTarget.template);
   // Who does each kind of step: the defaults, changeable before creating.
   const roleSteps = useTarget === null ? [] : templateRoleSteps(useTarget.template);
+  const isBriefing = useTarget !== null && isMotif(useTarget.template.workflow);
+  const eligible = isBriefing
+    ? profiles.filter(
+        (p) =>
+          p.adapter === 'claude' &&
+          (!p.executable || p.executable.split('/').at(-1) === 'claude'),
+      )
+    : profiles;
   const unassignedRoles =
     useRoleMap === undefined
       ? []
-      : roleSteps.filter(({ role }) => !profiles.some((p) => p.id === useRoleMap[role]));
+      : roleSteps.filter(({ role }) => !eligible.some((p) => p.id === useRoleMap[role]));
 
   const openUse = (template: WorkflowTemplate, builtin: boolean): void => {
     const servers = useAppStore.getState().mcpServers.filter((s) => s.enabled);
@@ -656,10 +665,11 @@ export function TemplatesView(): React.JSX.Element {
             {useRoleMap !== undefined && roleSteps.length > 0 && (
               <div className="field" role="group" aria-label="Profiles for this template">
                 <span className="field-label">Who does each kind of step</span>
-                {profiles.length === 0 ? (
+                {eligible.length === 0 ? (
                   <p className="field-hint">
-                    No agent profile yet: add one under Agents (the setup wizard makes one
-                    for each kind of work), then use this template.
+                    {isBriefing
+                      ? 'Choose a Claude Code profile in AI agents or use Motif · Local change report without AI.'
+                      : 'No agent profile yet: add one under Agents (the setup wizard makes one for each kind of work), then use this template.'}
                   </p>
                 ) : (
                   roleSteps.map(({ role, steps }) => (
@@ -671,7 +681,7 @@ export function TemplatesView(): React.JSX.Element {
                         id={`tpl-role-${role}`}
                         className="input"
                         value={
-                          profiles.some((p) => p.id === useRoleMap[role])
+                          eligible.some((p) => p.id === useRoleMap[role])
                             ? (useRoleMap[role] ?? '')
                             : ''
                         }
@@ -682,7 +692,7 @@ export function TemplatesView(): React.JSX.Element {
                         <option value="" disabled>
                           Choose a profile…
                         </option>
-                        {profiles.map((p) => (
+                        {eligible.map((p) => (
                           <option key={p.id} value={p.id}>
                             {profileOptionLabel(p)}
                             {profileInstalled(p, tools) === false
@@ -695,8 +705,9 @@ export function TemplatesView(): React.JSX.Element {
                   ))
                 )}
                 <p className="field-hint">
-                  Any profile can do any kind of work: pick the CLI and model you want for
-                  each, and change a single step later on the canvas.
+                  {isBriefing
+                    ? 'Motif sends only the selected change report to a tool-free Claude Code session. The 24-hour allowance defaults to zero.'
+                    : 'Any profile can do any kind of work: pick the CLI and model you want for each, and change a single step later on the canvas.'}
                 </p>
               </div>
             )}

@@ -18,6 +18,7 @@ import {
   presetToolId,
   profileToolId,
   type AgentProfile,
+  type AgentSpeed,
 } from './agents';
 
 /** CLI estimates cannot reconcile a subscription bill or measure remaining quota. */
@@ -642,6 +643,8 @@ export function agentContextDetails(structuredJson?: string): {
   sessionLabel: string | null;
   group: string;
   usageHints: string[];
+  requestedSpeed: AgentSpeed | null;
+  effectiveSpeed: AgentSpeed | null;
   activity: string;
   /** Why the CLI ran in text mode and reported no usage, when it did. */
   outputNote: string;
@@ -680,6 +683,15 @@ export function agentContextDetails(structuredJson?: string): {
           : null,
       group: typeof session?.group === 'string' ? session.group : '',
       usageHints: hints,
+      requestedSpeed:
+        usage?.requestedSpeed === 'fast' || usage?.requestedSpeed === 'normal'
+          ? usage.requestedSpeed
+          : null,
+      effectiveSpeed:
+        !simulated &&
+        (usage?.effectiveSpeed === 'fast' || usage?.effectiveSpeed === 'normal')
+          ? usage.effectiveSpeed
+          : null,
       activity: typeof data.agentActivity === 'string' ? data.agentActivity : '',
       outputNote,
       simulated,

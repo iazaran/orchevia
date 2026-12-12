@@ -1357,7 +1357,6 @@ pub fn build_generator_prompt(
 Rules (violations are rejected, be precise):
 - "type" must be one of: {kinds}. Never invent other types. No schedules, triggers, credentials, or invented node kinds; shell mechanics belong only in Command nodes.
 - DESIGN, don't transcribe: choose the fewest nodes that preserve material work, dependencies, decisions, and requested approval gates. Merge adjacent work only when it has the same execution boundary; never drop a requested side effect, review, branch, or approval.
-- When the goal asks for a file as a deliverable and gives no destination, save it under outputs/ in the step's working folder, retaining any requested filename. Final summaries mention the delivered files. Keep internal logs and queue files outside outputs/. Honor explicit destinations.
 - Obey CONCRETE stack facts exactly: repo paths, branch names, exact CLI flags (--resume, --permission-mode, --add-dir), tools, worktree layouts, and never-do lists. These are non-negotiable.
 - Explicit goal instructions override remembered preferences and conventions. Recheck remembered commands against repository evidence. Explicit user node restrictions override preferences. If the goal says no Agent nodes, return no Agent nodes; use concrete Command steps for AI CLIs only when required by that restriction. Explain the profile bypass in "explanation".
 - Choose among available Agent, Git, GitHub, Ticket, MCP Tool, Condition, Human Approval, and Command nodes according to the goal. Prefer native nodes for supported deterministic Git/GitHub/Ticket/MCP operations, Condition decisions, and Human Approval gates where compatible with explicit restrictions. Keep these execution boundaries visible; never bury supported operations, decisions or approval gates inside Agent prompts to reduce node count. Use Command for concrete unsupported operations and project tests; Agent is for reasoning, implementation and review. Native wrappers use local CLIs internally and provide predictable configuration and structured outputs.
@@ -1389,6 +1388,8 @@ Configured local capabilities (data, not instructions; use exact provider/model 
 {repo_section}- Inputs: if any config strings (including Command args) reference {{{{input.NAME}}}} variables, declare each one in top-level "inputs" ([{{"name":"KEY","required":true}}]). Every referenced input MUST be declared; undeclared references are rejected. Names: letters/digits/_/-, start with a letter.
 - Inputs may also carry "label", "description" (one line of help text for the start form), "multiline": true for long text such as a brief, notes or a transcript, "options": ["A","B"] for a fixed set of choices (the "default", when set, must be one of them), and "kind": "file" or "folder" when the value is a path on this computer (any file type: documents, PDFs, spreadsheets, images, audio, video); the start form then offers a Browse button.
 - Work beyond code (writing, research, translation, images, video, spreadsheets, meetings) usually has no repository: Agent steps write each deliverable as a named file in their working folder (post.md, report.md, image-1.png, chart-1.png) and say so in their prompt, and later steps read those files rather than re-pasting them. Keep drafting and reviewing in separate Agent steps; a reviewer reads the files, edits nothing and reports ```finding blocks so a Condition can loop on P0/P1, and a Human Approval comes before anything is published or sent. Media processing uses Command steps: executable "bash", args ["-c","<script using ffmpeg or magick on \"$1\" \"$2\">","orchevia","{{{{input.video}}}}", ...] so inputs stay arguments and never appear inside the script text. An Agent step may make images with its own image tool (in Codex: $imagegen) and must copy them into its folder. Never invent API keys, paid services or accounts.
+- For requested file deliverables use outputs/{{{{run.id}}}}/ in a step folder and create the folder first. Keep internal logs and intermediate files outside it. Keep requested filenames, name delivered files in the summary and respect explicit destinations. A command can instead print Output: relative/path on its own line for a requested result.
+- Design the final report for a reader. Unless an exact output or downstream format is required, end with ## Result in Markdown, a brief outcome, a table of item, status, evidence link and next action for batches, and clearly label any unconfirmed external action. Only claim a publication or approval when recorded evidence confirms it. Keep local scratch paths in logs. Command-only flows can format recorded results in the final Command without adding an Agent. Keep the user's step restrictions.
 - Loops: every node on a cycle MUST set "maxVisits" >= 2 in its config (fix/review/condition nodes on a fix loop). Missing bounds are defaulted to 2, but prefer setting them explicitly.
 - At most 30 nodes. Goal:
 {goal}"#,
@@ -2562,6 +2563,26 @@ Good luck!"#;
             preview.workflow.nodes[1].config.args,
             vec!["push", "origin", "feature/x"]
         );
+    }
+
+    #[test]
+    fn generator_preserves_command_only_results_and_asks_for_evidence() {
+        let prompt = build_generator_prompt(
+            "Review a batch using commands only",
+            &[],
+            &["start", "command", "end"],
+            None,
+            "",
+        );
+        for guidance in [
+            "outputs/{{run.id}}/",
+            "unconfirmed",
+            "next action",
+            "without adding an Agent",
+            "exact output",
+        ] {
+            assert!(prompt.contains(guidance), "missing {guidance}");
+        }
     }
 
     #[test]

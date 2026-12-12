@@ -408,6 +408,8 @@ pub struct NodeConfig {
 #[serde(rename_all = "camelCase", tag = "op")]
 pub enum GitOp {
     Status,
+    /// Read-only Motif change report for this repository.
+    Activity,
     DiffSummary,
     BranchCreate {
         name: String,
@@ -771,6 +773,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "condition-unknown-ref",
     "condition-branches-required",
     "git-op-required",
+    "motif-invalid",
     "git-dir-required",
     "git-branch-required",
     "git-branch-invalid",
@@ -1332,6 +1335,20 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
         );
     }
 
+    if let Some(source) = wf
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Git && n.config.git_op == Some(GitOp::Activity))
+    {
+        if let Err(message) = crate::motif::validate(wf, &Default::default()) {
+            push_error(
+                &mut issues,
+                "motif-invalid",
+                message,
+                Some(source.id.clone()),
+            );
+        }
+    }
     let starts: Vec<&Node> = wf
         .nodes
         .iter()
@@ -2146,7 +2163,11 @@ fn validate_git_op(
         push_error(issues, code, message, Some(node.id.clone()));
     };
     match op {
-        GitOp::Status | GitOp::DiffSummary | GitOp::WorktreeList | GitOp::Remotes => {}
+        GitOp::Status
+        | GitOp::Activity
+        | GitOp::DiffSummary
+        | GitOp::WorktreeList
+        | GitOp::Remotes => {}
         GitOp::BranchCreate { name } | GitOp::Checkout { name, .. } => {
             let name = if blank(name) {
                 default_branch.unwrap_or("")
@@ -2392,6 +2413,9 @@ fn check_variable_ref(
     name: &str,
     node_ids: &std::collections::HashSet<&str>,
 ) -> Result<(), String> {
+    if name == "run.id" {
+        return Ok(());
+    }
     let mut parts = name.split('.');
     match parts.next().unwrap_or("") {
         "workflow" => match parts.next().unwrap_or("") {

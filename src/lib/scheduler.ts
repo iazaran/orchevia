@@ -1,7 +1,8 @@
 import { projectScope } from './memory';
 import { hasFullAccess, referencedVariables, usesBrowser } from './agents';
 import type { AgentProfile } from './agents';
-import type { Workflow } from './workflow';
+import { resolveRunInputs, validateMotif, type Workflow } from './workflow';
+import { errorMessage } from './errors';
 import { formatTime } from './time';
 /**
  * Automation types (TypeScript mirror of `orchevia-core` schedule/notify/trust).
@@ -24,6 +25,8 @@ export interface Schedule {
   id: string;
   name: string;
   workflowId: string;
+  /** Only explicit overrides. Omitted fields follow the workflow defaults. */
+  inputs?: Record<string, string>;
   kind: ScheduleKind;
   timezone: string;
   enabled: boolean;
@@ -42,6 +45,8 @@ export interface Watcher {
   id: string;
   name: string;
   workflowId: string;
+  /** Only explicit overrides. Omitted fields follow the workflow defaults. */
+  inputs?: Record<string, string>;
   kind: WatcherKind;
   repoDir: string;
   prNumber?: number | undefined;
@@ -50,6 +55,77 @@ export interface Watcher {
   lastHeadSha?: string | undefined;
   lastCheckedAt?: string | undefined;
   lastResult?: string | undefined;
+}
+
+/** The trigger owns all these fields. Undefined values arrive with the GitHub
+ * event, so the editor can skip just those checks until dispatch. */
+export function automationTriggerInputs(
+  workflow: Workflow,
+  automation: Schedule | Watcher,
+): Record<string, string | undefined> {
+  if (!('repoDir' in automation)) {
+    return {
+      automationId: automation.id,
+      automationKind: 'schedule',
+      automationTrigger: 'scheduled',
+    };
+  }
+  const { kind } = automation;
+  const trigger: Record<string, string | undefined> = {
+    automationId: automation.id,
+    automationKind: 'watcher',
+    automationTrigger: 'watcher',
+    watcherKind: kind.charAt(0).toUpperCase() + kind.slice(1),
+    repoDir: automation.repoDir,
+  };
+  if (kind === 'reviewRequested' && !workflowConsumesPrNumber(workflow)) {
+    trigger.prNumbers = undefined;
+    trigger.prHeadShas = undefined;
+  } else {
+    trigger.prNumber =
+      kind === 'reviewRequested' ? undefined : automation.prNumber?.toString();
+    trigger.prHeadSha = undefined;
+    if (kind === 'feedback') trigger.feedbackCount = undefined;
+  }
+  return trigger;
+}
+
+/** Mirror the core's enable/dispatch checks without persisting resolved defaults. */
+export function resolveAutomationInputs(
+  workflow: Workflow,
+  automation: Schedule | Watcher,
+  event?: 'manual' | Record<string, string>,
+): Record<string, string> {
+  const trigger = automationTriggerInputs(workflow, automation);
+  if (event === 'manual' && !('repoDir' in automation))
+    trigger.automationTrigger = 'manual';
+  const supplied: Record<string, string> = {};
+  const pending = new Set<string>();
+  for (const [name, value] of Object.entries(trigger)) {
+    if (value !== undefined) supplied[name] = value;
+    else if (event === undefined || event === 'manual') pending.add(name);
+    else {
+      const fromEvent = event[name];
+      if (fromEvent === undefined)
+        throw new Error('Watcher scope changed during dispatch.');
+      supplied[name] = fromEvent;
+    }
+  }
+  const declared = (workflow.inputs ?? []).filter((field) => !pending.has(field.name));
+  const names = new Set(declared.map((field) => field.name));
+  const overrides = Object.fromEntries(
+    Object.entries(automation.inputs ?? {}).filter(([name]) => names.has(name)),
+  );
+  try {
+    const values = resolveRunInputs(declared, { ...overrides, ...supplied });
+    validateMotif(workflow, values);
+    return values;
+  } catch (error) {
+    throw new Error(
+      `${errorMessage(error)} Edit the automation or update the workflow.`,
+      { cause: error },
+    );
+  }
 }
 
 export interface Notification {

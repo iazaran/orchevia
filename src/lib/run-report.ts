@@ -54,7 +54,7 @@ export function reportResult(
  * `src/test/final-result.json` pins both).
  */
 export const FINAL_RESULT_SECTION =
-  "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of the files you wrote. Keep that section under 200 words; the full work belongs in your files or above it.";
+  "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of requested deliverables. Show each item’s outcome, labeled evidence link and next action. Mark unconfirmed submissions or approvals explicitly. Keep private working paths out of the summary. Keep that section under 200 words; the full work belongs in your files or above it.";
 
 /**
  * The AI steps whose reply is the run's result, asked for a short `## Result`
@@ -400,4 +400,40 @@ export function runProgress(
         waiting.length,
     ),
   };
+}
+
+/** Do not interpret machine-readable payloads, stack traces or long logs. */
+export function rawReport(text: string): boolean {
+  return (
+    text.length > 60000 ||
+    /^(?:\{|\[\s*(?:[{["\]\d-]|true\b|false\b|null\b)|<\?xml|#!|diff --git |Traceback )/.test(
+      text.trimStart(),
+    )
+  );
+}
+
+/** Hide repeated links and standalone local evidence lines only on the
+ * overview. The full report and exports always use the recorded output. */
+export function reportPreview(text: string): string {
+  if (rawReport(text) || /^\s*(?:\x60{3}|~~~)/m.test(text)) return text;
+  const seen = new Set<string>();
+  const kept = text
+    .split(/\r?\n/)
+    .filter((line) => {
+      const content = line.trim();
+      if (
+        /^(?:[-*] )?(?:local (?:evidence|path)|evidence(?: file)?|scratch|output|work(?:ing)? (?:file|dir(?:ectory)?|path)):\s*\x60?(?:\/|~\/|file:\/\/|[a-z]:\\)/i.test(
+          content,
+        )
+      )
+        return false;
+      if (!/^https?:\/\/\S+$/i.test(content)) return true;
+      if (seen.has(content)) return false;
+      seen.add(content);
+      return true;
+    })
+    .join('\n');
+  return kept.trim() === '' && text.trim() !== ''
+    ? 'Open the full report for local file details.'
+    : kept;
 }

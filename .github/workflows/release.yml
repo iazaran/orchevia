@@ -16,7 +16,19 @@ jobs:
   validate:
     name: Validate before release
     runs-on: ubuntu-latest
+    outputs:
+      macos_notarize: ${{ steps.macmode.outputs.notarize }}
     steps:
+      - name: Select macOS signing mode
+        id: macmode
+        env:
+          MACOS_NOTARIZE: ${{ vars.MACOS_NOTARIZE }}
+        run: |
+          case "$MACOS_NOTARIZE" in
+            true) echo 'notarize=true' >> "$GITHUB_OUTPUT" ;;
+            false|'') echo 'notarize=false' >> "$GITHUB_OUTPUT" ;;
+            *) echo 'MACOS_NOTARIZE must be true, false or unset.' >&2; exit 1 ;;
+          esac
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -102,6 +114,7 @@ jobs:
         shell: bash
         env:
           RELEASE_BUNDLES: ${{ matrix.bundles }}
+          MACOS_NOTARIZE: ${{ needs.validate.outputs.macos_notarize }}
           RELEASE_TARGET: ${{ matrix.target }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -115,11 +128,35 @@ jobs:
             fi
             updater=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
           fi
-          if [ "$RUNNER_OS" = macOS ]; then
+          if [ "$RUNNER_OS" = macOS ] && [ "$MACOS_NOTARIZE" = true ]; then
+            # Keep Apple credentials out of the frontend and Rust builds.
+            pnpm tauri build --ci --verbose --target "$RELEASE_TARGET" "${updater[@]}" --no-bundle -- --locked 2>&1 | tee build.log
+          elif [ "$RUNNER_OS" = macOS ]; then
             bash scripts/package-macos.sh "$RELEASE_TARGET" "$RELEASE_BUNDLES" "${updater[@]}"
           else
             pnpm tauri build --ci --verbose --bundles "$RELEASE_BUNDLES" ${RELEASE_TARGET:+--target "$RELEASE_TARGET"} "${updater[@]}" -- --locked 2>&1 | tee build.log
           fi
+      - name: Sign and notarize the macOS app and DMG
+        timeout-minutes: 45
+        if: runner.os == 'macOS' && needs.validate.outputs.macos_notarize == 'true'
+        shell: bash
+        env:
+          RELEASE_TARGET: ${{ matrix.target }}
+          RELEASE_BUNDLES: ${{ matrix.bundles }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          updater=()
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            updater=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+          fi
+          bash scripts/package-macos.sh --notarize-built-app "$RELEASE_TARGET" "$RELEASE_BUNDLES" "${updater[@]}"
       - name: macOS packaging diagnostics
         if: failure() && runner.os == 'macOS' && steps.package.outcome == 'failure'
         env:
@@ -149,6 +186,8 @@ jobs:
         timeout-minutes: 10
         env:
           RELEASE_TARGET: ${{ matrix.target }}
+          MACOS_NOTARIZE: ${{ needs.validate.outputs.macos_notarize }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
         run: bash scripts/verify-macos-app.sh "target/$RELEASE_TARGET/release/bundle" --launch
       # The Linux counterpart: start the app from the .deb (unpacked) and the
       # AppImage on a virtual display, each with an empty home folder, and
@@ -240,7 +279,7 @@ jobs:
     permissions:
       contents: write
       actions: write
-    needs: [build]
+    needs: [validate, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -281,20 +320,31 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/updater-manifest.mjs release-artifacts "$RELEASE_TAG"
+      - name: Write release notes
+        env:
+          MACOS_NOTARIZE: ${{ needs.validate.outputs.macos_notarize }}
+        run: |
+          cat > release-notes.md <<'NOTES'
+          > Copies installed from the AppImage or a DMG can install this update from
+          > Environment → Updates (0.1.24 and later). Debian and Ubuntu update through apt.
+          >
+          NOTES
+          if [ "$MACOS_NOTARIZE" = true ]; then
+            echo '> Both Mac installers are signed with Developer ID and notarized by Apple.' >> release-notes.md
+          else
+            cat >> release-notes.md <<'NOTES'
+          > Both Mac installers use ad-hoc signatures and lack Apple notarization.
+          > If you trust this download, close the first-launch warning and choose
+          > **Open Anyway** in System Settings → Privacy & Security (System
+          > Preferences → Security & Privacy on macOS 12 and earlier).
+          NOTES
+          fi
       - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
           files: release-artifacts/*
           generate_release_notes: true
-          body: |
-            > Copies installed from the AppImage or a DMG can install this update from
-            > Environment → Updates (0.1.24 and later). Debian and Ubuntu update through apt.
-            >
-            > macOS builds are not notarized yet, so macOS blocks the first launch with a
-            > warning that it cannot verify Orchevia. Close the warning, then choose
-            > **Open Anyway** in System Settings → Privacy & Security (System
-            > Preferences → Security & Privacy on macOS 12 and earlier), or run
-            > `xattr -dr com.apple.quarantine /Applications/Orchevia.app`.
+          body_path: release-notes.md
       # The Pages workflow rebuilds the signed apt repository from the published
       # releases. Dispatching it on main keeps the github-pages environment rules
       # (main only) and works with the default token.

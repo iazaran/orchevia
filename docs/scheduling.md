@@ -4,6 +4,53 @@ Orchevia is local-first: schedules and watchers run while **the app runs**.
 There is no cloud service and no hidden daemon — background mode keeps the app
 running when the window closes.
 
+## Inputs for schedules and watchers
+
+After choosing a workflow, enter values for that automation. Only explicit
+overrides are saved. **Reset to default** follows the workflow again, even if
+the default changes later. Selecting a different workflow clears the draft
+overrides. Trigger fields such as a watched PR number come from the event.
+
+You can save an incomplete automation while it is disabled. Enabling, **Run
+now** and dispatch check the current required fields and choices. If a choice or
+file path has become invalid, edit the automation before retrying. Removed
+fields are ignored. Open **Risks** under a schedule to inspect its permissions.
+Inputs are saved locally with the automation and run. Keep secrets out of them.
+
+## Motif change reports
+
+1. In **Templates**, choose **Motif · Local change report** and select one Git
+   repository with at least one commit. No AI profile is required.
+2. Leave the optional sources blank for a local Git check. To include run
+   history, choose one other saved workflow by name. Only completed run IDs,
+   start times and statuses are read. To include pull requests, enter a specific
+   `owner/repository` on GitHub.com. This uses the signed-in `gh` CLI to read
+   recent PR numbers, titles, states and update times. It does not fetch diffs.
+3. Start a run. In **Runs**, review the first snapshot and the commit IDs,
+   run IDs and PR links. Later checks compare the newest 20 records per source
+   against the previous successful check for the same workflow, step and sources.
+   Busy repositories can have more changes than fit. A missing workflow, Git
+   history or GitHub access fails the check and leaves the last snapshot intact.
+4. In **Automations**, add a schedule for the saved workflow. Set the sources
+   for that schedule. Try **Run now**, then choose an interval of 3600 seconds
+   for hourly reports or your own cadence. Choose skip or one catch-up, review
+   risks, then enable. The card shows the next slot and last dispatch.
+   See **Runs** for the actual report and **Inbox** for configured notifications.
+   Pause with the switch. The computer must be awake with Orchevia running,
+   including when using background mode.
+
+For a summary, use **Motif · AI briefing** with a Claude Code profile and the
+model you want. The default allowance is **0**, which disables AI. A positive
+value allows one attempt per changed check up to that workflow’s rolling
+24-hour limit. Unchanged and exhausted checks explain why they skipped AI.
+The summary receives the activity report with selected titles, identifiers,
+links and statuses. Only choose sources you can share with the provider.
+The template runs Claude from a neutral directory in safe mode, with a
+two-minute timeout, no file tools, memory, MCP servers, browser, custom arguments or automatic retries.
+You can change the step timeout and workflow usage limits in the editor.
+A workflow admits one live check at a time. The snapshot and attempt count use
+local run history. Clearing history also clears those records.
+
 ## Schedules
 
 Kinds: one-time, fixed interval (60 s – 30 days), daily, weekly, cron

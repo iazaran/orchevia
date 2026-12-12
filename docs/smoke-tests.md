@@ -68,10 +68,31 @@ Check that the run waits after printing `Hello from Orchevia`, succeeds after
 **Approve & continue**, and shows `Approval received` when you select
 **Open full report** above the Report preview.
 
-**Run files.** In an isolated workflow folder, write a CSV, `queue.json`,
-`report.log`, and `outputs/report.log` during a run. Check that **Files** shows
-the CSV and `outputs/report.log`. Choose **Show all files**, open the preview for
-`report.log`, then choose **Show fewer files** to return to the default gallery.
+**Run files.** In a disposable step folder, create `summary.json` and print
+`Output: summary.json` on a line of its own. During the run also make a
+clipboard screenshot, a queue file, scratch patches and a bare Git clone.
+Only the JSON should appear. Verify its preview and the bytes of **Save a copy**.
+Repeat with an explicitly returned PNG and patch. With many files, **Show all
+outputs** must still omit every incidental file. An unrelated file by itself
+should leave Activity next to the report. Try an older named deliverable too.
+
+**Reports and timing.** Try a Command report with two review links, one confirmed
+and one awaiting verification. Even on a successful run, the next action for
+the second stays visible. Compare the full report, copy and export with stdout.
+Follow overlapping steps, a retry, an approval and a skipped branch using the
+keyboard. Switch from **Activity** to **Timing** and compare durations and links.
+
+**Settings and automation.** At 960 × 660 and desktop width, try light, dark
+and reduced motion. Search for a profile, a missing CLI and a new install.
+Check setup, plan navigation and the speed selector without changing global
+CLI settings. Check both New actions below the tabs. Resize the page. Ordinary
+cards should align and each Risks disclosure should follow its own schedule.
+Test a saved override, reset, a changed required choice and a watcher PR value.
+
+**Change reports.** Follow [Motif](scheduling.md#motif-change-reports). Check
+a manual and an hourly report, one change, an unchanged run, revoked access,
+and sleep then resume with both missed-run policies. With a test CLI, choose
+one summary per day and confirm another change only produces a local report.
 
 **Local generation.** Generate a workflow from a one-line goal with each CLI and the
 repository selected. At 960 × 600, confirm **Proposed steps** starts expanded and

@@ -19,6 +19,7 @@ import {
   type RunExecution,
 } from './run-controls';
 import { reportedSeverity } from './severity';
+import { shellQuote } from './n8n';
 import { errorMessage } from './errors';
 import {
   projectScope,
@@ -78,9 +79,14 @@ import { FINAL_RESULT_SECTION, resultStepIds } from './run-report';
 import {
   canOpenFile,
   isListedRunFile,
-  isInternalRunFile,
+  commandRunPaths,
+  creatorSeries,
+  requestedRunPaths,
+  returnedRunPaths,
   fileKindOf,
-  MAX_RUN_FILES_PER_GROUP,
+  MAX_RUN_FILES,
+  MAX_TEXT_BYTES,
+  MAX_MEDIA_BYTES,
   MEDIA_TOOLS,
   MAX_WORKSPACE_ROOT_BYTES,
   validateWorkspaceRoot,
@@ -106,8 +112,9 @@ import {
   type RunFeedback,
 } from './feedback';
 import {
-  cleanPathInputs,
-  inputChoiceProblem,
+  resolveRunInputs,
+  isMotif,
+  validateMotif,
   isPublicationStep,
   type WorkflowNode,
 } from './workflow';
@@ -138,6 +145,7 @@ import {
   claudeInputFormatArg,
   composeAgentContext,
   renderPromptStrict,
+  renderPromptLenient,
   validateSessionProfile,
   effectiveExecutable,
   referencedVariables,
@@ -147,6 +155,8 @@ import {
   readPermissionDefault,
   resolveForRun,
   browserArgs,
+  speedArgs,
+  speedIssue,
   PERMISSION_DEFAULT_SETTING,
   profileInstalled,
   resolveRoleDefaults,
@@ -189,6 +199,7 @@ import {
   oneTimeSpent,
   prepareScheduleSave,
   prepareWatcherSave,
+  resolveAutomationInputs,
   scheduleTrustError,
   validateSchedule,
   validateWatcher,
@@ -324,18 +335,22 @@ export interface Backend {
   getRunResults(runId: string): Promise<StoredNodeResult[]>;
   /** The folder under which folderless steps run, in `<root>/<Workflow name>`. */
   workspaceRoot(): Promise<string>;
-  /** Files the run's steps created or changed, newest first. Reads only. */
+  /** Verified deliverables, newest first. */
   listRunFiles(runId: string): Promise<RunFiles>;
   /** One of the run's files for preview: text, or base64 media. */
   readRunFile(runId: string, path: string): Promise<RunFilePreview>;
   /** Open one of the run's documents or media files, or (`reveal`) its folder. */
   openRunFile(runId: string, path: string, reveal: boolean): Promise<void>;
+  /** Save the complete output to a user-chosen file, or null on cancellation. */
+  saveRunFile(runId: string, path: string): Promise<string | null>;
   deleteRun(runId: string): Promise<boolean>;
   clearFinishedRuns(): Promise<{ removed: number; kept: number }>;
   previewCommand(executable: string, args: string[]): Promise<string>;
   listAdapters(): Promise<AdapterInfo[]>;
   listAgentProfiles(): Promise<AgentProfile[]>;
   listAgentSkills(adapter: AdapterKind, workingDir?: string): Promise<AgentSkillInfo[]>;
+  /** Check signed-in model availability using CLI metadata only, without a prompt. */
+  verifyAgentSpeed(adapter: AdapterKind, model: string): Promise<void>;
   saveAgentProfile(profile: AgentProfile): Promise<AgentProfile>;
   deleteAgentProfile(id: string): Promise<boolean>;
   previewAgentCommand(
@@ -652,6 +667,9 @@ class TauriBackend implements Backend {
   openRunFile(runId: string, path: string, reveal: boolean): Promise<void> {
     return this.invoke('open_run_file', { runId, path, reveal });
   }
+  saveRunFile(runId: string, path: string): Promise<string | null> {
+    return this.invoke('save_run_file', { runId, path });
+  }
 
   deleteRun(runId: string): Promise<boolean> {
     return this.invoke('delete_run', { runId });
@@ -670,6 +688,9 @@ class TauriBackend implements Backend {
   }
   listAgentSkills(adapter: AdapterKind, workingDir?: string): Promise<AgentSkillInfo[]> {
     return this.invoke('list_agent_skills', { adapter, workingDir });
+  }
+  verifyAgentSpeed(adapter: AdapterKind, model: string): Promise<void> {
+    return this.invoke('verify_agent_speed', { adapter, model });
   }
   saveAgentProfile(profile: AgentProfile): Promise<AgentProfile> {
     return this.invoke('save_agent_profile', { profile });
@@ -965,7 +986,7 @@ function spendLimitOf(execution: RunExecution): number | undefined {
 }
 
 function mockCommandPreview(executable: string, args: string[]): string {
-  return [executable, ...args.map((a) => (a.includes(' ') ? `'${a}'` : a))].join(' ');
+  return [executable, ...args].map(shellQuote).join(' ');
 }
 
 /**
@@ -974,10 +995,12 @@ function mockCommandPreview(executable: string, args: string[]): string {
  */
 function mockStepCommand(
   workflow: Workflow,
+  runId: string,
   node: Workflow['nodes'][number],
   inputs: Record<string, string>,
 ): string {
   const vars: Record<string, string> = {
+    'run.id': runId,
     'workflow.id': workflow.id,
     'workflow.name': workflow.name,
   };
@@ -1006,9 +1029,34 @@ const MOCK_REVIEW_MARK = '```finding block';
 /** Where the browser preview pretends folderless steps run. */
 const MOCK_WORKSPACE_ROOT = '~/Documents/Orchevia';
 
-/** File names a prompt or command mentions (`post.md`, `out/cover.png`). */
-const MOCK_FILE_PATTERN =
-  /(?<![\w/.~$-])(?:[\w-]+\/)*[\w][\w.-]*\.(?:md|txt|csv|json|log|html|png|jpe?g|webp|svg|gif|mp4|webm|mov|mp3|wav|pdf|docx)(?![\w~-]|\.\w)/gi;
+/** Reuse the same output claims for old mock records and simulated writes. */
+function mockOutputPaths(
+  workflow: Workflow,
+  node: WorkflowNode,
+  run: StoredRun,
+): string[] {
+  const vars: Record<string, string> = { 'workflow.id': workflow.id, 'run.id': run.id };
+  for (const [name, value] of Object.entries(run.inputs ?? {})) {
+    if (value.length <= 255 && !/\s/.test(value)) vars[`input.${name}`] = value;
+  }
+  const render = (text: string): string => renderPromptLenient(text, vars);
+  if (node.type === 'agent') {
+    const prompt = node.config.prompt ?? '';
+    const examples = creatorSeries(prompt, 2);
+    return requestedRunPaths(render(prompt)).filter((name) => !examples.includes(name));
+  }
+  return commandRunPaths((node.config.args ?? []).map(render), run.id);
+}
+
+function relativeOutput(name: string, folder: string): string | null {
+  const relative = name.startsWith(folder + '/') ? name.slice(folder.length + 1) : name;
+  return isListedRunFile(relative)
+    ? relative
+        .split('/')
+        .filter((part) => part !== '' && part !== '.')
+        .join('/')
+    : null;
+}
 
 function mockFileText(name: string, step: string, author: string): string {
   if (name.toLowerCase().endsWith('.csv')) return 'item,value\nexample,1\n';
@@ -1317,20 +1365,22 @@ class MockBackend implements Backend {
       (i) => i.severity === 'error',
     );
     if (structural.length) throw new Error(structural.map((i) => i.message).join(' '));
-    const effectiveInputs = { ...mockInputDefaults(wf.definition), ...(inputs ?? {}) };
-    // A file or folder is a clean path before anything checks it (the
-    // desktop app also spells out `~` and refuses a full path that is not there).
-    Object.assign(effectiveInputs, cleanPathInputs(wf.definition, effectiveInputs));
-    for (const input of wf.definition.inputs ?? []) {
-      if (input.required && !(effectiveInputs[input.name] ?? '').trim())
-        throw new Error(`Workflow input '${input.name}' is required.`);
-      const choice = inputChoiceProblem(input, effectiveInputs[input.name] ?? '');
-      if (choice !== null) throw new Error(choice);
-      // A value naming a choice is stored as that choice (mirrors the engine).
-      const named = (input.options ?? []).find(
-        (o) => o.trim() === (effectiveInputs[input.name] ?? '').trim(),
-      );
-      if (named !== undefined) effectiveInputs[input.name] = named.trim();
+    const effectiveInputs = resolveRunInputs(wf.definition.inputs ?? [], inputs);
+    const motif = isMotif(wf.definition);
+    if (motif) {
+      validateMotif(wf.definition, effectiveInputs);
+      for (const node of wf.definition.nodes.filter((n) => n.type === 'agent')) {
+        const c = node.config;
+        const profile = this.profiles.get(c.agentProfileId ?? '');
+        if (
+          !runOptions.dryRun &&
+          (profile?.adapter !== 'claude' ||
+            (profile.executable && profile.executable.split('/').at(-1) !== 'claude'))
+        )
+          throw new Error(
+            'Motif summaries require a Claude Code profile using the claude executable. Choose Motif local report to run without an agent.',
+          );
+      }
     }
     const contextIssues = validateWorkflowLocal(wf.definition).filter(
       (issue) =>
@@ -1356,10 +1406,11 @@ class MockBackend implements Backend {
     // open run there at a time (mirrors the engine).
     const workspace =
       runOptions.dryRun === true ? null : this.mockWorkspaceOf(wf.definition);
-    if (workspace !== null) this.ensureMockWorkspaceFree(workflowId, wf.definition.name);
+    if (workspace !== null || (motif && !runOptions.dryRun))
+      this.ensureMockWorkspaceFree(workflowId, wf.definition.name);
     // A dry run simulates steps, so it neither reads nor adds to memory.
     let memory: RunMemory | null = null;
-    if (runOptions.dryRun !== true) {
+    if (runOptions.dryRun !== true && !motif) {
       const name = resolveRunMemoryName(
         wf.definition,
         runOptions.memory,
@@ -1627,7 +1678,7 @@ class MockBackend implements Backend {
             simulated: true,
             // What a Command step would have run (never looked up).
             ...(node.type === 'command'
-              ? { command: mockStepCommand(workflow, node, run.inputs ?? {}) }
+              ? { command: mockStepCommand(workflow, runId, node, run.inputs ?? {}) }
               : {}),
             ...this.correctionMeta(runId, nodeId),
           });
@@ -1678,7 +1729,7 @@ class MockBackend implements Backend {
           node.config.condition === undefined ||
           evalCondition(
             node.config.condition,
-            mockVariables(workflow, results, run.inputs ?? {}),
+            mockVariables(workflow, runId, results, run.inputs ?? {}),
           );
         // Like the engine's condition rows: the branch is also structured.
         const row = this.pushResult(runId, nodeId, 'succeeded', String(outcome));
@@ -1696,10 +1747,90 @@ class MockBackend implements Backend {
         });
         const stillRunning = this.runs.find((r) => r.id === runId)?.status === 'running';
         if (!stillRunning) return;
+        if (node.type === 'git' && node.config.gitOp?.op === 'activity') {
+          const history = run.inputs?.motifWorkflow?.trim() ?? '';
+          if (history && (history === workflow.id || !this.workflows.has(history))) {
+            const row = this.pushResult(runId, nodeId, 'failed', '');
+            row.error =
+              'Run history unavailable. Choose another existing workflow ID or clear the source.';
+            run.status = 'failed';
+            run.finishedAt = new Date().toISOString();
+            this.persist();
+            return;
+          }
+          const gh = run.inputs?.motifGitHub?.trim() ?? '';
+          const scope = JSON.stringify([
+            node.config.workingDir?.trim() || workflow.defaults?.repoDir,
+            gh,
+            history,
+          ]);
+          const previous = this.runs
+            .filter(
+              (r) =>
+                r.workflowId === workflow.id &&
+                r.status === 'succeeded' &&
+                !r.execution?.options.dryRun,
+            )
+            .map((r) =>
+              this.results
+                .get(r.id)
+                ?.find(
+                  (v) => v.nodeId === nodeId && resultMetadata(v).motifScope === scope,
+                ),
+            )
+            .find((v) => v !== undefined);
+          const prior = previous ? resultMetadata(previous).motifKeys : [];
+          const recent = this.runs
+            .filter((r) => history !== '' && r.workflowId === history && r.finishedAt)
+            .slice(0, 20);
+          const changes = [
+            ['commit', 'Sample commit (browser mock)'],
+            ...(gh ? [['pr', 'Sample pull request (browser mock)']] : []),
+            ...recent.map((r) => [r.id, r.id + ' · ' + r.status]),
+          ];
+          const fresh = changes.filter(
+            ([key]) => !Array.isArray(prior) || !prior.includes(key),
+          );
+          const limit = Number(run.inputs?.motifLimit ?? '0');
+          const used = this.runs
+            .filter((r) => r.workflowId === workflow.id && !r.execution?.options.dryRun)
+            .reduce(
+              (sum, r) =>
+                sum +
+                (this.results.get(r.id) ?? []).filter(
+                  (row) =>
+                    row.status !== 'skipped' &&
+                    Date.parse(row.startedAt) >= Date.now() - 86400000 &&
+                    this.runWorkflows
+                      .get(r.id)
+                      ?.nodes.some((n) => n.type === 'agent' && n.id === row.nodeId),
+                ).length,
+              0,
+            );
+          const summarize = fresh.length > 0 && used < limit;
+          let text =
+            fresh.length === 0
+              ? '**No changes since the last successful check.** No AI summary requested.'
+              : fresh.map(([, label]) => '- ' + (label ?? '')).join('\n');
+          if (summarize) text = '## Changes to summarize\n\n' + text;
+          else if (fresh.length && run.inputs?.motifLimit !== undefined)
+            text +=
+              limit === 0
+                ? '\n\nAI summary disabled.'
+                : '\n\nAI summary skipped. The 24-hour limit was reached.';
+          const row = this.pushResult(runId, nodeId, 'succeeded', text);
+          row.structuredJson = JSON.stringify({
+            provenance: 'git',
+            motifScope: scope,
+            motifKeys: changes.map(([key]) => key),
+            motifSummary: summarize,
+          });
+          continue;
+        }
         if (node.type === 'ticket') {
           const key = renderPromptStrict(
             node.config.ticketKey ?? '',
-            mockVariables(workflow, results, run.inputs ?? {}),
+            mockVariables(workflow, runId, results, run.inputs ?? {}),
           );
           if ('error' in key) {
             const row = this.pushResult(runId, nodeId, 'failed', '');
@@ -1784,6 +1915,22 @@ class MockBackend implements Backend {
         continue;
       }
       if (node.type === 'agent') {
+        if (
+          isMotif(workflow) &&
+          !results.some(
+            (r) =>
+              r.status === 'succeeded' &&
+              resultMetadata(r).motifSummary === true &&
+              !resultMetadata(r).reusedFrom,
+          )
+        ) {
+          const row = this.pushResult(runId, nodeId, 'failed', '');
+          row.error = 'No fresh changes or Motif summary allowance exhausted.';
+          run.status = 'failed';
+          run.finishedAt = new Date().toISOString();
+          this.persist();
+          return;
+        }
         const live = this.startResult(runId, nodeId, 'Agent is running (browser mock).');
         await new Promise((resolve) => {
           this.timers.set(runId, setTimeout(resolve, 350));
@@ -1810,6 +1957,7 @@ class MockBackend implements Backend {
           const run = this.runs.find((r) => r.id === runId);
           const vars = mockVariables(
             workflow,
+            runId,
             rows.filter((row) => row.id !== live.id),
             run?.inputs ?? {},
           );
@@ -1934,7 +2082,7 @@ class MockBackend implements Backend {
             });
             continue;
           }
-          this.recordMockFiles(runId, workflow, node, rendered.rendered, profile.name);
+          this.recordMockFiles(runId, workflow, node, live, profile.name);
           this.completeResult(
             live,
             'succeeded',
@@ -1962,7 +2110,7 @@ class MockBackend implements Backend {
         continue;
       }
       if (node.type === 'command') {
-        const command = mockStepCommand(workflow, node, run.inputs ?? {});
+        const command = mockStepCommand(workflow, runId, node, run.inputs ?? {});
         const prefix = `mock$ ${command}`;
         const live = this.startResult(runId, nodeId, prefix + '\n');
         live.structuredJson = JSON.stringify({ command });
@@ -1970,7 +2118,7 @@ class MockBackend implements Backend {
           this.timers.set(runId, setTimeout(resolve, 350));
         });
         if (this.runs.find((r) => r.id === runId)?.status !== 'running') return;
-        this.recordMockFiles(runId, workflow, node, command, 'a command');
+        this.recordMockFiles(runId, workflow, node, live, 'a command');
         this.completeResult(
           live,
           'succeeded',
@@ -2125,7 +2273,10 @@ class MockBackend implements Backend {
       source.execution?.options.dryRun === true
         ? undefined
         : (source.execution?.workspace ?? this.mockWorkspaceOf(workflow) ?? undefined);
-    if (workspace !== undefined)
+    if (
+      workspace !== undefined ||
+      (isMotif(workflow) && !source.execution?.options.dryRun)
+    )
       this.ensureMockWorkspaceFree(source.workflowId, workflow.name);
     const execution = {
       options: structuredClone(source.execution?.options ?? {}),
@@ -3185,27 +3336,38 @@ class MockBackend implements Backend {
     return saved === '' ? MOCK_WORKSPACE_ROOT : saved;
   }
 
-  /**
-   * The browser preview writes nothing: a step "writes" the files its prompt
-   * or command names (post.md, cover.png…), in the folder the desktop app
-   * would use, so the Files panel can be tried.
-   */
+  /** Simulate only requested outputs. A read in the prompt creates nothing. */
   private recordMockFiles(
     runId: string,
     workflow: Workflow,
     node: WorkflowNode,
-    text: string,
+    row: StoredNodeResult,
     author: string,
   ): void {
-    const names = [...new Set(text.match(MOCK_FILE_PATTERN) ?? [])].slice(0, 12);
-    if (names.length === 0) return;
-    const recorded = this.runs.find((r) => r.id === runId)?.execution?.workspace;
-    const folder = this.mockStepFolder(workflow, node, recorded);
-    // A profile that runs in the app's own folder writes nowhere a run lists.
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) return;
+    const folder = this.mockStepFolder(workflow, node, run.execution?.workspace);
+    row.structuredJson = JSON.stringify({ ...resultMetadata(row), outputFolder: folder });
     if (folder === null) return;
+    const series = creatorSeries(
+      node.config.prompt ?? '',
+      Number(run.inputs?.count ?? 2),
+    );
+    const names = new Set(
+      [
+        ...mockOutputPaths(workflow, node, run),
+        ...series.filter(
+          (name) =>
+            !name.endsWith('.png') || !series.includes(name.replace(/\.png$/, '.svg')),
+        ),
+      ]
+        .map((path) => relativeOutput(path, folder))
+        .filter((name) => name !== null),
+    );
+    if (names.size === 0) return;
     // Same name in another folder is another file.
     const files = (this.runFiles.get(runId) ?? []).filter(
-      (f) => !names.some((name) => f.path === `${folder}/${name}`),
+      (f) => f.folder !== folder || !names.has(f.relPath),
     );
     const label = node.label ?? node.id;
     for (const name of names) {
@@ -3223,9 +3385,12 @@ class MockBackend implements Backend {
         file.size = new TextEncoder().encode(file.text).length;
       } else if (kind === 'image') {
         const svg = mockImageSvg(name, label);
-        file.base64 = btoa(svg);
+        const bytes = new TextEncoder().encode(svg);
+        file.base64 = btoa(
+          Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''),
+        );
         file.mime = 'image/svg+xml';
-        file.size = svg.length;
+        file.size = bytes.length;
       }
       files.push(file);
     }
@@ -3286,89 +3451,176 @@ class MockBackend implements Backend {
     return own || project || recorded || this.mockWorkspaceOf(workflow);
   }
 
-  /** The run's folders, as `outputs::run_folders` lists them (all assumed to exist). */
-  private mockRunFolders(runId: string): string[] {
-    const workflow = this.runWorkflows.get(runId);
-    if (workflow === undefined) return [];
-    const folders = new Set<string>();
-    const add = (dir: string | undefined): void => {
-      const trimmed = (dir ?? '').trim();
-      if (trimmed.startsWith('/')) folders.add(trimmed);
-    };
-    const project = (workflow.defaults?.repoDir ?? '').trim();
-    add(project);
-    let workspace = false;
-    for (const node of workflow.nodes) {
-      if (node.type !== 'command' && node.type !== 'agent') continue;
-      add(node.config.workingDir);
-      const profile =
-        node.type === 'agent'
-          ? this.profiles.get(node.config.agentProfileId ?? '')
-          : undefined;
-      if (profile?.workingDirMode === 'profile') add(profile.workingDir);
-      if (this.mockStepUsesWorkspace(workflow, node)) workspace = true;
+  /** Rebuild the evidence from each executed step. Previously persisted mock
+   * files include incidental mentions, including read-only source files. */
+  private mockOutputs(runId: string): RunFiles {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) throw new Error('Run not found.');
+    const workflow =
+      this.runWorkflows.get(runId) ?? this.workflows.get(run.workflowId)?.definition;
+    if (
+      workflow === undefined ||
+      isMotif(workflow) ||
+      run.execution?.options.dryRun === true
+    )
+      return { folders: [], files: [], truncated: false };
+    const roots = new Set<string>();
+    const requested = new Set<string>();
+    const optional = new Set<string>();
+    const inputs = new Set<string>();
+    for (const row of this.results.get(runId) ?? []) {
+      if (
+        !['running', 'succeeded', 'failed', 'cancelled', 'retrying'].includes(row.status)
+      )
+        continue;
+      const node = workflow.nodes.find((n) => n.id === row.nodeId);
+      if (node === undefined || (node.type !== 'agent' && node.type !== 'command'))
+        continue;
+      const meta = resultMetadata(row);
+      if (
+        meta.reusedFrom !== undefined ||
+        meta.feedbackCheck !== undefined ||
+        meta.notDispatched === true
+      )
+        continue;
+      const folder =
+        'outputFolder' in meta
+          ? meta.outputFolder
+          : this.mockStepFolder(workflow, node, run.execution?.workspace);
+      if (typeof folder !== 'string' || /(?:^|\/)[^/]*\.git(?:\/|$)/i.test(folder))
+        continue;
+      roots.add(folder);
+      for (const input of workflow.inputs ?? []) {
+        const value = run.inputs?.[input.name];
+        if (input.kind === 'file' && value !== undefined)
+          inputs.add(value.startsWith('/') ? value : `${folder}/${value}`);
+      }
+      const prompt = node.config.prompt ?? '';
+      // The simulated command line/prompt is an echo, never a real reply.
+      const stdout = /^mock(?:-agent)?\$ /.test(row.stdout) ? '' : row.stdout;
+      const names = returnedRunPaths(
+        stdout,
+        meta,
+        prompt.includes('end by listing the files you wrote'),
+      );
+      if (this.runWorkflows.has(runId)) {
+        names.push(...mockOutputPaths(workflow, node, run));
+        for (const name of creatorSeries(prompt, Number(run.inputs?.count ?? 2)))
+          optional.add(`${folder}/${name}`);
+      }
+      for (const name of names) {
+        const relative = relativeOutput(name, folder);
+        if (relative !== null) requested.add(`${folder}/${relative}`);
+      }
     }
-    const recorded = this.runs.find((r) => r.id === runId)?.execution?.workspace;
-    const current = workspace ? (recorded ?? this.mockWorkspaceOf(workflow)) : null;
-    if (current !== null) folders.add(current);
-    const sorted = [...folders].sort();
-    return sorted.filter(
-      (folder) =>
-        !sorted.some((other) => other !== folder && folder.startsWith(`${other}/`)),
+    const project = (workflow.defaults?.repoDir ?? '').trim();
+    const displays = [...roots];
+    if (
+      project !== '' &&
+      !roots.has(project) &&
+      displays.some((dir) => dir.startsWith(project + '/'))
+    )
+      displays.push(project);
+    const folders = displays
+      .filter((folder) => !displays.some((other) => folder.startsWith(other + '/')))
+      .sort();
+    const files: RunFile[] = [];
+    for (const file of this.runFiles.get(runId) ?? []) {
+      if (
+        !roots.has(file.folder) ||
+        !isListedRunFile(file.relPath) ||
+        inputs.has(file.path)
+      )
+        continue;
+      if (file.path !== `${file.folder}/${file.relPath}`) continue;
+      if (
+        !requested.has(file.path) &&
+        !optional.has(file.path) &&
+        !file.relPath.startsWith(`outputs/${runId}/`)
+      )
+        continue;
+      const folder = folders.find((f) => file.path.startsWith(f + '/'));
+      if (folder === undefined) continue;
+      const relPath = file.path.slice(folder.length + 1);
+      if (relPath.toLowerCase().split('/').includes('inputs')) continue;
+      files.push({
+        path: file.path,
+        folder,
+        relPath,
+        kind: fileKindOf(file.path),
+        modifiedAt: file.modifiedAt,
+        size: file.size,
+      });
+      requested.delete(file.path);
+    }
+    files.sort(
+      (a, b) => b.modifiedAt.localeCompare(a.modifiedAt) || a.path.localeCompare(b.path),
     );
+    const missing: string[] = [];
+    if (['succeeded', 'failed', 'cancelled'].includes(run.status)) {
+      for (const path of requested) {
+        const folder = folders.find((f) => path.startsWith(f + '/'));
+        if (folder === undefined || inputs.has(path)) continue;
+        const relPath = path.slice(folder.length + 1);
+        if (!relPath.toLowerCase().split('/').includes('inputs')) missing.push(relPath);
+        if (missing.length >= MAX_RUN_FILES) break;
+      }
+    }
+    return {
+      folders,
+      files: files.slice(0, MAX_RUN_FILES),
+      truncated: files.length > MAX_RUN_FILES,
+      ...(missing.length > 0 ? { missing } : {}),
+    };
   }
 
   async listRunFiles(runId: string): Promise<RunFiles> {
-    if (!this.runs.some((r) => r.id === runId)) throw new Error('Run not found.');
-    const folders = this.mockRunFolders(runId);
-    const files = (this.runFiles.get(runId) ?? [])
-      .filter((f) => isListedRunFile(f.relPath))
-      .map(({ text: _text, base64: _base64, mime: _mime, ...file }): RunFile => {
-        const root = folders.find((folder) => file.path.startsWith(`${folder}/`));
-        const runPath =
-          root === undefined ? file.relPath : file.path.slice(root.length + 1);
-        const internal = isInternalRunFile(file.folder, file.relPath, root, runPath);
-        return { ...file, ...(internal ? { internal: true } : {}) };
-      })
-      .sort(
-        (a, b) =>
-          Number(a.internal === true) - Number(b.internal === true) ||
-          b.modifiedAt.localeCompare(a.modifiedAt) ||
-          a.path.localeCompare(b.path),
-      );
-    const firstInternal = files.findIndex((file) => file.internal === true);
-    const outputCount = firstInternal === -1 ? files.length : firstInternal;
-    const listed = [
-      ...files.slice(0, Math.min(outputCount, MAX_RUN_FILES_PER_GROUP)),
-      ...files.slice(outputCount, outputCount + MAX_RUN_FILES_PER_GROUP),
-    ];
-    return {
-      folders: [...new Set([...folders, ...files.map((f) => f.folder)])].sort(),
-      files: listed,
-      truncated: files.length > listed.length,
-      ...(outputCount > MAX_RUN_FILES_PER_GROUP ? { outputsTruncated: true } : {}),
-    };
+    return this.mockOutputs(runId);
   }
 
   private mockRunFile(runId: string, path: string): MockRunFile {
-    if (!this.runs.some((r) => r.id === runId)) throw new Error('Run not found.');
+    const listed = this.mockOutputs(runId).files.find((f) => f.path === path);
     const file = (this.runFiles.get(runId) ?? []).find((f) => f.path === path);
-    if (file === undefined)
-      throw new Error("Only files in this run's folders can be opened.");
+    if (listed === undefined || file === undefined)
+      throw new Error('This file is no longer an available output of this run.');
     return file;
   }
 
   async readRunFile(runId: string, path: string): Promise<RunFilePreview> {
     const file = this.mockRunFile(runId, path);
-    return {
+    const preview: RunFilePreview = {
       path: file.path,
       kind: file.kind,
       mime: file.mime ?? (file.kind === 'markdown' ? 'text/markdown' : 'text/plain'),
       size: file.size,
-      ...(file.text === undefined ? {} : { text: file.text }),
-      ...(file.base64 === undefined ? {} : { base64: file.base64 }),
       truncated: false,
     };
+    if (file.text !== undefined) {
+      const bytes = new TextEncoder().encode(file.text);
+      preview.text = new TextDecoder().decode(bytes.subarray(0, MAX_TEXT_BYTES));
+      preview.truncated = bytes.length > MAX_TEXT_BYTES;
+    } else if (file.base64 !== undefined) {
+      preview.truncated =
+        file.size > MAX_MEDIA_BYTES ||
+        file.base64.length > 4 * Math.ceil(MAX_MEDIA_BYTES / 3);
+      if (!preview.truncated) preview.base64 = file.base64;
+    }
+    return preview;
+  }
+
+  async saveRunFile(runId: string, path: string): Promise<string | null> {
+    const file = this.mockRunFile(runId, path);
+    if (file.text === undefined && file.base64 === undefined)
+      throw new Error('The browser preview has no file content to save.');
+    const data =
+      file.base64 === undefined
+        ? (file.text ?? '')
+        : Uint8Array.from(atob(file.base64), (ch) => ch.charCodeAt(0));
+    const name = file.path.split('/').pop() ?? 'output';
+    return this.downloadCopy(
+      name,
+      new Blob([data], { type: file.mime ?? 'application/octet-stream' }),
+    );
   }
 
   async openRunFile(runId: string, path: string, reveal: boolean): Promise<void> {
@@ -3456,9 +3708,17 @@ class MockBackend implements Backend {
     return [];
   }
 
+  async verifyAgentSpeed(_adapter: AdapterKind, _model: string): Promise<void> {
+    throw new Error(
+      'Use the desktop app to verify Fast availability for this account and model.',
+    );
+  }
+
   async saveAgentProfile(profile: AgentProfile): Promise<AgentProfile> {
     const errors = validateProfile(profile);
     if (errors.length > 0) throw new Error(`Invalid agent profile: ${errors.join('; ')}`);
+    if (profile.speed === 'fast')
+      await this.verifyAgentSpeed(profile.adapter, profile.model?.trim() ?? '');
     this.profiles.set(profile.id, profile);
     this.persist();
     return profile;
@@ -3507,6 +3767,8 @@ class MockBackend implements Backend {
     const stored = this.profiles.get(profileId);
     if (stored === undefined) throw new Error(`Unknown Agent Profile '${profileId}'.`);
     const profile = resolveForRun(stored, this.permissionDefault(), this.abilities());
+    const speedError = speedIssue(profile);
+    if (speedError !== null) throw new Error(speedError);
     const exe = effectiveExecutable(profile);
     // Like commands.rs: a prompt that is not written yet still previews the
     // command, with a placeholder in its place.
@@ -3560,7 +3822,7 @@ class MockBackend implements Backend {
     if (effort !== '' && profile.adapter === 'codex') {
       args.push('-c', `model_reasoning_effort="${effort}"`);
     }
-    args.push(...permissionArgs(profile), ...browserArgs(profile));
+    args.push(...speedArgs(profile), ...permissionArgs(profile), ...browserArgs(profile));
     if (profile.adapter === 'codex' && !structured) args.push('-');
     args.push(...profile.extraArgs);
     if (profile.adapter === 'codex' && structured) args.push('-');
@@ -3578,11 +3840,7 @@ class MockBackend implements Backend {
     return {
       executable: exe,
       args,
-      preview: [
-        exe,
-        ...args.map((a) => (a.includes(' ') ? `'${a}'` : a)),
-        ...stdinNote,
-      ].join(' '),
+      preview: [mockCommandPreview(exe, args), ...stdinNote].join(' '),
       referencedVariables: referencedVariables(promptTemplate),
     };
   }
@@ -3750,19 +4008,20 @@ class MockBackend implements Backend {
     return [...this.schedules.values()];
   }
 
+  private scheduleInputs(schedule: Schedule, manual = false): Record<string, string> {
+    const workflow = this.workflows.get(schedule.workflowId)?.definition;
+    if (workflow === undefined)
+      throw new Error(`Unknown workflow '${schedule.workflowId}'.`);
+    const error = scheduleTrustError(
+      workflow,
+      this.effectiveProfiles(),
+      schedule.trusted,
+    );
+    if (error !== null) throw new Error(error);
+    return resolveAutomationInputs(workflow, schedule, manual ? 'manual' : undefined);
+  }
+
   async saveSchedule(input: Schedule): Promise<Schedule> {
-    // Same order as commands.rs: trust, bookkeeping, then validation.
-    if (input.enabled) {
-      const stored = this.workflows.get(input.workflowId);
-      if (stored === undefined)
-        throw new Error(`Unknown workflow '${input.workflowId}'.`);
-      const error = scheduleTrustError(
-        stored.definition,
-        this.effectiveProfiles(),
-        input.trusted,
-      );
-      if (error !== null) throw new Error(error);
-    }
     const previous = this.schedules.get(input.id);
     const schedule = prepareScheduleSave(input, previous);
     // Only turning a schedule on is refused (scheduler::save_schedule).
@@ -3771,6 +4030,7 @@ class MockBackend implements Backend {
     if (spent !== null) throw new Error(spent);
     const errors = validateSchedule(schedule);
     if (errors.length > 0) throw new Error(`Invalid schedule: ${errors.join('; ')}`);
+    if (schedule.enabled) this.scheduleInputs(schedule);
     this.schedules.set(schedule.id, schedule);
     this.persist();
     return { ...schedule };
@@ -3782,8 +4042,29 @@ class MockBackend implements Backend {
     return removed;
   }
 
-  async fireScheduleNow(): Promise<{ runId: string }> {
-    this.automationUnsupported();
+  async fireScheduleNow(id: string): Promise<{ runId: string }> {
+    const schedule = this.schedules.get(id);
+    if (schedule === undefined) throw new Error(`Unknown schedule '${id}'.`);
+    const inputs = this.scheduleInputs(schedule, true);
+    const started = await this.runWorkflow(schedule.workflowId, inputs);
+    const current = this.schedules.get(id);
+    if (current !== undefined) {
+      const updated = {
+        ...current,
+        lastRunAt: new Date().toISOString(),
+        lastStatus: `manually started ${started.runId}`,
+      };
+      delete updated.deferredSlot;
+      if (
+        updated.kind.kind !== 'oneTime' &&
+        updated.nextRunAt !== undefined &&
+        Date.parse(updated.nextRunAt) <= Date.now()
+      )
+        delete updated.nextRunAt;
+      this.schedules.set(id, updated);
+      this.persist();
+    }
+    return started;
   }
 
   async schedulePreview(): Promise<string[]> {
@@ -3813,7 +4094,9 @@ class MockBackend implements Backend {
     const workflow = this.workflows.get(watcher.workflowId)?.definition;
     if (workflow === undefined) return [`Unknown workflow '${watcher.workflowId}'.`];
     try {
-      return validateWatcherScope(workflow, watcher, [...this.profiles.values()]);
+      const scope = validateWatcherScope(workflow, watcher, [...this.profiles.values()]);
+      if (scope.length === 0) resolveAutomationInputs(workflow, watcher);
+      return scope;
     } catch (err: unknown) {
       return [errorMessage(err)];
     }
@@ -3960,7 +4243,10 @@ class MockBackend implements Backend {
   async saveTextAs(suggestedName: string, text: string): Promise<string | null> {
     if (text.length > 5_000_000)
       throw new Error('This text is too large to save from here.');
-    const blob = new Blob([text], { type: 'text/markdown' });
+    return this.downloadCopy(suggestedName, new Blob([text], { type: 'text/markdown' }));
+  }
+
+  private downloadCopy(suggestedName: string, blob: Blob): string {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -4534,14 +4820,6 @@ function mockStamp(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-function mockInputDefaults(workflow: Workflow): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const input of workflow.inputs ?? []) {
-    if (input.default !== undefined) out[input.name] = input.default;
-  }
-  return out;
-}
-
 /**
  * Branch-aware mock order: walks from Start following first edges, except at
  * Condition nodes where the taken true/false edge is evaluated with the same
@@ -4620,11 +4898,13 @@ function mockQuestionsReply(step: string): string {
 
 function mockVariables(
   workflow: Workflow,
+  runId: string,
   priorResults: StoredNodeResult[],
   inputs: Record<string, string>,
 ): Record<string, string> {
   const vars: Record<string, string> = {
     'workflow.name': workflow.name,
+    'run.id': runId,
     'workflow.id': workflow.id,
   };
   for (const input of workflow.inputs ?? []) {

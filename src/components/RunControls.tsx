@@ -19,16 +19,15 @@ import {
 import {
   cleanPathInputs,
   inputChoiceProblem,
-  inputPathKind,
+  isMotif,
   issueNodeLabel,
-  normalizePathInput,
   validateWorkflowLimits,
   type ValidationIssue,
   type Workflow,
   type WorkflowLimits,
 } from '../lib/workflow';
 import { JsonEditor } from './JsonEditor';
-import { BrowseButton } from './DirPicker';
+import { WorkflowInputFields } from './WorkflowInputFields';
 import { memoryNameKey, resolveRunMemoryName, type Memory } from '../lib/run-memory';
 
 /** What the memory field means for this run, in one sentence. */
@@ -88,7 +87,6 @@ export function StartRunDialog({
     );
     return { ...seeded, ...(initialInputs ?? {}) };
   });
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   // Paths the system picker returned, sent exactly as picked.
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [dryRun, setDryRun] = useState(initialDryRun);
@@ -111,6 +109,7 @@ export function StartRunDialog({
   const [subagents, setSubagents] = useState('');
   const [spend, setSpend] = useState('');
   const [ignoreSaved, setIgnoreSaved] = useState(false);
+  const motif = isMotif(workflow);
   const [memory, setMemory] = useState(workflow.defaults?.memory ?? '');
   const [memories, setMemories] = useState<Memory[]>([]);
   useEffect(() => {
@@ -173,7 +172,7 @@ export function StartRunDialog({
         if (ignoreSaved) overrides.ignoreSavedLimits = true;
         // Throws on a name that cannot be one. Sent only when it differs from
         // the workflow's own, so a blank choice means "no memory" for this run.
-        resolveRunMemoryName(workflow, memory, values);
+        if (!motif) resolveRunMemoryName(workflow, memory, values);
         if (memory.trim() !== (workflow.defaults?.memory ?? '').trim())
           overrides.memory = memory.trim();
         options = overrides;
@@ -221,142 +220,16 @@ export function StartRunDialog({
             : `What ${workflow.name.trim() === '' ? 'this workflow' : `“${workflow.name}”`} needs for this run:`}
         </p>
       )}
-      {(workflow.inputs ?? []).map((input) => {
-        const value = inputs[input.name] ?? input.default ?? '';
-        const id = `start-run-input-${input.name}`;
-        const hintId = `${id}-hint`;
-        const options = input.options ?? [];
-        const pathKind = inputPathKind(input);
-        const isExpanded =
-          pathKind === null &&
-          (input.multiline === true ||
-            expanded[input.name] === true ||
-            value.length > 80);
-        const described =
-          input.description !== undefined && input.description.trim() !== ''
-            ? { 'aria-describedby': hintId }
-            : {};
-        return (
-          <div className="field" key={input.name}>
-            <div className="field-label-row">
-              <label className="field-label" htmlFor={id}>
-                {input.label ?? input.name}
-                {input.required ? ' (required)' : ''}
-              </label>
-              {options.length === 0 && input.multiline !== true && pathKind === null && (
-                <button
-                  className="btn btn-ghost btn-inline"
-                  aria-expanded={isExpanded}
-                  aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${input.label ?? input.name}`}
-                  disabled={busy}
-                  title={
-                    isExpanded ? 'Collapse to a single line' : 'Expand for long text'
-                  }
-                  onClick={() => {
-                    setExpanded((current) => ({ ...current, [input.name]: !isExpanded }));
-                  }}
-                >
-                  {isExpanded ? 'Collapse ▲' : 'Expand ▼'}
-                </button>
-              )}
-            </div>
-            {options.length > 0 ? (
-              <select
-                id={id}
-                className="input"
-                // A padded default shows as the choice it names.
-                value={
-                  value.trim() === ''
-                    ? ''
-                    : (options.find((o) => o.trim() === value.trim())?.trim() ?? value)
-                }
-                disabled={busy}
-                onChange={(e) => setInput(input.name, e.target.value)}
-                {...described}
-              >
-                {value.trim() === '' && input.required === true && (
-                  <option value="" disabled>
-                    Choose…
-                  </option>
-                )}
-                {input.required !== true && <option value="">(none)</option>}
-                {value.trim() !== '' &&
-                  !options.some((o) => o.trim() === value.trim()) && (
-                    <option value={value}>{value} (not a choice)</option>
-                  )}
-                {options.map((option) => (
-                  <option key={option} value={option.trim()}>
-                    {option.trim()}
-                  </option>
-                ))}
-              </select>
-            ) : pathKind !== null ? (
-              <div className="path-input-row">
-                <input
-                  id={id}
-                  className="input"
-                  value={value}
-                  placeholder={
-                    input.default !== undefined && input.default.trim() !== ''
-                      ? input.default
-                      : `Full path to the ${pathKind}`
-                  }
-                  disabled={busy}
-                  spellCheck={false}
-                  onChange={(e) => setInput(input.name, e.target.value)}
-                  onBlur={() => {
-                    // A pasted file manager URI or quoted path becomes the path.
-                    if (picked[input.name] === value) return;
-                    const clean = normalizePathInput(value);
-                    if (clean === value) return;
-                    // Cleaned once: Start sends it as it now reads.
-                    setPicked((current) => ({ ...current, [input.name]: clean }));
-                    setInput(input.name, clean);
-                  }}
-                  {...described}
-                />
-                <BrowseButton
-                  pick={pathKind}
-                  value={value}
-                  disabled={busy}
-                  label={`Browse for ${input.label ?? input.name}`}
-                  onPicked={(path) => {
-                    setPicked((current) => ({ ...current, [input.name]: path }));
-                    setInput(input.name, path);
-                  }}
-                />
-              </div>
-            ) : isExpanded ? (
-              <textarea
-                id={id}
-                className="textarea"
-                rows={input.multiline === true ? 6 : 4}
-                value={value}
-                placeholder={input.default ?? ''}
-                disabled={busy}
-                onChange={(e) => setInput(input.name, e.target.value)}
-                {...described}
-              />
-            ) : (
-              <input
-                id={id}
-                className="input"
-                value={value}
-                placeholder={input.default ?? ''}
-                disabled={busy}
-                onChange={(e) => setInput(input.name, e.target.value)}
-                {...described}
-              />
-            )}
-            {input.description !== undefined && input.description.trim() !== '' && (
-              <span className="field-hint" id={hintId}>
-                {input.description}
-              </span>
-            )}
-          </div>
-        );
-      })}
-      {!dryRun && (
+      <WorkflowInputFields
+        historyFor={motif ? workflow.id : undefined}
+        fields={workflow.inputs ?? []}
+        inputs={inputs}
+        setInput={setInput}
+        busy={busy}
+        picked={picked}
+        setPicked={setPicked}
+      />
+      {!dryRun && !motif && (
         <div className="field">
           <label className="field-label" htmlFor="start-run-memory">
             Memory (optional)

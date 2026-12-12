@@ -646,6 +646,10 @@ export function UsageView(): React.JSX.Element {
         current="usage"
         actions={
           <>
+            <a className="btn btn-ghost" href="#usage-plans">
+              <Icon name="usage" size={15} />
+              Your plans
+            </a>
             <button className="btn btn-ghost" onClick={() => setView('runs')}>
               Runs <span aria-hidden="true">→</span>
             </button>
@@ -656,18 +660,6 @@ export function UsageView(): React.JSX.Element {
         }
       />
       <div className="view usage-view">
-        <div className="usage-intro">
-          <div>
-            <h2>Usage &amp; costs</h2>
-            <p className="field-hint">
-              Track agent activity and estimate costs from your plans.
-            </p>
-          </div>
-          <a className="btn btn-ghost" href="#usage-plans">
-            <Icon name="usage" size={15} />
-            Your plans
-          </a>
-        </div>
         <section aria-label="Filters" className="usage-filters-section">
           <div className="usage-filter-actions">
             <Segmented

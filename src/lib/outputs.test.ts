@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import listing from '../test/run-file-listing.json';
+import outputs from '../test/run-file-outputs.json';
 import {
   canOpenFile,
   fileKindOf,
   isListedRunFile,
-  isInternalRunFile,
+  requestedRunPaths,
+  returnedRunPaths,
+  commandRunPaths,
+  creatorSeries,
   formatBytes,
   previewDataUrl,
   workspaceFolder,
@@ -24,6 +28,7 @@ describe('run files', () => {
       ['deck.pdf', 'pdf'],
       ['post.md', 'markdown'],
       ['data.csv', 'text'],
+      ['requested.patch', 'text'],
       ['page.html', 'text'],
       ['brief.docx', 'document'],
       ['archive.zip', 'other'],
@@ -33,18 +38,60 @@ describe('run files', () => {
     for (const [name, kind] of cases) expect(fileKindOf(name), name).toBe(kind);
   });
 
-  // Shared with `listing_and_default_visibility_match_the_mock` in
-  // crates/core/src/outputs.rs.
-  it('matches the desktop listing and default visibility rules', () => {
+  it('matches the desktop path, request and result rules', () => {
     expect(listing.length).toBeGreaterThan(20);
-    for (const { path, listed, folder, runFolder, runPath, internal } of listing) {
+    for (const { path, listed } of listing)
       expect(isListedRunFile(path), path).toBe(listed);
-      if (listed)
+    for (const sample of outputs) {
+      if (sample.prompt !== undefined)
+        expect(requestedRunPaths(sample.prompt)).toEqual(sample.paths);
+      else
         expect(
-          isInternalRunFile(folder ?? '/workspace', path, runFolder, runPath),
-          path,
-        ).toBe(internal ?? false);
+          returnedRunPaths(sample.stdout, sample.metadata, sample.creator === true),
+        ).toEqual(sample.paths);
     }
+  });
+
+  it('recognizes optional charts and alternative image formats only with the legacy creator instructions', () => {
+    const example = 'Write image-1.svg, image-2.svg and so on.';
+    expect(creatorSeries(example, 3)).toEqual([]);
+    const instruction =
+      ' Save files in the current folder only, overwrite your own earlier versions, and end by listing the files you wrote.';
+    expect(creatorSeries(example + instruction, 3)).toEqual([
+      'image-1.svg',
+      'image-2.svg',
+      'image-3.svg',
+    ]);
+    expect(
+      creatorSeries('Save chart-1.png, chart-2.png and so on.' + instruction, 0),
+    ).toEqual(['chart-1.png', 'chart-2.png', 'chart-3.png']);
+  });
+
+  it('limits shell simulations to named outputs and the current run folder', () => {
+    expect(
+      commandRunPaths(
+        ['-c', 'echo private > stage.json; echo final > outputs/result.csv'],
+        'r',
+      ),
+    ).toEqual(['outputs/result.csv']);
+    expect(
+      commandRunPaths(
+        ['-c', "echo x > outputs/private.json; echo 'Output: requested.patch'"],
+        'r',
+      ),
+    ).toEqual(['requested.patch']);
+    expect(commandRunPaths(['--output', 'result.pdf', 'input.jpg'], 'r')).toEqual([
+      'result.pdf',
+    ]);
+    expect(
+      commandRunPaths(
+        [
+          '-c',
+          'cat inputs/in.md; echo x > outputs/r/file.json; cat outputs/old/file.json',
+        ],
+        'r',
+      ),
+    ).toEqual(['outputs/r/file.json']);
   });
 
   it('never offers to open scripts or programs', () => {

@@ -130,6 +130,8 @@ const MCP_ICONS: Record<string, SimpleIcon> = {
 /** Brands without a glyph here: initials on the brand's own colour. */
 const MCP_MARKS: Record<string, { mark: string; color: string }> = {
   'microsoft-365': { mark: 'M365', color: '#0078D4' },
+  'microsoft-learn': { mark: 'ML', color: '#0078D4' },
+  'openai-docs': { mark: 'OA', color: '#10A37F' },
   slack: { mark: 'S', color: '#4A154B' },
   monday: { mark: 'M', color: '#FF3D57' },
   canva: { mark: 'C', color: '#00C4CC' },

@@ -34,8 +34,8 @@ describe('WhatsNew', () => {
     expect(
       await screen.findByRole('heading', { name: `New in Orchevia ${version}` }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Open Workflows' }));
-    expect(useAppStore.getState().view).toBe('workflows');
+    await user.click(screen.getByRole('button', { name: 'Open Automations' }));
+    expect(useAppStore.getState().view).toBe('automations');
     await user.click(screen.getByRole('button', { name: 'Open AI agents' }));
     expect(useAppStore.getState().view).toBe('agents');
     await user.click(screen.getByRole('button', { name: "Close what's new" }));

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { watchCardLayout } from './lib/card-layout';
 import { ViewErrorBoundary } from './components/ErrorBoundary';
 import { Notice, NoticeHost } from './components/Notice';
 import { AgentsView } from './components/AgentsView';
@@ -58,6 +59,24 @@ export function App(): React.JSX.Element {
   const shortcutsOpen = useAppStore((s) => s.shortcutsOpen);
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   useAutomaticUpdateChecks();
+  useEffect(() => {
+    if (
+      !['automations', 'apps', 'tools', 'usage', 'home', 'templates', 'agents'].includes(
+        view,
+      )
+    )
+      return;
+    const root = document.getElementById('main-content');
+    if (root) return watchCardLayout(root);
+  }, [view]);
+  useEffect(() => {
+    const refresh = (): void => {
+      document.documentElement.classList.toggle('window-hidden', document.hidden);
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, []);
   // Ctrl/⌘ + 1–5 open the sidebar pages, Ctrl/⌘ + , Settings, ? the list of
   // keys. Like the palette, they wait while another dialog is open.
   useEffect(() => {
