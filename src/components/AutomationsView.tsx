@@ -576,13 +576,11 @@ export function AutomationsView(): React.JSX.Element {
             closeLabel="Close schedule editor"
             onBackdrop={() => setEditingSchedule(null)}
           >
-            <div>
-              <ScheduleEditor
-                initial={editingSchedule}
-                onCancel={() => setEditingSchedule(null)}
-                onSave={saveSchedule}
-              />
-            </div>
+            <ScheduleEditor
+              initial={editingSchedule}
+              onCancel={() => setEditingSchedule(null)}
+              onSave={saveSchedule}
+            />
           </Modal>
         )}
         {editingWatcher !== null && (
@@ -592,13 +590,11 @@ export function AutomationsView(): React.JSX.Element {
             closeLabel="Close watcher editor"
             onBackdrop={() => setEditingWatcher(null)}
           >
-            <div>
-              <WatcherEditor
-                initial={editingWatcher}
-                onCancel={() => setEditingWatcher(null)}
-                onSave={saveWatcher}
-              />
-            </div>
+            <WatcherEditor
+              initial={editingWatcher}
+              onCancel={() => setEditingWatcher(null)}
+              onSave={saveWatcher}
+            />
           </Modal>
         )}
 
@@ -911,9 +907,8 @@ function ScheduleEditor({
       });
   };
 
-  return (
-    <>
-      <h3 style={{ marginTop: 0 }}>Schedule</h3>
+  const fields = (
+    <div className="modal-body">
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div className="field">
           <label className="field-label" htmlFor="sched-name">
@@ -1025,8 +1020,14 @@ function ScheduleEditor({
           </div>
         )}
       </div>
-      <FormError error={validation.error} />
-      <div style={{ display: 'flex', gap: 8 }}>
+    </div>
+  );
+  return (
+    <>
+      <h3 className="modal-title">Schedule</h3>
+      {fields}
+      <div className="modal-footer">
+        <FormError error={validation.error} />
         <button
           className="btn btn-primary"
           onClick={() => validation.attempt(() => onSave(withOverrides(form, workflow)))}
@@ -1255,9 +1256,8 @@ function WatcherEditor({
     ...errors,
     ...(scopeResult?.key === scopeKey ? scopeResult.issues : []),
   ]);
-  return (
-    <>
-      <h3 style={{ marginTop: 0 }}>Watcher</h3>
+  const fields = (
+    <div className="modal-body">
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div className="field">
           <label className="field-label" htmlFor="watch-name">
@@ -1373,8 +1373,14 @@ function WatcherEditor({
         Enabling queues a check immediately. Later checks use the interval after the last
         check, including quiet checks; they do not align to wall-clock quarter-hours.
       </p>
-      <FormError error={validation.error} />
-      <div style={{ display: 'flex', gap: 8 }}>
+    </div>
+  );
+  return (
+    <>
+      <h3 className="modal-title">Watcher</h3>
+      {fields}
+      <div className="modal-footer">
+        <FormError error={validation.error} />
         <button
           className="btn btn-primary"
           disabled={checkingScope}

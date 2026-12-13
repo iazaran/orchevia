@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ADAPTER_LABELS,
+  profilesForRole,
   profileInstalled,
   profileOptionLabel,
   profilePreset,
@@ -367,7 +367,7 @@ export function TemplatesView(): React.JSX.Element {
         const details = chosen.map((id) => {
           const profile = profiles.find((p) => p.id === id);
           return profile
-            ? `${profile.name} (${ADAPTER_LABELS[profile.adapter]}, ${profile.model || 'CLI default'})`
+            ? profileOptionLabel(profile)
             : `Missing profile: ${id ?? 'none'}`;
         });
         const stored = await backend.saveWorkflow(workflow);
@@ -779,301 +779,313 @@ export function TemplatesView(): React.JSX.Element {
           onBackdrop={closeUse}
           className="template-setup"
         >
-          <fieldset disabled={creating}>
-            <h3 style={{ marginTop: 0 }}>Use “{useTarget.template.name}”</h3>
-            <p className="field-hint">{useTarget.template.description}</p>
-            {needsRepository && (
-              <>
-                <DirPicker
-                  id="tpl-repo"
-                  label="Repository folder (required)"
-                  value={useTarget.repoDir}
-                  placeholder="/path/to/your/project"
-                  onChange={(repoDir) => {
-                    setUseTarget({ ...useTarget, repoDir });
-                  }}
-                />
-                <p className="field-hint">
-                  Every step works here: AI agents edit and review this repository, and
-                  commands, Git and GitHub steps run in it. You can change it later in the
-                  workflow settings.
-                </p>
-              </>
-            )}
-            {savedSteps.length > 0 && (
-              <div className="field">
-                <span className="field-label">Saved connections and helpers</span>
-                <ul className="preview-checklist">
-                  {savedSteps.map((node) => {
-                    const target =
-                      node.type === 'agent'
-                        ? profiles.find((p) => p.id === node.config.agentProfileId)
-                        : enabledApps.find((s) => s.id === node.config.mcpServerId);
-                    return (
-                      <li key={node.id}>
-                        {node.label ?? node.id} ·{' '}
-                        {target?.name ??
-                          'Unavailable. Choose a replacement on the canvas.'}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
-            {appSteps.length > 0 && (
-              <div className="field" role="group" aria-label="Connected apps">
-                <span className="field-label">Connected apps</span>
-                {enabledApps.length ? (
-                  <>
-                    <p className="field-hint">
-                      Check an app to list its tools. Choose the account for each step or
-                      finish setup later.
-                    </p>
-                    <div className="wizard-row">
-                      {enabledApps.map((app) => (
-                        <button
-                          key={app.id}
-                          type="button"
-                          className="btn btn-inline"
-                          disabled={checking !== null || creating}
-                          onClick={() => checkApp(app)}
-                        >
-                          {checking === app.id
-                            ? 'Checking…'
-                            : `${checkedApp(discovery, app) ? 'Recheck' : 'Check'} ${app.name}`}
-                        </button>
+          <h3 className="modal-title" title={useTarget.template.name}>
+            Use “{useTarget.template.name}”
+          </h3>
+          <div className="modal-body">
+            <fieldset disabled={creating}>
+              <p className="field-hint">{useTarget.template.description}</p>
+              {needsRepository && (
+                <>
+                  <DirPicker
+                    id="tpl-repo"
+                    label="Repository folder (required)"
+                    value={useTarget.repoDir}
+                    placeholder="/path/to/your/project"
+                    onChange={(repoDir) => {
+                      setUseTarget({ ...useTarget, repoDir });
+                    }}
+                  />
+                  <p className="field-hint">
+                    Every step works here: AI agents edit and review this repository, and
+                    commands, Git and GitHub steps run in it. You can change it later in
+                    the workflow settings.
+                  </p>
+                </>
+              )}
+              {savedSteps.length > 0 && (
+                <div className="field">
+                  <span className="field-label">Saved connections and helpers</span>
+                  <ul className="preview-checklist">
+                    {savedSteps.map((node) => {
+                      const target =
+                        node.type === 'agent'
+                          ? profiles.find((p) => p.id === node.config.agentProfileId)
+                          : enabledApps.find((s) => s.id === node.config.mcpServerId);
+                      return (
+                        <li key={node.id}>
+                          {node.label ?? node.id} ·{' '}
+                          {target?.name ??
+                            'Unavailable. Choose a replacement on the canvas.'}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+              {appSteps.length > 0 && (
+                <div className="field" role="group" aria-label="Connected apps">
+                  <span className="field-label">Connected apps</span>
+                  {enabledApps.length ? (
+                    <>
+                      <p className="field-hint">
+                        Check an app to list its tools. Choose the account for each step
+                        or finish setup later.
+                      </p>
+                      <div className="wizard-row">
+                        {enabledApps.map((app) => (
+                          <button
+                            key={app.id}
+                            type="button"
+                            className="btn btn-inline"
+                            disabled={checking !== null || creating}
+                            onClick={() => checkApp(app)}
+                          >
+                            {checking === app.id
+                              ? 'Checking…'
+                              : `${checkedApp(discovery, app) ? 'Recheck' : 'Check'} ${app.name}`}
+                          </button>
+                        ))}
+                      </div>
+                      {checking !== null && (
+                        <p className="field-hint" role="status">
+                          {recheckingSelection
+                            ? 'Rechecking a selected app. Clear its selection to finish setup later.'
+                            : 'Checking available tools. You can create the workflow now and connect the app later.'}
+                        </p>
+                      )}
+                      {checkMessage && (
+                        <p role="status" className="field-hint">
+                          {checkMessage}
+                        </p>
+                      )}
+                      {appSteps.map(({ node, index }) => (
+                        <StepAppPicker
+                          key={node.id}
+                          node={node}
+                          discovery={discovery}
+                          showStep
+                          busy={creating}
+                          value={appChoices.get(index) ?? ''}
+                          onChange={(value) => {
+                            setCreationError(null);
+                            setAppChoices((prior) => {
+                              const next = new Map(prior);
+                              if (value) next.set(index, value);
+                              else next.delete(index);
+                              return next;
+                            });
+                          }}
+                        />
                       ))}
-                    </div>
-                    {checking !== null && (
-                      <p className="field-hint" role="status">
-                        {recheckingSelection
-                          ? 'Rechecking a selected app. Clear its selection to finish setup later.'
-                          : 'Checking available tools. You can create the workflow now and connect the app later.'}
-                      </p>
-                    )}
-                    {checkMessage && (
-                      <p role="status" className="field-hint">
-                        {checkMessage}
-                      </p>
-                    )}
-                    {appSteps.map(({ node, index }) => (
-                      <StepAppPicker
-                        key={node.id}
-                        node={node}
-                        discovery={discovery}
-                        showStep
-                        busy={creating}
-                        value={appChoices.get(index) ?? ''}
-                        onChange={(value) => {
-                          setCreationError(null);
-                          setAppChoices((prior) => {
-                            const next = new Map(prior);
-                            if (value) next.set(index, value);
-                            else next.delete(index);
-                            return next;
-                          });
-                        }}
-                      />
+                    </>
+                  ) : (
+                    <p className="field-hint">
+                      Connect an app in Settings → Apps (MCP) or choose it on the canvas
+                      before running.
+                    </p>
+                  )}
+                  {expectedSetups.length > 0 && (
+                    <p className="field-hint">
+                      Expects the <strong>{expectedSetups.join(' or ')}</strong> setup
+                      from Settings → Apps (MCP) → + New MCP server.
+                    </p>
+                  )}
+                </div>
+              )}
+              {(useTarget.template.workflow.inputs?.length ?? 0) > 0 && (
+                <div className="field">
+                  <span className="field-label">Each run asks for</span>
+                  <ul className="preview-checklist">
+                    {useTarget.template.workflow.inputs?.map((input) => (
+                      <li key={input.name}>
+                        {input.label ?? input.name}
+                        {inputPathKind(input) !== null
+                          ? ` (a ${inputPathKind(input) ?? 'file'}: Browse or paste a path${input.required === true ? '' : ', optional'})`
+                          : (input.options ?? []).length > 0
+                            ? ` (choose: ${(input.options ?? []).join(', ')})`
+                            : input.default !== undefined && input.default.trim() !== ''
+                              ? ` (default: ${input.default})`
+                              : input.required === true
+                                ? ''
+                                : ' (optional)'}
+                      </li>
                     ))}
-                  </>
-                ) : (
-                  <p className="field-hint">
-                    Connect an app in Settings → Apps (MCP) or choose it on the canvas
-                    before running.
-                  </p>
-                )}
-                {expectedSetups.length > 0 && (
-                  <p className="field-hint">
-                    Expects the <strong>{expectedSetups.join(' or ')}</strong> setup from
-                    Settings → Apps (MCP) → + New MCP server.
-                  </p>
-                )}
-              </div>
-            )}
-            {(useTarget.template.workflow.inputs?.length ?? 0) > 0 && (
-              <div className="field">
-                <span className="field-label">Each run asks for</span>
-                <ul className="preview-checklist">
-                  {useTarget.template.workflow.inputs?.map((input) => (
-                    <li key={input.name}>
-                      {input.label ?? input.name}
-                      {inputPathKind(input) !== null
-                        ? ` (a ${inputPathKind(input) ?? 'file'}: Browse or paste a path${input.required === true ? '' : ', optional'})`
-                        : (input.options ?? []).length > 0
-                          ? ` (choose: ${(input.options ?? []).join(', ')})`
-                          : input.default !== undefined && input.default.trim() !== ''
-                            ? ` (default: ${input.default})`
-                            : input.required === true
-                              ? ''
-                              : ' (optional)'}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {roleSteps.length > 0 &&
-              useRoleMap === undefined &&
-              (profileError ? (
-                <Notice inline variant="error">
-                  {profileError}{' '}
-                  <button className="btn btn-inline" type="button" onClick={loadProfiles}>
-                    Retry profiles
-                  </button>{' '}
-                  <button
-                    className="btn btn-inline"
-                    type="button"
-                    onClick={() => setUseRoleMap({})}
-                  >
-                    Choose manually
-                  </button>
-                </Notice>
-              ) : (
-                <p role="status" className="field-hint">
-                  Checking your profiles…
-                </p>
-              ))}
-            {useRoleMap !== undefined && roleSteps.length > 0 && (
-              <div className="field" role="group" aria-label="Profiles for this template">
-                <span className="field-label">Who does each kind of step</span>
-                {eligible.length === 0 ? (
-                  <p className="field-hint">
-                    {isBriefing
-                      ? 'Choose a Claude Code profile in AI agents or use Motif · Local change report without AI.'
-                      : 'Add a profile in Settings → AI agents to use this template.'}{' '}
+                  </ul>
+                </div>
+              )}
+              {roleSteps.length > 0 &&
+                useRoleMap === undefined &&
+                (profileError ? (
+                  <Notice inline variant="error">
+                    {profileError}{' '}
                     <button
                       className="btn btn-inline"
                       type="button"
-                      onClick={() => setView('agents')}
+                      onClick={loadProfiles}
                     >
-                      Open AI agents
+                      Retry profiles
+                    </button>{' '}
+                    <button
+                      className="btn btn-inline"
+                      type="button"
+                      onClick={() => setUseRoleMap({})}
+                    >
+                      Choose manually
                     </button>
-                  </p>
+                  </Notice>
                 ) : (
-                  roleSteps.map(({ role, steps }) => {
-                    const selected = eligible.find((p) => p.id === useRoleMap[role]);
-                    return (
-                      <div key={role} className="role-pick">
-                        <label className="field-hint" htmlFor={`tpl-role-${role}`}>
-                          <strong>{roleLabel(role)}</strong> · {steps.join(', ')}
-                        </label>
-                        <select
-                          id={`tpl-role-${role}`}
-                          className="input"
-                          value={selected?.id ?? ''}
-                          disabled={creating}
-                          onChange={(e) => {
-                            setCreationError(null);
-                            setUseRoleMap({ ...useRoleMap, [role]: e.target.value });
-                          }}
-                        >
-                          <option value="" disabled>
-                            Choose a profile…
-                          </option>
-                          {eligible.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {profileOptionLabel(p)}
-                              {profileInstalled(p, tools) === false
-                                ? ' — CLI not found here'
-                                : ''}
+                  <p role="status" className="field-hint">
+                    Checking your profiles…
+                  </p>
+                ))}
+              {useRoleMap !== undefined && roleSteps.length > 0 && (
+                <div
+                  className="field"
+                  role="group"
+                  aria-label="Profiles for this template"
+                >
+                  <span className="field-label">Who does each kind of step</span>
+                  {eligible.length === 0 ? (
+                    <p className="field-hint">
+                      {isBriefing
+                        ? 'Choose a Claude Code profile in AI agents or use Motif · Local change report without AI.'
+                        : 'Add a profile in Settings → AI agents to use this template.'}{' '}
+                      <button
+                        className="btn btn-inline"
+                        type="button"
+                        onClick={() => setView('agents')}
+                      >
+                        Open AI agents
+                      </button>
+                    </p>
+                  ) : (
+                    roleSteps.map(({ role, steps }) => {
+                      const selected = eligible.find((p) => p.id === useRoleMap[role]);
+                      return (
+                        <div key={role} className="role-pick">
+                          <label className="field-hint" htmlFor={`tpl-role-${role}`}>
+                            <strong>{roleLabel(role)}</strong> · {steps.join(', ')}
+                          </label>
+                          <select
+                            id={`tpl-role-${role}`}
+                            className="input"
+                            value={selected?.id ?? ''}
+                            disabled={creating}
+                            onChange={(e) => {
+                              setCreationError(null);
+                              setUseRoleMap({ ...useRoleMap, [role]: e.target.value });
+                            }}
+                          >
+                            <option value="" disabled>
+                              Choose a profile…
                             </option>
-                          ))}
-                        </select>
-                        {selected?.bestFor && (
-                          <small className="field-hint">{selected.bestFor}</small>
-                        )}
-                        {selected && profilePreset(selected)?.textOnly && (
-                          <small className="field-hint">
-                            Text only. This helper can use pasted text and previous
-                            answers. Choose a different helper for files, web searches or
-                            commands.
-                          </small>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-                <p className="field-hint">
-                  {isBriefing
-                    ? 'Motif sends only the selected change report to a tool-free Claude Code session. The 24-hour allowance defaults to zero.'
-                    : 'Choose a helper with access to the tools its steps need. You can change individual steps on the canvas.'}
-                </p>
-              </div>
-            )}
-            {optionalRepository && (
-              <details
-                className="preview-details field"
-                open={useTarget.template.workflow.defaults?.repoDir ? true : undefined}
-              >
-                <summary>
-                  Project folder ·{' '}
-                  {useTarget.repoDir.trim() || 'Use a separate workspace'}
-                </summary>
-                <DirPicker
-                  id="tpl-repo"
-                  label="Project folder (optional)"
-                  value={useTarget.repoDir}
-                  placeholder={
-                    workspaceRoot === null
-                      ? 'Blank: a new folder for this workflow'
-                      : `Blank: a new folder in ${workspaceRoot}`
-                  }
-                  onChange={(repoDir) => {
-                    setUseTarget({ ...useTarget, repoDir });
-                  }}
+                            {profilesForRole(eligible, role).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {profileOptionLabel(p)}
+                                {profileInstalled(p, tools) === false
+                                  ? ' — CLI not found here'
+                                  : ''}
+                              </option>
+                            ))}
+                          </select>
+                          {selected?.bestFor && (
+                            <small className="field-hint">{selected.bestFor}</small>
+                          )}
+                          {selected && profilePreset(selected)?.textOnly && (
+                            <small className="field-hint">
+                              Text only. This helper can use pasted text and previous
+                              answers. Choose a different helper for files, web searches
+                              or commands.
+                            </small>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                  <p className="field-hint">
+                    {isBriefing
+                      ? 'Motif sends only the selected change report to a tool-free Claude Code session. The 24-hour allowance defaults to zero.'
+                      : 'Choose a helper with access to the tools its steps need. You can change individual steps on the canvas.'}
+                  </p>
+                </div>
+              )}
+              {optionalRepository && (
+                <details
+                  className="preview-details field"
+                  open={useTarget.template.workflow.defaults?.repoDir ? true : undefined}
+                >
+                  <summary>
+                    Project folder ·{' '}
+                    {useTarget.repoDir.trim() || 'Use a separate workspace'}
+                  </summary>
+                  <DirPicker
+                    id="tpl-repo"
+                    label="Project folder (optional)"
+                    value={useTarget.repoDir}
+                    placeholder={
+                      workspaceRoot === null
+                        ? 'Blank: a new folder for this workflow'
+                        : `Blank: a new folder in ${workspaceRoot}`
+                    }
+                    onChange={(repoDir) => {
+                      setUseTarget({ ...useTarget, repoDir });
+                    }}
+                  />
+                  <p className="field-hint">
+                    Leave this blank for a separate workspace. Choose a folder if your AI
+                    needs to work with files there.
+                  </p>
+                </details>
+              )}
+              {useRoleMap !== undefined && (
+                <ToolGrantNotice
+                  workflow={useTarget.template.workflow}
+                  roleMap={useRoleMap}
+                  style={{ marginBottom: 12 }}
                 />
-                <p className="field-hint">
-                  Leave this blank for a separate workspace. Choose a folder if your AI
-                  needs to work with files there.
+              )}
+              {creationError && (
+                <div ref={errorBox} tabIndex={-1}>
+                  <Notice inline variant="error">
+                    {creationError}
+                  </Notice>
+                </div>
+              )}
+              {unassignedRoles.length > 0 && eligible.length > 0 && (
+                <p className="field-hint" role="status">
+                  Choose a profile for{' '}
+                  {unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')} to
+                  continue.
                 </p>
-              </details>
-            )}
-            {useRoleMap !== undefined && (
-              <ToolGrantNotice
-                workflow={useTarget.template.workflow}
-                roleMap={useRoleMap}
-                style={{ marginBottom: 12 }}
-              />
-            )}
-            {creationError && (
-              <div ref={errorBox} tabIndex={-1}>
-                <Notice inline variant="error">
-                  {creationError}
-                </Notice>
-              </div>
-            )}
-            {unassignedRoles.length > 0 && eligible.length > 0 && (
-              <p className="field-hint" role="status">
-                Choose a profile for{' '}
-                {unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')} to
-                continue.
-              </p>
-            )}
-            <div className="modal-actions">
-              <button
-                className="btn btn-primary"
-                disabled={
-                  creating ||
-                  recheckingSelection ||
-                  (needsRepository && useTarget.repoDir.trim() === '') ||
-                  unassignedRoles.length > 0 ||
-                  (useRoleMap === undefined && roleSteps.length > 0)
-                }
-                title={
-                  needsRepository && useTarget.repoDir.trim() === ''
-                    ? 'Choose the repository this workflow works in'
-                    : unassignedRoles.length > 0
-                      ? `Choose a profile for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
-                      : 'Create the workflow and open it on the canvas'
-                }
-                onClick={instantiate}
-              >
-                {creating ? 'Creating…' : 'Create workflow'}
-              </button>
-              <button className="btn btn-ghost" disabled={creating} onClick={closeUse}>
-                Cancel
-              </button>
-            </div>
-          </fieldset>
+              )}
+            </fieldset>
+          </div>
+          <div className="modal-footer">
+            <button
+              className="btn btn-primary"
+              disabled={
+                creating ||
+                recheckingSelection ||
+                (needsRepository && useTarget.repoDir.trim() === '') ||
+                unassignedRoles.length > 0 ||
+                (useRoleMap === undefined && roleSteps.length > 0)
+              }
+              title={
+                needsRepository && useTarget.repoDir.trim() === ''
+                  ? 'Choose the repository this workflow works in'
+                  : unassignedRoles.length > 0
+                    ? `Choose a profile for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
+                    : 'Create the workflow and open it on the canvas'
+              }
+              onClick={instantiate}
+            >
+              {creating ? 'Creating…' : 'Create workflow'}
+            </button>
+            <button className="btn btn-ghost" disabled={creating} onClick={closeUse}>
+              Cancel
+            </button>
+          </div>
         </Modal>
       )}
       {ioModal !== null && (
@@ -1089,10 +1101,10 @@ export function TemplatesView(): React.JSX.Element {
             setIoModal(null);
           }}
         >
-          <div>
-            {ioModal.mode === 'import' ? (
-              <>
-                <h3 style={{ marginTop: 0 }}>Import template JSON</h3>
+          {ioModal.mode === 'import' ? (
+            <>
+              <h3 className="modal-title">Import template JSON</h3>
+              <div className="modal-body">
                 <p className="field-hint">
                   Paste Simple JSON, Advanced workflow JSON, an exported template, or an{' '}
                   <strong>n8n workflow</strong>. A new template is created directly;
@@ -1132,23 +1144,27 @@ export function TemplatesView(): React.JSX.Element {
                     </ul>
                   </div>
                 )}
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="btn btn-primary" onClick={doImport}>
-                    Import into my library
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      setIoModal(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h3 style={{ marginTop: 0 }}>Export: {ioModal.name}</h3>
+              </div>
+              <div className="modal-footer">
+                <button className="btn btn-primary" onClick={doImport}>
+                  Import into my library
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setIoModal(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <h3 className="modal-title" title={ioModal.name}>
+                Export: {ioModal.name}
+              </h3>
+              <div className="modal-body">
                 <p className="field-hint">
                   {exportFormat === 'n8n'
                     ? 'n8n workflow JSON: paste it onto an n8n canvas (Ctrl+V or ⌘V) or import it from a file.'
@@ -1183,32 +1199,32 @@ export function TemplatesView(): React.JSX.Element {
                       </ul>
                     </div>
                   )}
-                <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                  <CopyButton
-                    className="btn btn-primary"
-                    label={exportFormat === 'n8n' ? 'Copy n8n JSON' : 'Copy'}
-                    text={
-                      exportFormat === 'n8n'
-                        ? JSON.stringify(
-                            toN8n(ioModal.workflow, profiles).workflow,
-                            null,
-                            2,
-                          )
-                        : ioModal.json
-                    }
-                  />
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setIoModal(null);
-                    }}
-                  >
-                    Close
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+              </div>
+              <div className="modal-footer">
+                <CopyButton
+                  className="btn btn-primary"
+                  label={exportFormat === 'n8n' ? 'Copy n8n JSON' : 'Copy'}
+                  text={
+                    exportFormat === 'n8n'
+                      ? JSON.stringify(
+                          toN8n(ioModal.workflow, profiles).workflow,
+                          null,
+                          2,
+                        )
+                      : ioModal.json
+                  }
+                />
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setIoModal(null);
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            </>
+          )}
         </Modal>
       )}
     </>

@@ -4,6 +4,7 @@ import {
   ROLE_LABELS,
   ROLE_PURPOSES,
   profileOptionLabel,
+  profilesForRole,
   profileInstalled,
 } from '../lib/agents';
 import { DirPicker } from './DirPicker';
@@ -531,9 +532,12 @@ export function MemoryView(): React.JSX.Element {
             onChange={(e) => set(e.target.value)}
           >
             <option value="">Use the role default</option>
-            {profiles.map((p) => (
+            {profilesForRole(
+              profiles,
+              field === 'fastReviewProfile' ? 'fastReview' : 'deepReview',
+            ).map((p) => (
               <option key={p.id} value={p.name}>
-                {p.name} ({p.adapter})
+                {profileOptionLabel(p)}
               </option>
             ))}
             {fields[field] && !profiles.some((p) => p.name === fields[field]) && (
@@ -805,9 +809,7 @@ export function MemoryView(): React.JSX.Element {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="default-role-profile">
-                {role === 'deepReview'
-                  ? 'Default deep reviewer'
-                  : `Default ${ROLE_LABELS[role].toLowerCase()}`}
+                Default {ROLE_LABELS[role].toLowerCase()}
               </label>
               <select
                 id="default-role-profile"
@@ -842,7 +844,7 @@ export function MemoryView(): React.JSX.Element {
                 }}
               >
                 <option value="">Automatic · prefer installed tools</option>
-                {profiles.map((p) => (
+                {profilesForRole(profiles, role).map((p) => (
                   <option key={p.id} value={p.id}>
                     {profileOptionLabel(p)}
                     {profileInstalled(p, tools) === false ? ' · not found' : ''}
@@ -1019,8 +1021,8 @@ export function MemoryView(): React.JSX.Element {
           onClose={() => setEditing(null)}
           onBackdrop={() => setEditing(null)}
         >
-          <div className="modal-panel">
-            <h3>Edit preference</h3>
+          <h3 className="modal-title">Edit preference</h3>
+          <div className="modal-body">
             <p className="field-hint">
               {editing.key} · {editing.scope}
             </p>
@@ -1044,6 +1046,8 @@ export function MemoryView(): React.JSX.Element {
               onChange={(e) => setEditNote(e.target.value)}
               maxLength={4000}
             />
+          </div>
+          <div className="modal-footer">
             <button className="btn btn-primary" onClick={editPreference}>
               Save preference
             </button>
@@ -1093,7 +1097,7 @@ const FIELD_LABELS: Record<string, string> = {
   lintCommand: 'Lint command',
   buildCommand: 'Build command',
   conventions: 'Repository conventions',
-  fastReviewProfile: 'Preferred fast reviewer',
-  deepReviewProfile: 'Preferred deep reviewer',
+  fastReviewProfile: `Preferred ${ROLE_LABELS.fastReview.toLowerCase()}`,
+  deepReviewProfile: `Preferred ${ROLE_LABELS.deepReview.toLowerCase()}`,
   templateId: 'Reusable workflow template',
 };

@@ -236,26 +236,28 @@ export function FeedbackPauseDialog({
         if (!busy) onClose();
       }}
     >
-      <h2>Feedback needs your attention</h2>
-      <p className="field-hint">{pause.reason}</p>
-      <ul className="feedback-list">
-        {attention.map((item) => (
-          <li key={item.id} className="feedback-item">
-            <blockquote className="feedback-text">{item.text}</blockquote>
-            <p className="feedback-decision">{item.decision}</p>
-          </li>
-        ))}
-      </ul>
-      <p className="field-hint">
-        Continuing runs the rest of the workflow as it is, including its publishing steps.
-        To change the work instead, cancel the run and start it again.
-      </p>
-      {error !== null && (
-        <Notice variant="error" onDismiss={() => setError(null)}>
-          {error}
-        </Notice>
-      )}
-      <div className="modal-actions">
+      <h2 className="modal-title">Feedback needs your attention</h2>
+      <div className="modal-body">
+        <p className="field-hint">{pause.reason}</p>
+        <ul className="feedback-list">
+          {attention.map((item) => (
+            <li key={item.id} className="feedback-item">
+              <blockquote className="feedback-text">{item.text}</blockquote>
+              <p className="feedback-decision">{item.decision}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="field-hint">
+          Continuing runs the rest of the workflow as it is, including its publishing
+          steps. To change the work instead, cancel the run and start it again.
+        </p>
+        {error !== null && (
+          <Notice variant="error" onDismiss={() => setError(null)}>
+            {error}
+          </Notice>
+        )}
+      </div>
+      <div className="modal-footer">
         <button className="btn" onClick={onClose} disabled={busy}>
           Back
         </button>

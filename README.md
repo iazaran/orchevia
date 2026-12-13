@@ -112,7 +112,12 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.7.5:** Follow a run in [Activity](./docs/execution.md#timeline-spend-and-usage-pauses),
+**New in 0.7.6:** Scroll long forms without losing the title, close button or
+save controls. In [AI agents](./docs/agents.md#recommended-setup),
+add the same jobs on every tool and choose which Planner or Analyst to use.
+New Codex profiles start with GPT-6.3 Astra.
+
+**In 0.7.5:** Follow a run in [Activity](./docs/execution.md#timeline-spend-and-usage-pauses),
 compare parallel steps in **Timing** and [save the files a workflow returns](./docs/getting-started.md#work-beyond-code).
 Set inputs on each schedule or watcher and [check Fast availability](./docs/agents.md#profile-speed)
 for supported Claude Code and Codex profiles. Try a [Motif change report](./docs/scheduling.md#motif-change-reports)

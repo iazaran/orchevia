@@ -20,7 +20,6 @@ import {
 import {
   BUILTIN_ADAPTERS,
   CUSTOM_CLI_PRESETS,
-  SUGGESTED_ROLES,
   WELL_KNOWN_ROLES,
   createDefaultProfile,
   profileFromPreset,
@@ -187,6 +186,25 @@ describe('recommendations', () => {
 });
 
 describe('profiles to create', () => {
+  it('fills only missing provider and role pairs, including a second Planner', () => {
+    const existing = [
+      { ...createDefaultProfile('claude'), name: 'My planner', role: 'planning' },
+    ];
+    const made = profilesToCreate(
+      existing,
+      ['claude', 'codex', 'gemini', 'codex'],
+      ['planning', 'analyst', 'planning'],
+    );
+    expect(made.map((p) => p.name).sort()).toEqual([
+      'Claude Code — Analyst',
+      'Codex — Analyst',
+      'Codex — Planner',
+      'Gemini CLI — Analyst',
+      'Gemini CLI — Planner',
+    ]);
+    expect(new Set(made.map((p) => p.id)).size).toBe(5);
+  });
+
   it('uses the CLIs given and skips kinds already covered', () => {
     const existing = [{ ...createDefaultProfile('claude'), role: 'writer' }];
     const made = profilesToCreate(existing, ['claude'], ['writer', 'planning']);
@@ -198,7 +216,7 @@ describe('profiles to create', () => {
     const copilot = CUSTOM_CLI_PRESETS.find((p) => p.id === 'copilot');
     if (copilot === undefined) throw new Error('needs the Copilot preset');
     const preset = profileFromPreset(copilot);
-    const made = profilesToCreate([], [], ['planning', 'writer'], preset);
+    const made = profilesToCreate([], [], ['planning', 'writer'], [preset]);
     expect(made.map((p) => [p.adapter, p.executable, p.role, p.name])).toEqual([
       ['custom', 'copilot', 'planning', 'GitHub Copilot CLI — Planner'],
       ['custom', 'copilot', 'writer', 'GitHub Copilot CLI — Writer'],
@@ -207,7 +225,7 @@ describe('profiles to create', () => {
   });
 
   it('creates nothing without a choice and offers each catalog tool exactly once', () => {
-    expect(profilesToCreate([], [], SUGGESTED_ROLES)).toEqual([]);
+    expect(profilesToCreate([], [], WELL_KNOWN_ROLES)).toEqual([]);
     expect(AI_SUBSCRIPTIONS.map((s) => s.adapter ?? s.preset).sort()).toEqual(
       [...BUILTIN_ADAPTERS, ...CUSTOM_CLI_PRESETS.map((p) => p.id)].sort(),
     );
@@ -234,8 +252,8 @@ it('covers a preset role through a pinned alias without mixing unrelated tools',
   if (!cursor) throw new Error('needs Cursor preset');
   const preset = profileFromPreset(cursor);
   const saved = { ...preset, role: 'writer', executable: '/apps/Cursor-Agent.EXE' };
-  expect(profilesToCreate([saved], [], ['writer'], preset)).toEqual([]);
+  expect(profilesToCreate([saved], [], ['writer'], [preset])).toEqual([]);
   expect(
-    profilesToCreate([{ ...saved, executable: 'ollama' }], [], ['writer'], preset),
+    profilesToCreate([{ ...saved, executable: 'ollama' }], [], ['writer'], [preset]),
   ).toHaveLength(1);
 });

@@ -13,7 +13,9 @@ import {
   supportsProfileControls,
   BUILTIN_ADAPTERS,
   applySupportedSessions,
-  createDefaultProfile,
+  createRoleProfile,
+  roleProfileLabel,
+  profilesForRole,
   profileInstalled,
   profileOptionLabel,
   roleLabel,
@@ -166,11 +168,11 @@ function DraftStepChoice({
             {current === undefined && (
               <option value="">
                 {willCreate && drafter
-                  ? `Create ${ADAPTER_LABELS[drafter.adapter]} — ${roleLabel(role ?? '')}`
+                  ? `Create ${roleProfileLabel(drafter.adapter, role ?? '')}`
                   : 'Choose a profile'}
               </option>
             )}
-            {profiles.map((p) => (
+            {profilesForRole(profiles, role).map((p) => (
               <option key={p.id} value={p.id}>
                 {profileOptionLabel(p)}
                 {profileInstalled(p, tools) === false ? ' · not found' : ''}
@@ -318,6 +320,8 @@ export function WorkflowsView(): React.JSX.Element {
       },
       (p) => profileInstalled(p, tools),
     );
+  const drafterRole =
+    assistanceBase === null ? 'workflowGenerator' : 'workflowAssistance';
   const drafterProfile =
     drafter.kind === 'profile' ? profiles.find((p) => p.id === drafter.id) : undefined;
   const drafterAdapter =
@@ -938,20 +942,20 @@ export function WorkflowsView(): React.JSX.Element {
       try {
         const backend = getBackend();
         let profileId = drafter.kind === 'profile' ? drafter.id : '';
+        const existing =
+          drafter.kind === 'new' ? await backend.listAgentProfiles() : profiles;
         if (drafter.kind === 'new') {
           // A profile made for this CLI since the picker opened is used, never a second.
-          const existing = await backend.listAgentProfiles();
           profileId =
             (assistanceBase === null
               ? resolveGeneratorProfile(existing, drafter.adapter)
               : resolveAssistanceProfile(existing, drafter.adapter)) ?? '';
         }
         if (profileId === '') {
-          const fresh = {
-            ...createDefaultProfile(drafterAdapter),
-            name: `${ADAPTER_LABELS[drafterAdapter]} — ${assistanceBase === null ? 'Workflow generator' : 'Workflow assistance'}`,
-            role: assistanceBase === null ? 'workflowGenerator' : 'workflowAssistance',
-          };
+          const fresh = withUniqueName(
+            createRoleProfile(drafterAdapter, drafterRole),
+            existing,
+          );
           const saved = await backend.saveAgentProfile(fresh);
           await refreshProfiles();
           profileId = saved.id;
@@ -1067,14 +1071,10 @@ export function WorkflowsView(): React.JSX.Element {
           const adapter = draftedBy?.adapter;
           if (adapter === undefined || adapter === 'custom')
             throw new Error('Choose a profile for each missing role before accepting.');
-          const fresh = withUniqueName(
-            {
-              ...createDefaultProfile(adapter),
-              name: `${ADAPTER_LABELS[adapter]} — ${roleLabel(role)}`,
-              role,
-            },
-            [...profiles, ...created],
-          );
+          const fresh = withUniqueName(createRoleProfile(adapter, role), [
+            ...profiles,
+            ...created,
+          ]);
           const saved = await backend.saveAgentProfile(fresh);
           created.push(saved);
           for (const node of workflow.nodes) {
@@ -1615,38 +1615,43 @@ export function WorkflowsView(): React.JSX.Element {
           maxWidth={780}
           {...(preview === null ? {} : { className: 'generation-review-modal' })}
         >
-          <div hidden={preview !== null}>
-            <h2 style={{ marginTop: 0, paddingRight: 40, fontSize: '1.17em' }}>
+          <div
+            hidden={preview !== null}
+            className="generator-panel"
+            role="form"
+            aria-label="Generate workflow"
+          >
+            <h2 className="modal-title" title={assistanceBase?.name}>
               {assistanceBase === null
                 ? 'Generate workflow'
                 : `Refine: ${assistanceBase.name}`}
             </h2>
-            {assistanceBase !== null && (
-              <div className="field">
-                <label className="field-label" htmlFor="assistance-mode">
-                  Change type
-                </label>
-                <select
-                  id="assistance-mode"
-                  className="input"
-                  value={assistanceMode}
-                  disabled={generating || acceptingPreview}
-                  onChange={(e) => {
-                    setAssistanceMode(e.target.value as AssistanceMode);
-                    setPreview(null);
-                  }}
-                >
-                  <option value="optimize">Change steps and settings</option>
-                  <option value="arrange">Arrange layout only</option>
-                </select>
-                <span className="field-hint">
-                  Uses the saved workflow, repository instructions, accepted project
-                  playbook and latest run from the same repository. Review the proposal
-                  before applying.
-                </span>
-              </div>
-            )}
-            <div className="generator-panel" role="form" aria-label="Generate workflow">
+            <div className="modal-body">
+              {assistanceBase !== null && (
+                <div className="field">
+                  <label className="field-label" htmlFor="assistance-mode">
+                    Change type
+                  </label>
+                  <select
+                    id="assistance-mode"
+                    className="input"
+                    value={assistanceMode}
+                    disabled={generating || acceptingPreview}
+                    onChange={(e) => {
+                      setAssistanceMode(e.target.value as AssistanceMode);
+                      setPreview(null);
+                    }}
+                  >
+                    <option value="optimize">Change steps and settings</option>
+                    <option value="arrange">Arrange layout only</option>
+                  </select>
+                  <span className="field-hint">
+                    Uses the saved workflow, repository instructions, accepted project
+                    playbook and latest run from the same repository. Review the proposal
+                    before applying.
+                  </span>
+                </div>
+              )}
               <div className="generator-goal-head">
                 <label className="generator-label" htmlFor="gen-goal">
                   {assistanceBase === null
@@ -1676,71 +1681,52 @@ export function WorkflowsView(): React.JSX.Element {
                 readOnly={generating || acceptingPreview}
                 onChange={(e) => setGoal(e.target.value)}
               />
-              <div className="generator-actions">
-                <div className="field generator-drafter">
-                  <label className="field-label" htmlFor="gen-drafter">
-                    Who drafts it
-                  </label>
-                  <select
-                    id="gen-drafter"
-                    className="input"
-                    value={drafterValue(drafter)}
-                    disabled={generating || acceptingPreview}
-                    onChange={(e) => {
-                      setDrafterPick(e.target.value);
-                    }}
-                  >
-                    {profiles.length > 0 && (
-                      <optgroup label="Your AI profiles">
-                        {drafterOptions(profiles)
-                          .filter((o) => o.kind === 'profile')
-                          .map((o) => {
-                            const profile = profiles.find((p) => p.id === o.id);
-                            if (profile === undefined) return null;
-                            const missing = profileInstalled(profile, tools) === false;
-                            return (
-                              <option key={o.id} value={drafterValue(o)}>
-                                {profileOptionLabel(profile)}
-                                {missing ? ' — not installed' : ''}
-                              </option>
-                            );
-                          })}
-                      </optgroup>
-                    )}
-                    {drafterOptions(profiles).some((o) => o.kind === 'new') && (
-                      <optgroup label="Set up a new profile on">
-                        {drafterOptions(profiles).map((o) =>
-                          o.kind === 'new' ? (
-                            <option key={o.adapter} value={drafterValue(o)}>
-                              {ADAPTER_LABELS[o.adapter]}
-                              {installedAdapters.includes(o.adapter)
-                                ? ''
-                                : ' — not installed'}
-                            </option>
-                          ) : null,
-                        )}
-                      </optgroup>
-                    )}
-                  </select>
-                </div>
-                <button
-                  className="btn btn-primary btn-generate"
-                  disabled={
-                    generating || acceptingPreview || missingDrafter || checkingTools
-                  }
-                  onClick={() => generateFromGoal()}
+              <div className="field generator-drafter">
+                <label className="field-label" htmlFor="gen-drafter">
+                  Who drafts it
+                </label>
+                <select
+                  id="gen-drafter"
+                  className="input"
+                  value={drafterValue(drafter)}
+                  disabled={generating || acceptingPreview}
+                  onChange={(e) => {
+                    setDrafterPick(e.target.value);
+                  }}
                 >
-                  {generating
-                    ? `Generating… ${String(genElapsed)}s`
-                    : assistanceBase === null
-                      ? '✦ Generate'
-                      : assistanceMode === 'arrange'
-                        ? 'Preview arrangement'
-                        : 'Preview changes'}
-                </button>
+                  {profiles.length > 0 && (
+                    <optgroup label="Your AI profiles">
+                      {profilesForRole(profiles, drafterRole).map((profile) => (
+                        <option
+                          key={profile.id}
+                          value={drafterValue({ kind: 'profile', id: profile.id })}
+                        >
+                          {profileOptionLabel(profile)}
+                          {profileInstalled(profile, tools) === false
+                            ? ' — not installed'
+                            : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {drafterOptions(profiles).some((o) => o.kind === 'new') && (
+                    <optgroup label="Set up a new profile on">
+                      {drafterOptions(profiles).map((o) =>
+                        o.kind === 'new' ? (
+                          <option key={o.adapter} value={drafterValue(o)}>
+                            {ADAPTER_LABELS[o.adapter]}
+                            {installedAdapters.includes(o.adapter)
+                              ? ''
+                              : ' — not installed'}
+                          </option>
+                        ) : null,
+                      )}
+                    </optgroup>
+                  )}
+                </select>
               </div>
               {missingDrafter ? (
-                <Notice variant="warn">
+                <Notice inline variant="warn">
                   <strong>AI tool not found.</strong> Choose another profile or install
                   this tool. Review any command before running it in a terminal.
                   {install &&
@@ -1780,7 +1766,7 @@ export function WorkflowsView(): React.JSX.Element {
               ) : (
                 <p className="field-hint generator-note">
                   {drafter.kind === 'new'
-                    ? `Orchevia sets up a ${ADAPTER_LABELS[drafter.adapter]} profile, drafts with it and shows a preview.`
+                    ? `Orchevia creates ${roleProfileLabel(drafter.adapter, drafterRole)} and shows you the draft.`
                     : `${drafterProfile?.name ?? 'This profile'} drafts the workflow for you to review.`}{' '}
                   Usually one to five minutes. Connected apps may be checked for available
                   tools.
@@ -1934,7 +1920,6 @@ export function WorkflowsView(): React.JSX.Element {
                   </div>
                 )}
               </details>
-              {preview === null && generationError}
               {generating && (
                 <div className="generation-progress" role="status" aria-live="polite">
                   <span className="generation-spinner" aria-hidden="true" />
@@ -1953,18 +1938,32 @@ export function WorkflowsView(): React.JSX.Element {
                   </div>
                 </div>
               )}
-              {preview === null && lastGenError !== null && (
-                <div className="generator-row" style={{ alignItems: 'flex-end' }}>
-                  {repairHintField}
-                  {repairButton}
-                </div>
-              )}
+              {preview === null && lastGenError !== null && repairHintField}
+            </div>
+            <div className="modal-footer">
+              {preview === null && generationError}
+              {preview === null && lastGenError !== null && repairButton}
+              <button
+                className="btn btn-primary btn-generate"
+                disabled={
+                  generating || acceptingPreview || missingDrafter || checkingTools
+                }
+                onClick={() => generateFromGoal()}
+              >
+                {generating
+                  ? `Generating… ${String(genElapsed)}s`
+                  : assistanceBase === null
+                    ? '✦ Generate'
+                    : assistanceMode === 'arrange'
+                      ? 'Preview arrangement'
+                      : 'Preview changes'}
+              </button>
             </div>
           </div>
           {preview !== null && (
             <div className="generation-review">
               <h2
-                className="generation-review-title"
+                className="modal-title generation-review-title"
                 ref={reviewTitle}
                 tabIndex={-1}
                 title={preview.proposalName}
@@ -1972,7 +1971,7 @@ export function WorkflowsView(): React.JSX.Element {
                 Proposed: {preview.proposalName}
               </h2>
               <section
-                className="generation-review-body"
+                className="modal-body generation-review-body"
                 aria-label="Proposal details"
                 tabIndex={0}
               >
@@ -2170,7 +2169,7 @@ export function WorkflowsView(): React.JSX.Element {
                   </details>
                 )}
               </section>
-              <div className="modal-actions generation-review-actions">
+              <div className="modal-footer generation-review-actions">
                 <button
                   className="btn btn-ghost"
                   disabled={acceptingPreview}
@@ -2234,8 +2233,8 @@ export function WorkflowsView(): React.JSX.Element {
             setShowSamples(false);
           }}
         >
-          <div>
-            <h2 style={{ marginTop: 0, fontSize: '1.17em' }}>Sample workflows</h2>
+          <h2 className="modal-title">Sample workflows</h2>
+          <div className="modal-body">
             <p className="field-hint">
               Starting points that use your Agent Profiles — created as editable copies,
               never run automatically. For full flows (ticket → draft PR), see Templates.
@@ -2330,16 +2329,16 @@ export function WorkflowsView(): React.JSX.Element {
                 onChange={setCommitPrBranch}
               />
             </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <button
-                className="btn"
-                onClick={() => {
-                  setShowSamples(false);
-                }}
-              >
-                Close
-              </button>
-            </div>
+          </div>
+          <div className="modal-footer">
+            <button
+              className="btn"
+              onClick={() => {
+                setShowSamples(false);
+              }}
+            >
+              Close
+            </button>
           </div>
         </Modal>
       )}
@@ -2433,8 +2432,10 @@ export function WorkflowsView(): React.JSX.Element {
           }}
           maxWidth={760}
         >
-          <div>
-            <h3 style={{ marginTop: 0 }}>Edit “{active.name}” as JSON</h3>
+          <h3 className="modal-title" title={active.name}>
+            Edit “{active.name}” as JSON
+          </h3>
+          <div className="modal-body">
             <p className="field-hint">
               {jsonMode === 'simple'
                 ? 'Simple document: readable keys, configuration and connections.'
@@ -2486,23 +2487,23 @@ export function WorkflowsView(): React.JSX.Element {
                 {jsonError}
               </Notice>
             )}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                className="btn btn-primary"
-                disabled={jsonBusy}
-                onClick={saveJsonEditor}
-              >
-                Save JSON
-              </button>
-              <button
-                className="btn btn-ghost"
-                onClick={() => {
-                  closeJson();
-                }}
-              >
-                Cancel
-              </button>
-            </div>
+          </div>
+          <div className="modal-footer">
+            <button
+              className="btn btn-primary"
+              disabled={jsonBusy}
+              onClick={saveJsonEditor}
+            >
+              Save JSON
+            </button>
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                closeJson();
+              }}
+            >
+              Cancel
+            </button>
           </div>
         </Modal>
       )}
@@ -2518,8 +2519,10 @@ export function WorkflowsView(): React.JSX.Element {
           }}
           maxWidth={480}
         >
-          <div>
-            <h3 style={{ marginTop: 0 }}>Save “{active.name}” as template</h3>
+          <h3 className="modal-title" title={active.name}>
+            Save “{active.name}” as template
+          </h3>
+          <div className="modal-body">
             <p className="field-hint">
               Concrete profile references become portable role references where possible.
               Lands in Templates → Mine.
@@ -2589,23 +2592,23 @@ export function WorkflowsView(): React.JSX.Element {
                 placeholder="general"
               />
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                className="btn btn-primary"
-                disabled={templateName.trim() === ''}
-                onClick={saveAsTemplate}
-              >
-                Save template
-              </button>
-              <button
-                className="btn btn-ghost"
-                onClick={() => {
-                  setTemplateModal(false);
-                }}
-              >
-                Cancel
-              </button>
-            </div>
+          </div>
+          <div className="modal-footer">
+            <button
+              className="btn btn-primary"
+              disabled={templateName.trim() === ''}
+              onClick={saveAsTemplate}
+            >
+              Save template
+            </button>
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                setTemplateModal(false);
+              }}
+            >
+              Cancel
+            </button>
           </div>
         </Modal>
       )}

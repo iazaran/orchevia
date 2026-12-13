@@ -92,42 +92,44 @@ export function RememberRunButton({
           }}
           maxWidth={520}
         >
-          <h2>Add this run to a memory</h2>
-          <p className="field-hint">
-            Its inputs, what each step reported, the files agents changed and the links
-            they opened become notes in the memory. A later run that continues the memory
-            hands them to its AI steps.
-          </p>
-          <div className="field">
-            <label className="field-label" htmlFor="remember-run-memory">
-              Memory
-            </label>
-            <input
-              id="remember-run-memory"
-              className="input"
-              list="remember-run-memories"
-              value={name}
-              placeholder="e.g. Epic PAY-120"
-              autoFocus
-              disabled={busy}
-              onChange={(e) => {
-                setName(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') remember();
-              }}
-            />
-            <datalist id="remember-run-memories">
-              {memories.map((m) => (
-                <option key={m.id} value={m.name} />
-              ))}
-            </datalist>
-            <span className="field-hint">
-              Pick one, or type a new name to start a memory.
-            </span>
+          <h2 className="modal-title">Add this run to a memory</h2>
+          <div className="modal-body">
+            <p className="field-hint">
+              Its inputs, what each step reported, the files agents changed and the links
+              they opened become notes in the memory. A later run that continues the
+              memory hands them to its AI steps.
+            </p>
+            <div className="field">
+              <label className="field-label" htmlFor="remember-run-memory">
+                Memory
+              </label>
+              <input
+                id="remember-run-memory"
+                className="input"
+                list="remember-run-memories"
+                value={name}
+                placeholder="e.g. Epic PAY-120"
+                autoFocus
+                disabled={busy}
+                onChange={(e) => {
+                  setName(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') remember();
+                }}
+              />
+              <datalist id="remember-run-memories">
+                {memories.map((m) => (
+                  <option key={m.id} value={m.name} />
+                ))}
+              </datalist>
+              <span className="field-hint">
+                Pick one, or type a new name to start a memory.
+              </span>
+            </div>
           </div>
-          {error !== null && <p className="form-error">{error}</p>}
-          <div className="modal-actions">
+          <div className="modal-footer">
+            {error !== null && <p className="form-error">{error}</p>}
             <button className="btn btn-ghost" disabled={busy} onClick={close}>
               Cancel
             </button>

@@ -31,6 +31,20 @@ describe('notice banner', () => {
 });
 
 describe('modal shell', () => {
+  it('renders above the entire app even when opened inside a scrolling view', () => {
+    const { unmount } = render(
+      <div className="view" style={{ transform: 'translateY(1px)', overflow: 'auto' }}>
+        <Modal label="Editor">
+          <input aria-label="Name" />
+        </Modal>
+      </div>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Editor' });
+    expect(dialog.parentElement).toBe(document.body);
+    unmount();
+    expect(dialog).not.toBeInTheDocument();
+  });
+
   it('keeps keyboard focus inside, closes on Escape, and restores the opener', async () => {
     const user = userEvent.setup();
     const opener = document.createElement('button');
@@ -53,6 +67,37 @@ describe('modal shell', () => {
     unmount();
     expect(opener).toHaveFocus();
     opener.remove();
+  });
+
+  it('tabs past inert fields and restores the opener after a nested confirmation', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <>
+        <Modal label="Editor" onClose={onClose}>
+          <input aria-label="First field" />
+          <div inert>
+            <input aria-label="Unavailable" />
+          </div>
+          <button
+            onClick={() =>
+              void confirmDialog({ title: 'Apply?', message: 'Review the change.' })
+            }
+          >
+            Save
+          </button>
+        </Modal>
+        <ConfirmHost />
+      </>,
+    );
+    const save = screen.getByRole('button', { name: 'Save' });
+    await user.tab();
+    expect(save).toHaveFocus();
+    await user.click(save);
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(save).toHaveFocus();
   });
 
   it('does not dismiss a busy dialog on Escape', async () => {

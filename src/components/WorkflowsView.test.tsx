@@ -16,6 +16,34 @@ import { useAppStore } from '../store';
 vi.mock('./WorkflowCanvas', () => ({ WorkflowCanvas: () => null }));
 vi.mock('./NodeInspector', () => ({ NodeInspector: () => null }));
 
+it('keeps the generator heading, close and submit controls outside the request scroll area', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [createDefaultProfile('codex')],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  const user = userEvent.setup();
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
+  const input = dialog.getByLabelText('Describe what you want to do');
+  const fields = input.closest('.modal-body');
+  expect(fields).not.toBeNull();
+  expect(fields).not.toContainElement(
+    dialog.getByRole('heading', { name: 'Generate workflow' }),
+  );
+  expect(fields).not.toContainElement(
+    dialog.getByRole('button', { name: 'Close generator' }),
+  );
+  expect(fields).not.toContainElement(dialog.getByRole('button', { name: '✦ Generate' }));
+  expect(input).toHaveFocus();
+});
+
 it('binds newly created role profiles before accepting a generated workflow', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
@@ -919,6 +947,7 @@ it('sets up a profile on a CLI picked without one, and remembers the pick', asyn
   expect(made).toMatchObject({
     name: 'Codex — Workflow generator',
     role: 'workflowGenerator',
+    model: 'gpt-6.3-astra',
   });
   expect((generate.mock.calls[0] as unknown[] | undefined)?.[0]).toBe(made?.id);
   view.unmount();

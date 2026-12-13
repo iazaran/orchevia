@@ -186,16 +186,8 @@ export function StartRunDialog({
   };
   const limitHint = (label: string, value: number | undefined): string =>
     value === undefined ? `${label}: no saved limit` : `${label}: saved ${String(value)}`;
-  return (
-    <Modal
-      label={dryRun ? 'Dry run workflow' : 'Start run'}
-      onClose={onClose}
-      closeDisabled={busy}
-      onBackdrop={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <h2>{dryRun ? 'Dry run workflow' : 'Start run'}</h2>
+  const fields = (
+    <div className="modal-body">
       <label className="field-hint" style={{ display: 'block', marginBottom: 12 }}>
         <input
           type="checkbox"
@@ -431,7 +423,20 @@ export function StartRunDialog({
           {error}
         </Notice>
       )}
-      <div className="modal-actions">
+    </div>
+  );
+  return (
+    <Modal
+      label={dryRun ? 'Dry run workflow' : 'Start run'}
+      onClose={onClose}
+      closeDisabled={busy}
+      onBackdrop={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <h2 className="modal-title">{dryRun ? 'Dry run workflow' : 'Start run'}</h2>
+      {fields}
+      <div className="modal-footer">
         <button className="btn" onClick={onClose} disabled={busy}>
           Cancel
         </button>
@@ -496,16 +501,8 @@ export function UsageLimitsDialog({
     adapterCapabilities('codex'),
     adapterCapabilities('custom'),
   ];
-  return (
-    <Modal
-      label="Usage limits"
-      onClose={onClose}
-      closeDisabled={busy}
-      onBackdrop={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <h2>Usage limits</h2>
+  const fields = (
+    <div className="modal-body">
       <p className="field-hint">
         Saved defaults for future runs of this workflow. Empty clears a limit back to
         ordinary execution. Every run snapshots the effective values at start, so later
@@ -632,7 +629,20 @@ export function UsageLimitsDialog({
           {error}
         </Notice>
       )}
-      <div className="modal-actions">
+    </div>
+  );
+  return (
+    <Modal
+      label="Usage limits"
+      onClose={onClose}
+      closeDisabled={busy}
+      onBackdrop={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <h2 className="modal-title">Usage limits</h2>
+      {fields}
+      <div className="modal-footer">
         <button className="btn" onClick={onClose} disabled={busy}>
           Cancel
         </button>
@@ -683,41 +693,43 @@ export function UsageContinueDialog({
         if (!busy) onClose();
       }}
     >
-      <h2>Continue after usage pause</h2>
-      <p className="field-hint">
-        Agent attempt budget exhausted: {String(pause.consumedAttempts)} of{' '}
-        {String(pause.limitAttempts)} attempts dispatched. Partial output is preserved;
-        unfinished scope stays unfinished until the required work actually runs. This is
-        an Orchevia attempt count, not a subscription balance.
-      </p>
-      <div className="field">
-        <label className="field-label" htmlFor="usage-extension">
-          New attempt budget
+      <h2 className="modal-title">Continue after usage pause</h2>
+      <div className="modal-body">
+        <p className="field-hint">
+          Agent attempt budget exhausted: {String(pause.consumedAttempts)} of{' '}
+          {String(pause.limitAttempts)} attempts dispatched. Partial output is preserved;
+          unfinished scope stays unfinished until the required work actually runs. This is
+          an Orchevia attempt count, not a subscription balance.
+        </p>
+        <div className="field">
+          <label className="field-label" htmlFor="usage-extension">
+            New attempt budget
+          </label>
+          <input
+            id="usage-extension"
+            type="number"
+            step={1}
+            min={pause.consumedAttempts + 1}
+            disabled={withoutGuard}
+            value={extension}
+            onChange={(e) => setExtension(e.target.value)}
+          />
+        </div>
+        <label className="field-hint">
+          <input
+            type="checkbox"
+            checked={withoutGuard}
+            onChange={(e) => setWithoutGuard(e.target.checked)}
+          />{' '}
+          Continue without the attempt guard
         </label>
-        <input
-          id="usage-extension"
-          type="number"
-          step={1}
-          min={pause.consumedAttempts + 1}
-          disabled={withoutGuard}
-          value={extension}
-          onChange={(e) => setExtension(e.target.value)}
-        />
+        {error && (
+          <Notice variant="error" onDismiss={() => setError(null)}>
+            {error}
+          </Notice>
+        )}
       </div>
-      <label className="field-hint">
-        <input
-          type="checkbox"
-          checked={withoutGuard}
-          onChange={(e) => setWithoutGuard(e.target.checked)}
-        />{' '}
-        Continue without the attempt guard
-      </label>
-      {error && (
-        <Notice variant="error" onDismiss={() => setError(null)}>
-          {error}
-        </Notice>
-      )}
-      <div className="modal-actions">
+      <div className="modal-footer">
         <button className="btn" onClick={onClose} disabled={busy}>
           Back
         </button>
@@ -778,56 +790,58 @@ export function RecoveryDialog({
         if (!busy) onClose();
       }}
     >
-      <h2>Recover failed run</h2>
-      <p className="field-hint">
-        Uses this run's original workflow and inputs in a new linked run. Choose
-        deliberately for every tool step. Failed or cancelled tools may already have
-        written files, commits, pushes or remote changes. Replaying executes again;
-        skipping supplies no successful output. Reused agent output starts no provider
-        session.
-      </p>
-      {!plan && !error && <p>Loading recovery plan…</p>}
-      {plan && (
-        <div className="recovery-steps">
-          {plan.nodes.map((node) => (
-            <div className="field recovery-step" key={node.nodeId}>
-              <label className="field-label" htmlFor={`recovery-${node.nodeId}`}>
-                {node.label} · {node.previousStatus ?? 'not attempted'}
-                {node.affected ? ' · affected' : ''}
-              </label>
-              <select
-                id={`recovery-${node.nodeId}`}
-                value={choices[node.nodeId] ?? ''}
-                onChange={(e) =>
-                  setChoices({
-                    ...choices,
-                    [node.nodeId]: e.target.value as RecoveryChoice,
-                  })
-                }
-              >
-                <option value="" disabled>
-                  Choose what this step should do
-                </option>
-                {node.choices.map((choice) => (
-                  <option key={choice} value={choice}>
-                    {choice === 'reuse'
-                      ? 'Reuse successful output'
-                      : choice === 'replay'
-                        ? 'Execute again'
-                        : 'Skip this step'}
+      <h2 className="modal-title">Recover failed run</h2>
+      <div className="modal-body">
+        <p className="field-hint">
+          Uses this run's original workflow and inputs in a new linked run. Choose
+          deliberately for every tool step. Failed or cancelled tools may already have
+          written files, commits, pushes or remote changes. Replaying executes again;
+          skipping supplies no successful output. Reused agent output starts no provider
+          session.
+        </p>
+        {!plan && !error && <p>Loading recovery plan…</p>}
+        {plan && (
+          <div className="recovery-steps">
+            {plan.nodes.map((node) => (
+              <div className="field recovery-step" key={node.nodeId}>
+                <label className="field-label" htmlFor={`recovery-${node.nodeId}`}>
+                  {node.label} · {node.previousStatus ?? 'not attempted'}
+                  {node.affected ? ' · affected' : ''}
+                </label>
+                <select
+                  id={`recovery-${node.nodeId}`}
+                  value={choices[node.nodeId] ?? ''}
+                  onChange={(e) =>
+                    setChoices({
+                      ...choices,
+                      [node.nodeId]: e.target.value as RecoveryChoice,
+                    })
+                  }
+                >
+                  <option value="" disabled>
+                    Choose what this step should do
                   </option>
-                ))}
-              </select>
-            </div>
-          ))}
-        </div>
-      )}
-      {error && (
-        <Notice variant="error" onDismiss={() => setError(null)}>
-          {error}
-        </Notice>
-      )}
-      <div className="modal-actions">
+                  {node.choices.map((choice) => (
+                    <option key={choice} value={choice}>
+                      {choice === 'reuse'
+                        ? 'Reuse successful output'
+                        : choice === 'replay'
+                          ? 'Execute again'
+                          : 'Skip this step'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        )}
+        {error && (
+          <Notice variant="error" onDismiss={() => setError(null)}>
+            {error}
+          </Notice>
+        )}
+      </div>
+      <div className="modal-footer">
         <button className="btn" onClick={onClose} disabled={busy}>
           Cancel
         </button>
@@ -881,39 +895,41 @@ export function SpendContinueDialog({
         if (!busy) onClose();
       }}
     >
-      <h2>Continue after spend pause</h2>
-      <p className="field-hint">
-        CLI-estimated API value: USD {pause.reportedUsd.toFixed(4)}. This is not your
-        subscription bill or remaining quota. Estimates may be incomplete and concurrent
-        calls can overshoot the threshold.
-      </p>
-      <div className="field">
-        <label className="field-label" htmlFor="replacement-limit">
-          New spend limit USD
+      <h2 className="modal-title">Continue after spend pause</h2>
+      <div className="modal-body">
+        <p className="field-hint">
+          CLI-estimated API value: USD {pause.reportedUsd.toFixed(4)}. This is not your
+          subscription bill or remaining quota. Estimates may be incomplete and concurrent
+          calls can overshoot the threshold.
+        </p>
+        <div className="field">
+          <label className="field-label" htmlFor="replacement-limit">
+            New spend limit USD
+          </label>
+          <input
+            id="replacement-limit"
+            type="number"
+            step="any"
+            disabled={withoutGuard}
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+          />
+        </div>
+        <label className="field-hint">
+          <input
+            type="checkbox"
+            checked={withoutGuard}
+            onChange={(e) => setWithoutGuard(e.target.checked)}
+          />{' '}
+          Continue without the spend guard
         </label>
-        <input
-          id="replacement-limit"
-          type="number"
-          step="any"
-          disabled={withoutGuard}
-          value={limit}
-          onChange={(e) => setLimit(e.target.value)}
-        />
+        {error && (
+          <Notice variant="error" onDismiss={() => setError(null)}>
+            {error}
+          </Notice>
+        )}
       </div>
-      <label className="field-hint">
-        <input
-          type="checkbox"
-          checked={withoutGuard}
-          onChange={(e) => setWithoutGuard(e.target.checked)}
-        />{' '}
-        Continue without the spend guard
-      </label>
-      {error && (
-        <Notice variant="error" onDismiss={() => setError(null)}>
-          {error}
-        </Notice>
-      )}
-      <div className="modal-actions">
+      <div className="modal-footer">
         <button className="btn" onClick={onClose} disabled={busy}>
           Back
         </button>

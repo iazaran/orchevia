@@ -756,30 +756,32 @@ export function RunMemoryView(): React.JSX.Element {
             }}
             maxWidth={520}
           >
-            <h2>New memory</h2>
-            <div className="field">
-              <label className="field-label" htmlFor="new-memory-name">
-                Name
-              </label>
-              <input
-                id="new-memory-name"
-                className="input"
-                value={newName}
-                placeholder="e.g. Epic PAY-120"
-                autoFocus
-                onChange={(e) => {
-                  setNewName(e.target.value);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') create();
-                }}
-              />
-              <span className="field-hint">
-                A run that names it in its start form continues it. A workflow can name it
-                in its settings, with {'{{input.…}}'} for one memory per ticket.
-              </span>
+            <h2 className="modal-title">New memory</h2>
+            <div className="modal-body">
+              <div className="field">
+                <label className="field-label" htmlFor="new-memory-name">
+                  Name
+                </label>
+                <input
+                  id="new-memory-name"
+                  className="input"
+                  value={newName}
+                  placeholder="e.g. Epic PAY-120"
+                  autoFocus
+                  onChange={(e) => {
+                    setNewName(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') create();
+                  }}
+                />
+                <span className="field-hint">
+                  A run that names it in its start form continues it. A workflow can name
+                  it in its settings, with {'{{input.…}}'} for one memory per ticket.
+                </span>
+              </div>
             </div>
-            <div className="modal-actions">
+            <div className="modal-footer">
               <button
                 className="btn btn-ghost"
                 onClick={() => {

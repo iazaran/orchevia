@@ -395,8 +395,8 @@ function DiagnosticsModal({
       closeLabel="Close diagnostics"
       onBackdrop={onClose}
     >
-      <div>
-        <h3 style={{ marginTop: 0 }}>Diagnostics bundle</h3>
+      <h3 className="modal-title">Diagnostics bundle</h3>
+      <div className="modal-body">
         <p className="field-hint">
           Local-only: versions, counts, tool availability, recent error titles. No
           prompts, files, or credentials. Review before sharing.
@@ -408,14 +408,14 @@ function DiagnosticsModal({
           value={bundle}
           aria-label="Diagnostics bundle preview"
         />
-        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-          <button className="btn btn-primary" onClick={copy}>
-            {copied ? 'Copied ✓' : 'Copy'}
-          </button>
-          <button className="btn" onClick={onClose}>
-            Close
-          </button>
-        </div>
+      </div>
+      <div className="modal-footer">
+        <button className="btn btn-primary" onClick={copy}>
+          {copied ? 'Copied ✓' : 'Copy'}
+        </button>
+        <button className="btn" onClick={onClose}>
+          Close
+        </button>
       </div>
     </Modal>
   );
