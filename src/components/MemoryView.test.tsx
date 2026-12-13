@@ -146,6 +146,11 @@ it('sets an explicit global reviewer default and rejects a suggestion', async ()
   await waitFor(async () =>
     expect((await backend.roleMapDefault()).deepReview).toBe(profile.id),
   );
+  await user.selectOptions(screen.getByLabelText('AI helper role'), 'writer');
+  await user.selectOptions(screen.getByLabelText('Default writer'), profile.id);
+  await waitFor(async () =>
+    expect((await backend.roleMapDefault()).writer).toBe(profile.id),
+  );
   await user.click(screen.getByRole('button', { name: 'Reject' }));
   await waitFor(async () =>
     expect(

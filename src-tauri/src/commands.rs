@@ -638,32 +638,7 @@ impl orchevia_core::scheduler::RunStarter for EngineStarter {
             .get_workflow(workflow_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
-        // Validate the exact definition that will be executed, even if the
-        // workflow changed between a GitHub check and this dispatch.
-        if inputs
-            .get("automationKind")
-            .is_some_and(|kind| kind == "watcher")
-        {
-            let watcher_id = inputs
-                .get("automationId")
-                .ok_or("Watcher dispatch needs automationId.")?;
-            let watcher = self
-                .db
-                .get_watcher(watcher_id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Watcher was removed during dispatch.")?;
-            if !watcher.enabled
-                || watcher.workflow_id != workflow_id
-                || inputs.get("repoDir") != Some(&watcher.repo_dir)
-            {
-                return Err("Watcher was disabled or changed during dispatch.".into());
-            }
-            orchevia_core::scheduler::validate_watcher_definition(
-                &self.db,
-                &stored.definition,
-                &watcher,
-            )?;
-        }
+        orchevia_core::scheduler::validate_dispatch_inputs(&self.db, &stored.definition, inputs)?;
         let run_id = format!("run-sched-{}", Uuid::new_v4().simple());
         let engine = Engine::new(Arc::clone(&self.db), self.cancel.clone());
         engine
@@ -678,23 +653,6 @@ impl orchevia_core::scheduler::RunStarter for EngineStarter {
     }
 }
 
-fn check_schedule_trust(
-    state: &State<AppState>,
-    workflow_id: &str,
-    trusted: bool,
-) -> Result<(), String> {
-    let stored = state
-        .db
-        .get_workflow(workflow_id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
-    let profiles = state
-        .db
-        .list_effective_agent_profiles()
-        .map_err(|e| e.to_string())?;
-    orchevia_core::trust::may_enable_schedule(&stored.definition, &profiles, trusted)
-}
-
 #[tauri::command]
 pub fn list_schedules(
     state: State<AppState>,
@@ -707,10 +665,6 @@ pub fn save_schedule(
     state: State<AppState>,
     schedule: orchevia_core::schedule::Schedule,
 ) -> Result<orchevia_core::schedule::Schedule, String> {
-    // Enabling automation over write-capable workflows needs trust.
-    if schedule.enabled {
-        check_schedule_trust(&state, &schedule.workflow_id, schedule.trusted)?;
-    }
     // Keep run bookkeeping from the stored copy and recompute the next slot
     // when timing changes or the schedule is re-enabled, so the UI shows it
     // immediately and never keeps a slot from the old timing.
@@ -734,21 +688,12 @@ pub async fn fire_schedule_now(
         .get_schedule(&id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Unknown schedule '{id}'."))?;
-    check_schedule_trust(&state, &schedule.workflow_id, schedule.trusted)?;
+    let inputs = orchevia_core::scheduler::schedule_inputs(&state.db, &schedule, true)?;
     let starter = EngineStarter {
         db: Arc::clone(&state.db),
         cancel: state.cancel.clone(),
     };
-    let run_id = starter
-        .start_workflow_run(
-            &schedule.workflow_id,
-            &std::collections::HashMap::from([
-                ("automationKind".into(), "schedule".into()),
-                ("automationId".into(), schedule.id.clone()),
-                ("automationTrigger".into(), "manual".into()),
-            ]),
-        )
-        .map_err(|e| e.to_string())?;
+    let run_id = starter.start_workflow_run(&schedule.workflow_id, &inputs)?;
     // Record the manual fire on the stored row without overwriting a
     // concurrent scheduler check or save.
     let _ = orchevia_core::scheduler::record_manual_run(
@@ -908,6 +853,7 @@ pub fn schedule_preview(
         id: "preview".into(),
         name: "preview".into(),
         workflow_id: "preview".into(),
+        inputs: Default::default(),
         kind: kind.clone(),
         timezone: timezone.clone(),
         enabled: true,
@@ -1271,9 +1217,7 @@ pub fn workspace_root(state: State<AppState>) -> Result<String, String> {
         })
 }
 
-/// Files the run's steps created or changed, newest first. Reads only; in a
-/// Git repository it runs `git status` without optional locks, which (as
-/// any `git status`) may run a clean filter such as Git LFS to compare a file.
+/// Verified outputs for this run, newest first.
 #[tauri::command]
 pub async fn list_run_files(
     state: State<'_, AppState>,
@@ -1304,13 +1248,49 @@ pub async fn read_run_file(
 
 /// Open one of the run's documents or media files, or show it in its folder.
 #[tauri::command]
-pub fn open_run_file(
-    state: State<AppState>,
+pub async fn open_run_file(
+    state: State<'_, AppState>,
     run_id: String,
     path: String,
     reveal: bool,
 ) -> Result<(), String> {
-    orchevia_core::outputs::open_run_file(&state.db, &run_id, &path, reveal)
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        orchevia_core::outputs::open_run_file(&db, &run_id, &path, reveal)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Like save_text_as, only the system picker can supply the destination.
+/// The source is verified both before the dialog and when copying.
+#[tauri::command]
+pub async fn save_run_file(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    run_id: String,
+    path: String,
+) -> Result<Option<String>, String> {
+    use orchevia_core::outputs;
+    use tauri_plugin_dialog::DialogExt;
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = outputs::run_file(&db, &run_id, &path)?;
+        let name = std::path::Path::new(&source.path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| "This file has no usable name.".to_string())?;
+        let Some(chosen) = app.dialog().file().set_file_name(name).blocking_save_file() else {
+            return Ok(None);
+        };
+        let destination = chosen
+            .into_path()
+            .map_err(|e| format!("Cannot save there: {e}"))?;
+        outputs::save_run_file(&db, &run_id, &path, &destination)?;
+        Ok(Some(destination.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Delete one finished run and its node results. Running/paused runs are
@@ -1370,10 +1350,25 @@ pub fn list_agent_skills(
 }
 
 #[tauri::command]
-pub fn save_agent_profile(
-    state: State<AppState>,
+pub async fn verify_agent_speed(adapter: AdapterKind, model: String) -> Result<(), String> {
+    orchevia_core::agent_speed::verify_agent_speed(adapter, model.trim()).await
+}
+
+#[tauri::command]
+pub async fn save_agent_profile(
+    state: State<'_, AppState>,
     profile: AgentProfile,
 ) -> Result<AgentProfile, String> {
+    if profile.speed == Some(orchevia_core::agents::AgentSpeed::Fast) {
+        if let Some(error) = profile.validate().into_iter().next() {
+            return Err(error);
+        }
+        orchevia_core::agent_speed::verify_agent_speed(
+            profile.adapter,
+            profile.model.as_deref().unwrap_or_default().trim(),
+        )
+        .await?;
+    }
     state
         .db
         .upsert_agent_profile(&profile)
@@ -1690,6 +1685,11 @@ pub struct GenerationPreview {
     pub repairs: Vec<String>,
     pub setup_needed: Vec<String>,
     pub unmapped_roles: Vec<String>,
+    /// Local discovery results only. Server ids never enter the prompt.
+    pub mcp_tools: std::collections::BTreeMap<String, Vec<String>>,
+    // Same local DTO as list_mcp_servers. Compare to discovery, never to a refreshed store.
+    pub mcp_sources: Vec<McpServerConfig>,
+    pub step_roles: std::collections::BTreeMap<String, String>,
 }
 
 /// Max generator-goal length in characters. Covers the user goal plus the
@@ -1833,17 +1833,41 @@ pub async fn generate_workflow(
     // required argument keys prevent the generator from inventing Jira REST
     // credentials or an MCP method that the installed server does not expose.
     let servers = state.db.list_mcp_servers().map_err(|e| e.to_string())?;
-    for server in servers.into_iter().filter(|server| server.enabled).take(4) {
-        let server_name = prompt_label(&server.name);
-        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let tools = tauri::async_runtime::spawn_blocking(move || {
-            orchevia_core::mcp::list_tools(&server, std::time::Duration::from_secs(12), &cancel)
+    let mut mcp_tools = std::collections::BTreeMap::new();
+    // Keep the four-server bound, but overlap the waits. Collect in stable
+    // order so response time does not reorder the prompt.
+    let probes: Vec<_> = servers
+        .iter()
+        .filter(|s| s.enabled)
+        .take(4)
+        .cloned()
+        .map(|server| {
+            tauri::async_runtime::spawn_blocking(move || {
+                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let tools = orchevia_core::mcp::list_tools(
+                    &server,
+                    std::time::Duration::from_secs(12),
+                    &cancel,
+                );
+                (server, tools)
+            })
         })
-        .await
-        .map_err(|e| format!("MCP discovery task failed to join: {e}"))?;
+        .collect();
+    let mut mcp_sources = Vec::new();
+    for probe in probes {
+        let (server, tools) = probe
+            .await
+            .map_err(|e| format!("MCP discovery task failed to join: {e}"))?;
+        let server_name = prompt_label(&server.name);
         match tools {
             Ok(tools) => {
+                let server_id = server.id.clone();
+                mcp_sources.push(server);
                 profile_context.push_str(&format!("\n- MCP server {server_name} tools:"));
+                mcp_tools.insert(
+                    server_id,
+                    tools.iter().take(100).map(|tool| tool.name.clone()).collect(),
+                );
                 for tool in tools.iter().take(100) {
                     let required = tool
                         .input_schema
@@ -1974,6 +1998,13 @@ pub async fn generate_workflow(
                 repairs: preview.repairs,
                 setup_needed: preview.setup_needed,
                 unmapped_roles: preview.unmapped_roles,
+                mcp_tools,
+                mcp_sources,
+                step_roles: proposal
+                    .nodes
+                    .iter()
+                    .filter_map(|n| n.config.role.as_ref().map(|r| (n.key.clone(), r.clone())))
+                    .collect(),
             })
         }
         Err(e) => {

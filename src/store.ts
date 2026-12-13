@@ -61,7 +61,9 @@ export interface UiNotice {
 }
 
 export type WorkflowIntent =
-  { kind: 'generate'; goal: string } | { kind: 'run' } | { kind: 'new' };
+  | { kind: 'generate'; goal: string; profileId?: string }
+  | { kind: 'run' }
+  | { kind: 'new' };
 
 export type View =
   | 'home'

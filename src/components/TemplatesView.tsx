@@ -1,12 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ADAPTER_LABELS,
   profileInstalled,
   profileOptionLabel,
+  profilePreset,
   roleLabel,
 } from '../lib/agents';
 import { getBackend } from '../lib/backend';
-import type { WorkflowTemplate } from '../lib/generation';
+import {
+  checkedApp,
+  changedReviewedHelpers,
+  discoverApp,
+  matchingApps,
+  type AppDiscovery,
+  type WorkflowTemplate,
+} from '../lib/generation';
+import { StepAppPicker } from './StepAppPicker';
+import { Icon } from './Icon';
 import { confirmDialog } from './ConfirmDialog';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
@@ -16,6 +26,7 @@ import { ToolGrantNotice } from './ToolGrantNotice';
 import { errorMessage } from '../lib/errors';
 import {
   inputPathKind,
+  isMotif,
   setWorkflowDefaults,
   validateWorkflowLocal,
 } from '../lib/workflow';
@@ -25,7 +36,7 @@ import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { Segmented } from './Segmented';
 import { prepareImportText, toN8n } from '../lib/n8n';
-import { MCP_PRESETS, TICKET_TOOLS } from '../lib/integrations';
+import { MCP_PRESETS, TICKET_TOOLS, type McpServerConfig } from '../lib/integrations';
 import {
   domainLabel,
   matchesTemplateSearch,
@@ -93,8 +104,19 @@ export function TemplatesView(): React.JSX.Element {
     template: WorkflowTemplate;
     builtin: boolean;
     repoDir: string;
-    mcpServerId: string;
   } | null>(null);
+  const session = useRef(0);
+  const [creating, setCreating] = useState(false);
+  const [creationError, setCreationError] = useState<string | null>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (creationError) errorBox.current?.focus();
+  }, [creationError]);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);
+  const [discovery, setDiscovery] = useState<AppDiscovery>({});
+  const [checkMessage, setCheckMessage] = useState<string | null>(null);
+  const [appChoices, setAppChoices] = useState(new Map<number, string>());
   const [useRoleMap, setUseRoleMap] = useState<Record<string, string> | undefined>();
   const mcpServers = useAppStore((s) => s.mcpServers);
   const [importText, setImportText] = useState('');
@@ -133,13 +155,111 @@ export function TemplatesView(): React.JSX.Element {
   const expectedSetups = useTarget === null ? [] : expectedMcpSetups(useTarget.template);
   // Who does each kind of step: the defaults, changeable before creating.
   const roleSteps = useTarget === null ? [] : templateRoleSteps(useTarget.template);
+  const isBriefing = useTarget !== null && isMotif(useTarget.template.workflow);
+  const eligible = isBriefing
+    ? profiles.filter(
+        (p) =>
+          p.adapter === 'claude' &&
+          (!p.executable || p.executable.split('/').at(-1) === 'claude'),
+      )
+    : profiles;
   const unassignedRoles =
     useRoleMap === undefined
       ? []
-      : roleSteps.filter(({ role }) => !profiles.some((p) => p.id === useRoleMap[role]));
+      : roleSteps.filter(({ role }) => !eligible.some((p) => p.id === useRoleMap[role]));
 
+  // A separate choice per unbound step. Instantiation refreshes node IDs
+  // but preserves order. Check step type and tool again before binding.
+  const appSteps =
+    useTarget?.template.workflow.nodes.flatMap((node, index) =>
+      (node.type === 'ticket' || node.type === 'mcp') && !node.config.mcpServerId
+        ? [{ node, index }]
+        : [],
+    ) ?? [];
+  const savedSteps =
+    useTarget?.template.workflow.nodes.filter(
+      (n) =>
+        ((n.type === 'mcp' || n.type === 'ticket') && n.config.mcpServerId) ||
+        (n.type === 'agent' && n.config.agentProfileId),
+    ) ?? [];
+  const enabledApps = mcpServers.filter((s) => s.enabled);
+  const recheckingSelection =
+    checking !== null && [...appChoices.values()].includes(checking);
+  const checkApp = (app: McpServerConfig): void => {
+    if (creating || checking !== null) return;
+    const current = session.current;
+    const keepCompatibleChoices = (result: AppDiscovery): void => {
+      setAppChoices((prior) => {
+        const next = new Map(prior);
+        for (const { node, index } of appSteps) {
+          if (prior.get(index) === app.id && !matchingApps(node, result, [app]).length)
+            next.delete(index);
+        }
+        return next;
+      });
+    };
+    setChecking(app.id);
+    setCreationError(null);
+    setCheckMessage(null);
+    void discoverApp(
+      getBackend(),
+      app,
+      discovery,
+      useAppStore.getState().refreshIntegrations,
+    )
+      .then((result) => {
+        if (session.current !== current) return;
+        setDiscovery(result);
+        keepCompatibleChoices(result);
+        const matches = appSteps.some(
+          ({ node }) => matchingApps(node, result, [app]).length > 0,
+        );
+        setCheckMessage(
+          matches
+            ? `${app.name} has a matching tool. Choose it for a step below.`
+            : `${app.name} has no matching tools for these steps.`,
+        );
+      })
+      .catch((err: unknown) => {
+        if (session.current !== current) return;
+        const remaining = {
+          ...discovery,
+          mcpSources: (discovery.mcpSources ?? []).filter((s) => s.id !== app.id),
+        };
+        setDiscovery(remaining);
+        keepCompatibleChoices(remaining);
+        setCheckMessage(`Could not check ${app.name}. ${errorMessage(err)}`);
+      })
+      .finally(() => {
+        if (session.current === current) setChecking(null);
+      });
+  };
+  const closeUse = (): void => {
+    if (creating) return;
+    session.current++;
+    setUseTarget(null);
+  };
+  const loadProfiles = (): void => {
+    const current = session.current;
+    setProfileError(null);
+    setUseRoleMap(undefined);
+    void getBackend()
+      .roleMapDefault()
+      .then((map) => {
+        if (session.current === current) setUseRoleMap(map);
+      })
+      .catch((err: unknown) => {
+        if (session.current === current) setProfileError(errorMessage(err));
+      });
+  };
   const openUse = (template: WorkflowTemplate, builtin: boolean): void => {
-    const servers = useAppStore.getState().mcpServers.filter((s) => s.enabled);
+    session.current++;
+    setChecking(null);
+    setDiscovery({});
+    setAppChoices(new Map());
+    setCheckMessage(null);
+    setCreationError(null);
+    setProfileError(null);
     setUseTarget({
       template,
       builtin,
@@ -150,47 +270,93 @@ export function TemplatesView(): React.JSX.Element {
           : (template.workflow.defaults?.repoDir ??
             useAppStore.getState().knownFolders[0] ??
             ''),
-      mcpServerId: servers.length === 1 ? (servers[0]?.id ?? '') : '',
     });
-    setUseRoleMap(undefined);
-    void getBackend()
-      .roleMapDefault()
-      .then(setUseRoleMap)
-      .catch(() => {
-        setUseRoleMap({});
-      });
+    if (templateRoleSteps(template).length) loadProfiles();
+    else setUseRoleMap({});
   };
 
   const instantiate = (): void => {
-    if (useTarget === null) return;
-    const { template, builtin, repoDir, mcpServerId } = useTarget;
-    const roleMap = useRoleMap;
-    setUseTarget(null);
-    void getBackend()
-      .instantiateTemplate(template.id, builtin, roleMap)
-      .then((preview) => {
-        // The template works in the chosen repository; ticket and MCP steps
-        // use the chosen server unless the template already names one.
-        let workflow = setWorkflowDefaults(
+    if (!useTarget || creating || recheckingSelection || useRoleMap === undefined) return;
+    const { template, builtin, repoDir } = useTarget;
+    const backend = getBackend();
+    setCreating(true);
+    setCreationError(null);
+    void (async () => {
+      try {
+        const preview = await backend.instantiateTemplate(
+          template.id,
+          builtin,
+          useRoleMap,
+        );
+        const workflow = setWorkflowDefaults(
           preview.workflow,
           repoDir,
           preview.workflow.defaults?.branch ?? '',
         );
-        if (mcpServerId !== '')
-          workflow = {
-            ...workflow,
-            nodes: workflow.nodes.map((n) =>
-              (n.type === 'ticket' || n.type === 'mcp') &&
-              (n.config.mcpServerId ?? '') === ''
-                ? { ...n, config: { ...n.config, mcpServerId } }
-                : n,
-            ),
-          };
+        if (roleSteps.length) {
+          const changed = changedReviewedHelpers(
+            {
+              ...workflow,
+              nodes: workflow.nodes.filter(
+                (_, i) => !template.workflow.nodes[i]?.config.agentProfileId,
+              ),
+            },
+            profiles,
+            await backend.listAgentProfiles(),
+          );
+          if (changed.length) {
+            await useAppStore.getState().refreshProfiles();
+            setUseRoleMap(
+              Object.fromEntries(
+                Object.entries(useRoleMap).filter(
+                  ([, id]) => !changed.some((item) => item.id === id),
+                ),
+              ),
+            );
+            throw new Error(
+              `A selected helper changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Choose a profile again.`,
+            );
+          }
+        }
+        if (appChoices.size) {
+          const current = await backend.listMcpServers();
+          for (const [index, id] of appChoices) {
+            const node = workflow.nodes[index];
+            const original = template.workflow.nodes[index];
+            if (
+              !original ||
+              !node ||
+              node.type !== original.type ||
+              node.config.mcpTool !== original.config.mcpTool ||
+              node.config.mcpServerId ||
+              !matchingApps(node, discovery, current).some((s) => s.id === id)
+            ) {
+              await useAppStore.getState().refreshIntegrations();
+              setAppChoices(
+                new Map(
+                  [...appChoices].filter(
+                    ([, choice]) =>
+                      choice !== id &&
+                      current.some((s) => s.id === choice && checkedApp(discovery, s)),
+                  ),
+                ),
+              );
+              setDiscovery({
+                ...discovery,
+                mcpSources: (discovery.mcpSources ?? []).filter((s) => s.id !== id),
+              });
+              setCheckMessage(null);
+              throw new Error(
+                `A selected app changed for “${original?.label ?? original?.id ?? template.name}”. Check and choose the app again or leave it for later.`,
+              );
+            }
+            node.config.mcpServerId = id;
+          }
+        }
         const remaining = validateWorkflowLocal(workflow)
           .filter((issue) => issue.severity === 'error')
           .map((issue) => issue.message);
         const setupItems = [...new Set(remaining)];
-        const profiles = useAppStore.getState().profiles;
         const chosen = [
           ...new Set(
             workflow.nodes
@@ -204,43 +370,49 @@ export function TemplatesView(): React.JSX.Element {
             ? `${profile.name} (${ADAPTER_LABELS[profile.adapter]}, ${profile.model || 'CLI default'})`
             : `Missing profile: ${id ?? 'none'}`;
         });
-        return getBackend()
-          .saveWorkflow(workflow)
-          .then((stored) => {
-            // Shown app-wide: this page closes as the new workflow opens.
-            if (setupItems.length > 0)
-              useAppStore.getState().pushUiNotice({
-                variant: 'warn',
-                text: `Setup needed for ${template.name}: ${setupItems.join(' ')}`,
-                content: (
-                  <>
-                    <strong>Setup needed for {template.name}:</strong>
-                    <ul>
-                      {setupItems.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </>
-                ),
-              });
-            if (details.length) {
-              const fresh = preview.freshSessionSteps?.join(', ');
-              useAppStore.getState().pushUiNotice({
-                content: `Template '${template.name}' uses Agent Profiles: ${details.join('; ')}.${fresh ? ` These steps use fresh sessions with the selected CLI: ${fresh}.` : ''}`,
-              });
-            }
-            return stored;
+        const stored = await backend.saveWorkflow(workflow);
+        session.current++;
+        setUseTarget(null);
+        // Shown app-wide: this page closes as the new workflow opens.
+        if (setupItems.length > 0)
+          useAppStore.getState().pushUiNotice({
+            variant: 'warn',
+            text: `Setup needed for ${template.name}: ${setupItems.join(' ')}`,
+            content: (
+              <>
+                <strong>Setup needed for {template.name}:</strong>
+                <ul>
+                  {setupItems.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </>
+            ),
           });
-      })
-      .then((stored) => {
-        void refreshWorkflows().then(() => {
-          selectWorkflow(stored.id);
-          setView('workflows');
-        });
-      })
-      .catch((err: unknown) => {
-        setMessage(errorMessage(err), 'error');
-      });
+        if (details.length) {
+          const fresh = preview.freshSessionSteps?.join(', ');
+          useAppStore.getState().pushUiNotice({
+            content: `Template '${template.name}' uses Agent Profiles: ${details.join('; ')}.${fresh ? ` These steps use fresh sessions with the selected CLI: ${fresh}.` : ''}`,
+          });
+        }
+        try {
+          await refreshWorkflows();
+          if (useAppStore.getState().view === 'templates') {
+            selectWorkflow(stored.id);
+            setView('workflows');
+          }
+        } catch (err) {
+          setMessage(
+            `Saved “${stored.name}”. Refresh Workflows to see it. ${errorMessage(err)}`,
+            'warn',
+          );
+        }
+      } catch (err) {
+        setCreationError(errorMessage(err));
+      } finally {
+        setCreating(false);
+      }
+    })();
   };
 
   const doExport = (template: WorkflowTemplate, builtin: boolean): void => {
@@ -305,6 +477,14 @@ export function TemplatesView(): React.JSX.Element {
     });
   };
 
+  const needs = useMemo(
+    () =>
+      new Map(
+        [...builtinTemplates, ...userTemplates].map((t) => [t, templateNeeds(t, tools)]),
+      ),
+    [builtinTemplates, userTemplates, tools],
+  );
+
   const renderCard = (
     template: WorkflowTemplate,
     builtin: boolean,
@@ -348,15 +528,15 @@ export function TemplatesView(): React.JSX.Element {
           <span>Asks for</span>{' '}
           {template.workflow.inputs?.map((i) => (
             <code key={i.name} title={i.label ?? i.name}>
-              {i.name}
+              {i.label || i.name}
             </code>
           ))}
         </p>
       )}
-      {templateNeeds(template, tools).length > 0 && (
+      {(needs.get(template)?.length ?? 0) > 0 && (
         <p className="template-inputs template-needs">
           <span>Needs</span>{' '}
-          {templateNeeds(template, tools).map((need) => (
+          {needs.get(template)?.map((need) => (
             <span
               key={need.label}
               className={`need-chip${need.ready === false ? ' missing' : need.ready === true ? ' ready' : ''}`}
@@ -393,8 +573,7 @@ export function TemplatesView(): React.JSX.Element {
       <div className="topbar">
         <h1>Templates</h1>
         <span className="topbar-sub">
-          Ready-made workflows for code, content, research, media and data. Roles map to
-          your agent profiles when you use one.
+          Pick a starting point and review the setup. Nothing runs until you choose Run.
         </span>
         <div className="topbar-actions">
           <button
@@ -472,6 +651,32 @@ export function TemplatesView(): React.JSX.Element {
             })}
           </div>
         </div>
+        {domain === 'all' && query.trim() === '' && starter && (
+          <div className="template-quick" role="group" aria-label="Quick start">
+            {[starter, builtinTemplates.find((t) => t.id === 'quick-follow-up')].map(
+              (t) =>
+                t && (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className="btn template-quick-item"
+                    onClick={() => openUse(t, true)}
+                  >
+                    <Icon name={t === starter ? 'play' : 'sparkle'} size={18} />
+                    <span>
+                      <strong>{t.name}</strong>
+                      <small>
+                        {t === starter
+                          ? 'Local approval demo · No AI needed'
+                          : 'Paste notes · One AI helper'}
+                      </small>
+                    </span>
+                    <Icon name="arrowRight" size={16} />
+                  </button>
+                ),
+            )}
+          </div>
+        )}
         {(() => {
           const shown = (t: WorkflowTemplate): boolean =>
             (domain === 'all' || templateDomain(t.category) === domain) &&
@@ -488,9 +693,34 @@ export function TemplatesView(): React.JSX.Element {
                 <div className="empty-state">
                   <strong>No templates match.</strong>
                   <p className="field-hint">
-                    Try another word, or describe what you want on Workflows →{' '}
-                    <strong>Generate</strong>.
+                    Try another word or start from your own idea.
                   </p>
+                  <div className="template-actions">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setQuery('');
+                        setDomain('all');
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                    {query.trim() && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => {
+                          useAppStore
+                            .getState()
+                            .setPendingIntent({ kind: 'generate', goal: query.trim() });
+                          setView('workflows');
+                        }}
+                      >
+                        Draft from this search
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
               {builtins.length > 0 && (
@@ -543,15 +773,13 @@ export function TemplatesView(): React.JSX.Element {
       {useTarget !== null && (
         <Modal
           label={`Use template ${useTarget.template.name}`}
-          onClose={() => {
-            setUseTarget(null);
-          }}
+          onClose={closeUse}
+          closeDisabled={creating}
           closeLabel="Close template setup"
-          onBackdrop={() => {
-            setUseTarget(null);
-          }}
+          onBackdrop={closeUse}
+          className="template-setup"
         >
-          <div>
+          <fieldset disabled={creating}>
             <h3 style={{ marginTop: 0 }}>Use “{useTarget.template.name}”</h3>
             <p className="field-hint">{useTarget.template.description}</p>
             {needsRepository && (
@@ -572,56 +800,86 @@ export function TemplatesView(): React.JSX.Element {
                 </p>
               </>
             )}
-            {optionalRepository && (
-              <>
-                <DirPicker
-                  id="tpl-repo"
-                  label="Project folder (optional)"
-                  value={useTarget.repoDir}
-                  placeholder={
-                    workspaceRoot === null
-                      ? 'Blank: a new folder for this workflow'
-                      : `Blank: a new folder in ${workspaceRoot}`
-                  }
-                  onChange={(repoDir) => {
-                    setUseTarget({ ...useTarget, repoDir });
-                  }}
-                />
-                <p className="field-hint">
-                  Steps read and write files here. Leave it empty to use this workflow’s
-                  own workspace folder; what each run makes shows under Files on the run.
-                </p>
-              </>
-            )}
-            {useTarget.template.workflow.nodes.some(
-              (n) => n.type === 'ticket' || n.type === 'mcp',
-            ) && (
+            {savedSteps.length > 0 && (
               <div className="field">
-                <label className="field-label" htmlFor="tpl-mcp">
-                  MCP server
-                </label>
-                {mcpServers.some((s) => s.enabled) ? (
-                  <select
-                    id="tpl-mcp"
-                    className="input"
-                    value={useTarget.mcpServerId}
-                    onChange={(e) => {
-                      setUseTarget({ ...useTarget, mcpServerId: e.target.value });
-                    }}
-                  >
-                    <option value="">Choose later</option>
-                    {mcpServers
-                      .filter((s) => s.enabled)
-                      .map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
+                <span className="field-label">Saved connections and helpers</span>
+                <ul className="preview-checklist">
+                  {savedSteps.map((node) => {
+                    const target =
+                      node.type === 'agent'
+                        ? profiles.find((p) => p.id === node.config.agentProfileId)
+                        : enabledApps.find((s) => s.id === node.config.mcpServerId);
+                    return (
+                      <li key={node.id}>
+                        {node.label ?? node.id} ·{' '}
+                        {target?.name ??
+                          'Unavailable. Choose a replacement on the canvas.'}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+            {appSteps.length > 0 && (
+              <div className="field" role="group" aria-label="Connected apps">
+                <span className="field-label">Connected apps</span>
+                {enabledApps.length ? (
+                  <>
+                    <p className="field-hint">
+                      Check an app to list its tools. Choose the account for each step or
+                      finish setup later.
+                    </p>
+                    <div className="wizard-row">
+                      {enabledApps.map((app) => (
+                        <button
+                          key={app.id}
+                          type="button"
+                          className="btn btn-inline"
+                          disabled={checking !== null || creating}
+                          onClick={() => checkApp(app)}
+                        >
+                          {checking === app.id
+                            ? 'Checking…'
+                            : `${checkedApp(discovery, app) ? 'Recheck' : 'Check'} ${app.name}`}
+                        </button>
                       ))}
-                  </select>
+                    </div>
+                    {checking !== null && (
+                      <p className="field-hint" role="status">
+                        {recheckingSelection
+                          ? 'Rechecking a selected app. Clear its selection to finish setup later.'
+                          : 'Checking available tools. You can create the workflow now and connect the app later.'}
+                      </p>
+                    )}
+                    {checkMessage && (
+                      <p role="status" className="field-hint">
+                        {checkMessage}
+                      </p>
+                    )}
+                    {appSteps.map(({ node, index }) => (
+                      <StepAppPicker
+                        key={node.id}
+                        node={node}
+                        discovery={discovery}
+                        showStep
+                        busy={creating}
+                        value={appChoices.get(index) ?? ''}
+                        onChange={(value) => {
+                          setCreationError(null);
+                          setAppChoices((prior) => {
+                            const next = new Map(prior);
+                            if (value) next.set(index, value);
+                            else next.delete(index);
+                            return next;
+                          });
+                        }}
+                      />
+                    ))}
+                  </>
                 ) : (
                   <p className="field-hint">
-                    No MCP server yet: add one under Settings → Apps (MCP) → + New MCP
-                    server, then pick it on the step.
+                    Connect an app in Settings → Apps (MCP) or choose it on the canvas
+                    before running.
                   </p>
                 )}
                 {expectedSetups.length > 0 && (
@@ -653,52 +911,121 @@ export function TemplatesView(): React.JSX.Element {
                 </ul>
               </div>
             )}
+            {roleSteps.length > 0 &&
+              useRoleMap === undefined &&
+              (profileError ? (
+                <Notice inline variant="error">
+                  {profileError}{' '}
+                  <button className="btn btn-inline" type="button" onClick={loadProfiles}>
+                    Retry profiles
+                  </button>{' '}
+                  <button
+                    className="btn btn-inline"
+                    type="button"
+                    onClick={() => setUseRoleMap({})}
+                  >
+                    Choose manually
+                  </button>
+                </Notice>
+              ) : (
+                <p role="status" className="field-hint">
+                  Checking your profiles…
+                </p>
+              ))}
             {useRoleMap !== undefined && roleSteps.length > 0 && (
               <div className="field" role="group" aria-label="Profiles for this template">
                 <span className="field-label">Who does each kind of step</span>
-                {profiles.length === 0 ? (
+                {eligible.length === 0 ? (
                   <p className="field-hint">
-                    No agent profile yet: add one under Agents (the setup wizard makes one
-                    for each kind of work), then use this template.
+                    {isBriefing
+                      ? 'Choose a Claude Code profile in AI agents or use Motif · Local change report without AI.'
+                      : 'Add a profile in Settings → AI agents to use this template.'}{' '}
+                    <button
+                      className="btn btn-inline"
+                      type="button"
+                      onClick={() => setView('agents')}
+                    >
+                      Open AI agents
+                    </button>
                   </p>
                 ) : (
-                  roleSteps.map(({ role, steps }) => (
-                    <div key={role} className="role-pick">
-                      <label className="field-hint" htmlFor={`tpl-role-${role}`}>
-                        <strong>{roleLabel(role)}</strong> · {steps.join(', ')}
-                      </label>
-                      <select
-                        id={`tpl-role-${role}`}
-                        className="input"
-                        value={
-                          profiles.some((p) => p.id === useRoleMap[role])
-                            ? (useRoleMap[role] ?? '')
-                            : ''
-                        }
-                        onChange={(e) => {
-                          setUseRoleMap({ ...useRoleMap, [role]: e.target.value });
-                        }}
-                      >
-                        <option value="" disabled>
-                          Choose a profile…
-                        </option>
-                        {profiles.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {profileOptionLabel(p)}
-                            {profileInstalled(p, tools) === false
-                              ? ' — CLI not found here'
-                              : ''}
+                  roleSteps.map(({ role, steps }) => {
+                    const selected = eligible.find((p) => p.id === useRoleMap[role]);
+                    return (
+                      <div key={role} className="role-pick">
+                        <label className="field-hint" htmlFor={`tpl-role-${role}`}>
+                          <strong>{roleLabel(role)}</strong> · {steps.join(', ')}
+                        </label>
+                        <select
+                          id={`tpl-role-${role}`}
+                          className="input"
+                          value={selected?.id ?? ''}
+                          disabled={creating}
+                          onChange={(e) => {
+                            setCreationError(null);
+                            setUseRoleMap({ ...useRoleMap, [role]: e.target.value });
+                          }}
+                        >
+                          <option value="" disabled>
+                            Choose a profile…
                           </option>
-                        ))}
-                      </select>
-                    </div>
-                  ))
+                          {eligible.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {profileOptionLabel(p)}
+                              {profileInstalled(p, tools) === false
+                                ? ' — CLI not found here'
+                                : ''}
+                            </option>
+                          ))}
+                        </select>
+                        {selected?.bestFor && (
+                          <small className="field-hint">{selected.bestFor}</small>
+                        )}
+                        {selected && profilePreset(selected)?.textOnly && (
+                          <small className="field-hint">
+                            Text only. This helper can use pasted text and previous
+                            answers. Choose a different helper for files, web searches or
+                            commands.
+                          </small>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
                 <p className="field-hint">
-                  Any profile can do any kind of work: pick the CLI and model you want for
-                  each, and change a single step later on the canvas.
+                  {isBriefing
+                    ? 'Motif sends only the selected change report to a tool-free Claude Code session. The 24-hour allowance defaults to zero.'
+                    : 'Choose a helper with access to the tools its steps need. You can change individual steps on the canvas.'}
                 </p>
               </div>
+            )}
+            {optionalRepository && (
+              <details
+                className="preview-details field"
+                open={useTarget.template.workflow.defaults?.repoDir ? true : undefined}
+              >
+                <summary>
+                  Project folder ·{' '}
+                  {useTarget.repoDir.trim() || 'Use a separate workspace'}
+                </summary>
+                <DirPicker
+                  id="tpl-repo"
+                  label="Project folder (optional)"
+                  value={useTarget.repoDir}
+                  placeholder={
+                    workspaceRoot === null
+                      ? 'Blank: a new folder for this workflow'
+                      : `Blank: a new folder in ${workspaceRoot}`
+                  }
+                  onChange={(repoDir) => {
+                    setUseTarget({ ...useTarget, repoDir });
+                  }}
+                />
+                <p className="field-hint">
+                  Leave this blank for a separate workspace. Choose a folder if your AI
+                  needs to work with files there.
+                </p>
+              </details>
             )}
             {useRoleMap !== undefined && (
               <ToolGrantNotice
@@ -707,10 +1034,26 @@ export function TemplatesView(): React.JSX.Element {
                 style={{ marginBottom: 12 }}
               />
             )}
-            <div style={{ display: 'flex', gap: 8 }}>
+            {creationError && (
+              <div ref={errorBox} tabIndex={-1}>
+                <Notice inline variant="error">
+                  {creationError}
+                </Notice>
+              </div>
+            )}
+            {unassignedRoles.length > 0 && eligible.length > 0 && (
+              <p className="field-hint" role="status">
+                Choose a profile for{' '}
+                {unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')} to
+                continue.
+              </p>
+            )}
+            <div className="modal-actions">
               <button
                 className="btn btn-primary"
                 disabled={
+                  creating ||
+                  recheckingSelection ||
                   (needsRepository && useTarget.repoDir.trim() === '') ||
                   unassignedRoles.length > 0 ||
                   (useRoleMap === undefined && roleSteps.length > 0)
@@ -724,18 +1067,13 @@ export function TemplatesView(): React.JSX.Element {
                 }
                 onClick={instantiate}
               >
-                Create workflow
+                {creating ? 'Creating…' : 'Create workflow'}
               </button>
-              <button
-                className="btn btn-ghost"
-                onClick={() => {
-                  setUseTarget(null);
-                }}
-              >
+              <button className="btn btn-ghost" disabled={creating} onClick={closeUse}>
                 Cancel
               </button>
             </div>
-          </div>
+          </fieldset>
         </Modal>
       )}
       {ioModal !== null && (

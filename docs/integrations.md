@@ -38,7 +38,7 @@ executing untrusted branches.
 ## GitHub (`github` node, via `gh`)
 
 Uses your authenticated `gh`. Detected states: installed / authenticated /
-configured / unavailable / error (see Environment). Operations: PR-for-branch,
+configured / unavailable / error (see **Settings → Tools & folders**). Operations: PR-for-branch,
 list PRs, PR details/files/checks/comments, create PR (draft supported), and
 post comment. Reviewer requests currently need an explicit Command node using
 `gh pr edit --add-reviewer`; they are not a native GitHub node operation. Tolerant `--json` parsing: unknown fields ignored.
@@ -91,7 +91,7 @@ Nothing pushes or comments unless the workflow explicitly contains that node.
 
 ## Tickets (`ticket` node, Jira or Shortcut over MCP)
 
-Register an MCP server in Environment (command + args only — no secrets
+Register an MCP server in **Settings → Apps (MCP)** (command + args only — no secrets
 stored), then reference it with a key like `{{input.ticket}}`. The ticket is
 normalized (`key`, `title`, `description`, `acceptanceCriteria`, `status`,
 `url`, `labels`) into `ticket.*` prompt variables with a bounded context
@@ -136,7 +136,7 @@ schema asks for when it reads as one: `5` for a number, `true` for true/false,
 `["a","b"]` or a single value for a list, `{"key": 1}` for an object. Properties the
 schema allows as text, and values that do not read as the asked type, stay text.
 
-**Check server** (Environment, v0.2.0) checks one server when you click it: the
+**Settings → Apps (MCP) → Check server** checks one server when you click it: the
 program is found, it starts and completes the MCP handshake, it lists its tools, and
 the tools your saved workflows use on it are there (MCP steps' tools and the
 `jira_get_issue` or `stories-get-by-id` lookup Ticket steps call, of which one is
@@ -146,6 +146,37 @@ silent server is stopped after 45 seconds, and **Cancel check** stops it sooner.
 check proves the server answers and lists its tools, not that a tool works with your
 data or credentials.
 
+## Choose an app in a draft
+
+In setup, choose **Apps → + Connect an app**. You can also use
+**Settings → Apps (MCP) → + New MCP server**. Review the program and its
+access before connecting. Follow the preset’s sign-in instructions and
+check the tools the server offers.
+
+During generation, Orchevia checks up to four enabled servers in parallel
+and includes up to 100 tools per server in the draft context. In **Proposed
+steps**, choose a matching app for each new tool step. Ticket steps need
+Jira or Shortcut lookup. Choose the account you intend to use, even if only
+one appears. Refining an existing step preserves its connection.
+
+Open **Apps still to check** to retry a skipped or unavailable server
+without redrafting the workflow. If the server configuration changes,
+check it again. You can also save the workflow and finish setup in the
+editor before running.
+
+## Choose an app in a template
+
+In **Templates**, choose **Use template**. Under **Connected apps**, check
+an enabled app to see which steps it can handle. For example, in **Summarize
+a Web Page**, choose **Check Fetch web pages**, then select the account
+offering `fetch` for **Fetch the page**. Checking launches the configured
+server and lists tools. It does not fetch the page.
+
+Choose each app explicitly, even with a single connection. Saved assignments
+are listed separately. If an app changes before you save, review its updated
+settings and check it again. You can also leave the choice blank and complete
+setup on the canvas before running.
+
 ## Connection recipes
 
 Open **Settings → Apps (MCP) → + New MCP server** and pick a setup, or start from a blank
@@ -154,6 +185,8 @@ the `export` lines for your shell profile, checks which of those variables the
 running app can see (names only, never values), and lists tools you can call.
 Save the server, choose **Check server**, then select the server and one of its
 tools in an **MCP Tool** step. Jira and Shortcut also work in a **Ticket** step.
+
+![Saved MCP servers including Microsoft Learn and OpenAI Docs](./images/settings-apps.webp)
 
 The list leaves out setups you already saved (they are named under it, with
 **Add another one** for a second copy), and each saved server says which setup it
@@ -176,6 +209,12 @@ browser and keeps its tokens in `~/.mcp-auth`; a header such as
 `Authorization:Bearer ${STRIPE_AGENT_API_KEY}` holds only the variable name, and
 `mcp-remote` expands it. Setups with a placeholder (a folder, a repository or a
 project reference) cannot be saved until you replace it.
+
+For public documentation, [Microsoft Learn](https://github.com/MicrosoftDocs/mcp)
+and [OpenAI Docs](https://developers.openai.com/learn/docs-mcp) support read-only
+searches without a key or sign-in. Pass a `query` to `microsoft_docs_search` or
+`search_openai_docs`. The selected service receives your search text, so keep
+credentials, private code and personal data out of the query.
 
 | Category         | Setup               | Command                                                                                                   | Sign-in                                                                  |
 | ---------------- | ------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -222,6 +261,8 @@ project reference) cannot be saved until you replace it.
 |                  | AWS Knowledge       | `uvx fastmcp run https://knowledge-mcp.global.api.aws`                                                    | None                                                                     |
 |                  | Context7            | `npx -y @upstash/context7-mcp`                                                                            | Optional `CONTEXT7_API_KEY`                                              |
 |                  | Brave Search        | `npx -y @brave/brave-search-mcp-server --transport stdio`                                                 | `BRAVE_API_KEY`                                                          |
+|                  | Microsoft Learn     | `npx -y mcp-remote https://learn.microsoft.com/api/mcp`                                                   | None                                                                     |
+|                  | OpenAI Docs         | `npx -y mcp-remote https://developers.openai.com/mcp`                                                     | None                                                                     |
 |                  | Cloudflare Docs     | `npx -y mcp-remote https://docs.mcp.cloudflare.com/mcp`                                                   | None                                                                     |
 |                  | Playwright browser  | `npx -y @playwright/mcp@latest --headless --isolated`                                                     | None                                                                     |
 |                  | Exa search          | `npx -y mcp-remote https://mcp.exa.ai/mcp`                                                                | None (optional `EXA_API_KEY` header)                                     |
@@ -309,11 +350,13 @@ data. They need no repository; the Use dialog names the setup each expects.
 
 ## n8n import and export
 
-Workflows → **Import / Export** exports the open workflow as n8n workflow JSON or
+**Workflows → More → Import / Export** exports the open workflow as n8n workflow JSON or
 Orchevia Simple JSON, and imports either as a new workflow (laid out
 automatically). Templates → **Import JSON…** accepts n8n JSON too, and **Export
 JSON** offers both formats. Paste exported n8n JSON onto an n8n canvas (Ctrl+V or
 ⌘V), or save it as a `.json` file and use _Import from File_.
+
+![The n8n export preview lists conversion notes before copying the JSON](./images/n8n-export.webp)
 
 | Orchevia step        | n8n node                                      | Notes                                                                        |
 | -------------------- | --------------------------------------------- | ---------------------------------------------------------------------------- |

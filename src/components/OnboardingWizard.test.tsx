@@ -127,8 +127,9 @@ it('explains the CLI of each AI the person pays for', async () => {
   const codex = screen.getByRole('region', { name: 'ChatGPT: Codex' });
   expect(within(codex).getByText('npm install -g @openai/codex')).toBeInTheDocument();
   expect(within(codex).getByText(/Needs Node\.js/)).toBeInTheDocument();
+  expect(within(codex).getByRole('button', { name: 'Copy “codex login”' })).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'What does that mean for me?' }));
-  expect(screen.getByText(/No API keys, no extra bill/)).toBeInTheDocument();
+  expect(screen.getByText(/Check your plan/)).toBeInTheDocument();
 });
 
 it('sets up helpers and ready-made workflows for the work chosen', async () => {
@@ -788,4 +789,191 @@ it('marks this version as seen on first setup but not when setup runs again', as
   await user.click(screen.getByRole('button', { name: 'Skip setup' }));
   await waitFor(() => expect(again).toHaveBeenCalled());
   expect(await backend.getSetting(WHATS_NEW_SETTING)).toBe('0.6.0');
+});
+
+it('can start locally and never invents a provider if no AI was selected', async () => {
+  const backend = setup();
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Try a sample without AI' }));
+  expect(screen.getByRole('button', { name: 'Create and open it' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Draft a workflow' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  expect(screen.getByText(/No new AI helpers/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  await screen.findByRole('button', { name: 'Set up again' });
+  expect(await backend.listAgentProfiles()).toEqual([]);
+});
+it('finds another CLI, rechecks just tools and uses the chosen one even with a built-in installed', async () => {
+  const backend = setup({
+    tools: [{ id: 'claude', displayName: 'Claude Code', installed: true }],
+  });
+  const refresh = vi.spyOn(backend, 'detectTools').mockResolvedValue([
+    { id: 'cli-ollama', displayName: 'Ollama', installed: true },
+    { id: 'claude', displayName: 'Claude Code', installed: true },
+  ]);
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 3: Your AI' }));
+  const search = screen.getByRole('searchbox', { name: 'Find an AI tool' });
+  await user.type(search, 'ollama');
+  await user.click(screen.getByRole('button', { name: /^Ollama/ }));
+  expect(screen.getByText(/ollama.com\/install/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText(/Found 2 of 2/)).toBeVisible();
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: /Use for these helpers/ }),
+    'preset-ollama',
+  );
+  expect(screen.getByText('Notes to a Follow-up Email')).toBeVisible();
+  expect(screen.queryByText('Meeting Notes to Actions')).toBeNull();
+  await user.click(screen.getByText('What will each helper do?'));
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  await screen.findByRole('button', { name: 'Set up again' });
+  const made = await backend.listAgentProfiles();
+  expect(made.length).toBeGreaterThan(0);
+  expect(made.every((p) => p.executable === 'ollama')).toBe(true);
+  expect(made.map((p) => p.role).sort()).toEqual(['workflowGenerator', 'writer']);
+  const followUp = (await backend.listWorkflows()).find(
+    (w) => w.name === 'Notes to a Follow-up Email',
+  );
+  expect(
+    followUp?.definition.nodes.find((n) => n.type === 'agent')?.config.agentProfileId,
+  ).toBe(made.find((p) => p.role === 'writer')?.id);
+  await user.click(screen.getByRole('button', { name: 'Set up again' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Set up again' })).toBeEnabled(),
+  );
+  expect(await backend.listAgentProfiles()).toHaveLength(made.length);
+  await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
+  await user.click(screen.getByRole('button', { name: /Try meeting notes/ }));
+  await user.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  await waitFor(() =>
+    expect(useAppStore.getState().pendingIntent).toMatchObject({
+      kind: 'generate',
+      profileId: made.find((p) => p.role === 'workflowGenerator')?.id,
+    }),
+  );
+  useAppStore.setState({ pendingIntent: null });
+});
+
+it.each(['untouched', 'toggled', 'deselected'])(
+  'uses the saved Writer only on a selected tool (%s)',
+  async (choice) => {
+    const backend = setup({
+      tools: [
+        { id: 'claude', displayName: 'Claude Code', installed: true },
+        { id: 'opencode', displayName: 'OpenCode', installed: true },
+      ],
+    });
+    const saved = await backend.saveAgentProfile({
+      ...createDefaultProfile('opencode'),
+      role: 'writer',
+      name: 'My writer',
+    });
+    useAppStore.setState({ profiles: [saved] });
+    await backend.savePreference({
+      key: 'role.writer.profile',
+      scope: '*',
+      enabled: true,
+      source: 'manual',
+      value: saved.id,
+      note: '',
+    });
+    render(<OnboardingWizard onClose={() => {}} />);
+    const user = userEvent.setup();
+    if (choice !== 'untouched') {
+      await user.click(screen.getByRole('button', { name: 'Step 3: Your AI' }));
+      const tool = screen.getByRole('button', { name: /^OpenCode/ });
+      await user.click(tool);
+      if (choice === 'toggled')
+        await user.click(screen.getByRole('button', { name: /^OpenCode/ }));
+    }
+    await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+    await user.click(screen.getByRole('button', { name: 'Set it up' }));
+    await screen.findByRole('button', { name: 'Set up again' });
+    const savedFlow = (await backend.listWorkflows()).find(
+      (w) => w.name === 'Notes to a Follow-up Email',
+    );
+    const writer = savedFlow?.definition.nodes.find((n) => n.type === 'agent')?.config
+      .agentProfileId;
+    if (choice === 'deselected') {
+      expect(
+        (await backend.listAgentProfiles()).find((p) => p.id === writer)?.adapter,
+      ).toBe('claude');
+    } else {
+      expect(writer).toBe(saved.id);
+    }
+  },
+);
+it('lets someone with another profile draft when their preferred tool needs installing', async () => {
+  const backend = setup({
+    tools: [
+      { id: 'cli-ollama', displayName: 'Ollama', installed: false },
+      { id: 'codex', displayName: 'Codex', installed: true },
+    ],
+  });
+  const saved = await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    name: 'Already here',
+  });
+  useAppStore.setState({ profiles: [saved] });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 3: Your AI' }));
+  await user.type(screen.getByRole('searchbox', { name: 'Find an AI tool' }), 'Ollama');
+  await user.click(screen.getByRole('button', { name: /^Ollama/ }));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: /Use for these helpers/ }),
+    'preset-ollama',
+  );
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  await screen.findByRole('button', { name: 'Set up again' });
+  await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
+  expect(screen.getByText(/Choose another helper/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: /Try meeting notes/ }));
+  await user.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  await waitFor(() =>
+    expect(useAppStore.getState().pendingIntent?.kind).toBe('generate'),
+  );
+  expect(useAppStore.getState().pendingIntent).not.toHaveProperty('profileId');
+  useAppStore.setState({ pendingIntent: null });
+});
+
+it('reuses a pinned Ollama Writer with its configured model when the preset is selected', async () => {
+  const backend = setup({
+    tools: [
+      { id: 'claude', displayName: 'Claude Code', installed: true },
+      { id: 'cli-ollama', displayName: 'Ollama', installed: true },
+    ],
+  });
+  const saved = await backend.saveAgentProfile({
+    ...createDefaultProfile('custom'),
+    name: 'Local writer',
+    role: 'writer',
+    executable: '/usr/local/bin/ollama',
+    extraArgs: ['run', 'my-model'],
+  });
+  useAppStore.setState({ profiles: [saved] });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: /Use for these helpers/ }),
+    'preset-ollama',
+  );
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  await screen.findByRole('button', { name: 'Set up again' });
+  expect((await backend.listAgentProfiles()).filter((p) => p.role === 'writer')).toEqual([
+    saved,
+  ]);
+  const workflow = (await backend.listWorkflows()).find(
+    (w) => w.name === 'Notes to a Follow-up Email',
+  );
+  expect(
+    workflow?.definition.nodes.find((n) => n.type === 'agent')?.config.agentProfileId,
+  ).toBe(saved.id);
 });

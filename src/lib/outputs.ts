@@ -14,20 +14,19 @@ export interface RunFile {
   size: number;
   modifiedAt: string;
   kind: RunFileKind;
-  /** Hidden in the default Files view and available in Show all files. */
-  internal?: boolean;
 }
 
-/** Files returned per group, matching the desktop app's `MAX_FILES_PER_GROUP`. */
-export const MAX_RUN_FILES_PER_GROUP = 300;
+/** Per-run output and preview limits, matching the desktop app. */
+export const MAX_RUN_FILES = 300;
+export const MAX_TEXT_BYTES = 512 * 1024;
+export const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 
 export interface RunFiles {
   folders: string[];
   files: RunFile[];
-  /** More files changed than are listed, or the walk stopped early. */
   truncated: boolean;
-  /** The default view was limited by the output cap or scan budget. */
-  outputsTruncated?: boolean;
+  /** Named results that could not be verified when the run finished. */
+  missing?: string[];
 }
 
 export interface RunFilePreview {
@@ -41,25 +40,252 @@ export interface RunFilePreview {
   truncated: boolean;
 }
 
-function inOutputFolder(folder: string, relPath: string): boolean {
-  const parts = relPath
-    .toLowerCase()
-    .split(/[/\\]/)
-    .filter((part) => part && part !== '.');
-  const root = folder.toLowerCase().split(/[/\\]/).filter(Boolean).pop();
-  return root === 'outputs' || (parts.length > 1 && parts[0] === 'outputs');
+/** Narrow destination grammar shared with Rust requested_paths. */
+function fileToken(name: string): boolean {
+  return /\.[a-z0-9]{1,16}$/i.test(name) && !/[$}{*?:\\\0\n\r]/.test(name);
 }
 
-/** The default-view filter. Mirrors Rust `outputs::internal_file`. */
-export function isInternalRunFile(
-  folder: string,
-  relPath: string,
-  runFolder = folder,
-  runPath = relPath,
-): boolean {
-  if (inOutputFolder(folder, relPath) || inOutputFolder(runFolder, runPath)) return false;
-  const name = relPath.toLowerCase().split(/[/\\]/).pop() ?? '';
-  return name === 'queue.json' || (name.length > 4 && name.endsWith('.log'));
+function declaredPath(name: string): boolean {
+  return fileToken(name) || (name.length <= 1024 && /^[\p{L}\p{N}/._-]+$/u.test(name));
+}
+
+export function requestedRunPaths(prompt: string): string[] {
+  const paths: string[] = [];
+  let writing = false;
+  let destination = false;
+  let negated = false;
+  let conditional = false;
+  let checking = false;
+  const words = prompt.match(/\S+/g) ?? [];
+  for (let i = 0; i < words.length; i += 1) {
+    let token = words[i] ?? '';
+    const quote = token[0] ?? '';
+    if (/^['"`]$/.test(quote)) {
+      while (
+        !token.slice(1).includes(quote) &&
+        token.length < 1024 &&
+        i + 1 < words.length
+      ) {
+        i += 1;
+        token += ' ' + (words[i] ?? '');
+      }
+    }
+    const name = token
+      .replace(/^['"`*,:;()]+|['"`*,:;()]+$/g, '')
+      .replace(/\.+$/, '')
+      .replace(/^['"`]+|['"`]+$/g, '');
+    const word = name.toLowerCase();
+    const sentenceEnd = /[.;!?]$/.test(token);
+    if (word === 'if' || word === 'unless') {
+      conditional ||= !checking;
+      writing = false;
+    } else if (["don't", 'never', 'avoid', 'not', 'without', 'no'].includes(word)) {
+      negated = true;
+      writing = false;
+    } else if (
+      [
+        'write',
+        'save',
+        'draw',
+        'render',
+        'create',
+        'generate',
+        'export',
+        'deliver',
+        'return',
+        'produce',
+        'capture',
+        'provide',
+        'make',
+        'update',
+        'append',
+      ].includes(word)
+    ) {
+      writing = !negated && !conditional;
+      destination = writing;
+    } else if (word === 'copy') {
+      writing =
+        !negated &&
+        !conditional &&
+        words.slice(i + 1, i + 4).join(' ') === 'each generated image';
+      destination = false;
+    } else if (
+      [
+        'read',
+        'open',
+        'check',
+        'review',
+        'use',
+        'using',
+        'scratch',
+        'temporary',
+        'intermediate',
+        'internal',
+        'debug',
+      ].includes(word)
+    ) {
+      writing = false;
+    } else if (word === 'in' && !['as', 'into'].includes(words[i + 2] ?? '')) {
+      destination = writing;
+    } else if (['as', 'named', 'to', 'into', 'called'].includes(word)) {
+      destination = writing;
+    } else if (!['and', 'then', 'only', 'file', 'files', 'a', 'the'].includes(word)) {
+      if (
+        writing &&
+        destination &&
+        fileToken(name) &&
+        !['next.js', 'node.js', 'e.g', 'i.e'].includes(word) &&
+        !/\.\d+$/.test(word)
+      ) {
+        const suffix = words
+          .slice(i + 1, i + 4)
+          .join(' ')
+          .toLowerCase();
+        if (
+          sentenceEnd ||
+          ![
+            'if ',
+            'unless ',
+            'for internal ',
+            'as scratch',
+            'as a temporary',
+            'as an intermediate',
+            'for debugging',
+            'as input',
+          ].some((cue) => suffix.startsWith(cue))
+        )
+          paths.push(name);
+      } else destination = false;
+    }
+    checking =
+      ['check', 'verify', 'see', 'determine'].includes(word) && !/[.;!?,]$/.test(token);
+    if (sentenceEnd) {
+      writing = false;
+      negated = false;
+      conditional = false;
+    } else if (token.endsWith(',') || word === 'then') negated = false;
+  }
+  return paths;
+}
+
+/** Optional numbered outputs declared by older image and chart templates. */
+export function creatorSeries(prompt: string, count: number): string[] {
+  if (!prompt.includes('end by listing the files you wrote')) return [];
+  const names: string[] = [];
+  for (const [prefix, ext, limit] of [
+    ['image', 'png', Math.min(count, 4)],
+    ['image', 'svg', Math.min(count, 4)],
+    ['chart', 'png', 3],
+  ] as const) {
+    if (!prompt.includes(`${prefix}-1.${ext}, ${prefix}-2.${ext} and so on`)) continue;
+    for (let n = 1; n <= limit; n++) names.push(`${prefix}-${String(n)}.${ext}`);
+  }
+  return names;
+}
+
+/** Explicit result records, without searching arbitrary CLI activity for files. */
+export function returnedRunPaths(
+  stdout: string,
+  metadata: unknown,
+  creator: boolean,
+): string[] {
+  const paths: string[] = [];
+  const collect = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return;
+    for (const key of [
+      'outputs',
+      'outputFiles',
+      'deliverables',
+      'evidence',
+      'outputPath',
+      'outputFile',
+    ]) {
+      const entries = (value as Record<string, unknown>)[key];
+      const list: unknown[] = Array.isArray(entries) ? entries : [entries];
+      for (const item of list) {
+        const path =
+          item !== null && typeof item === 'object' && 'path' in item ? item.path : item;
+        if (typeof path === 'string' && declaredPath(path)) paths.push(path);
+      }
+    }
+  };
+  collect(metadata);
+  try {
+    collect(JSON.parse(stdout));
+    return paths;
+  } catch {
+    // A text report can mark returned paths on their own lines.
+  }
+  const soleLine = !stdout.trim().includes('\n');
+  let fenced = false;
+  for (const raw of stdout.split('\n')) {
+    const line = raw.trim().replace(/^[-* ]+/, '');
+    if (line.startsWith('```')) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || line.length > 1024) continue;
+    const marker = /^(?:output|deliverable|evidence|output file)\**:(.*)$/i.exec(
+      line,
+    )?.[1];
+    const result =
+      marker ??
+      (creator || soleLine || line.startsWith('Wrote cuts/')
+        ? /^(?:Wrote|Saved) (.*)$/.exec(line)?.[1]
+        : undefined) ??
+      (creator && (!line.includes(' ') || line.startsWith('`') || line.startsWith('['))
+        ? line
+        : undefined);
+    if (result === undefined) continue;
+    const clean = result
+      .replace(/^[ *"'`]+|[ *"'`]+$/g, '')
+      .replace(/\.+$/, '')
+      .replace(/^`+|`+$/g, '');
+    const path = /\]\((.+)\)$/.exec(clean)?.[1] ?? clean;
+    if (fileToken(path) || (marker !== undefined && declaredPath(path))) paths.push(path);
+  }
+  return paths;
+}
+
+/** Literal command destinations the mock can simulate without executing a shell. */
+export function commandRunPaths(args: string[], runId: string): string[] {
+  const messages: string[] = [];
+  const named: string[] = [];
+  const scoped: string[] = [];
+  for (const [index, arg] of args.entries()) {
+    const previous = args[index - 1] ?? '';
+    const direct = arg.startsWith('--output=')
+      ? arg.slice(9)
+      : previous === '--output' || (previous === '-o' && arg.startsWith('outputs/'))
+        ? arg
+        : undefined;
+    if (direct !== undefined && declaredPath(direct)) named.push(direct);
+    const script = /^-.*c$/.test(previous);
+    if (script) {
+      for (const match of arg.matchAll(
+        /\becho\s+["']?((?:Output:|Deliverable:|Evidence:|Wrote |Saved )[^\n;'"]+)/gi,
+      )) {
+        messages.push(match[1] ?? '');
+      }
+    }
+    const words = arg.split(/\s+/);
+    for (const [i, word] of words.entries()) {
+      const file = word.replace(/^["';]+|["';]+$/g, '');
+      if (!fileToken(file)) continue;
+      if (file.startsWith(`outputs/${runId}/`)) scoped.push(file);
+      else if (
+        script &&
+        ['>', '>>', '--output', '-o'].includes(words[i - 1] ?? '') &&
+        file.startsWith('outputs/')
+      )
+        named.push(file);
+    }
+  }
+  const reported = returnedRunPaths(messages.join('\n'), {}, false);
+  return [
+    ...scoped,
+    ...(reported.length === 0 && scoped.length === 0 ? named : reported),
+  ];
 }
 
 /**
@@ -125,7 +351,7 @@ assign('pdf', 'pdf');
 assign('markdown', 'md markdown mdx');
 assign(
   'text',
-  'txt csv tsv json jsonl yaml yml toml xml html htm css js mjs ts tsx jsx py rs go rb java kt swift c h cpp sh sql log ini cfg conf srt vtt tex rst adoc php vue svelte',
+  'patch diff txt csv tsv json jsonl yaml yml toml xml html htm css js mjs ts tsx jsx py rs go rb java kt swift c h cpp sh sql log ini cfg conf srt vtt tex rst adoc php vue svelte',
 );
 assign('document', 'docx doc xlsx xls pptx ppt odt ods odp rtf epub key pages numbers');
 
@@ -147,12 +373,17 @@ const SKIPPED_DIRS = new Set([
   'venv',
   '__pycache__',
   'coverage',
-  'Pods',
-  'DerivedData',
+  'pods',
+  'deriveddata',
   'htmlcov',
   '_build',
   'playwright-report',
   'storybook-static',
+  'inputs',
+  'scratch',
+  'cache',
+  'tmp',
+  'temp',
 ]);
 /** Lock files package managers rewrite on every install. */
 const LOCK_FILES = new Set([
@@ -188,20 +419,22 @@ const SCRATCH_EXTENSIONS = new Set([
 ]);
 const SYSTEM_FILES = new Set(['thumbs.db', 'desktop.ini']);
 
-/**
- * Whether a changed file is worth listing, by its path inside the run
- * folder: nothing hidden or in a dependency or build folder, no copy of your
- * own file in `inputs/`, no lock file and no scratch leftover. Mirrors Rust
- * `outputs::listed`. In a Git repository the desktop app also leaves out files
- * that match the last commit and ignored files that are not documents, media
- * or reports (Rust `outputs::kept_by_git`); the mock has no Git.
- */
+/** Safe relative paths for named outputs. Bare repositories without the
+ * .git suffix require a real filesystem and are checked in Rust. */
 export function isListedRunFile(relPath: string): boolean {
+  if (relPath.startsWith('/') || relPath.includes('\\')) return false;
   const parts = relPath.split('/').filter((part) => part !== '' && part !== '.');
   const name = parts.pop();
   if (name === undefined || name.startsWith('.')) return false;
-  if (parts.some((dir) => dir.startsWith('.') || SKIPPED_DIRS.has(dir))) return false;
-  if (parts[0] === 'inputs') return false;
+  if (
+    parts.some(
+      (dir) =>
+        dir.startsWith('.') ||
+        dir.toLowerCase().endsWith('.git') ||
+        SKIPPED_DIRS.has(dir.toLowerCase()),
+    )
+  )
+    return false;
   if (
     LOCK_FILES.has(name) ||
     SYSTEM_FILES.has(name.toLowerCase()) ||

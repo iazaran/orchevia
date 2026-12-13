@@ -68,10 +68,47 @@ Check that the run waits after printing `Hello from Orchevia`, succeeds after
 **Approve & continue**, and shows `Approval received` when you select
 **Open full report** above the Report preview.
 
-**Run files.** In an isolated workflow folder, write a CSV, `queue.json`,
-`report.log`, and `outputs/report.log` during a run. Check that **Files** shows
-the CSV and `outputs/report.log`. Choose **Show all files**, open the preview for
-`report.log`, then choose **Show fewer files** to return to the default gallery.
+**Personal setup and draft review.** Start with no tools selected and
+confirm setup adds no AI profiles. Select a CLI in **Your AI**, install and
+sign in separately, then use **Check again**. Verify a helper with **Check
+setup**. Try **Notes to a Follow-up Email** with fictional notes and check
+the step response. Name a writer in a new draft, switch profiles and verify
+the selection in the saved workflow. With one unrelated app connected,
+confirm that a ticket step stays unassigned. Refine a workflow, check
+the helper changes and choose **Edit request**. Cancel and open a new goal.
+Confirm that prior inputs, folder and branch are absent.
+
+**Template handoff.** Search for a fictional task with no matches. Choose
+**Draft from this search** and check that the goal is editable and generation
+has not started. At 960 × 660, open a template, reach all setup controls with
+the keyboard and check that the action buttons stay visible. Hide the minimap,
+reopen the workflow and show the minimap again.
+
+**Run files.** In a disposable step folder, create `summary.json` and print
+`Output: summary.json` on a line of its own. During the run also make a
+clipboard screenshot, a queue file, scratch patches and a bare Git clone.
+Only the JSON should appear. Verify its preview and the bytes of **Save a copy**.
+Repeat with an explicitly returned PNG and patch. With many files, **Show all
+outputs** must still omit every incidental file. An unrelated file by itself
+should leave Activity next to the report. Try an older named deliverable too.
+
+**Reports and timing.** Try a Command report with two review links, one confirmed
+and one awaiting verification. Even on a successful run, the next action for
+the second stays visible. Compare the full report, copy and export with stdout.
+Follow overlapping steps, a retry, an approval and a skipped branch using the
+keyboard. Switch from **Activity** to **Timing** and compare durations and links.
+
+**Settings and automation.** At 960 × 660 and desktop width, try light, dark
+and reduced motion. Search for a profile, a missing CLI and a new install.
+Check setup, plan navigation and the speed selector without changing global
+CLI settings. Check both New actions below the tabs. Resize the page. Ordinary
+cards should align and each Risks disclosure should follow its own schedule.
+Test a saved override, reset, a changed required choice and a watcher PR value.
+
+**Change reports.** Follow [Motif](scheduling.md#motif-change-reports). Check
+a manual and an hourly report, one change, an unchanged run, revoked access,
+and sleep then resume with both missed-run policies. With a test CLI, choose
+one summary per day and confirm another change only produces a local report.
 
 **Local generation.** Generate a workflow from a one-line goal with each CLI and the
 repository selected. At 960 × 600, confirm **Proposed steps** starts expanded and
@@ -94,14 +131,14 @@ feedback after the push started and check that it reads _Arrived after publishin
 Quit Orchevia during a feedback check, reopen it, and check that the run failed, the
 feedback reads _Not processed_, and **Recover failed run** carries it over.
 
-**MCP server check (v0.2.0).** In Environment, **Check server** on a working server
+**MCP server check (v0.2.0).** In **Settings → Apps (MCP)**, **Check server** on a working server
 lists its tools; on a server whose command is wrong it fails at _Program found_ or
 _Starts and completes the MCP handshake_ with the server's error output. Check that
 no MCP process is left afterwards (`ps -ef | grep <server>`).
 
 **Approvals.** Run a workflow with an approval step. The run pauses; approve once
 and reject once. Approving continues the run, rejecting fails it, and both show in
-the run's timeline.
+the run’s **Activity** and **Timing** views.
 
 **New CLI profiles (v0.3.0).** For Muse Code (`muse`), Antigravity (`agy`), Gemini
 CLI (`gemini`), and OpenCode (`opencode`), record the installed version and run
@@ -132,8 +169,10 @@ left from that run.
 
 **MCP setups and templates (v0.3.1).** In **Settings → Apps (MCP) → + New MCP server**, set up
 Fetch web pages (no account), save it and choose **Check server**: it starts and
-lists `fetch`. Run **Templates → Summarize a Web Page** with a public changelog URL
-and a planning profile; the brief cites the page. With your own accounts, repeat the
+lists `fetch`. In **Templates → Summarize a Web Page**, confirm that no app
+is preselected. Check Fetch, choose it for **Fetch the page** and choose a
+planning profile. Create the workflow and run it with a public changelog URL.
+The brief should cite the page. With your own accounts, repeat the
 check for Google Workspace (the first tool call opens Google sign-in) and Slack, then
 run **Slack Channel Digest** on a channel the token can read.
 

@@ -8,7 +8,8 @@
 
 use crate::db::SqliteDb;
 use crate::github::{PrComment, PullRequest};
-use crate::schedule::{CheckWindow, ScheduleDecision, Watcher, WatcherKind};
+use crate::schedule::{CheckWindow, Schedule, ScheduleDecision, Watcher, WatcherKind};
+use crate::workflow::Workflow;
 use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -145,6 +146,130 @@ pub fn next_wait_for(
     std::time::Duration::from_secs(wait_secs.clamp(1, MAX_CHECK_WAIT_SECS))
 }
 
+/// Trigger data wins over both workflow defaults and saved overrides. At
+/// watcher setup, GitHub has not supplied the revision yet. Only those fields
+/// wait until dispatch for validation.
+fn automation_inputs(
+    workflow: &Workflow,
+    overrides: &HashMap<String, String>,
+    mut trigger: HashMap<String, String>,
+    pending: &[&str],
+) -> Result<HashMap<String, String>, String> {
+    let declared = workflow
+        .inputs
+        .iter()
+        .filter(|field| !pending.contains(&field.name.as_str()));
+    for field in declared.clone() {
+        if let Some(value) = overrides.get(&field.name) {
+            trigger
+                .entry(field.name.clone())
+                .or_insert_with(|| value.clone());
+        }
+    }
+    let (values, issues) = crate::engine::Engine::resolve_run_inputs(declared, &trigger, false);
+    if let Some(issue) = issues.first() {
+        return Err(format!(
+            "{} Edit the automation or update the workflow.",
+            issue.message
+        ));
+    }
+    if crate::motif::enabled(workflow) {
+        crate::motif::validate(workflow, &values)?;
+    }
+    Ok(values)
+}
+
+/// The editor, Run now, and timer use the same current workflow and trust gate.
+pub fn schedule_inputs(
+    db: &SqliteDb,
+    schedule: &Schedule,
+    manual: bool,
+) -> Result<HashMap<String, String>, String> {
+    let workflow = db
+        .get_workflow(&schedule.workflow_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Unknown workflow '{}'.", schedule.workflow_id))?
+        .definition;
+    schedule_inputs_for_definition(db, &workflow, schedule, manual)
+}
+
+fn schedule_inputs_for_definition(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    schedule: &Schedule,
+    manual: bool,
+) -> Result<HashMap<String, String>, String> {
+    let profiles = db
+        .list_effective_agent_profiles()
+        .map_err(|e| e.to_string())?;
+    crate::trust::may_enable_schedule(workflow, &profiles, schedule.trusted)?;
+    automation_inputs(
+        workflow,
+        &schedule.inputs,
+        HashMap::from([
+            ("automationKind".into(), "schedule".into()),
+            ("automationId".into(), schedule.id.clone()),
+            (
+                "automationTrigger".into(),
+                if manual { "manual" } else { "scheduled" }.into(),
+            ),
+        ]),
+        &[],
+    )
+}
+
+/// Recheck the exact definition about to start. A save between preflight
+/// and admission must not leak a removed input or bypass updated trust.
+pub fn validate_dispatch_inputs(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    inputs: &HashMap<String, String>,
+) -> Result<(), String> {
+    let Some(kind) = inputs.get("automationKind") else {
+        return Ok(());
+    };
+    let id = inputs
+        .get("automationId")
+        .ok_or("Automation dispatch needs automationId.")?;
+    let expected = match kind.as_str() {
+        "schedule" => {
+            let manual = inputs
+                .get("automationTrigger")
+                .is_some_and(|value| value == "manual");
+            let schedule = db
+                .get_schedule(id)
+                .map_err(|e| e.to_string())?
+                .ok_or("Schedule was removed during dispatch.")?;
+            if (!manual && !schedule.enabled) || schedule.workflow_id != workflow.id {
+                return Err("Schedule was paused or changed during dispatch.".into());
+            }
+            schedule_inputs_for_definition(db, workflow, &schedule, manual)?
+        }
+        "watcher" => {
+            let watcher = db
+                .get_watcher(id)
+                .map_err(|e| e.to_string())?
+                .ok_or("Watcher was removed during dispatch.")?;
+            if !watcher.enabled
+                || watcher.workflow_id != workflow.id
+                || inputs.get("repoDir") != Some(&watcher.repo_dir)
+            {
+                return Err("Watcher was disabled or changed during dispatch.".into());
+            }
+            validate_watcher_definition(db, workflow, &watcher)?;
+            watcher_inputs(workflow, &watcher, Some(inputs))?
+        }
+        _ => return Err("Unknown automation kind.".into()),
+    };
+    if expected != *inputs {
+        return Err(
+            "Automation inputs changed during dispatch. Review the automation and try again."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// Save a schedule from the editor or a card switch. It is normalized against
 /// the stored row (`Schedule::prepare_save`) and written only if that row did
 /// not change meanwhile (retried), so a save racing the scheduler never puts
@@ -169,6 +294,9 @@ pub fn save_schedule(
         let errors = prepared.validate();
         if !errors.is_empty() {
             return Err(format!("Invalid schedule: {}", errors.join("; ")));
+        }
+        if prepared.enabled {
+            schedule_inputs(db, &prepared, false)?;
         }
         let saved = match &previous {
             None => db.upsert_schedule(&prepared).map(|()| true),
@@ -327,41 +455,27 @@ impl Scheduler {
                         self.record_schedule(&before, &schedule, false);
                         continue;
                     }
-                    // Trust gate: re-check risk at fire time (workflow may
-                    // have changed since the schedule was enabled).
-                    let trust = match self.db.get_workflow(&schedule.workflow_id) {
-                        Ok(Some(wf)) => match self.db.list_effective_agent_profiles() {
-                            Ok(profiles) => crate::trust::may_enable_schedule(
-                                &wf.definition,
-                                &profiles,
-                                schedule.trusted,
-                            ),
-                            Err(e) => Err(e.to_string()),
-                        },
-                        Ok(None) => Err(format!(
-                            "Workflow '{}' no longer exists.",
-                            schedule.workflow_id
-                        )),
-                        Err(e) => Err(e.to_string()),
-                    };
-                    if let Err(message) = trust {
-                        // This slot cannot run: move on, and notify once per
-                        // change instead of on every check.
-                        schedule.next_run_at = next;
-                        schedule.deferred_slot = None;
-                        schedule.last_status = Some(format!("blocked: {message}"));
-                        let changed = before.last_status != schedule.last_status;
-                        self.record_schedule(&before, &schedule, false);
-                        if changed {
-                            self.notify(
-                                "schedule-blocked",
-                                "Scheduled run blocked",
-                                &format!("Schedule '{}': {message}", schedule.name),
-                                None,
-                            );
+                    let inputs = match schedule_inputs(&self.db, &schedule, false) {
+                        Ok(inputs) => inputs,
+                        Err(message) => {
+                            // This slot cannot run: move on, and notify once per
+                            // change instead of on every check.
+                            schedule.next_run_at = next;
+                            schedule.deferred_slot = None;
+                            schedule.last_status = Some(format!("blocked: {message}"));
+                            let changed = before.last_status != schedule.last_status;
+                            self.record_schedule(&before, &schedule, false);
+                            if changed {
+                                self.notify(
+                                    "schedule-blocked",
+                                    "Scheduled run blocked",
+                                    &format!("Schedule '{}': {message}", schedule.name),
+                                    None,
+                                );
+                            }
+                            continue;
                         }
-                        continue;
-                    }
+                    };
                     if self.overlaps(&schedule.workflow_id, None).unwrap_or(true) {
                         defer(&mut schedule, "workflow already active");
                         self.record_schedule(&before, &schedule, false);
@@ -372,10 +486,6 @@ impl Scheduler {
                         self.record_schedule(&before, &schedule, false);
                         continue;
                     }
-                    let inputs = HashMap::from([
-                        ("automationKind".into(), "schedule".into()),
-                        ("automationId".into(), schedule.id.clone()),
-                    ]);
                     match starter.start_workflow_run(&schedule.workflow_id, &inputs) {
                         Ok(run_id) => {
                             *budget -= 1;
@@ -549,6 +659,8 @@ impl Scheduler {
         if !watcher.enabled {
             return Ok((WatcherAction::Quiet, "quiet".to_string()));
         }
+        // Invalid input or repository edits should surface before contacting GitHub.
+        validate_watcher_workflow(&self.db, watcher)?;
         let runner = crate::github::GhRunner::default();
         // Auth once for own-login filtering (bot-loop guard).
         let auth = crate::github::auth_status(&runner);
@@ -594,10 +706,10 @@ impl Scheduler {
                         {
                             continue;
                         }
-                        let mut inputs = watcher_inputs(watcher);
+                        let mut inputs = HashMap::new();
                         inputs.insert("prNumber".into(), pr.number.to_string());
                         inputs.insert("prHeadSha".into(), pr.head_sha.clone());
-                        let run = starter.start_workflow_run(&watcher.workflow_id, &inputs)?;
+                        let run = self.start_watcher(starter, watcher, inputs)?;
                         *budget -= 1;
                         let revision = HashMap::from([(pr.number, pr.head_sha.clone())]);
                         // Persist each accepted dispatch immediately; a later failure
@@ -611,7 +723,7 @@ impl Scheduler {
                     && !self.overlaps(&watcher.workflow_id, None)?
                     && self.refresh_budget(budget)?
                 {
-                    let mut inputs = watcher_inputs(watcher);
+                    let mut inputs = HashMap::new();
                     inputs.insert(
                         "prNumbers".into(),
                         fresh
@@ -630,7 +742,7 @@ impl Scheduler {
                         )
                         .map_err(|e| e.to_string())?,
                     );
-                    let run = starter.start_workflow_run(&watcher.workflow_id, &inputs)?;
+                    let run = self.start_watcher(starter, watcher, inputs)?;
                     *budget -= 1;
                     shas.extend(fresh.iter().map(|pr| (pr.number, pr.head_sha.clone())));
                     self.remember_shas(watcher, &shas);
@@ -679,7 +791,7 @@ impl Scheduler {
                     if !changed {
                         return Ok((WatcherAction::Quiet, "quiet".to_string()));
                     }
-                    let mut inputs = watcher_inputs(watcher);
+                    let mut inputs = HashMap::new();
                     inputs.insert("prNumber".to_string(), number.to_string());
                     inputs.insert("prHeadSha".to_string(), pr.head_sha.clone());
                     if !self.watcher_current(watcher)? || !self.refresh_budget(budget)? {
@@ -689,7 +801,7 @@ impl Scheduler {
                                 .into(),
                         ));
                     }
-                    let run_id = starter.start_workflow_run(&watcher.workflow_id, &inputs)?;
+                    let run_id = self.start_watcher(starter, watcher, inputs)?;
                     *budget -= 1;
                     let mut shas = HashMap::new();
                     shas.insert(number, pr.head_sha.clone());
@@ -719,7 +831,7 @@ impl Scheduler {
                 if fresh.is_empty() && !changed {
                     return Ok((WatcherAction::Quiet, "quiet".to_string()));
                 }
-                let mut inputs = watcher_inputs(watcher);
+                let mut inputs = HashMap::new();
                 inputs.insert("prNumber".to_string(), number.to_string());
                 inputs.insert("prHeadSha".to_string(), pr.head_sha.clone());
                 inputs.insert("feedbackCount".to_string(), fresh.len().to_string());
@@ -729,7 +841,7 @@ impl Scheduler {
                         "deferred: watcher disabled, removed or scope changed during check".into(),
                     ));
                 }
-                let run_id = starter.start_workflow_run(&watcher.workflow_id, &inputs)?;
+                let run_id = self.start_watcher(starter, watcher, inputs)?;
                 *budget -= 1;
                 let mut shas = HashMap::new();
                 shas.insert(number, pr.head_sha.clone());
@@ -764,11 +876,26 @@ impl Scheduler {
             .db
             .get_watcher(&watcher.id)
             .map_err(|e| e.to_string())?;
-        if !current.is_some_and(|current| current.enabled && current.same_scope(watcher)) {
-            return Ok(false);
-        }
-        validate_watcher_workflow(&self.db, watcher)?;
-        Ok(true)
+        Ok(current.is_some_and(|current| {
+            current.enabled && current.same_scope(watcher) && current.inputs == watcher.inputs
+        }))
+    }
+
+    fn start_watcher(
+        &self,
+        starter: &Arc<dyn RunStarter>,
+        watcher: &Watcher,
+        event: HashMap<String, String>,
+    ) -> Result<String, String> {
+        let workflow = self
+            .db
+            .get_workflow(&watcher.workflow_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("Unknown workflow '{}'.", watcher.workflow_id))?
+            .definition;
+        validate_watcher_definition(&self.db, &workflow, watcher)?;
+        let inputs = watcher_inputs(&workflow, watcher, Some(&event))?;
+        starter.start_workflow_run(&watcher.workflow_id, &inputs)
     }
 
     fn overlaps(&self, workflow_id: &str, pr_number: Option<u64>) -> Result<bool, String> {
@@ -930,7 +1057,8 @@ pub fn validate_watcher_workflow(db: &SqliteDb, watcher: &Watcher) -> Result<(),
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Unknown workflow '{}'.", watcher.workflow_id))?
         .definition;
-    validate_watcher_definition(db, &workflow, watcher)
+    validate_watcher_definition(db, &workflow, watcher)?;
+    watcher_inputs(&workflow, watcher, None).map(|_| ())
 }
 
 pub fn validate_watcher_definition(
@@ -1003,13 +1131,51 @@ fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
     )
 }
 
-fn watcher_inputs(watcher: &Watcher) -> HashMap<String, String> {
-    HashMap::from([
+/// At enable time only known values (including a pinned PR) are checked.
+/// At dispatch require the full event matching the current workflow's scope.
+fn watcher_inputs(
+    workflow: &Workflow,
+    watcher: &Watcher,
+    event: Option<&HashMap<String, String>>,
+) -> Result<HashMap<String, String>, String> {
+    let mut trigger = HashMap::from([
         ("automationKind".into(), "watcher".into()),
         ("automationId".into(), watcher.id.clone()),
+        ("automationTrigger".into(), "watcher".into()),
         ("watcherKind".into(), format!("{:?}", watcher.kind)),
         ("repoDir".into(), watcher.repo_dir.clone()),
-    ])
+    ]);
+    let dynamic: &[&str] = match watcher.kind {
+        WatcherKind::ReviewRequested if !workflow_consumes_pr_number(workflow) => {
+            &["prNumbers", "prHeadShas"]
+        }
+        WatcherKind::ReviewRequested => &["prNumber", "prHeadSha"],
+        WatcherKind::Feedback | WatcherKind::PrUpdated => {
+            let number = watcher
+                .pr_number
+                .ok_or("PR-scoped watcher needs a PR number.")?;
+            trigger.insert("prNumber".into(), number.to_string());
+            if watcher.kind == WatcherKind::Feedback {
+                &["prHeadSha", "feedbackCount"]
+            } else {
+                &["prHeadSha"]
+            }
+        }
+    };
+    if let Some(event) = event {
+        for &key in dynamic {
+            let value = event
+                .get(key)
+                .ok_or("Watcher scope changed during dispatch.")?;
+            trigger.insert(key.into(), value.clone());
+        }
+    }
+    automation_inputs(
+        workflow,
+        &watcher.inputs,
+        trigger,
+        if event.is_none() { dynamic } else { &[] },
+    )
 }
 
 /// A declared input alone is insufficient: the workflow must consume it.
@@ -1173,6 +1339,7 @@ mod tests {
             id: "w".into(),
             name: "W".into(),
             workflow_id: "wf".into(),
+            inputs: Default::default(),
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp".into(),
             pr_number: None,
@@ -1251,6 +1418,112 @@ mod tick_tests {
     }
 
     #[tokio::test]
+    async fn automation_inputs_follow_defaults_and_recheck_changes_on_each_slot() {
+        let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
+        let mut workflow = linear_workflow("wf-1");
+        workflow.inputs = serde_json::from_value(serde_json::json!([
+            {"name":"tone", "options":["Brief","Long"], "required":true},
+            {"name":"topic", "default":"News"},
+            {"name":"automationId", "default":"pretend"}
+        ]))
+        .expect("inputs");
+        db.upsert_workflow(&workflow).expect("workflow");
+        let now = Utc::now();
+        let legacy = skip_schedule("s1", now);
+        let mut raw = serde_json::to_value(&legacy).expect("encode");
+        assert!(raw.get("inputs").is_none());
+        let mut draft: Schedule = serde_json::from_value(raw.clone()).expect("old schedule");
+        draft.enabled = false;
+        save_schedule(&db, &draft, now).expect("disabled draft");
+        draft.enabled = true;
+        assert!(save_schedule(&db, &draft, now)
+            .expect_err("required")
+            .contains("tone"));
+
+        raw["inputs"] = serde_json::json!({"tone":" Brief ","removed":"old","automationId":"wrong","automationTrigger":"manual"});
+        let due: Schedule = serde_json::from_value(raw).expect("overrides");
+        db.upsert_schedule(&due).expect("save");
+        let fake = Arc::new(FakeStarter {
+            started: Mutex::new(Vec::new()),
+        });
+        let starter: Arc<dyn RunStarter> = fake.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        scheduler.tick_once(&starter, now).await;
+        let started = fake.started.lock().expect("started").clone();
+        assert_eq!(started.len(), 1);
+        let inputs = &started[0].1;
+        assert_eq!(inputs["tone"], "Brief");
+        assert_eq!(inputs["topic"], "News");
+        assert_eq!(inputs["automationId"], "s1");
+        assert_eq!(inputs["automationTrigger"], "scheduled");
+        assert!(!inputs.contains_key("removed"));
+
+        let mut manual = schedule_inputs(&db, &due, true).expect("Run now");
+        assert_eq!(
+            manual
+                .insert("automationTrigger".into(), "scheduled".into())
+                .as_deref(),
+            Some("manual")
+        );
+        assert_eq!(&manual, inputs, "Run now and timer share all user values");
+
+        workflow.inputs[0].options = vec!["Long".into()];
+        db.upsert_workflow(&workflow).expect("change choices");
+        assert!(schedule_inputs(&db, &due, true)
+            .expect_err("Run now")
+            .contains("tone"));
+        let next = db
+            .get_schedule("s1")
+            .expect("get")
+            .expect("row")
+            .next_run_at
+            .expect("next");
+        scheduler.tick_once(&starter, next).await;
+        assert_eq!(fake.started.lock().expect("starts").len(), 1);
+        let last = db
+            .get_schedule("s1")
+            .expect("get")
+            .expect("row")
+            .last_status
+            .expect("status");
+        assert!(last.contains("tone") && last.contains("Long"), "{last}");
+    }
+
+    #[test]
+    fn automation_inputs_are_rechecked_on_the_definition_entering_the_engine() {
+        let db = SqliteDb::open_in_memory().expect("db");
+        let mut workflow = linear_workflow("wf-1");
+        workflow.inputs = vec![crate::workflow::WorkflowInput {
+            name: "topic".into(),
+            default: Some("News".into()),
+            ..Default::default()
+        }];
+        db.upsert_workflow(&workflow).expect("workflow");
+        let schedule = skip_schedule("s1", Utc::now());
+        db.upsert_schedule(&schedule).expect("save");
+        let inputs = schedule_inputs(&db, &schedule, false).expect("schedule");
+        validate_dispatch_inputs(&db, &workflow, &inputs).expect("current");
+        workflow.inputs.clear();
+        assert!(validate_dispatch_inputs(&db, &workflow, &inputs).is_err());
+        workflow.inputs.push(crate::workflow::WorkflowInput {
+            name: "new".into(),
+            required: true,
+            ..Default::default()
+        });
+        assert!(validate_dispatch_inputs(&db, &workflow, &inputs)
+            .expect_err("newly required")
+            .contains("new"));
+        workflow.inputs[0].kind = Some("file".into());
+        let dir = tempfile::tempdir().expect("temp directory");
+        workflow.inputs[0].default =
+            Some(dir.path().join("missing").to_string_lossy().into_owned());
+        db.upsert_workflow(&workflow).expect("update");
+        assert!(save_schedule(&db, &schedule, Utc::now())
+            .expect_err("missing file")
+            .contains("not there"));
+    }
+
+    #[tokio::test]
     async fn due_schedule_fires_once_and_advances() {
         let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
         db.upsert_workflow(&linear_workflow("wf-1")).expect("wf");
@@ -1259,6 +1532,7 @@ mod tick_tests {
             id: "s1".into(),
             name: "S".into(),
             workflow_id: "wf-1".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs: 3600 },
             timezone: "utc".into(),
             enabled: true,
@@ -1288,6 +1562,7 @@ mod tick_tests {
             id: id.into(),
             name: "Review PRs".into(),
             workflow_id: "wf-1".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs: 3600 },
             timezone: "utc".into(),
             enabled: true,
@@ -1381,6 +1656,7 @@ mod tick_tests {
             id: "w".into(),
             name: "W".into(),
             workflow_id: "wf-1".into(),
+            inputs: Default::default(),
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp/repo".into(),
             pr_number: None,
@@ -1425,6 +1701,7 @@ mod tick_tests {
             id: "s2".into(),
             name: "Risky".into(),
             workflow_id: "wf-risky".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs: 3600 },
             timezone: "utc".into(),
             enabled: true,
@@ -1506,6 +1783,7 @@ fi
             id: "feedback-retry".into(),
             name: "Feedback retry".into(),
             workflow_id: "wf".into(),
+            inputs: Default::default(),
             kind: WatcherKind::Feedback,
             repo_dir: dir.path().to_string_lossy().into_owned(),
             pr_number: Some(7),
@@ -1566,6 +1844,7 @@ fi
             id: "w1".into(),
             name: "W".into(),
             workflow_id: "wf-w".into(),
+            inputs: Default::default(),
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp".into(),
             pr_number: None,
@@ -1656,6 +1935,7 @@ fi
             id: "requested".into(),
             name: "Requested".into(),
             workflow_id: "wf".into(),
+            inputs: Default::default(),
             kind: WatcherKind::ReviewRequested,
             repo_dir: dir.path().to_string_lossy().into_owned(),
             pr_number: None,
@@ -1725,6 +2005,7 @@ fi
             id: "capacity".into(),
             name: "Due".into(),
             workflow_id: wf.id,
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs: 900 },
             timezone: "utc".into(),
             enabled: true,
@@ -1756,6 +2037,7 @@ fi
             id: id.into(),
             name: "Due".into(),
             workflow_id: workflow_id.into(),
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs: 900 },
             timezone: "utc".into(),
             enabled: true,
@@ -1991,6 +2273,8 @@ fi
     #[test]
     fn saving_a_stale_copy_keeps_what_the_scheduler_recorded() {
         let db = SqliteDb::open_in_memory().expect("db");
+        db.upsert_workflow(&Workflow::new("wf", "Workflow"))
+            .expect("workflow");
         let slot = Utc::now();
         let form = due_schedule("edit", "wf", slot);
         db.upsert_schedule(&form).expect("schedule");
@@ -2021,6 +2305,8 @@ fi
     #[test]
     fn a_spent_one_time_schedule_cannot_be_turned_back_on() {
         let db = SqliteDb::open_in_memory().expect("db");
+        db.upsert_workflow(&Workflow::new("wf", "Workflow"))
+            .expect("workflow");
         let at = Utc::now() - chrono::Duration::hours(1);
         let mut once = due_schedule("once", "wf", at);
         once.kind = ScheduleKind::OneTime { at };
@@ -2084,6 +2370,7 @@ fi
             id: "delete-me".into(),
             name: "Once".into(),
             workflow_id: sample_workflow().id,
+            inputs: Default::default(),
             kind: ScheduleKind::OneTime { at: now },
             timezone: "utc".into(),
             enabled: true,
@@ -2285,6 +2572,52 @@ fi
         wf.nodes[1].config.mcp_args =
             Some(HashMap::from([("pr".into(), "{{input.prNumber}}".into())]));
         assert!(workflow_consumes_pr_number(&wf));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn automation_inputs_keep_watcher_values_under_trigger_fields() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let (_dir, db, watcher) = setup(true);
+        let mut wf = db
+            .get_workflow("wf")
+            .expect("get")
+            .expect("workflow")
+            .definition;
+        wf.inputs = serde_json::from_value(serde_json::json!([
+            {"name":"prNumber", "required":true},
+            {"name":"prHeadSha", "required":true},
+            {"name":"repoDir", "required":true},
+            {"name":"topic", "required":true}
+        ]))
+        .expect("inputs");
+        db.upsert_workflow(&wf).expect("workflow");
+        let missing = validate_watcher_workflow(&db, &watcher);
+        let mut raw = serde_json::to_value(&watcher).expect("encode");
+        raw["inputs"] = serde_json::json!({"prNumber":"bad","repoDir":"bad","topic":"Review","prHeadSha":"bad","watcherKind":"bad","removed":"bad"});
+        let watcher: Watcher = serde_json::from_value(raw).expect("watcher");
+        db.upsert_watcher(&watcher).expect("save");
+        let valid = validate_watcher_workflow(&db, &watcher);
+        let concrete = Arc::new(Recorder {
+            inputs: Mutex::new(vec![]),
+            fail_number: None,
+        });
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        Scheduler::new(db).tick_once(&starter, Utc::now()).await;
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        drop(_guard);
+        assert!(missing
+            .expect_err("missing required input")
+            .contains("topic"));
+        valid.expect("PR fields come from trigger");
+        let rows = concrete.inputs.lock().expect("rows");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["prNumber"], "1");
+        assert_eq!(rows[0]["prHeadSha"], "a");
+        assert_eq!(rows[0]["repoDir"], watcher.repo_dir);
+        assert_eq!(rows[0]["watcherKind"], "ReviewRequested");
+        assert_eq!(rows[0]["topic"], "Review");
+        assert!(!rows[0].contains_key("removed"));
     }
 
     #[tokio::test]

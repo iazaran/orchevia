@@ -1,0 +1,86 @@
+[
+  {
+    "prompt": "Update CHANGELOG.md if behaviour changed. Check if tests pass, then write report.md.",
+    "paths": ["report.md"]
+  },
+  {
+    "prompt": "Write draft.md. Unless requested, do not write final.md. Write Dockerfile.",
+    "paths": ["draft.md"]
+  },
+  {
+    "prompt": "Write report.md. If tests fail, stop.",
+    "paths": ["report.md"]
+  },
+  {
+    "prompt": "Write findings in findings.md. Append to run.log. Update CHANGELOG.md.",
+    "paths": ["findings.md", "run.log", "CHANGELOG.md"]
+  },
+  {
+    "prompt": "If you find problems, write errors.log. Create a Next.js page. Return e.g. a list. Create v1.2 notes.",
+    "paths": []
+  },
+  {
+    "prompt": "Read source.md, then write post.md and draw cover.png, then social.csv.",
+    "paths": ["post.md", "cover.png", "social.csv"]
+  },
+  {
+    "prompt": "Save `final proof.png` and requested.patch. Do not write notes.log. Read input.json.",
+    "paths": ["final proof.png", "requested.patch"]
+  },
+  {
+    "prompt": "Read an-old.log. Write the blog post described in outline.md as post.md in Markdown.",
+    "paths": ["post.md"]
+  },
+  {
+    "prompt": "Write queue.json, report.log, budget.csv, findings.json and outputs/report.log.",
+    "paths": [
+      "queue.json",
+      "report.log",
+      "budget.csv",
+      "findings.json",
+      "outputs/report.log"
+    ]
+  },
+  {
+    "prompt": "Copy source.pdf to duplicate.pdf. Write stage.json for internal use and save the final file as proof.patch.",
+    "paths": ["proof.patch"]
+  },
+  {
+    "stdout": "Wrote trace.json\nSaved usage.json\nOutput: archived/README\nDeliverable: evidence.png",
+    "paths": ["archived/README", "evidence.png"]
+  },
+  {
+    "stdout": "Wrote cuts/vertical-9x16.mp4",
+    "paths": ["cuts/vertical-9x16.mp4"]
+  },
+  {
+    "prompt": "Review changed.patch and usage.json. Open cover.png. Do not create note.txt.",
+    "paths": []
+  },
+  {
+    "prompt": "Use scratch.json. Write a temporary file stage.json. Save the screenshot as proof.png.",
+    "paths": ["proof.png"]
+  },
+  {
+    "stdout": "Output: requested.patch\nEvidence: `shots/proof.png`\nWrote cuts/thumbnail.jpg",
+    "paths": ["requested.patch", "shots/proof.png", "cuts/thumbnail.jpg"]
+  },
+  {
+    "stdout": "File copied into inputs/notes.txt\nRead screenshot.png\n```sh\nOutput: scratch.json\n```\nother.json",
+    "paths": []
+  },
+  {
+    "stdout": "{\"outputs\":[\"final.log\",{\"path\":\"result.json\"}],\"input\":\"private.png\"}",
+    "paths": ["final.log", "result.json"]
+  },
+  {
+    "stdout": "## Result\n- launch.es.md\n- `new report.docx`",
+    "creator": true,
+    "paths": ["launch.es.md", "new report.docx"]
+  },
+  {
+    "stdout": "",
+    "metadata": { "outputFiles": ["requested.json"], "command": "cat private.log" },
+    "paths": ["requested.json"]
+  }
+]

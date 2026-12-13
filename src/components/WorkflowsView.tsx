@@ -1,22 +1,36 @@
 import { StartRunDialog, UsageLimitsDialog } from './RunControls';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ADAPTER_LABELS,
+  AGENT_INSTALL,
+  AGENT_SETUP_GUIDE,
+  AGENT_SIGN_IN,
+  installIsCommand,
+  profilePreset,
+  hasFullAccess,
+  withAppDefault,
+  withUniqueName,
+  supportsProfileControls,
   BUILTIN_ADAPTERS,
   applySupportedSessions,
   createDefaultProfile,
   profileInstalled,
   profileOptionLabel,
   roleLabel,
-  type AdapterKind,
   type AgentProfile,
 } from '../lib/agents';
+import { CopyButton } from './CopyButton';
+import type { McpServerConfig } from '../lib/integrations';
+import { StepAppPicker } from './StepAppPicker';
 import { getBackend } from '../lib/backend';
 import {
   DRAFTER_STORAGE_KEY,
   applyAssistancePreview,
   assistanceChanges,
   defaultDrafter,
+  reviewAssignments,
+  checkedApp,
+  discoverApp,
   drafterOptions,
   drafterValue,
   liveDrafter,
@@ -26,6 +40,8 @@ import {
   type AssistanceMode,
   describeGeneratedStep,
   parseInputDeclarations,
+  generationRequest,
+  changedReviewedHelpers,
   resolveGeneratorProfile,
   summarizeGenerationExplanation,
   type GenerationPreview,
@@ -41,6 +57,7 @@ import {
   validateWorkflowLocal,
   type ValidationIssue,
   type Workflow,
+  type WorkflowNode,
   type StoredWorkflow,
 } from '../lib/workflow';
 import { selectActiveWorkflow, useAppStore, type WorkflowIntent } from '../store';
@@ -85,14 +102,115 @@ function explainGenerationError(raw: string): string {
   return raw;
 }
 
-function roleMappingMessage(role: string): string {
-  return `Role '${role}' has no Agent Profile mapping.`;
-}
-
 /// Max generator-goal length in characters — mirrors `MAX_GOAL_CHARS` in the
 /// desktop backend (which also counts the inputs/repair context appended here).
 const MAX_GOAL_CHARS = 12_000;
 const MAX_REPAIR_ROUNDS = 3;
+
+function DraftStepChoice({
+  node,
+  preview,
+  choose,
+  busy,
+  drafter,
+  previous,
+}: {
+  previous?: WorkflowNode | undefined;
+  node: WorkflowNode;
+  preview: GenerationPreview;
+  choose: (nodeId: string, id: string) => void;
+  busy: boolean;
+  drafter: AgentProfile | undefined;
+}): React.JSX.Element | null {
+  const profiles = useAppStore((s) => s.profiles);
+  const tools = useAppStore((s) => s.tools);
+  const permissionDefault = useAppStore((s) => s.agentPermissionDefault);
+  const label = node.label ?? node.id;
+  if (node.type === 'agent') {
+    const current = profiles.find((p) => p.id === node.config.agentProfileId);
+    const role =
+      node.config.agentRole ??
+      (preview.stepRoles && Object.hasOwn(preview.stepRoles, node.id)
+        ? preview.stepRoles[node.id]
+        : undefined);
+    const willCreate =
+      !previous &&
+      node.config.agentRole !== undefined &&
+      preview.unmappedRoles.includes(node.config.agentRole);
+    const missing = current !== undefined && profileInstalled(current, tools) === false;
+    const full = current
+      ? hasFullAccess(withAppDefault(current, permissionDefault))
+      : willCreate &&
+        drafter &&
+        supportsProfileControls(drafter.adapter) &&
+        permissionDefault === 'fullAccess';
+    return (
+      <div className="draft-binding">
+        <span className="field-label">{role ? roleLabel(role) : 'AI helper'}</span>
+        {previous ? (
+          <strong className="draft-helper-change">
+            {profiles.find((p) => p.id === previous.config.agentProfileId)?.name ??
+              roleLabel(previous.config.agentRole ?? 'Unassigned')}{' '}
+            {previous.config.agentProfileId === current?.id && current
+              ? `· ${roleLabel(previous.config.agentRole ?? 'Unassigned')} → ${roleLabel(role ?? 'Unassigned')}`
+              : `→ ${current?.name ?? roleLabel(role ?? 'Unassigned')}`}
+          </strong>
+        ) : (
+          <select
+            aria-label={`AI helper for ${label}`}
+            className="select"
+            disabled={busy}
+            value={current?.id ?? ''}
+            onChange={(e) => choose(node.id, e.target.value)}
+          >
+            {current === undefined && (
+              <option value="">
+                {willCreate && drafter
+                  ? `Create ${ADAPTER_LABELS[drafter.adapter]} — ${roleLabel(role ?? '')}`
+                  : 'Choose a profile'}
+              </option>
+            )}
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {profileOptionLabel(p)}
+                {profileInstalled(p, tools) === false ? ' · not found' : ''}
+              </option>
+            ))}
+          </select>
+        )}
+        {previous && !current && (
+          <small className="draft-warning">
+            Choose a helper for this step on the canvas before running.
+          </small>
+        )}
+        {current?.bestFor && <small>{current.bestFor}</small>}
+        {current && profilePreset(current)?.textOnly && (
+          <small>Text only · use pasted input or a previous step’s answer.</small>
+        )}
+        {missing && (
+          <small className="draft-warning">
+            Tool not found. Choose another profile or install it before running.
+          </small>
+        )}
+        {full && (
+          <small className="draft-warning">
+            Full access · this helper can run commands and change files without asking.
+          </small>
+        )}
+      </div>
+    );
+  }
+  if (node.type !== 'ticket' && node.type !== 'mcp') return null;
+  return (
+    <StepAppPicker
+      node={node}
+      discovery={preview}
+      busy={busy}
+      value={node.config.mcpServerId ?? ''}
+      onChange={(value) => choose(node.id, value)}
+    />
+  );
+}
 
 export function WorkflowsView(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
@@ -111,6 +229,20 @@ export function WorkflowsView(): React.JSX.Element {
   const selectNode = useAppStore((s) => s.selectNode);
   const profiles = useAppStore((s) => s.profiles);
   const tools = useAppStore((s) => s.tools);
+  const servers = useAppStore((s) => s.mcpServers);
+  const preferences = useAppStore((s) => s.preferences);
+  const refreshTools = useAppStore((s) => s.refreshTools);
+  const [checkingTools, setCheckingTools] = useState(false);
+  const chosenProfile = (role: string): string | null => {
+    const value = preferences.find(
+      (p) =>
+        p.enabled &&
+        p.scope === '*' &&
+        ['accepted', 'manual'].includes(p.source) &&
+        p.key === `role.${role}.profile`,
+    )?.value;
+    return typeof value === 'string' ? value : null;
+  };
   const overlayRunId = useAppStore((s) => s.overlayRunId);
   const overlayRun = useAppStore((s) => s.runs.find((run) => run.id === s.overlayRunId));
   const overlayWorkflow = useAppStore((s) => s.overlayWorkflow);
@@ -149,11 +281,10 @@ export function WorkflowsView(): React.JSX.Element {
   // Home and the command palette ask for one thing when they open this view.
   const [intent] = useState(() => useAppStore.getState().pendingIntent);
   const [goal, setGoal] = useState(intent?.kind === 'generate' ? intent.goal : '');
-  // A goal from Home may not be about code: it starts without a repository,
-  // which the dialog can still add, rather than the last one used.
-  const [genRepoDir, setGenRepoDir] = useState<string>(() =>
-    intent?.kind === 'generate' ? '' : (readLocal('orchevia.genRepo.v1') ?? ''),
-  );
+  // A new goal always starts without local project data. Only editing the
+  // same request retains its folder, branch and input values.
+  const [genRepoDir, setGenRepoDir] = useState('');
+  const branchRequest = useRef(0);
   const [genBranch, setGenBranch] = useState('');
   const [detectingGenBranch, setDetectingGenBranch] = useState(false);
   const [genRepoMsg, setGenRepoMsg, , genRepoMsgEvent] = useNoticeMessage('warn');
@@ -165,7 +296,11 @@ export function WorkflowsView(): React.JSX.Element {
   const [assistanceBase, setAssistanceBase] = useState<Workflow | null>(null);
   const [assistanceMode, setAssistanceMode] = useState<AssistanceMode>('optimize');
   // Who drafts: exactly what the picker shows (see `DrafterChoice`).
-  const [drafterPick, setDrafterPick] = useState<string | null>(null);
+  const [drafterPick, setDrafterPick] = useState<string | null>(() =>
+    intent?.kind === 'generate' && intent.profileId
+      ? drafterValue({ kind: 'profile', id: intent.profileId })
+      : null,
+  );
   const [assistanceDefault, setAssistanceDefault] = useState<string | null>(null);
   const installedAdapters = BUILTIN_ADAPTERS.filter((a) =>
     tools.some((t) => t.id === a && t.installed),
@@ -176,23 +311,35 @@ export function WorkflowsView(): React.JSX.Element {
       profiles,
       installedAdapters,
       assistanceBase === null ? 'generate' : 'assist',
-      { last: readLocal(DRAFTER_STORAGE_KEY), assistance: assistanceDefault },
+      {
+        last: readLocal(DRAFTER_STORAGE_KEY),
+        assistance: chosenProfile('workflowAssistance') ?? assistanceDefault,
+        generator: chosenProfile('workflowGenerator'),
+      },
+      (p) => profileInstalled(p, tools),
     );
   const drafterProfile =
     drafter.kind === 'profile' ? profiles.find((p) => p.id === drafter.id) : undefined;
-  // New profiles for roles a draft asks for go on the drafter's CLI.
-  const drafterAdapter: AdapterKind =
+  const drafterAdapter =
+    drafter.kind === 'new' ? drafter.adapter : drafterProfile?.adapter;
+  const missingDrafter =
     drafter.kind === 'new'
-      ? drafter.adapter
-      : drafterProfile !== undefined && drafterProfile.adapter !== 'custom'
-        ? drafterProfile.adapter
-        : (installedAdapters[0] ?? 'claude');
+      ? tools.some((t) => t.id === drafter.adapter && !t.installed)
+      : drafterProfile !== undefined && profileInstalled(drafterProfile, tools) === false;
+  const drafterPreset =
+    drafterProfile === undefined ? undefined : profilePreset(drafterProfile);
+  const install =
+    drafterAdapter !== undefined && drafterAdapter !== 'custom'
+      ? AGENT_INSTALL[drafterAdapter]
+      : drafterPreset?.install;
+  const signIn =
+    drafterAdapter !== undefined && drafterAdapter !== 'custom'
+      ? AGENT_SIGN_IN[drafterAdapter]
+      : drafterPreset?.setup;
   const [generating, setGenerating] = useState(false);
   const [acceptingPreview, setAcceptingPreview] = useState(false);
   const [showGoalInputs, setShowGoalInputs] = useState(false);
-  const [goalInputs, setGoalInputs] = useState<string>(
-    () => readLocal('orchevia.genInputs.v1') ?? '',
-  );
+  const [goalInputs, setGoalInputs] = useState('');
   const [genElapsed, setGenElapsed] = useState(0);
   const [lastGenError, setLastGenError] = useState<string | null>(null);
   const [genError, setGenError, , genErrorEvent] = useNoticeMessage('error');
@@ -247,8 +394,27 @@ export function WorkflowsView(): React.JSX.Element {
     };
   }, [showGenerator, assistanceTargetId, profiles, setGenError]);
 
+  const cancelBranchLookup = (): void => {
+    branchRequest.current += 1;
+    setDetectingGenBranch(false);
+    setGenRepoMsg(null);
+  };
+  const resetRequest = (nextGoal = '', dir = '', branch = ''): void => {
+    cancelBranchLookup();
+    setGenRepoDir(dir);
+    setGenBranch(branch);
+    setGoal(nextGoal);
+    setGoalInputs('');
+    setShowGoalInputs(false);
+    setGenError(null);
+    setLastGenError(null);
+    setRepairHint('');
+    setRepairRound(0);
+  };
   const closeGenerator = (): void => {
     if (generating || acceptingPreview) return;
+    if (assistanceBase) resetRequest();
+    else cancelBranchLookup();
     setShowGenerator(false);
     setAssistanceBase(null);
     setPreview(null);
@@ -260,12 +426,79 @@ export function WorkflowsView(): React.JSX.Element {
   const [repairHint, setRepairHint] = useState('');
   const [repairRound, setRepairRound] = useState(0);
   const repairLimitReached = repairRound >= MAX_REPAIR_ROUNDS;
-  const [preview, setPreview] = useState<GenerationPreview | null>(null);
+  const [proposal, setPreview] = useState<GenerationPreview | null>(null);
+  const [draftedBy, setDraftedBy] = useState<AgentProfile>();
+  const [picks, setPicks] = useState(new Map<string, string>());
+  const choose = (nodeId: string, id: string): void =>
+    setPicks((before) => {
+      const next = new Map(before);
+      if (id === '') next.delete(nodeId);
+      else next.set(nodeId, id);
+      return next;
+    });
+  const preview = useMemo(
+    () =>
+      proposal === null
+        ? null
+        : reviewAssignments(
+            proposal,
+            picks,
+            draftedBy,
+            profiles,
+            servers,
+            assistanceBase,
+          ),
+    [proposal, picks, draftedBy, profiles, servers, assistanceBase],
+  );
+  const [appMessage, setAppMessage] = useState<{
+    draft: GenerationPreview;
+    text: string;
+  } | null>(null);
+  const [checkingApp, setCheckingApp] = useState<string | null>(null);
+  const pendingApps = preview?.workflow.nodes.some(
+    (node) =>
+      (node.type === 'mcp' || node.type === 'ticket') &&
+      !node.config.mcpServerId &&
+      !assistanceBase?.nodes.some((old) => old.id === node.id),
+  )
+    ? servers.filter((s) => s.enabled && !checkedApp(preview, s))
+    : [];
+  const checkApp = (app: McpServerConfig): void => {
+    if (!proposal || checkingApp !== null) return;
+    const initial = proposal;
+    setCheckingApp(app.id);
+    setAppMessage(null);
+    setGenError(null);
+    void (async () => {
+      try {
+        const discovery = await discoverApp(
+          getBackend(),
+          app,
+          initial,
+          useAppStore.getState().refreshIntegrations,
+        );
+        setPreview((current) =>
+          current === initial ? { ...initial, ...discovery } : current,
+        );
+      } catch (error) {
+        setAppMessage({
+          draft: initial,
+          text: `Could not check ${app.name}. ${errorMessage(error)}`,
+        });
+      } finally {
+        setCheckingApp(null);
+      }
+    })();
+  };
   const requestInput = useRef<HTMLTextAreaElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (showGenerator) (preview === null ? requestInput : reviewTitle).current?.focus();
-  }, [showGenerator, preview]);
+    if (showGenerator)
+      (proposal?.generationId === undefined
+        ? requestInput
+        : reviewTitle
+      ).current?.focus();
+  }, [showGenerator, proposal?.generationId]);
   const refreshLibrary = useAppStore((s) => s.refreshLibrary);
   const knownFolders = useAppStore((s) => s.knownFolders);
   const [commitPrDir, setCommitPrDir] = useState('');
@@ -284,8 +517,15 @@ export function WorkflowsView(): React.JSX.Element {
   }, [generating]);
   const refreshProfiles = useAppStore((s) => s.refreshProfiles);
 
-  const { inputs: declaredInputs, problems: inputProblems } =
-    parseInputDeclarations(goalInputs);
+  const { inputs: declaredInputs, problems: inputProblems } = useMemo(
+    () => parseInputDeclarations(goalInputs),
+    [goalInputs],
+  );
+  const request = useMemo(
+    () => generationRequest(goal, declaredInputs, assistanceBase ? assistanceMode : null),
+    [goal, declaredInputs, assistanceBase, assistanceMode],
+  );
+  const requestLength = useMemo(() => Array.from(request).length, [request]);
 
   const createWorkflow = (): void => {
     const wf = createEmptyWorkflow(`Untitled ${String(workflows.length + 1)}`);
@@ -546,9 +786,10 @@ export function WorkflowsView(): React.JSX.Element {
     } else {
       setAssistanceBase(null);
       setPreview(null);
-      setGoal(next.goal);
-      setGenRepoDir('');
-      setDrafterPick(null);
+      resetRequest(next.goal);
+      setDrafterPick(
+        next.profileId ? drafterValue({ kind: 'profile', id: next.profileId }) : null,
+      );
       setShowGenerator(true);
     }
   };
@@ -615,42 +856,76 @@ export function WorkflowsView(): React.JSX.Element {
     });
   };
 
-  const startRepair = (): void => {
-    if (generating || acceptingPreview || repairLimitReached) return;
+  const repairRequest = useMemo(() => {
     const problems = [...(preview?.blocking ?? [])];
     if (lastGenError !== null && !problems.includes(lastGenError)) {
       problems.push(lastGenError);
     }
     const hint = repairHint.trim();
-    if (problems.length === 0 && hint === '') {
-      const msg = 'Nothing to repair yet — describe the problem in the hint field first.';
-      setRunMessage(msg);
-      setGenError(msg);
-      return;
-    }
     const lines = problems.map((item) => `- ${item}`);
     if (hint !== '') lines.push(`User guidance: ${hint}`);
-    setRepairHint('');
-    setRepairRound((r) => r + 1);
-    generateFromGoal(lines.join('\n'));
+    if (!lines.length) return null;
+    return generationRequest(
+      goal,
+      declaredInputs,
+      assistanceBase ? assistanceMode : null,
+      lines.join('\n'),
+    );
+  }, [
+    preview,
+    lastGenError,
+    repairHint,
+    goal,
+    declaredInputs,
+    assistanceBase,
+    assistanceMode,
+  ]);
+  const repairLength = useMemo(
+    () => (repairRequest ? Array.from(repairRequest).length : 0),
+    [repairRequest],
+  );
+  const startRepair = (): void => {
+    if (generating || acceptingPreview || repairLimitReached) return;
+    if (!repairRequest) {
+      setGenError(
+        'Nothing to repair yet — describe the problem in the hint field first.',
+      );
+      return;
+    }
+    generateFromGoal(true);
   };
 
-  const generateFromGoal = (repairFeedback: string | null = null): void => {
+  const generateFromGoal = (repair = false): void => {
     if (generating || acceptingPreview) return;
+    if (missingDrafter || checkingTools || drafterAdapter === undefined) {
+      setGenError('Install the selected AI tool or choose another profile.');
+      return;
+    }
     if (goal.trim() === '' && assistanceBase === null) {
-      setRunMessage('Describe the goal first.');
       setGenError('Describe the goal first.');
       return;
     }
-    if (goal.length > MAX_GOAL_CHARS) {
-      const msg = `That goal is ${String(goal.length)} characters — shorten it below ${String(MAX_GOAL_CHARS)} (inputs and repair context count too).`;
-      setRunMessage(msg);
-      setGenError(msg);
+    if (!assistanceBase && inputProblems.length) {
+      setShowGoalInputs(true);
+      setGenError(`Check the workflow inputs. ${inputProblems[0] ?? ''}`);
+      return;
+    }
+    const fullGoal = repair && repairRequest ? repairRequest : request;
+    const count = repair ? repairLength : requestLength;
+    if (count > MAX_GOAL_CHARS) {
+      setGenError(
+        `The limit is 12,000 characters including inputs and repair notes. Shorten the request by ${String(count - MAX_GOAL_CHARS)} characters and try again.`,
+      );
       return;
     }
     const repoDir = genRepoDir.trim();
     const branch = genBranch.trim();
-    if (repairFeedback === null) setRepairRound(0);
+    cancelBranchLookup();
+    if (!repair) setRepairRound(0);
+    else {
+      setRepairHint('');
+      setRepairRound((r) => r + 1);
+    }
     setGenElapsed(0);
     setGenerating(true);
     setRunMessage(null);
@@ -686,38 +961,12 @@ export function WorkflowsView(): React.JSX.Element {
             'info',
           );
         }
-        const { inputs: declared, problems } = parseInputDeclarations(
-          assistanceBase === null ? goalInputs : '',
-        );
-        if (problems.length > 0) {
-          setRunMessage(`Fix the inputs list first: ${problems[0] ?? ''}`);
-          return;
-        }
-        writeLocal('orchevia.genInputs.v1', goalInputs);
-        if (assistanceBase === null)
+        if (assistanceBase === null) {
           writeLocal(
             DRAFTER_STORAGE_KEY,
             drafterValue({ kind: 'profile', id: profileId }),
           );
-        if (repoDir !== '') writeLocal('orchevia.genRepo.v1', repoDir);
-        let fullGoal =
-          goal.trim() ||
-          (assistanceMode === 'arrange'
-            ? 'Arrange this workflow for readability.'
-            : 'Improve this workflow using repository instructions and relevant run evidence.');
-        if (declared.length > 0) {
-          const lines = declared.map((d) =>
-            d.default !== undefined ? `${d.name} (default: ${d.default})` : d.name,
-          );
-          fullGoal +=
-            '\n\nAvailable workflow inputs — reference ONLY these as {{input.NAME}} ' +
-            'and declare each one you use in top-level "inputs": ' +
-            lines.join(', ');
-        }
-        if (repairFeedback !== null && repairFeedback !== '') {
-          fullGoal +=
-            '\n\nRepair round: the previous proposal had these problems. Fix EVERY item and keep everything else valid:\n' +
-            repairFeedback;
+          if (repoDir !== '') writeLocal('orchevia.genRepo.v1', repoDir);
         }
         let savedBase: Workflow | null = null;
         if (assistanceBase !== null) {
@@ -747,12 +996,13 @@ export function WorkflowsView(): React.JSX.Element {
             ? undefined
             : { workflowId: savedBase.id, mode: assistanceMode },
         );
-        setPreview(result);
+        setPicks(new Map());
+        setDraftedBy(useAppStore.getState().profiles.find((p) => p.id === profileId));
+        setPreview({ ...result, mcpSources: result.mcpSources ?? servers });
       } catch (err) {
         const mapped = explainGenerationError(errorMessage(err));
         setLastGenError(mapped);
         setGenError(mapped);
-        setRunMessage(mapped, 'error');
       } finally {
         setGenerating(false);
         setGenElapsed(0);
@@ -762,18 +1012,13 @@ export function WorkflowsView(): React.JSX.Element {
 
   const acceptPreview = (): void => {
     if (preview === null || acceptingPreview) return;
-    // Role-mapping messages are auto-fixable (profiles get created below);
-    // anything else blocks.
-    const roleMsgs = new Set(preview.unmappedRoles.map(roleMappingMessage));
-    const hard = preview.blocking.filter((b) => !roleMsgs.has(b));
+    const hard = preview.blocking;
     if (hard.length > 0) {
-      setRunMessage(`Cannot accept: ${hard[0] ?? 'validation failed.'}`);
+      setGenError(`Cannot accept: ${hard[0] ?? 'validation failed.'}`);
       return;
     }
     // Merge user-declared inputs (before-generate box wins on conflicts).
-    const { inputs: declared } = parseInputDeclarations(
-      assistanceBase === null ? goalInputs : '',
-    );
+    const declared = assistanceBase === null ? declaredInputs : [];
     const mergedInputs = [...(preview.workflow.inputs ?? [])];
     for (const d of declared) {
       const entry = {
@@ -785,7 +1030,9 @@ export function WorkflowsView(): React.JSX.Element {
       if (ix >= 0) mergedInputs[ix] = { ...mergedInputs[ix], ...entry };
       else mergedInputs.push(entry);
     }
-    const missingRoles = [...preview.unmappedRoles];
+    const missingRoles = preview.unmappedRoles;
+    const created: AgentProfile[] = [];
+    let committed = false;
     setAcceptingPreview(true);
     void (async () => {
       try {
@@ -805,20 +1052,6 @@ export function WorkflowsView(): React.JSX.Element {
             throw new Error('The original workflow no longer exists.');
           applyAssistancePreview(assistanceBase, persisted.definition, preview.workflow);
         }
-        const created: AgentProfile[] = [];
-        // Auto-wire the MCP server when there is exactly one enabled choice:
-        // ticket/mcp nodes without a server get it, so Jira flows accept
-        // immediately when the user has their server configured.
-        let autoServer: string | null = null;
-        try {
-          const servers = await backend.listMcpServers();
-          const enabled = servers.filter((s) => s.enabled);
-          if (enabled.length === 1 && enabled[0] !== undefined) {
-            autoServer = enabled[0].id;
-          }
-        } catch {
-          autoServer = null;
-        }
         let workflow: Workflow = {
           ...structuredClone(preview.workflow),
           inputs: mergedInputs,
@@ -830,34 +1063,70 @@ export function WorkflowsView(): React.JSX.Element {
             throw new Error('Select the original workflow before applying assistance.');
           workflow = applyAssistancePreview(assistanceBase, current.definition, workflow);
         }
-        if (autoServer !== null && assistanceBase === null) {
-          for (const node of workflow.nodes) {
-            if (
-              (node.type === 'ticket' || node.type === 'mcp') &&
-              (node.config.mcpServerId ?? '').trim() === ''
-            ) {
-              node.config.mcpServerId = autoServer;
-            }
-          }
-        }
         for (const role of missingRoles) {
-          const fresh = {
-            ...createDefaultProfile(drafterAdapter),
-            name: `${ADAPTER_LABELS[drafterAdapter]} — ${roleLabel(role)}`,
-            role,
-          };
+          const adapter = draftedBy?.adapter;
+          if (adapter === undefined || adapter === 'custom')
+            throw new Error('Choose a profile for each missing role before accepting.');
+          const fresh = withUniqueName(
+            {
+              ...createDefaultProfile(adapter),
+              name: `${ADAPTER_LABELS[adapter]} — ${roleLabel(role)}`,
+              role,
+            },
+            [...profiles, ...created],
+          );
           const saved = await backend.saveAgentProfile(fresh);
           created.push(saved);
           for (const node of workflow.nodes) {
-            if (node.type === 'agent' && node.config.agentRole === role) {
+            if (
+              node.type === 'agent' &&
+              node.config.agentRole === role &&
+              !assistanceBase?.nodes.some((n) => n.id === node.id)
+            ) {
               node.config.agentProfileId = saved.id;
               delete node.config.agentRole;
             }
           }
         }
-        if (created.length > 0) await refreshProfiles();
-        const fresh =
-          assistanceBase === null ? applySupportedSessions(workflow, created) : [];
+        if (workflow.nodes.some((n) => n.type === 'agent' && n.config.agentProfileId)) {
+          const changed = changedReviewedHelpers(
+            workflow,
+            [...profiles, ...created],
+            await backend.listAgentProfiles(),
+            assistanceBase,
+          );
+          if (changed.length) {
+            if (!created.length) await refreshProfiles();
+            throw new Error(
+              `A selected helper changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Review your choices again.`,
+            );
+          }
+        }
+        const bound = preview.workflow.nodes.filter(
+          (n) => (n.type === 'mcp' || n.type === 'ticket') && picks.has(n.id),
+        );
+        if (bound.length > 0) {
+          const current = await backend.listMcpServers();
+          for (const node of bound) {
+            const target = current.find((s) => s.id === node.config.mcpServerId);
+            if (!target || !checkedApp(preview, target)) {
+              await useAppStore.getState().refreshIntegrations();
+              choose(node.id, '');
+              throw new Error(
+                `A selected app changed for “${node.label ?? node.id}”. Check it again or set it up later.`,
+              );
+            }
+          }
+        }
+        const fresh = applySupportedSessions(
+          {
+            ...workflow,
+            nodes: workflow.nodes.filter(
+              (n) => !assistanceBase?.nodes.some((old) => old.id === n.id),
+            ),
+          },
+          created,
+        );
         if (assistanceBase !== null) {
           const persisted = await backend.getWorkflow(assistanceBase.id);
           if (persisted === null)
@@ -881,6 +1150,8 @@ export function WorkflowsView(): React.JSX.Element {
             ? await backend.saveWorkflow(workflow)
             : await saveActiveWorkflow(workflow);
         if (!stored) throw new Error('The workflow is no longer editable.');
+        committed = true;
+        if (created.length > 0) await refreshProfiles();
         await backend
           .markGenerationStatus(preview.generationId, 'accepted')
           .catch(() => {});
@@ -900,13 +1171,9 @@ export function WorkflowsView(): React.JSX.Element {
             `created profiles for missing roles: ${created.map((profile) => profile.name).join(', ')}`,
           );
         }
-        if (autoServer !== null && assistanceBase === null) {
-          notes.push('wired your MCP server into ticket/MCP nodes');
-        }
+        if (bound.length > 0) notes.push('connected the selected apps');
         setPreview(null);
-        setGoal('');
-        setRepairHint('');
-        setRepairRound(0);
+        resetRequest();
         // Back to the canvas: the new workflow is selected and ready to edit.
         setShowGenerator(false);
         setAssistanceBase(null);
@@ -917,8 +1184,26 @@ export function WorkflowsView(): React.JSX.Element {
           'info',
         );
       } catch (err) {
-        setRunMessage(errorMessage(err), 'error');
-        setGenError(errorMessage(err));
+        // Only undo profiles made by this attempt, never an existing one.
+        let message = errorMessage(err);
+        if (!committed && created.length > 0) {
+          const backend = getBackend();
+          try {
+            const saved = await backend.listWorkflows();
+            for (const item of created) {
+              if (
+                !saved.some((w) =>
+                  w.definition.nodes.some((n) => n.config.agentProfileId === item.id),
+                )
+              )
+                await backend.deleteAgentProfile(item.id);
+            }
+            await refreshProfiles();
+          } catch {
+            message += ' Check Settings → AI agents for helpers left by this attempt.';
+          }
+        }
+        setGenError(message);
       } finally {
         setAcceptingPreview(false);
       }
@@ -1024,6 +1309,7 @@ export function WorkflowsView(): React.JSX.Element {
 
   const generationError = genError !== null && (
     <Notice
+      inline
       variant="error"
       eventId={genErrorEvent}
       style={{ marginTop: 8 }}
@@ -1046,16 +1332,32 @@ export function WorkflowsView(): React.JSX.Element {
         className="input generator-profile"
         placeholder="e.g. use agent nodes instead of shell commands…"
         value={repairHint}
+        aria-describedby="repair-budget"
+        aria-invalid={repairLength > MAX_GOAL_CHARS}
         onChange={(e) => {
           setRepairHint(e.target.value);
         }}
       />
+      <small
+        id="repair-budget"
+        role="status"
+        className={repairLength > MAX_GOAL_CHARS ? 'draft-warning' : 'field-hint'}
+      >
+        {repairLength > MAX_GOAL_CHARS
+          ? `${String(repairLength - MAX_GOAL_CHARS)} over the limit of 12,000 characters with repair notes. ${preview ? 'Use Edit request to shorten' : 'Shorten'} the goal or inputs${repairHint.trim() ? ', or shorten the hint' : ''}.`
+          : `${String(repairLength)} / ${String(MAX_GOAL_CHARS)} with repair notes`}
+      </small>
     </div>
   );
   const repairButton = (
     <button
       className="btn"
-      disabled={generating || acceptingPreview || repairLimitReached}
+      disabled={
+        generating ||
+        acceptingPreview ||
+        repairLimitReached ||
+        repairLength > MAX_GOAL_CHARS
+      }
       onClick={startRepair}
     >
       {repairLimitReached
@@ -1066,10 +1368,26 @@ export function WorkflowsView(): React.JSX.Element {
     </button>
   );
 
-  const refinementChanges =
-    assistanceBase !== null && preview !== null
-      ? assistanceChanges(assistanceBase, preview.workflow)
-      : null;
+  const refinementChanges = useMemo(
+    () =>
+      assistanceBase && preview
+        ? assistanceChanges(assistanceBase, preview.workflow)
+        : null,
+    [assistanceBase, preview],
+  );
+  const priorSteps = useMemo(
+    () => new Map(assistanceBase?.nodes.map((n) => [n.id, n])),
+    [assistanceBase],
+  );
+  const needsReview = (node: WorkflowNode): boolean => {
+    const old = priorSteps.get(node.id);
+    if (!old) return ['agent', 'ticket', 'mcp'].includes(node.type);
+    return (
+      node.type === 'agent' &&
+      (node.config.agentProfileId !== old.config.agentProfileId ||
+        node.config.agentRole !== old.config.agentRole)
+    );
+  };
 
   return (
     <>
@@ -1123,12 +1441,12 @@ export function WorkflowsView(): React.JSX.Element {
                 if (active === null) return;
                 setAssistanceBase(structuredClone(active.definition));
                 setAssistanceMode('optimize');
-                setGenRepoDir(assistanceRepoDir(active.definition));
-                setGenBranch(active.definition.defaults?.branch ?? '');
-                setGoal('');
+                resetRequest(
+                  '',
+                  assistanceRepoDir(active.definition),
+                  active.definition.defaults?.branch ?? '',
+                );
                 setPreview(null);
-                setGenError(null);
-                setLastGenError(null);
                 setDrafterPick(null);
                 setShowGenerator(true);
               }}
@@ -1338,9 +1656,10 @@ export function WorkflowsView(): React.JSX.Element {
                 <span
                   className="field-hint"
                   aria-live="polite"
-                  title="Long goals are fine: the limit covers your text plus the inputs and repair notes added below"
+                  title="Includes declared inputs. Repair notes also count when you ask for a fix."
                 >
-                  {String(goal.length)} / {String(MAX_GOAL_CHARS)}
+                  {requestLength > MAX_GOAL_CHARS && 'Over limit · '}
+                  {String(requestLength)} / {String(MAX_GOAL_CHARS)}
                 </span>
               </div>
               <textarea
@@ -1354,6 +1673,7 @@ export function WorkflowsView(): React.JSX.Element {
                     : 'e.g. Add an approval before publishing, and keep the summary under 200 words'
                 }
                 value={goal}
+                readOnly={generating || acceptingPreview}
                 onChange={(e) => setGoal(e.target.value)}
               />
               <div className="generator-actions">
@@ -1405,7 +1725,9 @@ export function WorkflowsView(): React.JSX.Element {
                 </div>
                 <button
                   className="btn btn-primary btn-generate"
-                  disabled={generating || acceptingPreview}
+                  disabled={
+                    generating || acceptingPreview || missingDrafter || checkingTools
+                  }
                   onClick={() => generateFromGoal()}
                 >
                   {generating
@@ -1417,12 +1739,57 @@ export function WorkflowsView(): React.JSX.Element {
                         : 'Preview changes'}
                 </button>
               </div>
+              {missingDrafter ? (
+                <Notice variant="warn">
+                  <strong>AI tool not found.</strong> Choose another profile or install
+                  this tool. Review any command before running it in a terminal.
+                  {install &&
+                    (installIsCommand(install) ? (
+                      <div className="wizard-command">
+                        <code>{install}</code>
+                        <CopyButton className="btn btn-ghost btn-inline" text={install} />
+                      </div>
+                    ) : (
+                      <p>{install}</p>
+                    ))}
+                  {signIn && <p>{signIn.replaceAll('`', '')}</p>}
+                  <button
+                    className="btn btn-inline"
+                    disabled={checkingTools}
+                    onClick={() => {
+                      setCheckingTools(true);
+                      setGenError(null);
+                      void refreshTools()
+                        .catch((err: unknown) => setGenError(errorMessage(err)))
+                        .finally(() => setCheckingTools(false));
+                    }}
+                  >
+                    {checkingTools ? 'Checking…' : 'Check again'}
+                  </button>{' '}
+                  <button
+                    className="btn btn-ghost btn-inline"
+                    onClick={() => {
+                      void getBackend()
+                        .openExternalUrl(AGENT_SETUP_GUIDE)
+                        .catch((err: unknown) => setGenError(errorMessage(err)));
+                    }}
+                  >
+                    Setup guide
+                  </button>
+                </Notice>
+              ) : (
+                <p className="field-hint generator-note">
+                  {drafter.kind === 'new'
+                    ? `Orchevia sets up a ${ADAPTER_LABELS[drafter.adapter]} profile, drafts with it and shows a preview.`
+                    : `${drafterProfile?.name ?? 'This profile'} drafts the workflow for you to review.`}{' '}
+                  Usually one to five minutes. Connected apps may be checked for available
+                  tools.
+                </p>
+              )}
               <p className="field-hint generator-note">
-                {drafter.kind === 'new'
-                  ? `Orchevia sets up a ${ADAPTER_LABELS[drafter.adapter]} profile, drafts with it and shows a preview.`
-                  : `${drafterProfile?.name ?? 'This profile'} drafts it with your own sign-in and shows a preview.`}{' '}
-                Usually one to five minutes. Nothing runs until you review it and press ▶
-                Run.
+                Name a profile or describe the job, language and audience. The drafting AI
+                sees profile names, models, roles and “Best for” notes. You can change the
+                helper for each new step.
               </p>
               <details
                 className="gen-context"
@@ -1438,7 +1805,11 @@ export function WorkflowsView(): React.JSX.Element {
                     label="Repository directory"
                     value={genRepoDir}
                     placeholder={knownFolders[0] ?? '/path/to/repo'}
-                    onChange={setGenRepoDir}
+                    onChange={(dir) => {
+                      cancelBranchLookup();
+                      if (dir.trim() !== genRepoDir.trim()) setGenBranch('');
+                      setGenRepoDir(dir);
+                    }}
                   />
                 </fieldset>
                 <details>
@@ -1467,7 +1838,10 @@ export function WorkflowsView(): React.JSX.Element {
                       repoDir={genRepoDir}
                       value={genBranch}
                       placeholder="feature/my-work (optional)"
-                      onChange={setGenBranch}
+                      onChange={(value) => {
+                        cancelBranchLookup();
+                        setGenBranch(value);
+                      }}
                       action={
                         <button
                           className="btn btn-ghost"
@@ -1479,18 +1853,22 @@ export function WorkflowsView(): React.JSX.Element {
                               setGenRepoMsg('Set the repository directory first.');
                               return;
                             }
+                            const attempt = ++branchRequest.current;
                             setDetectingGenBranch(true);
                             setGenRepoMsg(null);
                             void getBackend()
                               .gitCurrentBranch(dir)
                               .then((branch) => {
-                                setGenBranch(branch);
+                                if (branchRequest.current === attempt)
+                                  setGenBranch(branch);
                               })
                               .catch((err: unknown) => {
-                                setGenRepoMsg(errorMessage(err));
+                                if (branchRequest.current === attempt)
+                                  setGenRepoMsg(errorMessage(err));
                               })
                               .finally(() => {
-                                setDetectingGenBranch(false);
+                                if (branchRequest.current === attempt)
+                                  setDetectingGenBranch(false);
                               });
                           }}
                         >
@@ -1500,9 +1878,9 @@ export function WorkflowsView(): React.JSX.Element {
                     />
                   </fieldset>
                   <span className="field-hint">
-                    With a folder, the AI reads it first (without changing it), sets each
-                    step&apos;s working folder, and the workflow keeps it as its default.
-                    Leave it empty for work that is not in a folder.
+                    The AI is asked to inspect this folder without making changes. It runs
+                    with the selected profile’s permissions. Leave the folder blank for
+                    work like drafting an email from pasted notes.
                   </span>
                   {genRepoMsg !== null && (
                     <Notice variant="warn" eventId={genRepoMsgEvent}>
@@ -1535,6 +1913,7 @@ export function WorkflowsView(): React.JSX.Element {
                           id="gen-inputs"
                           className="textarea"
                           rows={3}
+                          readOnly={generating || acceptingPreview}
                           value={goalInputs}
                           onChange={(e) => {
                             setGoalInputs(e.target.value);
@@ -1542,12 +1921,11 @@ export function WorkflowsView(): React.JSX.Element {
                           placeholder={'KEY\nTASK\nbranch=feature/my-work'}
                         />
                         <span className="field-hint">
-                          Declared here, referenced by the AI as {'{{input.NAME}}'}, and
-                          merged into the workflow on Accept, even if the AI forgets to
-                          declare them.
+                          The AI receives these names and defaults. Leave private values
+                          blank and enter them when you run the workflow.
                         </span>
                         {inputProblems.length > 0 && (
-                          <Notice variant="error" style={{ marginTop: 8 }}>
+                          <Notice inline variant="error" style={{ marginTop: 8 }}>
                             {inputProblems[0]}
                           </Notice>
                         )}
@@ -1631,6 +2009,34 @@ export function WorkflowsView(): React.JSX.Element {
                     {repairHintField}
                   </>
                 )}
+                {pendingApps.length > 0 && (
+                  <details className="preview-details">
+                    <summary>Apps still to check ({pendingApps.length})</summary>
+                    {appMessage?.draft === proposal && (
+                      <Notice inline variant="warn">
+                        {appMessage.text}
+                      </Notice>
+                    )}
+                    <p className="field-hint">
+                      These apps were skipped, changed or didn’t respond. Check one to
+                      list its tools without running a workflow. Then choose it on a
+                      matching step.
+                    </p>
+                    <div className="wizard-row">
+                      {pendingApps.map((app) => (
+                        <button
+                          type="button"
+                          className="btn btn-inline"
+                          key={app.id}
+                          disabled={checkingApp !== null || acceptingPreview}
+                          onClick={() => checkApp(app)}
+                        >
+                          {checkingApp === app.id ? 'Checking…' : `Check ${app.name}`}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
                 {preview.setupNeeded.length > 0 && (
                   <Notice inline variant="warn">
                     <strong>Setup before running ({preview.setupNeeded.length})</strong>
@@ -1681,12 +2087,26 @@ export function WorkflowsView(): React.JSX.Element {
                 )}
                 <details
                   className="preview-section"
-                  open={refinementChanges === null || undefined}
+                  open={
+                    refinementChanges === null ||
+                    preview.workflow.nodes.some(needsReview) ||
+                    undefined
+                  }
                 >
                   <summary>Proposed steps ({preview.workflow.nodes.length})</summary>
+                  {picks.size > 0 && (
+                    <p className="field-hint">
+                      Your choices apply to this draft. Generating again starts a new
+                      proposal.
+                    </p>
+                  )}
                   <ol className="preview-steps">
                     {preview.workflow.nodes.map((n) => {
-                      const detail = describeGeneratedStep(n, profiles);
+                      const review = needsReview(n);
+                      const detail =
+                        review && n.type === 'agent'
+                          ? ''
+                          : describeGeneratedStep(n, profiles);
                       return (
                         <li key={n.id}>
                           <div className="preview-step-heading">
@@ -1697,6 +2117,29 @@ export function WorkflowsView(): React.JSX.Element {
                             <span className="preview-step-detail" title={detail}>
                               {detail}
                             </span>
+                          )}
+                          {review && (
+                            <>
+                              <DraftStepChoice
+                                node={n}
+                                previous={priorSteps.get(n.id)}
+                                preview={preview}
+                                choose={choose}
+                                busy={acceptingPreview}
+                                drafter={draftedBy}
+                              />
+                              {picks.has(n.id) && (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-inline"
+                                  disabled={acceptingPreview}
+                                  aria-label={`Reset choice for ${n.label ?? n.id}`}
+                                  onClick={() => choose(n.id, '')}
+                                >
+                                  Reset choice
+                                </button>
+                              )}
+                            </>
                           )}
                         </li>
                       );
@@ -1744,19 +2187,24 @@ export function WorkflowsView(): React.JSX.Element {
                 </button>
                 {preview.blocking.length > 0 && repairButton}
                 {(() => {
-                  const roleMsgs = new Set(preview.unmappedRoles.map(roleMappingMessage));
-                  const hard = preview.blocking.filter((b) => !roleMsgs.has(b));
+                  const hard = preview.blocking;
                   const autoCreatable = preview.unmappedRoles.length;
                   return (
                     <button
                       className="btn btn-primary"
-                      disabled={hard.length > 0 || acceptingPreview}
+                      disabled={
+                        hard.length > 0 ||
+                        acceptingPreview ||
+                        refinementChanges?.details.length === 0
+                      }
                       title={
-                        hard.length > 0
-                          ? 'Resolve the blocking items above (or ask the AI to fix them)'
-                          : autoCreatable > 0
-                            ? 'Missing role profiles are created automatically, then the workflow opens on the canvas'
-                            : 'Open the workflow on the canvas for editing'
+                        refinementChanges?.details.length === 0
+                          ? 'No changes to apply'
+                          : hard.length > 0
+                            ? 'Resolve the blocking items above (or ask the AI to fix them)'
+                            : autoCreatable > 0
+                              ? 'Create missing profiles for new steps and open the workflow on the canvas'
+                              : 'Open the workflow on the canvas for editing'
                       }
                       onClick={acceptPreview}
                     >

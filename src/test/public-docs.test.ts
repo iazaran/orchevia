@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeDocument } from '../lib/workflow-document';
 import { validateWorkflowLocal } from '../lib/workflow';
@@ -56,6 +57,18 @@ describe('public documentation', () => {
     // Every number the page and README give is today's.
     for (const stale of [/\b43 (ready-made )?MCP setups/, /\b21 templates/])
       for (const text of [html, readme]) expect(text).not.toMatch(stale);
+  });
+
+  it('keeps guide and roadmap totals in sync with the desktop catalogs', () => {
+    const roadmap = readFileSync('ROADMAP.md', 'utf8');
+    const setup = readFileSync('docs/getting-started.md', 'utf8');
+    const templates = readFileSync('docs/memory.md', 'utf8');
+    const cliCount = BUILTIN_ADAPTERS.length + CUSTOM_CLI_PRESETS.length;
+    expect(roadmap).toContain(`${String(cliCount)} AI CLIs`);
+    expect(roadmap).toContain(`${String(MCP_PRESETS.length)} MCP setups`);
+    expect(setup).toContain(`${String(MCP_PRESETS.length)} setups`);
+    for (const text of [templates, roadmap])
+      expect(text).toContain(`${String(builtinTemplates().length)} built-in templates`);
   });
 
   it('marks only the newest release as new', () => {
@@ -137,6 +150,8 @@ describe('public documentation', () => {
     expect(page.querySelector('.demo-output [data-demo-log]')).not.toBeNull();
     expect(rule('.install-code')).toMatch(/white-space: pre-wrap;/);
     expect(rule('.grid-2')).toMatch(/minmax\(0, 1fr\)/);
+    expect(rule('.demo-graph')).toMatch(/minmax\(0, 1fr\)/);
+    expect(rule('.demo-node .kind')).toContain('flex-wrap: wrap');
   });
 
   it('no longer describes the repository or downloads as private', () => {
@@ -167,12 +182,58 @@ describe('public documentation', () => {
     expect(page.querySelector('a[href$="/docs/getting-started.md"]')).not.toBeNull();
   });
 
+  it('links to existing local guides and sections from Markdown and the site', () => {
+    const guides = readdirSync('docs').filter((name) => name.endsWith('.md'));
+    const check = (file: string, target: string): void => {
+      const [path, section] = target.split('#');
+      const text = readFileSync(resolve(dirname(file), path ?? ''), 'utf8');
+      if (!section) return;
+      // Public guide links use unique headings with simple punctuation.
+      const headings = Array.from(text.matchAll(/^#+ (.+)$/gm), ([, title]) =>
+        title
+          ?.trim()
+          .toLowerCase()
+          .replace(/[^\w -]/g, '')
+          .replaceAll(' ', '-'),
+      );
+      expect(headings, `${file} links to ${target}`).toContain(section);
+    };
+    for (const file of [
+      'README.md',
+      'ROADMAP.md',
+      'SECURITY.md',
+      ...guides.map((name) => `docs/${name}`),
+    ]) {
+      const body = readFileSync(file, 'utf8');
+      for (const [, target] of body.matchAll(/\]\(([\w./-]+\.md(?:#[\w-]+)?)\)/g))
+        if (target) check(file, target);
+    }
+    const root = 'https://github.com/iazaran/orchevia/blob/main/';
+    for (const link of page.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      const href = link.getAttribute('href') ?? '';
+      if (href.startsWith(root) && href.includes('.md'))
+        check('README.md', href.slice(root.length));
+    }
+  });
+
   it('describes every image and ships every local image it references', () => {
     const images = Array.from(page.querySelectorAll('img'));
     expect(images.length).toBeGreaterThan(4);
     for (const image of images) {
       const src = image.getAttribute('src') ?? '';
       expect(image.getAttribute('alt')?.trim(), src).toBeTruthy();
+      if (src.endsWith('.webp')) {
+        const link = image.closest('a');
+        expect(link?.getAttribute('href'), src).toBe(src);
+        expect(
+          page.getElementById(link?.getAttribute('aria-describedby') ?? ''),
+          src,
+        ).not.toBeNull();
+      }
+      for (const candidate of image.srcset.split(',').filter(Boolean)) {
+        const path = candidate.trim().split(/\s+/)[0];
+        expect(existsSync(`docs/${String(path)}`), candidate).toBe(true);
+      }
       if (!/^https?:/.test(src)) expect(existsSync(`docs/${src}`), src).toBe(true);
     }
     for (const match of readme.matchAll(/src="\.\/(docs\/[^"]+)"/g))
@@ -182,6 +243,28 @@ describe('public documentation', () => {
       ?.getAttribute('content');
     expect(social).toBe('https://iazaran.github.io/orchevia/images/social-preview.jpg');
     expect(existsSync('docs/images/social-preview.jpg')).toBe(true);
+  });
+
+  it('shares the desktop tour across the README, website and guides', () => {
+    const doc = new DOMParser().parseFromString(readme, 'text/html');
+    const siteImages = new Map(
+      Array.from(page.querySelectorAll<HTMLImageElement>('img[src$=".webp"]'), (img) => [
+        img.getAttribute('src'),
+        img.alt,
+      ]),
+    );
+    const images = doc.querySelectorAll<HTMLImageElement>('img[src$=".webp"]');
+    expect(images.length).toBeGreaterThan(0);
+    for (const img of images) {
+      const src = img.getAttribute('src')?.replace('./docs/', './');
+      expect(siteImages.get(src ?? ''), src).toBe(img.alt);
+    }
+    for (const name of readdirSync('docs').filter((name) => name.endsWith('.md'))) {
+      const guide = readFileSync(`docs/${name}`, 'utf8');
+      for (const [, path] of guide.matchAll(/!\[[^\]]*\]\((?:\.\/)?(images\/[^)]+)\)/g)) {
+        expect(existsSync(`docs/${String(path)}`), name).toBe(true);
+      }
+    }
   });
 
   it('imports the documented first workflow with a valid command and connected graph', () => {

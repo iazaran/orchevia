@@ -26,8 +26,9 @@ registry release; provenance and removal criteria are in
 
 ## Guarantees
 
-1. **Explicit execution.** Workflows run only via ▶ Run / approve-resume. Opening,
-   importing, previewing, or editing a workflow never executes anything.
+1. **Explicit execution.** A workflow starts manually or through an enabled
+   schedule or watcher. Opening, importing, previewing or editing a workflow
+   never starts it. Asking an AI to generate or refine a workflow runs that CLI.
 2. **No implicit shell.** `process.rs` and the Tauri engine pass executable + argv separately
    to the OS. Arguments containing `;`, `$()`, backticks, or pipes are inert data.
    The UI preview is shell-escaped for _display only_. A Command node can
@@ -68,11 +69,12 @@ registry release; provenance and removal criteria are in
 - Third-party CLIs (Claude Code, Codex) act under their own permissions and may send
   prompt/repo content to their providers. Orchevia cannot make them offline and does
   not claim to.
-- Orchevia's own only network request is the update check: an unauthenticated
+- Automatic update checks use an unauthenticated
   `GET` to GitHub's releases API for this repository, shortly after launch and
   twice a day. It carries nothing about you or your work beyond what any HTTPS
   request does (IP address, user agent), and nothing installs automatically. Turn
-  it off in Settings → General → Updates. The app opens this repository's pages in your
+  it off in Settings → General → Updates. Installing an update also downloads
+  the selected release. The app opens this repository's pages in your
   browser, and a link you click in agent output, a run report or a file preview
   only after showing its address (`http`, `https` and `mailto` only; v0.5.0).
 - Ticket/PR text and imported workflows/templates are **untrusted input**. Future AI
@@ -80,9 +82,10 @@ registry release; provenance and removal criteria are in
 
 ## AI agent execution (Milestone 2)
 
-1. **Explicit start.** Opening/importing a workflow never runs an agent; ▶ Run and
-   approval-resume are the only triggers. Generated or imported agent nodes start
-   disabled-by-validation until their profile exists and the CLI is on `PATH`.
+1. **Explicit start.** Opening or importing a workflow never runs an agent.
+   Manual and automated runs validate agent profiles and CLI availability.
+   Saved automation inputs and run history are local records. Keep credentials
+   out of inputs, prompts and command arguments.
 2. **Informed approval.** The node inspector shows which CLI/profile will execute, the
    prompt template with referenced variables, and a shell-escaped argv preview.
    The first run of a repo-mutating profile should pass through a Human Approval gate
@@ -181,8 +184,10 @@ registry release; provenance and removal criteria are in
 - A malicious workflow file could include destructive commands; review before ▶ Run.
 - `workingDir` is user-configured; path traversal inside a repo is the user's own
   filesystem — no privilege boundary is crossed, but destructive commands still apply.
-- macOS builds are ad-hoc signed, not notarized (see README): users approve the
-  first launch with Open Anyway; verify checksums.
+- macOS pull request builds use ad-hoc signing. Releases use the same default
+  unless [Developer ID signing and notarization](macOS-signing.md) is enabled.
+  Verify checksums before installation. A signed in-app update alone does not
+  establish Apple notarization.
 
 ## Reporting
 

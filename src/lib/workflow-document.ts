@@ -185,6 +185,7 @@ function configShape(value: unknown, raw = false): void {
       ![
         'status',
         'diffSummary',
+        'activity',
         'branchCreate',
         'checkout',
         'stage',

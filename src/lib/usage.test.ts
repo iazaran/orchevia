@@ -54,6 +54,33 @@ describe('usage helpers', () => {
       )?.usageHints,
     ).toEqual([]);
   });
+  it('keeps a provider fallback distinct from the speed requested by the profile', () => {
+    const read = (agentUsage: unknown): ReturnType<typeof agentContextDetails> =>
+      agentContextDetails(JSON.stringify({ agentUsage }));
+    expect(read({ requestedSpeed: 'fast', effectiveSpeed: 'normal' })).toMatchObject({
+      requestedSpeed: 'fast',
+      effectiveSpeed: 'normal',
+    });
+    expect(
+      read({ requestedSpeed: 'normal', effectiveSpeed: 'unreported' }),
+    ).toMatchObject({
+      requestedSpeed: 'normal',
+      effectiveSpeed: null,
+    });
+    expect(read({ speed: 'fast' })).toMatchObject({
+      requestedSpeed: null,
+      effectiveSpeed: null,
+    });
+    expect(
+      agentContextDetails(
+        JSON.stringify({
+          simulated: true,
+          agentUsage: { requestedSpeed: 'normal', effectiveSpeed: 'fast' },
+        }),
+      )?.effectiveSpeed,
+    ).toBeNull();
+  });
+
   it('surfaces why an Agent node ran in text mode without usage', () => {
     const details = agentContextDetails(
       JSON.stringify({ agentOutputNote: 'Text output used: --json.' }),

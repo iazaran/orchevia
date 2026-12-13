@@ -23,7 +23,7 @@ import { version } from '../../package.json';
  * Settings: the pages most people set once and then leave. The sidebar keeps
  * the everyday ones (Home, Workflows, Templates, Runs, Automations); these
  * open from the gear at its foot. Every page has the same frame since v0.6.1:
- * the Settings header with the page's own actions, then these tabs.
+ * the Settings header, tabs and a common section heading with actions.
  */
 export const SETTINGS_SECTIONS: {
   id: View;
@@ -81,7 +81,7 @@ export function isSettingsView(view: View): boolean {
 
 /**
  * The top of every Settings page, laid out like the other pages: the header
- * (title, what this page is for, its actions), then the tabs under it. When
+ * and tabs, with section-specific actions immediately below them. When
  * another page asked for a section (the update notice's How to update), it
  * scrolls there and moves focus to it, as a fragment link would.
  */
@@ -100,15 +100,13 @@ export function SettingsHeader({
     const target = document.getElementById(pending);
     if (target === null) return;
     useAppStore.getState().setPendingSettingsSection(null);
-    target.scrollIntoView({ block: 'start' });
+    if (pending !== 'settings-section-title') target.scrollIntoView({ block: 'start' });
     target.focus({ preventScroll: true });
   }, [pending]);
   return (
     <>
       <div className="topbar settings-topbar">
         <h1>Settings</h1>
-        {section !== undefined && <span className="topbar-sub">{section.hint}</span>}
-        {actions !== undefined && <div className="topbar-actions">{actions}</div>}
       </div>
       <nav className="settings-tabs" aria-label="Settings sections">
         {SETTINGS_SECTIONS.map((item) => (
@@ -119,6 +117,9 @@ export function SettingsHeader({
             aria-current={current === item.id ? 'page' : undefined}
             title={item.hint}
             onClick={() => {
+              // The new view remounts this header. Start in its section
+              // so the next Tab reaches its first action.
+              useAppStore.getState().setPendingSettingsSection('settings-section-title');
               setView(item.id);
             }}
           >
@@ -127,6 +128,20 @@ export function SettingsHeader({
           </button>
         ))}
       </nav>
+      {section && (
+        <div className="settings-section-head">
+          <div className="settings-section-copy">
+            <Icon name={section.icon} size={21} />
+            <div>
+              <h2 id="settings-section-title" tabIndex={-1}>
+                {section.label}
+              </h2>
+              <p className="field-hint">{section.hint}</p>
+            </div>
+          </div>
+          {actions !== undefined && <div className="topbar-actions">{actions}</div>}
+        </div>
+      )}
     </>
   );
 }
@@ -218,8 +233,9 @@ export function GeneralSettings({
               </span>
             </div>
             <p className="field-hint">
-              Local-first: no account, no telemetry, no API keys. Your AI CLIs sign in
-              with your own plans, and everything stays on this computer.
+              Orchevia stores workflows and run history on this computer. No Orchevia
+              account or telemetry. Your CLIs and connected apps may send data to their
+              providers.
             </p>
             <div className="settings-row">
               <button

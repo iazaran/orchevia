@@ -56,10 +56,42 @@ sealed() {
   echo "$hash"
 }
 
+# In opt-in releases the app and outer disk image each need their own
+# Developer ID signature, ticket for offline use, and Gatekeeper acceptance.
+verify_notarized() {
+  local target=$1 details assessment
+  local policy=(--type execute)
+  if [[ "$target" == *.dmg ]]; then
+    codesign --verify --strict --verbose=2 "$target"
+    policy=(--type open --context context:primary-signature)
+  fi
+  details=$(codesign --display --verbose=4 "$target" 2>&1)
+  if [[ ${APPLE_SIGNING_IDENTITY:-} != 'Developer ID Application: '* ]] ||
+    ! grep -qxF "Authority=$APPLE_SIGNING_IDENTITY" <<<"$details" ||
+    ! grep -q '^Timestamp=.' <<<"$details"; then
+    echo "Expected a timestamped signature from the configured Developer ID Application on $target." >&2
+    return 1
+  fi
+  if [[ "$target" == *.app ]] && ! grep -Eq '^CodeDirectory .*flags=.*[(,]runtime[,)]' <<<"$details"; then
+    echo "Hardened runtime is missing from $target." >&2
+    return 1
+  fi
+  xcrun stapler validate "$target"
+  if ! assessment=$(spctl --assess --verbose=4 "${policy[@]}" "$target" 2>&1) ||
+    ! grep -qxF 'source=Notarized Developer ID' <<<"$assessment"; then
+    echo "Gatekeeper did not accept $target as notarized Developer ID." >&2
+    return 1
+  fi
+}
+
 built=$(sealed "$app") || exit 1
 echo "Signed bundle: $app ($built)"
 
 hdiutil verify -quiet "$dmg"
+if [ "${MACOS_NOTARIZE:-false}" = true ]; then
+  verify_notarized "$app"
+  verify_notarized "$dmg"
+fi
 work=$(mktemp -d)
 mount="$work/dmg"
 mkdir "$mount"
@@ -94,6 +126,10 @@ if [ "$packed" != "$built" ]; then
   exit 1
 fi
 echo "DMG copy matches: $dmg"
+if [ "${MACOS_NOTARIZE:-false}" = true ]; then
+  verify_notarized "$shipped"
+  echo "Developer ID and notarization verified for the app and DMG."
+fi
 
 [ "$launch" = --launch ] || exit 0
 executable=$(plist "$shipped" CFBundleExecutable)

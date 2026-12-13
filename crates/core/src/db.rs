@@ -1214,6 +1214,52 @@ impl SqliteDb {
         self.list_run_rows(i64::MAX, true, None)
     }
 
+    /// Only successful reports advance the cursor. A cancelled or failed
+    /// summary must leave its evidence available to the next check.
+    pub(crate) fn motif_checkpoint(
+        &self,
+        workflow: &str,
+        node: &str,
+        scope: &str,
+    ) -> DbResult<Option<String>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        Ok(conn.query_row(
+            "SELECT json_extract(n.structured_json, '$.motifKeys')
+             FROM runs r JOIN node_results n ON r.id=n.run_id
+             WHERE r.workflow_id=?1 AND n.node_id=?2 AND r.status='succeeded' AND n.status='succeeded'
+             AND CASE WHEN json_valid(n.structured_json) THEN json_extract(n.structured_json,'$.motifScope') END = ?3
+             ORDER BY n.id DESC LIMIT 1",
+            params![workflow,node,scope],|r|r.get(0)).optional()?)
+    }
+
+    /// Read only bounded run metadata, never prompts, inputs, outputs or memory.
+    pub(crate) fn motif_history(&self, workflow: &str) -> DbResult<Vec<(String, String, String)>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        let mut stmt=conn.prepare("SELECT id,status,started_at FROM runs WHERE workflow_id=?1 AND finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 21")?;
+        let rows = stmt.query_map([workflow], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub(crate) fn motif_attempts(&self, workflow: &str, since: DateTime<Utc>) -> DbResult<u32> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        Ok(conn.query_row(
+            "SELECT COUNT(*) FROM node_results n JOIN runs r ON r.id=n.run_id
+             WHERE r.workflow_id=?1 AND julianday(n.started_at)>=julianday(?2)
+             AND n.status!='skipped' AND coalesce(json_extract(r.execution_json,'$.options.dryRun'),0)=0
+             AND EXISTS (SELECT 1 FROM json_each(r.workflow_definition,'$.nodes') a
+                         WHERE json_extract(a.value,'$.id')=n.node_id AND json_extract(a.value,'$.type')='agent')",
+            params![workflow,since.to_rfc3339()],|r|r.get(0))?)
+    }
+
     pub fn list_workflow_runs(&self, workflow_id: &str, limit: i64) -> DbResult<Vec<StoredRun>> {
         self.list_run_rows(limit, false, Some(workflow_id))
     }
@@ -3364,6 +3410,8 @@ mod tests {
             executable: None,
             model: Some("opus".to_string()),
             effort: None,
+            best_for: None,
+            speed: None,
             extra_args: vec![],
             skills: vec![],
             working_dir_mode: WorkingDirMode::Inherit,
@@ -3380,7 +3428,19 @@ mod tests {
             .expect("get")
             .expect("exists");
         assert_eq!(fetched, profile);
-        assert_eq!(db.list_agent_profiles().expect("list").len(), 1);
+        // Older definitions have no bestFor field. Saving a specialty on one
+        // of those profiles should make it available after the next reload.
+        assert!(fetched.best_for.is_none());
+        let updated = AgentProfile {
+            best_for: Some("Release notes in English and French".into()),
+            ..fetched
+        };
+        db.upsert_agent_profile(&updated).expect("save specialty");
+        assert_eq!(
+            db.get_agent_profile("prof-1").expect("reload").as_ref(),
+            Some(&updated)
+        );
+        assert_eq!(db.list_agent_profiles().expect("list"), vec![updated]);
         assert!(db.delete_agent_profile("prof-1").expect("delete"));
         assert!(db.get_agent_profile("prof-1").expect("get").is_none());
     }
@@ -3398,6 +3458,8 @@ mod tests {
             executable: None,
             model: None,
             effort: None,
+            best_for: None,
+            speed: None,
             extra_args: vec![],
             skills: vec![],
             working_dir_mode: WorkingDirMode::Inherit,
@@ -3462,6 +3524,8 @@ mod tests {
             executable: None,
             model: None,
             effort: None,
+            best_for: None,
+            speed: None,
             extra_args: vec![],
             skills: vec![],
             working_dir_mode: WorkingDirMode::Inherit,
@@ -3509,6 +3573,8 @@ mod tests {
             executable: None,
             model: None,
             effort: None,
+            best_for: None,
+            speed: None,
             extra_args: vec![],
             skills: vec![],
             working_dir_mode: WorkingDirMode::Inherit,
@@ -3557,6 +3623,7 @@ mod automation_tests {
             .expect("insert");
         }
         let before = db.get_schedule("old").expect("get").expect("row");
+        assert!(before.inputs.is_empty());
         let mut after = before.clone();
         after.last_status = Some("started run-1".into());
         assert!(db.record_schedule_check(&before, &after).expect("check"));
@@ -3578,6 +3645,7 @@ mod automation_tests {
             id: id.into(),
             name: format!("Sched {id}"),
             workflow_id: "wf-1".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs: 3600 },
             timezone: "utc".into(),
             enabled: false,
@@ -3636,6 +3704,7 @@ mod automation_tests {
             id: "w1".into(),
             name: "Reviews".into(),
             workflow_id: "wf-1".into(),
+            inputs: Default::default(),
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp".into(),
             pr_number: None,

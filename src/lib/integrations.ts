@@ -45,7 +45,7 @@ export const MCP_CATEGORIES: McpCategory[] = [
 /**
  * A ready-made local (stdio) MCP server. Commands, flags, variables and tool
  * names were checked against each project's README or registry entry in
- * November 2026. Remote-only services run through `mcp-remote`, which keeps
+ * November and December 2026. Remote-only services run through `mcp-remote`, which keeps
  * OAuth in the browser and expands `${VAR}` header values itself, so no
  * secret is ever stored in Orchevia.
  */
@@ -1952,6 +1952,46 @@ export const MCP_PRESETS: McpPreset[] = [
       },
     ],
     source: 'https://github.com/apify/apify-mcp-server',
+  },
+  {
+    id: 'microsoft-learn',
+    name: 'Microsoft Learn',
+    category: 'Web & research',
+    summary: 'Search official Microsoft and Azure documentation and code samples.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://learn.microsoft.com/api/mcp'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'Node.js',
+    steps: [
+      'No sign-in required. Start with microsoft_docs_search and use microsoft_docs_fetch to read a result.',
+      'Microsoft receives your search text and documentation URLs. Keep private data out of queries.',
+    ],
+    tools: [
+      { name: 'microsoft_docs_search', args: 'query' },
+      { name: 'microsoft_docs_fetch', args: 'url' },
+      { name: 'microsoft_code_sample_search', args: 'query' },
+    ],
+    source: 'https://github.com/MicrosoftDocs/mcp',
+  },
+  {
+    id: 'openai-docs',
+    name: 'OpenAI Docs',
+    category: 'Web & research',
+    summary: 'Look up OpenAI API guides and reference documentation.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://developers.openai.com/mcp'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'Node.js',
+    steps: [
+      'No sign-in or API key required. Use search_openai_docs with a topic such as Responses API streaming.',
+      'OpenAI receives the query. Keep private data out of searches.',
+    ],
+    tools: [{ name: 'search_openai_docs', args: 'query' }],
+    source: 'https://developers.openai.com/learn/docs-mcp',
   },
 ];
 

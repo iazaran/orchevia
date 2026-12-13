@@ -3,6 +3,7 @@ import { __setMockBackendForTests } from './backend';
 import { createDefaultProfile } from './agents';
 import {
   RISK_LABELS,
+  resolveAutomationInputs,
   fromLocalInputValue,
   oneTimeCompleted,
   oneTimeSpent,
@@ -342,5 +343,118 @@ describe('spent one-time schedules (mirror of Schedule::one_time_spent)', () => 
       "This one-time schedule's time has passed. Pick a new time.",
     );
     expect(oneTimeCompleted({ ...once, lastRunAt: at })).toBe(true);
+  });
+});
+
+describe('automation inputs', () => {
+  const schedule: Schedule = {
+    id: 's',
+    name: 'Report',
+    workflowId: 'wf',
+    kind: { kind: 'daily', hour: 8, minute: 15 },
+    timezone: 'local',
+    enabled: false,
+    trusted: false,
+    missedPolicy: 'skip',
+  };
+
+  it('saves incomplete drafts but blocks enabling and Run now until valid', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Inputs');
+    workflow.id = 'wf';
+    workflow.inputs = [{ name: 'tone', required: true, options: ['Brief', 'Long'] }];
+    await backend.saveWorkflow(workflow);
+    const legacy = await backend.saveSchedule(schedule);
+    expect(legacy.inputs).toBeUndefined();
+    await expect(backend.saveSchedule({ ...legacy, enabled: true })).rejects.toThrow(
+      /tone.*required/,
+    );
+    await expect(backend.fireScheduleNow('s')).rejects.toThrow(/tone.*required/);
+    await backend.saveWatcher(watcher);
+    await expect(backend.saveWatcher({ ...watcher, enabled: true })).rejects.toThrow(
+      /tone.*required/,
+    );
+    expect(await backend.listRuns()).toHaveLength(0);
+  });
+
+  it('rechecks saved choices and uses the latest defaults, even after a reload', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Inputs');
+    workflow.id = 'wf';
+    workflow.inputs = [
+      { name: 'tone', required: true, options: ['Brief', 'Long'] },
+      { name: 'topic', default: 'Earlier' },
+      { name: 'automationId', default: 'pretend' },
+      { name: 'gone' },
+    ];
+    await backend.saveWorkflow(workflow);
+    await backend.saveSchedule({
+      ...schedule,
+      enabled: true,
+      inputs: {
+        tone: ' Brief ',
+        automationId: 'fake',
+        automationTrigger: 'fake',
+        gone: 'past',
+      },
+    });
+    const reopened = __setMockBackendForTests();
+    workflow.inputs.pop();
+    workflow.inputs[1]!.default = 'Latest';
+    await reopened.saveWorkflow(workflow);
+    const { runId } = await reopened.fireScheduleNow('s');
+    expect((await reopened.getRun(runId))?.inputs).toEqual({
+      tone: 'Brief',
+      topic: 'Latest',
+      automationId: 's',
+      automationKind: 'schedule',
+      automationTrigger: 'manual',
+    });
+    expect((await reopened.listSchedules())[0]?.lastStatus).toContain(runId);
+    workflow.inputs[0]!.options = ['Long'];
+    await reopened.saveWorkflow(workflow);
+    await expect(reopened.fireScheduleNow('s')).rejects.toThrow(/tone.*Long/);
+    expect(await reopened.listRuns()).toHaveLength(1);
+  });
+
+  it('supplies watcher fields, checks pinned choices and keeps event fields authoritative', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Feedback');
+    workflow.id = 'wf';
+    workflow.inputs = [
+      { name: 'prNumber', required: true, options: ['7'] },
+      { name: 'prHeadSha', required: true },
+      { name: 'repoDir', required: true },
+      { name: 'feedbackCount', required: true },
+      { name: 'reviewer', required: true },
+    ];
+    await backend.saveWorkflow(workflow);
+    const feedback: Watcher = {
+      ...watcher,
+      kind: 'feedback',
+      prNumber: 7,
+      enabled: true,
+      inputs: { reviewer: 'Alice', repoDir: 'fake', prNumber: 'fake', prHeadSha: 'fake' },
+    };
+    await backend.saveWatcher(feedback);
+    await expect(backend.saveWatcher({ ...feedback, prNumber: 8 })).rejects.toThrow(
+      /prNumber.*7/,
+    );
+    expect(
+      resolveAutomationInputs(workflow, feedback, {
+        prHeadSha: 'abcd',
+        feedbackCount: '2',
+      }),
+    ).toMatchObject({
+      prNumber: '7',
+      prHeadSha: 'abcd',
+      repoDir: '/repo',
+      feedbackCount: '2',
+      reviewer: 'Alice',
+      watcherKind: 'Feedback',
+    });
   });
 });

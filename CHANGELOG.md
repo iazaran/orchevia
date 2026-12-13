@@ -6,6 +6,56 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-12
+
+### Added
+
+- **Activity** shows parallel work, waits and links to step details. **Timing**
+  keeps the shared time axis and individual attempts.
+- Save input overrides on each schedule or watcher. Reset to workflow defaults,
+  see trigger values and review risks directly below the schedule.
+- Choose profile speed separately from reasoning effort on supported Claude Code
+  and Codex installations. Check availability before requesting Fast.
+- Search 32 AI tools in setup, copy install and sign-in commands where
+  available, or try a local sample without an account. The wizard offers a
+  text-only starting point for Ollama and LLM.
+- Describe a profile’s specialties with **Best for** and set a preferred
+  profile for any of 11 roles in Playbooks. Review each new AI step and
+  select compatible connected apps in the proposal.
+- Five templates bring the library to 36. Try **Notes to a Follow-up Email**,
+  **Motif · Local change report**,
+  **Motif · AI briefing**, **Release highlights** or **Triage a failing build**.
+  Microsoft Learn and OpenAI Docs bring the MCP catalog to 76 setups.
+- Release maintainers can opt in to Developer ID signing, notarization and
+  verification for both macOS builds.
+
+### Changed
+
+- Setup respects the chosen AI, including custom presets. Missing roles on a
+  custom drafter reuse that profile. A lone connected app is no longer
+  assigned to new ticket and tool steps automatically.
+- Templates opens with a local approval sample and a follow-up email. Start
+  a draft from an unmatched search. Check the apps available to each step
+  and choose profiles manually if the defaults cannot load.
+- New requests start without inputs, branches or folders from unrelated
+  drafts. Review helper changes during refinement. See the full request
+  limit before a repair, including its notes.
+- The workflow minimap shrinks in narrow editors and remembers when you hide it.
+- Runs lists attributable outputs only. Preview and **Save a copy** use the same
+  checks. Explicitly return requested logs, patches, images or JSON files.
+- Drafts and refinements ask for evidence and next actions. Run reports make
+  links and item outcomes easier to read and preserve the original output.
+  If the run finishes before its last steps load, the report waits for them.
+- Search configured and missing providers separately from CLI discovery.
+  Settings puts section actions below the tabs. Cards align across rows, and
+  disclosures stay next to their controls. General keeps setup and help actions
+  visible in shorter windows.
+- The README, website and guides show the current desktop interface, including
+  Activity, Timing and per-schedule inputs. Playbooks now uses the **Refine**
+  label. General explains what stays local and when a provider may receive data.
+- The website offers full-size screenshots, loads smaller previews where
+  appropriate and keeps the interactive workflow demo within narrow screens.
+
 ## [0.7.4] - 2026-12-11
 
 ### Added

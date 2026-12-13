@@ -99,6 +99,7 @@ type WorkflowNode = import('../lib/workflow').WorkflowNode;
 const GIT_OPS = [
   'status',
   'diffSummary',
+  'activity',
   'branchCreate',
   'checkout',
   'stage',
@@ -160,6 +161,13 @@ export function GitEditor({
         value={node.config.workingDir ?? ''}
         onChange={setWorkdir}
       />
+      {op.op === 'activity' && (
+        <p className="field-hint">
+          Motif checks the latest 20 commits. The Motif templates add optional workflow
+          history and GitHub sources. Only read-only steps and one tool-free Claude
+          summary are supported.
+        </p>
+      )}
       {op.op === 'branchCreate' && (
         <GitTextField
           label="Branch name (blank = workflow default)"
@@ -250,6 +258,8 @@ function defaultGitOp(next: (typeof GIT_OPS)[number]): import('../lib/workflow')
   switch (next) {
     case 'status':
       return { op: 'status' };
+    case 'activity':
+      return { op: 'activity' };
     case 'diffSummary':
       return { op: 'diffSummary' };
     case 'branchCreate':
@@ -1722,6 +1732,10 @@ export function NodeInspector(): React.JSX.Element | null {
                 refreshPreview();
               }}
             />
+            <span className="field-hint">
+              Put requested files in <code>{'outputs/{{run.id}}/'}</code> or print{' '}
+              <code>Output: path/to/file</code> on its own line.
+            </span>
           </div>
           <DirPicker
             id="node-cwd"
@@ -1876,6 +1890,10 @@ export function NodeInspector(): React.JSX.Element | null {
                 const refs = referencedVariables(node.config.prompt ?? '');
                 return refs.length > 0 ? ` Referenced: ${refs.join(', ')}.` : '';
               })()}
+            </span>
+            <span className="field-hint">
+              Put requested files in <code>{'outputs/{{run.id}}/'}</code> or print{' '}
+              <code>Output: path/to/file</code> on its own line.
             </span>
           </div>
           <ToolRulesField

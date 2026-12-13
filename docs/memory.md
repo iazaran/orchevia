@@ -6,35 +6,49 @@ an inspectable preference table — all local.
 
 ## Describe what you want to do
 
-Workflows → goal bar → pick the **Workflow Generator** profile (any profile
-with the `workflowGenerator` role, or any profile you trust for planning) →
-Generate. Orchevia:
+Choose **Workflows → Generate**, describe the goal and select a trusted CLI
+or profile under **Who drafts it**. Add a repository under **More options**
+when the draft should follow its playbook. Each new request starts without
+the last goal’s folder, branch or declared inputs. **Edit request** keeps
+those choices for the same draft. Choosing **Generate** starts the following
+process.
 
-1. Sends a constraining prompt (schema, known kinds, bounded numbers, role
+1. Orchevia sends a constraining prompt (schema, known kinds, bounded numbers, role
    refs — never raw profile ids).
-2. Extracts JSON (fenced block preferred, brace fallback; prose never runs).
-3. Compiles: known kinds only, bounded numerics, valid edges, role
-   resolution, full validation, risk analysis.
-4. Shows a preview: steps, resolved tools/profiles, unavailable deps, risky
-   writes, warnings, the model's own explanation.
-5. **Never auto-runs.** Accept opens the graph for editing; Retry re-asks;
-   Discard records the outcome in generation history.
+2. It extracts JSON (fenced block preferred, brace fallback; prose never runs).
+3. It checks step types, numeric limits, edges, roles and risks.
+4. The preview lists steps, profiles, missing tools, risky writes, warnings
+   and the explanation from the CLI.
+5. Orchevia waits for your decision. **Accept & edit** opens the graph without running
+   it. **Edit request** revises the goal. **Retry** asks the CLI again.
 
 The generator cannot invent executable kinds (`shell` rejected), credentials,
 unlimited loops, hidden triggers/schedules, or path-like commands (bare tool
 names only — edit explicitly if you mean otherwise). Generated Command nodes
 surface as risky writes in the preview. Ticket/MCP nodes are never generated
-with servers bound — add them explicitly after preview.
+with servers bound. [Choose the app](./integrations.md#choose-an-app-in-a-draft)
+yourself in the preview or on the canvas.
 
 ## Role resolution
 
-Proposals and templates reference logical roles (`planning`,
-`implementation`, `fastReview`, `deepReview`, `workflowGenerator`,
-`workflowAssistance`), resolved
-from accepted global role preferences referencing existing profiles, then the
-first configured profile per role. An explicit node profile or exact unique
-`profileName` takes precedence over this fallback. Unmapped roles block acceptance with a message
-naming the role — never silently.
+Choose a default for any of the [11 roles](./agents.md#roles) under
+**Settings → Playbooks → All repositories**. Templates use configured
+defaults, then prefer installed tools with matching roles or their fallback.
+Setup limits its new helpers to your chosen tools. **Who drafts it** is a
+separate choice from who runs each step.
+
+For generation, describe the work or name a profile. The drafting CLI sees
+profile names, role defaults, adapter and recognized preset, model, effort,
+speed, installation status, text-only hints and optional **Best for** text.
+The profile list omits executable paths, launch arguments, working directories
+and skills. The goal, any included project context and app discovery are
+separate inputs. A specialty is a suggestion. Check the proposed assignment.
+
+An exact unique `profileName` takes priority over the role map. A missing
+or ambiguous name needs correction. For a role with no mapping, pick a
+profile in the preview or approve creating one on the drafter’s built-in
+CLI. A custom drafter reuses its own profile. Choosing another helper
+changes just that step. Retrying generates a new proposal.
 
 New generated workflows use fresh sessions for profiles that cannot resume a
 managed session. The preview or acceptance message lists the affected steps.
@@ -42,15 +56,18 @@ Use output handoffs to pass context between these steps.
 
 ## Templates
 
-Thirteen built-ins: First Workflow, Implement a Task, Review Pull Request, Investigate Bug,
-Refactor, Dependency Upgrade, Run Multi-Agent Review, Create Draft PR, Address
-Review Feedback, Ticket to Draft PR, and three MCP templates (Summarize a Web Page,
-Answer from AWS Docs and Slack Channel Digest). Versioned (`v1` schema) and cloneable:
+Search the 36 built-in templates by name or kind. Try **First Workflow** for
+a local command and approval, **Ticket to Draft PR** for a code review loop,
+or **Product Launch Kit** for writing. [Motif](./scheduling.md#motif-change-reports)
+compares changes between runs. Templates use the `v1` schema.
 
-- **Use** asks for the repository folder for development starters (and the Jira/MCP server for ticket
-  steps), lists the inputs each run asks for and any tool permissions the mapped
-  profiles lack, then instantiates with your role map (fresh ids). Every step works
-  in that repository.
+- **Use template** shows run inputs and any tool permissions the selected
+  helpers lack. Development starters ask for the repository. For other work,
+  expand **Project folder** only if you need a particular folder.
+- Check the suggested profiles. If Orchevia cannot load the defaults, choose
+  **Retry profiles** or **Choose manually**. Check a connected app to list its
+  tools. Choose the account for each unassigned step or finish on the canvas.
+  **Create workflow** opens a new copy with fresh IDs.
 - Each development starter asks for what it needs as run inputs (task, bug, PR number, test
   command, branch, base branch), declares the tools its implementation steps need,
   and is replayed end to end in the core tests with stub CLIs.
@@ -64,7 +81,7 @@ Answer from AWS Docs and Slack Channel Digest). Versioned (`v1` schema) and clon
   workflow is needed. Structural/semantic errors leave the source available for
   correction. Machine-only profile IDs need a configured profile or portable role.
   JSON is validated; credential-like content is refused on
-  both paths. Templates carry no secrets by construction.
+  both paths. Inspect prompts and command arguments before sharing.
 
 ## Playbooks and saved preferences
 
@@ -85,8 +102,8 @@ No vectors, no hidden profile, no telemetry: open **Playbooks** to inspect the s
 `generations`, `user_templates`); export from **Playbooks → Import, export and reset**; profile references stay
 local (re-map by name after moving machines).
 
-The Templates library includes thirteen starters, including **First Workflow** for commands and approval without setup. Test steps require your project's `testCommand`; blank values
-cannot run. Clone a starter and edit it with Simple JSON, or save a configured
+For development starters with a Test step, enter your project's `testCommand`
+before running. Clone a starter and edit it with Simple JSON, or save a configured
 workflow as a user template. Portable export retains explicit reviewer names.
 
 ## Project playbooks
@@ -141,11 +158,12 @@ execution context.
 
 ## Improve an existing workflow
 
-Workflows → Assist drafts **Optimize workflow** or **Arrange layout only** using
-a selected local CLI profile. Supply developer instructions, then review the
-actual configuration, graph, inputs and position changes before Apply. The same
-workflow identity is retained; application never runs it. Editing, deleting or
-switching the source while the proposal is pending requires a fresh proposal.
+Open **Workflows → Refine** and choose **Change steps and settings** or
+**Arrange layout only**. Select a local CLI profile, describe the change and
+choose **Preview changes**. Review the graph, inputs and settings before
+choosing **Apply reviewed changes**. The workflow keeps its ID and stays idle.
+Editing, deleting or switching the source while the proposal is pending
+requires a fresh proposal.
 
 The draft includes the complete saved definition, internal generation rules,
 accepted/enabled global and same-project memory, and bounded errors/stderr from
@@ -155,7 +173,7 @@ The CLI runs in the selected repository without changing its profile defaults.
 Ambiguous repository scope uses global memory only and excludes unrelated run
 context. Explicit developer instructions take priority.
 
-Arrange retains all execution configuration and changes positions only. Optimize
+**Arrange layout only** keeps execution settings intact. **Change steps and settings**
 retains existing node IDs/types, inputs, profile/server bindings and advanced
 configuration; removing steps or changing kinds requires manual editing. Proposals
 that exceed the context limit fail with guidance instead of silently losing steps.

@@ -351,6 +351,8 @@ export function stepPurpose(
       switch (op?.op) {
         case 'status':
           return 'Checks the repository status';
+        case 'activity':
+          return 'Checks recent commits and the selected Motif sources';
         case 'diffSummary':
           return 'Summarizes the changes';
         case 'branchCreate':

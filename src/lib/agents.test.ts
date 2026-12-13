@@ -5,6 +5,7 @@ import {
   roleFromProfileName,
   createDefaultProfile,
   profileInstalled,
+  profilePreset,
   resolveRoleDefaults,
   switchProfileAdapter,
   uniqueProfileName,
@@ -15,6 +16,7 @@ import {
   renderPromptLenient,
   renderPromptStrict,
   validateProfile,
+  speedArgs,
   validateSessionProfile,
   type AgentProfile,
   mergeModelSuggestions,
@@ -55,6 +57,54 @@ describe('agent profiles', () => {
     expect(effectiveExecutable(createDefaultProfile('claude'))).toBe('claude');
   });
 
+  it('requests Normal by default without overriding legacy CLI choices', () => {
+    expect(createDefaultProfile('claude').speed).toBe('normal');
+    expect(createDefaultProfile('codex').speed).toBe('normal');
+    expect(createDefaultProfile('custom').speed).toBeUndefined();
+    expect(speedArgs(createDefaultProfile('claude'))).toEqual([
+      '--settings',
+      '{"fastMode":false}',
+    ]);
+    expect(speedArgs(createDefaultProfile('codex'))).toEqual([
+      '-c',
+      'service_tier="default"',
+    ]);
+    for (const [adapter, extraArgs] of [
+      ['claude', ['--settings', '{"fastMode":true}']],
+      ['claude', ['--settings=my-settings.json']],
+      ['codex', ['-c', 'service_tier="fast"']],
+      ['codex', ['--config=service_tier=fast']],
+      ['codex', ['-cservice_tier=fast']],
+      ['codex', ['-c', '"service_tier" = "fast"']],
+    ] as const) {
+      const managed = { ...createDefaultProfile(adapter), extraArgs: [...extraArgs] };
+      expect(validateProfile(managed).join()).toContain('conflicts with Speed');
+      const legacy = { ...managed, speed: undefined };
+      expect(validateProfile(legacy)).toEqual([]);
+      expect(speedArgs(legacy)).toEqual([]);
+    }
+    expect(
+      validateProfile({
+        ...createDefaultProfile('codex'),
+        extraArgs: ['-c', 'model_reasoning_effort="high"'],
+      }),
+    ).toEqual([]);
+    expect(
+      validateProfile({ ...createDefaultProfile('gemini'), speed: 'normal' }).join(),
+    ).toContain('Speed');
+    expect(
+      validateProfile({ ...createDefaultProfile('claude'), speed: 'fast' }).join(),
+    ).toContain('model');
+    expect(
+      validateProfile({
+        ...createDefaultProfile('claude'),
+        model: 'opus',
+        speed: 'fast',
+        executable: '/custom',
+      }).join(),
+    ).toContain('executable');
+  });
+
   it('uses explicit executable overrides', () => {
     expect(effectiveExecutable(profile({ executable: '/usr/local/bin/claude' }))).toBe(
       '/usr/local/bin/claude',
@@ -84,11 +134,17 @@ describe('agent profiles', () => {
 
   it('requires an explicit executable for custom CLIs', () => {
     expect(
-      validateProfile(profile({ adapter: 'custom', executable: undefined })).length,
+      validateProfile(
+        profile({ adapter: 'custom', speed: undefined, executable: undefined }),
+      ).length,
     ).toBeGreaterThan(0);
     expect(
       validateProfile(
-        profile({ adapter: 'custom', executable: '/home/user/.local/bin/aichat' }),
+        profile({
+          adapter: 'custom',
+          speed: undefined,
+          executable: '/home/user/.local/bin/aichat',
+        }),
       ),
     ).toHaveLength(0);
   });
@@ -706,4 +762,29 @@ describe('helper names (mirror of agents.rs)', () => {
     expect(adapterFromProfileName('Analyst')).toBeNull();
     expect(adapterFromProfileName('Nobody — Analyst')).toBeNull();
   });
+});
+
+it('keeps profile fit hints short and suitable for a draft', () => {
+  const p = createDefaultProfile('claude');
+  expect(validateProfile({ ...p, bestFor: 'Summarizing customer interviews' })).toEqual(
+    [],
+  );
+  for (const bestFor of ['a\nb', 'API_KEY=value', '🙂'.repeat(161)])
+    expect(validateProfile({ ...p, bestFor }).join()).toContain('Best for');
+});
+
+it('recognizes a text-only preset by program name without inferring that a pinned path exists', () => {
+  const pinned = { ...createDefaultProfile('custom'), executable: '/apps/Ollama.EXE' };
+  expect(profilePreset(pinned)?.textOnly).toBe(true);
+  expect(profileInstalled(pinned, [{ id: 'cli-ollama', installed: true }])).toBeNull();
+  const p = createDefaultProfile('codex');
+  expect(
+    validateProfile({
+      ...p,
+      bestFor: 'Task-based planning for a secretary and password-reset emails',
+    }),
+  ).toEqual([]);
+  expect(validateProfile({ ...p, bestFor: 'sk-1234567890abcdef' }).join()).toContain(
+    'Best for',
+  );
 });

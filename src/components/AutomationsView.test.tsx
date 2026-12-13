@@ -1,12 +1,12 @@
 import userEvent from '@testing-library/user-event';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
 import { AutomationsView } from './AutomationsView';
 import { ConfirmHost } from './ConfirmDialog';
-import type { Schedule } from '../lib/scheduler';
+import type { RiskCategory, Schedule } from '../lib/scheduler';
 
 describe('watcher status', () => {
   it('shows the next poll and quiet result while reserving the dismiss area', async () => {
@@ -322,4 +322,176 @@ it('refuses a fractional interval and drops a preview when the timezone changes'
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('whole number of seconds');
   expect(save).not.toHaveBeenCalled();
+});
+
+it('edits declared inputs, clears them on a workflow change and saves only overrides', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('First');
+  workflow.id = 'wf';
+  workflow.inputs = [
+    { name: 'topic', required: true, description: 'What to cover' },
+    { name: 'tone', default: 'Short', options: ['Short', 'Long'] },
+    { name: 'notes', multiline: true },
+    { name: 'document', kind: 'file' },
+    { name: 'automationId', required: true },
+  ];
+  const second = createEmptyWorkflow('Second');
+  second.inputs = [{ name: 'topic', default: 'Other' }];
+  const workflows = await Promise.all([
+    backend.saveWorkflow(workflow),
+    backend.saveWorkflow(second),
+  ]);
+  const schedule = await backend.saveSchedule(readOnlySchedule(false));
+  useAppStore.setState({ workflows, schedules: [schedule], watchers: [] });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.getByLabelText('tone')).toHaveValue('Short');
+  expect(screen.getByLabelText('notes').tagName).toBe('TEXTAREA');
+  expect(screen.queryByRole('textbox', { name: /automationId/ })).toBeNull();
+  await user.type(screen.getByLabelText('topic (required)'), 'Private draft');
+  await user.selectOptions(screen.getByLabelText('tone'), 'Long');
+  await user.selectOptions(screen.getByLabelText('Workflow'), second.id);
+  expect(screen.getByLabelText('topic')).toHaveValue('Other');
+  await user.selectOptions(screen.getByLabelText('Workflow'), workflow.id);
+  expect(screen.getByLabelText('topic (required)')).toHaveValue('');
+  await user.click(screen.getByRole('checkbox', { name: 'Enabled' }));
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/topic.*required/);
+  await user.type(screen.getByLabelText('topic (required)'), 'Release');
+  await user.selectOptions(screen.getByLabelText('tone'), 'Long');
+  await user.type(screen.getByLabelText('document'), 'file:///tmp/one%20two');
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect((await backend.listSchedules())[0]?.inputs).toEqual({
+    topic: 'Release',
+    tone: 'Long',
+    document: '/tmp/one two',
+  });
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.getByLabelText('tone')).toHaveValue('Long');
+  await user.click(screen.getByRole('button', { name: /Reset tone/ }));
+  expect(screen.getByLabelText('tone')).toHaveFocus();
+  expect(screen.getByLabelText('tone')).toHaveValue('Short');
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect((await backend.listSchedules())[0]?.inputs).toEqual({
+    topic: 'Release',
+    document: '/tmp/one two',
+  });
+});
+
+it('labels watcher-supplied PR fields and leaves only user inputs editable', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Review');
+  workflow.inputs = [
+    { name: 'repoDir', required: true },
+    { name: 'prNumber', required: true },
+    { name: 'prHeadSha', required: true },
+    { name: 'reviewer', required: true },
+  ];
+  const stored = await backend.saveWorkflow(workflow);
+  const watcher = await backend.saveWatcher({
+    id: 'review',
+    name: 'Review',
+    workflowId: workflow.id,
+    enabled: false,
+    repoDir: '/repo',
+    prNumber: 7,
+    kind: 'prUpdated',
+    checkIntervalSecs: 900,
+  });
+  useAppStore.setState({ workflows: [stored], schedules: [], watchers: [watcher] });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.getByText(/prNumber.*supplied by the trigger/i)).toBeInTheDocument();
+  expect(screen.queryByLabelText('prHeadSha (required)')).toBeNull();
+  expect(screen.queryByLabelText('repoDir (required)')).toBeNull();
+  await user.type(screen.getByLabelText('reviewer (required)'), 'Alice');
+  await user.click(screen.getByRole('checkbox', { name: /Enabled/ }));
+  const save = screen.getByRole('button', { name: 'Save watcher' });
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect((await backend.listWatchers())[0]?.inputs).toEqual({ reviewer: 'Alice' });
+});
+
+it('keeps Risks attached to each schedule through late replies, closing and workflow changes', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const first = readOnlySchedule(false);
+  const second = { ...first, id: 'another', name: 'Other' };
+  useAppStore.setState({ schedules: [first, second], watchers: [] });
+  const replies: ((value: RiskCategory[]) => void)[] = [];
+  vi.spyOn(backend, 'workflowRisks').mockImplementation(
+    () => new Promise((resolve) => replies.push(resolve)),
+  );
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  const a = screen.getByRole('button', { name: /Risks.*Review PRs/ });
+  const b = screen.getByRole('button', { name: /Risks.*Other/ });
+  await user.click(a);
+  await user.click(b);
+  const one = a.closest('.tool-card')?.nextElementSibling;
+  const two = b.closest('.tool-card')?.nextElementSibling;
+  expect(one).toHaveTextContent(/Checking/i);
+  expect(a).toHaveAttribute('aria-controls', one?.id);
+  expect(b).toHaveAttribute('aria-controls', two?.id);
+  await act(async () => {
+    replies[1]!(['localWrite']);
+    await Promise.resolve();
+  });
+  await act(async () => {
+    replies[0]!(['readOnly']);
+    await Promise.resolve();
+  });
+  expect(one).toHaveTextContent('Read repository');
+  expect(two).toHaveTextContent('Modify local files');
+  expect(b).toHaveFocus();
+  await user.keyboard('{Enter}');
+  await user.click(b);
+  await user.click(b);
+  await act(async () => {
+    replies[2]!(['remoteWrite']);
+    await Promise.resolve();
+  });
+  expect(b).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText(/Push \/ create/)).toBeNull();
+  expect(one).toHaveTextContent('Read repository');
+  await user.click(b);
+  act(() =>
+    useAppStore.setState({ schedules: [first, { ...second, workflowId: 'changed' }] }),
+  );
+  await act(async () => {
+    replies[3]!(['remoteWrite']);
+    await Promise.resolve();
+  });
+  expect(screen.queryByText(/Push \/ create/)).toBeNull();
+  expect(one).toHaveTextContent('Read repository');
+});
+
+it('keeps a failed risk check at its toggle and allows a retry', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  useAppStore.setState({ schedules: [readOnlySchedule(false)], watchers: [] });
+  vi.spyOn(backend, 'workflowRisks').mockRejectedValueOnce(
+    new Error('Cannot load profiles.'),
+  );
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  const toggle = screen.getByRole('button', { name: /Risks.*Review PRs/ });
+  await user.click(toggle);
+  const region = screen.getByRole('region', { name: /Risks.*Review PRs/ });
+  expect(await within(region).findByRole('alert')).toHaveTextContent(
+    'Cannot load profiles.',
+  );
+  expect(toggle).toHaveFocus();
+  await user.click(toggle);
+  await user.click(toggle);
+  expect(await screen.findByText(/Read repository/)).toBeInTheDocument();
 });

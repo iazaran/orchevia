@@ -53,9 +53,7 @@ function fileName(file: RunFile): string {
 }
 
 /**
- * What the run made: files its steps created or changed in the folders they
- * ran in, with previews of documents, images, audio and video. Outputs come
- * first, and internal files are available through Show all files.
+ * The backend verifies each deliverable before counts, tiles or previews.
  * `refreshKey` changes when a step finishes, so a live run's list grows.
  * Mount it with `key={run.id}` so another run starts from a clean state.
  */
@@ -72,7 +70,6 @@ export function RunFilesPanel({
   const [open, setOpen] = useState<RunFile | null>(null);
   const [showAll, setShowAll] = useState(false);
   const fileListId = useId();
-  const [actionError, setActionError] = useState<string | null>(null);
   // Bumped by Refresh: a paused run keeps collecting files while it waits.
   const [reload, setReload] = useState(0);
 
@@ -83,6 +80,8 @@ export function RunFilesPanel({
       .then((next) => {
         if (!alive) return;
         setListing(next);
+        setOpen((current) => next.files.find((f) => f.path === current?.path) ?? null);
+        if (next.files.length <= FILE_TILE_LIMIT) setShowAll(false);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -93,14 +92,10 @@ export function RunFilesPanel({
     };
   }, [run.id, run.status, run.finishedAt, refreshKey, reload]);
 
-  const outputs = useMemo(
-    () => listing?.files.filter((file) => file.internal !== true) ?? [],
-    [listing],
-  );
-  const visible = useMemo(
-    () => (showAll ? (listing?.files ?? []) : outputs.slice(0, FILE_TILE_LIMIT)),
-    [listing, outputs, showAll],
-  );
+  const visible = useMemo(() => {
+    const outputs = listing?.files ?? [];
+    return showAll ? outputs : outputs.slice(0, FILE_TILE_LIMIT);
+  }, [listing, showAll]);
   const images = useMemo(
     () =>
       visible
@@ -115,23 +110,31 @@ export function RunFilesPanel({
       (f) => thumbnails[`${f.path}@${f.modifiedAt}`] === undefined,
     );
     if (missing.length === 0) return;
-    void Promise.all(
-      missing.map(async (file) => {
+    // The native read revalidates the whole output set. Keep at most
+    // two requests active and abandon the queue on a refresh or navigation.
+    const loaded: Record<string, string> = {};
+    const loadNext = async (): Promise<void> => {
+      while (alive) {
+        const file = missing.shift();
+        if (!file) return;
         try {
           const preview = await getBackend().readRunFile(run.id, file.path);
-          const url = previewDataUrl(preview);
-          return url === null
-            ? null
-            : ([`${file.path}@${file.modifiedAt}`, url] as const);
+          const url =
+            preview.size <= THUMBNAIL_MAX_BYTES ? previewDataUrl(preview) : null;
+          if (url !== null) loaded[file.path + '@' + file.modifiedAt] = url;
         } catch {
-          return null;
+          // A changed or unavailable file keeps its icon.
         }
-      }),
-    ).then((loaded) => {
-      if (!alive) return;
-      const entries = loaded.filter((entry) => entry !== null);
-      if (entries.length > 0)
-        setThumbnails((current) => ({ ...current, ...Object.fromEntries(entries) }));
+      }
+    };
+    void Promise.all([loadNext(), loadNext()]).then(() => {
+      if (!alive || Object.keys(loaded).length === 0) return;
+      for (const image of images) {
+        const key = image.path + '@' + image.modifiedAt;
+        const cached = thumbnails[key];
+        if (cached !== undefined) loaded[key] = cached;
+      }
+      setThumbnails(loaded);
     });
     return () => {
       alive = false;
@@ -166,45 +169,16 @@ export function RunFilesPanel({
       </section>
     );
   if (listing === null) return null;
-  if (listing.files.length === 0) {
-    // A finished run that made nothing shows nothing; a run still going (or
-    // waiting) may write files, so it keeps a way to look again. A look cut
-    // short (too many entries) never passes for an empty run.
-    if (run.status !== 'running' && run.status !== 'paused' && !listing.truncated)
-      return null;
-    return (
-      <section aria-label="Run files" className="tool-card run-files">
-        <div className="run-files-head">
-          <h3>Files</h3>
-          <span className="field-hint">
-            {listing.truncated
-              ? 'Nothing to show in the part of this run’s folders looked through; they hold too many entries to look through all of them.'
-              : 'Nothing written in this run’s folders yet.'}
-          </span>
-          {refresh}
-        </div>
-      </section>
-    );
-  }
-
-  const act = (file: RunFile, reveal: boolean): void => {
-    setActionError(null);
-    getBackend()
-      .openRunFile(run.id, file.path, reveal)
-      .catch((err: unknown) => {
-        setActionError(errorMessage(err));
-      });
-  };
-  const count = showAll ? listing.files.length : outputs.length;
+  const count = listing.files.length;
+  const missing = listing.missing ?? [];
+  if (count === 0 && missing.length === 0 && !listing.truncated) return null;
   const folders = listing.folders;
   return (
     <section aria-label="Run files" className="tool-card run-files">
       <div className="run-files-head">
-        <h3>
-          Files <span className="run-files-count">{count}</span>
-        </h3>
+        <h3>Files {count > 0 && <span className="run-files-count">{count}</span>}</h3>
         <span className="field-hint" title={folders.join('\n')}>
-          Created or changed during this run
+          Workflow outputs
           {folders.length === 1 ? (
             <>
               {' '}
@@ -213,11 +187,10 @@ export function RunFilesPanel({
           ) : (
             <> in {String(folders.length)} folders</>
           )}
-          {(showAll ? listing.truncated : listing.outputsTruncated === true) &&
-            ' (limited results)'}
+          {listing.truncated && ' (limited results)'}
         </span>
         <div className="run-files-actions">
-          {(showAll || listing.files.length > visible.length) && (
+          {count > FILE_TILE_LIMIT && (
             <button
               type="button"
               className="btn btn-ghost btn-inline"
@@ -225,25 +198,29 @@ export function RunFilesPanel({
               aria-expanded={showAll}
               onClick={() => setShowAll((value) => !value)}
             >
-              {showAll ? 'Show fewer files' : 'Show all files'}
+              {showAll ? 'Show fewer outputs' : 'Show all outputs'}
             </button>
           )}
           {refresh}
         </div>
       </div>
-      {actionError !== null && (
-        <Notice
-          inline
-          variant="warn"
-          onDismiss={() => {
-            setActionError(null);
-          }}
-        >
-          {actionError}
+      {missing.length > 0 && (
+        <Notice inline variant="warn">
+          {missing.length === 1
+            ? 'Requested file unavailable'
+            : 'Requested files unavailable'}{' '}
+          —{' '}
+          <span title={missing.join('\n')}>
+            {missing.slice(0, 3).join(', ')}
+            {missing.length > 3 && ` and ${String(missing.length - 3)} more`}
+          </span>
+          .
         </Notice>
       )}
-      {visible.length === 0 && (
-        <p className="field-hint run-files-empty">No workflow outputs to preview.</p>
+      {listing.truncated && count === 0 && (
+        <p className="field-hint">
+          The output folder contains too many entries to check them all.
+        </p>
       )}
       <ul className="run-files-grid" id={fileListId} hidden={visible.length === 0}>
         {visible.map((file) => {
@@ -268,7 +245,6 @@ export function RunFilesPanel({
                 </span>
                 <span className="run-file-name">{fileName(file)}</span>
                 <span className="run-file-meta">
-                  {file.internal === true && 'Internal · '}
                   {KIND_LABEL[file.kind]} · {formatBytes(file.size)}
                 </span>
               </button>
@@ -284,8 +260,6 @@ export function RunFilesPanel({
           onClose={() => {
             setOpen(null);
           }}
-          onAct={act}
-          actionError={actionError}
         />
       )}
     </section>
@@ -296,17 +270,39 @@ function RunFileDialog({
   runId,
   file,
   onClose,
-  onAct,
-  actionError,
 }: {
   runId: string;
   file: RunFile;
   onClose: () => void;
-  onAct: (file: RunFile, reveal: boolean) => void;
-  actionError: string | null;
 }): React.JSX.Element {
   const [preview, setPreview] = useState<RunFilePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const open = (reveal: boolean): void => {
+    setActionError(null);
+    setSaved(null);
+    getBackend()
+      .openRunFile(runId, file.path, reveal)
+      .catch((err: unknown) => {
+        setActionError(errorMessage(err));
+      });
+  };
+  const save = (): void => {
+    setActionError(null);
+    setSaved(null);
+    setSaving(true);
+    getBackend()
+      .saveRunFile(runId, file.path)
+      .then(setSaved)
+      .catch((err: unknown) => {
+        setActionError(errorMessage(err));
+      })
+      .finally(() => {
+        setSaving(false);
+      });
+  };
   useEffect(() => {
     let alive = true;
     getBackend()
@@ -352,12 +348,25 @@ function RunFileDialog({
             {actionError}
           </Notice>
         )}
+        {saved !== null && (
+          <Notice inline variant="info">
+            Saved a copy to <span title={saved}>{saved}</span>.
+          </Notice>
+        )}
         <div className="run-file-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={saving || error !== null}
+            onClick={save}
+          >
+            {saving ? 'Saving…' : 'Save a copy'}
+          </button>
           {canOpenFile(file.path) && (
             <button
-              className="btn btn-primary"
+              className="btn"
               onClick={() => {
-                onAct(file, false);
+                open(false);
               }}
             >
               Open
@@ -366,7 +375,7 @@ function RunFileDialog({
           <button
             className="btn"
             onClick={() => {
-              onAct(file, true);
+              open(true);
             }}
           >
             <Icon name="folder" size={15} /> Show in folder
@@ -427,7 +436,7 @@ function PreviewBody({
         )}
         {preview.truncated && (
           <p className="field-hint">
-            Showing the first 512 KB. Open the file to see all of it.
+            Showing the first 512 KB. Save a copy to keep the complete file.
           </p>
         )}
       </>

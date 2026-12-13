@@ -658,142 +658,146 @@ export function McpServerCard({
   };
 
   return (
-    <div className="tool-card mcp-server-card">
-      <div className="mcp-server-head">
-        {preset !== undefined ? (
-          <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={38} />
-        ) : (
-          <span className="brand-icon is-line" aria-hidden="true">
-            <Icon name="plug" size={20} />
-          </span>
-        )}
-        <div className="mcp-server-title">
-          <h3>{server.name}</h3>
-          {preset !== undefined && preset.name !== server.name && (
-            <span className="field-hint">From the {preset.name} setup</span>
+    <div className="mcp-pair">
+      <div className="tool-card mcp-server-card">
+        <div className="mcp-server-head">
+          {preset !== undefined ? (
+            <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={38} />
+          ) : (
+            <span className="brand-icon is-line" aria-hidden="true">
+              <Icon name="plug" size={20} />
+            </span>
           )}
+          <div className="mcp-server-title">
+            <h3 title={server.name}>{server.name}</h3>
+            {preset !== undefined && preset.name !== server.name && (
+              <span className="field-hint">From the {preset.name} setup</span>
+            )}
+          </div>
+          <span
+            className={`status-pill ${server.enabled ? 'status-succeeded' : 'status-paused'}`}
+          >
+            {server.enabled ? 'Enabled' : 'Disabled'}
+          </span>
         </div>
-        <span
-          className={`status-pill ${server.enabled ? 'status-succeeded' : 'status-paused'}`}
+        <CloseButton
+          variant="card"
+          label={`Delete MCP server '${server.name}'`}
+          title={`Delete MCP server '${server.name}'`}
+          onClose={onDelete}
+        />
+        <div
+          className="tool-version"
+          style={{ marginTop: 6 }}
+          title={[server.command, ...server.args].join(' ')}
         >
-          {server.enabled ? 'Enabled' : 'Disabled'}
-        </span>
-      </div>
-      <CloseButton
-        variant="card"
-        label={`Delete MCP server '${server.name}'`}
-        title={`Delete MCP server '${server.name}'`}
-        onClose={onDelete}
-      />
-      <div
-        className="tool-version"
-        style={{ marginTop: 6 }}
-        title={[server.command, ...server.args].join(' ')}
-      >
-        {server.command} {server.args.join(' ')}
+          {server.command} {server.args.join(' ')}
+        </div>
+        <div className="card-actions mcp-server-actions">
+          <button
+            className="btn btn-ghost"
+            aria-expanded={tools !== null}
+            disabled={tools?.state === 'loading'}
+            onClick={() => {
+              if (tools === null) listTools();
+              else setTools(null);
+            }}
+          >
+            {tools === null
+              ? 'List tools'
+              : tools.state === 'loading'
+                ? 'Listing…'
+                : 'Hide tools'}
+          </button>
+          {check?.state === 'checking' ? (
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                void getBackend().cancelMcpCheck(server.id);
+              }}
+            >
+              Cancel check
+            </button>
+          ) : check !== null ? (
+            <button
+              className="btn btn-ghost"
+              aria-expanded
+              onClick={() => {
+                setCheck(null);
+              }}
+            >
+              Hide check
+            </button>
+          ) : (
+            <button
+              className="btn btn-ghost"
+              title="Starts the server, lists its tools and compares them with your workflows. Never calls a tool."
+              onClick={runCheck}
+            >
+              Check server
+            </button>
+          )}
+          <button
+            className="btn"
+            onClick={() => {
+              onEdit(server);
+            }}
+          >
+            Edit
+          </button>
+        </div>
       </div>
       {update !== null && !dismissed && (
-        <Notice
-          inline
-          variant="info"
-          style={{ marginTop: 10, marginBottom: 0 }}
-          dismissLabel={`Keep '${server.name}' as it is`}
-          onDismiss={() => {
-            const next = [...dismissedUpdates(), updateKey];
-            setDismissedKeys(next);
-            writeLocal(DISMISSED_UPDATES_KEY, JSON.stringify(next));
-          }}
-        >
-          <strong>Saved from an older {update.preset.name} setup.</strong>
-          <ul className="mcp-update-changes" aria-label={`Changes to ${server.name}`}>
-            {update.changes.map((change) =>
-              change.what === 'name' ? (
-                <li key="name">
-                  Name: “{change.from}” <span aria-hidden="true">→</span>{' '}
-                  <span className="sr-only">becomes</span> “{change.to}”
-                </li>
-              ) : (
-                <li key="command">
-                  Command: <code>{change.from}</code> <span aria-hidden="true">→</span>{' '}
-                  <span className="sr-only">becomes</span> <code>{change.to}</code>
-                </li>
-              ),
+        <div className="attached-details">
+          <Notice
+            inline
+            variant="info"
+            style={{ marginTop: 10, marginBottom: 0 }}
+            dismissLabel={`Keep '${server.name}' as it is`}
+            onDismiss={() => {
+              const next = [...dismissedUpdates(), updateKey];
+              setDismissedKeys(next);
+              writeLocal(DISMISSED_UPDATES_KEY, JSON.stringify(next));
+            }}
+          >
+            <strong>Saved from an older {update.preset.name} setup.</strong>
+            <ul className="mcp-update-changes" aria-label={`Changes to ${server.name}`}>
+              {update.changes.map((change) =>
+                change.what === 'name' ? (
+                  <li key="name">
+                    Name: “{change.from}” <span aria-hidden="true">→</span>{' '}
+                    <span className="sr-only">becomes</span> “{change.to}”
+                  </li>
+                ) : (
+                  <li key="command">
+                    Command: <code>{change.from}</code> <span aria-hidden="true">→</span>{' '}
+                    <span className="sr-only">becomes</span> <code>{change.to}</code>
+                  </li>
+                ),
+              )}
+            </ul>
+            {update.note !== undefined && (
+              <p className="field-hint" style={{ margin: '0 0 8px' }}>
+                {update.note}
+              </p>
             )}
-          </ul>
-          {update.note !== undefined && (
             <p className="field-hint" style={{ margin: '0 0 8px' }}>
-              {update.note}
+              Workflows keep using this server. After saving, choose Check server to see
+              that the tools they call are still there.
             </p>
-          )}
-          <p className="field-hint" style={{ margin: '0 0 8px' }}>
-            Workflows keep using this server. After saving, choose Check server to see
-            that the tools they call are still there.
-          </p>
-          <button
-            className="btn btn-inline"
-            onClick={() => {
-              onEdit(update.updated);
-            }}
-          >
-            Review the update
-          </button>
-        </Notice>
+            <button
+              className="btn btn-inline"
+              onClick={() => {
+                onEdit(update.updated);
+              }}
+            >
+              Review the update
+            </button>
+          </Notice>
+        </div>
       )}
-      <div className="card-actions mcp-server-actions">
-        <button
-          className="btn btn-ghost"
-          aria-expanded={tools !== null}
-          disabled={tools?.state === 'loading'}
-          onClick={() => {
-            if (tools === null) listTools();
-            else setTools(null);
-          }}
-        >
-          {tools === null
-            ? 'List tools'
-            : tools.state === 'loading'
-              ? 'Listing…'
-              : 'Hide tools'}
-        </button>
-        {check?.state === 'checking' ? (
-          <button
-            className="btn btn-ghost"
-            onClick={() => {
-              void getBackend().cancelMcpCheck(server.id);
-            }}
-          >
-            Cancel check
-          </button>
-        ) : check !== null ? (
-          <button
-            className="btn btn-ghost"
-            aria-expanded
-            onClick={() => {
-              setCheck(null);
-            }}
-          >
-            Hide check
-          </button>
-        ) : (
-          <button
-            className="btn btn-ghost"
-            title="Starts the server, lists its tools and compares them with your workflows. Never calls a tool."
-            onClick={runCheck}
-          >
-            Check server
-          </button>
-        )}
-        <button
-          className="btn"
-          onClick={() => {
-            onEdit(server);
-          }}
-        >
-          Edit
-        </button>
-      </div>
       {check !== null && (
-        <div style={{ marginTop: 8 }} aria-live="polite">
+        <div className="attached-details" aria-live="polite">
           {check.state === 'checking' && (
             <p className="field-hint">
               Checking: starting the server and listing its tools (up to 45 s)…
@@ -818,7 +822,7 @@ export function McpServerCard({
         </div>
       )}
       {tools !== null && (
-        <div style={{ marginTop: 8 }}>
+        <div className="attached-details">
           {tools.state === 'loading' && (
             <p className="field-hint" aria-live="polite">
               Listing tools…

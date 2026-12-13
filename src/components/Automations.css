@@ -1,0 +1,38 @@
+.automation-inputs {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+
+.automation-inputs h4 {
+  margin: 12px 0 6px;
+}
+
+.automation-inputs .input-default {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.automation-pair {
+  min-width: 0;
+}
+
+.automation-risks {
+  padding-top: 8px;
+  position: relative;
+  overflow-wrap: anywhere;
+}
+
+.automation-risks::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18px;
+  height: 8px;
+  border-left: 2px solid var(--accent);
+}
+
+.automation-risks .notice {
+  margin: 0;
+}

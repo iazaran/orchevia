@@ -39,6 +39,7 @@
     "condition-unknown-ref",
     "condition-branches-required",
     "git-op-required",
+    "motif-invalid",
     "git-dir-required",
     "git-branch-required",
     "git-branch-invalid",
@@ -128,6 +129,49 @@
     }
   ],
   "cases": [
+    {
+      "name": "A new Motif report without an assigned workflow id",
+      "workflow": {
+        "id": "",
+        "defaults": { "repoDir": "/repo" },
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "activity",
+            "type": "git",
+            "config": { "gitOp": { "op": "activity" } }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "one", "source": "start", "target": "activity" },
+          { "id": "two", "source": "activity", "target": "end" }
+        ]
+      },
+      "issues": []
+    },
+    {
+      "name": "Motif requires a dedicated read-only report",
+      "workflow": {
+        "defaults": { "repoDir": "/repo" },
+        "nodes": [
+          { "id": "start", "type": "start" },
+          { "id": "recent", "type": "git", "config": { "gitOp": { "op": "activity" } } },
+          {
+            "id": "change",
+            "type": "command",
+            "config": { "executable": "echo", "args": ["done"] }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "one", "source": "start", "target": "recent" },
+          { "id": "two", "source": "recent", "target": "change" },
+          { "id": "three", "source": "change", "target": "end" }
+        ]
+      },
+      "issues": [{ "code": "motif-invalid", "severity": "error", "nodeId": "recent" }]
+    },
     {
       "name": "a valid linear workflow reports nothing",
       "workflow": {

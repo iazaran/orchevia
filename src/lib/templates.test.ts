@@ -3,7 +3,12 @@ import { builtinTemplates, instantiateTemplateLocal } from './templates';
 import { __setMockBackendForTests } from './backend';
 import { createDefaultProfile } from './agents';
 import { missingToolGrants } from './permissions';
-import { setWorkflowDefaults, validateWorkflowLocal, type NodeConfig } from './workflow';
+import {
+  setWorkflowDefaults,
+  validateWorkflowLocal,
+  type NodeConfig,
+  type StoredNodeResult,
+} from './workflow';
 
 it('creates independent workflow clones on repeated template use', () => {
   const template = builtinTemplates()[0];
@@ -20,9 +25,9 @@ it('creates independent workflow clones on repeated template use', () => {
   expect(first.nodes.map((n) => n.id)).not.toEqual(second.nodes.map((n) => n.id));
 });
 
-it('mirrors thirty-one portable templates, required commands and role setup', () => {
+it('mirrors thirty-six portable templates, required commands and role setup', () => {
   const templates = builtinTemplates();
-  expect(templates).toHaveLength(31);
+  expect(templates).toHaveLength(36);
   for (const template of templates) {
     const roles = Object.fromEntries(
       template.workflow.nodes.flatMap((n) =>
@@ -418,3 +423,56 @@ it('runs a content template in the browser preview to the files it writes', asyn
     'skipped',
   ]);
 });
+
+it('offers a local Motif report without an AI profile and a bounded opt-in summary', () => {
+  const local = builtinTemplates().find((t) => t.id === 'motif');
+  const briefing = builtinTemplates().find((t) => t.id === 'motif-briefing');
+  if (!local || !briefing) throw new Error('Expected both Motif templates');
+  const { workflow } = instantiateTemplateLocal(local, {});
+  expect(workflow.nodes.map((n) => n.type)).toEqual(['start', 'git', 'end']);
+  expect(workflow.inputs?.find((i) => i.name === 'motifGitHub')?.default).toBe('');
+  expect(briefing.workflow.limits?.maxAgentAttempts).toBe(1);
+  expect(
+    briefing.workflow.nodes.find((n) => n.type === 'agent')?.config.includeMemory,
+  ).toBe(false);
+});
+
+it('runs Motif only on fresh inputs, observes the call cap, and rejects missing sources', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
+  const template = builtinTemplates().find((t) => t.id === 'motif-briefing')!;
+  const workflow = setWorkflowDefaults(
+    instantiateTemplateLocal(template, { planning: profile.id }).workflow,
+    '/repo',
+    '',
+  );
+  await backend.saveWorkflow(workflow);
+  const summary = workflow.nodes.find((n) => n.type === 'agent')!;
+  const run = async (
+    inputs: Record<string, string>,
+    expected = 'succeeded',
+  ): Promise<StoredNodeResult[]> => {
+    const { runId } = await backend.runWorkflow(workflow.id, inputs);
+    await vi.waitFor(
+      async () => expect((await backend.getRun(runId))?.status).toBe(expected),
+      { timeout: 3500 },
+    );
+    return backend.getRunResults(runId);
+  };
+  await expect(
+    backend.runWorkflow(workflow.id, { motifGitHub: '../other?query' }),
+  ).rejects.toThrow(/owner\/repository/);
+  const first = await run({ motifLimit: '1' });
+  expect(first.find((r) => r.nodeId === summary.id)?.status).toBe('succeeded');
+  for (const [source, reason] of [
+    ['', 'No changes'],
+    ['acme/pr', '24-hour limit'],
+  ] as const) {
+    const rows = await run({ motifLimit: '1', motifGitHub: source });
+    expect(rows.some((r) => r.stdout.includes(reason))).toBe(true);
+    expect(rows.find((r) => r.nodeId === summary.id)?.status).toBe('skipped');
+  }
+  const rows = await run({ motifWorkflow: 'missing' }, 'failed');
+  expect(rows.some((r) => r.error?.includes('unavailable'))).toBe(true);
+}, 15000);

@@ -76,3 +76,78 @@ it('hides empty dollar summaries while preserving the timeline', () => {
   expect(screen.queryByText('CLI usage details')).toBeNull();
   expect(screen.getByLabelText('Run timeline')).not.toHaveTextContent('USD unknown');
 });
+
+it('leads with parallel work and retains skipped steps and previous tries in Timing', () => {
+  const run: StoredRun = {
+    id: 'r',
+    workflowId: 'w',
+    status: 'running',
+    startedAt: '2026-12-12T01:00:00Z',
+  };
+  const workflow: Workflow = {
+    schemaVersion: 6,
+    id: 'w',
+    name: 'Report',
+    edges: [],
+    nodes: [],
+  };
+  const results: StoredNodeResult[] = ['failed', 'skipped', 'running', 'running'].map(
+    (status, i) => ({
+      id: i + 1,
+      nodeId: ['collect', 'skip', 'collect', 'review'][i] ?? '',
+      runId: 'r',
+      stdout: '',
+      stderr: '',
+      status,
+      startedAt: run.startedAt,
+      attempt: i === 2 ? 2 : 1,
+    }),
+  );
+  const { container, rerender } = render(
+    <RunTimeline
+      run={run}
+      workflow={workflow}
+      results={results}
+      now={Date.parse(run.startedAt) + 3000}
+    />,
+  );
+  expect(screen.getByRole('radio', { name: 'Activity' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  expect(container.querySelector('.timeline-track')).toBeNull();
+  expect(screen.getByText(/2 running/)).toBeVisible();
+  expect(screen.getByText(/1 skipped step/)).toBeVisible();
+  expect(screen.getByText(/1 earlier attempt/)).toBeVisible();
+  const active = screen.getByRole('link', { name: /Step 3: collect/ });
+  active.focus();
+  rerender(
+    <RunTimeline
+      run={run}
+      workflow={workflow}
+      results={results}
+      now={Date.parse(run.startedAt) + 4000}
+    />,
+  );
+  expect(active).toHaveFocus();
+  fireEvent.keyDown(screen.getByRole('radio', { name: 'Activity' }), {
+    key: 'ArrowRight',
+  });
+  expect(container.querySelectorAll('.timeline-track')).toHaveLength(4);
+  expect(screen.getByRole('link', { name: /Step 1: collect/ })).toHaveAttribute(
+    'href',
+    '#run-result-1',
+  );
+  fireEvent.click(screen.getByRole('radio', { name: 'Activity' }));
+  rerender(
+    <RunTimeline
+      run={{ ...run, status: 'paused' }}
+      workflow={workflow}
+      results={results}
+    />,
+  );
+  expect(screen.getByRole('link', { name: /Review approval/ })).toHaveAttribute(
+    'href',
+    '#run-actions',
+  );
+});

@@ -679,6 +679,7 @@ describe('mock backend (browser dev)', () => {
     const custom = {
       ...profile,
       adapter: 'custom' as const,
+      speed: undefined,
       executable: '/usr/bin/custom',
     };
     await backend.saveAgentProfile(custom);
@@ -844,6 +845,8 @@ describe('mock backend (browser dev)', () => {
       'my-model',
       '-c',
       'model_reasoning_effort="high"',
+      '-c',
+      'service_tier="default"',
       '-',
       '--json',
     ]);
@@ -869,10 +872,20 @@ describe('mock backend (browser dev)', () => {
       '--verbose',
       '--model',
       'haiku',
+      '--settings',
+      '{"fastMode":false}',
     ]);
     expect(claudePreview.preview).toMatch(/<prompt via stdin, 8 chars>$/);
     const codexPreview = await backend.previewAgentCommand(codex.id, 'Review');
-    expect(codexPreview.args).toEqual(['exec', '--json', '--sandbox', 'read-only', '-']);
+    expect(codexPreview.args).toEqual([
+      'exec',
+      '--json',
+      '-c',
+      'service_tier="default"',
+      '--sandbox',
+      'read-only',
+      '-',
+    ]);
     const ownInput = { ...claude, extraArgs: ['--input-format', 'stream-json'] };
     await backend.saveAgentProfile(ownInput);
     const legacy = await backend.previewAgentCommand(ownInput.id, 'Review');
@@ -883,6 +896,8 @@ describe('mock backend (browser dev)', () => {
       'text',
       '--model',
       'haiku',
+      '--settings',
+      '{"fastMode":false}',
       '--input-format',
       'stream-json',
     ]);
@@ -902,6 +917,8 @@ describe('mock backend (browser dev)', () => {
       '--verbose',
       '--model',
       'haiku',
+      '--settings',
+      '{"fastMode":false}',
       '--allowedTools',
       'mcp__jira,Bash(git status *)',
     ]);
@@ -913,6 +930,8 @@ describe('mock backend (browser dev)', () => {
     expect((await backend.previewAgentCommand(full.id, 'Review')).args).toEqual([
       'exec',
       '--json',
+      '-c',
+      'service_tier="default"',
       '--dangerously-bypass-approvals-and-sandbox',
       '-',
     ]);
@@ -925,12 +944,16 @@ describe('mock backend (browser dev)', () => {
     expect((await backend.previewAgentCommand(follows.id, 'Review')).args).toEqual([
       'exec',
       '--json',
+      '-c',
+      'service_tier="default"',
       '-',
     ]);
     await backend.setSetting('agents.permissionDefault', 'fullAccess');
     expect((await backend.previewAgentCommand(follows.id, 'Review')).args).toEqual([
       'exec',
       '--json',
+      '-c',
+      'service_tier="default"',
       '--dangerously-bypass-approvals-and-sandbox',
       '-',
     ]);

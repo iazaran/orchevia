@@ -4,6 +4,16 @@ These controls work for any workflow using Claude or Codex Agent Profiles. They
 are optional; existing saved workflows continue to start fresh. Orchevia uses your
 locally installed CLI and authentication. It does not call a model provider itself.
 
+## Before enabling faster or scheduled work
+
+- For Claude Code and Codex, [profile speed](./agents.md#profile-speed) and
+  reasoning effort are independent. **Check Fast availability** checks support.
+  It does not quote a price. Fast may consume more of your plan.
+- [Motif](./scheduling.md#motif-change-reports) can compare snapshots without
+  using an AI profile. The Claude briefing starts with zero attempts allowed.
+  A positive allowance limits attempts per workflow over a rolling 24 hours.
+  It does not cap the cost of an individual attempt.
+
 ## Reuse related work within a run
 
 In the Agent inspector, give an implementer and its later fix nodes the same
@@ -218,7 +228,7 @@ manufacture enforcement that does not exist.
 
 ## Usage & costs page
 
-**Usage & costs** (after Environment) aggregates run history in the backend over
+**Settings → Usage & costs** aggregates run history in the backend over
 every stored run — never a capped recent list — with date presets and range,
 workflow, AI provider and model filters, a daily chart, and a tabbed Workflow, AI
 profile and Provider & model breakdown. Boundaries are inclusive start /

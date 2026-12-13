@@ -691,7 +691,7 @@ impl Engine {
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
         // A repeated request returns its run (create_recovery_run), so it is
         // never turned away by the run it already started.
-        if execution.workspace.is_some()
+        if (execution.workspace.is_some() || crate::motif::enabled(&workflow))
             && !execution.options.dry_run
             && !self.db.recovery_request_exists(request_id)?
         {
@@ -921,31 +921,19 @@ impl Engine {
             .map_err(EngineError::from)
     }
 
-    /// Validate (structure + inputs + agent availability), persist the run
-    /// with merged input values, and leave execution to [`Engine::execute`].
-    pub fn start_run(
-        &self,
-        workflow: &Workflow,
-        run_id: &str,
+    /// Use the same effective values and validation for ordinary runs and for
+    /// automation preflight. A watcher can omit fields only known at poll time.
+    pub(crate) fn resolve_run_inputs<'a>(
+        declared: impl Iterator<Item = &'a crate::workflow::WorkflowInput> + Clone,
         inputs: &HashMap<String, String>,
-    ) -> Result<(), EngineError> {
-        self.start_run_with_options(workflow, run_id, inputs, &RunOptions::default())
-    }
-
-    pub fn start_run_with_options(
-        &self,
-        workflow: &Workflow,
-        run_id: &str,
-        inputs: &HashMap<String, String>,
-        options: &RunOptions,
-    ) -> Result<(), EngineError> {
-        options
-            .validate(workflow)
-            .map_err(EngineError::Validation)?;
+        dry_run: bool,
+    ) -> (
+        HashMap<String, String>,
+        Vec<crate::workflow::ValidationIssue>,
+    ) {
         // Merge defaults under caller-supplied values.
-        let mut merged: HashMap<String, String> = workflow
-            .inputs
-            .iter()
+        let mut merged: HashMap<String, String> = declared
+            .clone()
             .filter_map(|i| i.default.clone().map(|d| (i.name.clone(), d)))
             .collect();
         for (key, value) in inputs {
@@ -953,7 +941,7 @@ impl Engine {
         }
         // A value naming a choice is stored as that choice, so conditions
         // and prompts never see stray spaces (" Formal " is "Formal").
-        for input in workflow.inputs.iter().filter(|i| !i.options.is_empty()) {
+        for input in declared.clone().filter(|i| !i.options.is_empty()) {
             if let Some(value) = merged.get_mut(&input.name) {
                 if let Some(choice) = input.options.iter().find(|o| o.trim() == value.trim()) {
                     *value = choice.trim().to_string();
@@ -963,7 +951,7 @@ impl Engine {
         // A file or folder input is stored as a clean path: no quotes, no
         // `file://`, and `~/` spelled out, so every step reads the same path.
         let home = crate::workspace::home_dir();
-        for input in &workflow.inputs {
+        for input in declared.clone() {
             if input.path_kind().is_none() {
                 continue;
             }
@@ -971,7 +959,7 @@ impl Engine {
                 // A full path that is there is kept exactly (the system
                 // picker's choice, even a name ending in a space). Dry runs
                 // never look at the disk.
-                if !options.dry_run
+                if !dry_run
                     && std::path::Path::new(value.as_str()).is_absolute()
                     && std::path::Path::new(value.as_str()).exists()
                 {
@@ -990,15 +978,15 @@ impl Engine {
                 *value = path;
             }
         }
-        let mut issues = validate_workflow(workflow);
+        let mut issues = Vec::new();
         // Required inputs validate the effective value after caller overrides.
-        for input in &workflow.inputs {
+        for input in declared {
             // A full path must name what the input asks for (v0.5.2); a
             // relative one is for the steps to resolve in their own folder.
             if let (Some(kind), Some(value), false) = (
                 input.path_kind(),
                 merged.get(&input.name).filter(|v| !v.is_empty()),
-                options.dry_run,
+                dry_run,
             ) {
                 let path = std::path::Path::new(value);
                 let problem = if !path.is_absolute() {
@@ -1059,6 +1047,38 @@ impl Engine {
                 });
             }
         }
+        (merged, issues)
+    }
+
+    /// Validate (structure + inputs + agent availability), persist the run
+    /// with merged input values, and leave execution to [`Engine::execute`].
+    pub fn start_run(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+    ) -> Result<(), EngineError> {
+        self.start_run_with_options(workflow, run_id, inputs, &RunOptions::default())
+    }
+
+    pub fn start_run_with_options(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        options: &RunOptions,
+    ) -> Result<(), EngineError> {
+        options
+            .validate(workflow)
+            .map_err(EngineError::Validation)?;
+        let (merged, input_issues) =
+            Self::resolve_run_inputs(workflow.inputs.iter(), inputs, options.dry_run);
+        let mut issues = validate_workflow(workflow);
+        issues.extend(input_issues);
+        let motif = crate::motif::enabled(workflow);
+        if motif {
+            crate::motif::validate(workflow, &merged).map_err(EngineError::Validation)?;
+        }
         if !options.dry_run {
             // Availability checks that need the DB: every Agent node must
             // reference an existing profile whose CLI is installed.
@@ -1082,6 +1102,10 @@ impl Engine {
                 let profile_id = node.config.agent_profile_id.as_deref().unwrap_or("");
                 match self.db.get_effective_agent_profile(profile_id) {
                     Ok(Some(profile)) => {
+                        if motif {
+                            crate::motif::restricted(profile.clone())
+                                .map_err(EngineError::Validation)?;
+                        }
                         if node.config.session_group.is_some() {
                             if let Err(message) = validate_session_profile(&profile) {
                                 issues.push(crate::workflow::ValidationIssue {
@@ -1206,14 +1230,14 @@ impl Engine {
         };
         // Checked and created together, so two starts at once cannot both pass.
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
-        if workspace.is_some() {
+        if workspace.is_some() || (motif && !options.dry_run) {
             self.ensure_workspace_free(workflow)?;
         }
         let _admitting = self.cancel.flags();
         self.cancel.admit()?;
         // Last before the run exists, so a start refused above never creates a
         // memory. A dry run simulates steps: it neither reads nor adds to memory.
-        let memory = if options.dry_run {
+        let memory = if options.dry_run || motif {
             None
         } else {
             crate::run_memory::snapshot_for_run(
@@ -1485,6 +1509,7 @@ impl Engine {
         let graph = Graph::build(workflow)?;
         let session_locks: SessionLocks = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
         let final_steps = crate::workflow::result_step_ids(workflow);
+        let motif = crate::motif::enabled(workflow);
         let mut state = RunState::default();
         for node in workflow.nodes.iter() {
             state
@@ -1904,6 +1929,7 @@ impl Engine {
                     let workspace_dir = task_workspace(&self.db, workflow, &node, &run.execution);
                     let final_step = final_steps.contains(&node.id);
                     let owned = TaskInput {
+                        motif,
                         session_locks: Arc::clone(&session_locks),
                         final_step,
                         node,
@@ -3060,6 +3086,7 @@ impl Engine {
                 .unwrap_or_else(|| "(no result yet)".into())
         };
         let task = TaskInput {
+            motif: crate::motif::enabled(workflow),
             session_locks: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             // A feedback check answers a question; it is not the run's result.
             final_step: false,
@@ -3322,6 +3349,7 @@ static WORKSPACE_STARTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Owned inputs for a spawned node task.
 struct TaskInput {
+    motif: bool,
     session_locks: SessionLocks,
     execution: RunExecution,
     node: Node,
@@ -3559,6 +3587,9 @@ async fn run_check_attempt(
         .agent_profile_id
         .clone()
         .unwrap_or_default();
+    if task.motif {
+        return fail("Start a fresh Motif report to reassess changes. Feedback cannot make extra summary calls.");
+    }
     let Ok(Some(profile)) = db.get_effective_agent_profile(&profile_id) else {
         return fail(&format!("Unknown Agent Profile '{profile_id}'."));
     };
@@ -3921,7 +3952,7 @@ async fn execute_agent_task(
         .agent_profile_id
         .clone()
         .unwrap_or_default();
-    let profile: AgentProfile = match db.get_effective_agent_profile(&profile_id) {
+    let mut profile: AgentProfile = match db.get_effective_agent_profile(&profile_id) {
         Ok(Some(profile)) => profile,
         _ => {
             return agent_failure(
@@ -3932,6 +3963,17 @@ async fn execute_agent_task(
             );
         }
     };
+    if task.motif {
+        profile = match crate::motif::restricted(profile) {
+            Ok(safe) => safe,
+            Err(e) => return agent_failure(db, task, node_id, &e),
+        };
+        if let Err(e) =
+            crate::motif::allow_summary(db, &task.workflow_id, &task.run_id, &task.inputs)
+        {
+            return agent_failure(db, task, node_id, &e);
+        }
+    }
     if !is_executable_available(&profile.effective_executable()) {
         return agent_failure(
             db,
@@ -4568,7 +4610,18 @@ async fn execute_git_task(
         }
     };
     let started = Instant::now();
-    let blocking = tokio::task::spawn_blocking(move || do_git_op(&op, &root)).await;
+    let blocking = if op == crate::workflow::GitOp::Activity {
+        let db = Arc::clone(db);
+        let workflow = task.workflow_id.clone();
+        let id = node_id.to_owned();
+        let inputs = task.inputs.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::motif::collect(&db, &workflow, &id, &root, &inputs)
+        })
+        .await
+    } else {
+        tokio::task::spawn_blocking(move || do_git_op(&op, &root)).await
+    };
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     // The call cannot be interrupted, so it finished: record what it did even
     // when the run was cancelled or failed fast meanwhile.
@@ -4615,6 +4668,7 @@ fn do_git_op(op: &crate::workflow::GitOp, root: &str) -> Result<(String, String)
             }
             Ok((display, structured_value.to_string()))
         }
+        Op::Activity => Err("Activity requires run history.".into()),
         Op::DiffSummary => {
             let summary = crate::git::diff_summary(root)?;
             let display = format!(
@@ -5509,6 +5563,7 @@ fn render_git_op(
     };
     Ok(match op {
         Op::Status => Op::Status,
+        Op::Activity => Op::Activity,
         Op::DiffSummary => Op::DiffSummary,
         Op::BranchCreate { name } => Op::BranchCreate {
             name: render_maybe(name)?,
@@ -6283,7 +6338,13 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
             status
         }
     };
+    // File evidence stays relative to the folder used by this attempt, even
+    // after profile edits. A null folder means the app's inherited directory.
+    let output_folder = working_dir
+        .and_then(|dir| std::fs::canonicalize(dir).ok())
+        .and_then(|path| path.into_os_string().into_string().ok());
     let stamp = |metadata: &mut serde_json::Value| {
+        metadata["outputFolder"] = serde_json::json!(output_folder);
         if let (Some(extra), Some(target)) = (
             extra_meta.as_ref().and_then(|e| e.as_object()),
             metadata.as_object_mut(),
@@ -6765,6 +6826,7 @@ fn build_vars(
     let mut vars = HashMap::new();
     vars.insert("workflow.name".to_string(), workflow_name.to_string());
     vars.insert("workflow.id".to_string(), workflow_id.to_string());
+    vars.insert("run.id".to_string(), run_id.to_string());
     for (key, value) in inputs {
         vars.insert(format!("input.{key}"), value.clone());
     }
@@ -7250,6 +7312,31 @@ fn stamp_agent_meta(metadata: &mut serde_json::Value, profile: Option<&AgentProf
     }
     let usage = &mut metadata["agentUsage"];
     usage["adapter"] = serde_json::json!(profile.adapter.as_str());
+    // CLI usage is untrusted JSON. Never let it supply our requested speed
+    // or infer effective speed from a request (including fast_mode_state).
+    if let Some(object) = usage.as_object_mut() {
+        object.remove("requestedSpeed");
+        object.remove("effectiveSpeed");
+    }
+    if let Some(requested) = profile.speed {
+        usage["requestedSpeed"] = serde_json::json!(requested);
+    }
+    let effective = match profile.adapter {
+        AdapterKind::Claude => match usage["speed"].as_str() {
+            Some("fast") => Some("fast"),
+            Some("standard") => Some("normal"),
+            _ => None,
+        },
+        AdapterKind::Codex => match usage["service_tier"].as_str() {
+            Some("priority") => Some("fast"),
+            Some("default") => Some("normal"),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(speed) = effective {
+        usage["effectiveSpeed"] = speed.into();
+    }
     if profile.adapter == AdapterKind::Custom {
         let (provider, label) = crate::usage::plan_provider(profile);
         usage["planProvider"] = serde_json::json!(provider);
@@ -7460,6 +7547,7 @@ mod tests {
 
     fn task_with_defaults(node: Node, defaults: Option<WorkflowDefaults>) -> TaskInput {
         TaskInput {
+            motif: false,
             execution: RunExecution::default(),
             session_locks: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             node,
@@ -8141,6 +8229,31 @@ mod tests {
         assert_eq!(runs[0].status, RunStatus::Cancelled);
     }
 
+    #[test]
+    fn speed_is_stamped_separately_from_the_reported_tier() {
+        let mut profile = echo_profile("p");
+        profile.adapter = AdapterKind::Claude;
+        profile.speed = Some(crate::agents::AgentSpeed::Fast);
+        // A session can stay in Fast mode even when the provider reports
+        // standard service on this turn.
+        let mut stream = AgentOutput::new(AdapterKind::Claude);
+        stream.push(br#"{"type":"result","result":"ok","fast_mode_state":"on","usage":{"speed":"standard","requestedSpeed":"normal","effectiveSpeed":"fast"}}"#);
+        stream.finish();
+        let mut metadata = serde_json::json!({"agentUsage":stream.usage});
+        stamp_agent_meta(&mut metadata, Some(&profile));
+        assert_eq!(metadata["agentUsage"]["requestedSpeed"], "fast");
+        assert_eq!(metadata["agentUsage"]["effectiveSpeed"], "normal");
+        profile.adapter = AdapterKind::Codex;
+        stamp_agent_meta(&mut metadata, Some(&profile));
+        assert!(metadata["agentUsage"].get("effectiveSpeed").is_none());
+        metadata["agentUsage"]["service_tier"] = "priority".into();
+        stamp_agent_meta(&mut metadata, Some(&profile));
+        assert_eq!(metadata["agentUsage"]["effectiveSpeed"], "fast");
+        profile.speed = None;
+        stamp_agent_meta(&mut metadata, Some(&profile));
+        assert!(metadata["agentUsage"].get("requestedSpeed").is_none());
+    }
+
     fn echo_profile(id: &str) -> crate::agents::AgentProfile {
         crate::agents::AgentProfile {
             id: id.to_string(),
@@ -8151,6 +8264,8 @@ mod tests {
             executable: Some("echo".to_string()),
             model: None,
             effort: None,
+            best_for: None,
+            speed: None,
             extra_args: vec![],
             skills: vec![],
             working_dir_mode: crate::agents::WorkingDirMode::Inherit,
@@ -12627,6 +12742,106 @@ mod integration_tests {
         let db = Arc::new(SqliteDb::open_in_memory().expect("in-memory db"));
         let engine = Engine::new(Arc::clone(&db), CancellationRegistry::default());
         (db, engine)
+    }
+
+    #[tokio::test]
+    async fn motif_reads_only_selected_changes_and_skips_replays() {
+        let Some((_dir, root)) = fresh_repo() else {
+            return;
+        };
+        let (db, engine) = harness();
+        let mut wf = crate::templates::builtin_templates()
+            .into_iter()
+            .find(|t| t.id == "motif")
+            .expect("local Motif template")
+            .workflow;
+        wf.defaults = Some(crate::workflow::WorkflowDefaults {
+            repo_dir: Some(root.clone()),
+            ..Default::default()
+        });
+        db.upsert_workflow(&wf).unwrap();
+        engine.start_run(&wf, "first", &HashMap::new()).unwrap();
+        assert!(engine
+            .start_run(&wf, "concurrent", &HashMap::new())
+            .is_err());
+        engine.execute(wf.clone(), "first".to_string()).await;
+        let report = |id: &str| {
+            db.list_node_results(id)
+                .unwrap()
+                .into_iter()
+                .find(|row| row.node_id == "activity")
+                .unwrap()
+        };
+        let first = report("first");
+        assert_eq!(first.status, "succeeded", "{:?}", first.error);
+        assert!(first.stdout.contains("init"));
+        assert!(!first.stdout.contains(&root));
+        engine.start_run(&wf, "second", &HashMap::new()).unwrap();
+        engine.execute(wf.clone(), "second".into()).await;
+        assert!(report("second").stdout.contains("No changes"));
+        let invalid = HashMap::from([("motifGitHub".into(), "../other?query".into())]);
+        assert!(engine.start_run(&wf, "unsafe", &invalid).is_err());
+        // Do not accept a source the person cannot see in the input form.
+        let mut undeclared = wf.clone();
+        undeclared.inputs.retain(|i| i.name != "motifGitHub");
+        let hidden = HashMap::from([("motifGitHub".into(), "extra/repo".into())]);
+        assert!(engine.start_run(&undeclared, "hidden", &hidden).is_err());
+        let missing = HashMap::from([("motifWorkflow".into(), "unknown".into())]);
+        engine.start_run(&wf, "revoked", &missing).unwrap();
+        engine.execute(wf.clone(), "revoked".into()).await;
+        assert_eq!(report("revoked").status, "failed");
+        assert!(std::process::Command::new("git")
+            .args(["commit", "--allow-empty", "-m", "Follow up"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
+        engine.start_run(&wf, "third", &HashMap::new()).unwrap();
+        engine.execute(wf.clone(), "third".into()).await;
+        assert!(report("third").stdout.contains("Follow up"));
+        assert!(!report("third").stdout.contains("init"));
+
+        // Pass a saved history selection through the same dispatch path as
+        // the timer. Only status and IDs, no prompts or output, are returned.
+        let mut source = wf.clone();
+        source.id = "another".into();
+        db.upsert_workflow(&source).unwrap();
+        engine
+            .start_run(&source, "chosen", &HashMap::new())
+            .unwrap();
+        engine.execute(source, "chosen".into()).await;
+        use crate::schedule::{MissedPolicy, Schedule, ScheduleKind};
+        let now = chrono::Utc::now();
+        let schedule = Schedule {
+            id: "hourly".into(),
+            name: "Changes".into(),
+            workflow_id: wf.id.clone(),
+            inputs: HashMap::from([("motifWorkflow".into(), "another".into())]),
+            kind: ScheduleKind::Interval { every_secs: 3600 },
+            timezone: "utc".into(),
+            enabled: true,
+            trusted: false,
+            missed_policy: MissedPolicy::RunOnce,
+            last_run_at: None,
+            next_run_at: Some(now - chrono::Duration::minutes(10)),
+            last_status: None,
+            deferred_slot: None,
+        };
+        db.upsert_schedule(&schedule).unwrap();
+        let scheduled = crate::scheduler::schedule_inputs(&db, &schedule, false).unwrap();
+        let manual = crate::scheduler::schedule_inputs(&db, &schedule, true).unwrap();
+        assert_eq!(manual["motifWorkflow"], scheduled["motifWorkflow"]);
+        engine.start_run(&wf, "scheduled", &scheduled).unwrap();
+        engine.execute(wf.clone(), "scheduled".into()).await;
+        let local = report("scheduled");
+        assert!(
+            local.stdout.contains("chosen") && local.stdout.contains("succeeded"),
+            "{local:?}"
+        );
+        assert!(!local.stdout.contains("revoked"));
+        engine.start_run(&wf, "run-now", &manual).unwrap();
+        engine.execute(wf, "run-now".into()).await;
+        assert!(report("run-now").stdout.contains("No changes"));
     }
 
     #[tokio::test]

@@ -185,3 +185,47 @@ it('draws skipped steps as finished work, never as the empty track', () => {
   expect(rule('.seg-skipped')).toContain('var(--success)');
   expect(rule('.run-progress-bar')).toContain('background: var(--bg-3)');
 });
+
+it('keeps General setup and help actions reachable in short windows', () => {
+  render(
+    <div className="view settings-view">
+      <section className="settings-about" aria-label="About Orchevia">
+        <button>Run setup again</button>
+      </section>
+    </div>,
+  );
+  const about = screen.getByRole('region', { name: 'About Orchevia' });
+  expect(getComputedStyle(about).flexShrink).toBe('0');
+});
+
+it('matches collapsed card heights across groups and can shrink after reflow', async () => {
+  const { container } = render(
+    <main>
+      <div className="tool-grid">
+        <div className="automation-pair">
+          <div className="tool-card">First</div>
+          <p>Extra details</p>
+        </div>
+      </div>
+      <div className="tool-grid">
+        <div className="tool-card">Second</div>
+      </div>
+      <div className="tool-card">Other content</div>
+    </main>,
+  );
+  const cards = Array.from(container.querySelectorAll<HTMLElement>('.tool-card'));
+  let tall = 173;
+  cards.forEach((c, i) =>
+    Object.defineProperty(c, 'offsetHeight', {
+      get: () => (i === 0 ? 92 : i === 1 ? tall : 600),
+    }),
+  );
+  const { alignCards } = await import('./lib/card-layout');
+  alignCards(container);
+  expect(cards[0]?.style.minHeight).toBe('173px');
+  expect(cards[1]?.style.minHeight).toBe('173px');
+  expect(cards[2]?.style.minHeight).toBe('');
+  tall = 64;
+  alignCards(container);
+  expect(cards[1]?.style.minHeight).toBe('92px');
+});

@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { __setMockBackendForTests } from '../lib/backend';
+import { __setMockBackendForTests, getBackend } from '../lib/backend';
+import { readLocal, writeLocal } from '../lib/storage';
+import { MAX_TEXT_BYTES, type RunFile } from '../lib/outputs';
 import { createDefaultProfile } from '../lib/agents';
 import type { Workflow } from '../lib/workflow';
 import { RunFilesPanel } from './RunFiles';
@@ -85,46 +87,139 @@ it('lists what a run made and previews documents and images', async () => {
   });
 });
 
-it('shows deliverables by default and reveals internal files on demand', async () => {
+it('counts, expands and previews requested files only, including logs, patches and screenshots', async () => {
+  const outputs = Array.from({ length: 11 }, (_, i) => `report-${String(i)}.md`);
   const { runId } = await runWritingFiles(
-    'Write queue.json, report.log, budget.csv, findings.json and outputs/report.log.',
+    `Read original.png and inputs/source.csv. Write ${outputs.join(', ')}, requested.log, requested.patch, queue.json and outputs/{{run.id}}/proof.png. Read other.png.`,
   );
-  const { getBackend } = await import('../lib/backend');
-  const run = await getBackend().getRun(runId);
+  const backend = getBackend();
+  const run = await backend.getRun(runId);
   if (run === null) throw new Error('run missing');
+  const list = await backend.listRunFiles(runId);
+  expect(list.files).toHaveLength(15);
+  expect(list.truncated).toBe(false);
+  const read = vi.spyOn(backend, 'readRunFile');
   render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
   const panel = within(await screen.findByRole('region', { name: 'Run files' }));
-  for (const output of ['budget.csv', 'findings.json', 'outputs/report.log']) {
-    expect(panel.getByRole('button', { name: `Preview ${output}` })).toBeVisible();
-  }
-  expect(panel.queryByRole('button', { name: 'Preview report.log' })).toBeNull();
-  expect(panel.queryByRole('button', { name: 'Preview queue.json' })).toBeNull();
+  expect(panel.getByText('15')).toBeVisible();
+  expect(panel.getAllByRole('button', { name: /^Preview / })).toHaveLength(12);
   const user = userEvent.setup();
-  const toggle = panel.getByRole('button', { name: 'Show all files' });
+  const toggle = panel.getByRole('button', { name: 'Show all outputs' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await user.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  expect(panel.getByRole('button', { name: 'Preview queue.json' })).toBeVisible();
-  await user.click(panel.getByRole('button', { name: 'Preview report.log' }));
-  const preview = await screen.findByRole('dialog', { name: 'File report.log' });
-  expect(await within(preview).findByText(/placeholder text/)).toBeVisible();
-  await user.click(within(preview).getByRole('button', { name: 'Close preview' }));
-  await user.click(panel.getByRole('button', { name: 'Show fewer files' }));
-  expect(panel.queryByRole('button', { name: 'Preview report.log' })).toBeNull();
-  expect(panel.getByRole('button', { name: 'Preview outputs/report.log' })).toBeVisible();
+  expect(panel.getAllByRole('button', { name: /^Preview / })).toHaveLength(15);
+  for (const path of [
+    'queue.json',
+    'requested.log',
+    'requested.patch',
+    `outputs/${runId}/proof.png`,
+  ]) {
+    expect(panel.getByRole('button', { name: `Preview ${path}` })).toBeVisible();
+  }
+  expect(panel.queryByRole('button', { name: /original|source|other/ })).toBeNull();
+  expect(read.mock.calls.every(([, path]) => path.endsWith('proof.png'))).toBe(true);
+  await user.click(panel.getByRole('button', { name: 'Preview requested.patch' }));
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'File requested.patch' }),
+  );
+  expect(await dialog.findByText(/placeholder text/)).toBeVisible();
+  const save = vi
+    .spyOn(backend, 'saveRunFile')
+    .mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new Error('File unavailable'))
+    .mockResolvedValueOnce('/tmp/copy.patch');
+  const action = dialog.getByRole('button', { name: 'Save a copy' });
+  await user.click(action);
+  expect(dialog.queryByText(/Saved a copy/)).toBeNull();
+  await user.click(action);
+  expect(await dialog.findByText('File unavailable')).toBeVisible();
+  await user.click(action);
+  expect(await dialog.findByText('/tmp/copy.patch')).toBeVisible();
+  expect(save).toHaveBeenLastCalledWith(
+    runId,
+    list.files.find((f) => f.relPath === 'requested.patch')?.path,
+  );
+  await user.keyboard('{Escape}');
+  await user.click(panel.getByRole('button', { name: 'Show fewer outputs' }));
+  expect(panel.getAllByRole('button', { name: /^Preview / })).toHaveLength(12);
 });
 
-it('keeps Show all files available on a run with only diagnostics', async () => {
-  const { runId } = await runWritingFiles('Write queue.json and report.log.');
-  const { getBackend } = await import('../lib/backend');
-  const run = await getBackend().getRun(runId);
+it('filters persisted incidental files before thumbnails, read, open or save, and flags missing outputs', async () => {
+  const { runId } = await runWritingFiles(
+    'Read source.png. Write final.json and missing.log.',
+  );
+  const key = 'orchevia.mock-backend.v1';
+  const saved = JSON.parse(readLocal(key) ?? '{}') as {
+    runFiles: [string, (RunFile & { text?: string })[]][];
+  };
+  const files = saved.runFiles.find(([id]) => id === runId)?.[1];
+  const first = files?.find((f) => f.relPath === 'final.json');
+  if (!files || !first) throw new Error('no mock file');
+  const other = (relPath: string): RunFile => ({
+    ...first,
+    kind: 'image',
+    relPath,
+    path: `${first.folder}/${relPath}`,
+  });
+  files.splice(
+    0,
+    files.length,
+    first,
+    other('source.png'),
+    other('outputs/clipboard.png'),
+    other('nested/repo.git/objects/screenshot.png'),
+  );
+  writeLocal(key, JSON.stringify(saved));
+  const backend = __setMockBackendForTests();
+  const run = await backend.getRun(runId);
   if (run === null) throw new Error('run missing');
+  const read = vi.spyOn(backend, 'readRunFile');
   render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
   const panel = within(await screen.findByRole('region', { name: 'Run files' }));
-  expect(panel.getByText('No workflow outputs to preview.')).toBeVisible();
-  await userEvent.click(panel.getByRole('button', { name: 'Show all files' }));
-  expect(panel.getByRole('button', { name: 'Preview queue.json' })).toBeVisible();
-  expect(panel.getByRole('button', { name: 'Preview report.log' })).toBeVisible();
+  expect(panel.getByText('1')).toBeVisible();
+  expect(panel.getByText('missing.log')).toBeVisible();
+  expect(panel.getByText(/Requested file unavailable/)).toBeVisible();
+  expect(panel.queryByRole('button', { name: 'Show all outputs' })).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  const path = other('source.png').path;
+  await expect(backend.readRunFile(runId, path)).rejects.toThrow('available output');
+  await expect(backend.openRunFile(runId, path, true)).rejects.toThrow(
+    'available output',
+  );
+  await expect(backend.saveRunFile(runId, path)).rejects.toThrow('available output');
+});
+
+it('downloads the complete original when the browser preview is truncated', async () => {
+  const { runId } = await runWritingFiles('Write proof.patch.');
+  const key = 'orchevia.mock-backend.v1';
+  const saved = JSON.parse(readLocal(key) ?? '{}') as {
+    runFiles: [string, (RunFile & { text?: string })[]][];
+  };
+  const file = saved.runFiles.find(([id]) => id === runId)?.[1][0];
+  if (!file) throw new Error('no mock output');
+  file.text = 'x'.repeat(MAX_TEXT_BYTES + 10);
+  file.size = file.text.length;
+  writeLocal(key, JSON.stringify(saved));
+  const backend = __setMockBackendForTests();
+  const preview = await backend.readRunFile(runId, file.path);
+  expect(preview.truncated).toBe(true);
+  expect(preview.text).toHaveLength(MAX_TEXT_BYTES);
+
+  const createObjectURL = vi.fn((_blob: Blob) => 'blob:download');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(() => {});
+  try {
+    await expect(backend.saveRunFile(runId, file.path)).resolves.toBe('proof.patch');
+    expect(createObjectURL.mock.calls[0]?.[0].size).toBe(file.size);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:download');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it('leaves out copies of your own inputs and lock files', async () => {
@@ -201,7 +296,7 @@ it('shows nothing for a run that made no files, and refuses other paths', async 
   });
   expect(container).toBeEmptyDOMElement();
   await expect(backend.readRunFile(runId, '/etc/passwd')).rejects.toThrow(
-    "Only files in this run's folders can be opened.",
+    'available output',
   );
   await expect(backend.listRunFiles('missing')).rejects.toThrow('Run not found.');
 });
@@ -327,7 +422,7 @@ it('recovers in the failed run’s folder once no other run is open there', asyn
   );
 });
 
-it('keeps Refresh on a waiting run with no files yet, and stores choices trimmed', async () => {
+it('leaves Activity next on a waiting run with no files yet and stores choices trimmed', async () => {
   const backend = __setMockBackendForTests();
   const workflow: Workflow = {
     schemaVersion: 6,
@@ -356,16 +451,9 @@ it('keeps Refresh on a waiting run with no files yet, and stores choices trimmed
   if (run === null) throw new Error('run missing');
   expect(run.inputs?.tone).toBe('Formal');
   const list = vi.spyOn(backend, 'listRunFiles');
-  render(<RunFilesPanel key={run.id} run={run} refreshKey="0" />);
-  const panel = await screen.findByRole('region', { name: 'Run files' });
-  expect(
-    within(panel).getByText('Nothing written in this run’s folders yet.'),
-  ).toBeInTheDocument();
-  const calls = list.mock.calls.length;
-  await userEvent
-    .setup()
-    .click(within(panel).getByRole('button', { name: 'Refresh files' }));
-  await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(calls));
+  const { container } = render(<RunFilesPanel key={run.id} run={run} refreshKey="0" />);
+  await waitFor(() => expect(list).toHaveBeenCalledWith(runId));
+  expect(container).toBeEmptyDOMElement();
 });
 
 it('fills ticket variables from a GitHub issue in the browser preview', async () => {
@@ -467,4 +555,43 @@ it('reads an issue number the way the engine does in the browser preview', async
   const missing = await finish('commentIssue', 'none');
   expect(missing.status).toBe('failed');
   expect(missing.row).toContain('provide inputs.issueNumber');
+});
+
+it('bounds concurrent thumbnail reads and cancels the queue on navigation', async () => {
+  const backend = __setMockBackendForTests();
+  const startedAt = new Date().toISOString();
+  const files: RunFile[] = Array.from({ length: 14 }, (_, i) => ({
+    folder: '/reports',
+    path: '/reports/' + String(i) + '.png',
+    relPath: String(i) + '.png',
+    kind: 'image',
+    size: 32,
+    modifiedAt: startedAt,
+  }));
+  vi.spyOn(backend, 'listRunFiles').mockResolvedValue({
+    files,
+    folders: ['/reports'],
+    truncated: false,
+  });
+  let resume: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const read = vi.spyOn(backend, 'readRunFile').mockImplementation(async () => {
+    await wait;
+    throw new Error('closed');
+  });
+  const view = render(
+    <RunFilesPanel
+      run={{ id: 'sample', workflowId: 'w', status: 'succeeded', startedAt }}
+      refreshKey="1"
+    />,
+  );
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  expect(read).toHaveBeenCalledTimes(2);
+  view.unmount();
+  resume();
+  await wait;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(read).toHaveBeenCalledTimes(2);
 });

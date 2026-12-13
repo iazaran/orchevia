@@ -330,7 +330,7 @@ it('keeps page actions in the Settings header and the setup guide in the hint', 
   ).toHaveClass('section-hint');
   expect(
     screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
-  ).toEqual(['Your MCP servers (0)', 'Popular apps']);
+  ).toEqual(['Apps (MCP)', 'Your MCP servers (0)', 'Popular apps']);
 });
 
 it('offers popular apps as one-click tiles until they are set up', () => {
@@ -379,7 +379,7 @@ it('lists Git, the media tools and the workspace folder on Tools & folders', () 
   render(<ToolsView />);
   expect(
     screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
-  ).toEqual(['Git and GitHub', 'Media and documents', 'Workspace']);
+  ).toEqual(['Tools & folders', 'Git and GitHub', 'Media and documents', 'Workspace']);
 });
 
 it('groups what agents may do under AI agents', () => {
@@ -392,4 +392,19 @@ it('groups what agents may do under AI agents', () => {
       .getAllByRole('heading', { level: 3 })
       .map((h) => h.textContent),
   ).toEqual(['Agent permissions', 'Abilities from your own setup', 'Setup check']);
+});
+
+it('places the tab heading and actions together after Settings navigation', () => {
+  __setMockBackendForTests();
+  useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
+  render(<AppsView />);
+  const nav = screen.getByRole('navigation', { name: 'Settings sections' });
+  const section = screen.getByRole('heading', { name: 'Apps (MCP)', level: 2 });
+  const action = screen.getByRole('button', { name: '+ New MCP server' });
+  expect(
+    nav.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    section.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });

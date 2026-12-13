@@ -9,6 +9,7 @@ import {
 import {
   Background,
   Controls,
+  ControlButton,
   MiniMap,
   ReactFlow,
   useEdgesState,
@@ -37,6 +38,7 @@ import {
   type WorkflowNode,
 } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { Icon } from './Icon';
 import { SetupStatus } from './SetupStatus';
 import { OrcheviaFlowNode, type CanvasNodeData } from './FlowNode';
 
@@ -68,6 +70,8 @@ function describeGitOp(op: WorkflowNode['config']['gitOp']): string {
   switch (op.op) {
     case 'status':
       return 'git status';
+    case 'activity':
+      return 'Motif change report';
     case 'diffSummary':
       return 'git diff summary';
     case 'branchCreate':
@@ -172,6 +176,8 @@ function toFlowEdges(
 
 /** Per-workflow canvas viewport persistence (guarded localStorage map). */
 const VIEWPORT_STORAGE_KEY = 'orchevia.canvasViewport.v1';
+const MAP_SIZE = { width: 200, height: 150 };
+const COMPACT_MAP_SIZE = { width: 120, height: 90 };
 const VIEWPORT_MIN_ZOOM = 0.01;
 const VIEWPORT_MAX_ZOOM = 2;
 
@@ -255,6 +261,10 @@ export function WorkflowCanvas({
   const needsFit = useRef(false);
   const toolbarRef = useRef<HTMLFieldSetElement | null>(null);
   const [toolbarHeight, setToolbarHeight] = useState(0);
+  const [compactMap, setCompactMap] = useState(false);
+  const [showMap, setShowMap] = useState(
+    () => readLocal('orchevia.canvas.minimap') !== 'hidden',
+  );
   const fitFrame = useRef<number | null>(null);
   const selectedNodeId = useAppStore((s) => s.selectedNodeId);
   const selectNode = useAppStore((s) => s.selectNode);
@@ -289,12 +299,16 @@ export function WorkflowCanvas({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
-    if (!toolbar) return;
-    const measure = (): void => setToolbarHeight(toolbar.getBoundingClientRect().height);
+    const wrapper = wrapRef.current;
+    const measure = (): void => {
+      if (toolbar) setToolbarHeight(toolbar.getBoundingClientRect().height);
+      if (wrapper) setCompactMap(wrapper.clientWidth < 720 || wrapper.clientHeight < 610);
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
-    observer.observe(toolbar);
+    if (toolbar) observer.observe(toolbar);
+    if (wrapper) observer.observe(wrapper);
     return () => observer.disconnect();
   }, []);
   const fitPadding = useMemo(
@@ -728,9 +742,7 @@ export function WorkflowCanvas({
         </button>
         {!readOnly && <SetupStatus workflow={workflow} issues={validation} />}
         <span className="field-hint" style={{ alignSelf: 'center' }}>
-          {nodes.length > 12 && (
-            <>Large graph: pan or use the minimap to follow later steps. </>
-          )}
+          {nodes.length > 12 && <>Pan or zoom to follow later steps. </>}
           Drag from the output dot to connect · condition branches auto-label true/false ·
           click an edge to relabel · Del removes selection
         </span>
@@ -842,8 +854,23 @@ export function WorkflowCanvas({
         attributionPosition="bottom-right"
       >
         <Background />
-        <Controls fitViewOptions={{ padding: fitPadding, maxZoom: 1 }} />
-        <MiniMap pannable zoomable />
+        <Controls fitViewOptions={{ padding: fitPadding, maxZoom: 1 }}>
+          <ControlButton
+            className="minimap-toggle"
+            aria-label="Minimap"
+            aria-pressed={showMap}
+            title={showMap ? 'Hide minimap' : 'Show minimap'}
+            onClick={() => {
+              writeLocal('orchevia.canvas.minimap', showMap ? 'hidden' : 'visible');
+              setShowMap(!showMap);
+            }}
+          >
+            <Icon name="workflows" size={16} />
+          </ControlButton>
+        </Controls>
+        {showMap && (
+          <MiniMap pannable zoomable style={compactMap ? COMPACT_MAP_SIZE : MAP_SIZE} />
+        )}
       </ReactFlow>
     </div>
   );

@@ -224,6 +224,12 @@ pub mod keys {
     pub const FAST_REVIEW_PROFILE: &str = "role.fastReview.profile";
     pub const DEEP_REVIEW_PROFILE: &str = "role.deepReview.profile";
     pub const GENERATOR_PROFILE: &str = "role.workflowGenerator.profile";
+    pub const WRITER_PROFILE: &str = "role.writer.profile";
+    pub const RESEARCHER_PROFILE: &str = "role.researcher.profile";
+    pub const ANALYST_PROFILE: &str = "role.analyst.profile";
+    pub const DESIGNER_PROFILE: &str = "role.designer.profile";
+    pub const GENERAL_PURPOSE_PROFILE: &str = "role.generalPurpose.profile";
+    pub const ASSISTANCE_PROFILE: &str = "role.workflowAssistance.profile";
     pub const DRAFT_PR: &str = "pr.startAsDraft";
     pub const COMMIT_AFTER_TESTS: &str = "tests.commitOnlyAfterPass";
     pub const FIX_LOOP_ON_P0_P1: &str = "review.fixLoopOnP0P1";
@@ -294,6 +300,12 @@ pub fn preference_key(scope: &str, field: &str) -> String {
         "fastReviewProfile" => keys::FAST_REVIEW_PROFILE.to_string(),
         "deepReviewProfile" => keys::DEEP_REVIEW_PROFILE.to_string(),
         "generatorProfile" => keys::GENERATOR_PROFILE.to_string(),
+        "writerProfile" => keys::WRITER_PROFILE.to_string(),
+        "researcherProfile" => keys::RESEARCHER_PROFILE.to_string(),
+        "analystProfile" => keys::ANALYST_PROFILE.to_string(),
+        "designerProfile" => keys::DESIGNER_PROFILE.to_string(),
+        "generalPurposeProfile" => keys::GENERAL_PURPOSE_PROFILE.to_string(),
+        "workflowAssistanceProfile" => keys::ASSISTANCE_PROFILE.to_string(),
         "draftPr" => keys::DRAFT_PR.to_string(),
         "commitAfterTests" => keys::COMMIT_AFTER_TESTS.to_string(),
         "fixLoopOnP0P1" => keys::FIX_LOOP_ON_P0_P1.to_string(),
@@ -317,6 +329,12 @@ pub fn apply_to_roles(
             k if k == keys::IMPLEMENTATION_PROFILE => Some("implementation"),
             k if k == keys::FAST_REVIEW_PROFILE => Some("fastReview"),
             k if k == keys::DEEP_REVIEW_PROFILE => Some("deepReview"),
+            k if k == keys::WRITER_PROFILE => Some("writer"),
+            k if k == keys::RESEARCHER_PROFILE => Some("researcher"),
+            k if k == keys::ANALYST_PROFILE => Some("analyst"),
+            k if k == keys::DESIGNER_PROFILE => Some("designer"),
+            k if k == keys::GENERAL_PURPOSE_PROFILE => Some("generalPurpose"),
+            k if k == keys::ASSISTANCE_PROFILE => Some("workflowAssistance"),
             k if k == keys::GENERATOR_PROFILE => Some("workflowGenerator"),
             _ => None,
         };
@@ -659,6 +677,33 @@ mod tests {
             resolve_role_defaults(&profiles, &[])["implementation"],
             "gone"
         );
+    }
+
+    #[test]
+    fn every_role_can_have_an_explicit_preference() {
+        for role in crate::workflow::well_known_roles() {
+            let key = format!("role.{role}.profile");
+            let field = if role == "workflowGenerator" {
+                "generatorProfile".to_string()
+            } else {
+                format!("{role}Profile")
+            };
+            assert_eq!(preference_key("*", &field), key);
+            let pref = Preference {
+                key,
+                scope: "*".into(),
+                value: serde_json::json!("selected"),
+                source: "manual".into(),
+                enabled: true,
+                note: String::new(),
+            };
+            assert_eq!(
+                apply_to_roles(&[pref], std::collections::HashMap::new())
+                    .get(&role)
+                    .map(String::as_str),
+                Some("selected")
+            );
+        }
     }
 
     #[test]

@@ -22,6 +22,9 @@ pub struct Schedule {
     pub id: String,
     pub name: String,
     pub workflow_id: String,
+    /// Only explicit workflow input overrides. Omitted inputs follow live defaults.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub inputs: HashMap<String, String>,
     pub kind: ScheduleKind,
     /// `utc`, `local`, or `±HH:MM`.
     #[serde(default = "default_tz")]
@@ -939,6 +942,7 @@ mod tests {
             id: "s".into(),
             name: "S".into(),
             workflow_id: "w".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::OneTime { at },
             timezone: "utc".into(),
             enabled: true,
@@ -972,6 +976,7 @@ mod tests {
             id: "once".into(),
             name: "Once".into(),
             workflow_id: "wf".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::OneTime { at: now },
             timezone: "utc".into(),
             enabled: true,
@@ -994,6 +999,7 @@ mod tests {
             id: "s".into(),
             name: "S".into(),
             workflow_id: "w".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs: 3600 },
             timezone: "utc".into(),
             enabled: true,
@@ -1015,6 +1021,7 @@ mod tests {
             id: "s".into(),
             name: "S".into(),
             workflow_id: "w".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs: 3600 },
             timezone: "utc".into(),
             enabled: false,
@@ -1037,6 +1044,7 @@ mod tests {
             id: "s".into(),
             name: "S".into(),
             workflow_id: "w".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs: 10 },
             timezone: "utc".into(),
             enabled: true,
@@ -1271,6 +1279,7 @@ mod tests {
             id: "s".into(),
             name: "Review PRs".into(),
             workflow_id: "w".into(),
+            inputs: Default::default(),
             kind: ScheduleKind::Interval { every_secs },
             timezone: "local".into(),
             enabled: true,
@@ -1429,6 +1438,9 @@ pub struct Watcher {
     pub id: String,
     pub name: String,
     pub workflow_id: String,
+    /// Only explicit workflow input overrides. Omitted inputs follow live defaults.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub inputs: HashMap<String, String>,
     pub kind: WatcherKind,
     /// Local repository directory the watcher inspects via `gh`.
     pub repo_dir: String,

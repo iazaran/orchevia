@@ -3,7 +3,14 @@
  * generation/templates/memory).
  */
 
-import { BUILTIN_ADAPTERS, type AdapterKind, type AgentProfile } from './agents';
+import {
+  BUILTIN_ADAPTERS,
+  applySupportedSessions,
+  type AdapterKind,
+  type AgentProfile,
+} from './agents';
+import type { Backend } from './backend';
+import { TICKET_TOOLS, type McpServerConfig } from './integrations';
 import {
   commandArgv,
   isValidInputName,
@@ -27,6 +34,164 @@ export interface GenerationPreview {
   repairs: string[];
   setupNeeded: string[];
   unmappedRoles: string[];
+  /** Tool names discovered for this proposal. Never pick by server count. */
+  mcpTools?: Record<string, string[]>;
+  mcpSources?: McpServerConfig[];
+  stepRoles?: Record<string, string>;
+}
+
+export type AppDiscovery = Pick<GenerationPreview, 'mcpSources' | 'mcpTools'>;
+
+export function sameApp(a: McpServerConfig, b: McpServerConfig): boolean {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.command === b.command &&
+    a.enabled === b.enabled &&
+    a.args.length === b.args.length &&
+    a.args.every((arg, i) => arg === b.args[i])
+  );
+}
+
+export function checkedApp(preview: AppDiscovery, app: McpServerConfig): boolean {
+  return (
+    app.enabled &&
+    Object.hasOwn(preview.mcpTools ?? {}, app.id) &&
+    !!preview.mcpSources?.some((source) => sameApp(source, app))
+  );
+}
+
+/** A check starts the approved server and lists tools. Never invoke a tool. */
+export async function discoverApp(
+  backend: Pick<Backend, 'listMcpServers' | 'mcpListTools'>,
+  app: McpServerConfig,
+  discovery: AppDiscovery,
+  refreshConnections: () => Promise<void>,
+): Promise<AppDiscovery> {
+  if (!app.enabled || !(await backend.listMcpServers()).some((s) => sameApp(app, s))) {
+    await refreshConnections();
+    throw new Error('This app changed. Review the available connections and try again.');
+  }
+  const tools = await backend.mcpListTools(app.id);
+  return {
+    mcpTools: { ...discovery.mcpTools, [app.id]: tools.map((tool) => tool.name) },
+    mcpSources: [
+      ...(discovery.mcpSources ?? []).filter((source) => source.id !== app.id),
+      app,
+    ],
+  };
+}
+
+export function matchingApps(
+  node: WorkflowNode,
+  preview: AppDiscovery,
+  servers: readonly McpServerConfig[],
+): McpServerConfig[] {
+  const tools = preview.mcpTools;
+  if (!tools || (node.type !== 'ticket' && node.type !== 'mcp')) return [];
+  return servers.filter((server) => {
+    if (!checkedApp(preview, server)) return false;
+    const names = tools[server.id] ?? [];
+    return node.type === 'ticket'
+      ? TICKET_TOOLS.some((name) => names.includes(name))
+      : !!node.config.mcpTool && names.includes(node.config.mcpTool);
+  });
+}
+
+function roleMappingMessage(role: string): string {
+  return `Role '${role}' has no Agent Profile mapping.`;
+}
+
+/** Derive the approval view from the original on each change. Resetting a pick
+ * restores both its initial binding and any compatible session settings. */
+export function reviewAssignments(
+  original: GenerationPreview,
+  picks: ReadonlyMap<string, string>,
+  drafter: AgentProfile | undefined,
+  profiles: AgentProfile[],
+  servers: readonly McpServerConfig[],
+  base: Workflow | null,
+): GenerationPreview {
+  const workflow = structuredClone(original.workflow);
+  const locked = new Set(base?.nodes.map((n) => n.id));
+  const changedApps = new Set<string>();
+  const blocking = original.blocking.filter(
+    (message) =>
+      !original.unmappedRoles.some((role) => roleMappingMessage(role) === message),
+  );
+  const roleMessages = new Set(
+    original.unmappedRoles
+      .filter(
+        (role) =>
+          !workflow.nodes.some(
+            (n) =>
+              locked.has(n.id) && n.config.agentRole === role && !n.config.agentProfileId,
+          ),
+      )
+      .map(roleMappingMessage),
+  );
+  const repairs = [...original.repairs];
+  const assigned: WorkflowNode[] = [];
+  for (const node of workflow.nodes) {
+    if (locked.has(node.id)) continue;
+    const pick = picks.get(node.id);
+    if (node.type === 'agent') {
+      const role = node.config.agentRole;
+      // A custom CLI's executable, flags and access belong to its saved
+      // profile. Reuse it for a missing role, never clone its permissions.
+      const fallback =
+        role !== undefined &&
+        original.unmappedRoles.includes(role) &&
+        drafter?.adapter === 'custom'
+          ? drafter.id
+          : undefined;
+      const id = pick ?? fallback ?? node.config.agentProfileId;
+      if (id === undefined) continue;
+      if (!profiles.some((p) => p.id === id)) {
+        blocking.push(`${node.label ?? node.id} needs a profile. Choose another helper.`);
+        continue;
+      }
+      node.config.agentProfileId = id;
+      delete node.config.agentRole;
+      assigned.push(node);
+    } else if (pick && (node.type === 'mcp' || node.type === 'ticket')) {
+      if (!matchingApps(node, original, servers).some((s) => s.id === pick)) {
+        blocking.push(
+          `Choose an available app for ${node.label ?? node.id} or leave it for later.`,
+        );
+        continue;
+      }
+      node.config.mcpServerId = pick;
+      changedApps.add(node.id);
+    }
+  }
+  for (const name of applySupportedSessions({ ...workflow, nodes: assigned }, profiles))
+    repairs.push(
+      `${name} starts a fresh session because this profile cannot resume a managed session.`,
+    );
+  const pending = original.unmappedRoles.filter((role) =>
+    workflow.nodes.some(
+      (n) => !locked.has(n.id) && n.type === 'agent' && n.config.agentRole === role,
+    ),
+  );
+  const serverIssues = original.issues.filter((i) =>
+    ['ticket-server-required', 'mcp-server-required'].includes(i.code),
+  );
+  const setupNeeded = original.setupNeeded.filter((message) => {
+    const matching = serverIssues.filter((i) => i.message === message);
+    return (
+      !matching.length || matching.some((i) => !i.nodeId || !changedApps.has(i.nodeId))
+    );
+  });
+  return {
+    ...original,
+    workflow,
+    blocking,
+    repairs,
+    setupNeeded,
+    unmappedRoles: pending,
+    unavailable: original.unavailable.filter((m) => !roleMessages.has(m)),
+  };
 }
 
 /** Keep the first useful sentence visible; the complete explanation stays expandable. */
@@ -80,6 +245,37 @@ export function parseInputDeclarations(text: string): {
     });
   }
   return { inputs, problems };
+}
+
+/** The desktop limit covers the complete request, including any repair. */
+export function generationRequest(
+  goal: string,
+  inputs: readonly DeclaredInput[],
+  mode: AssistanceMode | null,
+  repair?: string | null,
+): string {
+  let request = goal.trim();
+  if (!request && mode !== null) {
+    request =
+      mode === 'arrange'
+        ? 'Arrange this workflow for readability.'
+        : 'Improve this workflow using repository instructions and relevant run evidence.';
+  }
+  if (inputs.length > 0 && mode === null) {
+    const lines = inputs.map((d) =>
+      d.default !== undefined ? `${d.name} (default: ${d.default})` : d.name,
+    );
+    request +=
+      '\n\nAvailable workflow inputs — reference ONLY these as {{input.NAME}} ' +
+      'and declare each one you use in top-level "inputs": ' +
+      lines.join(', ');
+  }
+  if (repair) {
+    request +=
+      '\n\nRepair round: the previous proposal had these problems. Fix EVERY item and keep everything else valid:\n' +
+      repair;
+  }
+  return request;
 }
 
 export interface WorkflowTemplate {
@@ -284,6 +480,29 @@ function comparisonJson(value: unknown): string | undefined {
   });
 }
 
+/** A saved CLI command, model or permission may have changed during review. */
+export function changedReviewedHelpers(
+  workflow: Workflow,
+  reviewed: readonly AgentProfile[],
+  current: readonly AgentProfile[],
+  base: Workflow | null = null,
+): { id: string; step: string }[] {
+  const changed: { id: string; step: string }[] = [];
+  const unchanged = new Map(base?.nodes.map((n) => [n.id, n.config.agentProfileId]));
+  const checked = new Set<string>();
+  for (const node of workflow.nodes) {
+    const id = node.config.agentProfileId;
+    if (node.type !== 'agent' || !id || id === unchanged.get(node.id) || checked.has(id))
+      continue;
+    const before = reviewed.find((p) => p.id === id);
+    const after = current.find((p) => p.id === id);
+    if (!before || !after || comparisonJson(before) !== comparisonJson(after))
+      changed.push({ id, step: node.label ?? node.id });
+    checked.add(id);
+  }
+  return changed;
+}
+
 /** Keep the review grounded in the proposed workflow, including its exact settings. */
 export function assistanceChanges(base: Workflow, proposed: Workflow): AssistanceChanges {
   const result: AssistanceChanges = { summary: [], details: [] };
@@ -443,14 +662,23 @@ export function drafterOptions(
  * an installed CLI; then a new profile on the first installed CLI; then any
  * profile; then a new Claude Code profile.
  */
-export function defaultDrafter(
-  profiles: readonly Pick<AgentProfile, 'id' | 'adapter' | 'role'>[],
+export function defaultDrafter<T extends Pick<AgentProfile, 'id' | 'adapter' | 'role'>>(
+  profiles: readonly T[],
   installed: readonly AdapterKind[],
   mode: 'generate' | 'assist',
-  saved: { last?: string | null; assistance?: string | null } = {},
+  saved: {
+    last?: string | null;
+    assistance?: string | null;
+    generator?: string | null;
+  } = {},
+  available: (profile: T) => boolean | null = (p) => installed.includes(p.adapter),
 ): DrafterChoice {
   if (mode === 'assist' && saved.assistance != null) {
     const choice = liveDrafter(`profile:${saved.assistance}`, profiles);
+    if (choice !== null) return choice;
+  }
+  if (mode === 'generate' && saved.generator != null) {
+    const choice = liveDrafter(`profile:${saved.generator}`, profiles);
     if (choice !== null) return choice;
   }
   const last = liveDrafter(saved.last ?? null, profiles);
@@ -460,11 +688,11 @@ export function defaultDrafter(
       ? ['workflowAssistance', 'workflowGenerator']
       : ['workflowGenerator'];
   for (const role of roles) {
-    const fit =
-      profiles.find((p) => p.role === role && installed.includes(p.adapter)) ??
-      profiles.find((p) => p.role === role);
+    const fit = profiles.find((p) => p.role === role && available(p));
     if (fit !== undefined) return { kind: 'profile', id: fit.id };
   }
+  const found = profiles.find((p) => available(p) === true);
+  if (found) return { kind: 'profile', id: found.id };
   const first = installed.find(
     (a): a is Exclude<AdapterKind, 'custom'> => a !== 'custom',
   );
@@ -474,7 +702,15 @@ export function defaultDrafter(
       ? { kind: 'profile', id: onIt.id }
       : { kind: 'new', adapter: first };
   }
-  const any = profiles[0];
+  const unknown =
+    roles
+      .map((role) => profiles.find((p) => p.role === role && available(p) === null))
+      .find((p) => p !== undefined) ?? profiles.find((p) => available(p) === null);
+  if (unknown) return { kind: 'profile', id: unknown.id };
+  const any =
+    roles
+      .map((role) => profiles.find((p) => p.role === role))
+      .find((p) => p !== undefined) ?? profiles[0];
   return any !== undefined
     ? { kind: 'profile', id: any.id }
     : { kind: 'new', adapter: 'claude' };

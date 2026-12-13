@@ -4,7 +4,14 @@ import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunC
 import { resultMetadata, type SpendPause, type UsagePause } from '../lib/run-controls';
 import { playbookField, successfulCommand } from '../lib/memory';
 import type { Workflow } from '../lib/workflow';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { getBackend } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
 import { isMarkdown } from '../lib/markdown';
@@ -26,6 +33,8 @@ import {
   answersSentText,
   isBookkeeping,
   reportFields,
+  rawReport,
+  reportPreview,
   reportResult,
   resultSection,
   resultStepIds,
@@ -43,7 +52,7 @@ import {
   FeedbackSummary,
 } from './StepFeedback';
 import { useAppStore } from '../store';
-import { MarkdownText } from './Markdown';
+import { MarkdownText, openClickedLink } from './Markdown';
 import { Modal } from './Modal';
 import { confirmDialog } from './ConfirmDialog';
 import { CloseButton } from './CloseButton';
@@ -409,8 +418,39 @@ function StepSummaryView({
   );
 }
 
+/** Keep terminal output exact. Only link plain web addresses, with the
+ * same confirmation as the Markdown viewer. Never infer success from a URL. */
+function ReportText({ text }: { text: string }): React.JSX.Element {
+  const pieces = text.split(/(https?:\/\/[^\s<>"\x60]+)/gi);
+  return (
+    <span className="report-prose" onClick={openClickedLink}>
+      {pieces.map((part, index) => {
+        if (index % 2 === 0) return part;
+        const url = part.replace(/[.,;!?)\]]+$/, '');
+        try {
+          const parsed = new URL(url);
+          if (parsed.username || parsed.password) return part;
+        } catch {
+          return part;
+        }
+        return (
+          <span key={index}>
+            <a href={url} rel="noopener noreferrer">
+              {url}
+            </a>
+            {part.slice(url.length)}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 /** A report: leading `Key: value` lines as a list, the rest as formatted text. */
 function ReportBody({ text }: { text: string }): React.JSX.Element {
+  // Formatted fields/links are for ordinary prose. Preserve machine output,
+  // command traces and very large logs without building a tree of anchors.
+  if (rawReport(text)) return <div className="log-block">{text}</div>;
   const { fields, rest } = reportFields(text);
   return (
     <>
@@ -422,18 +462,14 @@ function ReportBody({ text }: { text: string }): React.JSX.Element {
               <dd
                 className={field.value.includes('\n') ? 'report-field-lines' : undefined}
               >
-                {field.value === '' ? '—' : field.value}
+                {field.value === '' ? '—' : <ReportText text={field.value} />}
               </dd>
             </div>
           ))}
         </dl>
       )}
       {rest !== '' &&
-        (isMarkdown(rest) ? (
-          <MarkdownText text={rest} />
-        ) : (
-          <div className="log-block">{rest}</div>
-        ))}
+        (isMarkdown(rest) ? <MarkdownText text={rest} /> : <ReportText text={rest} />)}
     </>
   );
 }
@@ -641,6 +677,9 @@ export function RunsView(): React.JSX.Element {
   const activeRunId = useAppStore((s) => s.activeRunId);
   const selectRun = useAppStore((s) => s.selectRun);
   const runResults = useAppStore((s) => s.runResults);
+  const resultStatus = useAppStore((s) =>
+    s.activeRunId === null ? undefined : s.runResultStatus[s.activeRunId],
+  );
   const refreshRuns = useAppStore((s) => s.refreshRuns);
   const pending = useRef(new Set<string>());
   const refreshBusy = useRef(false);
@@ -673,6 +712,14 @@ export function RunsView(): React.JSX.Element {
 
   const activeRun = runs.find((r) => r.id === activeRunId) ?? null;
   const results = activeRunId !== null ? (runResults[activeRunId] ?? []) : [];
+  // The sidebar can refresh the run list before the detail poll fetches the
+  // last steps. An earlier command's output is not the completed report.
+  const finished =
+    activeRun !== null &&
+    (activeRun.status === 'succeeded' ||
+      activeRun.status === 'failed' ||
+      activeRun.status === 'cancelled');
+  const updatingFinalSteps = finished && resultStatus !== activeRun.status;
   const pendingApproval = [...results].reverse().find((r) => r.status === 'paused');
   // AI steps waiting for the person's answers (v0.5.3).
   const waitingQuestions =
@@ -683,13 +730,24 @@ export function RunsView(): React.JSX.Element {
   const questionsPaused = activeRun?.execution?.questionsPause !== undefined;
   const stepNumber = new Map(results.map((r, index) => [r.id, index + 1]));
   const runWorkflow = snapshot?.runId === activeRunId ? snapshot.workflow : null;
+  const nodesById = useMemo(
+    () => new Map(runWorkflow?.nodes.map((n) => [n.id, n])),
+    [runWorkflow],
+  );
+  // Index once per refresh. Every previously completed step is still mounted
+  // when another branch streams output or the elapsed clock advances.
+  const lastResult = new Map<string, number>();
+  const lastWorkingResult = new Map<string, number>();
+  for (const row of results) {
+    lastResult.set(row.nodeId, row.id);
+    if (!isBookkeeping(row) && !isQuestionRow(row.status))
+      lastWorkingResult.set(row.nodeId, row.id);
+  }
   // Runs from before snapshots fall back to today's workflow, which may no
   // longer hold every step they ran: count those by their recorded rows.
   const countingWorkflow =
     runWorkflow !== null &&
-    results.every(
-      (row) => isBookkeeping(row) || runWorkflow.nodes.some((n) => n.id === row.nodeId),
-    )
+    results.every((row) => isBookkeeping(row) || nodesById.has(row.nodeId))
       ? runWorkflow
       : null;
   // A deleted workflow keeps the name saved with its run.
@@ -701,7 +759,7 @@ export function RunsView(): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
 
   const profileForNode = (nodeId: string): string | null => {
-    const node = runWorkflow?.nodes.find((n) => n.id === nodeId);
+    const node = nodesById.get(nodeId);
     if (node?.type !== 'agent') return null;
     const profileId = node.config.agentProfileId ?? '';
     const profile = profiles.find((p) => p.id === profileId);
@@ -711,7 +769,7 @@ export function RunsView(): React.JSX.Element {
   };
 
   const nodeFor = (nodeId: string): { label: string; type: string } | null => {
-    const node = runWorkflow?.nodes.find((n) => n.id === nodeId);
+    const node = nodesById.get(nodeId);
     if (node === undefined) return null;
     return { label: node.label ?? nodeId, type: node.type };
   };
@@ -823,17 +881,19 @@ export function RunsView(): React.JSX.Element {
   // Keep one timer, independent of changes to result/list object identities.
   // While nothing runs it still checks now and then, so a run a schedule or
   // watcher starts appears without pressing Refresh.
-  const hasActiveRuns = runs.some((r) => r.status === 'running' || r.status === 'paused');
+  const pollFrequently =
+    (updatingFinalSteps && (resultStatus === 'running' || resultStatus === 'paused')) ||
+    runs.some((r) => r.status === 'running' || r.status === 'paused');
   useEffect(() => {
     const timer = setInterval(
       () => {
         setNow(Date.now());
         void refreshRunData({ poll: true });
       },
-      hasActiveRuns ? 1500 : 10_000,
+      pollFrequently ? 1500 : 10_000,
     );
     return () => clearInterval(timer);
-  }, [hasActiveRuns, refreshRunData]);
+  }, [pollFrequently, refreshRunData]);
 
   const actOnRun = async (
     runId: string,
@@ -874,6 +934,36 @@ export function RunsView(): React.JSX.Element {
   }>({ runId: null, values: {} });
   const expandedOutputs =
     expandedOutputState.runId === activeRunId ? expandedOutputState.values : {};
+  const setAllOutputs = (open: boolean): void => {
+    const next: Record<string, boolean> = {};
+    for (const r of results) {
+      next[`${String(r.id)}:out`] = open;
+      next[`${String(r.id)}:err`] = open;
+      next[`${String(r.id)}:details`] = open;
+    }
+    setExpandedOutputState({ runId: activeRunId, values: next });
+  };
+  const stepControls = results.length > 0 && (
+    <div className="run-report-action-group">
+      <button
+        className="btn btn-ghost"
+        onClick={() => {
+          setAllOutputs(false);
+        }}
+        title="Collapse every step below; the report stays visible"
+      >
+        Collapse all steps
+      </button>
+      <button
+        className="btn btn-ghost"
+        onClick={() => {
+          setAllOutputs(true);
+        }}
+      >
+        Expand all steps
+      </button>
+    </div>
+  );
   const [reportOpen, setReportOpen] = useState(false);
   // The run whose report was just copied.
   const [copiedReportRun, setCopiedReportRun] = useState<string | null>(null);
@@ -1288,7 +1378,12 @@ export function RunsView(): React.JSX.Element {
                     workflowLoaded={snapshot?.runId === activeRun.id}
                     now={now}
                   />
-                  {countingWorkflow !== null && (
+                  {updatingFinalSteps && (
+                    <p className="field-hint" role="status">
+                      Updating final steps…
+                    </p>
+                  )}
+                  {!updatingFinalSteps && countingWorkflow !== null && (
                     <RunProgressLine
                       run={activeRun}
                       workflow={countingWorkflow}
@@ -1314,32 +1409,34 @@ export function RunsView(): React.JSX.Element {
                     </p>
                   )}
                 </header>
-                {waitingQuestions.map((pending) => {
-                  const step = runWorkflow?.nodes.find((n) => n.id === pending.nodeId);
-                  return (
-                    <QuestionsPanel
-                      key={pending.resultId}
-                      runId={activeRun.id}
-                      pending={pending}
-                      stepName={stepLabel(pending.nodeId, step?.label)}
-                      allowed={
-                        step === undefined
-                          ? null
-                          : allowedRounds(step.config.maxQuestionRounds)
-                      }
-                      onAnswered={() => {
-                        setMessage(
-                          answersSentText(
-                            activeRun,
-                            stepLabel(pending.nodeId, step?.label),
-                          ),
-                        );
-                        void refreshRunData();
-                      }}
-                    />
-                  );
-                })}
-                <div className="run-actions">
+                <div id="run-questions" tabIndex={-1}>
+                  {waitingQuestions.map((pending) => {
+                    const step = nodesById.get(pending.nodeId);
+                    return (
+                      <QuestionsPanel
+                        key={pending.resultId}
+                        runId={activeRun.id}
+                        pending={pending}
+                        stepName={stepLabel(pending.nodeId, step?.label)}
+                        allowed={
+                          step === undefined
+                            ? null
+                            : allowedRounds(step.config.maxQuestionRounds)
+                        }
+                        onAnswered={() => {
+                          setMessage(
+                            answersSentText(
+                              activeRun,
+                              stepLabel(pending.nodeId, step?.label),
+                            ),
+                          );
+                          void refreshRunData();
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div id="run-actions" tabIndex={-1} className="run-actions">
                   {(activeRun.status === 'running' || activeRun.status === 'paused') && (
                     <button
                       className="btn"
@@ -1473,8 +1570,7 @@ export function RunsView(): React.JSX.Element {
                     </div>
                   )}
                 {(() => {
-                  const finished =
-                    activeRun.status !== 'running' && activeRun.status !== 'paused';
+                  if (!finished || updatingFinalSteps) return null;
                   const report = reportResult(runWorkflow, results);
                   // A rejected approval stops a run as surely as a failed step.
                   const failedRow =
@@ -1486,7 +1582,6 @@ export function RunsView(): React.JSX.Element {
                   // Wait for the run's workflow: without it a branch decision
                   // cannot be told apart from a real report.
                   if (
-                    !finished ||
                     snapshot?.runId !== activeRunId ||
                     snapshot.failed === true ||
                     (report === undefined && failedRow === undefined)
@@ -1501,15 +1596,6 @@ export function RunsView(): React.JSX.Element {
                     resultStepIds(runWorkflow).has(report.nodeId)
                       ? resultSection(report.stdout)
                       : null;
-                  const setAllOutputs = (open: boolean): void => {
-                    const next: Record<string, boolean> = {};
-                    for (const r of results) {
-                      next[`${String(r.id)}:out`] = open;
-                      next[`${String(r.id)}:err`] = open;
-                      next[`${String(r.id)}:details`] = open;
-                    }
-                    setExpandedOutputState({ runId: activeRunId, values: next });
-                  };
                   const copyReport = (): void => {
                     if (report === undefined) return;
                     const runId = activeRun.id;
@@ -1591,11 +1677,11 @@ export function RunsView(): React.JSX.Element {
                             // The short result the step ended with (v0.6.0);
                             // the full reply opens below.
                             <div className="report-preview report-result">
-                              <MarkdownText text={shortResult} />
+                              <MarkdownText text={reportPreview(shortResult)} />
                             </div>
                           ) : (
                             <div className="report-preview">
-                              <ReportBody text={report.stdout} />
+                              <ReportBody text={reportPreview(report.stdout)} />
                             </div>
                           ))}
                         <div className="run-report-actions">
@@ -1609,25 +1695,6 @@ export function RunsView(): React.JSX.Element {
                               </button>
                             </div>
                           )}
-                          <div className="run-report-action-group">
-                            <button
-                              className="btn btn-ghost"
-                              onClick={() => {
-                                setAllOutputs(false);
-                              }}
-                              title="Collapse every step below; the report stays visible"
-                            >
-                              Collapse all steps
-                            </button>
-                            <button
-                              className="btn btn-ghost"
-                              onClick={() => {
-                                setAllOutputs(true);
-                              }}
-                            >
-                              Expand all steps
-                            </button>
-                          </div>
                         </div>
                       </section>
                       {reportOpen && report !== undefined && (
@@ -1685,13 +1752,18 @@ export function RunsView(): React.JSX.Element {
                     .filter((r) => r.finishedAt !== undefined)
                     .length.toString()}
                 />
-                {runWorkflow && (
+                {runWorkflow ? (
                   <RunTimeline
+                    key={'timeline-' + activeRun.id}
+                    hasQuestions={waitingQuestions.length > 0}
+                    controls={stepControls}
                     run={activeRun}
                     workflow={runWorkflow}
                     results={results}
                     now={now}
                   />
+                ) : (
+                  stepControls
                 )}
                 {results.length === 0 && (
                   <p className="field-hint">No node results yet.</p>
@@ -1742,13 +1814,11 @@ export function RunsView(): React.JSX.Element {
                       r.status === 'succeeded' &&
                       !activeRun.execution?.options.dryRun &&
                       resultMetadata(r).reusedFrom === undefined &&
-                      [...results].reverse().find((result) => result.nodeId === r.nodeId)
-                        ?.id === r.id;
+                      lastResult.get(r.nodeId) === r.id;
                     // A paused approval row stays in the history after its
                     // decision (a later row for the same step).
                     const decided =
-                      r.status === 'paused' &&
-                      results.slice(index + 1).some((later) => later.nodeId === r.nodeId);
+                      r.status === 'paused' && lastResult.get(r.nodeId) !== r.id;
                     const shownStatus = decided ? 'waited' : stepStatusText(r.status);
                     // A question round and its answers read as a list, not a log.
                     const askedRound = r.status === ASKING ? roundOf(r) : null;
@@ -1777,10 +1847,18 @@ export function RunsView(): React.JSX.Element {
                       profile !== null ? `via ${profile}` : null,
                       r.exitCode !== undefined ? `exit ${String(r.exitCode)}` : null,
                       context?.sessionLabel ?? null,
+                      context && (context.requestedSpeed || context.effectiveSpeed)
+                        ? 'Speed · requested ' +
+                          (context.requestedSpeed ?? 'unspecified') +
+                          ' · effective ' +
+                          (context.effectiveSpeed ?? 'unknown') +
+                          (context.requestedSpeed === 'fast' &&
+                          context.effectiveSpeed === 'normal'
+                            ? ' (provider fallback)'
+                            : '')
+                        : null,
                     ].filter((item): item is string => item !== null && item !== '');
-                    const workflowNode = runWorkflow?.nodes.find(
-                      (n) => n.id === r.nodeId,
-                    );
+                    const workflowNode = nodesById.get(r.nodeId);
                     const summary = summarizeStep(r, workflowNode, {
                       results,
                       inputs: activeRun.inputs ?? {},
@@ -1794,7 +1872,7 @@ export function RunsView(): React.JSX.Element {
                     // Logs and live activity go under Details. Agent rows from
                     // before v0.2.0 (no digest) keep the old layout.
                     const shortOutput =
-                      r.stdout.split('\n').length <= 4 && r.stdout.length <= 400;
+                      r.stdout.length <= 400 && r.stdout.split('\n').length <= 4;
                     const outputInView =
                       askedRound !== null || r.status === ANSWERED
                         ? false
@@ -1823,15 +1901,7 @@ export function RunsView(): React.JSX.Element {
                         (node?.type === 'agent' && digest === null && running));
                     // Feedback is written on the step's latest result while the
                     // run is live, and listed on the result it was written on.
-                    const latestForStep =
-                      [...results]
-                        .reverse()
-                        .find(
-                          (row) =>
-                            row.nodeId === r.nodeId &&
-                            !isBookkeeping(row) &&
-                            !isQuestionRow(row.status),
-                        )?.id === r.id;
+                    const latestForStep = lastWorkingResult.get(r.nodeId) === r.id;
                     const canFeedback =
                       (activeRun.status === 'running' || activeRun.status === 'paused') &&
                       latestForStep &&

@@ -69,6 +69,8 @@ esac
         executable: Some(cli.to_string_lossy().into_owned()),
         model: None,
         effort: None,
+        best_for: None,
+        speed: None,
         extra_args: vec![],
         skills: vec![],
         working_dir_mode: crate::agents::WorkingDirMode::Inherit,

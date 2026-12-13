@@ -3,6 +3,9 @@ import {
   applyAssistancePreview,
   assistanceChanges,
   defaultDrafter,
+  matchingApps,
+  reviewAssignments,
+  type GenerationPreview,
   drafterOptions,
   drafterValue,
   liveDrafter,
@@ -13,8 +16,13 @@ import {
   resolveGeneratorProfile,
   summarizeGenerationExplanation,
 } from './generation';
-import { BUILTIN_ADAPTERS } from './agents';
-import { CURRENT_SCHEMA_VERSION, type Workflow, type WorkflowNode } from './workflow';
+import { BUILTIN_ADAPTERS, createDefaultProfile } from './agents';
+import {
+  CURRENT_SCHEMA_VERSION,
+  createEmptyWorkflow,
+  type Workflow,
+  type WorkflowNode,
+} from './workflow';
 
 describe('resolveGeneratorProfile', () => {
   it('prefers the workflowGenerator role on the requested adapter', () => {
@@ -484,4 +492,130 @@ describe('assistanceChanges', () => {
       details: [],
     });
   });
+});
+
+it('honors explicit defaults and prefers a detected custom CLI to an unavailable automatic role', () => {
+  const choices = [
+    { id: 'off', role: 'workflowGenerator', adapter: 'claude' as const },
+    { id: 'on', adapter: 'custom' as const },
+  ];
+  expect(defaultDrafter(choices, [], 'generate', {}, (p) => p.id === 'on')).toEqual({
+    kind: 'profile',
+    id: 'on',
+  });
+  expect(
+    defaultDrafter(
+      choices,
+      [],
+      'generate',
+      { generator: 'off', last: 'profile:on' },
+      (p) => p.id === 'on',
+    ),
+  ).toEqual({ kind: 'profile', id: 'off' });
+});
+it('never guesses an app and keeps the original bindings of assisted steps', () => {
+  const wf = createEmptyWorkflow('Test');
+  const node: WorkflowNode = {
+    type: 'mcp',
+    id: 'm',
+    position: { x: 0, y: 0 },
+    config: { mcpTool: 'find' },
+  };
+  const agent: WorkflowNode = {
+    type: 'agent',
+    id: 'a',
+    position: node.position,
+    config: { agentProfileId: 'kept' },
+  };
+  wf.nodes.push(node, agent);
+  const preview: GenerationPreview = {
+    workflow: wf,
+    generationId: 'g',
+    proposalName: 'Test',
+    explanation: '',
+    issues: [],
+    unavailable: [],
+    riskLabels: [],
+    riskyNodes: [],
+    blocking: [],
+    repairs: [],
+    setupNeeded: [],
+    unmappedRoles: [],
+    mcpTools: { one: ['find'], two: ['find'], off: ['find'] },
+  };
+  const apps = ['one', 'two', 'off'].map((id) => ({
+    id,
+    name: id,
+    enabled: id !== 'off',
+    command: 'app',
+    args: [],
+  }));
+  const alternate = createDefaultProfile('codex');
+  preview.mcpSources = apps;
+  expect(matchingApps(node, preview, apps).map((s) => s.id)).toEqual(['one', 'two']);
+  expect(matchingApps(node, { ...preview, mcpTools: {} }, apps.slice(0, 1))).toEqual([]);
+  const assist = reviewAssignments(
+    preview,
+    new Map([
+      ['m', 'one'],
+      ['a', alternate.id],
+    ]),
+    alternate,
+    [alternate],
+    apps,
+    wf,
+  );
+  expect(assist.workflow).toEqual(wf);
+  const warning = "Role 'writer' has no Agent Profile mapping.";
+  const locked = structuredClone(wf);
+  locked.nodes.push({ ...agent, id: 'lost', config: { agentRole: 'writer' } });
+  const unfinished = reviewAssignments(
+    {
+      ...preview,
+      workflow: locked,
+      unmappedRoles: ['writer'],
+      unavailable: [warning],
+      blocking: [warning],
+    },
+    new Map(),
+    alternate,
+    [alternate],
+    apps,
+    locked,
+  );
+  expect(unfinished.unavailable).toContain(warning);
+  expect(unfinished.workflow).toEqual(locked);
+  const draft = reviewAssignments(
+    preview,
+    new Map(),
+    alternate,
+    [alternate],
+    apps.slice(0, 1),
+    null,
+  );
+  expect(
+    draft.workflow.nodes.find((n) => n.id === 'm')?.config.mcpServerId,
+  ).toBeUndefined();
+  expect(draft.blocking.join()).toContain('needs a profile');
+});
+
+it('prefers a detected CLI over an unverified custom path when there is no explicit pick', () => {
+  const unverified = {
+    id: 'unknown',
+    adapter: 'custom' as const,
+    role: 'workflowGenerator',
+  };
+  expect(defaultDrafter([unverified], ['codex'], 'generate', {}, () => null)).toEqual({
+    kind: 'new',
+    adapter: 'codex',
+  });
+  expect(
+    defaultDrafter(
+      [unverified],
+      ['codex'],
+      'generate',
+      { last: 'profile:unknown' },
+      () => null,
+    ),
+  ).toEqual({ kind: 'profile', id: 'unknown' });
 });

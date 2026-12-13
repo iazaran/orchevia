@@ -6,7 +6,7 @@ import { useAppStore } from '../store';
 import { AgentsView } from './AgentsView';
 import { ConfirmHost } from './ConfirmDialog';
 import { createDefaultProfile } from '../lib/agents';
-import type { ToolStatus } from '../lib/workflow';
+import { createEmptyWorkflow, type ToolStatus } from '../lib/workflow';
 
 /** Claude Code and Codex found on this computer. */
 const FOUND_CLIS: ToolStatus[] = [
@@ -14,6 +14,185 @@ const FOUND_CLIS: ToolStatus[] = [
   { id: 'codex', displayName: 'Codex', installed: true },
   { id: 'gemini', displayName: 'Gemini CLI', installed: false },
 ];
+
+describe('provider browser', () => {
+  it('focuses one provider, filters its profiles and keeps the selection across discovery', async () => {
+    localStorage.clear();
+    __setMockBackendForTests();
+    useAppStore.setState({
+      tools: FOUND_CLIS,
+      profiles: [
+        { ...createDefaultProfile('claude'), name: 'Author' },
+        { ...createDefaultProfile('codex'), name: 'Morning review' },
+        {
+          ...createDefaultProfile('codex'),
+          name: 'Night review',
+          model: 'special-model',
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    const providers = screen.getByRole('navigation', { name: 'AI providers' });
+    expect(screen.getByRole('article', { name: 'Claude Code' })).toBeInTheDocument();
+    expect(screen.queryByText('Morning review')).toBeNull();
+    await user.click(within(providers).getByRole('button', { name: /Codex/ }));
+    const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
+    await user.type(search, 'night special');
+    expect(screen.getByText('Night review')).toBeVisible();
+    expect(screen.queryByText('Morning review')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Find a CLI to install' }));
+    const discover = screen.getByRole('searchbox', { name: 'Search available CLIs' });
+    expect(discover).toHaveFocus();
+    await user.type(discover, 'gemini');
+    expect(screen.getByRole('article', { name: 'Gemini CLI' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Back to my agents' }));
+    expect(search).toHaveValue('night special');
+    expect(screen.getByRole('article', { name: 'Codex' })).toBeVisible();
+    await user.clear(search);
+    expect(screen.getByText('Morning review')).toBeVisible();
+    await user.click(
+      within(screen.getByRole('region', { name: 'Night review' })).getByText(
+        'Profile details',
+      ),
+    );
+    expect(screen.getByText('special-model')).toBeVisible();
+  });
+
+  it('prioritizes a missing CLI needed by a workflow and focuses repairs by keyboard', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const missing = createDefaultProfile('gemini');
+    const workflow = createEmptyWorkflow('Nightly research');
+    workflow.nodes.push({
+      id: 'research',
+      type: 'agent',
+      position: { x: 0, y: 0 },
+      config: { agentProfileId: missing.id },
+    });
+    useAppStore.setState({
+      tools: FOUND_CLIS,
+      profiles: [createDefaultProfile('claude'), missing],
+      workflows: [await backend.saveWorkflow(workflow)],
+    });
+    const user = userEvent.setup();
+    const view = render(<AgentsView />);
+    const providers = screen.getByRole('navigation', { name: 'AI providers' });
+    const first = within(providers).getAllByRole('button')[0]!;
+    expect(first).toHaveTextContent('Gemini CLI');
+    expect(first).toHaveTextContent('Needed by workflows');
+    expect(first).toHaveAttribute('aria-current', 'true');
+    const second = within(providers).getAllByRole('button')[1]!;
+    second.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('article', { name: 'Claude Code' })).toBeVisible();
+    await user.tab({ shift: true });
+    await user.keyboard('{Enter}');
+    const repair = screen.getByText('Repair installation');
+    for (const _provider of within(providers).getAllByRole('button')) await user.tab();
+    expect(repair).toHaveFocus();
+    await user.click(repair);
+    expect(screen.getByText('npm install -g @google/gemini-cli')).toBeVisible();
+    expect(screen.getByText('1 workflow')).toBeVisible();
+    view.unmount();
+    useAppStore.setState({ workflows: [] });
+  });
+
+  it('allows Fast only for the verified CLI and model and explains its cost', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    useAppStore.setState({ tools: FOUND_CLIS, profiles: [] });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.type(
+      screen.getByLabelText('Best for (optional)'),
+      'Short monthly reports',
+    );
+    const speed = screen.getByLabelText('Speed');
+    expect(speed).toHaveValue('normal');
+    const fast = within(speed).getByRole('option', { name: 'Fast' });
+    expect(fast).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'opus' }));
+    const check = screen.getByRole('button', { name: 'Check Fast availability' });
+    await user.click(check);
+    expect(fast).toBeDisabled();
+    expect(await screen.findByText(/desktop app to verify Fast/)).toBeVisible();
+    vi.spyOn(backend, 'verifyAgentSpeed').mockResolvedValue();
+    await user.click(check);
+    await waitFor(() => expect(fast).toBeEnabled());
+    await user.selectOptions(speed, 'fast');
+    expect(screen.getByText(/uses more.*credits/i)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'opus' }));
+    expect(speed).toHaveValue('fast');
+    await user.click(screen.getByRole('button', { name: 'sonnet' }));
+    expect(fast).toBeDisabled();
+    expect(speed).toHaveValue('normal');
+    await user.click(screen.getByRole('button', { name: 'opus' }));
+    await user.click(check);
+    await user.selectOptions(speed, 'fast');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(async () =>
+      expect((await backend.listAgentProfiles())[0]).toMatchObject({
+        speed: 'fast',
+        bestFor: 'Short monthly reports',
+        model: 'opus',
+      }),
+    );
+    const [profile] = await backend.listAgentProfiles();
+    const preview = await backend.previewAgentCommand(profile!.id, 'hi');
+    expect(preview.args).toContain('{"fastMode":true}');
+    expect(preview.preview).toContain(`--settings '{"fastMode":true}'`);
+  });
+
+  it('revokes a stale Fast choice if account verification fails at save', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    vi.spyOn(backend, 'verifyAgentSpeed').mockResolvedValueOnce();
+    useAppStore.setState({ tools: FOUND_CLIS, profiles: [] });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.click(screen.getByRole('button', { name: 'opus' }));
+    await user.click(screen.getByRole('button', { name: 'Check Fast availability' }));
+    const speed = screen.getByLabelText('Speed');
+    await user.selectOptions(speed, 'fast');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    const editor = screen.getByRole('dialog', { name: 'New agent profile' });
+    expect(await within(editor).findByRole('alert')).toHaveTextContent(
+      /check fast availability/i,
+    );
+    expect(within(speed).getByRole('option', { name: 'Fast' })).toBeDisabled();
+    expect(await backend.listAgentProfiles()).toEqual([]);
+    await user.selectOptions(speed, 'normal');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect((await backend.listAgentProfiles())[0]?.speed).toBe('normal');
+  });
+
+  it('keeps old overrides intact and asks to resolve a conflicting explicit speed', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const legacy = await backend.saveAgentProfile({
+      ...createDefaultProfile('codex'),
+      speed: undefined,
+      extraArgs: ['-c', 'service_tier="fast"'],
+    });
+    useAppStore.setState({ tools: FOUND_CLIS, profiles: [legacy] });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const speed = screen.getByLabelText('Speed');
+    expect(speed).toHaveValue('');
+    await user.selectOptions(speed, 'normal');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('conflicts with Speed');
+    await user.selectOptions(speed, '');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    const preview = await backend.previewAgentCommand(legacy.id, 'hi');
+    expect(preview.args).toEqual(['exec', '--json', '-c', 'service_tier="fast"', '-']);
+    expect(preview.preview).toContain(`-c 'service_tier="fast"'`);
+  });
+});
 
 describe('agent profile skills', () => {
   it('keeps usage reporting in Usage & costs rather than duplicating it in Agents', async () => {

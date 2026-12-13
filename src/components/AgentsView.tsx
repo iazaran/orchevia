@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import './AgentsView.css';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import {
   ADAPTER_LABELS,
@@ -33,6 +34,8 @@ import {
   permissionLevelLabel,
   permissionLevels,
   validateProfile,
+  fastSpeedIssue,
+  speedIssue,
   resolveForRun,
   usesBrowser,
   withAppDefault,
@@ -75,6 +78,12 @@ const ROLE_PREFERENCE_FIELDS: Partial<Record<string, string>> = {
   implementation: 'implementationProfile',
   fastReview: 'fastReviewProfile',
   deepReview: 'deepReviewProfile',
+  writer: 'writerProfile',
+  researcher: 'researcherProfile',
+  analyst: 'analystProfile',
+  designer: 'designerProfile',
+  generalPurpose: 'generalPurposeProfile',
+  workflowAssistance: 'workflowAssistanceProfile',
   workflowGenerator: 'generatorProfile',
 };
 
@@ -123,6 +132,14 @@ export function AgentsView(): React.JSX.Element {
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const setupChecks = useSetupChecks();
   const [query, setQuery] = useState('');
+  const [discoveryQuery, setDiscoveryQuery] = useState('');
+  const [discovering, setDiscovering] = useState(false);
+  const [providerId, setProviderId] = useState('');
+  const [discoveryId, setDiscoveryId] = useState('');
+  const providerSearch = useRef<HTMLInputElement>(null);
+  const activeQuery = discovering ? discoveryQuery : query;
+  const setActiveQuery = discovering ? setDiscoveryQuery : setQuery;
+  const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState<(typeof AGENT_FILTERS)[number]['value']>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [checkedProfiles, setCheckedProfiles] = useState<Record<string, string>>({});
@@ -227,7 +244,7 @@ export function AgentsView(): React.JSX.Element {
       .map((automation) => automation.name);
   };
 
-  const save = (profile: AgentProfile): void => {
+  const save = (profile: AgentProfile, onFailure: () => void): void => {
     const errors = validateProfile(profile);
     if (errors.length > 0) {
       setMessage(errors[0] ?? 'Invalid profile.', 'error');
@@ -264,13 +281,14 @@ export function AgentsView(): React.JSX.Element {
     void (async () => {
       for (const confirmation of confirmations)
         if (!(await confirmDialog({ ...confirmation, danger: true }))) return;
-      persist(profile);
+      persist(profile, onFailure);
     })();
   };
 
-  const persist = (profile: AgentProfile): void => {
+  const persist = (profile: AgentProfile, onFailure: () => void): void => {
     // Observe role-default changes for memory suggestions: if this profile
     // takes over a role from another profile, that is a repeated-edit signal.
+    setSaving(true);
     const previous = profiles.find((p) => p.role === profile.role && p.id !== profile.id);
     const initialRole = editing?.role;
     // Only the roles a preference can set (Rust `preference_key`).
@@ -280,6 +298,12 @@ export function AgentsView(): React.JSX.Element {
       .then(() => refreshProfiles())
       .then(() => {
         setEditing(null);
+        setProviderId(profilePlanProvider(profile));
+        if (discovering || !profiles.some((p) => p.id === profile.id)) {
+          setDiscovering(false);
+          setFilter('all');
+          setQuery('');
+        }
         setMessage(`Saved profile '${profile.name}'.`);
         if (field !== undefined && profile.role !== initialRole) {
           void getBackend()
@@ -302,8 +326,12 @@ export function AgentsView(): React.JSX.Element {
         }
       })
       .catch((err: unknown) => {
+        // Fast is checked again at save time. Its prior verification
+        // must not keep the option enabled after the CLI refuses it.
+        if (profile.speed === 'fast') onFailure();
         setMessage(errorMessage(err), 'error');
-      });
+      })
+      .finally(() => setSaving(false));
   };
 
   const remove = (id: string, name: string): void => {
@@ -422,50 +450,6 @@ export function AgentsView(): React.JSX.Element {
       });
   }
 
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const visible = [...catalog.values()]
-    .filter((agent) => {
-      if (filter === 'installed' && agent.tool?.installed !== true) return false;
-      if (filter === 'configured' && agent.profiles.length === 0) return false;
-      if (
-        filter === 'missing' &&
-        agent.tool?.installed !== false &&
-        !agent.profiles.some((profile) => profileInstalled(profile, tools) === false)
-      )
-        return false;
-      const searchable = [
-        agent.label,
-        agent.executable,
-        ...agent.profiles.flatMap((profile) => [
-          profile.name,
-          effectiveExecutable(profile),
-          profile.model ?? '',
-          roleLabel(profile.role ?? ''),
-        ]),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return terms.every((term) => searchable.includes(term));
-    })
-    .sort(
-      (a, b) =>
-        Number(b.profiles.length > 0) - Number(a.profiles.length > 0) ||
-        Number(b.tool?.installed === true) - Number(a.tool?.installed === true) ||
-        a.label.localeCompare(b.label),
-    );
-  const browse = terms.length === 0 && filter === 'all';
-  const discover = (agent: CatalogAgent): boolean =>
-    agent.tool?.installed !== true && agent.profiles.length === 0;
-  const configuredOrInstalled = visible.filter((agent) => !discover(agent));
-  const firstSetup = browse && configuredOrInstalled.length === 0;
-  const primary = !browse
-    ? visible
-    : firstSetup
-      ? visible.filter((agent) => agent.id === 'claude' || agent.id === 'codex')
-      : configuredOrInstalled;
-  const more = browse
-    ? visible.filter((agent) => discover(agent) && !primary.includes(agent))
-    : [];
   const workflowUse = new Map<string, number>();
   for (const workflow of workflows) {
     const used = new Set(
@@ -477,14 +461,89 @@ export function AgentsView(): React.JSX.Element {
       if (id !== undefined) workflowUse.set(id, (workflowUse.get(id) ?? 0) + 1);
   }
 
-  const renderProfile = (p: AgentProfile): React.JSX.Element => {
-    const installed = profileInstalled(p, tools);
-    const check: SetupCheckState | undefined =
-      checkedProfiles[p.id] === checkKey(p) ? setupChecks.checks[p.id] : undefined;
-    const checkedExecutable =
+  const setupState = (profile: AgentProfile): SetupCheckState | undefined =>
+    checkedProfiles[profile.id] !== undefined &&
+    checkedProfiles[profile.id] === checkKey(profile)
+      ? setupChecks.checks[profile.id]
+      : undefined;
+  const missingProfile = (profile: AgentProfile): boolean => {
+    const check = setupState(profile);
+    const result =
       check?.kind === 'done'
         ? check.report.items.find((item) => item.id === 'installed')?.status
         : undefined;
+    return (
+      result === 'failed' ||
+      (result !== 'passed' && profileInstalled(profile, tools) === false)
+    );
+  };
+  const needsRepair = (agent: CatalogAgent): boolean =>
+    agent.profiles.some((p) => missingProfile(p) && workflowUse.has(p.id));
+  const terms = activeQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (text: string): boolean =>
+    terms.every((term) => text.toLowerCase().includes(term));
+  // Match all terms against one profile plus its provider. Two different
+  // profiles cannot satisfy half the query each.
+  const matchedProfiles = (agent: CatalogAgent): AgentProfile[] => {
+    if (terms.length === 0) return agent.profiles;
+    const provider = `${agent.label} ${agent.executable}`;
+    return agent.profiles.filter((p) =>
+      matches(
+        [
+          provider,
+          p.name,
+          effectiveExecutable(p),
+          p.model,
+          p.bestFor,
+          roleLabel(p.role ?? ''),
+          p.role,
+        ].join(' '),
+      ),
+    );
+  };
+  const visible = [...catalog.values()]
+    .filter((agent) => {
+      const installed = agent.tool?.installed === true;
+      const configured = agent.profiles.length > 0;
+      if (discovering) {
+        if (installed || agent.install === undefined) return false;
+      } else {
+        if (filter === 'installed' && !installed) return false;
+        if (filter === 'configured' && !configured) return false;
+        if (
+          filter === 'missing' &&
+          agent.tool?.installed !== false &&
+          !agent.profiles.some(missingProfile)
+        )
+          return false;
+        // A direct search still finds a CLI to install, even before detection.
+        if (filter === 'all' && terms.length === 0 && !installed && !configured)
+          return false;
+      }
+      return (
+        matches(`${agent.label} ${agent.executable}`) || matchedProfiles(agent).length > 0
+      );
+    })
+    .sort(
+      (a, b) =>
+        Number(b.profiles.length > 0) - Number(a.profiles.length > 0) ||
+        Number(needsRepair(b)) - Number(needsRepair(a)) ||
+        Number(b.tool?.installed === true) - Number(a.tool?.installed === true) ||
+        a.label.localeCompare(b.label),
+    );
+  const selected =
+    visible.find((agent) => agent.id === (discovering ? discoveryId : providerId)) ??
+    visible[0];
+  const showDiscovery = (): void => {
+    setDiscovering(!discovering);
+    providerSearch.current?.focus();
+  };
+  const labelFor = (agent: CatalogAgent): string =>
+    agent.create === undefined ? (agent.profiles[0]?.name ?? agent.label) : agent.label;
+
+  const renderProfile = (p: AgentProfile): React.JSX.Element => {
+    const missing = missingProfile(p);
+    const check = setupState(p);
     const count = workflowUse.get(p.id) ?? 0;
     return (
       <section className="profile-card agent-profile-row" key={p.id} aria-label={p.name}>
@@ -492,15 +551,19 @@ export function AgentsView(): React.JSX.Element {
           <div className="profile-title">
             <h4 title={p.name}>{p.name}</h4>
             <div className="profile-sub">
-              {p.role !== undefined && p.role !== '' && (
-                <span>{roleLabel(p.role)} role</span>
+              <span>{p.role ? `${roleLabel(p.role)} role` : 'No default role'}</span>
+              <span className="provider-model" title={p.model}>
+                {p.model?.trim() || 'CLI default'}
+              </span>
+              {p.speed === 'fast' && (
+                <span className="status-pill status-paused">Fast requested</span>
               )}
               {count > 0 && (
                 <span>
                   {String(count)} workflow{count === 1 ? '' : 's'}
                 </span>
               )}
-              {installed === false && checkedExecutable !== 'passed' && (
+              {missing && (
                 <span
                   className="status-pill status-cancelled"
                   title={effectiveExecutable(p)}
@@ -509,105 +572,123 @@ export function AgentsView(): React.JSX.Element {
                 </span>
               )}
               {check !== undefined && <SetupCheckStatusLine state={check} />}
-              {check === undefined && installed !== false && (
+              {check === undefined && !missing && (
                 <span className="status-pill status-paused">Setup unchecked</span>
               )}
             </div>
           </div>
-          <button
-            className="btn btn-ghost danger-hover agent-icon-button"
-            aria-label={`Delete profile '${p.name}'`}
-            title={`Delete profile '${p.name}'`}
-            onClick={() => remove(p.id, p.name)}
-          >
-            <Icon name="trash" size={15} />
-          </button>
+
+          <div className="profile-actions">
+            <button className="btn" onClick={() => openEditor(p)}>
+              Edit
+            </button>
+            <button
+              className="btn btn-ghost"
+              title={SETUP_CHECK_COST_NOTE}
+              disabled={refreshing || setupChecks.busy}
+              onClick={() => {
+                setCheckedProfiles((prev) => ({ ...prev, [p.id]: checkKey(p) }));
+                void setupChecks.run([p.id]);
+              }}
+            >
+              Check setup
+            </button>
+            <button
+              className="btn btn-ghost danger-hover agent-icon-button"
+              aria-label={`Delete profile '${p.name}'`}
+              title={`Delete profile '${p.name}'`}
+              onClick={() => remove(p.id, p.name)}
+            >
+              <Icon name="trash" size={15} />
+            </button>
+          </div>
         </div>
-        <div className="profile-actions">
-          <button className="btn" onClick={() => openEditor(p)}>
-            Edit
-          </button>
-          <button
-            className="btn btn-ghost"
-            title={SETUP_CHECK_COST_NOTE}
-            disabled={refreshing || setupChecks.busy}
-            onClick={() => {
-              setCheckedProfiles((prev) => ({ ...prev, [p.id]: checkKey(p) }));
-              void setupChecks.run([p.id]);
-            }}
-          >
-            Check setup
-          </button>
-        </div>
-        <dl className="profile-facts">
-          <div>
-            <dt>Model</dt>
-            <dd title={p.model}>{p.model?.trim() || 'CLI default'}</dd>
-          </div>
-          <div>
-            <dt>Effort</dt>
-            <dd>{effortLabel(p)}</dd>
-          </div>
-          <div>
-            <dt>Skills</dt>
-            <dd title={p.skills?.join(', ')}>{p.skills?.join(', ') || 'CLI chooses'}</dd>
-          </div>
-          <div>
-            <dt>Directory</dt>
-            <dd title={p.workingDirMode === 'profile' ? p.workingDir : undefined}>
-              {p.workingDirMode === 'profile' && (p.workingDir ?? '').trim() !== ''
-                ? (p.workingDir as string)
-                : p.workingDirMode === 'profile'
-                  ? '—'
-                  : p.workingDirMode === 'node'
-                    ? 'Per workflow node'
-                    : 'App directory'}
-            </dd>
-          </div>
-          <div>
-            <dt>Timeout</dt>
-            <dd>{p.defaultTimeoutSecs}s</dd>
-          </div>
-          {p.adapter === 'claude' && (
+        <details className="agent-check-details provider-profile-details">
+          <summary>Profile details</summary>
+          <dl className="profile-facts">
+            {supportsProfileControls(p.adapter) && (
+              <div>
+                <dt>Requested speed</dt>
+                <dd>
+                  {p.speed === 'fast'
+                    ? 'Fast'
+                    : p.speed === 'normal'
+                      ? 'Normal'
+                      : 'CLI settings'}
+                </dd>
+              </div>
+            )}
             <div>
-              <dt>Browser</dt>
-              <dd
-                className={
-                  usesBrowser(resolveForRun(p, appDefault, appAbilities))
-                    ? 'profile-fact-risk'
-                    : undefined
-                }
-              >
-                {browserFact(p, appAbilities.browser)}
+              <dt>Executable</dt>
+              <dd title={effectiveExecutable(p)}>{effectiveExecutable(p)}</dd>
+            </div>
+            <div>
+              <dt>Effort</dt>
+              <dd>{effortLabel(p)}</dd>
+            </div>
+            <div>
+              <dt>Skills</dt>
+              <dd title={p.skills?.join(', ')}>
+                {p.skills?.join(', ') || 'CLI chooses'}
               </dd>
             </div>
-          )}
-          {supportsProfileControls(p.adapter) && (
             <div>
-              <dt>Permissions</dt>
-              <dd
-                className={
-                  hasFullAccess(withAppDefault(p, appDefault))
-                    ? 'profile-fact-risk'
-                    : undefined
-                }
-                title={
-                  p.permissionLevel === 'allowedTools'
-                    ? (p.allowedTools ?? []).join('\n')
-                    : permissionLevelLabel(p.adapter, p.permissionLevel, appDefault)
-                }
-              >
-                {p.permissionLevel === 'allowedTools'
-                  ? `Allowed tools (${String((p.allowedTools ?? []).length)})`
-                  : p.permissionLevel === 'fullAccess'
-                    ? 'Full access'
-                    : p.permissionLevel === 'cliSettings'
-                      ? 'CLI settings'
-                      : `App default · ${withAppDefault(p, appDefault).permissionLevel === 'fullAccess' ? 'Full access' : 'CLI settings'}`}
+              <dt>Directory</dt>
+              <dd title={p.workingDirMode === 'profile' ? p.workingDir : undefined}>
+                {p.workingDirMode === 'profile' && (p.workingDir ?? '').trim() !== ''
+                  ? (p.workingDir as string)
+                  : p.workingDirMode === 'profile'
+                    ? '—'
+                    : p.workingDirMode === 'node'
+                      ? 'Per workflow node'
+                      : 'App directory'}
               </dd>
             </div>
-          )}
-        </dl>
+            <div>
+              <dt>Timeout</dt>
+              <dd>{p.defaultTimeoutSecs}s</dd>
+            </div>
+            {p.adapter === 'claude' && (
+              <div>
+                <dt>Browser</dt>
+                <dd
+                  className={
+                    usesBrowser(resolveForRun(p, appDefault, appAbilities))
+                      ? 'profile-fact-risk'
+                      : undefined
+                  }
+                >
+                  {browserFact(p, appAbilities.browser)}
+                </dd>
+              </div>
+            )}
+            {supportsProfileControls(p.adapter) && (
+              <div>
+                <dt>Permissions</dt>
+                <dd
+                  className={
+                    hasFullAccess(withAppDefault(p, appDefault))
+                      ? 'profile-fact-risk'
+                      : undefined
+                  }
+                  title={
+                    p.permissionLevel === 'allowedTools'
+                      ? (p.allowedTools ?? []).join('\n')
+                      : permissionLevelLabel(p.adapter, p.permissionLevel, appDefault)
+                  }
+                >
+                  {p.permissionLevel === 'allowedTools'
+                    ? `Allowed tools (${String((p.allowedTools ?? []).length)})`
+                    : p.permissionLevel === 'fullAccess'
+                      ? 'Full access'
+                      : p.permissionLevel === 'cliSettings'
+                        ? 'CLI settings'
+                        : `App default · ${withAppDefault(p, appDefault).permissionLevel === 'fullAccess' ? 'Full access' : 'CLI settings'}`}
+                </dd>
+              </div>
+            )}
+          </dl>
+        </details>
 
         {check?.kind === 'done' && (
           <details
@@ -636,11 +717,11 @@ export function AgentsView(): React.JSX.Element {
       isPlanProvider(agent.id) &&
       (agent.tool?.installed === true || agent.profiles.length > 0);
     const create = agent.create;
-    const accessibleName =
-      create === undefined ? (agent.profiles[0]?.name ?? agent.label) : agent.label;
+    const accessibleName = labelFor(agent);
+    const missing = agent.tool?.installed !== true && agent.install !== undefined;
     return (
       <article
-        className={`tool-card agent-entry${agent.profiles.length > 0 ? ' agent-entry-configured' : ''}`}
+        className="provider-detail agent-entry"
         key={agent.id}
         aria-label={accessibleName}
       >
@@ -665,19 +746,37 @@ export function AgentsView(): React.JSX.Element {
             </div>
             <span className={`agent-cli-status ${statusClass}`}>{status}</span>
           </div>
-          {agent.profiles.length === 0 && agent.notes !== undefined && (
-            <p className="field-hint agent-entry-note">{agent.notes}</p>
-          )}
-          {agent.tool?.installed === true &&
-            agent.profiles.length === 0 &&
-            agent.signIn !== undefined && (
-              <p className="field-hint agent-entry-note">{agent.signIn}</p>
-            )}
-          {agent.tool?.installed !== true && agent.install !== undefined && (
-            <div className="install-line">
-              <code title={agent.install}>{agent.install}</code>
-              <CopyButton className="btn btn-ghost btn-inline" text={agent.install} />
-            </div>
+          {(agent.notes !== undefined || missing) && (
+            <details
+              className="agent-check-details provider-instructions"
+              open={agent.profiles.length === 0 && missing}
+            >
+              <summary>
+                {missing
+                  ? agent.profiles.length > 0
+                    ? 'Repair installation'
+                    : 'How to install'
+                  : 'Setup instructions'}
+              </summary>
+              {agent.notes !== undefined && (
+                <p className="field-hint agent-entry-note">{agent.notes}</p>
+              )}
+              {missing && agent.install !== undefined && (
+                <div className="install-line">
+                  <code title={agent.install}>{agent.install}</code>
+                  <CopyButton className="btn btn-ghost btn-inline" text={agent.install} />
+                </div>
+              )}
+              {agent.signIn !== undefined && (
+                <p className="field-hint agent-entry-note">{agent.signIn}</p>
+              )}
+              {missing && (
+                <p className="field-hint agent-entry-note">
+                  Refresh detection after installing. You can also edit a profile to set
+                  its executable path.
+                </p>
+              )}
+            </details>
           )}
           <div className="agent-entry-actions">
             {create !== undefined && (
@@ -701,7 +800,9 @@ export function AgentsView(): React.JSX.Element {
           </div>
         </div>
         {agent.profiles.length > 0 && (
-          <div className="agent-profiles">{agent.profiles.map(renderProfile)}</div>
+          <div className="provider-profiles">
+            {matchedProfiles(agent).map(renderProfile)}
+          </div>
         )}
       </article>
     );
@@ -709,7 +810,33 @@ export function AgentsView(): React.JSX.Element {
 
   return (
     <>
-      <SettingsHeader current="agents" />
+      <SettingsHeader
+        current="agents"
+        actions={
+          <div className="agent-create-actions">
+            <select
+              className="input"
+              aria-label="AI CLI for new profile"
+              value={selectedKind}
+              onChange={(e) => setNewKind(e.target.value)}
+            >
+              {newKinds.length > 0 && (
+                <optgroup label="Found on this computer">
+                  {newKinds.map((kind) => (
+                    <option key={kind.value} value={kind.value}>
+                      {kind.label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
+            </select>
+            <button className="btn btn-primary" onClick={startNewProfile}>
+              + New profile
+            </button>
+          </div>
+        }
+      />
       <div className="view agents-view">
         {message !== null && (
           <Notice
@@ -720,70 +847,42 @@ export function AgentsView(): React.JSX.Element {
             {message}
           </Notice>
         )}
-        <section aria-labelledby="agent-catalog-title">
-          <div className="agent-catalog-intro">
-            <div className="agent-catalog-heading">
-              <span className="agent-catalog-icon">
-                <Icon name="agents" size={24} />
-              </span>
-              <div>
-                <h2 id="agent-catalog-title" className="section-title">
-                  AI agents
-                </h2>
-                <p className="field-hint">
-                  Set up local CLIs and the profiles your workflows use.
-                </p>
-              </div>
-            </div>
-            <div className="agent-create-actions">
-              <select
-                className="input"
-                aria-label="AI CLI for new profile"
-                value={selectedKind}
-                onChange={(e) => setNewKind(e.target.value)}
-              >
-                {newKinds.length > 0 && (
-                  <optgroup label="Found on this computer">
-                    {newKinds.map((kind) => (
-                      <option key={kind.value} value={kind.value}>
-                        {kind.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
-              </select>
-              <button className="btn btn-primary" onClick={startNewProfile}>
-                + New profile
-              </button>
-            </div>
-          </div>
+        <section aria-label="AI agent catalog" className="provider-catalog">
           <div className="agent-catalog-toolbar">
             <label className="agent-search">
               <Icon name="search" size={17} />
-              <span className="sr-only">Search AI agents</span>
+              <span className="sr-only">
+                {discovering ? 'Search available CLIs' : 'Search AI agents'}
+              </span>
               <input
                 className="input"
                 type="search"
-                value={query}
-                placeholder="Search by CLI, profile, model or role"
-                onChange={(event) => setQuery(event.target.value)}
+                ref={providerSearch}
+                value={activeQuery}
+                placeholder={
+                  discovering
+                    ? 'Search available CLIs'
+                    : 'Search by CLI, profile, model or role'
+                }
+                onChange={(event) => setActiveQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Escape' && query !== '') {
+                  if (event.key === 'Escape' && activeQuery !== '') {
                     event.stopPropagation();
-                    setQuery('');
+                    setActiveQuery('');
                   }
                 }}
               />
             </label>
             <div className="agent-filter-actions">
-              <Segmented
-                label="Filter AI agents"
-                value={filter}
-                options={AGENT_FILTERS}
-                onChange={setFilter}
-                size="small"
-              />
+              {!discovering && (
+                <Segmented
+                  label="Filter AI agents"
+                  value={filter}
+                  options={AGENT_FILTERS}
+                  onChange={setFilter}
+                  size="small"
+                />
+              )}
               <button
                 className="btn"
                 disabled={refreshing || setupChecks.busy}
@@ -793,25 +892,69 @@ export function AgentsView(): React.JSX.Element {
               </button>
             </div>
           </div>
-          <p className="field-hint agent-catalog-status" role="status">
-            {browse
-              ? firstSetup
-                ? 'Install and sign in to an AI CLI to get started.'
-                : `Showing ${String(primary.length)} configured or installed agent${primary.length === 1 ? '' : 's'}`
-              : visible.length === 0
+          <div className="provider-summary">
+            <span className="field-hint" role="status">
+              {refreshing
+                ? 'Checking installed CLIs…'
+                : discovering
+                  ? `${String(visible.length)} available to install`
+                  : `${String(visible.length)} provider${visible.length === 1 ? '' : 's'}`}
+            </span>
+            <button className="btn btn-ghost btn-inline" onClick={showDiscovery}>
+              {discovering ? 'Back to my agents' : 'Find a CLI to install'}
+            </button>
+          </div>
+          {selected === undefined ? (
+            <p className="field-hint provider-empty">
+              {discovering || terms.length > 0 || filter !== 'all'
                 ? 'No agents match this search and filter.'
-                : `${String(visible.length)} matching agent${visible.length === 1 ? '' : 's'}`}
-          </p>
-          <div className="agent-catalog">{primary.map(renderAgent)}</div>
-          {more.length > 0 && (
-            <details className="playbook-section agent-discover">
-              <summary>Find a CLI to install</summary>
-              <p className="field-hint">
-                After installing and signing in to a CLI, refresh detection to find it
-                here.
-              </p>
-              <div className="agent-catalog">{more.map(renderAgent)}</div>
-            </details>
+                : 'Install and sign in to an AI CLI to get started.'}
+            </p>
+          ) : (
+            <div className="provider-browser">
+              <nav
+                className="provider-list"
+                aria-label={discovering ? 'Available CLIs' : 'AI providers'}
+              >
+                {visible.map((agent) => {
+                  const count = agent.profiles.length;
+                  const label = labelFor(agent);
+                  return (
+                    <button
+                      key={agent.id}
+                      type="button"
+                      className="provider-choice"
+                      aria-current={agent.id === selected.id ? 'true' : undefined}
+                      onClick={() => {
+                        if (discovering) setDiscoveryId(agent.id);
+                        else setProviderId(agent.id);
+                        if (agent.tool?.installed === true)
+                          setNewKind(agent.id.replace(/^cli-/, 'preset:'));
+                      }}
+                    >
+                      <BrandIcon
+                        kind="cli"
+                        id={agent.id.replace(/^cli-/, '')}
+                        name={agent.label}
+                        size={29}
+                      />
+                      <span>
+                        <strong title={label}>{label}</strong>
+                        <small>
+                          {agent.create === undefined ? 'Custom' : cliStatus(agent.tool)}
+                          {count > 0 &&
+                            ` · ${String(count)} profile${count === 1 ? '' : 's'}`}
+                        </small>
+                        {needsRepair(agent) && (
+                          <small className="provider-alert">Needed by workflows</small>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+              {renderAgent(selected)}
+            </div>
           )}
           <div className="agent-support-actions">
             <button
@@ -893,18 +1036,20 @@ export function AgentsView(): React.JSX.Element {
               setEditing(null);
             }}
             closeLabel="Close profile editor"
+            closeDisabled={saving}
             onBackdrop={() => {
-              setEditing(null);
+              if (!saving) setEditing(null);
             }}
           >
             <div>
               <ProfileEditor
                 initial={editing}
+                saving={saving}
                 customModels={customModels}
                 onCancel={() => {
                   setEditing(null);
                 }}
-                onSave={(p) => void save(p)}
+                onSave={save}
               />
             </div>
           </Modal>
@@ -934,7 +1079,7 @@ function ModelCatalog({
         Add any model name your CLI supports. Saved names appear as suggestions in every
         profile editor; availability depends on your CLI and account.
       </p>
-      <div className="tool-grid">
+      <div className="tool-grid agent-model-grid">
         {ADAPTER_KINDS.map((adapter) => (
           <div key={adapter} className="tool-card">
             <h3 style={{ margin: 0 }}>{ADAPTER_LABELS[adapter]}</h3>
@@ -1008,14 +1153,16 @@ function ModelCatalog({
 
 function ProfileEditor({
   initial,
+  saving,
   customModels,
   onCancel,
   onSave,
 }: {
   initial: AgentProfile;
+  saving: boolean;
   customModels: Partial<Record<AdapterKind, string[]>>;
   onCancel: () => void;
-  onSave: (p: AgentProfile) => void;
+  onSave: (p: AgentProfile, onFailure: () => void) => void;
 }): React.JSX.Element {
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const appAbilities = useAppStore((s) => s.agentAbilities);
@@ -1086,13 +1233,70 @@ function ProfileEditor({
       active = false;
     };
   }, [form.adapter, skillDirectory]);
-  const validation = useSubmitValidation(validateProfile(form));
+  const [verification, setVerification] = useState<{
+    key: string;
+    state: 'checking' | 'available' | 'unavailable';
+    message: string;
+  } | null>(null);
+  const generation = useRef(0);
+  const detected = tools.find((t) => t.id === form.adapter && t.installed);
+  const verificationKey = JSON.stringify([
+    form.adapter,
+    form.model,
+    form.executable,
+    form.extraArgs,
+    detected?.path,
+    detected?.version,
+  ]);
+  const current = verification?.key === verificationKey ? verification : null;
+  const fastIssue =
+    detected === undefined
+      ? 'Install this CLI and refresh detection to verify Fast.'
+      : fastSpeedIssue(form);
+  const fastAvailable = fastIssue === null && current?.state === 'available';
+  const verifySpeed = (): void => {
+    const id = ++generation.current;
+    const key = verificationKey;
+    setVerification({
+      key,
+      state: 'checking',
+      message: 'Checking this model and account…',
+    });
+    void getBackend()
+      .verifyAgentSpeed(form.adapter, form.model?.trim() ?? '')
+      .then(() => {
+        if (generation.current === id)
+          setVerification({
+            key,
+            state: 'available',
+            message: 'Fast is available for this model and account.',
+          });
+      })
+      .catch((error: unknown) => {
+        if (generation.current === id)
+          setVerification({ key, state: 'unavailable', message: errorMessage(error) });
+      });
+  };
+  const invalidateSpeed = (): void => {
+    generation.current++;
+    setVerification(null);
+  };
+  const errors = validateProfile(form);
+  if (form.speed === 'fast' && !fastAvailable)
+    errors.push('Check Fast availability for this model and account or choose Normal.');
+  const validation = useSubmitValidation(errors);
   const suggestions = mergeModelSuggestions(
     MODEL_PRESETS[form.adapter],
     customModels[form.adapter] ?? [],
   );
   const set = (patch: Partial<AgentProfile>): void => {
-    setForm((f) => ({ ...f, ...patch }));
+    const changedModel = 'model' in patch && patch.model !== form.model;
+    if (changedModel || 'executable' in patch || 'extraArgs' in patch) invalidateSpeed();
+    setForm((f) => ({
+      ...f,
+      ...patch,
+      ...(changedModel && f.speed === 'fast' ? { speed: 'normal' as const } : {}),
+    }));
   };
   const addSkill = (name: string): void => {
     const trimmed = name.trim();
@@ -1107,7 +1311,7 @@ function ProfileEditor({
   };
 
   return (
-    <div aria-label="Profile editor">
+    <div aria-label="Profile editor" className="agent-profile-editor" aria-busy={saving}>
       <h3 style={{ marginTop: 0, paddingRight: 40 }}>
         {isNew ? 'New profile' : 'Edit profile'}
       </h3>
@@ -1125,7 +1329,7 @@ function ProfileEditor({
           placeholder="Claude — Writer"
         />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+      <div className="profile-editor-grid">
         <div className="field">
           <label className="field-label" htmlFor="prof-adapter">
             Provider / CLI
@@ -1136,6 +1340,7 @@ function ProfileEditor({
             value={form.adapter}
             onChange={(e) => {
               const adapter = e.target.value as AdapterKind;
+              invalidateSpeed();
               setForm(
                 switchProfileAdapter(form, adapter, {
                   isNew,
@@ -1207,7 +1412,25 @@ function ProfileEditor({
           </span>
         </div>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+      <div className="field">
+        <label className="field-label" htmlFor="prof-best-for">
+          Best for (optional)
+        </label>
+        <input
+          className="input"
+          id="prof-best-for"
+          value={form.bestFor ?? ''}
+          maxLength={160}
+          placeholder="e.g. Friendly customer emails in French"
+          aria-describedby="prof-best-for-help"
+          onChange={(e) => set({ bestFor: e.target.value || undefined })}
+        />
+        <span className="field-hint" id="prof-best-for-help">
+          Help Orchevia choose between profiles with the same role. This line goes to the
+          AI that drafts workflows. Leave out private details and credentials.
+        </span>
+      </div>
+      <div className="profile-editor-grid">
         <div className="field">
           <label className="field-label" htmlFor="prof-exe">
             Executable{' '}
@@ -1303,6 +1526,58 @@ function ProfileEditor({
               : 'Set reasoning effort in this CLI’s own configuration.'}
           </span>
         </div>
+        {supportsProfileControls(form.adapter) && (
+          <div className="field">
+            <label className="field-label" htmlFor="prof-speed">
+              Speed
+            </label>
+            <select
+              id="prof-speed"
+              className="input"
+              aria-describedby="prof-speed-hint"
+              value={form.speed ?? ''}
+              onChange={(e) =>
+                set({
+                  speed:
+                    e.target.value === 'normal'
+                      ? 'normal'
+                      : e.target.value === 'fast'
+                        ? 'fast'
+                        : undefined,
+                })
+              }
+            >
+              <option value="normal">Normal</option>
+              <option value="fast" disabled={!fastAvailable}>
+                Fast
+              </option>
+              <option value="">CLI settings</option>
+            </select>
+            <span className="field-hint" id="prof-speed-hint">
+              {form.speed === undefined
+                ? 'Keeps the CLI’s speed settings and extra arguments.'
+                : 'Requests this speed for each invocation. The provider may use a different speed.'}{' '}
+              Fast uses more of your plan or credits.
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-inline speed-check"
+              disabled={fastIssue !== null || current?.state === 'checking' || saving}
+              onClick={verifySpeed}
+              title="Checks CLI account and model metadata without sending a prompt."
+            >
+              Check Fast availability
+            </button>
+            <span className="field-hint" role="status">
+              {speedIssue(form) ??
+                fastIssue ??
+                current?.message ??
+                (form.speed === 'fast'
+                  ? 'Verify Fast again before saving this profile.'
+                  : 'Checks account and model support without sending a prompt.')}
+            </span>
+          </div>
+        )}
       </div>
       {supportsProfileControls(form.adapter) && (
         <div className="field">
@@ -1431,7 +1706,7 @@ function ProfileEditor({
           Passed verbatim as argv (no shell). Credential flags are rejected.
         </span>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+      <div className="profile-editor-grid profile-editor-folders">
         <div className="field">
           <label className="field-label" htmlFor="prof-wdmode">
             Working directory mode
@@ -1450,11 +1725,8 @@ function ProfileEditor({
           </select>
         </div>
         <div
-          style={
-            form.workingDirMode !== 'profile'
-              ? { opacity: 0.5, pointerEvents: 'none' }
-              : undefined
-          }
+          inert={form.workingDirMode !== 'profile'}
+          style={form.workingDirMode !== 'profile' ? { opacity: 0.5 } : undefined}
         >
           <DirPicker
             id="prof-wd"
@@ -1486,11 +1758,12 @@ function ProfileEditor({
       <div style={{ display: 'flex', gap: 8 }}>
         <button
           className="btn btn-primary"
-          onClick={() => validation.attempt(() => onSave(form))}
+          disabled={saving}
+          onClick={() => validation.attempt(() => onSave(form, invalidateSpeed))}
         >
-          Save profile
+          {saving ? 'Saving…' : 'Save profile'}
         </button>
-        <button className="btn btn-ghost" onClick={onCancel}>
+        <button className="btn btn-ghost" disabled={saving} onClick={onCancel}>
           Cancel
         </button>
       </div>

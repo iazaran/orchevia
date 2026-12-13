@@ -4,6 +4,7 @@ import {
   answersSentText,
   FINAL_RESULT_SECTION,
   reportFields,
+  reportPreview,
   reportResult,
   resultSection,
   resultStepIds,
@@ -310,4 +311,17 @@ describe('short results (v0.6.0)', () => {
     for (const reply of fixture.replies)
       expect(resultSection(reply.text)).toBe(reply.result);
   });
+});
+
+it('keeps outcomes and removes duplicate standalone links and working paths only in the preview', () => {
+  const body =
+    'One review confirmed\nhttps://example.org/1\nhttps://example.org/1\nEvidence: /tmp/report/one.json\nTwo unconfirmed. Verify manually.';
+  expect(reportPreview(body)).toBe(
+    'One review confirmed\nhttps://example.org/1\nTwo unconfirmed. Verify manually.',
+  );
+  const raw = '[{"evidence":"https://example.org/1"}]';
+  expect(reportPreview(raw)).toBe(raw);
+  const code = '~~~\nEvidence: /tmp/x\n~~~';
+  expect(reportPreview(code)).toBe(code);
+  expect(reportPreview('Error: /etc/config missing')).toBe('Error: /etc/config missing');
 });

@@ -18,7 +18,7 @@
 [Getting started](./docs/getting-started.md) · [Docs](./docs/architecture.md) ·
 [Changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
 
-<img src="./docs/images/run-on-canvas.webp" alt="A finished Ticket to Draft PR run on the canvas: Jira ticket, branch, implementation, tests, fast and deep reviews in parallel, a fix loop, human review, commit, push and draft PR. The side panel shows the deep review's P1 finding and the clean second round." width="100%" />
+<img src="./docs/images/run-on-canvas.webp" alt="Ticket to Draft PR on the canvas. The Deep review step shows a discount bug and the follow-up review confirming the fix." width="100%" />
 
 </div>
 
@@ -29,7 +29,11 @@ agent, coach, shop owner) and it sets up your AI and the workflows that fit. A r
 plans the work, pauses for your approval, has a second agent check the first, and
 opens with a short result and a table.
 
-**Free and open source · no account · no API keys · your work stays on your computer.**
+**Free and open source · no Orchevia account · no telemetry.**
+
+Workflows and history stay on your computer. The CLIs and connected apps you
+choose may send prompts, files or requests to their own services. The first
+workflow below runs without an AI account.
 
 ## Download
 
@@ -68,8 +72,8 @@ sha256sum -c SHA256SUMS --ignore-missing
 shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 
-- **macOS:** open the DMG and drag Orchevia to Applications. Builds are not notarized
-  yet, so macOS blocks the first launch with a warning that it cannot verify Orchevia.
+- **macOS:** open the DMG and drag Orchevia to Applications. For ad-hoc builds,
+  macOS may block the first launch with a warning that it cannot verify Orchevia.
   Close the warning, then choose **Open Anyway** in **System Settings → Privacy &
   Security** (**System Preferences → Security & Privacy** on macOS 12 and earlier), or
   run `xattr -dr com.apple.quarantine /Applications/Orchevia.app`. If an older copy says it
@@ -89,13 +93,17 @@ over the old one. Your workflows and history are kept.
 
 ## Your first workflow
 
-1. Install Orchevia. To try it without signing in, skip setup and choose
-   **Try First Workflow** on Home. Choose **Use template**, then **Create workflow**.
+1. Install Orchevia. In the welcome screen, choose **Try a sample without AI**,
+   then **Create and open it**. On Home, the same sample is **Try First Workflow**.
 2. Choose **Run → Start run**. In **Runs**, open **Print a message** to see its output.
    Choose **Approve & continue** to finish the run.
-3. When your AI CLI is signed in, describe what you want on **Home → Draft a
-   workflow**. Review the draft, choose **Accept & edit**, then use **Refine** to
-   preview further changes. You can reopen setup from **Settings → General**.
+3. To try your own AI, open **Settings → General → Run setup again**. On
+   **Your AI**, search for the tool you use, follow its install and sign-in
+   steps and choose **Check again**. Review the helpers under **Your setup**.
+4. Choose **Notes to a Follow-up Email** at the top of **Templates**. Review
+   the Writer and choose **Create workflow**. Choose **Run**, paste a few notes
+   and start the run. Read the draft and checklist in **Runs**. Nothing is sent
+   by email. You don’t need a project folder or a connected app.
 
 [First-run guide](./docs/getting-started.md) · [Agent setup](./docs/agents.md#supported-clis) ·
 [MCP setups](./docs/integrations.md#connection-recipes) · [Import and export](./docs/integrations.md#n8n-import-and-export)
@@ -104,9 +112,16 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.7.4:** Runs shows workflow outputs first, with **Show all files** for
-internal logs and queue files. Generated drafts show their steps up front, and
-AI agents groups setup checks, profiles, and billing plans by CLI.
+**New in 0.7.5:** Follow a run in [Activity](./docs/execution.md#timeline-spend-and-usage-pauses),
+compare parallel steps in **Timing** and [save the files a workflow returns](./docs/getting-started.md#work-beyond-code).
+Set inputs on each schedule or watcher and [check Fast availability](./docs/agents.md#profile-speed)
+for supported Claude Code and Codex profiles. Try a [Motif change report](./docs/scheduling.md#motif-change-reports)
+without an AI call, draft release highlights or triage a failing build.
+Tell each profile [what it’s best for](./docs/agents.md#roles), choose role
+defaults and check each helper and connected app before you accept a draft.
+
+**In 0.7.4:** AI profiles are grouped by CLI, [Usage & costs](./docs/workflow-costs.md)
+supports individual plans and Runs shows files in a preview gallery.
 
 **In 0.7.3:** macOS installer builds retry DMG packaging once if the disk image
 tool reports a busy resource.
@@ -132,10 +147,10 @@ your work, short results with tables and memory between runs.
   adds ready-made workflows for your job and explains what a CLI is when you need one.
 - **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
   no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 74 ready-made MCP setups — Google Workspace, Microsoft 365,
+- **Connect your stack.** 76 ready-made MCP setups — Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Trello, ClickUp, Attio, Square, Strava, flights, weather
-  and more — with sign-in steps and a check that Orchevia can see your credentials,
-  which never enter the app.
+  and more. Follow the sign-in steps and check which environment variables
+  are present without displaying their values.
 - **Approve, answer and give feedback.** Pause at an Approval step, answer the
   questions an AI step asks before it starts, one at a time, or give a running step
   feedback before a push or PR comment.
@@ -151,9 +166,9 @@ your work, short results with tables and memory between runs.
 - **Reuse and share.** Templates, Playbooks that detect your repository's commands, and
   workflow import and export as portable JSON.
 
-<img src="./docs/images/home.webp" alt="Orchevia's Home: a box asking what you want done with example goals, Get set up at 2 of 3, last-7-days stats (10 runs, 88% success, 1h 57m run time, USD 16.13 estimated cost this month), a Ticket to Draft PR run in progress under Running now, and a Blog Post from a Brief run waiting for review under Needs you." width="100%" />
+<img src="./docs/images/home.webp" alt="Home with a workflow prompt, recent runs, usage and a review waiting for a decision." width="100%" />
 
-<img src="./docs/images/run-files.webp" alt="A finished Product Launch Kit run in Runs: the Files panel lists landing-page.md, ads.csv, social-posts.md, launch-email.md and positioning.md made in the workflow's folder, above the run timeline." width="100%" />
+<img src="./docs/images/run-files.webp" alt="The Product Launch Kit report and five returned files, including the landing page, launch email and ads spreadsheet." width="100%" />
 
 ## See it in action
 
@@ -165,16 +180,15 @@ your work, short results with tables and memory between runs.
 `{{variables}}`, required tools, session reuse, timeouts and loop bounds. Simple JSON
 stays in sync, in an editor that colors it and points at mistakes.
 
-<img src="./docs/images/editor-inspector.webp" alt="The workflow editor showing the Ticket to Draft PR graph with the Implement agent step selected; the inspector shows its label, agent profile (Claude Code — Maker), prompt, required tools (Edit, Write), session group and turn limit." />
+<img src="./docs/images/editor-inspector.webp" alt="The Implement step selected on the workflow canvas with its Claude Code profile, prompt, tool permissions and session settings." />
 
 </td>
 <td width="50%" valign="top">
 
-**Read every run.** A full-width progress bar, then each step: what it is for, what it
-is doing now and what it changed. A timeline shows parallel steps on one time axis;
-raw output and CLI usage stay one click away.
+**Compare step durations.** Timing puts each attempt on one axis. See which
+reviews overlapped and how long the workflow waited for approval.
 
-<img src="./docs/images/run-timeline.webp" alt="The Runs view: a succeeded Ticket to Draft PR run for WEB-482 that continues the Epic WEB-470 memory, with its cost on your plans, its API value, a full progress bar with one skipped step, the draft PR #318 report, and the start of a timeline where the fast and deep reviews run in parallel." />
+<img src="./docs/images/run-timeline.webp" alt="Timing bars for two rounds of parallel reviews, a fix and human approval in Ticket to Draft PR." />
 
 </td>
 </tr>
@@ -184,57 +198,82 @@ raw output and CLI usage stay one click away.
 **Know what it used.** Agent attempts, tokens and tool calls per workflow, profile and
 model. CLI-reported dollar estimates stay separate from what you actually pay.
 
-<img src="./docs/images/usage.webp" alt="Settings → Usage &amp; costs for the last 30 days: 21 workflow runs, 67 agent attempts, about USD 50.80 estimated on the entered plans, USD 17.81 API value, a cost-by-provider table for Claude Code, Codex and Gemini CLI, and the top of the daily agent-attempts chart." />
+<img src="./docs/images/usage.webp" alt="Usage and costs for the last 30 days with estimated plan costs and CLI-reported API values by provider." />
 
 </td>
 <td width="50%" valign="top">
 
-**Profiles per role.** Planning, implementation, fast and deep review: each with its own
-CLI, model, effort and permission level. Missing CLIs show their install command.
+**Profiles per role.** Give your planner, maker and reviewers different models,
+effort levels and permissions. Use **Find a CLI to install** to explore other tools.
 
-<img src="./docs/images/agents.webp" alt="Settings → AI agents: six agent profiles named for the work (Claude Code — Maker, Planner, Researcher and Writer; Codex — Thorough reviewer; Gemini CLI — Quick reviewer), each marked available with its model, effort, timeout and permissions." />
+<img src="./docs/images/agents.webp" alt="AI agents grouped under Claude Code, Codex and Gemini CLI, with filters, profile checks and a link to plan settings." />
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-**Connect tools in one form.** Pick one of 74 MCP setups: it fills in the command, shows
+**Connect tools in one form.** Pick one of 76 MCP setups: it fills in the command, shows
 how to sign in, writes the `export` lines for your shell and lists the tools to call.
 
-<img src="./docs/images/mcp-setups.webp" alt="The Add an MCP server picker: a search box, category filters (Work &amp; docs, Business &amp; sales, Code &amp; tickets, Apps &amp; releases and more) and brand-logo tiles for Google Workspace, Microsoft 365, Slack, Notion, MarkItDown, Pandoc, Todoist, monday.com and Zapier, with sign-in and read-only badges." />
+<img src="./docs/images/mcp-setups.webp" alt="The MCP setup picker with search, categories and sign-in requirements for Google Workspace, Slack and other services." />
 
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Thirty-one templates for code, content, research, media and
-data, searchable by kind. Each runs as shipped; change any step on the canvas.
+**Start from a template.** Search 36 templates for code, content, research, media
+and data. Choose a helper and check the apps each step needs. If nothing
+matches, **Draft from this search** opens your words in the workflow editor.
 
-<img src="./docs/images/templates.webp" alt="The Templates page: 31 built-in templates with filters by kind of work, and Software cards such as Implement a Task, Review Pull Request, Investigate Bug and Ticket to Draft PR, each with its steps, what it asks for, and Use template and Export JSON buttons." />
+<img src="./docs/images/templates.webp" alt="Templates with First Workflow and Notes to a Follow-up Email shortcuts, filters and cards showing the required inputs." />
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Find the step that needs you.** Open **Activity** to read the latest results.
+Select a step for its log or switch to Timing to compare earlier attempts.
+
+<img src="./docs/images/activity.webp" alt="Activity shows step outcomes and durations with links to the run details below." />
+
+</td>
+<td width="50%" valign="top">
+
+**Schedule a change report.** Choose a Git project for Motif. Optionally
+include the history of one workflow or recent PRs from a GitHub repository.
+
+<img src="./docs/images/automations.webp" alt="A daily Motif schedule with Ticket to Draft PR history selected and the optional GitHub field empty." />
 
 </td>
 </tr>
 </table>
 
+The screenshots show the browser build with fictional projects and run data.
+
 ## Generate a workflow from a goal
 
-<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="The Generate workflow dialog: a goal describing a ticket-to-PR flow, Claude Code — Planner as the drafter, a repository directory, and a preview with 15 steps, 5 risks, one setup item, two compiler notes and the first proposed steps." />
+<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A client follow-up draft with separate profile pickers for writing a French email and checking dates before approval." />
 
 1. Open **Workflows → ✦ Generate**, choose **Who drafts it** (an AI profile, or the AI CLI you
    use), and optionally point it at
    a repository so the draft uses your real paths and conventions. The AI is asked to
    inspect it without changing anything, but it runs with that profile's permissions.
-2. Write the goal like a short spec. Name the agents, the commands that prove the change
-   works, where you want to approve, and which writes are allowed:
+2. Describe the result and any limits in your own words. For example, “Use
+   Client updates to draft an email in French from my notes. Have a different
+   helper check dates and promises. Let me review it without sending it.”
+   For software work, you can also specify commands and approval points.
 
    > Read Jira ticket {{input.ticket}} and plan it with Claude, then pause for my
    > approval. Implement it on branch {{input.branch}}, run pnpm test, and have Claude
    > and Codex review the diff in parallel. Fix P0/P1 findings (at most twice), then open
    > a draft PR.
 
-3. Review the preview: steps, risk categories, setup items (such as picking the Jira MCP
-   server) and every compiler repair. **Ask AI to fix** sends blocking problems back for
-   another round.
+3. Under **Proposed steps**, check the suggested profiles. Change an individual
+   helper or choose an app that offers the required tool. Review risk labels,
+   setup items and any repairs. **Ask AI to fix it** sends blocking problems
+   back for another round. Check the request size before retrying. The
+   12,000-character limit includes inputs and repair notes.
 4. **Accept & edit** opens it on the canvas. Run it with **Dry run** fixtures first if you
    want to test the routing without executing anything.
 
@@ -260,9 +299,9 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   offers the CLIs found on this computer. Claude Code
   and Codex also support managed sessions and structured run activity.
   [Supported CLI capabilities](./docs/agents.md#supported-clis)
-- **Short results first.** A run's last AI step ends its reply with a short result: the
-  outcome in bold, what matters in a few points and a table when it compares or lists
-  things. Runs shows it at the top; the full reply is one click away.
+- **Reports with evidence.** Check the outcome, item status and next actions
+  at the top of a finished run. Open the full report, compare it with **Raw**
+  or save a Markdown copy. Check receipts for actions outside Orchevia.
 - **Readable runs.** Step cards built from what the CLI reported: files changed, test
   results from the runner's own exit code and summary, failed commands, the agent's
   task list and what it is doing now. Text the agent wrote about itself is labelled as
@@ -279,21 +318,23 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   rerun after it. Feedback that arrives after publishing is recorded, never applied.
 - **Integrations.** Safe Git operations (dirty or lossy states refused), GitHub through
   your own `gh` (draft PRs, waiting for CI, Actions runs with their artifacts, issues as
-  tickets, comments), and 74 ready-made MCP setups for Jira, Shortcut,
+  tickets, comments), and 76 ready-made MCP setups for Jira, Shortcut,
   Slack, Google Workspace, Microsoft 365, Notion, GitHub, Linear, Sentry, Firebase,
   Netlify, Vercel, Lovable, mobile devices, Maestro, Canva, Hugging Face, Replicate,
   MarkItDown, Zapier, Airtable, Miro, Perplexity, PostHog, Grafana, Obsidian, ClickUp,
   Trello, Calendly, Granola, Fireflies, Excel, Attio, Pipedrive, Klaviyo, Google
   Analytics, Square, Xero, Kiwi.com flights, Airbnb search, Open-Meteo, Strava,
-  YouTube transcripts, DuckDuckGo, Apify, web research, docs and data tools, with **Check server**
+  YouTube transcripts, DuckDuckGo, Apify, Microsoft Learn and OpenAI Docs. Use **Check server**
   to test one before a workflow depends on it. Steps that push, open pull requests,
   comment, deploy or upload to an app store are marked as publishing.
-- **Import and export.** Workflows and templates as portable JSON with no secrets
-  inside, and n8n workflow JSON both ways, with notes on what changed.
+- **Import and export.** Move workflows and templates as portable JSON or use
+  [n8n workflow JSON](./docs/integrations.md#n8n-import-and-export) with conversion notes.
+  Inspect commands and prompts for sensitive data before sharing.
 - **Local automation.** Durable schedules, PR review and feedback watchers with bot-loop
-  guards, a notification inbox, and opt-in background mode. Schedules that write need a
-  per-schedule trust opt-in.
-- **Templates and Playbooks.** Thirty-one built-in templates for code, business and
+  guards, a notification inbox and opt-in background mode. [Save inputs per
+  automation](./docs/scheduling.md#inputs-for-schedules-and-watchers) or follow
+  workflow defaults. Write-capable automations require explicit trust.
+- **Templates and Playbooks.** Thirty-six built-in templates for code, business and
   daily work, content, research, media and data (three use MCP), searchable by kind, versioned JSON import
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,
@@ -361,8 +402,8 @@ Details: [security model](./docs/security.md) and [SECURITY.md](./SECURITY.md).
 ## Current limits
 
 - **Beta:** Linux x86_64 and macOS (Apple Silicon and Intel). Windows is not supported
-  yet. macOS builds are ad-hoc signed but not notarized, so the first launch needs
-  **Open Anyway**.
+  yet. Check the release notes for [macOS signing](./docs/macOS-signing.md).
+  Ad-hoc builds may need **Open Anyway** on first launch.
 - **Tools and sign-in:** install and authenticate CLIs yourself. Orchevia reads only
   `PATH` from your login shell; Jira and other MCP servers may need credentials in the
   environment the app was started from.
