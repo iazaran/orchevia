@@ -1709,36 +1709,30 @@ export function RunsView(): React.JSX.Element {
                           }}
                           maxWidth={860}
                         >
-                          <div>
-                            <h3 style={{ marginTop: 0 }}>
-                              Report — {reportNode?.label ?? report.nodeId}
-                            </h3>
-                            <div className="report-full">
-                              <ReportBody text={report.stdout} />
-                            </div>
-                            <div
-                              style={{
-                                display: 'flex',
-                                gap: 8,
-                                marginTop: 12,
-                                flexWrap: 'wrap',
+                          <h3
+                            className="modal-title"
+                            title={reportNode?.label ?? report.nodeId}
+                          >
+                            Report — {reportNode?.label ?? report.nodeId}
+                          </h3>
+                          <div className="modal-body">
+                            <ReportBody text={report.stdout} />
+                          </div>
+                          <div className="modal-footer">
+                            <button className="btn btn-primary" onClick={copyReport}>
+                              {copiedReport ? 'Copied ✓' : 'Copy'}
+                            </button>
+                            <button className="btn" onClick={downloadReport}>
+                              Save as .md…
+                            </button>
+                            <button
+                              className="btn btn-ghost"
+                              onClick={() => {
+                                setReportOpen(false);
                               }}
                             >
-                              <button className="btn btn-primary" onClick={copyReport}>
-                                {copiedReport ? 'Copied ✓' : 'Copy'}
-                              </button>
-                              <button className="btn" onClick={downloadReport}>
-                                Save as .md…
-                              </button>
-                              <button
-                                className="btn btn-ghost"
-                                onClick={() => {
-                                  setReportOpen(false);
-                                }}
-                              >
-                                Close
-                              </button>
-                            </div>
+                              Close
+                            </button>
                           </div>
                         </Modal>
                       )}

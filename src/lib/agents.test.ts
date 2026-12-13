@@ -9,7 +9,7 @@ import {
   resolveRoleDefaults,
   switchProfileAdapter,
   uniqueProfileName,
-  recommendedProfiles,
+  profilesForRole,
   effectiveExecutable,
   MODEL_PRESETS,
   referencedVariables,
@@ -257,75 +257,41 @@ describe('prompt composition', () => {
 });
 
 describe('recommendations', () => {
-  it('matches the configured models and preserves custom profiles', () => {
-    const profiles = recommendedProfiles([]);
-    expect(profiles.map((p) => p.model)).toEqual([
-      'opus',
-      'opus',
-      'fable',
-      'fable',
-      'fable',
-      'fable',
-      'gpt-6.2-sol',
-      'opus',
-      'opus',
-      'fable',
-      'opus',
-      undefined,
-    ]);
-    // Names say the kind of work, never that a profile is only for code.
-    expect(profiles.map((p) => p.name)).toEqual([
-      'Claude Code — Maker',
-      'Claude Code — Quick reviewer',
-      'Claude Code — Planner',
-      'Claude Code — Workflow generator',
-      'Claude Code — Thorough reviewer',
-      'Claude Code — Workflow assistance',
-      'Codex — Thorough reviewer',
-      'Claude — General purpose',
-      'Claude Code — Writer',
-      'Claude Code — Researcher',
-      'Claude Code — Analyst',
-      'Codex — Designer',
-    ]);
-    expect(profiles.every((p) => !/implement|code review|coding/i.test(p.name))).toBe(
-      true,
-    );
-    expect(profiles.filter((p) => p.role === 'deepReview')).toHaveLength(2);
-    expect(
-      profiles.every(
-        (p) =>
-          p.effort === (p.role === 'generalPurpose' ? 'medium' : 'high') &&
-          p.defaultTimeoutSecs === 3600 &&
-          p.workingDirMode === 'node' &&
-          p.skills?.length === 0,
-      ),
-    ).toBe(true);
-    expect(profiles.find((p) => p.role === 'generalPurpose')).toMatchObject({
-      name: 'Claude — General purpose',
-      model: 'opus',
-      effort: 'medium',
-    });
-    expect(
-      recommendedProfiles([
-        {
-          ...createDefaultProfile('claude'),
-          name: 'Claude — General purpose',
-          role: undefined,
-        },
-      ]).some((p) => p.role === 'generalPurpose'),
-    ).toBe(false);
-    expect(recommendedProfiles(profiles)).toEqual([]);
-    const custom = {
+  it('suggests a model for the job on each CLI without replacing a custom choice', () => {
+    const saved = {
       ...createDefaultProfile('claude'),
+      name: 'My planner',
       role: 'planning',
       model: 'custom',
     };
-    expect(recommendedProfiles([custom]).some((p) => p.role === 'planning')).toBe(false);
-    expect(custom.model).toBe('custom');
-    expect(
-      recommendedProfiles([profiles[4]!]).filter((p) => p.role === 'deepReview'),
-    ).toHaveLength(1);
+    const adapters = ['claude', 'codex', 'gemini', 'opencode'] as const;
+    const made = suggestedProfiles([saved], adapters);
+    expect(made).toHaveLength(adapters.length * WELL_KNOWN_ROLES.length - 1);
+    expect(suggestedProfiles([saved, ...made], adapters)).toEqual([]);
+    expect(saved.model).toBe('custom');
+    for (const p of made) {
+      expect(validateProfile(p)).toEqual([]);
+      expect(p.name).toContain(` — ${roleLabel(p.role ?? '')}`);
+      expect(p.defaultTimeoutSecs).toBe(3600);
+      expect(p.workingDirMode).toBe('node');
+      expect(p.skills).toEqual([]);
+      if (p.adapter === 'codex' || p.adapter === 'claude') {
+        expect(p.effort).toBe(p.role === 'generalPurpose' ? 'medium' : 'high');
+        expect(MODEL_PRESETS[p.adapter]).toContain(p.model);
+      } else expect(p.effort).toBeUndefined();
+      if (p.adapter === 'codex') expect(p.model).toBe('gpt-6.3-astra');
+      if (p.adapter === 'gemini') expect(p.model).toBe('auto');
+      if (p.adapter === 'opencode') expect(p.model).toBeUndefined();
+    }
+    expect(made.find((p) => p.name === 'Claude Code — Researcher')?.model).toBe('fable');
+    expect(made.find((p) => p.name === 'Claude Code — Analyst')?.model).toBe('opus');
+    const sorted = profilesForRole(made, 'planning');
+    expect(sorted.slice(0, 3).map(profileOptionLabel)).toEqual([
+      'Codex — Planner (gpt-6.3-astra)',
+      'Gemini CLI — Planner (auto)',
+      'OpenCode — Planner (CLI default)',
+    ]);
+    expect(new Set(sorted)).toEqual(new Set(made));
   });
 });
 
@@ -408,7 +374,7 @@ describe('profile names and switching CLIs', () => {
     const existing = [
       { ...createDefaultProfile('claude'), name: 'Claude Code — Writer' },
     ];
-    const names = suggestedProfiles(existing, ['claude'], 'claude').map((p) => p.name);
+    const names = suggestedProfiles(existing, ['claude']).map((p) => p.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).not.toContain('Claude Code — Writer');
   });
@@ -433,12 +399,14 @@ describe('profile names and switching CLIs', () => {
     expect(moved.browser).toBeUndefined();
     // Its generated name follows the CLI, apart from the profiles here.
     expect(moved.name).toBe('Codex — Maker');
+    // Clearing the role must not imply a review job when switching providers.
     const taken = switchProfileAdapter({ ...form, role: undefined }, 'codex', {
       isNew: true,
       knownModels: [],
-      existing: [createDefaultProfile('codex')],
+      existing: [{ id: 'plain', name: 'Codex' }],
     });
-    expect(taken.name).toBe('Codex — Thorough reviewer (2)');
+    expect(taken.name).toBe('Codex (2)');
+    expect(taken.role).toBeUndefined();
     // A model the new CLI lists stays; a name the user typed stays.
     const kept = switchProfileAdapter({ ...form, name: 'My maker' }, 'gemini', {
       isNew: true,
@@ -451,7 +419,7 @@ describe('profile names and switching CLIs', () => {
     expect(
       switchProfileAdapter(form, 'codex', { isNew: false, knownModels: [], existing: [] })
         .name,
-    ).toBe('Claude — Maker');
+    ).toBe('Claude Code — Maker');
   });
 });
 
@@ -536,24 +504,15 @@ describe('roles for every kind of work', () => {
 
   it('suggests a profile for each uncovered kind of work on the installed CLI', () => {
     const maker = { ...createDefaultProfile('claude'), role: 'implementation' };
-    const suggested = suggestedProfiles([maker], ['claude'], 'claude');
-    expect(suggested.map((p) => p.role)).toEqual([
-      'fastReview',
-      'planning',
-      'workflowGenerator',
-      'deepReview',
-      'generalPurpose',
-      'writer',
-      'researcher',
-      'analyst',
-      'designer',
-    ]);
-    // Without Codex here, the designer runs on Claude Code with its default model.
+    const suggested = suggestedProfiles([maker], ['claude']);
+    expect(suggested.map((p) => p.role)).toEqual(
+      WELL_KNOWN_ROLES.filter((r) => r !== 'implementation'),
+    );
     expect(suggested.find((p) => p.role === 'designer')).toMatchObject({
       adapter: 'claude',
       name: 'Claude Code — Designer',
     });
-    expect(suggestedProfiles([...suggested, maker], ['claude'], 'claude')).toEqual([]);
+    expect(suggestedProfiles([...suggested, maker], ['claude'])).toEqual([]);
   });
 
   it('shows a profile with its CLI and model', () => {

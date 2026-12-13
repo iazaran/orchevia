@@ -1,5 +1,5 @@
 import './AgentsView.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import {
   ADAPTER_LABELS,
@@ -26,7 +26,11 @@ import {
   ROLE_PURPOSES,
   createDefaultProfile,
   roleLabel,
-  suggestedProfiles,
+  createRoleProfile,
+  profileModelName,
+  profileProviderName,
+  recommendedModel,
+  uniqueProfileName,
   effectiveExecutable,
   effortLabel,
   hasFullAccess,
@@ -46,6 +50,8 @@ import {
   type PermissionLevel,
   type WorkingDirMode,
 } from '../lib/agents';
+import { ProfilePlan } from './ProfilePlan';
+import { profilesToCreate } from '../lib/personal';
 import { DirPicker } from './DirPicker';
 import { ToolRulesField } from './ToolRulesField';
 import { confirmDialog } from './ConfirmDialog';
@@ -89,7 +95,12 @@ const ROLE_PREFERENCE_FIELDS: Partial<Record<string, string>> = {
 
 /** A new profile for a CLI, named apart from the profiles already here. */
 function emptyForm(adapter: AdapterKind, existing: AgentProfile[]): AgentProfile {
-  return withUniqueName(createDefaultProfile(adapter), existing);
+  const base = createDefaultProfile(adapter);
+  if (adapter === 'custom') return withUniqueName(base, existing);
+  return withUniqueName(
+    createRoleProfile(adapter, base.role ?? 'generalPurpose'),
+    existing,
+  );
 }
 
 const AGENT_FILTERS = [
@@ -166,17 +177,13 @@ export function AgentsView(): React.JSX.Element {
   }, [reloadCustomModels]);
 
   const toolsById = new Map(tools.map((tool) => [tool.id, tool]));
-  const toolById = (id: string): boolean => toolsById.get(id)?.installed === true;
-  // A profile for every kind of work templates do, on the CLIs installed here.
-  // Only roles no working profile takes yet: a second reviewer on another CLI
-  // is a wizard recommendation, not something missing, but a role held only
-  // by a profile whose CLI is gone is (v0.5.3).
-  // Nothing until a built-in CLI is found here: profiles for CLIs that are
-  // missing would take the defaults from the ones that work.
-  const installedAgents = BUILTIN_ADAPTERS.filter((id) => toolById(id));
-  const installedPresets = CUSTOM_CLI_PRESETS.filter((preset) =>
-    toolById(presetToolId(preset)),
-  );
+  const { installedAgents, installedPresets } = useMemo(() => {
+    const ids = new Set(tools.filter((t) => t.installed).map((t) => t.id));
+    return {
+      installedAgents: BUILTIN_ADAPTERS.filter((id) => ids.has(id)),
+      installedPresets: CUSTOM_CLI_PRESETS.filter((p) => ids.has(presetToolId(p))),
+    };
+  }, [tools]);
   const newKinds: { value: string; label: string }[] = [
     ...installedAgents.map((id) => ({ value: id, label: ADAPTER_LABELS[id] })),
     ...installedPresets.map((preset) => ({
@@ -199,16 +206,24 @@ export function AgentsView(): React.JSX.Element {
     );
     setMessage(null);
   };
-  const suggestions =
-    installedAgents.length === 0
-      ? []
-      : suggestedProfiles(profiles, installedAgents, 'claude').filter(
-          (p) =>
-            !profiles.some(
-              (existing) =>
-                existing.role === p.role && profileInstalled(existing, tools) !== false,
-            ),
-        );
+  const [suggestionTool, setSuggestionTool] = useState('');
+  const target =
+    newKinds.length > 1 && newKinds.some((k) => k.value === suggestionTool)
+      ? suggestionTool
+      : '';
+  const suggestions = useMemo(
+    () =>
+      profilesToCreate(
+        profiles.filter((p) => profileInstalled(p, tools) !== false),
+        installedAgents.filter((id) => !target || target === id),
+        WELL_KNOWN_ROLES,
+        installedPresets
+          .filter((p) => !target || target === `preset:${p.id}`)
+          .map((p) => profileFromPreset(p, tools)),
+        profiles,
+      ),
+    [profiles, tools, installedAgents, installedPresets, target],
+  );
   const [addingSuggested, setAddingSuggested] = useState(false);
   const addSuggested = (): void => {
     setAddingSuggested(true);
@@ -218,12 +233,13 @@ export function AgentsView(): React.JSX.Element {
         for (const profile of suggestions) await getBackend().saveAgentProfile(profile);
         await refreshProfiles();
         setMessage(
-          `Added ${suggestions.map((p) => p.name).join(', ')}. Change a model or effort with Edit.`,
+          `Added ${String(suggestions.length)} profile${suggestions.length === 1 ? '' : 's'}. Choose Edit to change a model or effort.`,
         );
       } catch (err) {
         setMessage(errorMessage(err), 'error');
         await refreshProfiles();
       } finally {
+        setSuggestionTool('');
         setAddingSuggested(false);
       }
     })();
@@ -493,7 +509,7 @@ export function AgentsView(): React.JSX.Element {
           provider,
           p.name,
           effectiveExecutable(p),
-          p.model,
+          profileModelName(p),
           p.bestFor,
           roleLabel(p.role ?? ''),
           p.role,
@@ -543,6 +559,7 @@ export function AgentsView(): React.JSX.Element {
 
   const renderProfile = (p: AgentProfile): React.JSX.Element => {
     const missing = missingProfile(p);
+    const model = profileModelName(p) ?? 'CLI default';
     const check = setupState(p);
     const count = workflowUse.get(p.id) ?? 0;
     return (
@@ -552,8 +569,8 @@ export function AgentsView(): React.JSX.Element {
             <h4 title={p.name}>{p.name}</h4>
             <div className="profile-sub">
               <span>{p.role ? `${roleLabel(p.role)} role` : 'No default role'}</span>
-              <span className="provider-model" title={p.model}>
-                {p.model?.trim() || 'CLI default'}
+              <span className="provider-model" title={model}>
+                {model}
               </span>
               {p.speed === 'fast' && (
                 <span className="status-pill status-paused">Fast requested</span>
@@ -979,21 +996,49 @@ export function AgentsView(): React.JSX.Element {
           </details>
         </section>
 
-        {suggestions.length > 0 && editing === null && (
+        {(suggestions.length > 0 || target !== '') && editing === null && (
           <section
             aria-label="Profiles for every kind of work"
             className="role-suggestions"
           >
             <h3 className="subsection-title">Profiles for every kind of work</h3>
             <p className="field-hint">
-              Add starter profiles for roles that are missing or only have an unavailable
-              CLI:{' '}
-              <strong>
-                {[...new Set(suggestions.map((p) => roleLabel(p.role ?? '')))].join(', ')}
-              </strong>
-              .
+              Adding missing roles keeps your saved profiles and workflows intact.
+              Automatic choices for new drafts and templates can change. Choose a default
+              for each role in Playbooks or pick a profile on a step.
             </p>
-            <button className="btn" disabled={addingSuggested} onClick={addSuggested}>
+            {newKinds.length > 1 && (
+              <label className="field">
+                Add profiles for
+                <select
+                  className="input"
+                  value={target}
+                  disabled={addingSuggested}
+                  onChange={(e) => setSuggestionTool(e.target.value)}
+                >
+                  <option value="">All installed tools</option>
+                  {newKinds.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {suggestions.length === 0 ? (
+              <p className="field-hint">All jobs already have a profile for this tool.</p>
+            ) : (
+              <ProfilePlan
+                roles={WELL_KNOWN_ROLES}
+                additions={suggestions}
+                summary="Review the profiles and models to add"
+              />
+            )}
+            <button
+              className="btn"
+              disabled={addingSuggested || suggestions.length === 0}
+              onClick={addSuggested}
+            >
               {addingSuggested
                 ? 'Adding…'
                 : `Add ${String(suggestions.length)} profile${suggestions.length === 1 ? '' : 's'}`}
@@ -1041,17 +1086,15 @@ export function AgentsView(): React.JSX.Element {
               if (!saving) setEditing(null);
             }}
           >
-            <div>
-              <ProfileEditor
-                initial={editing}
-                saving={saving}
-                customModels={customModels}
-                onCancel={() => {
-                  setEditing(null);
-                }}
-                onSave={save}
-              />
-            </div>
+            <ProfileEditor
+              initial={editing}
+              saving={saving}
+              customModels={customModels}
+              onCancel={() => {
+                setEditing(null);
+              }}
+              onSave={save}
+            />
           </Modal>
         )}
       </div>
@@ -1168,6 +1211,9 @@ function ProfileEditor({
   const appAbilities = useAppStore((s) => s.agentAbilities);
   const profiles = useAppStore((s) => s.profiles);
   const isNew = !profiles.some((p) => p.id === initial.id);
+  // Once edited, even an intentionally blank model must stay the user's choice.
+  const nameEdited = useRef(false);
+  const modelEdited = useRef(false);
   const tools = useAppStore((s) => s.tools);
   const [form, setForm] = useState<AgentProfile>(() =>
     isNew
@@ -1310,11 +1356,12 @@ function ProfileEditor({
     setManualSkill('');
   };
 
-  return (
-    <div aria-label="Profile editor" className="agent-profile-editor" aria-busy={saving}>
-      <h3 style={{ marginTop: 0, paddingRight: 40 }}>
-        {isNew ? 'New profile' : 'Edit profile'}
-      </h3>
+  const fields = (
+    <div
+      className="modal-body agent-profile-editor"
+      aria-label="Profile editor"
+      aria-busy={saving}
+    >
       <div className="field">
         <label className="field-label" htmlFor="prof-name">
           Name
@@ -1324,9 +1371,10 @@ function ProfileEditor({
           className="input"
           value={form.name}
           onChange={(e) => {
+            nameEdited.current = true;
             set({ name: e.target.value });
           }}
-          placeholder="Claude — Writer"
+          placeholder="Claude Code — Writer"
         />
       </div>
       <div className="profile-editor-grid">
@@ -1341,16 +1389,17 @@ function ProfileEditor({
             onChange={(e) => {
               const adapter = e.target.value as AdapterKind;
               invalidateSpeed();
-              setForm(
-                switchProfileAdapter(form, adapter, {
-                  isNew,
-                  knownModels: mergeModelSuggestions(
-                    MODEL_PRESETS[adapter],
-                    customModels[adapter] ?? [],
-                  ),
-                  existing: profiles,
-                }),
-              );
+              const next = switchProfileAdapter(form, adapter, {
+                isNew: isNew && !nameEdited.current,
+                knownModels: mergeModelSuggestions(
+                  MODEL_PRESETS[adapter],
+                  customModels[adapter] ?? [],
+                ),
+                existing: profiles,
+              });
+              if (isNew && !modelEdited.current && next.role)
+                next.model = recommendedModel(adapter, next.role);
+              setForm(next);
             }}
           >
             {adapterChoices.map((id) => (
@@ -1389,7 +1438,24 @@ function ProfileEditor({
             className="input"
             value={form.role ?? ''}
             onChange={(e) => {
-              set({ role: e.target.value === '' ? undefined : e.target.value });
+              const role = e.target.value || undefined;
+              const cli = profileProviderName(form);
+              set({
+                role,
+                ...(isNew && !nameEdited.current
+                  ? {
+                      name: uniqueProfileName(
+                        role ? `${cli} — ${roleLabel(role)}` : cli,
+                        profiles,
+                      ),
+                    }
+                  : {}),
+                ...(isNew && !modelEdited.current
+                  ? {
+                      model: role ? recommendedModel(form.adapter, role) : undefined,
+                    }
+                  : {}),
+              });
             }}
           >
             <option value="">— No default role —</option>
@@ -1407,7 +1473,7 @@ function ProfileEditor({
           <span className="field-hint">
             {form.role !== undefined &&
             (WELL_KNOWN_ROLES as readonly string[]).includes(form.role)
-              ? `${ROLE_PURPOSES[form.role as keyof typeof ROLE_PURPOSES]} Templates give their steps of this kind to this profile; any step can still pick it by name.`
+              ? `${ROLE_PURPOSES[form.role as keyof typeof ROLE_PURPOSES]} Choose a default for this role in Playbooks or pick a profile on a step.`
               : 'Templates give each step to the profile for its kind of work; any step can still pick a profile by name.'}
           </span>
         </div>
@@ -1459,13 +1525,14 @@ function ProfileEditor({
             list="orchevia-model-presets"
             value={form.model ?? ''}
             onChange={(e) => {
+              modelEdited.current = true;
               set({ model: e.target.value === '' ? undefined : e.target.value });
             }}
             placeholder={
               form.adapter === 'claude'
                 ? 'e.g. opus'
                 : form.adapter === 'codex'
-                  ? 'e.g. gpt-5.6-sol'
+                  ? 'e.g. gpt-6.3-astra'
                   : 'e.g. provider-model (optional)'
             }
           />
@@ -1486,6 +1553,7 @@ function ProfileEditor({
                   className={`tool-chip${(form.model ?? '') === m ? ' selected' : ''}`}
                   title={`Use model '${m}'`}
                   onClick={() => {
+                    modelEdited.current = true;
                     set({ model: m });
                   }}
                 >
@@ -1754,8 +1822,14 @@ function ProfileEditor({
           />
         </div>
       </div>
-      <FormError error={validation.error} />
-      <div style={{ display: 'flex', gap: 8 }}>
+    </div>
+  );
+  return (
+    <>
+      <h3 className="modal-title">{isNew ? 'New profile' : 'Edit profile'}</h3>
+      {fields}
+      <div className="modal-footer">
+        <FormError error={validation.error} />
         <button
           className="btn btn-primary"
           disabled={saving}
@@ -1767,7 +1841,7 @@ function ProfileEditor({
           Cancel
         </button>
       </div>
-    </div>
+    </>
   );
 }
 

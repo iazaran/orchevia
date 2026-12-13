@@ -5,7 +5,7 @@ import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
 import { AgentsView } from './AgentsView';
 import { ConfirmHost } from './ConfirmDialog';
-import { createDefaultProfile } from '../lib/agents';
+import { createDefaultProfile, WELL_KNOWN_ROLES, roleLabel } from '../lib/agents';
 import { createEmptyWorkflow, type ToolStatus } from '../lib/workflow';
 
 /** Claude Code and Codex found on this computer. */
@@ -287,7 +287,7 @@ describe('agent profile permissions', () => {
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     // Cancelling the confirmation keeps the narrower setting.
     const confirm = await screen.findByRole('alertdialog');
-    expect(confirm).toHaveTextContent("Give 'Claude — Maker' full access?");
+    expect(confirm).toHaveTextContent("Give 'Claude Code — Maker' full access?");
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('allowedTools');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
@@ -295,6 +295,39 @@ describe('agent profile permissions', () => {
     await waitFor(async () => {
       expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('fullAccess');
     });
+  });
+
+  it('keeps the profile controls outside the scrolling fields and offers Codex Astra', async () => {
+    localStorage.clear();
+    __setMockBackendForTests();
+    const profile = { ...createDefaultProfile('codex'), model: 'gpt-6.2-sol' };
+    useAppStore.setState({
+      profiles: [profile],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+      adapters: [],
+    });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const editor = within(screen.getByRole('dialog', { name: 'Edit agent profile' }));
+    const model = editor.getByLabelText(/Model \(adapter/);
+    expect(model).toHaveValue('gpt-6.2-sol');
+    await user.click(editor.getByRole('button', { name: 'gpt-6.3-astra' }));
+    expect(model).toHaveValue('gpt-6.3-astra');
+    const fields = model.closest('.modal-body');
+    expect(fields).not.toBeNull();
+    expect(fields).not.toContainElement(
+      editor.getByRole('heading', { name: 'Edit profile' }),
+    );
+    expect(fields).not.toContainElement(
+      editor.getByRole('button', { name: 'Close profile editor' }),
+    );
+    const save = editor.getByRole('button', { name: 'Save profile' });
+    expect(fields).not.toContainElement(save);
+    await user.clear(editor.getByLabelText('Name'));
+    await user.click(save);
+    expect(fields).not.toContainElement(editor.getByRole('alert'));
   });
 
   it('offers Codex only the levels its CLI can express', async () => {
@@ -547,7 +580,7 @@ describe('agent profile browser', () => {
     expect(screen.getByText(/run Claude Code with --chrome/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     const confirm = await screen.findByRole('alertdialog');
-    expect(confirm).toHaveTextContent("Let 'Claude — Maker' use your browser?");
+    expect(confirm).toHaveTextContent("Let 'Claude Code — Maker' use your browser?");
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect(await backend.listAgentProfiles()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
@@ -637,6 +670,64 @@ describe('agent profile browser', () => {
 });
 
 describe('profiles for every kind of work', () => {
+  it('offers all eleven roles on each of four installed AIs', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const tools = [
+      ...FOUND_CLIS.map((t) => ({ ...t, installed: true })),
+      { id: 'cli-ollama', displayName: 'Ollama', installed: true },
+    ];
+    useAppStore.setState({ profiles: [], tools, adapters: [], knownFolders: [] });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    const region = within(
+      screen.getByRole('region', { name: 'Profiles for every kind of work' }),
+    );
+    expect(region.getByText(/Text-only tools get the same roles/)).toBeVisible();
+    expect(region.getByText(/Automatic choices/)).toBeVisible();
+    await user.click(region.getByRole('button', { name: 'Add 44 profiles' }));
+    await waitFor(async () => expect(await backend.listAgentProfiles()).toHaveLength(44));
+    const saved = await backend.listAgentProfiles();
+    for (const cli of ['Claude Code', 'Codex', 'Gemini CLI', 'Ollama (local models)']) {
+      for (const role of WELL_KNOWN_ROLES)
+        expect(saved).toContainEqual(
+          expect.objectContaining({ role, name: `${cli} — ${roleLabel(role)}` }),
+        );
+    }
+    expect(new Set(saved.map((p) => p.id)).size).toBe(44);
+  });
+
+  it('adds the jobs to one chosen provider without duplicating a saved profile', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const existing = await backend.saveAgentProfile({
+      ...createDefaultProfile('codex'),
+      role: 'planning',
+      name: 'Review plan',
+      model: 'my-choice',
+    });
+    useAppStore.setState({
+      profiles: [existing],
+      tools: FOUND_CLIS,
+      adapters: [],
+      knownFolders: [],
+    });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    const section = within(
+      screen.getByRole('region', { name: 'Profiles for every kind of work' }),
+    );
+    await user.selectOptions(section.getByRole('combobox'), 'codex');
+    await user.click(section.getByText('Review the profiles and models to add'));
+    expect(section.queryByText(/Codex — Planner/)).toBeNull();
+    expect(section.getByText('Codex — Analyst (gpt-6.3-astra)')).toBeVisible();
+    await user.click(section.getByRole('button', { name: /Add \d+ profiles/ }));
+    await waitFor(async () => expect(await backend.listAgentProfiles()).toHaveLength(11));
+    const saved = await backend.listAgentProfiles();
+    expect(saved.every((p) => p.adapter === 'codex')).toBe(true);
+    expect(saved.filter((p) => p.role === 'planning')).toEqual([existing]);
+  });
+
   it('offers the missing ones on the CLI found here, named for the work', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();
@@ -660,7 +751,9 @@ describe('profiles for every kind of work', () => {
     const section = screen.getByRole('region', {
       name: 'Profiles for every kind of work',
     });
-    expect(section).toHaveTextContent('Writer, Researcher, Analyst, Designer');
+    await user.click(within(section).getByText('Review the profiles and models to add'));
+    for (const job of ['Writer', 'Researcher', 'Analyst', 'Designer'])
+      expect(section).toHaveTextContent(`Claude Code — ${job}`);
     expect(screen.getByText('Find a CLI to install')).toBeInTheDocument();
     await user.click(within(section).getByRole('button', { name: /^Add \d+ profiles$/ }));
     await waitFor(async () => {
@@ -702,6 +795,38 @@ describe('profiles for every kind of work', () => {
     expect(
       screen.queryByRole('region', { name: 'Profiles for every kind of work' }),
     ).toBeNull();
+  });
+
+  it('follows the job and provider on a new profile until the user edits the name or model', async () => {
+    localStorage.clear();
+    __setMockBackendForTests();
+    useAppStore.setState({
+      profiles: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+      adapters: [],
+    });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    const name = screen.getByLabelText('Name');
+    const role = screen.getByLabelText('Role (default mapping)');
+    const model = screen.getByLabelText(/Model \(adapter/);
+    await user.selectOptions(role, 'planning');
+    expect(name).toHaveValue('Claude Code — Planner');
+    expect(model).toHaveValue('fable');
+    await user.selectOptions(screen.getByLabelText('Provider / CLI'), 'codex');
+    expect(name).toHaveValue('Codex — Planner');
+    expect(model).toHaveValue('gpt-6.3-astra');
+    await user.clear(name);
+    await user.type(name, 'My own name');
+    await user.click(screen.getByRole('button', { name: 'gpt-6.2-sol' }));
+    await user.selectOptions(role, 'analyst');
+    expect(name).toHaveValue('My own name');
+    expect(model).toHaveValue('gpt-6.2-sol');
+    await user.clear(model);
+    await user.selectOptions(role, 'writer');
+    expect(model).toHaveValue('');
   });
 
   it('names each role for its work in the profile editor', async () => {

@@ -6,6 +6,23 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-13
+
+### Added
+
+- Set up the same roles on each selected AI. Review the model for each job
+  and choose a matching profile first in templates, workflow steps or Playbooks.
+  The profile editor suggests a name as you choose a job and provider.
+- New Codex helpers use `gpt-6.3-astra`, also available in **Known models**.
+  Saved profiles keep their current model.
+
+### Fixed
+
+- Dialogs open over the whole window, even from a scrolled Settings page.
+  Long forms keep the title, close button and main actions visible while you
+  scroll the fields. Scrolling at either end leaves the page behind in place.
+- Each Settings tab has space below its heading and actions.
+
 ## [0.7.5] - 2026-12-12
 
 ### Added

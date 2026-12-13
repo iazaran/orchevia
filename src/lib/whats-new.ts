@@ -19,27 +19,27 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '0.7.5',
+  version: '0.7.6',
   items: [
     {
-      id: 'run-results',
-      icon: 'runs',
-      title: 'Follow a run and save its results',
-      text: 'See what needs you in Activity, compare parallel steps in Timing and save a copy of a file the workflow returned.',
-      action: { label: 'Open Runs', view: 'runs' },
+      id: 'form-actions',
+      icon: 'workflows',
+      title: 'Keep form controls in reach',
+      text: 'Scroll through a long workflow request without losing the title, close button or Generate button.',
+      action: { label: 'Open Workflows', view: 'workflows' },
     },
     {
-      id: 'automation-inputs',
-      icon: 'workflows',
-      title: 'Give every schedule its own inputs',
-      text: 'Choose the inputs for each schedule or watcher. Reset a value to follow changes to the workflow default.',
+      id: 'automation-forms',
+      icon: 'automations',
+      title: 'Review a schedule before saving',
+      text: 'Save and Cancel stay visible while you check inputs on a schedule or watcher.',
       action: { label: 'Open Automations', view: 'automations' },
     },
     {
-      id: 'agent-setup',
+      id: 'profile-roles',
       icon: 'agents',
-      title: 'Find a profile and choose its speed',
-      text: 'Describe what a profile is best for. Review each helper in a draft. Claude Code and Codex can check whether Fast mode is available.',
+      title: 'Choose a Planner on each AI',
+      text: 'Add the same roles on each tool and compare models before saving. New Codex profiles start with GPT-6.3 Astra.',
       action: { label: 'Open AI agents', view: 'agents' },
     },
   ],

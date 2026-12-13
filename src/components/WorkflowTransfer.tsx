@@ -143,8 +143,8 @@ export function WorkflowTransfer({
       onBackdrop={onClose}
       maxWidth={820}
     >
-      <div className="transfer">
-        <h3 style={{ marginTop: 0 }}>Import &amp; export</h3>
+      <h3 className="modal-title">Import &amp; export</h3>
+      <div className="modal-body">
         <p className="field-hint">
           Share workflows as Orchevia JSON, or move them to and from <strong>n8n</strong>.
           Conversions list anything they change.
@@ -209,17 +209,6 @@ export function WorkflowTransfer({
                   </ul>
                 </div>
               )}
-              <div className="modal-actions">
-                <CopyButton
-                  className="btn btn-primary"
-                  text={exported}
-                  label={format === 'n8n' ? 'Copy n8n JSON' : 'Copy JSON'}
-                  disabled={exported === '' || exportError !== null}
-                />
-                <button type="button" className="btn btn-ghost" onClick={onClose}>
-                  Close
-                </button>
-              </div>
             </>
           ))}
 
@@ -263,11 +252,6 @@ export function WorkflowTransfer({
                 </ul>
               </div>
             )}
-            {importError !== null && (
-              <Notice variant="error" inline style={{ marginBottom: 12 }}>
-                {importError}
-              </Notice>
-            )}
             <input
               ref={fileInput}
               type="file"
@@ -278,29 +262,51 @@ export function WorkflowTransfer({
                 e.target.value = '';
               }}
             />
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy || importText.trim() === '' || syntaxError !== null}
-                onClick={runImport}
-              >
-                {busy ? 'Importing…' : 'Create workflow'}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => fileInput.current?.click()}
-              >
-                Open file…
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={onClose}>
-                Cancel
-              </button>
-            </div>
           </>
         )}
       </div>
+      {direction === 'import' ? (
+        <div className="modal-footer">
+          {importError !== null && (
+            <Notice variant="error" inline style={{ marginBottom: 12 }}>
+              {importError}
+            </Notice>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy || importText.trim() === '' || syntaxError !== null}
+            onClick={runImport}
+          >
+            {busy ? 'Importing…' : 'Create workflow'}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => fileInput.current?.click()}
+          >
+            Open file…
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        workflow !== null && (
+          <div className="modal-footer">
+            <CopyButton
+              className="btn btn-primary"
+              text={exported}
+              label={format === 'n8n' ? 'Copy n8n JSON' : 'Copy JSON'}
+              disabled={exported === '' || exportError !== null}
+            />
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        )
+      )}
     </Modal>
   );
 }

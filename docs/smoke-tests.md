@@ -198,6 +198,29 @@ naming a helper you do not have (for example `"profileName": "Claude Code — An
 into **Edit as JSON** and save: it offers to create the helper, and the workflow saves
 either way.
 
+**Dialog layout (v0.7.6).** At 960 × 600 and at desktop width, switch through
+all seven Settings tabs. Scroll each page and check the gap between its heading
+and content. On a scrolled **AI agents** page, edit a profile. The dimmed
+backdrop should cover the sidebar and header too. Scroll to both ends, then
+keep scrolling over the fields and backdrop. Only the fields should move.
+Tab to the final field and back to **Close**. Clear the name and save. Check
+that the error, **Save profile** and **Cancel** stay in view. Press Escape
+and check that focus and scroll position return to the original profile.
+
+Open **Generate**, expand **More options**, show the inputs and scroll.
+The title, close button and **Generate** should stay in view. Repeat with a
+schedule, an MCP setup, a template and **Start run**. In a Codex profile,
+choose `gpt-6.3-astra`, save, reopen and check the model. Repeat with a custom
+model name.
+
+**The same job on four AIs.** With Claude Code, Codex, Gemini CLI and a
+preset selected, compare their Planners under **Your setup**. Run setup twice
+and check that each tool still has one Planner. Open **AI agents** and add
+the missing profiles for all tools. Check that each of the 11 roles is
+available on all four tools, including text-only presets. In Playbooks select
+a Planner, then check the selection on a new template. Changing the helper
+for one step should leave the default and older workflows unchanged.
+
 **Known models at minimum window width.** Open **Settings → AI agents → Known models**
 and narrow the window to 960 px. Each **Add** button fits on one line beside its
 input. Tab to a model input, type a model name, then Tab to **Add** and press Enter.

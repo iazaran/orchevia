@@ -65,7 +65,7 @@
         "url": "https://iazaran.github.io/orchevia/",
         "downloadUrl": "https://github.com/iazaran/orchevia/releases/latest",
         "image": "https://iazaran.github.io/orchevia/images/social-preview.jpg",
-        "softwareVersion": "0.7.5",
+        "softwareVersion": "0.7.6",
         "description": "Local-first desktop app for visual workflows with AI agents: code changes and reviews, content, research, media and data work, with MCP tools, Git and GitHub, CI waits, approvals, review history, memory between runs and n8n import and export."
       }
     </script>
@@ -649,11 +649,6 @@
       .bento .third {
         grid-column: span 2;
       }
-      .bento .card img {
-        margin-top: 20px;
-        border-radius: 12px;
-        border: 1px solid var(--line);
-      }
       .new-tag {
         position: absolute;
         top: 18px;
@@ -666,6 +661,14 @@
         padding: 3px 9px;
         border-radius: 999px;
         background: var(--grad);
+      }
+      .new-tag + h3 {
+        padding-inline-end: 56px;
+      }
+      .bento .card img {
+        margin-top: 20px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
       }
       @media (max-width: 900px) {
         .bento .wide,
@@ -1521,7 +1524,7 @@
     <main id="main">
       <div class="wrap" id="top">
         <div class="hero">
-          <a class="pill" href="#new"><b>0.7.5</b> Follow runs and save results</a>
+          <a class="pill" href="#new"><b>0.7.6</b> Form fixes and GPT-6.3 Astra</a>
           <h1>
             Your AI agents,
             <span class="grad">one reviewable workflow</span>.
@@ -1699,11 +1702,30 @@ Press ▶ Run demo to start.</pre>
         </section>
 
         <section class="block" id="new" aria-labelledby="new-h">
-          <p class="eyebrow">New in 0.7.5</p>
-          <h2 id="new-h">See what changed and what needs you</h2>
+          <p class="eyebrow">New in 0.7.6</p>
+          <h2 id="new-h">Keep the controls in reach</h2>
           <div class="bento">
             <article class="card half reveal">
+              <h3>Scroll through long forms</h3>
+              <p>
+                The title, close button and main actions stay in view while you review a
+                workflow request or edit a profile. The page behind the form stays where
+                you left it.
+              </p>
+            </article>
+            <article class="card half reveal">
               <span class="new-tag">New</span>
+              <h3>One role, several AIs</h3>
+              <p>
+                Set up a Planner or Analyst for each AI in Settings → AI agents. Compare
+                models and choose a profile for each step. New Codex profiles start with
+                GPT-6.3 Astra.
+              </p>
+            </article>
+          </div>
+          <p class="eyebrow" style="margin-top: 32px">In 0.7.5</p>
+          <div class="bento">
+            <article class="card half reveal">
               <h3>Follow a run</h3>
               <p>
                 Open a step in Activity to read its log. Switch to Timing to compare
@@ -1778,7 +1800,7 @@ Press ▶ Run demo to start.</pre>
             </figure>
           </div>
           <p class="section-intro" style="margin: 28px 0 0">
-            Also in this release, check
+            You can also check
             <a
               href="https://github.com/iazaran/orchevia/blob/main/docs/agents.md#profile-speed"
               >Fast availability</a

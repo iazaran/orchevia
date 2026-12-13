@@ -189,6 +189,57 @@ it('sets up helpers and ready-made workflows for the work chosen', async () => {
     expect(screen.getByRole('button', { name: `Open ${workflow.name}` })).toBeEnabled();
 });
 
+it('offers the same jobs on every chosen AI and reuses each saved role independently', async () => {
+  const backend = setup({
+    tools: [
+      { id: 'claude', displayName: 'Claude Code', installed: true },
+      { id: 'codex', displayName: 'Codex', installed: true },
+      { id: 'gemini', displayName: 'Gemini CLI', installed: true },
+      { id: 'cli-copilot', displayName: 'GitHub Copilot CLI', installed: true },
+      { id: 'cli-ollama', displayName: 'Ollama', installed: true },
+    ],
+  });
+  const saved = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'My planner',
+    role: 'planning',
+    model: 'my-model',
+  });
+  useAppStore.setState({ profiles: [saved] });
+  render(<OnboardingWizard onClose={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
+  await user.click(screen.getByText('What will each helper do?'));
+  const plan = screen.getByRole('region', { name: 'AI helpers' });
+  expect(plan).toHaveTextContent('Codex — Planner (gpt-6.3-astra)');
+  expect(plan).toHaveTextContent('Gemini CLI — Planner');
+  expect(
+    screen.getByRole('button', { name: 'Set it up' }).closest('.modal-footer'),
+  ).not.toBeNull();
+  expect(plan).toHaveTextContent('GitHub Copilot CLI — Planner');
+  expect(plan).toHaveTextContent('Ollama (local models) — Planner (gemma4) · Text only');
+  expect(plan).toHaveTextContent('My planner (Claude Code · my-model)');
+  await user.click(screen.getByRole('button', { name: 'Set it up' }));
+  const again = await screen.findByRole('button', { name: 'Set up again' });
+  const all = await backend.listAgentProfiles();
+  expect(all.filter((p) => p.adapter === 'claude' && p.role === 'planning')).toEqual([
+    saved,
+  ]);
+  const roles = (id: string): (string | undefined)[] =>
+    all
+      .filter((p) => (p.executable ?? p.adapter) === id)
+      .map((p) => p.role)
+      .sort();
+  for (const id of ['codex', 'gemini', 'copilot', 'ollama']) {
+    expect(roles(id)).toEqual(roles('claude'));
+  }
+  expect(roles('ollama')).toContain('planning');
+  expect(all.find((p) => p.name === 'Codex — Planner')?.model).toBe('gpt-6.3-astra');
+  await user.click(again);
+  await waitFor(() => expect(again).toBeEnabled());
+  expect(await backend.listAgentProfiles()).toEqual(all);
+});
+
 it('can set up with only OpenCode installed', async () => {
   const backend = setup({
     tools: [{ id: 'opencode', displayName: 'OpenCode', installed: true }],
@@ -543,6 +594,11 @@ it('makes the helpers from the chosen Copilot CLI, not another CLI found here', 
     'true',
   );
   await user.click(screen.getByRole('button', { name: 'Next' }));
+  // Both tools are selected on Your AI. Limit this setup to Copilot.
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: /Use for these helpers/ }),
+    'copilot',
+  );
   await user.click(screen.getByRole('button', { name: 'Set it up' }));
   expect(await screen.findByRole('button', { name: 'Set up again' })).toBeEnabled();
   const made = await backend.listAgentProfiles();
@@ -584,7 +640,7 @@ it('moves focus to the new step title when its button goes away', async () => {
   expect(heading()).not.toHaveTextContent(/setup/i);
 });
 
-it('makes the helpers from the chosen CLI that is installed when two are chosen', async () => {
+it('offers matching jobs on both installed tools and skips an undetected tool', async () => {
   const cursor = CUSTOM_CLI_PRESETS.find((p) => p.id === 'cursor');
   if (cursor === undefined) throw new Error('needs the Cursor preset');
   const backend = setup({
@@ -603,9 +659,16 @@ it('makes the helpers from the chosen CLI that is installed when two are chosen'
   expect(await screen.findByRole('button', { name: 'Set up again' })).toBeEnabled();
   const made = await backend.listAgentProfiles();
   expect(made.length).toBeGreaterThan(0);
+  const cursorProfiles = made.filter((p) => p.executable === cursor.executable);
+  expect(cursorProfiles.length).toBeGreaterThan(0);
+  expect(cursorProfiles.every((p) => p.name.startsWith(cursor.name))).toBe(true);
   expect(
-    made.every((p) => p.adapter === 'custom' && p.name.startsWith(cursor.name)),
-  ).toBe(true);
+    made
+      .filter((p) => p.adapter === 'opencode')
+      .map((p) => p.role)
+      .sort(),
+  ).toEqual(cursorProfiles.map((p) => p.role).sort());
+  expect(made).toHaveLength(cursorProfiles.length * 2);
 });
 
 it('keeps template ticks made while a scan runs', async () => {
@@ -835,7 +898,15 @@ it('finds another CLI, rechecks just tools and uses the chosen one even with a b
   const made = await backend.listAgentProfiles();
   expect(made.length).toBeGreaterThan(0);
   expect(made.every((p) => p.executable === 'ollama')).toBe(true);
-  expect(made.map((p) => p.role).sort()).toEqual(['workflowGenerator', 'writer']);
+  expect(made.map((p) => p.role)).toEqual(
+    expect.arrayContaining([
+      'planning',
+      'writer',
+      'researcher',
+      'deepReview',
+      'workflowGenerator',
+    ]),
+  );
   const followUp = (await backend.listWorkflows()).find(
     (w) => w.name === 'Notes to a Follow-up Email',
   );
@@ -964,6 +1035,9 @@ it('reuses a pinned Ollama Writer with its configured model when the preset is s
   await user.selectOptions(
     screen.getByRole('combobox', { name: /Use for these helpers/ }),
     'preset-ollama',
+  );
+  expect(screen.getByRole('region', { name: 'AI helpers' })).toHaveTextContent(
+    'Local writer (Ollama (local models) · my-model)',
   );
   await user.click(screen.getByRole('button', { name: 'Set it up' }));
   await screen.findByRole('button', { name: 'Set up again' });

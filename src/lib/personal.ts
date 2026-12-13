@@ -310,9 +310,11 @@ export function recommendFor(
       if (id !== undefined && !templates.includes(id)) templates.push(id);
     }
   return {
-    profileRoles: textOnly
-      ? ['writer', 'workflowGenerator']
-      : unique([...roles.flatMap((r) => r.profileRoles), 'workflowGenerator' as const]),
+    // Tool capabilities affect which templates to offer, not the jobs a person can name.
+    profileRoles: unique([
+      ...roles.flatMap((r) => r.profileRoles),
+      'workflowGenerator' as const,
+    ]),
     templates: textOnly ? ['quick-follow-up'] : templates.slice(0, 8),
     ideas: textOnly
       ? [
@@ -328,46 +330,44 @@ export function recommendFor(
   };
 }
 
-/**
- * The AI profiles to create for these kinds of profile: on the CLIs given
- * (installed or chosen), or, when the person has only a More-CLIs preset
- * (Copilot, Cursor), one profile per uncovered kind made from it.
- */
+/** Combine the built-in CLIs and selected presets without losing preset arguments. */
 export function profilesToCreate(
   existing: AgentProfile[],
   adapters: readonly AdapterKind[],
   roles: readonly WellKnownRole[],
-  preset?: AgentProfile,
+  presets: readonly AgentProfile[] = [],
+  // A saved profile on another or unavailable tool still reserves its name.
+  reserved = existing,
 ): AgentProfile[] {
-  if (adapters[0] !== undefined)
-    return suggestedProfiles(existing, adapters, adapters[0], roles);
-  if (preset === undefined) return [];
-  const presetId = profilePreset(preset)?.id;
-  const taken: Pick<AgentProfile, 'id' | 'name'>[] = [...existing];
-  return roles
-    .filter(
-      (role) =>
-        !existing.some(
+  const made = suggestedProfiles(existing, adapters, roles, reserved);
+  for (const preset of presets) {
+    const cli = profilePreset(preset);
+    for (const role of roles) {
+      const taken = [...existing, ...made];
+      if (
+        taken.some(
           (p) =>
             p.role === role &&
             p.adapter === 'custom' &&
             (p.executable === preset.executable ||
-              (presetId !== undefined && profilePreset(p)?.id === presetId)),
+              (cli && profilePreset(p)?.id === cli.id)),
+        )
+      )
+        continue;
+      made.push(
+        withUniqueName(
+          {
+            ...preset,
+            id: newProfileId(),
+            name: `${preset.name} — ${ROLE_LABELS[role]}`,
+            role,
+          },
+          [...reserved, ...made],
         ),
-    )
-    .map((role) => {
-      const made = withUniqueName(
-        {
-          ...preset,
-          id: newProfileId(),
-          name: `${preset.name} — ${ROLE_LABELS[role]}`,
-          role,
-        },
-        taken,
       );
-      taken.push(made);
-      return made;
-    });
+    }
+  }
+  return made;
 }
 
 /** Whether a role named by a template is one setup can make a profile for. */

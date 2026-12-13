@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
-import { createDefaultProfile, recommendedProfiles } from '../lib/agents';
+import { createDefaultProfile, suggestedProfiles } from '../lib/agents';
 import { TemplatesView } from './TemplatesView';
 
 afterEach(() => vi.restoreAllMocks());
@@ -124,7 +124,8 @@ it('lists declared tools the mapped profile lacks right after import', async () 
 it('asks for the repository before creating a workflow from a template', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
-  for (const profile of recommendedProfiles([])) await backend.saveAgentProfile(profile);
+  for (const profile of suggestedProfiles([], ['claude', 'codex']))
+    await backend.saveAgentProfile(profile);
   const jira = { id: 'jira', name: 'Jira', command: 'uvx', args: [], enabled: true };
   await backend.saveMcpServer(jira);
   const { builtin } = await backend.listTemplates();
@@ -253,7 +254,8 @@ it('keeps a saved template’s repository and default branch when it is used', a
 it('creates an MCP research workflow without asking for a repository', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
-  for (const profile of recommendedProfiles([])) await backend.saveAgentProfile(profile);
+  for (const profile of suggestedProfiles([], ['claude', 'codex']))
+    await backend.saveAgentProfile(profile);
   const fetch = {
     id: 'fetch',
     name: 'Fetch',
@@ -473,7 +475,8 @@ it('waits for a profile choice when no profile can do a kind of step', async () 
 it('keeps the setup a new workflow still needs in view after the page changes', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
-  for (const profile of recommendedProfiles([])) await backend.saveAgentProfile(profile);
+  for (const profile of suggestedProfiles([], ['claude', 'codex']))
+    await backend.saveAgentProfile(profile);
   const { builtin } = await backend.listTemplates();
   useAppStore.setState({
     builtinTemplates: builtin,

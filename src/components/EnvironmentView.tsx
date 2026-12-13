@@ -417,16 +417,14 @@ export function AppsView(): React.JSX.Element {
             }}
             maxWidth={880}
           >
-            <div>
-              <McpEditor
-                initial={editing}
-                servers={mcpServers}
-                onCancel={() => {
-                  setEditing(null);
-                }}
-                onSave={saveServer}
-              />
-            </div>
+            <McpEditor
+              initial={editing}
+              servers={mcpServers}
+              onCancel={() => {
+                setEditing(null);
+              }}
+              onSave={saveServer}
+            />
           </Modal>
         )}
       </div>
@@ -955,9 +953,8 @@ function McpPresetPicker({
           .includes(needle)),
   );
   const usedPresets = MCP_PRESETS.filter((preset) => used.has(preset.id));
-  return (
-    <div className="mcp-picker">
-      <h3 style={{ marginTop: 0 }}>Add an MCP server</h3>
+  const fields = (
+    <div className="modal-body">
       <p className="field-hint">
         Pick a ready-made setup to prefill the command and see how to sign in, or start
         blank. Nothing runs until you save and choose Check server.
@@ -1053,12 +1050,18 @@ function McpPresetPicker({
           </button>
         </p>
       )}
-      <div className="modal-actions">
+    </div>
+  );
+  return (
+    <>
+      <h3 className="modal-title">Add an MCP server</h3>
+      {fields}
+      <div className="modal-footer">
         <button className="btn btn-ghost" onClick={onCancel}>
           Cancel
         </button>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -1173,19 +1176,8 @@ export function McpEditor({
         }}
       />
     );
-  return (
-    <>
-      <div className="mcp-editor-head">
-        {preset !== undefined && (
-          <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={40} />
-        )}
-        <h3 style={{ margin: 0 }}>{preset?.name ?? 'MCP server'}</h3>
-        {isNew && (
-          <button className="btn btn-ghost btn-inline" onClick={() => setPicking(true)}>
-            Choose another setup
-          </button>
-        )}
-      </div>
+  const fields = (
+    <div className="modal-body">
       {preset !== undefined && olderMcpSetup(form) !== undefined && (
         <Notice inline variant="warn" style={{ marginBottom: 10 }}>
           This server still runs the setup earlier versions offered (
@@ -1255,8 +1247,24 @@ export function McpEditor({
           }}
         />
       </div>
-      <FormError error={validation.error} />
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+    </div>
+  );
+  return (
+    <>
+      <div className="mcp-editor-head">
+        {preset !== undefined && (
+          <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={40} />
+        )}
+        <h3 style={{ margin: 0 }}>{preset?.name ?? 'MCP server'}</h3>
+        {isNew && (
+          <button className="btn btn-ghost btn-inline" onClick={() => setPicking(true)}>
+            Choose another setup
+          </button>
+        )}
+      </div>
+      {fields}
+      <div className="modal-footer">
+        <FormError error={validation.error} />
         <button
           className="btn btn-primary"
           onClick={() => validation.attempt(() => onSave(form))}

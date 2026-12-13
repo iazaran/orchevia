@@ -1,6 +1,12 @@
 import { useEffect, useId, useState } from 'react';
 import { getBackend } from '../lib/backend';
-import { ADAPTER_LABELS, profileOptionLabel, referencedVariables } from '../lib/agents';
+import {
+  ADAPTER_LABELS,
+  profileModelName,
+  profileOptionLabel,
+  profilesForRole,
+  referencedVariables,
+} from '../lib/agents';
 import { parseCondition, renderCondition, type ConditionOp } from '../lib/conditions';
 import {
   NODE_KIND_META,
@@ -1845,7 +1851,11 @@ export function NodeInspector(): React.JSX.Element | null {
                     Missing profile: {node.config.agentProfileId}
                   </option>
                 )}
-              {profiles.map((p) => (
+              {profilesForRole(
+                profiles,
+                node.config.agentRole ??
+                  profiles.find((p) => p.id === node.config.agentProfileId)?.role,
+              ).map((p) => (
                 <option key={p.id} value={p.id}>
                   {profileOptionLabel(p)}
                 </option>
@@ -1855,7 +1865,7 @@ export function NodeInspector(): React.JSX.Element | null {
               {(() => {
                 const profile = profiles.find((p) => p.id === node.config.agentProfileId);
                 if (profile)
-                  return `Uses ${profile.name} · ${ADAPTER_LABELS[profile.adapter]} · model: ${profile.model || 'CLI default'} · effort: ${profile.effort || 'CLI default'}.`;
+                  return `Uses ${profile.name} · ${ADAPTER_LABELS[profile.adapter]} · model: ${profileModelName(profile) ?? 'CLI default'} · effort: ${profile.effort || 'CLI default'}.`;
                 if (node.config.agentProfileId)
                   return 'The selected profile is missing. Choose an existing profile before running.';
                 if (node.config.agentRole)

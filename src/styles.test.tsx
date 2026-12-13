@@ -110,6 +110,18 @@ function rule(selector: string): string {
   return match[1];
 }
 
+it('scrolls only the padded dialog body and contains scroll at its edges', () => {
+  expect(rule('.modal-card')).toContain('overflow: hidden');
+  expect(rule('.modal-body')).toContain('overflow: auto');
+  expect(rule('.modal-body')).toContain('overscroll-behavior: contain');
+  expect(rule('.modal-body')).toContain('padding:');
+  expect(rule('.modal-backdrop')).toContain('overscroll-behavior: contain');
+});
+
+it('leaves the same space above and below every Settings section heading', () => {
+  expect(rule('.settings-section-head')).toContain('padding: 14px var(--page-gutter);');
+});
+
 it('fills the sidebar theme switch with three equal options', () => {
   render(<ThemeToggle theme="dark" setTheme={() => {}} />);
   const group = screen.getByRole('radiogroup', { name: 'Theme' });

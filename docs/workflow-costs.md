@@ -112,10 +112,10 @@ and explicit developer instructions. Preview and validation remain required befo
 running. These controls can reduce duplicated input; their effectiveness depends
 on the task and CLI. They do not substitute for necessary context or quality checks.
 
-The first wizard adds **Claude — General purpose** (Opus, medium effort,
-`generalPurpose` role). Existing profiles with this exact name or an existing
-Claude generalPurpose role are preserved. Other profile recommendations keep their
-models and effort. Existing installations can rerun setup to create missing profiles.
+Check the [recommended profiles](./agents.md#recommended-setup) before
+adding them. New Claude Code and Codex helpers use high effort, or medium for
+General purpose. Choose a different model or effort in **Settings → AI agents**.
+Adding profiles does not run their tools. Each setup check uses your account.
 
 ## Measure with reported facts
 

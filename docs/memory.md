@@ -121,7 +121,8 @@ field clears it.
 Save test/lint/build commands, repository conventions, exact reviewer names,
 or a user-template reference with an evidence note. Existing preference controls
 let you edit, disable, delete, export, import, or reset records. Select the global
-default deep reviewer explicitly when several profiles share the role.
+default for any role, such as **Thorough reviewer**, when several profiles share it.
+The global and repository pickers list matching roles first.
 
 Repository keys use FNV-1a64 namespacing with the canonical directory retained
 as scope. Collisions are refused; imports validate every record and commit as one

@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CloseButton } from './CloseButton';
 
-/**
- * Shared modal shell: backdrop + card + red corner ✕. Replaces the repeated
- * `modal-backdrop`/`modal-card` markup — do not hand-roll modal shells
- * elsewhere. Pass `onBackdrop` only when clicking outside should close;
- * `onClose` renders the ✕ (omit it for forced-choice dialogs).
- */
 /** Inside a closed `<details>`, other than as its own summary: not visible. */
 function insideClosedDetails(element: HTMLElement): boolean {
   let details = element.parentElement?.closest('details') ?? null;
@@ -22,6 +17,11 @@ function insideClosedDetails(element: HTMLElement): boolean {
   return false;
 }
 
+/**
+ * Keep the backdrop outside animated, clipped and scrolling views. Inside the
+ * card, put the scrollable .modal-body between .modal-title and .modal-footer.
+ * Pass onBackdrop for outside clicks and onClose for the corner button/Escape.
+ */
 export function Modal({
   label,
   onClose,
@@ -70,7 +70,8 @@ export function Modal({
         ),
       ].filter(
         (element) =>
-          !element.closest('[hidden], .notice-exiting') && !insideClosedDetails(element),
+          !element.closest('[hidden], [inert], .notice-exiting') &&
+          !insideClosedDetails(element),
       );
     const field = focusable().find((element) =>
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName),
@@ -110,10 +111,11 @@ export function Modal({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (opener instanceof HTMLElement && opener.isConnected)
+        opener.focus({ preventScroll: true });
     };
   }, [opener]);
-  return (
+  return createPortal(
     <div
       ref={backdrop}
       tabIndex={-1}
@@ -148,6 +150,7 @@ export function Modal({
         )}
         {children}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

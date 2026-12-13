@@ -1,10 +1,9 @@
 import {
   WELL_KNOWN_ROLES,
   adapterFromProfileName,
-  createDefaultProfile,
+  createRoleProfile,
   roleFromProfileName,
   roleProfileName,
-  suggestedProfiles,
   withUniqueName,
   type AdapterKind,
   type AgentProfile,
@@ -94,11 +93,11 @@ export function helperProfile(
   helper: NeededHelper,
   existing: readonly AgentProfile[],
 ): AgentProfile {
-  const suggested =
-    suggestedProfiles([...existing], [helper.adapter], helper.adapter, [
-      helper.role,
-    ])[0] ?? createDefaultProfile(helper.adapter);
-  return withUniqueName({ ...suggested, name: helper.name, role: helper.role }, [
-    ...existing,
-  ]);
+  return withUniqueName(
+    {
+      ...createRoleProfile(helper.adapter, helper.role),
+      name: helper.name,
+    },
+    existing,
+  );
 }

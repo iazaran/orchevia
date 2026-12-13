@@ -1104,9 +1104,13 @@ input[type='radio'] {
   background: rgba(5, 8, 14, 0.62);
   backdrop-filter: blur(3px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   z-index: 50;
   padding: 16px;
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 /* A confirmation always opens over the dialog that asked for it. */
@@ -1116,22 +1120,67 @@ input[type='radio'] {
 
 .modal-card {
   position: relative;
+  display: flex;
+  flex-direction: column;
   max-width: 720px;
   width: 100%;
-  max-height: 88vh;
-  overflow: auto;
+  max-height: min(88vh, 100%);
+  overflow: hidden;
   border: 1px solid var(--border);
   background: var(--bg-1);
   border-radius: 16px;
-  padding: 22px 24px;
   box-shadow: var(--shadow-l);
   animation: modal-in 0.18s var(--ease);
 }
 
-.modal-card h3:first-child,
-.modal-card > div > h3:first-child {
-  font-size: 17px;
+/* Keep both ends in normal flow. Only the fields scroll, so neither a
+   wrapping action row nor keyboard focus can cover the last field. */
+.modal-title {
+  flex: none;
+  margin: 18px 60px 16px 24px;
+  font-size: 18px;
+  line-height: 1.4;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.modal-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 16px;
+  padding: 18px 24px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.modal-body > :first-child {
+  margin-top: 0;
+}
+
+.modal-body > :last-child {
+  margin-bottom: 0;
+}
+
+.modal-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 24px 16px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.modal-footer > .notice {
+  flex-basis: 100%;
+  max-height: 18vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
 @keyframes modal-in {
@@ -1203,11 +1252,11 @@ input[type='radio'] {
   color: var(--danger);
 }
 
-/* Shared top-right dismiss (✕): subtle until hovered, then red. */ /* Shared top-right dismiss (✕): subtle until hovered, then red. */
+/* Shared top-right dismiss (✕): subtle until hovered, then red. */
 .modal-dismiss {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 15px;
+  right: 16px;
   border: 1px solid transparent;
   background: transparent;
   border-radius: var(--radius-m);
@@ -1227,11 +1276,6 @@ input[type='radio'] {
 .modal-dismiss:disabled {
   opacity: 0.4;
   cursor: not-allowed;
-}
-
-/* Keep card titles clear of the corner dismiss button. */
-.modal-dismiss + * {
-  padding-right: 44px;
 }
 
 /* React Flow connection handles: large, grabbable targets. */
@@ -2057,6 +2101,20 @@ details[open] > .gen-summary::after {
   border-radius: var(--radius-l);
   background: var(--bg-0);
 }
+/* The MCP editor also appears inline inside the setup step. */
+.wizard-mcp-editor .modal-title {
+  margin: 0 0 12px;
+}
+.wizard-mcp-editor .modal-body,
+.wizard-mcp-editor .modal-footer {
+  padding: 0;
+  border: 0;
+  overflow: visible;
+}
+.wizard-mcp-editor .modal-footer {
+  margin-top: 14px;
+  justify-content: flex-start;
+}
 .wizard-command {
   display: flex;
   align-items: center;
@@ -2092,17 +2150,12 @@ details[open] > .gen-summary::after {
 .wizard-start-grid .wizard-card > .btn {
   margin-top: auto;
 }
-/* Back / Next stay in reach while a long step scrolls. */
+.wizard-heading {
+  flex: none;
+  padding: 20px 24px 0;
+}
 .wizard-nav {
-  position: sticky;
-  bottom: -22px;
-  z-index: 2;
-  display: flex;
-  gap: 8px;
-  margin: 18px -24px -22px;
-  padding: 14px 24px 18px;
-  border-top: 1px solid var(--border-soft);
-  background: var(--bg-1);
+  justify-content: flex-start;
 }
 
 /* Live-run badge: pulsing dot for running/paused runs. */
@@ -2505,15 +2558,8 @@ details[open] > .gen-summary::after {
   font-size: 11.5px;
   color: var(--text-2);
 }
-.run-file-dialog h3 {
-  margin: 0 32px 4px 0;
-  overflow-wrap: anywhere;
-}
 .run-file-preview {
   margin: 12px 0;
-  max-height: 64vh;
-  overflow: auto;
-  overscroll-behavior: contain;
 }
 .run-file-media {
   display: block;
@@ -2529,12 +2575,6 @@ details[open] > .gen-summary::after {
 }
 .run-file-text {
   max-height: none;
-}
-.run-file-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
 }
 .run-file-actions .icon {
   vertical-align: -3px;
@@ -3060,13 +3100,12 @@ details[open] > .gen-summary::after {
   font-variant-numeric: tabular-nums;
 }
 
-/* Generator panel: input on its own row, controls wrap below. */
-.generator-panel .generator-row {
+/* Keep request fields mounted while reviewing a proposal. */
+.generator-panel:not([hidden]),
+.generation-review {
   display: flex;
-  gap: 8px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .generator-panel .generator-input {
@@ -3076,7 +3115,7 @@ details[open] > .gen-summary::after {
   line-height: 1.5;
 }
 
-/* The goal, then one row: who drafts it, and Generate. */
+/* The goal and the profile that will draft it. */
 .generator-goal-head {
   display: flex;
   align-items: baseline;
@@ -3089,23 +3128,8 @@ details[open] > .gen-summary::after {
   font-weight: 650;
   color: var(--text-0);
 }
-.generator-actions {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 10px;
-}
 .generator-drafter {
-  flex: 1 1 280px;
-  min-width: 0;
-  margin-bottom: 0;
-}
-.generator-drafter .input {
-  width: 100%;
-}
-.generator-actions .btn-generate {
-  min-height: 36px;
+  margin: 10px 0 0;
 }
 .generator-note {
   margin: 8px 0 0;
@@ -3259,30 +3283,7 @@ details[open] > .gen-summary::after {
   cursor: pointer;
 }
 
-/* Keep proposal actions visible while its details scroll. */
-.generation-review-modal,
-.generation-review {
-  display: flex;
-  flex-direction: column;
-}
-
-.generation-review-modal {
-  overflow: hidden;
-}
-
-.generation-review,
-.generation-review-body {
-  min-height: 0;
-}
-
 .generation-review-title {
-  flex-shrink: 0;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  margin: 0 40px 14px 0;
-  overflow: hidden;
-  overflow-wrap: anywhere;
   font-size: 22px;
   line-height: 1.2;
   letter-spacing: -0.025em;
@@ -3292,9 +3293,6 @@ details[open] > .gen-summary::after {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 1px 5px 4px 1px;
 }
 
 .generation-review-body > * {
@@ -3314,13 +3312,6 @@ details[open] > .gen-summary::after {
 .generation-review-body .log-block {
   max-height: none;
   overflow: visible;
-}
-
-.generation-review-actions {
-  flex-shrink: 0;
-  justify-content: flex-end;
-  border-top: 1px solid var(--border-soft);
-  padding-top: 12px;
 }
 
 .generation-review-actions .btn-primary {
@@ -5501,6 +5492,10 @@ details[open] > .gen-summary::after {
   overflow: auto;
   padding: 2px;
 }
+.modal-card > .modal-body .mcp-preset-grid {
+  max-height: none;
+  overflow: visible;
+}
 .mcp-preset-tile {
   display: flex;
   gap: 12px;
@@ -5556,6 +5551,10 @@ details[open] > .gen-summary::after {
   align-items: center;
   gap: 12px;
   margin-bottom: 12px;
+}
+.modal-card > .mcp-editor-head {
+  flex: none;
+  margin: 16px 64px 16px 24px;
 }
 .mcp-editor-head .btn {
   margin-left: auto;
@@ -5874,6 +5873,12 @@ details[open] > .gen-summary::after {
 .role-suggestions {
   margin: 4px 0 20px;
 }
+.role-suggestions .field {
+  max-width: 420px;
+}
+.role-suggestions .profile-plan {
+  margin-bottom: 14px;
+}
 /* A field hint that warns (v0.5.2): a Custom CLI's Model before a subcommand. */
 .field-hint-warn {
   color: var(--warning);
@@ -5941,26 +5946,13 @@ details[open] > .gen-summary::after {
   }
 }
 .template-setup {
-  scroll-padding-bottom: 88px;
   overflow-wrap: anywhere;
 }
-.template-setup > fieldset {
+.template-setup > .modal-body > fieldset {
   margin: 0;
   padding: 0;
   min-width: 0;
   border: 0;
-}
-.template-setup > fieldset > h3 {
-  padding-right: 38px;
-}
-.template-setup .modal-actions {
-  position: sticky;
-  bottom: -22px;
-  background: var(--bg-1);
-  border-top: 1px solid var(--border-soft);
-  padding: 14px 0 18px;
-  margin-bottom: -18px;
-  justify-content: flex-end;
 }
 .template-setup .role-pick small {
   grid-column: 1/-1;
@@ -6108,10 +6100,9 @@ details[open] > .gen-summary::after {
   place-items: start center;
   padding-top: 12vh;
 }
-.modal-card.palette {
-  width: 100%;
-  padding: 0;
-  overflow: hidden;
+.palette .modal-dismiss {
+  top: 8px;
+  right: 10px;
 }
 .palette-input-row {
   display: flex;
@@ -8079,10 +8070,6 @@ details[open] > .gen-summary::after {
 }
 
 /* The keyboard shortcuts sheet. */
-.shortcuts-title {
-  margin: 0 0 4px;
-  font-size: 17px;
-}
 .shortcut-list {
   display: grid;
   gap: 2px;
@@ -8181,10 +8168,14 @@ details[open] > .gen-summary::after {
   flex-wrap: wrap;
 }
 .settings-section-head {
-  padding: 14px var(--page-gutter) 0;
+  padding: 14px var(--page-gutter);
+  border-bottom: 1px solid var(--border-soft);
   max-height: 35vh;
   overflow: auto;
   flex-shrink: 0;
+}
+.settings-section-head + .view {
+  padding-top: 16px;
 }
 .settings-section-copy {
   min-width: 0;
@@ -8410,15 +8401,15 @@ details[open] > .gen-summary::after {
   min-width: 0;
   flex: 1;
 }
-.wizard-helper-plan {
+.profile-plan {
   font-size: 13px;
   margin-top: 10px;
 }
-.wizard-helper-plan > summary {
+.profile-plan > summary {
   cursor: pointer;
   color: var(--accent);
 }
-.wizard-helper-plan > div {
+.profile-plan > div {
   display: grid;
   grid-template-columns: minmax(90px, 25%) 1fr;
   gap: 12px;
@@ -8426,7 +8417,7 @@ details[open] > .gen-summary::after {
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
-.wizard-helper-plan small {
+.profile-plan small {
   display: block;
   color: var(--text-2);
 }

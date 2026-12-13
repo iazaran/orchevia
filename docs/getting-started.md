@@ -134,11 +134,11 @@ the top to jump to it.
    for your computer. If needed, copy the install command into a terminal,
    sign in with the tool and choose **Check again**. **Found** means the
    program is installed. Access and provider charges depend on your setup.
-3. **Your setup.** With multiple tools selected, choose which to use for
-   these helpers. Open **What will each helper do?**, check the suggestions
-   and choose **Set it up**. The text-only Ollama and LLM presets start with
-   a Writer, a workflow generator and a pasted-notes template. You can save
-   helpers for a tool you selected before installing it.
+3. **Your setup.** Each selected AI found here gets the same suggested roles.
+   Choose one tool to limit setup to it. Open **What will each helper do?**
+   to compare names and models, then choose **Set it up**. If you only use
+   text tools such as Ollama, setup offers a pasted-notes template. You can
+   also select a tool to save profiles before installing it.
 4. **Safety, Apps and Ready.** Decide once what headless agents may do, connect
    the apps you use (and free tools for your work, such as flights and weather for
    travel), and finish on a workflow to run.

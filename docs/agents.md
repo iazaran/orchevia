@@ -21,6 +21,10 @@ Your CLI may send prompts and context to its provider.
   profile and explains anything that needs attention under **Setup details**.
   Use **Edit** to change the model, role or permissions, or **Plan & usage**
   to open its billing settings.
+- Choose `gpt-6.3-astra` under **Model** in a Codex profile if your CLI and
+  account support GPT-6.3 Astra. **Known models** lists suggestions. You can
+  still type a different model or leave the field blank for the CLI default.
+  Scroll through the fields and choose **Save profile** to apply changes.
 - **+ New profile** offers the detected CLIs and **Custom CLI** for another
   executable. Switching a profile to another CLI clears the program, arguments,
   skills and any model the new CLI does not list.
@@ -436,22 +440,28 @@ this before every run; approval gates let you review plans before implementation
 
 ## Recommended setup
 
-The wizard creates missing recommendations per adapter and role without replacing
-your profiles: Claude Opus as Maker, Quick reviewer, Writer and Analyst; Claude
-Fable as Planner, Researcher, Thorough reviewer, workflow generator and workflow
-assistant; Codex gpt-6.2-sol as a second Thorough reviewer; and Codex with its own
-default model as Designer, because its image tool makes real images. Each is named
-`<CLI> — <role>`, such as `Claude Code — Writer`. Recommendations use high effort, a
-3600-second timeout, the workflow node directory, and CLI-selected skills. When only
-some CLIs are installed, each role still uncovered gets a profile on the first one
-found. Missing CLIs remain unavailable.
-Generated steps may select an exact `profileName` in addition to their role;
-missing or duplicate profile names are reported rather than substituted.
+The setup wizard offers the same jobs for every selected tool it finds.
+For example, if your work calls for a Planner, you can choose
+`Claude Code — Planner`, `Codex — Planner` or `Gemini CLI — Planner`.
+Open **What will each helper do?** to compare models before saving.
+You can limit setup to one tool. Text-only tools get the same roles, but need
+pasted input for work that would otherwise require files or web access.
 
-The wizard lets you choose the workflow assistant's CLI, model and effort, or
-select an existing profile. It remembers the selection for **Workflows → Refine**.
-The default recommendation uses Claude Code, Fable and high effort; existing
-profiles are preserved. You can change the profile on each assistance request.
+For an existing installation, open **Settings → AI agents → Profiles for
+every kind of work**. Review the missing profiles for one or all installed
+tools. Adding them fills gaps across all 11 roles. Your existing profile
+names, choices and saved workflows stay intact. Automatic choices for new
+drafts and templates can change as you add profiles. Use **Playbooks** to set
+a preferred profile per role. In a template or a workflow step, matching roles
+appear first and you can still select another profile.
+
+New Codex helpers specify `gpt-6.3-astra`. Claude Code helpers use `fable` for
+planning, research, thorough reviews, drafting and refining workflows, and
+`opus` for the remaining roles. Gemini CLI uses `auto`. Other tools keep
+their configured model. Model access and how aliases resolve depend on the
+CLI and account. Edit a profile to pin another model or clear **Model** to
+use the CLI default. The model is shown separately from the profile name
+so changing it preserves named workflow references.
 
 ## Profiles in imported templates
 
@@ -474,6 +484,6 @@ profile manually removes the unresolved role before autosaving.
 
 Agent nodes optionally reuse Claude/Codex context using named session groups and
 pass selected bounded outputs to other agents. See [workflow cost controls](workflow-costs.md)
-for isolation, retries, CLI constraints and measurement. The wizard also recommends
-**Claude — General purpose** (Opus, medium effort, `generalPurpose` role), preserving
+for isolation, retries, CLI constraints and measurement. The General purpose
+role uses medium effort for Claude Code and Codex. Adding helpers preserves
 existing profiles.

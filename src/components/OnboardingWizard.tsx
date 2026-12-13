@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ProfilePlan } from './ProfilePlan';
 import { getBackend } from '../lib/backend';
 import {
   ADAPTERS,
@@ -7,7 +8,6 @@ import {
   AGENT_SIGN_IN,
   profileInstalled,
   profilePreset,
-  withUniqueName,
   resolveRoleDefaults,
   CUSTOM_CLI_PRESETS,
   ROLE_LABELS,
@@ -604,7 +604,7 @@ function SetupStep({
   preferred,
   setPreferred,
   profileAdapters,
-  preset,
+  presets,
   recs,
   templatesPicked,
   onTemplates,
@@ -620,14 +620,16 @@ function SetupStep({
   onEditAi,
   onMessage,
   apiRef,
+  footer,
 }: {
+  footer: (submit: React.ReactNode) => React.ReactNode;
   profile: PersonalProfile;
   subs: AiSubscription[];
   explicitTools: boolean;
   preferred: string;
   setPreferred: (value: string) => void;
   profileAdapters: AdapterKind[];
-  preset: (typeof CUSTOM_CLI_PRESETS)[number] | undefined;
+  presets: (typeof CUSTOM_CLI_PRESETS)[number][];
   recs: ReturnType<typeof recommendFor>;
   templatesPicked: string[];
   onTemplates: (ids: string[]) => void;
@@ -660,7 +662,7 @@ function SetupStep({
 
   const installed = (toolId: string): boolean =>
     tools.some((t) => t.id === toolId && t.installed);
-  const toolIds = new Set<string>(preset ? [presetToolId(preset)] : profileAdapters);
+  const toolIds = new Set<string>([...profileAdapters, ...presets.map(presetToolId)]);
   // Suggested tools are where new helpers go. Existing helpers remain
   // eligible on every selected tool unless one was explicitly preferred.
   const selectedIds = preferred
@@ -687,10 +689,10 @@ function SetupStep({
         .filter(isWellKnownRole),
     ),
   ]);
-  const runsOn =
-    profileAdapters.length > 0
-      ? profileAdapters.map((a) => ADAPTERS[a].name).join(', ')
-      : (preset?.name ?? 'the AI CLIs found later');
+  const runsOn = [
+    ...profileAdapters.map((a) => ADAPTERS[a].name),
+    ...presets.map((p) => p.name),
+  ].join(', ');
 
   const kinds = profile.roles
     .map((id) => WORK_ROLES.find((r) => r.id === id)?.label)
@@ -698,20 +700,13 @@ function SetupStep({
 
   const needsRepo = picked.some(templateNeedsRepository);
   // Keep the preview and the save operation on exactly the same list.
-  const taken = [...profiles];
   const newHelpers = profilesToCreate(
     known,
     profileAdapters,
-    roles.filter(
-      (role) =>
-        !known.some((p) => p.role === role && profileInstalled(p, tools) !== false),
-    ),
-    preset ? profileFromPreset(preset, tools) : undefined,
-  ).map((item) => {
-    const named = withUniqueName(item, taken);
-    taken.push(named);
-    return named;
-  });
+    roles,
+    presets.map((p) => profileFromPreset(p, tools)),
+    profiles,
+  );
   const needsInstall = [...toolIds].some((id) => !installed(id));
   const nothingPicked = picked.length === 0 && ideasPicked.length === 0;
   const runSetUp = async (): Promise<boolean> => {
@@ -839,8 +834,8 @@ function SetupStep({
     };
   });
 
-  return (
-    <>
+  const body = (
+    <div className="modal-body">
       <p className="wizard-lead">
         {kinds.length > 0 ? (
           <>
@@ -865,7 +860,11 @@ function SetupStep({
               disabled={busy}
               onChange={(e) => setPreferred(e.target.value)}
             >
-              <option value="">Suggested tools{preferred ? '' : ` · ${runsOn}`}</option>
+              <option value="">
+                {subs.some((s) => installed(subscriptionCli(s).toolId))
+                  ? 'All selected tools found here'
+                  : 'All selected tools'}
+              </option>
               {subs.map((sub) => (
                 <option key={sub.id} value={sub.id}>
                   {subscriptionCli(sub).name}
@@ -892,8 +891,11 @@ function SetupStep({
           </p>
         ) : (
           <p className="field-hint">
-            Each helper is your AI with a job. New helpers use <strong>{runsOn}</strong>.
-            You can change them in Settings → AI agents.
+            Create profiles for your work on <strong>{runsOn}</strong>.{' '}
+            {newHelpers.length === 0
+              ? 'These profiles are already set up.'
+              : `${String(newHelpers.length)} new profile${newHelpers.length === 1 ? '' : 's'}.`}{' '}
+            Change models in Settings → AI agents.
             {needsInstall && (
               <>
                 {' '}
@@ -909,12 +911,6 @@ function SetupStep({
                 </button>
               </>
             )}
-          </p>
-        )}
-        {preset?.textOnly && (
-          <p className="field-hint">
-            This preset works with text. Start by pasting notes, with no files, web
-            searches or connected apps needed.
           </p>
         )}
         {(toolIds.size > 0 || profiles.length > 0) && (
@@ -942,21 +938,12 @@ function SetupStep({
                 );
               })}
             </ul>
-            <details className="wizard-helper-plan">
-              <summary>What will each helper do?</summary>
-              {roles.map((role) => {
-                const helpers = [...known, ...newHelpers].filter((p) => p.role === role);
-                return helpers.length ? (
-                  <div key={role}>
-                    <strong>{ROLE_LABELS[role]}</strong>
-                    <span>
-                      {ROLE_PURPOSES[role]}{' '}
-                      <small>{helpers.map((p) => p.name).join(', ')}</small>
-                    </span>
-                  </div>
-                ) : null;
-              })}
-            </details>
+            <ProfilePlan
+              roles={roles}
+              additions={newHelpers}
+              existing={known}
+              summary="What will each helper do?"
+            />
           </>
         )}
       </section>
@@ -1044,8 +1031,25 @@ function SetupStep({
         </div>
       )}
 
-      <div className="wizard-row">
-        <button className="btn btn-primary" disabled={busy} onClick={setUp}>
+      {result !== null && (
+        <span className="field-hint" role="status">
+          ✓ {String(result.workflows.length)} workflow
+          {result.workflows.length === 1 ? '' : 's'} and {String(result.profiles.length)}{' '}
+          helper
+          {result.profiles.length === 1 ? '' : 's'} added
+        </span>
+      )}
+    </div>
+  );
+  return (
+    <>
+      {body}
+      {footer(
+        <button
+          className={result ? 'btn' : 'btn btn-primary'}
+          disabled={busy}
+          onClick={setUp}
+        >
           {busy
             ? 'Setting up…'
             : result !== null
@@ -1055,16 +1059,8 @@ function SetupStep({
                 : nothingPicked
                   ? 'Create my AI helpers'
                   : 'Set it up'}
-        </button>
-        {result !== null && (
-          <span className="field-hint" role="status">
-            ✓ {String(result.workflows.length)} workflow
-            {result.workflows.length === 1 ? '' : 's'} and{' '}
-            {String(result.profiles.length)} helper
-            {result.profiles.length === 1 ? '' : 's'} added
-          </span>
-        )}
-      </div>
+        </button>,
+      )}
     </>
   );
 }
@@ -1643,16 +1639,17 @@ export function OnboardingWizard({
   const ready = subs.filter((sub) => installed(subscriptionCli(sub).toolId));
   const pool = ready.length > 0 ? ready : subs;
   const selected = subs.find((sub) => sub.id === preferred);
-  const featured = pool.filter((sub) => FEATURED_AI.includes(sub));
-  const candidates = selected ? [selected] : featured.length > 0 ? featured : pool;
+  const candidates = selected ? [selected] : pool;
   const profileAdapters: AdapterKind[] = candidates.flatMap((s) =>
     s.adapter ? [s.adapter] : [],
   );
-  const preset =
-    profileAdapters.length === 0
-      ? CUSTOM_CLI_PRESETS.find((p) => p.id === candidates[0]?.preset)
-      : undefined;
-  const textOnly = preset?.textOnly === true;
+  const presets = CUSTOM_CLI_PRESETS.filter((p) =>
+    candidates.some((s) => s.preset === p.id),
+  );
+  const textOnly =
+    profileAdapters.length === 0 &&
+    presets.length > 0 &&
+    presets.every((p) => p.textOnly);
   const recs = useMemo(() => recommendFor(profile, textOnly), [profile, textOnly]);
   const [textTemplates, setTextTemplates] = useState<string[] | null>(null);
   const [textIdeas, setTextIdeas] = useState<string[] | null>(null);
@@ -1797,9 +1794,41 @@ export function OnboardingWizard({
     profile.apps.includes('github') ||
     githubState?.installed === true;
 
+  const footer = (submit?: React.ReactNode): React.JSX.Element => (
+    <div className="modal-footer wizard-nav">
+      <button
+        className="btn btn-ghost"
+        disabled={step === 0}
+        onClick={() => {
+          go(step - 1);
+        }}
+      >
+        Back
+      </button>
+      {submit}
+      {step < STEPS.length - 1 ? (
+        <button
+          className={submit && !result ? 'btn' : 'btn btn-primary'}
+          onClick={() => {
+            if (current === 'Your setup') void leaveSetup(step + 1);
+            else go(step + 1);
+          }}
+        >
+          {step === 0 ? 'Get started' : 'Next'}
+        </button>
+      ) : (
+        <button className="btn btn-primary" onClick={finish}>
+          Finish setup
+        </button>
+      )}
+      <button className="btn btn-ghost" style={{ marginLeft: 'auto' }} onClick={finish}>
+        Skip setup
+      </button>
+    </div>
+  );
   return (
-    <Modal label="Orchevia setup" maxWidth={940}>
-      <div className="wizard">
+    <Modal label="Orchevia setup" maxWidth={940} className="wizard">
+      <div className="wizard-heading">
         <ol className="wizard-progress" aria-label="Setup steps">
           {STEPS.map((name, i) => (
             <li
@@ -1832,162 +1861,132 @@ export function OnboardingWizard({
         <h2 className="wizard-title" ref={titleRef} tabIndex={-1}>
           {STEP_TITLES[current]}
         </h2>
-
-        {current === 'Welcome' && (
-          <>
-            <p className="wizard-lead">
-              Turn a task you repeat into a workflow you can run again. Start with a local
-              example or choose AI helpers for your work.
-            </p>
-            <ul className="wizard-points">
-              <li>
-                <strong>Tell it about your work.</strong> A YouTuber, a tour leader, a
-                salon owner and a developer each get helpers and workflows that fit.
-              </li>
-              <li>
-                <strong>Use the AI you have.</strong> Claude, ChatGPT, Gemini, Copilot,
-                Cursor and more. Your provider’s limits and charges apply.
-              </li>
-              <li>
-                <strong>See what happened.</strong> Read the result and open any files the
-                workflow made in Runs.
-              </li>
-            </ul>
-            <p className="field-hint">
-              Skip any step and return from Settings whenever you like.
-            </p>
-            <button type="button" className="btn" onClick={() => go(6)}>
-              Try a sample without AI
-            </button>
-          </>
-        )}
-
-        {current === 'Your work' && (
-          <WorkStep
-            profile={profile}
-            tasksTouched={tasksTouched}
-            onChange={changeProfile}
-            scanState={scanState}
-            onScan={scan}
-          />
-        )}
-
-        {current === 'Your AI' && (
-          <AiStep
-            chosen={subscriptions}
-            onChange={(next) => {
-              setPickedSubs(next);
-              if (!next.includes(preferred)) setPreferred('');
-            }}
-          />
-        )}
-
-        {current === 'Your setup' && (
-          <SetupStep
-            profile={profile}
-            subs={subs}
-            explicitTools={pickedSubs !== null || selected !== undefined}
-            preferred={selected?.id ?? ''}
-            setPreferred={setPreferred}
-            profileAdapters={profileAdapters}
-            preset={preset}
-            recs={recs}
-            templatesPicked={templates}
-            onTemplates={textOnly ? setTextTemplates : setPickedTemplates}
-            ideasPicked={ideas}
-            onIdeas={textOnly ? setTextIdeas : setPickedIdeas}
-            result={result}
-            busy={settingUp}
-            onBusy={setSettingUp}
-            repoDir={repoDir}
-            onRepoDir={setRepoDir}
-            onResult={(next) => {
-              // Setting up again adds only what is missing: keep what the
-              // first press added in the summary and on the last step.
-              setResult((prev) =>
-                prev === null
-                  ? next
-                  : {
-                      profiles: [...prev.profiles, ...next.profiles],
-                      workflows: [...prev.workflows, ...next.workflows],
-                      problems: next.problems,
-                      drafter: next.drafter,
-                    },
-              );
-            }}
-            onEditAi={() => go(2)}
-            onEditWork={() => {
-              go(1);
-            }}
-            onMessage={onMessage}
-            apiRef={setupApi}
-          />
-        )}
-
-        {current === 'Safety' && <SafetyStep onMessage={onMessage} />}
-
-        {current === 'Apps' && (
-          <ConnectStep
-            apps={profile.apps}
-            tools={recs.tools}
-            showGitHub={developer}
-            onMessage={onMessage}
-          />
-        )}
-
-        {current === 'Ready' && (
-          <ReadyStep
-            result={result}
-            ideas={ideas}
-            onDone={complete}
-            onMessage={onMessage}
-          />
-        )}
-
-        {message !== null && (
-          <Notice
-            variant={messageVariant}
-            eventId={messageEvent}
-            onDismiss={() => setMessage(null)}
-          >
-            {message}
-          </Notice>
-        )}
-
-        <div className="wizard-nav">
-          <button
-            className="btn btn-ghost"
-            disabled={step === 0}
-            onClick={() => {
-              go(step - 1);
-            }}
-          >
-            Back
-          </button>
-          {step < STEPS.length - 1 ? (
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                if (current === 'Your setup') void leaveSetup(step + 1);
-                else go(step + 1);
-              }}
-            >
-              {step === 0 ? 'Get started' : 'Next'}
-            </button>
-          ) : (
-            <button className="btn btn-primary" onClick={finish}>
-              Finish setup
-            </button>
-          )}
-          <button
-            className="btn btn-ghost"
-            style={{ marginLeft: 'auto' }}
-            onClick={finish}
-          >
-            Skip setup
-          </button>
-        </div>
       </div>
+      {current === 'Your setup' ? (
+        <SetupStep
+          profile={profile}
+          subs={subs}
+          explicitTools={pickedSubs !== null || selected !== undefined}
+          preferred={selected?.id ?? ''}
+          setPreferred={setPreferred}
+          profileAdapters={profileAdapters}
+          presets={presets}
+          recs={recs}
+          templatesPicked={templates}
+          onTemplates={textOnly ? setTextTemplates : setPickedTemplates}
+          ideasPicked={ideas}
+          onIdeas={textOnly ? setTextIdeas : setPickedIdeas}
+          result={result}
+          busy={settingUp}
+          onBusy={setSettingUp}
+          repoDir={repoDir}
+          onRepoDir={setRepoDir}
+          onResult={(next) => {
+            // Setting up again adds only what is missing: keep what the
+            // first press added in the summary and on the last step.
+            setResult((prev) =>
+              prev === null
+                ? next
+                : {
+                    profiles: [...prev.profiles, ...next.profiles],
+                    workflows: [...prev.workflows, ...next.workflows],
+                    problems: next.problems,
+                    drafter: next.drafter,
+                  },
+            );
+          }}
+          onEditAi={() => go(2)}
+          onEditWork={() => {
+            go(1);
+          }}
+          onMessage={onMessage}
+          apiRef={setupApi}
+          footer={footer}
+        />
+      ) : (
+        <>
+          <div className="modal-body" key={current}>
+            {current === 'Welcome' && (
+              <>
+                <p className="wizard-lead">
+                  Turn a task you repeat into a workflow you can run again. Start with a
+                  local example or choose AI helpers for your work.
+                </p>
+                <ul className="wizard-points">
+                  <li>
+                    <strong>Tell it about your work.</strong> A YouTuber, a tour leader, a
+                    salon owner and a developer each get helpers and workflows that fit.
+                  </li>
+                  <li>
+                    <strong>Use the AI you have.</strong> Claude, ChatGPT, Gemini,
+                    Copilot, Cursor and more. Your provider’s limits and charges apply.
+                  </li>
+                  <li>
+                    <strong>See what happened.</strong> Read the result and open any files
+                    the workflow made in Runs.
+                  </li>
+                </ul>
+                <p className="field-hint">
+                  Skip any step and return from Settings whenever you like.
+                </p>
+                <button type="button" className="btn" onClick={() => go(6)}>
+                  Try a sample without AI
+                </button>
+              </>
+            )}
+
+            {current === 'Your work' && (
+              <WorkStep
+                profile={profile}
+                tasksTouched={tasksTouched}
+                onChange={changeProfile}
+                scanState={scanState}
+                onScan={scan}
+              />
+            )}
+
+            {current === 'Your AI' && (
+              <AiStep
+                chosen={subscriptions}
+                onChange={(next) => {
+                  setPickedSubs(next);
+                  if (!next.includes(preferred)) setPreferred('');
+                }}
+              />
+            )}
+
+            {current === 'Safety' && <SafetyStep onMessage={onMessage} />}
+
+            {current === 'Apps' && (
+              <ConnectStep
+                apps={profile.apps}
+                tools={recs.tools}
+                showGitHub={developer}
+                onMessage={onMessage}
+              />
+            )}
+
+            {current === 'Ready' && (
+              <ReadyStep
+                result={result}
+                ideas={ideas}
+                onDone={complete}
+                onMessage={onMessage}
+              />
+            )}
+          </div>
+          {footer()}
+        </>
+      )}
+      {message !== null && (
+        <Notice
+          variant={messageVariant}
+          eventId={messageEvent}
+          onDismiss={() => setMessage(null)}
+        >
+          {message}
+        </Notice>
+      )}
     </Modal>
   );
 }

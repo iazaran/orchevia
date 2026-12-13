@@ -326,10 +326,10 @@ function RunFileDialog({
       onBackdrop={onClose}
       maxWidth={960}
     >
-      <div className="run-file-dialog">
-        <h3 className="run-file-title" title={file.path}>
-          {file.relPath}
-        </h3>
+      <h3 className="modal-title" title={file.path}>
+        {file.relPath}
+      </h3>
+      <div className="modal-body">
         <p className="field-hint">
           {KIND_LABEL[file.kind]} · {formatBytes(file.size)} · changed{' '}
           <span title={file.modifiedAt}>{formatTime(file.modifiedAt)}</span>
@@ -353,41 +353,41 @@ function RunFileDialog({
             Saved a copy to <span title={saved}>{saved}</span>.
           </Notice>
         )}
-        <div className="run-file-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={saving || error !== null}
-            onClick={save}
-          >
-            {saving ? 'Saving…' : 'Save a copy'}
-          </button>
-          {canOpenFile(file.path) && (
-            <button
-              className="btn"
-              onClick={() => {
-                open(false);
-              }}
-            >
-              Open
-            </button>
-          )}
+      </div>
+      <div className="modal-footer run-file-actions">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={saving || error !== null}
+          onClick={save}
+        >
+          {saving ? 'Saving…' : 'Save a copy'}
+        </button>
+        {canOpenFile(file.path) && (
           <button
             className="btn"
             onClick={() => {
-              open(true);
+              open(false);
             }}
           >
-            <Icon name="folder" size={15} /> Show in folder
+            Open
           </button>
-          <CopyButton text={file.path} label="Copy path" className="btn btn-ghost" />
-          {preview?.text !== undefined && (
-            <CopyButton text={preview.text} label="Copy text" className="btn btn-ghost" />
-          )}
-          <button className="btn btn-ghost" onClick={onClose}>
-            Close
-          </button>
-        </div>
+        )}
+        <button
+          className="btn"
+          onClick={() => {
+            open(true);
+          }}
+        >
+          <Icon name="folder" size={15} /> Show in folder
+        </button>
+        <CopyButton text={file.path} label="Copy path" className="btn btn-ghost" />
+        {preview?.text !== undefined && (
+          <CopyButton text={preview.text} label="Copy text" className="btn btn-ghost" />
+        )}
+        <button className="btn btn-ghost" onClick={onClose}>
+          Close
+        </button>
       </div>
     </Modal>
   );

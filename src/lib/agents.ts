@@ -457,7 +457,14 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
     'claude-haiku-5-5',
     'claude-fable-5-2',
   ],
-  codex: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
+  codex: [
+    'gpt-6.3-astra',
+    'gpt-6.2-sol',
+    'gpt-6.2-astra',
+    'gpt-6.1-sol',
+    'gpt-6.1-terra',
+    'gpt-6-luna',
+  ],
   muse: [],
   antigravity: [
     'gemini-4-neon-xhigh',
@@ -724,10 +731,41 @@ function isWellKnownRole(role: string): role is WellKnownRole {
   return (WELL_KNOWN_ROLES as readonly string[]).includes(role);
 }
 
-/** How a profile reads in a picker: its name, CLI and model. */
+export function profileProviderName(profile: AgentProfile): string {
+  return profile.adapter === 'custom'
+    ? (profilePreset(profile)?.name ?? ADAPTER_LABELS.custom)
+    : ADAPTER_LABELS[profile.adapter];
+}
+
+/** The Ollama preset passes its model after "run", never as a --model flag. */
+export function profileModelName(profile: AgentProfile): string | undefined {
+  const model = profile.model?.trim();
+  if (model) return model;
+  if (profile.adapter !== 'custom' || profilePreset(profile)?.id !== 'ollama')
+    return undefined;
+  const [command, name] = profile.extraArgs;
+  return command === 'run' && name && !name.startsWith('-') ? name : undefined;
+}
+
+/** Keep model changes independent of the names used by imported workflows. */
 export function profileOptionLabel(profile: AgentProfile): string {
-  const model = (profile.model ?? '').trim();
-  return `${profile.name} (${ADAPTER_LABELS[profile.adapter]}${model === '' ? '' : ` · ${model}`})`;
+  const cli = profileProviderName(profile);
+  const model = profileModelName(profile);
+  if (profile.name.startsWith(`${cli} — `))
+    return `${profile.name} (${model || 'CLI default'})`;
+  return `${profile.name} (${cli}${model ? ` · ${model}` : ''})`;
+}
+
+/** Put the requested job first without hiding other choices or changing saved IDs. */
+export function profilesForRole(
+  profiles: readonly AgentProfile[],
+  role?: string,
+): readonly AgentProfile[] {
+  if (!role) return profiles;
+  return [
+    ...profiles.filter((p) => p.role === role),
+    ...profiles.filter((p) => p.role !== role),
+  ];
 }
 
 /** A role's label, or the role itself when it is not a well-known one. */
@@ -827,66 +865,59 @@ export function newProfileId(): string {
 }
 
 export function createDefaultProfile(adapter: AdapterKind): AgentProfile {
+  const role =
+    adapter === 'claude'
+      ? 'implementation'
+      : adapter === 'codex'
+        ? 'deepReview'
+        : undefined;
   return {
     id: newProfileId(),
-    name:
-      adapter === 'claude'
-        ? 'Claude — Maker'
-        : adapter === 'codex'
-          ? 'Codex — Thorough reviewer'
-          : ADAPTERS[adapter].name,
+    name: role ? roleProfileName(adapter, role) : ADAPTER_LABELS[adapter],
     adapter,
     ...(supportsProfileControls(adapter) ? { speed: 'normal' as const } : {}),
     extraArgs: [],
     skills: [],
     workingDirMode: 'node',
     defaultTimeoutSecs: 3600,
-    role:
-      adapter === 'claude'
-        ? 'implementation'
-        : adapter === 'codex'
-          ? 'deepReview'
-          : undefined,
+    role,
   };
 }
 
-/** What a recommended profile starts with; the user tunes it in Agents. */
-interface Recommendation {
-  adapter: AdapterKind;
-  role: WellKnownRole;
-  /** Unset: the CLI's own default model. */
-  model?: string;
-  effort?: string;
-  name?: string;
+/** Only choose models for new helpers. Other CLIs use their own configuration. */
+export function recommendedModel(adapter: AdapterKind, role: string): string | undefined {
+  if (adapter === 'codex') return 'gpt-6.3-astra';
+  if (adapter === 'gemini') return 'auto';
+  if (adapter !== 'claude') return undefined;
+  return [
+    'planning',
+    'workflowGenerator',
+    'workflowAssistance',
+    'deepReview',
+    'researcher',
+  ].includes(role)
+    ? 'fable'
+    : 'opus';
 }
 
-/**
- * One profile per kind of work the templates do, named for the work and
- * never for code alone: a Maker makes code, documents or images alike.
- * Codex is the Designer because its image tool makes real images.
- */
-const RECOMMENDATIONS: Recommendation[] = [
-  { adapter: 'claude', role: 'implementation', model: 'opus' },
-  { adapter: 'claude', role: 'fastReview', model: 'opus' },
-  { adapter: 'claude', role: 'planning', model: 'fable' },
-  { adapter: 'claude', role: 'workflowGenerator', model: 'fable' },
-  { adapter: 'claude', role: 'deepReview', model: 'fable' },
-  { adapter: 'claude', role: 'workflowAssistance', model: 'fable' },
-  { adapter: 'codex', role: 'deepReview', model: 'gpt-6.2-sol' },
-  {
-    adapter: 'claude',
-    role: 'generalPurpose',
-    name: 'Claude — General purpose',
-    model: 'opus',
-    effort: 'medium',
-  },
-  { adapter: 'claude', role: 'writer', model: 'opus' },
-  { adapter: 'claude', role: 'researcher', model: 'fable' },
-  { adapter: 'claude', role: 'analyst', model: 'opus' },
-  { adapter: 'codex', role: 'designer' },
-];
+export function createRoleProfile(adapter: AdapterKind, role: string): AgentProfile {
+  const model = recommendedModel(adapter, role);
+  return {
+    ...createDefaultProfile(adapter),
+    role,
+    name: roleProfileName(adapter, role),
+    ...(model ? { model } : {}),
+    ...(supportsProfileControls(adapter)
+      ? { effort: role === 'generalPurpose' ? 'medium' : 'high' }
+      : {}),
+  };
+}
 
-/** A profile's name for a role on a CLI: `Claude Code — Writer`. */
+/** Preview the model without creating a profile ID during render. */
+export function roleProfileLabel(adapter: AdapterKind, role: string): string {
+  return `${roleProfileName(adapter, role)} (${recommendedModel(adapter, role) ?? 'CLI default'})`;
+}
+
 export function roleProfileName(adapter: AdapterKind, role: string): string {
   return `${ADAPTER_LABELS[adapter]} — ${roleLabel(role)}`;
 }
@@ -982,13 +1013,14 @@ export function switchProfileAdapter(
   const level = form.permissionLevel ?? 'appDefault';
   const model = (form.model ?? '').trim();
   const role = (form.role ?? '').trim();
-  const generatedFor = (kind: AdapterKind): string[] => [
-    createDefaultProfile(kind).name,
-    ...(role === '' ? [] : [roleProfileName(kind, role)]),
+  const provider = profileProviderName(form);
+  const generated = [
+    provider,
+    createDefaultProfile(form.adapter).name,
+    `${provider} — ${roleLabel(role)}`,
   ];
   const plainName = form.name.trim().replace(/\s\(\d+\)$/, '');
-  const renamed =
-    options.isNew && (plainName === '' || generatedFor(form.adapter).includes(plainName));
+  const renamed = options.isNew && (plainName === '' || generated.includes(plainName));
   const next: AgentProfile = {
     ...form,
     adapter,
@@ -1004,83 +1036,25 @@ export function switchProfileAdapter(
     extraArgs: [],
   };
   if (!renamed) return next;
-  const name =
-    role === '' ? createDefaultProfile(adapter).name : roleProfileName(adapter, role);
+  const name = role === '' ? ADAPTER_LABELS[adapter] : roleProfileName(adapter, role);
   return { ...next, name: uniqueProfileName(name, options.existing, form.id) };
 }
 
-/** User-editable recommendations; existing adapter/role choices are never replaced. */
-export function recommendedProfiles(existing: AgentProfile[]): AgentProfile[] {
-  return RECOMMENDATIONS.filter(
-    (r) =>
-      !existing.some(
-        (p) =>
-          (p.adapter === r.adapter && p.role === r.role) ||
-          (r.name !== undefined && p.name === r.name),
-      ),
-  ).map((r) => ({
-    ...createDefaultProfile(r.adapter),
-    name: r.name ?? roleProfileName(r.adapter, r.role),
-    role: r.role,
-    ...(r.model === undefined ? {} : { model: r.model }),
-    effort: r.effort ?? 'high',
-  }));
-}
-
-/** The roles the setup wizard and Agents make sure some profile covers. */
-export const SUGGESTED_ROLES: readonly WellKnownRole[] = [
-  'planning',
-  'implementation',
-  'fastReview',
-  'deepReview',
-  'writer',
-  'researcher',
-  'analyst',
-  'designer',
-  'workflowGenerator',
-  'generalPurpose',
-];
-
-/**
- * The profiles to offer for the CLIs installed here: the recommendations for
- * those CLIs, then, for each suggested role still uncovered, one on the first
- * installed CLI (`fallback` when none is detected, where every
- * recommendation is offered as is). `roles` limits which roles count.
- */
+/** Every selected CLI gets its own missing roles. Never replace a saved choice. */
 export function suggestedProfiles(
-  existing: AgentProfile[],
+  existing: readonly AgentProfile[],
   installed: readonly AdapterKind[],
-  fallback: AdapterKind,
-  roles: readonly WellKnownRole[] = SUGGESTED_ROLES,
+  roles: readonly WellKnownRole[] = WELL_KNOWN_ROLES,
+  reserved = existing,
 ): AgentProfile[] {
-  const recommended = recommendedProfiles(existing).filter(
-    (p) => p.role !== undefined && roles.some((role) => role === p.role),
-  );
-  // Never a name a profile here (or an earlier suggestion) already uses.
-  const taken: Pick<AgentProfile, 'id' | 'name'>[] = [...existing];
-  const named = (list: AgentProfile[]): AgentProfile[] =>
-    list.map((p) => {
-      const unique = withUniqueName(p, taken);
-      taken.push(unique);
-      return unique;
-    });
-  if (installed.length === 0) return named(recommended);
-  const usable = recommended.filter((p) => installed.includes(p.adapter));
-  const covered = new Set(
-    [...existing, ...usable]
-      .filter((p) => installed.includes(p.adapter))
-      .map((p) => p.role),
-  );
-  const adapter = installed[0] ?? fallback;
-  for (const role of roles) {
-    if (covered.has(role)) continue;
-    usable.push({
-      ...createDefaultProfile(adapter),
-      name: roleProfileName(adapter, role),
-      role,
-    });
+  const made: AgentProfile[] = [];
+  for (const adapter of new Set(installed)) {
+    for (const role of new Set(roles)) {
+      if (existing.some((p) => p.adapter === adapter && p.role === role)) continue;
+      made.push(withUniqueName(createRoleProfile(adapter, role), [...reserved, ...made]));
+    }
   }
-  return named(usable);
+  return made;
 }
 
 /** Mirror of AgentSpeed::arguments. Speed never selects a different model. */

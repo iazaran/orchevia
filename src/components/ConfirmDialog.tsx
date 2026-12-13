@@ -66,23 +66,23 @@ export function ConfirmHost(): React.JSX.Element | null {
       }}
       maxWidth={480}
     >
-      <div>
-        <h3 style={{ marginTop: 0 }}>{opts.title}</h3>
+      <h3 className="modal-title" title={opts.title}>
+        {opts.title}
+      </h3>
+      <div className="modal-body">
         <p className="field-hint">{opts.message}</p>
-        <div
-          style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}
+      </div>
+      <div className="modal-footer">
+        <button className="btn" onClick={() => close(false)}>
+          {opts.cancelLabel ?? 'Cancel'}
+        </button>
+        <button
+          className={opts.danger === true ? 'btn btn-danger' : 'btn btn-primary'}
+          onClick={() => close(true)}
+          autoFocus
         >
-          <button className="btn" onClick={() => close(false)}>
-            {opts.cancelLabel ?? 'Cancel'}
-          </button>
-          <button
-            className={opts.danger === true ? 'btn btn-danger' : 'btn btn-primary'}
-            onClick={() => close(true)}
-            autoFocus
-          >
-            {opts.confirmLabel ?? 'Confirm'}
-          </button>
-        </div>
+          {opts.confirmLabel ?? 'Confirm'}
+        </button>
       </div>
     </Modal>
   );

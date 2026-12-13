@@ -116,6 +116,28 @@ it('edits a project command with evidence and a reusable template reference', as
     expect((await backend.getProjectMemoryContext('/project')).text).toContain('pattern'),
   );
 });
+it('lists matching reviewer roles first for each repository', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await backend.saveProjectPreference('/project', 'testCommand', 'make test', 'Verified');
+  const quick = { ...createDefaultProfile('claude'), role: 'fastReview', name: 'Quick' };
+  const thorough = createDefaultProfile('codex');
+  useAppStore.setState({
+    workflows: [],
+    preferences: await backend.listPreferences(),
+    generations: [],
+    userTemplates: [],
+    profiles: [createDefaultProfile('claude'), quick, thorough],
+  });
+  render(<MemoryView />);
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByLabelText('Saved repositories'), '/project');
+  const quickSelect = await screen.findByLabelText('Preferred quick reviewer');
+  const thoroughSelect = screen.getByLabelText('Preferred thorough reviewer');
+  expect(within(quickSelect).getAllByRole('option')[1]).toHaveValue(quick.name);
+  expect(within(thoroughSelect).getAllByRole('option')[1]).toHaveValue(thorough.name);
+});
+
 it('sets an explicit global reviewer default and rejects a suggestion', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
@@ -142,7 +164,10 @@ it('sets an explicit global reviewer default and rejects a suggestion', async ()
   });
   render(<MemoryView />);
   const user = userEvent.setup();
-  await user.selectOptions(screen.getByLabelText('Default deep reviewer'), profile.id);
+  await user.selectOptions(
+    screen.getByLabelText('Default thorough reviewer'),
+    profile.id,
+  );
   await waitFor(async () =>
     expect((await backend.roleMapDefault()).deepReview).toBe(profile.id),
   );
