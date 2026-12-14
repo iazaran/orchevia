@@ -3339,6 +3339,13 @@ details[open] > .gen-summary::after {
   margin-bottom: 3px;
 }
 
+.draft-checks .preview-checklist {
+  max-height: 12rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
 .preview-overview,
 .preview-section {
   padding: 12px 14px;
@@ -3412,12 +3419,19 @@ details[open] > .gen-summary::after {
 .generation-progress {
   display: flex;
   gap: 14px;
-  align-items: flex-start;
-  margin-top: 12px;
+  align-items: center;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  min-width: 0;
   padding: 14px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-m);
   background: color-mix(in srgb, var(--accent) 10%, var(--bg-1));
+}
+.generation-progress > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .generation-progress p {
   margin: 4px 0;
@@ -7709,7 +7723,6 @@ details[open] > .gen-summary::after {
     ),
     linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 45%, var(--bg-1)), var(--bg-1));
   box-shadow: var(--shadow-s);
-  animation: rise-in 0.4s var(--ease) both;
 }
 .settings-about-mark {
   display: grid;
@@ -7843,19 +7856,6 @@ details[open] > .gen-summary::after {
     transform 0.18s var(--ease),
     border-color 0.15s ease,
     box-shadow 0.2s ease;
-  animation: rise-in 0.35s var(--ease) both;
-}
-.app-suggestion:nth-child(2) {
-  animation-delay: 30ms;
-}
-.app-suggestion:nth-child(3) {
-  animation-delay: 60ms;
-}
-.app-suggestion:nth-child(4) {
-  animation-delay: 90ms;
-}
-.app-suggestion:nth-child(n + 5) {
-  animation-delay: 120ms;
 }
 .app-suggestion:hover {
   transform: translateY(-2px);
@@ -7985,7 +7985,6 @@ details[open] > .gen-summary::after {
       transparent 55%
     ),
     var(--bg-1);
-  animation: rise-in 0.45s var(--ease) both;
 }
 .whats-new-head {
   display: flex;
@@ -8022,16 +8021,6 @@ details[open] > .gen-summary::after {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-m);
   background: color-mix(in srgb, var(--bg-0) 55%, transparent);
-  animation: rise-in 0.4s var(--ease) both;
-}
-.whats-new-item:nth-child(2) {
-  animation-delay: 60ms;
-}
-.whats-new-item:nth-child(3) {
-  animation-delay: 120ms;
-}
-.whats-new-item:nth-child(4) {
-  animation-delay: 180ms;
 }
 .whats-new-icon {
   display: inline-grid;
@@ -8114,11 +8103,15 @@ details[open] > .gen-summary::after {
   font-size: 11px;
 }
 
-/* Motion (v0.6.1): pages fade in, the sidebar's marker grows into place and
-   cards lift a little under the pointer. Reduced motion turns all of it off
-   (see the prefers-reduced-motion rule near the top). */
+/* Animate the page once on navigation. Individual cards can change while
+   the page is open, so they share the fade and never replay an entrance. */
+.topbar > h1,
+.topbar > .topbar-sub,
+.settings-section-copy {
+  animation: reveal-detail 160ms var(--ease) both;
+}
 .view {
-  animation: view-in 0.16s ease-out both;
+  animation: view-in 160ms var(--ease) both;
 }
 @keyframes view-in {
   from {
@@ -8346,7 +8339,6 @@ details[open] > .gen-summary::after {
   .attached-details,
   .automation-risks,
   .activity-now,
-  .settings-section-copy,
   .timeline-rows details[open] > .activity-row {
     animation: reveal-detail 150ms var(--ease) both;
   }

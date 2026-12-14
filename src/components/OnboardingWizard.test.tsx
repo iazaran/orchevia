@@ -1,3 +1,4 @@
+import { codexTool } from '../test/cli-models';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -193,7 +194,7 @@ it('offers the same jobs on every chosen AI and reuses each saved role independe
   const backend = setup({
     tools: [
       { id: 'claude', displayName: 'Claude Code', installed: true },
-      { id: 'codex', displayName: 'Codex', installed: true },
+      codexTool,
       { id: 'gemini', displayName: 'Gemini CLI', installed: true },
       { id: 'cli-copilot', displayName: 'GitHub Copilot CLI', installed: true },
       { id: 'cli-ollama', displayName: 'Ollama', installed: true },

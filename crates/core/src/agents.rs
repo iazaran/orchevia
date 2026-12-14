@@ -332,6 +332,24 @@ pub enum WorkingDirMode {
 pub struct AgentEffort(pub String);
 
 impl AgentEffort {
+    pub(crate) fn descriptions(adapter: AdapterKind) -> &'static serde_json::Value {
+        static LEVELS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+        let levels = LEVELS.get_or_init(|| {
+            serde_json::from_str(include_str!("../../../src/lib/agent-effort.json"))
+                .unwrap_or_default()
+        });
+        &levels[adapter.as_str()]
+    }
+
+    /// Provider syntax allowed even when discovery is offline. A live model
+    /// can narrow the set. Never interpolate an unrecognized CLI value.
+    pub fn supports(adapter: AdapterKind, value: &str) -> bool {
+        Self::descriptions(adapter)
+            .get(value.to_ascii_lowercase())
+            .is_some()
+    }
+
+    /// Common levels for callers without a selected provider.
     pub fn allowed() -> Vec<String> {
         vec![
             "low".to_string(),
@@ -468,7 +486,7 @@ pub struct AgentProfile {
     pub executable: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Optional reasoning/effort level (low/medium/high/xhigh). When set, it
+    /// Optional native reasoning/effort level. When set, it
     /// is mapped to adapter argv; when absent, the CLI default applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
@@ -675,14 +693,65 @@ impl AgentProfile {
                 errors.push("Effort must not be blank when set.".to_string());
             } else if trimmed.len() > 24 {
                 errors.push("Effort value is too long (max 24 chars).".to_string());
-            } else if !AgentEffort::allowed()
-                .iter()
-                .any(|a| a.eq_ignore_ascii_case(trimmed))
-            {
-                errors.push("Effort must be one of: low, medium, high, xhigh.".to_string());
+            } else if !AgentEffort::supports(self.adapter, trimmed) {
+                errors.push(
+                    "This CLI does not support that effort. Choose CLI default or a listed level."
+                        .into(),
+                );
+            } else if self.extra_args.iter().enumerate().any(|(i, arg)| {
+                let flag = arg.split('=').next().unwrap_or_default();
+                match self.adapter {
+                    AdapterKind::Codex => {
+                        self.codex_config_key(i) == Some("model_reasoning_effort")
+                    }
+                    AdapterKind::Claude | AdapterKind::Antigravity => flag == "--effort",
+                    AdapterKind::Muse => flag == "--reasoning-effort",
+                    _ => false,
+                }
+            }) {
+                errors.push("Effort also appears in extra arguments. Remove the override or choose CLI default.".into());
             }
         }
         errors
+    }
+
+    /// Discovery is advisory for existing runs. Only an explicit profile
+    /// save checks the current catalog, so a refresh cannot change run argv.
+    pub fn validate_for_save(&self) -> Vec<String> {
+        let mut errors = self.validate();
+        if errors.is_empty() && self.effort.is_some() {
+            if let Some(issue) =
+                crate::tools::profile_catalog(self).and_then(|catalog| self.effort_issue(&catalog))
+            {
+                errors.push(issue);
+            }
+        }
+        errors
+    }
+
+    fn effort_issue(&self, catalog: &crate::agent_speed::ModelCatalog) -> Option<String> {
+        let effort = self.effort.as_deref()?.trim();
+        let levels = catalog
+            .model(self.model.as_deref().unwrap_or_default().trim())?
+            .efforts
+            .as_ref()?;
+        (!levels
+            .iter()
+            .any(|level| level.value.eq_ignore_ascii_case(effort)))
+        .then(|| {
+            "This model does not support that effort. Choose CLI default or a listed level.".into()
+        })
+    }
+
+    fn codex_config_key(&self, index: usize) -> Option<&str> {
+        let arg = self.extra_args.get(index)?;
+        let value = if matches!(arg.as_str(), "-c" | "--config") {
+            self.extra_args.get(index + 1)?.as_str()
+        } else {
+            arg.strip_prefix("--config=")
+                .or_else(|| arg.strip_prefix("-c").map(|v| v.trim_start_matches('=')))?
+        };
+        Some(value.split_once('=')?.0.trim().trim_matches(['"', '\'']))
     }
 
     /// Claude accepts one --settings argument. Repeating it could silently
@@ -695,19 +764,7 @@ impl AgentProfile {
             }
             match self.adapter {
                 AdapterKind::Claude => flag == "--settings",
-                AdapterKind::Codex => {
-                    let value = if matches!(arg.as_str(), "-c" | "--config") {
-                        self.extra_args.get(i + 1).map(String::as_str)
-                    } else {
-                        arg.strip_prefix("--config=")
-                            .or_else(|| arg.strip_prefix("-c").map(|v| v.trim_start_matches('=')))
-                    };
-                    value
-                        .and_then(|v| v.split_once('='))
-                        .is_some_and(|(key, _)| {
-                            key.trim().trim_matches(['"', '\'']) == "service_tier"
-                        })
-                }
+                AdapterKind::Codex => self.codex_config_key(i) == Some("service_tier"),
                 _ => false,
             }
         })
@@ -1095,6 +1152,8 @@ fn push_model_options(args: &mut Vec<String>, profile: &AgentProfile, effort: Op
         ) {
             args.push("--effort".to_string());
             args.push(effort.to_string());
+        } else if profile.adapter == AdapterKind::Muse {
+            args.extend(["--reasoning-effort".into(), effort.to_owned()]);
         } else if profile.adapter == AdapterKind::Codex {
             args.push("-c".to_string());
             args.push(format!("model_reasoning_effort=\"{effort}\""));
@@ -1225,7 +1284,7 @@ pub fn build_text_agent_command(
                 }
                 .into(),
             );
-            push_model_options(&mut args, profile, None);
+            push_model_options(&mut args, profile, effort.as_deref());
             args.extend(profile.extra_args.iter().cloned());
             args.extend(["--".into(), prompt]);
             None
@@ -2238,6 +2297,60 @@ mod tests {
             spec.args,
             ["--model", "local-model", "--no-stream", "implement this"]
         );
+    }
+
+    #[test]
+    fn native_effort_is_per_model_and_omitted_means_cli_default() {
+        let mut p = claude_profile();
+        let catalog = serde_json::from_value(serde_json::json!({"signedIn":true,"models":[{"id":"opus","label":"Opus","isDefault":true,"efforts":[{"value":"max","description":""}]}]})).unwrap();
+        p.effort = Some("high".into());
+        assert!(p.effort_issue(&catalog).is_some());
+        p.effort = Some("max".into());
+        assert!(p.effort_issue(&catalog).is_none());
+        assert!(build_agent_command(&p, "go", None)
+            .unwrap()
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--effort", "max"]));
+        p.adapter = AdapterKind::Codex;
+        p.effort = Some("persistent".into());
+        assert!(build_text_agent_command(&p, "go", None)
+            .unwrap()
+            .args
+            .windows(2)
+            .any(|pair| pair == ["-c", r#"model_reasoning_effort="persistent""#]));
+        p.adapter = AdapterKind::Muse;
+        p.effort = Some("minimal".into());
+        assert!(build_text_agent_command(&p, "go", None)
+            .unwrap()
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--reasoning-effort", "minimal"]));
+        p.adapter = AdapterKind::Gemini;
+        assert!(!p.validate().is_empty());
+        p.effort = None;
+        p.adapter = AdapterKind::Claude;
+        assert!(!build_agent_command(&p, "go", None)
+            .unwrap()
+            .args
+            .contains(&"--effort".to_string()));
+    }
+
+    #[test]
+    fn native_effort_cannot_be_silently_overridden() {
+        let mut p = claude_profile();
+        for (adapter, flag) in [
+            (AdapterKind::Claude, "--effort=low"),
+            (AdapterKind::Codex, "-cmodel_reasoning_effort=low"),
+            (AdapterKind::Muse, "--reasoning-effort=low"),
+        ] {
+            p.adapter = adapter;
+            p.extra_args = vec![flag.into()];
+            p.effort = None;
+            assert!(p.validate().is_empty());
+            p.effort = Some("high".into());
+            assert!(p.validate().iter().any(|e| e.contains("override")));
+        }
     }
 
     #[test]

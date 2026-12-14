@@ -24,8 +24,8 @@
 //! Each CLI runs with a cleared environment (only `PATH` is kept), an empty
 //! temporary home folder and a new git repository as its working directory,
 //! so no account, credential or setting of whoever runs it is read or changed.
-//! Claude Code stops before any request; signed-out Codex sends requests that
-//! fail with 401 and retries them for about 15 seconds per run.
+//! Claude Code stops at sign-in. Codex uses a loopback provider in its
+//! temporary home that returns HTTP 401 without contacting a model.
 
 use crate::agent_output::AgentOutput;
 use crate::agents::{
@@ -33,12 +33,13 @@ use crate::agents::{
     AgentProfile, PermissionLevel, WorkingDirMode,
 };
 use crate::process::{CommandSpec, ProcessGroup, ProcessResult};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 const PROMPT: &str = "Reply with the single word OK.";
-/// Signed-out Codex retries for about 15 seconds; leave room for slow runners.
+/// Leave room for slow starts on fresh runners.
 const RUN_TIMEOUT: Duration = Duration::from_secs(180);
 const ALLOWED_TOOLS: [&str; 3] = ["Edit", "Bash(git status *)", "mcp__jira"];
 
@@ -111,6 +112,8 @@ struct Output {
     stdout: String,
     stderr: String,
     timed_out: bool,
+    reached_provider: bool,
+    provider_error: Option<std::io::Error>,
 }
 
 fn level_name(level: PermissionLevel) -> &'static str {
@@ -206,12 +209,16 @@ fn invocations(adapter: AdapterKind, executable: &str, repo: &str) -> Vec<Invoca
             );
         }
     }
-    for effort in AgentEffort::allowed() {
+    for effort in AgentEffort::descriptions(adapter)
+        .as_object()
+        .expect("effort catalog for the CLI")
+        .keys()
+    {
         let profile = profile(
             adapter,
             executable,
             PermissionLevel::CliSettings,
-            Some(&effort),
+            Some(effort),
         );
         push(
             &mut list,
@@ -366,6 +373,9 @@ fn assess(
             None,
         );
     }
+    if let Some(error) = &output.provider_error {
+        return (vec![format!("local Codex provider failed: {error}")], None);
+    }
     let mut problems = Vec::new();
     if invocation.reading == Reading::Text {
         let lower = format!("{}\n{}", output.stdout, output.stderr).to_ascii_lowercase();
@@ -461,9 +471,79 @@ fn assess_version(args: &[String], output: &Output) -> Result<String, String> {
     }
 }
 
+/// Codex 0.177.4 checks for an OpenAI login before it starts a thread. Give
+/// only the disposable home a local provider so the real CLI still produces
+/// the signed-out event stream, including a resumable thread id.
+fn codex_provider(home: &Path) -> TcpListener {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind local canary provider");
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let dir = home.join(".codex");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        format!(
+            r#"model_provider = "canary"
+[model_providers.canary]
+name = "Orchevia canary"
+base_url = "http://{address}/v1"
+wire_api = "responses"
+requires_openai_auth = false
+request_max_retries = 0
+stream_max_retries = 0
+"#
+        ),
+    )
+    .unwrap();
+    listener
+}
+
+/// Poll alongside the child so no server or worker survives a timeout.
+/// Drain the request before closing to avoid resetting the connection.
+fn reject_codex_request(listener: &TcpListener) -> std::io::Result<bool> {
+    let (mut stream, _) = match listener.accept() {
+        Ok(client) => client,
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    stream.set_nonblocking(false)?; // Accepted sockets may inherit the listener's mode.
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    let turn = read_codex_request(BufReader::new(&stream).take(1024 * 1024))?;
+    stream.write_all(
+        b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    )?;
+    Ok(turn)
+}
+
+/// A model list or other metadata probe alone does not exercise a turn.
+fn read_codex_request(mut request: impl BufRead) -> std::io::Result<bool> {
+    let mut start = String::new();
+    request.read_line(&mut start)?;
+    let mut length = 0;
+    for line in request.by_ref().lines() {
+        let line = line?;
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse::<u64>().unwrap_or_default();
+            }
+        }
+    }
+    let read = std::io::copy(&mut request.take(length), &mut std::io::sink())?;
+    Ok(start.starts_with("POST /v1/responses ") && read == length && length > 0)
+}
+
 /// Run `spec` with a cleared environment (only `PATH` is kept) and `home` as
 /// its home folder, stopping its process group after `timeout`.
-fn run(spec: &CommandSpec, home: &Path, timeout: Duration) -> Output {
+fn run(
+    spec: &CommandSpec,
+    home: &Path,
+    timeout: Duration,
+    provider: Option<&TcpListener>,
+) -> Output {
     let mut command = std::process::Command::new(&spec.executable);
     command.args(&spec.args).env_clear().env("HOME", home);
     if let Some(path) = std::env::var_os("PATH") {
@@ -510,20 +590,27 @@ fn run(spec: &CommandSpec, home: &Path, timeout: Duration) -> Output {
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
     let deadline = Instant::now() + timeout;
-    let mut timed_out = false;
+    let mut output = Output::default();
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(50));
+                if let Some(listener) = provider {
+                    match reject_codex_request(listener) {
+                        Ok(turn) => output.reached_provider |= turn,
+                        Err(error) => output.provider_error = Some(error),
+                    }
+                }
+                if output.provider_error.is_none() {
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
             }
-            _ => {
-                timed_out = true;
-                group.kill();
-                let _ = child.kill();
-                break child.wait().ok();
-            }
+            _ => output.timed_out = true,
         }
+        group.kill();
+        let _ = child.kill();
+        break child.wait().ok();
     };
     // Dropping the group stops helpers left behind, which closes the pipes.
     drop(group);
@@ -536,7 +623,7 @@ fn run(spec: &CommandSpec, home: &Path, timeout: Duration) -> Output {
         code: status.and_then(|status| status.code()),
         stdout: collect(stdout),
         stderr: collect(stderr),
-        timed_out,
+        ..output
     }
 }
 
@@ -593,6 +680,7 @@ fn check_cli(adapter: AdapterKind, variable: &str) {
         },
         &home,
         Duration::from_secs(30),
+        None,
     );
     assert_eq!(init.code, Some(0), "git init failed: {}", init.stderr);
     let repo = repo.to_string_lossy().into_owned();
@@ -611,12 +699,12 @@ fn check_cli(adapter: AdapterKind, variable: &str) {
         stdin: None,
     };
     // A cold first start on a fresh runner is not what Environment sees.
-    let _ = run(&probe, &home, RUN_TIMEOUT);
+    let _ = run(&probe, &home, RUN_TIMEOUT, None);
     let mut shown_args = vec![adapter.default_executable().to_string()];
     shown_args.extend(version_args);
     let version = match assess_version(
         &shown_args,
-        &run(&probe, &home, crate::tools::VERSION_PROBE_TIMEOUT),
+        &run(&probe, &home, crate::tools::VERSION_PROBE_TIMEOUT, None),
     ) {
         Ok(version) => version,
         Err(problem) => {
@@ -631,9 +719,17 @@ fn check_cli(adapter: AdapterKind, variable: &str) {
     while index < pending.len() {
         let invocation = pending[index].clone();
         index += 1;
+        // Keep the home for resume, but never credit a previous command's pending request.
+        let provider = (adapter == AdapterKind::Codex).then(|| codex_provider(&home));
         let started = Instant::now();
-        let output = run(&invocation.spec, &home, RUN_TIMEOUT);
-        let (found, session) = assess(adapter, &invocation, &output);
+        let output = run(&invocation.spec, &home, RUN_TIMEOUT, provider.as_ref());
+        let (mut found, session) = assess(adapter, &invocation, &output);
+        if provider.is_some() && !output.reached_provider && found.is_empty() {
+            found.push(format!(
+                "did not send a turn to the local Codex provider:\n{}",
+                tail(&output.stderr)
+            ));
+        }
         let preview = CommandSpec {
             executable: adapter.default_executable().into(),
             ..invocation.spec.clone()
@@ -721,7 +817,7 @@ fn output(code: i32, stdout: &str, stderr: &str) -> Output {
         code: Some(code),
         stdout: stdout.into(),
         stderr: stderr.into(),
-        timed_out: false,
+        ..Output::default()
     }
 }
 
@@ -807,6 +903,33 @@ fn refusals_name_the_argument_and_skip_unrelated_noise() {
         ),
         ["model_reasoning_effort"]
     );
+}
+
+#[test]
+fn only_a_codex_turn_counts_as_reaching_the_provider() {
+    let metadata = b"GET /v1/models HTTP/1.1\r\n\r\n";
+    assert!(!read_codex_request(&metadata[..]).unwrap());
+    let partial = b"POST /v1/responses HTTP/1.1\r\nContent-Length: 2\r\n\r\n{";
+    assert!(!read_codex_request(&partial[..]).unwrap());
+    let turn = b"POST /v1/responses HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}";
+    let mut bytes = &turn[..];
+    assert!(read_codex_request(&mut bytes).unwrap());
+    assert!(bytes.is_empty());
+}
+
+#[test]
+fn codex_login_message_cannot_replace_events_or_hide_a_refused_flag() {
+    let mut turn = session_turn(AdapterKind::Codex, "codex", ".", None);
+    let login = "Error: Not logged in. Run `codex login` or set CODEX_API_KEY.";
+    for reading in [Reading::Events, Reading::SessionEvents] {
+        turn.reading = reading;
+        let (problems, session) = assess(AdapterKind::Codex, &turn, &output(1, "", login));
+        assert!(problems.iter().any(|p| p.contains("no final event")));
+        assert!(session.is_none());
+    }
+    let refused = format!("error: unexpected argument '--json' found\n{login}");
+    let (problems, _) = assess(AdapterKind::Codex, &turn, &output(2, "", &refused));
+    assert!(problems[0].starts_with("refused --json:"));
 }
 
 #[test]
@@ -992,8 +1115,20 @@ fn invocations_cover_every_permission_level_effort_and_output_mode() {
         && !i.spec.args.contains(&"--json".to_string())));
     // Codex offers no allowed-tools level.
     assert!(!codex.iter().any(|i| i.label.contains("allowed tools")));
-    for effort in AgentEffort::allowed() {
-        assert!(has(&claude, &["--effort", &effort]), "{effort}");
+    for effort in ["low", "medium", "high", "xhigh", "max"] {
+        assert!(has(&claude, &["--effort", effort]), "{effort}");
+    }
+    for effort in [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra",
+        "persistent",
+    ] {
         let config = format!("model_reasoning_effort=\"{effort}\"");
         assert!(has(&codex, &["-c", &config]), "{effort}");
     }

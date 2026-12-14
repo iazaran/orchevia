@@ -2156,7 +2156,7 @@ impl SqliteDb {
     // -- Agent Profiles (Milestone 2) ----------------------------------------
 
     pub fn upsert_agent_profile(&self, profile: &AgentProfile) -> DbResult<()> {
-        let errors = profile.validate();
+        let errors = profile.validate_for_save();
         if !errors.is_empty() {
             return Err(DbError::Io(format!(
                 "Invalid agent profile: {}",

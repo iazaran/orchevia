@@ -1,3 +1,4 @@
+import { codexTool, claudeTool } from '../test/cli-models';
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -10,12 +11,77 @@ import { createEmptyWorkflow, type ToolStatus } from '../lib/workflow';
 
 /** Claude Code and Codex found on this computer. */
 const FOUND_CLIS: ToolStatus[] = [
-  { id: 'claude', displayName: 'Claude Code', installed: true },
-  { id: 'codex', displayName: 'Codex', installed: true },
+  claudeTool,
+  codexTool,
   { id: 'gemini', displayName: 'Gemini CLI', installed: false },
 ];
 
 describe('provider browser', () => {
+  it('rechecks effort options when switching CLI, model and executable', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const probe = vi.spyOn(backend, 'inspectAgentExecutable').mockResolvedValue({
+      ...codexTool,
+      path: '/opt/test/codex',
+      version: '0.166.0',
+      catalog: { signedIn: true, models: codexTool.catalog?.models.slice(1) ?? [] },
+    });
+    useAppStore.setState({
+      tools: FOUND_CLIS,
+      profiles: [],
+      knownFolders: [],
+      adapters: [],
+    });
+    const user = userEvent.setup();
+    render(<AgentsView />);
+    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    const effort = screen.getByLabelText(/Effort \/ reasoning/);
+    const options = (): string[] =>
+      within(effort)
+        .getAllByRole('option')
+        .map((o) => o.textContent);
+    expect(options()).toEqual([
+      'CLI default · model default High',
+      'Low',
+      'Medium',
+      'High',
+      'Max',
+    ]);
+    await user.selectOptions(effort, 'high');
+    expect(screen.getByText('--effort high')).toBeVisible();
+    await user.selectOptions(screen.getByLabelText('Provider / CLI'), 'codex');
+    expect(effort).toHaveValue('');
+    expect(screen.queryByText('--effort high')).toBeNull();
+    expect(options()).toEqual([
+      'CLI default · model default Medium',
+      'Low',
+      'Medium',
+      'High',
+      'Extra High (xhigh)',
+      'Max',
+      'Ultra',
+      'Persistent',
+    ]);
+    await user.selectOptions(effort, 'xhigh');
+    expect(effort).toHaveValue('xhigh');
+    expect(screen.getByText('-c model_reasoning_effort="xhigh"')).toBeVisible();
+    await user.selectOptions(effort, 'high');
+    expect(effort).toHaveAccessibleDescription(
+      '-c model_reasoning_effort="high" · Depth for complex tasks',
+    );
+    await user.click(screen.getByRole('button', { name: 'gpt-6.2-sol' }));
+    expect(options()).toEqual(['CLI default', 'High · review selection', 'Low']);
+    expect(screen.queryByText('-c model_reasoning_effort="high"')).toBeNull();
+    await user.type(screen.getByLabelText(/^Executable/), '/opt/test/codex');
+    expect(probe).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole('button', { name: 'Check models with this executable' }),
+    );
+    expect(await screen.findByText(/0.166.0/)).toBeVisible();
+    expect(options()).toEqual(['CLI default', 'High · review selection', 'Low']);
+    expect(screen.queryByRole('button', { name: 'gpt-6.3-astra' })).toBeNull();
+  });
+
   it('focuses one provider, filters its profiles and keeps the selection across discovery', async () => {
     localStorage.clear();
     __setMockBackendForTests();

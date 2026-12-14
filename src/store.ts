@@ -105,6 +105,8 @@ interface AppState {
    * status that still matches the run means the cached results are final. */
   runResultStatus: Record<string, RunStatus>;
   tools: ToolStatus[];
+  /** Explicit paths checked by the user in this detection session. */
+  checkedExecutables: ToolStatus[];
   adapters: AdapterInfo[];
   profiles: AgentProfile[];
   /** App-wide agent permission level; `null` until the user chooses. */
@@ -226,6 +228,7 @@ function noticeVariant(kind: string): 'info' | 'warn' | 'error' {
   return 'warn';
 }
 
+let toolRefreshSequence = 0;
 let navigationSequence = 0;
 let runsRefreshSequence = 0;
 let workflowRefreshSequence = 0;
@@ -250,6 +253,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   runResults: {},
   runResultStatus: {},
   tools: [],
+  checkedExecutables: [],
   adapters: [],
   profiles: [],
   agentPermissionDefault: null,
@@ -445,8 +449,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   refreshTools: async () => {
     const backend = getBackend();
+    const request = ++toolRefreshSequence;
     const tools = await backend.detectTools();
-    set({ tools });
+    if (request === toolRefreshSequence) set({ tools, checkedExecutables: [] });
   },
 
   refreshWorkspaceRoot: async () => {

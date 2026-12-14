@@ -137,12 +137,39 @@ pub fn validate_workflow_cmd(
 /// registered tools. Runs on a blocking thread: never on the UI thread.
 #[tauri::command]
 pub async fn detect_tools() -> Result<Vec<ToolStatus>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+    let mut tools = tauri::async_runtime::spawn_blocking(|| {
         orchevia_core::tools::refresh_search_environment();
         discover_tools(&default_tools())
     })
     .await
-    .map_err(|e| format!("Tool detection failed to join: {e}"))
+    .map_err(|e| format!("Tool detection failed to join: {e}"))?;
+    let probes: Vec<_> = tools
+        .iter()
+        .enumerate()
+        .filter(|(_, tool)| tool.installed && AdapterKind::parse(&tool.id).is_some())
+        .map(|(index, tool)| {
+            (
+                index,
+                tauri::async_runtime::spawn(orchevia_core::agent_speed::inspect_models(
+                    tool.clone(),
+                )),
+            )
+        })
+        .collect();
+    for (index, probe) in probes {
+        if let Ok(tool) = probe.await {
+            tools[index] = tool;
+        }
+    }
+    Ok(tools)
+}
+
+#[tauri::command]
+pub async fn inspect_agent_executable(
+    adapter: AdapterKind,
+    executable: String,
+) -> Result<ToolStatus, String> {
+    orchevia_core::agent_speed::inspect_executable(adapter, executable).await
 }
 
 // -- Runs --------------------------------------------------------------------
@@ -1690,6 +1717,20 @@ pub struct GenerationPreview {
     // Same local DTO as list_mcp_servers. Compare to discovery, never to a refreshed store.
     pub mcp_sources: Vec<McpServerConfig>,
     pub step_roles: std::collections::BTreeMap<String, String>,
+    pub dependencies:
+        std::collections::BTreeMap<String, orchevia_core::generation::DraftDependencies>,
+}
+
+#[tauri::command]
+pub async fn check_draft_resources(
+    repo_dir: Option<String>,
+    resources: Vec<orchevia_core::generation::DraftResource>,
+) -> Result<Vec<&'static str>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        orchevia_core::generation::check_draft_resources(repo_dir.as_deref(), &resources)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Max generator-goal length in characters. Covers the user goal plus the
@@ -1704,6 +1745,26 @@ pub struct WorkflowAssistanceRequest {
     pub mode: orchevia_core::generation::AssistanceMode,
 }
 
+/// Every request has its own progress channel and its own cancellation flag.
+/// Remove it on all exits, including invalid goals, errors and dropped futures.
+struct GenerationGuard {
+    id: String,
+    registry: CancellationRegistry,
+    flag: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for GenerationGuard {
+    fn drop(&mut self) {
+        self.flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.registry.remove(&self.id);
+    }
+}
+
+#[tauri::command]
+pub fn cancel_generation(state: State<'_, AppState>, request_id: String) -> bool {
+    state.cancel.cancel(&format!("draft-{request_id}"))
+}
+
 #[tauri::command]
 pub async fn generate_workflow(
     state: State<'_, AppState>,
@@ -1712,7 +1773,26 @@ pub async fn generate_workflow(
     repo_dir: Option<String>,
     branch: Option<String>,
     assistance: Option<WorkflowAssistanceRequest>,
+    request_id: Option<String>,
+    progress: tauri::ipc::Channel<&'static str>,
 ) -> Result<GenerationPreview, String> {
+    let id = format!(
+        "draft-{}",
+        request_id.unwrap_or_else(|| Uuid::new_v4().to_string())
+    );
+    let guard = GenerationGuard {
+        id: id.clone(),
+        registry: state.cancel.clone(),
+        flag: state.cancel.flag_for(&id),
+    };
+    let report = |stage: &'static str| -> Result<(), String> {
+        if guard.flag.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("Generation cancelled.".into());
+        }
+        let _ = progress.send(stage);
+        Ok(())
+    };
+    report("context")?;
     if goal.trim().is_empty() {
         return Err("Describe what you want to do first.".to_string());
     }
@@ -1798,7 +1878,6 @@ pub async fn generate_workflow(
             branch: branch.clone(),
         });
     let roles = orchevia_core::workflow::well_known_roles();
-    let role_map = default_role_map(&state);
     let profiles = state.db.list_agent_profiles().map_err(|e| e.to_string())?;
     let prompt_label = |value: &str| {
         value
@@ -1814,6 +1893,10 @@ pub async fn generate_workflow(
         .map(|context| orchevia_core::memory::project_scope(&context.dir))
         .transpose()?;
     let preferences = state.db.list_preferences().map_err(|e| e.to_string())?;
+    let role_map =
+        orchevia_core::memory::resolve_role_defaults_with(&profiles, &preferences, |p| {
+            cli_available(&p.effective_executable())
+        });
     let memory_context =
         orchevia_core::memory::project_context(&preferences, memory_scope.as_deref());
     let mut profile_context =
@@ -1832,18 +1915,33 @@ pub async fn generate_workflow(
     // Probe configured MCP servers before drafting. Their actual tool names and
     // required argument keys prevent the generator from inventing Jira REST
     // credentials or an MCP method that the installed server does not expose.
+    // Arrangement preserves the entire graph. No new apps can be added, so
+    // avoid launching unrelated servers for layout-only requests.
+    let arrange = assistance
+        .as_ref()
+        .is_some_and(|a| a.mode == orchevia_core::generation::AssistanceMode::Arrange);
     let servers = state.db.list_mcp_servers().map_err(|e| e.to_string())?;
     let mut mcp_tools = std::collections::BTreeMap::new();
     // Keep the four-server bound, but overlap the waits. Collect in stable
     // order so response time does not reorder the prompt.
-    let probes: Vec<_> = servers
-        .iter()
-        .filter(|s| s.enabled)
+    let eligible = servers.iter().filter(|s| {
+        s.enabled
+            && (!arrange
+                || base.as_ref().is_some_and(|w| {
+                    w.nodes
+                        .iter()
+                        .any(|n| n.config.mcp_server_id.as_ref() == Some(&s.id))
+                }))
+    });
+    if eligible.clone().next().is_some() {
+        report("tools")?;
+    }
+    let probes: Vec<_> = eligible
         .take(4)
         .cloned()
         .map(|server| {
+            let cancel = guard.flag.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let tools = orchevia_core::mcp::list_tools(
                     &server,
                     std::time::Duration::from_secs(12),
@@ -1858,6 +1956,7 @@ pub async fn generate_workflow(
         let (server, tools) = probe
             .await
             .map_err(|e| format!("MCP discovery task failed to join: {e}"))?;
+        report("tools")?;
         let server_name = prompt_label(&server.name);
         match tools {
             Ok(tools) => {
@@ -1924,17 +2023,23 @@ pub async fn generate_workflow(
     );
     let generation_id = format!("gen-{}", uuid::Uuid::new_v4().simple());
     // Blocking CLI run on a worker thread; bounded by the profile timeout.
+    report("model")?;
+    let activity = progress.clone();
+    let cancel = guard.flag.clone();
     let output = tauri::async_runtime::spawn_blocking(move || {
-        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        orchevia_core::generation::run_generator_cli(
+        orchevia_core::generation::run_generator_observed(
             &profile,
             &prompt,
             repo_dir.as_deref(),
             &cancel,
+            &|| {
+                let _ = activity.send("output");
+            },
         )
     })
     .await
     .map_err(|e| format!("Generator task failed to join: {e}"))??;
+    report("validating")?;
     let proposal = match orchevia_core::generation::parse_proposal(&output) {
         Ok(proposal) => proposal,
         Err(e) => {
@@ -1974,6 +2079,7 @@ pub async fn generate_workflow(
             &profiles,
         )
     };
+    report("validating")?;
     match compiled {
         Ok(preview) => {
             let _ = state.db.record_generation(
@@ -2000,6 +2106,11 @@ pub async fn generate_workflow(
                 unmapped_roles: preview.unmapped_roles,
                 mcp_tools,
                 mcp_sources,
+                dependencies: proposal
+                    .nodes
+                    .iter()
+                    .map(|n| (n.key.clone(), n.config.dependencies.clone()))
+                    .collect(),
                 step_roles: proposal
                     .nodes
                     .iter()

@@ -21,13 +21,33 @@ Your CLI may send prompts and context to its provider.
   profile and explains anything that needs attention under **Setup details**.
   Use **Edit** to change the model, role or permissions, or **Plan & usage**
   to open its billing settings.
-- Choose `gpt-6.3-astra` under **Model** in a Codex profile if your CLI and
-  account support GPT-6.3 Astra. **Known models** lists suggestions. You can
-  still type a different model or leave the field blank for the CLI default.
-  Scroll through the fields and choose **Save profile** to apply changes.
+- Leave **Executable** blank for automatic detection. Orchevia compares
+  versions of built-in tools in the search path, including bundled Codex
+  installations. It checks the CLI entry point when versions compete and
+  keeps search order on ties. To pin a version, enter its full path. Choose
+  **Check models with this executable** only for a program you trust.
+- **Refresh detection** after installing a CLI or changing accounts. Codex
+  and Claude Code report model IDs, aliases and reasoning options during
+  initialization. Orchevia sends no prompt for this check. The list may
+  be cached and access may change. Use **Check setup** for a real test.
+  OpenCode and Antigravity can list model names without confirming access.
+  When no usable list is available, examples and custom names remain editable
+  and the CLI picks the default. Check Gemini CLI with `/model` and Muse
+  Code with `/models` if you want to pin a specific model.
+- **CLI default** sends no effort flag. A model default is a reference point,
+  since CLI settings can override it. Use the descriptions for that provider
+  and model to choose an explicit level. The editor shows its CLI argument.
+  For example, **Extra High (xhigh)** sends `--effort xhigh` to Claude Code
+  or `-c model_reasoning_effort="xhigh"` to Codex. Each model defines its
+  own levels and what they mean. Codex may offer `persistent` while Claude
+  Code may omit `xhigh` on an older model.
+  Review a flagged level or select **CLI default** before saving. A refresh
+  leaves existing commands unchanged. The CLI can still reject a saved choice.
+  See [Claude Code effort](https://code.claude.com/docs/en/model-config#adjust-effort-level)
+  and [Codex model catalogs](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server).
 - **+ New profile** offers the detected CLIs and **Custom CLI** for another
   executable. Switching a profile to another CLI clears the program, arguments,
-  skills and any model the new CLI does not list.
+  skills, effort and any model the new CLI does not list.
 - When several profiles take the same role, templates and generated workflows use
   one whose CLI is installed (v0.5.3); a profile you chose for a role in
   Playbooks stays chosen. Template role pickers mark a profile whose CLI is not
@@ -190,7 +210,7 @@ Command shapes (built by the adapter, never by the engine or UI):
 
 - Claude: `claude -p --output-format stream-json --verbose [--model <model>] [--effort <level>] [--settings <speed JSON>] [permission flags] [extra args…]`, prompt on stdin
 - Codex: `codex exec --json [--model <model>] [-c model_reasoning_effort="high"] [-c service_tier=<tier>] [permission flag] [extra args…] -`, prompt on stdin
-- Muse Code: `muse exec [--model <model>] [extra args…] -- <prompt>`
+- Muse Code: `muse exec [--model <model>] [--reasoning-effort <level>] [extra args…] -- <prompt>`
 - Antigravity: `agy [--model <model>] [--effort <level>] [extra args…] --output-format text --print=<prompt>`
 - Gemini CLI: `gemini [--model <model>] [extra args…] --output-format text --prompt=<prompt>`
 - OpenCode: `opencode run [--model <provider/model>] [extra args…] -- <prompt>`
@@ -208,8 +228,9 @@ non-JSON line (for example from a wrapper script) is kept in the activity log
 instead of failing the node; session-group turns stay strict. Workflow generation
 and assistance always use the text form.
 
-Optional effort maps to `--effort` for Claude and `model_reasoning_effort` for
-Codex. Custom adapters leave effort to the CLI. Selected skills are prefixed
+Optional effort maps to `--effort` for Claude and [Antigravity](https://antigravity.google/docs/cli/commands/effort/),
+`--reasoning-effort` for [Muse Code](https://dev.meta.ai/docs/muse-code/configuration/)
+and `model_reasoning_effort` for Codex. Custom adapters leave effort to the CLI. Selected skills are prefixed
 to the prompt as `/skill-name` (Claude) or `$skill-name` (Codex).
 **Check setup** sends one short prompt with the profile, in a temporary folder,
 at its effective permission level: CLI installed (and its version), signed in
@@ -455,13 +476,13 @@ drafts and templates can change as you add profiles. Use **Playbooks** to set
 a preferred profile per role. In a template or a workflow step, matching roles
 appear first and you can still select another profile.
 
-New Codex helpers specify `gpt-6.3-astra`. Claude Code helpers use `fable` for
-planning, research, thorough reviews, drafting and refining workflows, and
-`opus` for the remaining roles. Gemini CLI uses `auto`. Other tools keep
-their configured model. Model access and how aliases resolve depend on the
-CLI and account. Edit a profile to pin another model or clear **Model** to
-use the CLI default. The model is shown separately from the profile name
-so changing it preserves named workflow references.
+When the signed-in CLI lists them, the quick review and general roles
+prefer Codex Sol or Claude Sonnet. Planning, research, deep reviews and
+workflow generation prefer Codex Astra or Claude Fable. Other roles use
+the listed Codex default or prefer Claude Opus. If the CLI cannot confirm
+a signed-in list, new helpers use its own model setting. Edit **Model**
+to pin an ID independently of the profile name. Saved helpers keep their
+model and effort when you refresh.
 
 ## Profiles in imported templates
 
@@ -484,6 +505,4 @@ profile manually removes the unresolved role before autosaving.
 
 Agent nodes optionally reuse Claude/Codex context using named session groups and
 pass selected bounded outputs to other agents. See [workflow cost controls](workflow-costs.md)
-for isolation, retries, CLI constraints and measurement. The General purpose
-role uses medium effort for Claude Code and Codex. Adding helpers preserves
-existing profiles.
+for isolation, retries, CLI constraints and measurement. New helpers follow the CLI’s effort setting. Adding helpers preserves existing profiles.

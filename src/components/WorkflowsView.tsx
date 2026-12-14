@@ -1,3 +1,9 @@
+import {
+  useGenerationProgress,
+  GenerationProgress,
+  GenerationTimings,
+} from './GenerationProgress';
+import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog } from './RunControls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -168,7 +174,7 @@ function DraftStepChoice({
             {current === undefined && (
               <option value="">
                 {willCreate && drafter
-                  ? `Create ${roleProfileLabel(drafter.adapter, role ?? '')}`
+                  ? `Create ${roleProfileLabel(drafter.adapter, role ?? '', tools)}`
                   : 'Choose a profile'}
               </option>
             )}
@@ -344,7 +350,7 @@ export function WorkflowsView(): React.JSX.Element {
   const [acceptingPreview, setAcceptingPreview] = useState(false);
   const [showGoalInputs, setShowGoalInputs] = useState(false);
   const [goalInputs, setGoalInputs] = useState('');
-  const [genElapsed, setGenElapsed] = useState(0);
+  const progress = useGenerationProgress();
   const [lastGenError, setLastGenError] = useState<string | null>(null);
   const [genError, setGenError, , genErrorEvent] = useNoticeMessage('error');
 
@@ -405,6 +411,7 @@ export function WorkflowsView(): React.JSX.Element {
   };
   const resetRequest = (nextGoal = '', dir = '', branch = ''): void => {
     cancelBranchLookup();
+    progress.reset();
     setGenRepoDir(dir);
     setGenBranch(branch);
     setGoal(nextGoal);
@@ -420,6 +427,7 @@ export function WorkflowsView(): React.JSX.Element {
     if (assistanceBase) resetRequest();
     else cancelBranchLookup();
     setShowGenerator(false);
+    progress.reset();
     setAssistanceBase(null);
     setPreview(null);
     setGenError(null);
@@ -509,16 +517,7 @@ export function WorkflowsView(): React.JSX.Element {
   const [commitPrBranch, setCommitPrBranch] = useState('');
   const [commitPrError, setCommitPrError, , commitPrErrorEvent] =
     useNoticeMessage('error');
-  useEffect(() => {
-    if (!generating) return;
-    const started = Date.now();
-    const timer = setInterval(() => {
-      setGenElapsed(Math.round((Date.now() - started) / 1000));
-    }, 500);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [generating]);
+
   const refreshProfiles = useAppStore((s) => s.refreshProfiles);
 
   const { inputs: declaredInputs, problems: inputProblems } = useMemo(
@@ -930,7 +929,8 @@ export function WorkflowsView(): React.JSX.Element {
       setRepairHint('');
       setRepairRound((r) => r + 1);
     }
-    setGenElapsed(0);
+    const attempt = progress.begin();
+    let success = false;
     setGenerating(true);
     setRunMessage(null);
     setGenError(null);
@@ -944,6 +944,7 @@ export function WorkflowsView(): React.JSX.Element {
         let profileId = drafter.kind === 'profile' ? drafter.id : '';
         const existing =
           drafter.kind === 'new' ? await backend.listAgentProfiles() : profiles;
+        if (attempt.cancelled()) return;
         if (drafter.kind === 'new') {
           // A profile made for this CLI since the picker opened is used, never a second.
           profileId =
@@ -953,7 +954,7 @@ export function WorkflowsView(): React.JSX.Element {
         }
         if (profileId === '') {
           const fresh = withUniqueName(
-            createRoleProfile(drafterAdapter, drafterRole),
+            createRoleProfile(drafterAdapter, drafterRole, tools),
             existing,
           );
           const saved = await backend.saveAgentProfile(fresh);
@@ -972,6 +973,7 @@ export function WorkflowsView(): React.JSX.Element {
           );
           if (repoDir !== '') writeLocal('orchevia.genRepo.v1', repoDir);
         }
+        if (attempt.cancelled()) return;
         let savedBase: Workflow | null = null;
         if (assistanceBase !== null) {
           const state = useAppStore.getState();
@@ -985,6 +987,7 @@ export function WorkflowsView(): React.JSX.Element {
           savedBase = structuredClone(saved.definition);
           setAssistanceBase(savedBase);
         }
+        if (attempt.cancelled()) return;
         const result = await backend.generateWorkflow(
           profileId,
           fullGoal,
@@ -999,17 +1002,27 @@ export function WorkflowsView(): React.JSX.Element {
           savedBase === null
             ? undefined
             : { workflowId: savedBase.id, mode: assistanceMode },
+          attempt.control,
         );
+        if (attempt.cancelled()) return;
+        success = true;
         setPicks(new Map());
         setDraftedBy(useAppStore.getState().profiles.find((p) => p.id === profileId));
         setPreview({ ...result, mcpSources: result.mcpSources ?? servers });
       } catch (err) {
+        if (attempt.cancelled()) return;
         const mapped = explainGenerationError(errorMessage(err));
         setLastGenError(mapped);
         setGenError(mapped);
       } finally {
+        if (attempt.cancelled()) {
+          setPreview(proposal);
+          setRepairRound(repairRound);
+          setRepairHint(repairHint);
+          setLastGenError(lastGenError);
+        }
+        attempt.finish(success);
         setGenerating(false);
-        setGenElapsed(0);
       }
     })();
   };
@@ -1071,7 +1084,7 @@ export function WorkflowsView(): React.JSX.Element {
           const adapter = draftedBy?.adapter;
           if (adapter === undefined || adapter === 'custom')
             throw new Error('Choose a profile for each missing role before accepting.');
-          const fresh = withUniqueName(createRoleProfile(adapter, role), [
+          const fresh = withUniqueName(createRoleProfile(adapter, role, tools), [
             ...profiles,
             ...created,
           ]);
@@ -1766,10 +1779,9 @@ export function WorkflowsView(): React.JSX.Element {
               ) : (
                 <p className="field-hint generator-note">
                   {drafter.kind === 'new'
-                    ? `Orchevia creates ${roleProfileLabel(drafter.adapter, drafterRole)} and shows you the draft.`
+                    ? `Orchevia creates ${roleProfileLabel(drafter.adapter, drafterRole, tools)} and shows you the draft.`
                     : `${drafterProfile?.name ?? 'This profile'} drafts the workflow for you to review.`}{' '}
-                  Usually one to five minutes. Connected apps may be checked for available
-                  tools.
+                  Connected apps may be checked for available tools.
                 </p>
               )}
               <p className="field-hint generator-note">
@@ -1920,44 +1932,41 @@ export function WorkflowsView(): React.JSX.Element {
                   </div>
                 )}
               </details>
-              {generating && (
-                <div className="generation-progress" role="status" aria-live="polite">
-                  <span className="generation-spinner" aria-hidden="true" />
-                  <div>
-                    <strong>Drafting your workflow · {String(genElapsed)}s</strong>
-                    <p>
-                      {genElapsed < 30
-                        ? 'Your local AI is reading the request and available tools.'
-                        : genElapsed < 90
-                          ? 'Complex workflows can take a few minutes. The CLI is still working.'
-                          : 'Still waiting for the local CLI. You can keep this window open; the preview will appear here.'}
-                    </p>
-                    <small>
-                      Generation never starts a run. You review every step first.
-                    </small>
-                  </div>
-                </div>
+              {preview === null && !generating && (
+                <GenerationTimings history={progress.history} />
               )}
+              {preview === null &&
+                !generating &&
+                progress.history.at(-1)?.outcome === 'Cancelled' && (
+                  <p role="status">
+                    Generation cancelled. Your request is ready to retry.
+                  </p>
+                )}
               {preview === null && lastGenError !== null && repairHintField}
             </div>
             <div className="modal-footer">
+              {progress.live && (
+                <GenerationProgress
+                  attempt={progress.live}
+                  cancel={progress.cancel}
+                  problem={progress.problem}
+                />
+              )}
               {preview === null && generationError}
               {preview === null && lastGenError !== null && repairButton}
-              <button
-                className="btn btn-primary btn-generate"
-                disabled={
-                  generating || acceptingPreview || missingDrafter || checkingTools
-                }
-                onClick={() => generateFromGoal()}
-              >
-                {generating
-                  ? `Generating… ${String(genElapsed)}s`
-                  : assistanceBase === null
+              {!generating && (
+                <button
+                  className="btn btn-primary btn-generate"
+                  disabled={acceptingPreview || missingDrafter || checkingTools}
+                  onClick={() => generateFromGoal()}
+                >
+                  {assistanceBase === null
                     ? '✦ Generate'
                     : assistanceMode === 'arrange'
                       ? 'Preview arrangement'
                       : 'Preview changes'}
-              </button>
+                </button>
+              )}
             </div>
           </div>
           {preview !== null && (
@@ -1992,6 +2001,13 @@ export function WorkflowsView(): React.JSX.Element {
                     </details>
                   )}
                 </div>
+                <GenerationTimings history={progress.history} />
+                <DraftChecks
+                  preview={preview}
+                  repoDir={
+                    assistanceBase ? assistanceRepoDir(assistanceBase) : genRepoDir.trim()
+                  }
+                />
                 {preview.blocking.length > 0 && (
                   <>
                     <Notice inline variant="error">

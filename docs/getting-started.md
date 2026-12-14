@@ -12,8 +12,9 @@ where a human decision belongs.
 2. Choose **Try a sample without AI** on Welcome and **Create and open it** on
    Ready. If you already finished setup, choose **Try First Workflow** on Home,
    **Use template**, then **Create workflow**.
-3. Choose **Run**, then **Start run** to execute the local echo commands. To try
-   the routing first, choose **Dry run** instead.
+3. Choose **Run** and check the workflow name at the top of the form.
+   Choose **Start run** to execute the local echo commands. To try the routing
+   first, choose **Dry run**.
 4. Orchevia opens **Runs** at the new run. Open **Print a message** to see
    `Hello from Orchevia`, then choose **Approve & continue**. The run succeeds
    and **Finish the run** shows `Approval received`. Select **Show on canvas** to
@@ -244,11 +245,31 @@ better than a general request:
 > implement it, run this repository's test command, and request one independent
 > review. Use native Git/GitHub nodes where supported. Leave changes uncommitted.
 
+Follow context preparation, connected app checks, the CLI wait and draft
+validation in the footer. A quiet CLI may still be working. **Cancel generation**
+stops the request and keeps your text, inputs and folder. Generate again to retry.
+Expand **Generation timing** to compare stages and attempts. Times measure
+what the app observed, including transport and CLI startup.
+
 The CLI drafts a proposal. Orchevia validates and compiles it into an editable
 preview; it never runs the preview automatically. Read compiler notes and setup
 requirements, check each profile, and accept only the graph you intend to run.
 Explicit instructions such as “CLI only” override the native-node preference.
 Unsupported integration operations may need Command nodes or manual steps.
+
+Open **Files, tools and failure paths**. The preview distinguishes existing
+inputs from files created by previous steps. The desktop checks names on the
+search path and file metadata inside the chosen repository. Outside files,
+dynamic paths and uncertain dependencies need review. Check the age and
+contents of a local export even when the file exists.
+
+Changing the helper or app rechecks the preview. For example, a shell check
+for Codex may conflict with a Claude profile. Review how a first-step failure
+would be handled and whether a publishing step could still run. This simulation
+does not run commands or call tools. It explores both condition outcomes and
+leaves loops, approvals and unresolved dependencies for manual review. Scripts
+and AI responses may have other effects. You can accept a draft to edit it
+even when it needs work before unattended use.
 
 ## Reuse the parts that work
 

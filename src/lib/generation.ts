@@ -21,6 +21,13 @@ import {
   type WorkflowNode,
 } from './workflow';
 
+export type GenerationStage = 'context' | 'tools' | 'model' | 'validating';
+export type GenerationEvent = GenerationStage | 'output';
+export interface GenerationControl {
+  requestId: string;
+  onProgress: (event: GenerationEvent) => void;
+}
+
 export interface GenerationPreview {
   generationId: string;
   proposalName: string;
@@ -38,6 +45,16 @@ export interface GenerationPreview {
   mcpTools?: Record<string, string[]>;
   mcpSources?: McpServerConfig[];
   stepRoles?: Record<string, string>;
+  dependencies?: Record<
+    string,
+    {
+      requiresFiles?: string[];
+      createsFiles?: string[];
+      requiresCommands?: string[];
+      requiredTools?: string[];
+      publishes?: boolean;
+    }
+  >;
 }
 
 export type AppDiscovery = Pick<GenerationPreview, 'mcpSources' | 'mcpTools'>;

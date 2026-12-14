@@ -71,10 +71,19 @@ describe('public documentation', () => {
       expect(text).toContain(`${String(builtinTemplates().length)} built-in templates`);
   });
 
-  it('marks only the newest release as new', () => {
+  it('shows only the current release and links to earlier releases on GitHub', () => {
     const version = (
       JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
     ).version;
+    const releaseLabels = Array.from(
+      page.querySelectorAll('main .eyebrow, main summary'),
+      (label) => label.textContent.trim(),
+    ).filter((text) => /\b\d+\.\d+/.test(text));
+    expect(releaseLabels).toEqual([`New in ${version}`]);
+    const archive = page.querySelector(
+      '#new a[href="https://github.com/iazaran/orchevia/releases"]',
+    );
+    expect(archive?.textContent).toMatch(/earlier releases/i);
     const tagged = Array.from(page.querySelectorAll('.new-tag'), (tag) =>
       tag.closest('section'),
     );
@@ -334,6 +343,15 @@ describe('public page scripts', () => {
     el('#tab-runs').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     expect(el('#tab-usage').getAttribute('aria-selected')).toBe('true');
     expect(el('#panel-usage').hidden).toBe(false);
+    for (const tab of document.querySelectorAll<HTMLElement>('#tour [role="tab"]')) {
+      tab.click();
+      const panel = el('#' + required(tab.getAttribute('aria-controls'), tab.id));
+      expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
+      expect(panel.hidden).toBe(false);
+      expect(
+        document.querySelectorAll('#tour [role="tabpanel"]:not([hidden])'),
+      ).toHaveLength(1);
+    }
     // Tab moves from the tab list into the visible panel.
     for (const panel of document.querySelectorAll<HTMLElement>('[role="tabpanel"]'))
       expect(panel.tabIndex, panel.id).toBe(0);

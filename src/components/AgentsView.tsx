@@ -17,8 +17,12 @@ import {
   profileFromPreset,
   supportsProfileControls,
   supportsEffort,
-  EFFORT_LEVELS,
-  MODEL_PRESETS,
+  effortArgs,
+  effortChoices,
+  profileTool,
+  selectedModel,
+  modelSuggestions,
+  modelNotice,
   mergeModelSuggestions,
   WELL_KNOWN_ROLES,
   BUILTIN_ADAPTERS,
@@ -94,11 +98,15 @@ const ROLE_PREFERENCE_FIELDS: Partial<Record<string, string>> = {
 };
 
 /** A new profile for a CLI, named apart from the profiles already here. */
-function emptyForm(adapter: AdapterKind, existing: AgentProfile[]): AgentProfile {
+function emptyForm(
+  adapter: AdapterKind,
+  existing: AgentProfile[],
+  tools: ToolStatus[],
+): AgentProfile {
   const base = createDefaultProfile(adapter);
   if (adapter === 'custom') return withUniqueName(base, existing);
   return withUniqueName(
-    createRoleProfile(adapter, base.role ?? 'generalPurpose'),
+    createRoleProfile(adapter, base.role ?? 'generalPurpose', tools),
     existing,
   );
 }
@@ -135,6 +143,7 @@ export function AgentsView(): React.JSX.Element {
   const setView = useAppStore((s) => s.setView);
   const setPendingSettingsSection = useAppStore((s) => s.setPendingSettingsSection);
   const tools = useAppStore((s) => s.tools);
+  const checkedExecutables = useAppStore((s) => s.checkedExecutables);
   const knownFolders = useAppStore((s) => s.knownFolders);
   const refreshProfiles = useAppStore((s) => s.refreshProfiles);
   const refreshTools = useAppStore((s) => s.refreshTools);
@@ -202,6 +211,7 @@ export function AgentsView(): React.JSX.Element {
         : emptyForm(
             selectedKind === 'custom' ? 'custom' : (selectedKind as AdapterKind),
             profiles,
+            tools,
           ),
     );
     setMessage(null);
@@ -221,6 +231,7 @@ export function AgentsView(): React.JSX.Element {
           .filter((p) => !target || target === `preset:${p.id}`)
           .map((p) => profileFromPreset(p, tools)),
         profiles,
+        tools,
       ),
     [profiles, tools, installedAgents, installedPresets, target],
   );
@@ -435,7 +446,7 @@ export function AgentsView(): React.JSX.Element {
       install: AGENT_INSTALL[id],
       signIn: AGENT_SIGN_IN[id],
       profiles: [],
-      create: () => emptyForm(id, profiles),
+      create: () => emptyForm(id, profiles, tools),
       ...(tool === undefined ? {} : { tool }),
     });
   }
@@ -561,6 +572,11 @@ export function AgentsView(): React.JSX.Element {
     const missing = missingProfile(p);
     const model = profileModelName(p) ?? 'CLI default';
     const check = setupState(p);
+    const cli = profileTool(
+      p,
+      p.executable?.trim() ? [...checkedExecutables, ...tools] : tools,
+    );
+    const issue = validateProfile(p, cli?.catalog)[0] ?? modelNotice(p, cli?.catalog);
     const count = workflowUse.get(p.id) ?? 0;
     return (
       <section className="profile-card agent-profile-row" key={p.id} aria-label={p.name}>
@@ -620,6 +636,7 @@ export function AgentsView(): React.JSX.Element {
             </button>
           </div>
         </div>
+        {issue && !missing && <p className="field-hint">{issue}</p>}
         <details className="agent-check-details provider-profile-details">
           <summary>Profile details</summary>
           <dl className="profile-facts">
@@ -637,7 +654,9 @@ export function AgentsView(): React.JSX.Element {
             )}
             <div>
               <dt>Executable</dt>
-              <dd title={effectiveExecutable(p)}>{effectiveExecutable(p)}</dd>
+              <dd title={cli?.path ?? effectiveExecutable(p)}>
+                {cli?.path ?? effectiveExecutable(p)} {cli?.version}
+              </dd>
             </div>
             <div>
               <dt>Effort</dt>
@@ -1112,6 +1131,9 @@ function ModelCatalog({
   onRemove: (adapter: AdapterKind, name: string) => void;
 }): React.JSX.Element {
   const [drafts, setDrafts] = useState<Partial<Record<AdapterKind, string>>>({});
+  const tools = useAppStore((s) => s.tools);
+  const catalog = (id: AdapterKind): ToolStatus['catalog'] =>
+    tools.find((t) => t.id === id && t.installed)?.catalog;
   const submit = (adapter: AdapterKind): void => {
     onAdd(adapter, drafts[adapter] ?? '');
     setDrafts((prev) => ({ ...prev, [adapter]: '' }));
@@ -1126,15 +1148,25 @@ function ModelCatalog({
         {ADAPTER_KINDS.map((adapter) => (
           <div key={adapter} className="tool-card">
             <h3 style={{ margin: 0 }}>{ADAPTER_LABELS[adapter]}</h3>
+            <p className="field-hint">
+              {catalog(adapter)?.signedIn
+                ? 'From the signed-in CLI'
+                : catalog(adapter)?.models.length
+                  ? 'CLI list · access unverified'
+                  : 'Examples · access unverified'}
+            </p>
             <div
               style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '8px 0' }}
               aria-label={`Known ${ADAPTER_LABELS[adapter]} models`}
             >
-              {MODEL_PRESETS[adapter].map((m) => (
+              {modelSuggestions(adapter, catalog(adapter)).map((m) => (
                 <span
                   key={m}
                   className="status-pill status-cancelled"
-                  title="Built-in suggestion"
+                  title={
+                    catalog(adapter)?.models.find((model) => model.id === m)?.label ??
+                    'Example model'
+                  }
                 >
                   {m}
                 </span>
@@ -1156,7 +1188,7 @@ function ModelCatalog({
                   />
                 </span>
               ))}
-              {MODEL_PRESETS[adapter].length === 0 &&
+              {modelSuggestions(adapter, catalog(adapter)).length === 0 &&
                 (customModels[adapter] ?? []).length === 0 && (
                   <span className="field-hint">
                     No suggestions — type any model name.
@@ -1327,17 +1359,57 @@ function ProfileEditor({
     generation.current++;
     setVerification(null);
   };
-  const errors = validateProfile(form);
+  const checkedExecutables = useAppStore((s) => s.checkedExecutables);
+  const [checking, setChecking] = useState(false);
+  const [probeError, setProbeError] = useState('');
+  const probe = useRef(0);
+  const path = form.executable?.trim();
+  const inspectPath = (): void => {
+    if (!path) return;
+    const id = ++probe.current;
+    setChecking(true);
+    const others = checkedExecutables.filter(
+      (t) => t.path !== path || t.id !== form.adapter,
+    );
+    useAppStore.setState({ checkedExecutables: others });
+    setProbeError('');
+    void getBackend()
+      .inspectAgentExecutable(form.adapter, path)
+      .then((result) => {
+        if (probe.current === id && tools === useAppStore.getState().tools)
+          useAppStore.setState({ checkedExecutables: [result, ...others].slice(0, 32) });
+      })
+      .catch((error: unknown) => {
+        if (probe.current === id) setProbeError(errorMessage(error));
+      })
+      .finally(() => {
+        if (probe.current === id) setChecking(false);
+      });
+  };
+  const cli = profileTool(form, path ? [...checkedExecutables, ...tools] : tools);
+  const catalog = cli?.catalog;
+  const model = selectedModel(form, catalog);
+  const levels = effortChoices(form, catalog);
+  const currentEffort = form.effort?.trim().toLowerCase() ?? '';
+  const unsupported = !!currentEffort && !levels.some((e) => e.value === currentEffort);
+  const notice = modelNotice(form, catalog);
+  const errors = validateProfile(form, catalog);
   if (form.speed === 'fast' && !fastAvailable)
     errors.push('Check Fast availability for this model and account or choose Normal.');
   const validation = useSubmitValidation(errors);
   const suggestions = mergeModelSuggestions(
-    MODEL_PRESETS[form.adapter],
+    modelSuggestions(form.adapter, catalog),
     customModels[form.adapter] ?? [],
   );
   const set = (patch: Partial<AgentProfile>): void => {
     const changedModel = 'model' in patch && patch.model !== form.model;
     if (changedModel || 'executable' in patch || 'extraArgs' in patch) invalidateSpeed();
+    if ('executable' in patch) {
+      probe.current++;
+      setChecking(false);
+
+      setProbeError('');
+    }
     setForm((f) => ({
       ...f,
       ...patch,
@@ -1389,16 +1461,23 @@ function ProfileEditor({
             onChange={(e) => {
               const adapter = e.target.value as AdapterKind;
               invalidateSpeed();
+              probe.current++;
+
+              setChecking(false);
+              setProbeError('');
               const next = switchProfileAdapter(form, adapter, {
                 isNew: isNew && !nameEdited.current,
                 knownModels: mergeModelSuggestions(
-                  MODEL_PRESETS[adapter],
+                  modelSuggestions(
+                    adapter,
+                    tools.find((t) => t.id === adapter && t.installed)?.catalog,
+                  ),
                   customModels[adapter] ?? [],
                 ),
                 existing: profiles,
               });
               if (isNew && !modelEdited.current && next.role)
-                next.model = recommendedModel(adapter, next.role);
+                next.model = recommendedModel(adapter, next.role, tools);
               setForm(next);
             }}
           >
@@ -1450,9 +1529,11 @@ function ProfileEditor({
                       ),
                     }
                   : {}),
-                ...(isNew && !modelEdited.current
+                ...(isNew && !modelEdited.current && !path
                   ? {
-                      model: role ? recommendedModel(form.adapter, role) : undefined,
+                      model: role
+                        ? recommendedModel(form.adapter, role, tools)
+                        : undefined,
                     }
                   : {}),
               });
@@ -1514,6 +1595,22 @@ function ProfileEditor({
               '/home/user/.local/bin/aichat'
             }
           />
+          {cli?.path && (
+            <span className="field-hint cli-path">
+              {cli.path} · {cli.version ?? 'Version unknown'}
+            </span>
+          )}
+          {path && form.adapter !== 'custom' && (
+            <button
+              type="button"
+              className="btn"
+              disabled={checking}
+              onClick={inspectPath}
+            >
+              {checking ? 'Checking CLI…' : 'Check models with this executable'}
+            </button>
+          )}
+          {probeError && <span className="draft-warning">{probeError}</span>}
         </div>
         <div className="field">
           <label className="field-label" htmlFor="prof-model">
@@ -1544,6 +1641,7 @@ function ProfileEditor({
           {suggestions.length > 0 && (
             <div
               style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}
+              className="model-choices"
               aria-label="Suggested models"
             >
               {suggestions.map((m) => (
@@ -1562,10 +1660,14 @@ function ProfileEditor({
               ))}
             </div>
           )}
+          {model && (
+            <span className="field-hint">
+              {model.label} {model.resolved} · CLI list
+            </span>
+          )}
+          {notice && <span className="field-hint">{notice}</span>}
           <span className="field-hint">
-            Suggestions only — type any model your CLI accepts (names evolve; check{' '}
-            <code>{effectiveExecutable(form) || 'your CLI'} --help</code> for the current
-            list). Blank means the CLI default.
+            Blank uses the CLI default. You can also enter a model ID.
           </span>
         </div>
         <div className="field">
@@ -1574,25 +1676,57 @@ function ProfileEditor({
           </label>
           <select
             id="prof-effort"
-            disabled={!supportsEffort(form.adapter)}
+            aria-describedby="prof-effort-hint"
+            disabled={!currentEffort && (!supportsEffort(form.adapter) || !levels.length)}
             className="input"
-            value={(form.effort ?? '').toLowerCase()}
+            value={currentEffort}
             onChange={(e) => {
               set({ effort: e.target.value === '' ? undefined : e.target.value });
             }}
           >
-            <option value="">— CLI default —</option>
-            {EFFORT_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {level}
+            <option value="">
+              CLI default
+              {model?.defaultEffort
+                ? ' · model default ' +
+                  effortLabel({ adapter: form.adapter, effort: model.defaultEffort })
+                : ''}
+            </option>
+            {unsupported && (
+              <option value={currentEffort}>
+                {effortLabel(form)} · review selection
+              </option>
+            )}
+            {levels.map((level) => (
+              <option key={level.value} value={level.value}>
+                {level.label}
               </option>
             ))}
           </select>
-          <span className="field-hint">
-            {supportsEffort(form.adapter)
-              ? 'Higher effort usually means slower, more thorough runs.'
-              : 'Set reasoning effort in this CLI’s own configuration.'}
+          <span className="field-hint" id="prof-effort-hint">
+            {currentEffort && !unsupported && (
+              <>
+                <code>{effortArgs(form).join(' ')}</code> ·{' '}
+              </>
+            )}
+            {unsupported
+              ? 'Review the saved effort for this model. Choose a supported level or CLI default.'
+              : !supportsEffort(form.adapter) || model?.efforts?.length === 0
+                ? 'This CLI or model has no effort control.'
+                : model?.efforts === undefined
+                  ? 'Model-specific effort is unverified. Check the CLI before use.'
+                  : (levels.find((level) => level.value === currentEffort)?.description ??
+                    'CLI default sends no effort flag. CLI settings may override the model default.')}
           </span>
+          {levels.length > 0 && (
+            <details className="field-hint">
+              <summary>{ADAPTER_LABELS[form.adapter]} effort levels</summary>
+              {levels.map((level) => (
+                <div key={level.value}>
+                  <strong>{level.label}</strong> · {level.description}
+                </div>
+              ))}
+            </details>
+          )}
         </div>
         {supportsProfileControls(form.adapter) && (
           <div className="field">
@@ -1832,7 +1966,7 @@ function ProfileEditor({
         <FormError error={validation.error} />
         <button
           className="btn btn-primary"
-          disabled={saving}
+          disabled={saving || checking}
           onClick={() => validation.attempt(() => onSave(form, invalidateSpeed))}
         >
           {saving ? 'Saving…' : 'Save profile'}

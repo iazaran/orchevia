@@ -146,7 +146,7 @@ fn main() {
                 // automation can start CLIs. Lookups made meanwhile use the
                 // fallback PATH; tool detection waits for this resolution.
                 let _ = tauri::async_runtime::spawn_blocking(
-                    orchevia_core::tools::refresh_search_environment,
+                    || {orchevia_core::tools::refresh_search_environment();orchevia_core::tools::prefer_installed_agents();},
                 )
                 .await;
                 let scheduler = orchevia_core::scheduler::Scheduler::new(scheduler_db);
@@ -255,6 +255,7 @@ fn main() {
             commands::delete_workflow,
             commands::validate_workflow_cmd,
             commands::detect_tools,
+            commands::inspect_agent_executable,
             commands::run_workflow,
             commands::preview_recovery,
             commands::recover_run,
@@ -342,6 +343,8 @@ fn main() {
             commands::import_template,
             commands::instantiate_template,
             commands::generate_workflow,
+            commands::cancel_generation,
+            commands::check_draft_resources,
             commands::mark_generation_status,
             commands::list_generations,
             commands::get_project_memory_context,

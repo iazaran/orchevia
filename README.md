@@ -112,10 +112,11 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.7.6:** Scroll long forms without losing the title, close button or
-save controls. In [AI agents](./docs/agents.md#recommended-setup),
-add the same jobs on every tool and choose which Planner or Analyst to use.
-New Codex profiles start with GPT-6.3 Astra.
+**New in 0.8.0:** [Refresh AI agents](./docs/agents.md#how-orchevia-finds-local-ai-clis)
+to compare installed CLIs, models and reasoning levels.
+[Follow a draft](./docs/getting-started.md#draft-a-workflow-from-a-goal) through
+a long wait, cancel and retry, then review required files, tools and recovery
+routes before scheduling it.
 
 **In 0.7.5:** Follow a run in [Activity](./docs/execution.md#timeline-spend-and-usage-pauses),
 compare parallel steps in **Timing** and [save the files a workflow returns](./docs/getting-started.md#work-beyond-code).

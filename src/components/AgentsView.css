@@ -1,3 +1,13 @@
+.cli-path {
+  overflow-wrap: anywhere;
+}
+
+.model-choices {
+  max-height: 8rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .provider-catalog,
 .agent-profile-editor {
   container-type: inline-size;

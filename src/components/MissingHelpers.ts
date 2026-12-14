@@ -64,7 +64,9 @@ export async function offerMissingHelpers(text: string): Promise<string[]> {
   const existing = [...useAppStore.getState().profiles];
   const created: string[] = [];
   for (const helper of needed) {
-    const saved = await backend.saveAgentProfile(helperProfile(helper, existing));
+    const saved = await backend.saveAgentProfile(
+      helperProfile(helper, existing, useAppStore.getState().tools),
+    );
     existing.push(saved);
     created.push(saved.name);
   }

@@ -1,3 +1,4 @@
+import type { DraftResource, ResourceState } from './draft-review';
 import {
   validateRunOptions,
   recoveryPlan,
@@ -150,11 +151,13 @@ import {
   effectiveExecutable,
   referencedVariables,
   validateProfile,
+  profileTool,
   permissionArgs,
   parsePermissionDefault,
   readPermissionDefault,
   resolveForRun,
   browserArgs,
+  effortArgs,
   speedArgs,
   speedIssue,
   PERMISSION_DEFAULT_SETTING,
@@ -189,6 +192,8 @@ import {
 import type {
   EditObservation,
   GenerationPreview,
+  GenerationControl,
+  GenerationEvent,
   WorkflowAssistance,
   InstantiationPreview,
   Preference,
@@ -275,6 +280,11 @@ export interface Backend {
   deleteWorkflow(id: string): Promise<boolean>;
   validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
   detectTools(): Promise<ToolStatus[]>;
+  checkDraftResources(
+    repoDir: string,
+    resources: DraftResource[],
+  ): Promise<ResourceState[]>;
+  inspectAgentExecutable(adapter: AdapterKind, executable: string): Promise<ToolStatus>;
   runWorkflow(
     workflowId: string,
     inputs?: Record<string, string>,
@@ -455,7 +465,9 @@ export interface Backend {
     goal: string,
     repo?: { dir?: string; branch?: string },
     assistance?: WorkflowAssistance,
+    control?: GenerationControl,
   ): Promise<GenerationPreview>;
+  cancelGeneration(requestId: string): Promise<boolean>;
   markGenerationStatus(id: string, status: string): Promise<void>;
   listGenerations(limit?: number): Promise<StoredGeneration[]>;
   getProjectMemoryContext(repoDir?: string): Promise<ProjectMemoryContext>;
@@ -547,8 +559,17 @@ class TauriBackend implements Backend {
   validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]> {
     return this.invoke('validate_workflow_cmd', { workflow });
   }
+  checkDraftResources(
+    repoDir: string,
+    resources: DraftResource[],
+  ): Promise<ResourceState[]> {
+    return this.invoke('check_draft_resources', { repoDir, resources });
+  }
   detectTools(): Promise<ToolStatus[]> {
     return this.invoke('detect_tools');
+  }
+  inspectAgentExecutable(adapter: AdapterKind, executable: string): Promise<ToolStatus> {
+    return this.invoke('inspect_agent_executable', { adapter, executable });
   }
   runWorkflow(
     workflowId: string,
@@ -876,13 +897,22 @@ class TauriBackend implements Backend {
   ): Promise<InstantiationPreview> {
     return this.invoke('instantiate_template', { id, builtin, roleMap });
   }
-  generateWorkflow(
+  cancelGeneration(requestId: string): Promise<boolean> {
+    return this.invoke('cancel_generation', { requestId });
+  }
+  async generateWorkflow(
     profileId: string,
     goal: string,
     repo?: { dir?: string; branch?: string },
     assistance?: WorkflowAssistance,
+    control?: GenerationControl,
   ): Promise<GenerationPreview> {
+    const { Channel } = await import('@tauri-apps/api/core');
+    const progress = new Channel<GenerationEvent>();
+    if (control) progress.onmessage = control.onProgress;
     return this.invoke('generate_workflow', {
+      requestId: control?.requestId ?? null,
+      progress,
       profileId,
       goal,
       repoDir: repo?.dir ?? null,
@@ -1325,6 +1355,32 @@ class MockBackend implements Backend {
     return validateWorkflowLocal(workflow);
   }
 
+  async inspectAgentExecutable(
+    adapter: AdapterKind,
+    executable: string,
+  ): Promise<ToolStatus> {
+    const tool = (await this.detectTools()).find(
+      (t) => t.id === adapter && t.installed && t.path === executable,
+    );
+    if (!tool)
+      throw new Error('Executable not found. Check the full path and try again.');
+    return tool;
+  }
+  async checkDraftResources(
+    _repoDir: string,
+    resources: DraftResource[],
+  ): Promise<ResourceState[]> {
+    if (resources.length > 512)
+      throw new Error('Too many dependencies to verify. Review the draft manually.');
+    const tools = await this.detectTools();
+    return resources.map((r) => {
+      const tool =
+        r.kind === 'tool'
+          ? tools.find((t) => t.id === r.name || t.path === r.name)
+          : undefined;
+      return !tool ? 'unverified' : tool.installed ? 'found' : 'missing';
+    });
+  }
   async detectTools(): Promise<ToolStatus[]> {
     return [
       {
@@ -3716,7 +3772,10 @@ class MockBackend implements Backend {
   }
 
   async saveAgentProfile(profile: AgentProfile): Promise<AgentProfile> {
-    const errors = validateProfile(profile);
+    const errors = validateProfile(
+      profile,
+      profileTool(profile, await this.detectTools())?.catalog,
+    );
     if (errors.length > 0) throw new Error(`Invalid agent profile: ${errors.join('; ')}`);
     if (profile.speed === 'fast')
       await this.verifyAgentSpeed(profile.adapter, profile.model?.trim() ?? '');
@@ -3768,6 +3827,8 @@ class MockBackend implements Backend {
     const stored = this.profiles.get(profileId);
     if (stored === undefined) throw new Error(`Unknown Agent Profile '${profileId}'.`);
     const profile = resolveForRun(stored, this.permissionDefault(), this.abilities());
+    const error = validateProfile(profile)[0];
+    if (error) throw new Error(error);
     const speedError = speedIssue(profile);
     if (speedError !== null) throw new Error(speedError);
     const exe = effectiveExecutable(profile);
@@ -3814,16 +3875,12 @@ class MockBackend implements Backend {
     if ((profile.model ?? '').trim() !== '') {
       args.push('--model', (profile.model ?? '').trim());
     }
-    const effort = (profile.effort ?? '').trim().toLowerCase();
-    if (
-      effort !== '' &&
-      (profile.adapter === 'claude' || profile.adapter === 'antigravity')
-    )
-      args.push('--effort', effort);
-    if (effort !== '' && profile.adapter === 'codex') {
-      args.push('-c', `model_reasoning_effort="${effort}"`);
-    }
-    args.push(...speedArgs(profile), ...permissionArgs(profile), ...browserArgs(profile));
+    args.push(
+      ...effortArgs(profile),
+      ...speedArgs(profile),
+      ...permissionArgs(profile),
+      ...browserArgs(profile),
+    );
     if (profile.adapter === 'codex' && !structured) args.push('-');
     args.push(...profile.extraArgs);
     if (profile.adapter === 'codex' && structured) args.push('-');
@@ -4408,7 +4465,16 @@ class MockBackend implements Backend {
     return freshSessionSteps.length > 0 ? { ...preview, freshSessionSteps } : preview;
   }
 
-  async generateWorkflow(): Promise<GenerationPreview> {
+  async cancelGeneration(_requestId: string): Promise<boolean> {
+    return false;
+  }
+  async generateWorkflow(
+    _profileId: string,
+    _goal: string,
+    _repo?: { dir?: string; branch?: string },
+    _assistance?: WorkflowAssistance,
+    _control?: GenerationControl,
+  ): Promise<GenerationPreview> {
     this.automationUnsupported();
   }
 

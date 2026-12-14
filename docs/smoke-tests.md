@@ -198,6 +198,26 @@ naming a helper you do not have (for example `"profileName": "Claude Code — An
 into **Edit as JSON** and save: it offers to create the helper, and the workflow saves
 either way.
 
+**Navigation and run forms (v0.8.0).** Open **Run** and **Dry run** for a
+workflow with no inputs. Check its name in the heading. Switch modes and
+repeat with a long name and enough inputs to scroll. The title and buttons
+stay in view. Delete a saved template partway down the library and again
+at the bottom. The page should move only as far as a shorter list requires.
+Check that titles enter together with the page and that reduced motion
+disables both effects.
+
+**AI profiles and generation (v0.8.0).** Try two Codex installations with
+different models. Refresh detection, check the chosen version, then pin the
+older path. Recheck after changing accounts. Compare Claude and Codex effort
+lists and command previews. Verify that choosing CLI default omits the flag.
+Reopen a saved profile with an unavailable level and confirm it stays visible.
+
+Draft a workflow that reads an old export and checks for a different CLI.
+Switch helpers and verify the warning updates. Test first-agent failure with
+no recovery, with a safe recovery and with a route to publishing. Preview
+must never run any of those steps. Simulate a silent six-minute wait and
+cancel from the footer at 960 × 600. Retry and compare attempt timings.
+
 **Dialog layout (v0.7.6).** At 960 × 600 and at desktop width, switch through
 all seven Settings tabs. Scroll each page and check the gap between its heading
 and content. On a scrolled **AI agents** page, edit a profile. The dimmed
@@ -259,8 +279,8 @@ bash scripts/verify-linux-app.sh target/release/bundle
 # macOS signature and launch check
 bash scripts/verify-macos-app.sh target/aarch64-apple-darwin/release/bundle --launch
 
-# CLI canary against installed copies (empty home folder, cleared environment;
-# signed-out Codex retries failing requests for about 15 s per command)
+# CLI canary against installed copies with temporary homes and no credentials.
+# Codex needs a free loopback port for the test provider's HTTP 401 response.
 ORCHEVIA_CANARY_CLAUDE=$(command -v claude) ORCHEVIA_CANARY_CODEX=$(command -v codex) \
   cargo test -p orchevia-core --lib cli_canary -- --ignored --nocapture
 ```

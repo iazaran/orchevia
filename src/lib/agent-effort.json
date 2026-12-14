@@ -1,0 +1,37 @@
+{
+  "claude": {
+    "low": "Quick feedback on a small change",
+    "medium": "Scoped day-to-day engineering",
+    "high": "Check the work and explore edge cases",
+    "xhigh": "Deeper reasoning with more token use",
+    "max": "Deepest reasoning for hard problems, with diminishing returns"
+  },
+  "codex": {
+    "none": "No reasoning",
+    "minimal": "Minimal reasoning",
+    "low": "Faster responses with lighter reasoning",
+    "medium": "Balance speed and reasoning depth",
+    "high": "Greater depth for complex problems",
+    "xhigh": "Extra depth for complex problems",
+    "max": "Maximum depth for the hardest problems",
+    "ultra": "Maximum reasoning with automatic task delegation",
+    "persistent": "Keep working on long-running tasks"
+  },
+  "antigravity": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "xhigh": "Extra high",
+    "max": "Maximum"
+  },
+  "muse": {
+    "none": "No reasoning",
+    "minimal": "Minimal reasoning",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High (model default)",
+    "xhigh": "Extra high",
+    "max": "Maximum",
+    "ultra": "Ultra"
+  }
+}
