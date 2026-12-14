@@ -137,12 +137,17 @@ refresh from installation. No host dependency installation is skipped on cache h
 Every Monday, and on manual dispatch, an Ubuntu job installs the newest Claude Code
 and Codex from npm and runs the ignored `cli_canary` checks in `orchevia-core`.
 They build every command Orchevia sends those CLIs with the engine's own builders,
-run each signed out with an empty home folder and a cleared environment, and fail
-when a flag is refused or ignored, when `--version` stops showing a version, or
-when Orchevia's decoder cannot read the structured output (including a resumed
-session keeping its id). Failures name the CLI version, the command and the flag,
-as annotations on the run. The job uses no secrets and restores `main`'s core cache
-without saving one. Run it locally with the command in the
+run each signed out with a temporary home folder and a cleared environment, and
+check every effort level in the provider catalog. Claude Code stops at sign-in.
+Codex 0.177.4 checks for a login before emitting events, so its temporary
+configuration points to a loopback provider that returns HTTP 401. Each Codex
+turn must reach that provider. The CLI still generates the JSON and session IDs.
+
+The checks fail when a flag is refused or ignored, when `--version` stops showing
+a version, or when Orchevia's decoder cannot read the structured output
+(including a resumed session keeping its ID). Failures name the CLI version, the
+command and the flag in annotations on the run. The job uses no secrets and
+restores `main`'s core cache without saving one. Run it locally with the command in the
 [smoke-test matrix](./smoke-tests.md#running-the-automated-checks-locally).
 
 ## Releases (`.github/workflows/release.yml`)

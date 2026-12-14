@@ -27,6 +27,11 @@ All notable changes are recorded here, following
 - Generation reuses profile and preference reads, omits empty profile
   metadata and skips unrelated app checks when rearranging an existing graph.
 
+### Fixed
+
+- The weekly CLI canary checks Codex events and session resume again after
+  Codex 0.177.4 began stopping at sign-in.
+
 ## [0.7.6] - 2026-12-13
 
 ### Added

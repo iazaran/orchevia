@@ -11,6 +11,13 @@
   Use provider-specific effort syntax and the selected model's levels.
   Keep unverified options labeled and never rewrite saved profiles.
 
+## CLI canary
+
+- Exercise each provider's effort values with the same command builders used
+  by the desktop app. Run Codex against a temporary local HTTP 401 response
+  so the CLI emits events while signed out. Require a real session ID on the
+  first turn and the same ID on resume.
+
 ## Generation
 
 - Carry optional dependency hints on proposals. Review assignments using

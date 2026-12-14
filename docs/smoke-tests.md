@@ -271,8 +271,8 @@ bash scripts/verify-linux-app.sh target/release/bundle
 # macOS signature and launch check
 bash scripts/verify-macos-app.sh target/aarch64-apple-darwin/release/bundle --launch
 
-# CLI canary against installed copies (empty home folder, cleared environment;
-# signed-out Codex retries failing requests for about 15 s per command)
+# CLI canary against installed copies with temporary homes and no credentials.
+# Codex needs a free loopback port for the test provider's HTTP 401 response.
 ORCHEVIA_CANARY_CLAUDE=$(command -v claude) ORCHEVIA_CANARY_CODEX=$(command -v codex) \
   cargo test -p orchevia-core --lib cli_canary -- --ignored --nocapture
 ```

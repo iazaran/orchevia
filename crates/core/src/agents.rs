@@ -332,20 +332,24 @@ pub enum WorkingDirMode {
 pub struct AgentEffort(pub String);
 
 impl AgentEffort {
-    /// Provider syntax allowed even when discovery is offline. A live model
-    /// can narrow the set. Never interpolate an unrecognized CLI value.
-    pub fn supports(adapter: AdapterKind, value: &str) -> bool {
+    pub(crate) fn descriptions(adapter: AdapterKind) -> &'static serde_json::Value {
         static LEVELS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
         let levels = LEVELS.get_or_init(|| {
             serde_json::from_str(include_str!("../../../src/lib/agent-effort.json"))
                 .unwrap_or_default()
         });
-        levels[adapter.as_str()]
+        &levels[adapter.as_str()]
+    }
+
+    /// Provider syntax allowed even when discovery is offline. A live model
+    /// can narrow the set. Never interpolate an unrecognized CLI value.
+    pub fn supports(adapter: AdapterKind, value: &str) -> bool {
+        Self::descriptions(adapter)
             .get(value.to_ascii_lowercase())
             .is_some()
     }
 
-    /// Common existing levels exercised by the opt-in CLI canary.
+    /// Common levels for callers without a selected provider.
     pub fn allowed() -> Vec<String> {
         vec![
             "low".to_string(),
