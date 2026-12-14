@@ -493,7 +493,22 @@ export interface StoredNodeResult {
   structuredJson?: string;
 }
 
+export interface CliModel {
+  id: string;
+  label: string;
+  isDefault: boolean;
+  resolved?: string;
+  defaultEffort?: string;
+  efforts?: { value: string; description: string }[];
+}
+
+export interface ModelCatalog {
+  signedIn: boolean;
+  models: CliModel[];
+}
+
 export interface ToolStatus {
+  catalog?: ModelCatalog;
   id: string;
   displayName: string;
   installed: boolean;

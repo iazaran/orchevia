@@ -198,6 +198,18 @@ naming a helper you do not have (for example `"profileName": "Claude Code — An
 into **Edit as JSON** and save: it offers to create the helper, and the workflow saves
 either way.
 
+**AI profiles and generation (v0.8.0).** Try two Codex installations with
+different models. Refresh detection, check the chosen version, then pin the
+older path. Recheck after changing accounts. Compare Claude and Codex effort
+lists and command previews. Verify that choosing CLI default omits the flag.
+Reopen a saved profile with an unavailable level and confirm it stays visible.
+
+Draft a workflow that reads an old export and checks for a different CLI.
+Switch helpers and verify the warning updates. Test first-agent failure with
+no recovery, with a safe recovery and with a route to publishing. Preview
+must never run any of those steps. Simulate a silent six-minute wait and
+cancel from the footer at 960 × 600. Retry and compare attempt timings.
+
 **Dialog layout (v0.7.6).** At 960 × 600 and at desktop width, switch through
 all seven Settings tabs. Scroll each page and check the gap between its heading
 and content. On a scrolled **AI agents** page, edit a profile. The dimmed

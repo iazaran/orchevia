@@ -6,6 +6,27 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-14
+
+### Added
+
+- Compare installed versions of built-in AI CLIs. Refresh detection to see
+  models and native reasoning levels reported by Codex and Claude Code.
+  Check a specific executable without changing the automatic choice.
+- Review file and tool requirements, profile conflicts and failure routes
+  before scheduling a generated workflow. The preview flags publishing steps
+  that a failed prerequisite may leave reachable.
+- Follow generation stages, time since the last activity and per-attempt
+  timing. Cancel a draft and retry with the same request.
+
+### Changed
+
+- New helpers leave effort to the CLI. Existing choices remain saved and
+  incompatible levels are flagged for review. Muse Code supports explicit
+  reasoning effort.
+- Generation reuses profile and preference reads, omits empty profile
+  metadata and skips unrelated app checks when rearranging an existing graph.
+
 ## [0.7.6] - 2026-12-13
 
 ### Added

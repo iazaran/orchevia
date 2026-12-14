@@ -1,3 +1,5 @@
+import { codexTool, claudeTool } from '../test/cli-models';
+import { recommendedModel, effortChoices, modelNotice } from './agents';
 import { describe, expect, it } from 'vitest';
 import profileNameRoles from '../test/profile-name-roles.json';
 import {
@@ -257,6 +259,80 @@ describe('prompt composition', () => {
 });
 
 describe('recommendations', () => {
+  it('keeps native effort order, aliases, incompatible saved choices and CLI defaults separate', () => {
+    const p = { ...createDefaultProfile('codex'), effort: 'persistent' };
+    expect(effortChoices(p, codexTool.catalog).map((e) => e.value)).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+      'ultra',
+      'persistent',
+    ]);
+    expect(validateProfile(p, codexTool.catalog)).toEqual([]);
+    expect(
+      validateProfile(
+        { ...p, extraArgs: ['--config', 'model_reasoning_effort="low"'] },
+        codexTool.catalog,
+      )[0],
+    ).toContain('override');
+    expect(
+      validateProfile({
+        ...p,
+        effort: undefined,
+        extraArgs: ['-cmodel_reasoning_effort="low"'],
+      }),
+    ).toEqual([]);
+    const saved = { ...createDefaultProfile('claude'), model: 'opus', effort: 'xhigh' };
+    expect(validateProfile(saved, claudeTool.catalog)[0]).toContain('model');
+    expect(saved.effort).toBe('xhigh');
+    expect(effortChoices(saved, claudeTool.catalog).map((e) => e.value)).toEqual([
+      'low',
+      'medium',
+      'high',
+      'max',
+    ]);
+    expect(validateProfile({ ...saved, effort: 'max' }, claudeTool.catalog)).toEqual([]);
+    expect(
+      validateProfile(
+        { ...saved, model: 'haiku', effort: 'high' },
+        claudeTool.catalog,
+      )[0],
+    ).toContain('model');
+    expect(effortChoices(createDefaultProfile('gemini'))).toEqual([]);
+    expect(
+      validateProfile({ ...createDefaultProfile('gemini'), effort: 'low' })[0],
+    ).toContain('CLI');
+    expect(
+      switchProfileAdapter(p, 'claude', { isNew: false, knownModels: [], existing: [] })
+        .effort,
+    ).toBeUndefined();
+  });
+  it('uses the refreshed list for this executable, never a preset or signed-out list', () => {
+    const old = {
+      ...codexTool,
+      catalog: {
+        signedIn: true,
+        models: [{ id: 'gpt-6.2-sol', label: 'Sol', isDefault: true }],
+      },
+    };
+    expect(recommendedModel('codex', 'planning', [old])).toBe('gpt-6.2-sol');
+    expect(recommendedModel('codex', 'planning', [codexTool])).toBe('gpt-6.3-astra');
+    expect(
+      recommendedModel('codex', 'planning', [
+        { ...old, catalog: { ...old.catalog, signedIn: false } },
+      ]),
+    ).toBeUndefined();
+    expect(recommendedModel('claude', 'deepReview', [])).toBeUndefined();
+    expect(
+      modelNotice(
+        { ...createDefaultProfile('codex'), model: 'gpt-6.3-astra' },
+        old.catalog,
+      ),
+    ).toContain('Update');
+  });
+
   it('suggests a model for the job on each CLI without replacing a custom choice', () => {
     const saved = {
       ...createDefaultProfile('claude'),
@@ -265,7 +341,13 @@ describe('recommendations', () => {
       model: 'custom',
     };
     const adapters = ['claude', 'codex', 'gemini', 'opencode'] as const;
-    const made = suggestedProfiles([saved], adapters);
+    const made = suggestedProfiles(
+      [saved],
+      adapters,
+      WELL_KNOWN_ROLES,
+      [saved],
+      [codexTool, claudeTool],
+    );
     expect(made).toHaveLength(adapters.length * WELL_KNOWN_ROLES.length - 1);
     expect(suggestedProfiles([saved, ...made], adapters)).toEqual([]);
     expect(saved.model).toBe('custom');
@@ -276,11 +358,16 @@ describe('recommendations', () => {
       expect(p.workingDirMode).toBe('node');
       expect(p.skills).toEqual([]);
       if (p.adapter === 'codex' || p.adapter === 'claude') {
-        expect(p.effort).toBe(p.role === 'generalPurpose' ? 'medium' : 'high');
+        expect(p.effort).toBeUndefined();
         expect(MODEL_PRESETS[p.adapter]).toContain(p.model);
       } else expect(p.effort).toBeUndefined();
-      if (p.adapter === 'codex') expect(p.model).toBe('gpt-6.3-astra');
-      if (p.adapter === 'gemini') expect(p.model).toBe('auto');
+      if (p.adapter === 'codex')
+        expect(p.model).toBe(
+          p.role === 'generalPurpose' || p.role === 'fastReview'
+            ? 'gpt-6.2-sol'
+            : 'gpt-6.3-astra',
+        );
+      if (p.adapter === 'gemini') expect(p.model).toBeUndefined();
       if (p.adapter === 'opencode') expect(p.model).toBeUndefined();
     }
     expect(made.find((p) => p.name === 'Claude Code — Researcher')?.model).toBe('fable');
@@ -288,7 +375,7 @@ describe('recommendations', () => {
     const sorted = profilesForRole(made, 'planning');
     expect(sorted.slice(0, 3).map(profileOptionLabel)).toEqual([
       'Codex — Planner (gpt-6.3-astra)',
-      'Gemini CLI — Planner (auto)',
+      'Gemini CLI — Planner (CLI default)',
       'OpenCode — Planner (CLI default)',
     ]);
     expect(new Set(sorted)).toEqual(new Set(made));

@@ -53,6 +53,8 @@ pub struct ToolStatus {
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<crate::agent_speed::ModelCatalog>,
 }
 
 /// Media and document tools that Command steps and agents use for content,
@@ -191,7 +193,158 @@ pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
     })
 }
 
+// Keep PATH order for tied versions and shims. A failing or unrelated program
+// cannot displace a working CLI. Compare numeric components, not display text.
+fn version_key(line: &str) -> Option<([u64; 3], bool)> {
+    let token = line.split_whitespace().find_map(|s| {
+        let v = s.trim_start_matches('v');
+        (v.starts_with(|c: char| c.is_ascii_digit()) && v.contains('.')).then_some(v)
+    })?;
+    let mut parts = token.split(['-', '+']).next()?.split('.');
+    let key = [
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next().unwrap_or("0").parse().ok()?,
+    ];
+    Some((key, !token.contains('-')))
+}
+
+fn agent_candidates(env: &SearchEnvironment, name: &str) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    let mut paths = Vec::new();
+    let bundled = [
+        "/usr/lib/chatgpt/resources",
+        "/Applications/ChatGPT.app/Contents/Resources",
+        "/Applications/Codex.app/Contents/Resources",
+    ];
+    let extra = bundled.iter().filter(|_| name == "codex").map(Path::new);
+    for dir in env.dirs().iter().map(PathBuf::as_path).chain(extra) {
+        let path = dir.join(name);
+        #[cfg(windows)]
+        let path = std::iter::once(path.clone())
+            .chain(["exe", "cmd", "bat"].map(|ext| path.with_extension(ext)))
+            .find(|path| is_executable_file(path))
+            .unwrap_or(path);
+        if is_executable_file(&path)
+            && seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone()))
+        {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+fn supports_invocation(path: &Path, adapter: crate::agents::AdapterKind) -> bool {
+    use crate::agents::AdapterKind;
+    let marker = match adapter {
+        AdapterKind::Codex | AdapterKind::Muse => "exec",
+        AdapterKind::Claude | AdapterKind::Antigravity => "--print",
+        AdapterKind::Gemini => "--prompt",
+        AdapterKind::OpenCode => "run",
+        AdapterKind::Custom => return false,
+    };
+    let spec = CommandSpec {
+        executable: path.to_string_lossy().into_owned(),
+        args: vec!["--help".into()],
+        working_dir: None,
+        stdin: None,
+    };
+    run_command(&spec, Some(VERSION_PROBE_TIMEOUT)).is_ok_and(|result| {
+        result.exit_code == Some(0)
+            && !result.timed_out
+            && [&result.stdout, &result.stderr].iter().any(|text| {
+                text.split_whitespace()
+                    .any(|word| word.trim_end_matches(',') == marker)
+            })
+    })
+}
+
+fn best_agent(
+    paths: &[PathBuf],
+    args: &[String],
+    adapter: crate::agents::AdapterKind,
+) -> Option<(PathBuf, Option<String>)> {
+    let first = paths.first()?;
+    if paths.len() == 1 {
+        return Some((first.clone(), probe_version(first, args)));
+    }
+    // A second binary must support the adapter's actual entry point. Bound
+    // duplicate probes, and never hold the shared search lock during I/O.
+    let mut candidates = std::thread::scope(|scope| {
+        let handles: Vec<_> = paths
+            .iter()
+            .take(12)
+            .map(|p| {
+                std::thread::Builder::new().spawn_scoped(scope, move || {
+                    let version = probe_version(p, args);
+                    let key = version.as_deref().and_then(version_key);
+                    (p.clone(), version, key, supports_invocation(p, adapter))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|h| h.ok()?.join().ok())
+            .collect::<Vec<_>>()
+    });
+    candidates.sort_by_key(|c| std::cmp::Reverse((c.3, c.2)));
+    match candidates.into_iter().next() {
+        Some((path, version, _, true)) => Some((path, version)),
+        // Old wrappers may not report help. Preserve the original PATH
+        // choice instead of switching to an unverified binary.
+        _ => Some((first.clone(), None)),
+    }
+}
+
+/// Resolve competing installations before the scheduler can dispatch a run
+/// at startup, even when the desktop starts hidden.
+pub fn prefer_installed_agents() {
+    let env = search_environment();
+    let definitions = default_tools()
+        .into_iter()
+        .filter(|tool| {
+            crate::agents::AdapterKind::parse(&tool.id).is_some_and(|adapter| {
+                let paths = agent_candidates(&env, adapter.default_executable());
+                paths.len() > 1 || paths.first() != env.find(adapter.default_executable()).as_ref()
+            })
+        })
+        .collect::<Vec<_>>();
+    discover_tools(&definitions);
+}
+
 fn discover_one(def: &ToolDefinition) -> ToolStatus {
+    if let Some(adapter) = crate::agents::AdapterKind::BUILTIN.into_iter().find(|a| {
+        a.as_str() == def.id
+            && def.executables == [a.default_executable()]
+            && def.version_args == ["--version"]
+    }) {
+        let env = search_environment();
+        let exe = adapter.default_executable();
+        if let Some((path, version)) =
+            best_agent(&agent_candidates(&env, exe), &def.version_args, adapter)
+        {
+            // Publish the choice to the same lookup used by setup, generation,
+            // managed sessions and normal runs. Never change the process PATH.
+            if let Ok(mut state) = search_state().0.lock() {
+                if state
+                    .env
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, &env))
+                {
+                    state.cache.insert(exe.into(), path.clone());
+                }
+            }
+            return ToolStatus {
+                id: def.id.clone(),
+                display_name: def.display_name.clone(),
+                installed: true,
+                version,
+                path: Some(path.to_string_lossy().into_owned()),
+                catalog: None,
+            };
+        }
+        return missing_tool(def);
+    }
     for exe in &def.executables {
         if let Some(path) = find_executable(exe) {
             // No version arguments: found is enough, never run it.
@@ -206,6 +359,7 @@ fn discover_one(def: &ToolDefinition) -> ToolStatus {
                 installed: true,
                 version,
                 path: Some(path.to_string_lossy().into_owned()),
+                catalog: None,
             };
         }
     }
@@ -219,6 +373,7 @@ fn missing_tool(def: &ToolDefinition) -> ToolStatus {
         installed: false,
         version: None,
         path: None,
+        catalog: None,
     }
 }
 
@@ -639,6 +794,7 @@ struct SearchState {
     resolved_at: Option<Instant>,
     /// Bare executable name → resolved path for the current environment.
     cache: HashMap<String, PathBuf>,
+    catalogs: HashMap<(String, PathBuf), crate::agent_speed::ModelCatalog>,
 }
 
 fn search_state() -> &'static (Mutex<SearchState>, Condvar) {
@@ -650,6 +806,7 @@ fn search_state() -> &'static (Mutex<SearchState>, Condvar) {
                 resolving: false,
                 resolved_at: None,
                 cache: HashMap::new(),
+                catalogs: HashMap::new(),
             }),
             Condvar::new(),
         )
@@ -762,9 +919,35 @@ fn install_search_environment(
         guard.env = Some(Arc::clone(&env));
         guard.resolved_at = Some(Instant::now());
         guard.cache.clear();
+        guard.catalogs.clear();
     }
     drop(resolving);
     env
+}
+
+pub(crate) fn remember_catalog(env: &Arc<SearchEnvironment>, tool: &ToolStatus) {
+    if let (Ok(mut state), Some(path), Some(catalog)) =
+        (search_state().0.lock(), &tool.path, &tool.catalog)
+    {
+        if state.env.as_ref().is_some_and(|e| Arc::ptr_eq(e, env)) {
+            state
+                .catalogs
+                .insert((tool.id.clone(), PathBuf::from(path)), catalog.clone());
+        }
+    }
+}
+
+pub(crate) fn profile_catalog(
+    profile: &crate::agents::AgentProfile,
+) -> Option<crate::agent_speed::ModelCatalog> {
+    let path = find_executable(&profile.effective_executable())?;
+    search_state()
+        .0
+        .lock()
+        .ok()?
+        .catalogs
+        .get(&(profile.adapter.as_str().into(), path))
+        .cloned()
 }
 
 /// The `PATH` value for every spawned child.
@@ -889,11 +1072,48 @@ pub(crate) fn prepend_search_dir_for_tests(dir: &Path) {
         note: None,
     }));
     guard.cache.clear();
+    guard.catalogs.clear();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn newest_agent_wins_without_changing_explicit_paths_or_other_commands() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = [
+            "0.9.9",
+            "0.177.4",
+            "0.166.0",
+            "0.177.4-beta",
+            "not-a-version",
+            "99.0.0",
+        ]
+        .map(|v| {
+            let path = dir.path().join(v);
+            std::fs::write(&path, format!("#!/bin/sh\nif [ \"$1\" = --help ] && [ '{v}' != 99.0.0 ]; then echo 'exec [prompt]'; else echo codex-cli {v}; fi\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        });
+        assert_eq!(
+            best_agent(
+                &paths,
+                &["--version".into()],
+                crate::agents::AdapterKind::Codex
+            )
+            .unwrap()
+            .0,
+            paths[1]
+        );
+        assert_eq!(
+            find_executable(paths[2].to_str().unwrap()),
+            Some(paths[2].clone())
+        );
+        assert_eq!(version_key("codex-cli 0.177.4"), Some(([0, 177, 4], true)));
+    }
 
     /// Serializes tests that replace the process-wide search environment.
     static GLOBAL_ENV: Mutex<()> = Mutex::new(());

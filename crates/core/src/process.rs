@@ -268,6 +268,19 @@ pub fn run_command(
     spec: &CommandSpec,
     timeout: Option<Duration>,
 ) -> Result<ProcessResult, ProcessError> {
+    run_observed(spec, timeout, None)
+}
+
+pub(crate) struct CommandObserver<'a> {
+    pub cancel: &'a std::sync::atomic::AtomicBool,
+    pub activity: &'a dyn Fn(),
+}
+
+pub(crate) fn run_observed(
+    spec: &CommandSpec,
+    timeout: Option<Duration>,
+    observer: Option<CommandObserver<'_>>,
+) -> Result<ProcessResult, ProcessError> {
     if spec.executable.trim().is_empty() {
         return Err(ProcessError::EmptyExecutable);
     }
@@ -302,7 +315,14 @@ pub fn run_command(
     cmd.stderr(std::process::Stdio::piped());
     isolate_process_group(&mut cmd);
 
-    run_with_timeout(cmd, timeout, &spec.executable, spec.stdin.clone(), started)
+    run_with_timeout(
+        cmd,
+        timeout,
+        &spec.executable,
+        spec.stdin.clone(),
+        started,
+        observer,
+    )
 }
 
 fn finish(output: std::process::Output, started: Instant, timed_out: bool) -> ProcessResult {
@@ -336,7 +356,13 @@ fn run_with_timeout(
     executable: &str,
     input: Option<String>,
     started: Instant,
+    observer: Option<CommandObserver<'_>>,
 ) -> Result<ProcessResult, ProcessError> {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    let activity = Arc::new(AtomicBool::new(false));
     let mut child = spawn_retrying(|| cmd.spawn())
         .map_err(|e| ProcessError::Spawn(executable.to_string(), e))?;
     let mut group = ProcessGroup::new(Some(child.id()));
@@ -372,7 +398,10 @@ fn run_with_timeout(
                 })
         }
     }
-    fn reader<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> std::io::Result<Reader> {
+    fn reader<R: std::io::Read + Send + 'static>(
+        pipe: Option<R>,
+        activity: Arc<AtomicBool>,
+    ) -> std::io::Result<Reader> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let output = std::sync::Arc::clone(&captured);
         let (done, receiver) = std::sync::mpsc::sync_channel(1);
@@ -383,6 +412,7 @@ fn run_with_timeout(
                     match pipe.read(&mut chunk) {
                         Ok(0) => break,
                         Ok(n) => {
+                            activity.store(true, Ordering::Relaxed);
                             let Ok(mut kept) = output.lock() else { break };
                             let retain = n.min((MAX_STREAM_BYTES + 1).saturating_sub(kept.len()));
                             kept.extend_from_slice(&chunk[..retain]);
@@ -399,8 +429,9 @@ fn run_with_timeout(
             done: receiver,
         })
     }
-    let readers = reader(child.stdout.take())
-        .and_then(|stdout| reader(child.stderr.take()).map(|stderr| (stdout, stderr)));
+    let readers = reader(child.stdout.take(), activity.clone()).and_then(|stdout| {
+        reader(child.stderr.take(), activity.clone()).map(|stderr| (stdout, stderr))
+    });
     let (stdout, stderr) = match readers {
         Ok(readers) => readers,
         Err(error) => {
@@ -411,8 +442,26 @@ fn run_with_timeout(
         }
     };
     let mut timed_out = false;
+    let mut last_signal = None::<Instant>;
     let mut terminated_at: Option<Instant> = None;
     loop {
+        if let Some(watch) = &observer {
+            if watch.cancel.load(Ordering::SeqCst) {
+                group.kill();
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ProcessError::Wait(
+                    executable.into(),
+                    std::io::Error::new(std::io::ErrorKind::Interrupted, "Generation cancelled."),
+                ));
+            }
+            if last_signal.is_none_or(|t| t.elapsed() >= Duration::from_millis(500))
+                && activity.swap(false, Ordering::Relaxed)
+            {
+                (watch.activity)();
+                last_signal = Some(Instant::now());
+            }
+        }
         match child
             .try_wait()
             .map_err(|e| ProcessError::Wait(executable.to_string(), e))?
@@ -509,6 +558,39 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn cancellation_stops_a_silent_generator_and_reports_only_observed_output() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let cancel = AtomicBool::new(false);
+        let dir = tempfile::tempdir().unwrap();
+        let pid = dir.path().join("child");
+        let spec = CommandSpec {
+            executable: "sh".into(),
+            args: vec![
+                "-c".into(),
+                "sleep 360 & echo $! > \"$1\"; printf waiting >&2; wait".into(),
+                "sh".into(),
+                pid.to_string_lossy().into_owned(),
+            ],
+            stdin: None,
+            working_dir: None,
+        };
+        let now = Instant::now();
+        let result = run_observed(
+            &spec,
+            Some(Duration::from_secs(5)),
+            Some(CommandObserver {
+                cancel: &cancel,
+                activity: &|| cancel.store(true, Ordering::SeqCst),
+            }),
+        );
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
+        assert!(cancel.load(Ordering::SeqCst));
+        assert!(now.elapsed() < Duration::from_secs(3));
+        assert!(test_support::stops(test_support::recorded_pid(&pid)));
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn verbose_command_is_drained_before_its_timeout() {
         let spec = CommandSpec {
             executable: "sh".into(),

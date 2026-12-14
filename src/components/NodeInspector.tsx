@@ -3,6 +3,7 @@ import { getBackend } from '../lib/backend';
 import {
   ADAPTER_LABELS,
   profileModelName,
+  effortLabel,
   profileOptionLabel,
   profilesForRole,
   referencedVariables,
@@ -1865,7 +1866,7 @@ export function NodeInspector(): React.JSX.Element | null {
               {(() => {
                 const profile = profiles.find((p) => p.id === node.config.agentProfileId);
                 if (profile)
-                  return `Uses ${profile.name} · ${ADAPTER_LABELS[profile.adapter]} · model: ${profileModelName(profile) ?? 'CLI default'} · effort: ${profile.effort || 'CLI default'}.`;
+                  return `Uses ${profile.name} · ${ADAPTER_LABELS[profile.adapter]} · model: ${profileModelName(profile) ?? 'CLI default'} · effort: ${effortLabel(profile)}.`;
                 if (node.config.agentProfileId)
                   return 'The selected profile is missing. Choose an existing profile before running.';
                 if (node.config.agentRole)

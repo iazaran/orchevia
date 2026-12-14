@@ -191,7 +191,10 @@ it('explains an unresolved imported role and removes it when a profile is select
     target: { value: profile.id },
   });
   expect(
-    screen.getByText(/My implementer.*Codex.*chosen-model.*high/),
+    screen.getByRole('option', { name: /My implementer.*Codex.*chosen-model.*high/ }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/^Uses My implementer.*Codex.*chosen-model.*high/),
   ).toBeInTheDocument();
   await waitFor(async () => {
     const config = (await backend.getWorkflow(stored.id))?.definition.nodes.find(

@@ -113,8 +113,8 @@ running. These controls can reduce duplicated input; their effectiveness depends
 on the task and CLI. They do not substitute for necessary context or quality checks.
 
 Check the [recommended profiles](./agents.md#recommended-setup) before
-adding them. New Claude Code and Codex helpers use high effort, or medium for
-General purpose. Choose a different model or effort in **Settings → AI agents**.
+adding them. New helpers follow the CLI’s effort setting. Levels have different
+meanings across models and providers. Choose a different model or effort in **Settings → AI agents**.
 Adding profiles does not run their tools. Each setup check uses your account.
 
 ## Measure with reported facts

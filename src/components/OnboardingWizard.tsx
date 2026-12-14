@@ -706,6 +706,7 @@ function SetupStep({
     roles,
     presets.map((p) => profileFromPreset(p, tools)),
     profiles,
+    tools,
   );
   const needsInstall = [...toolIds].some((id) => !installed(id));
   const nothingPicked = picked.length === 0 && ideasPicked.length === 0;

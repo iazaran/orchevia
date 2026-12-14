@@ -1,3 +1,4 @@
+import { codexTool } from '../test/cli-models';
 import { expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -185,6 +186,7 @@ it('keeps repair reachable, shows progress and caps repair attempts', async () =
     expect.stringMatching(/A command is incomplete\.[\s\S]*User guidance: Use echo/),
     {},
     undefined,
+    expect.any(Object),
   );
   await act(async () => {
     finishRepair?.();
@@ -524,6 +526,7 @@ it('reviews local CLI assistance before replacing the current workflow and never
     'Keep approvals and simplify labels',
     { dir: '/project', branch: 'feature/current' },
     { workflowId: stored.id, mode: 'optimize' },
+    expect.any(Object),
   );
   act(() =>
     useAppStore.setState({
@@ -917,10 +920,7 @@ it('sets up a profile on a CLI picked without one, and remembers the pick', asyn
     workflows: [],
     activeWorkflowId: null,
     profiles: [claude],
-    tools: [
-      { id: 'codex', displayName: 'Codex', installed: true },
-      { id: 'claude', displayName: 'Claude Code', installed: true },
-    ],
+    tools: [codexTool, { id: 'claude', displayName: 'Claude Code', installed: true }],
     overlayRunId: null,
     overlayWorkflow: null,
     validation: [],
@@ -1314,7 +1314,13 @@ it('starts unrelated goals without saved inputs, refinement text, folders or bra
   await user.type(goal, 'My new task');
   await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
   await screen.findByText('Proposed steps (2)');
-  expect(generate).toHaveBeenCalledWith(expect.any(String), 'My new task', {}, undefined);
+  expect(generate).toHaveBeenCalledWith(
+    expect.any(String),
+    'My new task',
+    {},
+    undefined,
+    expect.any(Object),
+  );
 });
 
 it('drops a late branch result after changing folders or typing a branch', async () => {
@@ -1516,4 +1522,89 @@ it('never auto-creates a profile for an existing step left without a helper by a
     expect(screen.queryByText(/Choose a helper for this step on the canvas/)).toBeNull(),
   );
   expect(await backend.listAgentProfiles()).toHaveLength(1);
+});
+
+it('keeps the request during a six-minute silent wait, cancellation and retry', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const generator = await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    role: 'workflowGenerator',
+  });
+  const proposal = emptyPreview(createEmptyWorkflow('Ready after retry'));
+  let reject: (reason: Error) => void = () => {};
+  const generate = vi
+    .spyOn(backend, 'generateWorkflow')
+    .mockImplementationOnce(
+      () =>
+        new Promise<GenerationPreview>((_, failure) => {
+          reject = failure;
+        }),
+    )
+    .mockResolvedValue(proposal);
+  const cancel = vi.spyOn(backend, 'cancelGeneration').mockImplementation(() => {
+    reject(new Error('Generation cancelled.'));
+    return Promise.resolve(true);
+  });
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [generator],
+    tools: [codexTool],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
+  const goal = dialog.getByLabelText('Describe what you want to do');
+  await user.type(goal, 'Summarize the report');
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      dialog.getByRole('button', { name: '✦ Generate' }).click();
+      await Promise.resolve();
+    });
+    const control = generate.mock.calls[0]?.[4];
+    expect(control).toBeDefined();
+    act(() => {
+      control?.onProgress('tools');
+    });
+    expect(dialog.getByText('Checking connected apps')).toBeVisible();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+      control?.onProgress('model');
+    });
+    act(() => {
+      vi.advanceTimersByTime(359000);
+    });
+    expect(dialog.getByText(/360s/)).toBeVisible();
+    expect(dialog.getByText(/no recent output/)).toBeVisible();
+    act(() => {
+      control?.onProgress('output');
+    });
+    expect(dialog.getByText('Last CLI output 0s ago')).toBeVisible();
+    const stop = dialog.getByRole('button', { name: 'Cancel generation' });
+    expect(stop.closest('.modal-footer')).not.toBeNull();
+    await act(async () => {
+      stop.click();
+      await Promise.resolve();
+    });
+    expect(cancel).toHaveBeenCalledWith(control?.requestId);
+    expect(goal).toHaveValue('Summarize the report');
+    expect(dialog.getByText(/Your request is ready to retry/)).toBeVisible();
+    await act(async () => {
+      dialog.getByRole('button', { name: '✦ Generate' }).click();
+      await Promise.resolve();
+    });
+    act(() => control?.onProgress('model'));
+    expect(generate.mock.calls[1]?.[4]?.requestId).not.toBe(control?.requestId);
+    expect(dialog.getByText(/Proposed: Ready after retry/)).toBeVisible();
+    expect(dialog.getByText(/Retry 1/)).toBeInTheDocument();
+    expect(dialog.getByText(/359000 ms/)).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });

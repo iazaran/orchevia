@@ -1,0 +1,119 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useAppStore } from '../store';
+import { getBackend } from '../lib/backend';
+import { errorMessage } from '../lib/errors';
+import type { GenerationPreview } from '../lib/generation';
+import { reviewDraft, type DraftReview, type ResourceState } from '../lib/draft-review';
+
+export function DraftChecks({
+  preview,
+  repoDir,
+}: {
+  preview: GenerationPreview;
+  repoDir: string;
+}): React.JSX.Element {
+  const profiles = useAppStore((s) => s.profiles);
+  const checkedExecutables = useAppStore((s) => s.checkedExecutables);
+  const servers = useAppStore((s) => s.mcpServers);
+  const tools = useAppStore((s) => s.tools);
+  const permissions = useAppStore((s) => s.agentPermissionDefault);
+  const abilities = useAppStore((s) => s.agentAbilities);
+  const review = useMemo(
+    () =>
+      reviewDraft(
+        preview,
+        profiles,
+        tools,
+        servers,
+        permissions,
+        abilities,
+        checkedExecutables,
+      ),
+    [preview, profiles, tools, servers, permissions, abilities, checkedExecutables],
+  );
+  const [result, setResult] = useState<{
+    review: DraftReview;
+    repoDir: string;
+    states: ResourceState[];
+    error?: string;
+  }>();
+  useEffect(() => {
+    if (!review.resources.length) return;
+    let active = true;
+    void getBackend()
+      .checkDraftResources(
+        repoDir,
+        review.resources.map(({ name, kind, directory }) => ({
+          name,
+          kind,
+          ...(directory ? { directory } : {}),
+        })),
+      )
+      .then((states) => {
+        if (active) setResult({ review, repoDir, states });
+      })
+      .catch((error: unknown) => {
+        if (active)
+          setResult({ review, repoDir, states: [], error: errorMessage(error) });
+      });
+    return () => {
+      active = false;
+    };
+  }, [review, repoDir]);
+  const current = result?.review === review && result.repoDir === repoDir ? result : null;
+  const pending = review.resources.length > 0 && !current;
+  const risks = [...review.risks];
+  if (current?.error) risks.push(current.error);
+  const requirements = review.resources.map((item, index) => {
+    const status = current?.states[index] ?? (pending ? 'checking' : 'unverified');
+    const oldExport = item.kind === 'file' && /export|backup|snapshot/i.test(item.name);
+    const message =
+      item.step +
+      ' needs ' +
+      (item.kind === 'tool' ? '' : 'an existing ' + item.kind + ' ') +
+      item.name +
+      ' · ' +
+      status +
+      (oldExport ? ' · verify this local export is current' : '') +
+      (item.inferred ? ' (inferred)' : '');
+    if (!pending && (status !== 'found' || oldExport)) risks.push(message);
+    return message;
+  });
+  if (!pending && review.publishes.length && risks.length)
+    risks.push(
+      'Check prerequisites before publishing at ' + review.publishes.join(', ') + '.',
+    );
+  return (
+    <section className="preview-section draft-checks" aria-label="Unattended checks">
+      <strong role="status">
+        {pending
+          ? 'Checking prerequisites…'
+          : risks.length
+            ? 'Not ready for unattended use'
+            : 'Unattended checks passed'}
+      </strong>
+      <p className="field-hint">
+        Simulated routes only. No steps ran. A file check cannot confirm contents or
+        freshness.
+      </p>
+      {risks.length > 0 && (
+        <ul className="preview-checklist draft-warning">
+          {risks.map((r, i) => (
+            <li key={i}>{r}</li>
+          ))}
+        </ul>
+      )}
+      <details className="preview-details">
+        <summary>Files, tools and failure paths</summary>
+        {!requirements.length && !review.details.length && (
+          <p>No file or tool requirements identified.</p>
+        )}
+        <ul className="preview-checklist">
+          {[...requirements, ...review.details].map((r, i) => (
+            <li key={i}>{r}</li>
+          ))}
+        </ul>
+      </details>
+    </section>
+  );
+}

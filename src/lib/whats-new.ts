@@ -19,27 +19,27 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '0.7.6',
+  version: '0.8.0',
   items: [
     {
-      id: 'form-actions',
+      id: 'generation-progress',
       icon: 'workflows',
-      title: 'Keep form controls in reach',
-      text: 'Scroll through a long workflow request without losing the title, close button or Generate button.',
+      title: 'Follow a draft as it takes shape',
+      text: 'See when the CLI last responded. Cancel a long wait, keep the request and compare retry times.',
       action: { label: 'Open Workflows', view: 'workflows' },
     },
     {
-      id: 'automation-forms',
+      id: 'draft-checks',
       icon: 'automations',
-      title: 'Review a schedule before saving',
-      text: 'Save and Cancel stay visible while you check inputs on a schedule or watcher.',
+      title: 'Check a draft before scheduling it',
+      text: 'Review required files, tools and failure routes in the preview. Check whether a failed step could still lead to publishing.',
       action: { label: 'Open Automations', view: 'automations' },
     },
     {
-      id: 'profile-roles',
+      id: 'agent-models',
       icon: 'agents',
-      title: 'Choose a Planner on each AI',
-      text: 'Add the same roles on each tool and compare models before saving. New Codex profiles start with GPT-6.3 Astra.',
+      title: 'Choose a model and effort for each CLI',
+      text: 'Refresh detection to see models and reasoning levels reported by Codex and Claude Code. Saved choices stay in place.',
       action: { label: 'Open AI agents', view: 'agents' },
     },
   ],

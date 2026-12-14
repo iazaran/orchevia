@@ -92,10 +92,11 @@ export function helpersNeeded(
 export function helperProfile(
   helper: NeededHelper,
   existing: readonly AgentProfile[],
+  tools: readonly import('./workflow').ToolStatus[] = [],
 ): AgentProfile {
   return withUniqueName(
     {
-      ...createRoleProfile(helper.adapter, helper.role),
+      ...createRoleProfile(helper.adapter, helper.role, tools),
       name: helper.name,
     },
     existing,

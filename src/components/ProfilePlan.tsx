@@ -32,6 +32,12 @@ export function ProfilePlan({
           with file or web access for steps that need it.
         </p>
       )}
+      {additions.some((p) => p.adapter === 'codex' || p.adapter === 'claude') && (
+        <p className="field-hint">
+          New helpers use CLI default effort. A model is suggested only when the signed-in
+          CLI lists it.
+        </p>
+      )}
       <details className="profile-plan">
         <summary>{summary}</summary>
         {roles.map((role) => {

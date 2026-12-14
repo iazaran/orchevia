@@ -3339,6 +3339,13 @@ details[open] > .gen-summary::after {
   margin-bottom: 3px;
 }
 
+.draft-checks .preview-checklist {
+  max-height: 12rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
 .preview-overview,
 .preview-section {
   padding: 12px 14px;
@@ -3412,12 +3419,19 @@ details[open] > .gen-summary::after {
 .generation-progress {
   display: flex;
   gap: 14px;
-  align-items: flex-start;
-  margin-top: 12px;
+  align-items: center;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  min-width: 0;
   padding: 14px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-m);
   background: color-mix(in srgb, var(--accent) 10%, var(--bg-1));
+}
+.generation-progress > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .generation-progress p {
   margin: 4px 0;

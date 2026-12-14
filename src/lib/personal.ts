@@ -338,8 +338,9 @@ export function profilesToCreate(
   presets: readonly AgentProfile[] = [],
   // A saved profile on another or unavailable tool still reserves its name.
   reserved = existing,
+  tools: readonly import('./workflow').ToolStatus[] = [],
 ): AgentProfile[] {
-  const made = suggestedProfiles(existing, adapters, roles, reserved);
+  const made = suggestedProfiles(existing, adapters, roles, reserved, tools);
   for (const preset of presets) {
     const cli = profilePreset(preset);
     for (const role of roles) {

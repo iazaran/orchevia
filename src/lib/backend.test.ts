@@ -1,3 +1,4 @@
+import { claudeTool } from '../test/cli-models';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, mockTicketKey } from './backend';
 import { createDefaultProfile } from './agents';
@@ -825,6 +826,33 @@ describe('mock backend (browser dev)', () => {
       '--no-stream',
       'implement this',
     ]);
+  });
+
+  it('previews native effort flags and rechecks saved settings when detection changes', async () => {
+    const backend = __setMockBackendForTests();
+    const muse = { ...createDefaultProfile('muse'), effort: 'minimal' };
+    await backend.saveAgentProfile(muse);
+    expect((await backend.previewAgentCommand(muse.id, 'test')).args).toEqual([
+      'exec',
+      '--reasoning-effort',
+      'minimal',
+      '--',
+      'test',
+    ]);
+    const profile = { ...createDefaultProfile('claude'), model: 'opus', effort: 'xhigh' };
+    await backend.saveAgentProfile(profile);
+    vi.spyOn(backend, 'detectTools').mockResolvedValue([claudeTool]);
+    expect((await backend.previewAgentCommand(profile.id, 'test')).args).toContain(
+      'xhigh',
+    );
+    await expect(backend.saveAgentProfile(profile)).rejects.toThrow('This model');
+    expect(
+      (await backend.listAgentProfiles()).find((p) => p.id === profile.id)?.effort,
+    ).toBe('xhigh');
+    await backend.saveAgentProfile({ ...profile, effort: undefined });
+    expect((await backend.previewAgentCommand(profile.id, 'test')).args).not.toContain(
+      '--effort',
+    );
   });
 
   it('previews Codex model, effort, skills, and referenced variables', async () => {

@@ -6,10 +6,18 @@
  * the actual argv; this module mirrors validation, previews, and prompt
  * templating for a responsive UI.
  */
-import { MAX_TIMEOUT_SECS, type StoredNodeResult, type Workflow } from './workflow';
+import {
+  MAX_TIMEOUT_SECS,
+  type StoredNodeResult,
+  type ToolStatus,
+  type ModelCatalog,
+  type CliModel,
+  type Workflow,
+} from './workflow';
 import { uniqueName } from './unique-name';
 import { validateToolRules } from './permissions';
 import { isQuestionRow } from './questions';
+import effortDescriptions from './agent-effort.json';
 import cliPresets from './cli-presets.json';
 import {
   BROWSER_FLAG,
@@ -82,7 +90,9 @@ export function applySupportedSessions(
   return changed;
 }
 export function supportsEffort(adapter: AdapterKind): boolean {
-  return supportsProfileControls(adapter) || adapter === 'antigravity';
+  return (
+    supportsProfileControls(adapter) || adapter === 'antigravity' || adapter === 'muse'
+  );
 }
 
 export const AGENT_SETUP_GUIDE =
@@ -195,9 +205,76 @@ export type WorkingDirMode = 'node' | 'profile' | 'inherit';
 
 export type AgentSpeed = 'normal' | 'fast';
 
-export type AgentEffort = 'low' | 'medium' | 'high' | 'xhigh';
+export function profileTool(
+  profile: AgentProfile,
+  tools: readonly ToolStatus[],
+): ToolStatus | undefined {
+  const path = profile.executable?.trim();
+  return tools.find(
+    (t) =>
+      t.id === profile.adapter &&
+      t.installed &&
+      (!path || path === t.path || path === ADAPTERS[profile.adapter].executable),
+  );
+}
 
-export const EFFORT_LEVELS: AgentEffort[] = ['low', 'medium', 'high', 'xhigh'];
+export function selectedModel(
+  profile: AgentProfile,
+  catalog?: ModelCatalog,
+): CliModel | undefined {
+  const id = profile.model?.trim();
+  return (
+    catalog?.models.find((m) => (id ? m.id === id : m.isDefault)) ??
+    (id ? catalog?.models.find((m) => m.resolved === id) : undefined)
+  );
+}
+
+export function modelSuggestions(adapter: AdapterKind, catalog?: ModelCatalog): string[] {
+  const listed = catalog?.models.filter((m) => m.id !== 'default').map((m) => m.id);
+  return listed?.length ? listed : MODEL_PRESETS[adapter];
+}
+
+function effortOptions(adapter: AdapterKind): Record<string, string> {
+  return adapter === 'codex' ||
+    adapter === 'claude' ||
+    adapter === 'antigravity' ||
+    adapter === 'muse'
+    ? effortDescriptions[adapter]
+    : {};
+}
+
+export function effortChoices(
+  profile: AgentProfile,
+  catalog?: ModelCatalog,
+): { value: string; description: string }[] {
+  const model = selectedModel(profile, catalog);
+  const options = effortOptions(profile.adapter);
+  const levels =
+    model?.efforts ??
+    (catalog?.models.length && !model
+      ? []
+      : Object.keys(options).map((value) => ({ value, description: '' })));
+  return levels.map(({ value, description }) => ({
+    value,
+    description: description || options[value] || '',
+  }));
+}
+
+export function modelNotice(
+  profile: AgentProfile,
+  catalog?: ModelCatalog,
+): string | null {
+  if (profile.adapter === 'custom') return null;
+  if (!catalog?.models.length && profile.executable?.trim())
+    return 'Model access unverified. Choose Edit and check the full executable path.';
+  if (!catalog?.models.length)
+    return 'Model access unverified. Check the executable and sign-in, then refresh detection. New helpers use CLI defaults.';
+  if (profile.model?.trim() && !selectedModel(profile, catalog))
+    return 'This model was not listed by the selected CLI. Update it and refresh, or choose a listed model. Your selection is unchanged.';
+  if (!catalog.signedIn)
+    return 'The CLI listed models without confirming sign-in. Check access in the CLI before use.';
+  return null;
+}
 
 /**
  * What a profile's CLI may do without asking (Rust `PermissionLevel`). Passed
@@ -751,9 +828,10 @@ export function profileModelName(profile: AgentProfile): string | undefined {
 export function profileOptionLabel(profile: AgentProfile): string {
   const cli = profileProviderName(profile);
   const model = profileModelName(profile);
+  const level = profile.effort?.trim() ? ' · ' + effortLabel(profile) : '';
   if (profile.name.startsWith(`${cli} — `))
-    return `${profile.name} (${model || 'CLI default'})`;
-  return `${profile.name} (${cli}${model ? ` · ${model}` : ''})`;
+    return `${profile.name} (${model || 'CLI default'})${level}`;
+  return `${profile.name} (${cli}${model ? ` · ${model}` : ''})${level}`;
 }
 
 /** Put the requested job first without hiding other choices or changing saved IDs. */
@@ -884,38 +962,61 @@ export function createDefaultProfile(adapter: AdapterKind): AgentProfile {
   };
 }
 
-/** Only choose models for new helpers. Other CLIs use their own configuration. */
-export function recommendedModel(adapter: AdapterKind, role: string): string | undefined {
-  if (adapter === 'codex') return 'gpt-6.3-astra';
-  if (adapter === 'gemini') return 'auto';
-  if (adapter !== 'claude') return undefined;
-  return [
+/** Use CLI ordering and current aliases. An unverified preset is never a new
+ * profile's pinned model. Keep the effort unset so CLI settings still apply. */
+export function recommendedModel(
+  adapter: AdapterKind,
+  role: string,
+  tools: readonly ToolStatus[] = [],
+): string | undefined {
+  const catalog = tools.find((t) => t.id === adapter && t.installed)?.catalog;
+  if (!catalog?.signedIn) return undefined;
+  const models = catalog.models.filter((m) => m.id !== 'default');
+  const complex = [
     'planning',
     'workflowGenerator',
     'workflowAssistance',
     'deepReview',
     'researcher',
-  ].includes(role)
-    ? 'fable'
-    : 'opus';
+  ].includes(role);
+  const quick = role === 'fastReview' || role === 'generalPurpose';
+  if (adapter === 'claude') {
+    const preferred = complex
+      ? ['fable', 'opus', 'sonnet']
+      : quick
+        ? ['sonnet', 'haiku', 'opus']
+        : ['opus', 'sonnet'];
+    for (const id of preferred) if (models.some((m) => m.id === id)) return id;
+  }
+  if (adapter === 'codex') {
+    const family = quick ? '-sol' : '-astra';
+    const match = models.find((m) => m.id.endsWith(family));
+    if (match && (quick || complex)) return match.id;
+  }
+  return (models.find((m) => m.isDefault) ?? models[0])?.id;
 }
 
-export function createRoleProfile(adapter: AdapterKind, role: string): AgentProfile {
-  const model = recommendedModel(adapter, role);
+export function createRoleProfile(
+  adapter: AdapterKind,
+  role: string,
+  tools: readonly ToolStatus[] = [],
+): AgentProfile {
+  const model = recommendedModel(adapter, role, tools);
   return {
     ...createDefaultProfile(adapter),
     role,
     name: roleProfileName(adapter, role),
     ...(model ? { model } : {}),
-    ...(supportsProfileControls(adapter)
-      ? { effort: role === 'generalPurpose' ? 'medium' : 'high' }
-      : {}),
   };
 }
 
 /** Preview the model without creating a profile ID during render. */
-export function roleProfileLabel(adapter: AdapterKind, role: string): string {
-  return `${roleProfileName(adapter, role)} (${recommendedModel(adapter, role) ?? 'CLI default'})`;
+export function roleProfileLabel(
+  adapter: AdapterKind,
+  role: string,
+  tools: readonly ToolStatus[],
+): string {
+  return `${roleProfileName(adapter, role)} (${recommendedModel(adapter, role, tools) ?? 'CLI default'})`;
 }
 
 export function roleProfileName(adapter: AdapterKind, role: string): string {
@@ -1025,7 +1126,7 @@ export function switchProfileAdapter(
     ...form,
     adapter,
     skills: [],
-    effort: supportsEffort(adapter) ? form.effort : undefined,
+    effort: adapter === form.adapter ? form.effort : undefined,
     speed: supportsProfileControls(adapter) ? 'normal' : undefined,
     permissionLevel: permissionLevels(adapter).includes(level) ? level : 'appDefault',
     allowedTools: adapter === 'claude' ? form.allowedTools : undefined,
@@ -1046,12 +1147,15 @@ export function suggestedProfiles(
   installed: readonly AdapterKind[],
   roles: readonly WellKnownRole[] = WELL_KNOWN_ROLES,
   reserved = existing,
+  tools: readonly ToolStatus[] = [],
 ): AgentProfile[] {
   const made: AgentProfile[] = [];
   for (const adapter of new Set(installed)) {
     for (const role of new Set(roles)) {
       if (existing.some((p) => p.adapter === adapter && p.role === role)) continue;
-      made.push(withUniqueName(createRoleProfile(adapter, role), [...reserved, ...made]));
+      made.push(
+        withUniqueName(createRoleProfile(adapter, role, tools), [...reserved, ...made]),
+      );
     }
   }
   return made;
@@ -1068,21 +1172,31 @@ export function speedArgs(profile: AgentProfile): string[] {
   return [];
 }
 
+function codexConfigKey(args: string[], index: number): string | undefined {
+  const arg = args[index] ?? '';
+  const value =
+    arg === '-c' || arg === '--config'
+      ? args[index + 1]
+      : arg.startsWith('--config=')
+        ? arg.slice('--config='.length)
+        : arg.startsWith('-c')
+          ? arg.slice(2).replace(/^=+/, '')
+          : undefined;
+  return value?.includes('=')
+    ? value
+        .split('=')[0]
+        ?.trim()
+        .replace(/^["']+|["']+$/g, '')
+    : undefined;
+}
+
 function speedConflict(profile: AgentProfile): boolean {
   return profile.extraArgs.some((arg, index) => {
     const flag = arg.split('=')[0] ?? '';
     if (['--fast', '--speed', '--service-tier'].includes(flag)) return true;
     if (profile.adapter === 'claude') return flag === '--settings';
     if (profile.adapter !== 'codex') return false;
-    const value =
-      arg === '-c' || arg === '--config'
-        ? profile.extraArgs[index + 1]
-        : arg.startsWith('--config=')
-          ? arg.slice('--config='.length)
-          : arg.startsWith('-c')
-            ? arg.slice(2).replace(/^=+/, '')
-            : undefined;
-    return value !== undefined && /^\s*["']?service_tier["']?\s*=/.test(value);
+    return codexConfigKey(profile.extraArgs, index) === 'service_tier';
   });
 }
 
@@ -1123,7 +1237,7 @@ export function speedIssue(profile: AgentProfile): string | null {
 }
 
 /** Mirror of the Rust profile validation. Returns error strings. */
-export function validateProfile(profile: AgentProfile): string[] {
+export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): string[] {
   const errors: string[] = [];
   if (profile.name.trim() === '') errors.push('Profile name must not be empty.');
   const hint = profile.bestFor ?? '';
@@ -1226,15 +1340,33 @@ export function validateProfile(profile: AgentProfile): string[] {
   if (profile.effort !== undefined) {
     const trimmed = profile.effort.trim().toLowerCase();
     if (trimmed === '') errors.push('Effort must not be blank when set.');
-    else if (!EFFORT_LEVELS.includes(trimmed as AgentEffort))
-      errors.push('Effort must be one of: low, medium, high, xhigh.');
+    else if (trimmed.length > 24) errors.push('Effort value is too long (max 24 chars).');
+    else if (!Object.hasOwn(effortOptions(profile.adapter), trimmed))
+      errors.push(
+        'This CLI does not support that effort. Choose CLI default or a listed level.',
+      );
+    else if (
+      profile.extraArgs.some((arg, i) =>
+        profile.adapter === 'codex'
+          ? codexConfigKey(profile.extraArgs, i) === 'model_reasoning_effort'
+          : arg.split('=')[0] ===
+            (profile.adapter === 'muse' ? '--reasoning-effort' : '--effort'),
+      )
+    )
+      errors.push(
+        'Effort also appears in extra arguments. Remove the override or choose CLI default.',
+      );
+    else if (selectedModel(profile, catalog)?.efforts?.every((e) => e.value !== trimmed))
+      errors.push(
+        'This model does not support that effort. Choose CLI default or a listed level.',
+      );
   }
   return errors;
 }
 
 export function effortLabel(profile: Pick<AgentProfile, 'effort'>): string {
   const trimmed = (profile.effort ?? '').trim().toLowerCase();
-  return trimmed === '' ? 'default' : trimmed;
+  return trimmed === '' ? 'CLI default' : trimmed;
 }
 
 export function effectiveExecutable(profile: AgentProfile): string {
