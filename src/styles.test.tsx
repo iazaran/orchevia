@@ -210,6 +210,59 @@ it('keeps General setup and help actions reachable in short windows', () => {
   expect(getComputedStyle(about).flexShrink).toBe('0');
 });
 
+it('keeps the scrolled library in place while measuring shorter natural card heights', async () => {
+  const { container } = render(
+    <main>
+      <div className="view" data-testid="library">
+        <div className="tool-grid">
+          <div className="tool-card">Saved template</div>
+          <div className="tool-card">Another template</div>
+        </div>
+      </div>
+    </main>,
+  );
+  const view = screen.getByTestId('library');
+  view.scrollTop = 800;
+  const short = screen.getByText('Saved template');
+  short.style.minHeight = '180px';
+  Object.defineProperty(short, 'offsetHeight', {
+    get: () => {
+      // A layout read without the shared height temporarily shortens the page.
+      if (!short.style.minHeight) view.scrollTop = 590;
+      return 90;
+    },
+  });
+  Object.defineProperty(screen.getByText('Another template'), 'offsetHeight', {
+    value: 180,
+  });
+  const { alignCards } = await import('./lib/card-layout');
+  alignCards(container);
+  expect(view.scrollTop).toBe(800);
+  expect(short.style.minHeight).toBe('180px');
+});
+
+it('uses one short entrance for page headings and leaves individual cards still', () => {
+  render(
+    <>
+      <div className="topbar">
+        <h1>Templates</h1>
+        <span className="topbar-sub">Intro</span>
+      </div>
+      <div className="settings-section-copy">Agents</div>
+      <div className="view">
+        <button className="app-suggestion">Connect</button>
+      </div>
+    </>,
+  );
+  const entrance = getComputedStyle(screen.getByText('Templates')).animation;
+  expect(entrance).toContain('reveal-detail');
+  expect(getComputedStyle(screen.getByText('Intro')).animation).toBe(entrance);
+  expect(getComputedStyle(screen.getByText('Agents')).animation).toBe(entrance);
+  expect(getComputedStyle(screen.getByText('Connect')).animation).not.toContain(
+    'rise-in',
+  );
+});
+
 it('matches collapsed card heights across groups and can shrink after reflow', async () => {
   const { container } = render(
     <main>

@@ -41,27 +41,44 @@ describe('provider browser', () => {
         .getAllByRole('option')
         .map((o) => o.textContent);
     expect(options()).toEqual([
-      'CLI default · model default high',
-      'low',
-      'medium',
-      'high',
-      'max',
+      'CLI default · model default High',
+      'Low',
+      'Medium',
+      'High',
+      'Max',
     ]);
     await user.selectOptions(effort, 'high');
+    expect(screen.getByText('--effort high')).toBeVisible();
     await user.selectOptions(screen.getByLabelText('Provider / CLI'), 'codex');
     expect(effort).toHaveValue('');
-    expect(options()).toContain('persistent');
+    expect(screen.queryByText('--effort high')).toBeNull();
+    expect(options()).toEqual([
+      'CLI default · model default Medium',
+      'Low',
+      'Medium',
+      'High',
+      'Extra High (xhigh)',
+      'Max',
+      'Ultra',
+      'Persistent',
+    ]);
+    await user.selectOptions(effort, 'xhigh');
+    expect(effort).toHaveValue('xhigh');
+    expect(screen.getByText('-c model_reasoning_effort="xhigh"')).toBeVisible();
     await user.selectOptions(effort, 'high');
-    expect(screen.getAllByText('Depth for complex tasks').length).toBeGreaterThan(0);
+    expect(effort).toHaveAccessibleDescription(
+      '-c model_reasoning_effort="high" · Depth for complex tasks',
+    );
     await user.click(screen.getByRole('button', { name: 'gpt-6.2-sol' }));
-    expect(options()).toEqual(['CLI default', 'high · review selection', 'low']);
+    expect(options()).toEqual(['CLI default', 'High · review selection', 'Low']);
+    expect(screen.queryByText('-c model_reasoning_effort="high"')).toBeNull();
     await user.type(screen.getByLabelText(/^Executable/), '/opt/test/codex');
     expect(probe).not.toHaveBeenCalled();
     await user.click(
       screen.getByRole('button', { name: 'Check models with this executable' }),
     );
     expect(await screen.findByText(/0.166.0/)).toBeVisible();
-    expect(options()).toEqual(['CLI default', 'high · review selection', 'low']);
+    expect(options()).toEqual(['CLI default', 'High · review selection', 'Low']);
     expect(screen.queryByRole('button', { name: 'gpt-6.3-astra' })).toBeNull();
   });
 

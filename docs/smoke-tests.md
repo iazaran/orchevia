@@ -198,6 +198,14 @@ naming a helper you do not have (for example `"profileName": "Claude Code — An
 into **Edit as JSON** and save: it offers to create the helper, and the workflow saves
 either way.
 
+**Navigation and run forms (v0.8.0).** Open **Run** and **Dry run** for a
+workflow with no inputs. Check its name in the heading. Switch modes and
+repeat with a long name and enough inputs to scroll. The title and buttons
+stay in view. Delete a saved template partway down the library and again
+at the bottom. The page should move only as far as a shorter list requires.
+Check that titles enter together with the page and that reduced motion
+disables both effects.
+
 **AI profiles and generation (v0.8.0).** Try two Codex installations with
 different models. Refresh detection, check the chosen version, then pin the
 older path. Recheck after changing accounts. Compare Claude and Codex effort

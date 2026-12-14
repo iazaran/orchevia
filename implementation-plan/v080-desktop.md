@@ -8,8 +8,17 @@
   Keep only display and invocation metadata in memory. Never start a turn
   to populate suggestions. A CLI list can be cached or incomplete.
 - Use the same role selector in setup, settings, import and generation.
-  Use provider-specific effort syntax and the selected model's levels.
-  Keep unverified options labeled and never rewrite saved profiles.
+  Show the selected model's levels and the CLI argument for an explicit
+  choice. Keep unverified options labeled and never rewrite saved profiles.
+
+## Desktop navigation
+
+- Include the workflow name in the visible and accessible titles for live
+  and dry runs, including workflows without inputs.
+- Restore the scroll position if measuring card heights temporarily shrinks
+  a grid. Let the browser clamp to the new end after a row is removed.
+- Give page headings a shared 160 ms entrance. Keep card updates still and
+  respect reduced motion.
 
 ## CLI canary
 

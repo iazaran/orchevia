@@ -90,6 +90,8 @@ export function StartRunDialog({
   // Paths the system picker returned, sent exactly as picked.
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [dryRun, setDryRun] = useState(initialDryRun);
+  const workflowName = workflow.name.trim() || 'Untitled workflow';
+  const title = `${dryRun ? 'Dry run' : 'Start run'} · ${workflowName}`;
   const [fixtures, setFixtures] = useState(() =>
     JSON.stringify(
       Object.fromEntries(
@@ -207,9 +209,7 @@ export function StartRunDialog({
       )}
       {(workflow.inputs ?? []).length > 0 && (
         <p className="field-hint start-run-intro">
-          {dryRun
-            ? 'Values for this dry run:'
-            : `What ${workflow.name.trim() === '' ? 'this workflow' : `“${workflow.name}”`} needs for this run:`}
+          {dryRun ? 'Dry run inputs' : 'Run inputs'}
         </p>
       )}
       <WorkflowInputFields
@@ -427,14 +427,16 @@ export function StartRunDialog({
   );
   return (
     <Modal
-      label={dryRun ? 'Dry run workflow' : 'Start run'}
+      label={title}
       onClose={onClose}
       closeDisabled={busy}
       onBackdrop={() => {
         if (!busy) onClose();
       }}
     >
-      <h2 className="modal-title">{dryRun ? 'Dry run workflow' : 'Start run'}</h2>
+      <h2 className="modal-title">
+        <span title={workflowName}>{title}</span>
+      </h2>
       {fields}
       <div className="modal-footer">
         <button className="btn" onClick={onClose} disabled={busy}>

@@ -7,6 +7,25 @@ import { createDefaultProfile } from '../lib/agents';
 import { useAppStore } from '../store';
 import { ConfirmHost } from './ConfirmDialog';
 
+it('keeps the full workflow name in the title when switching run modes with no inputs', async () => {
+  const name = 'Review ' + 'a very long workflow name '.repeat(8).trim();
+  render(
+    <StartRunDialog
+      workflow={createEmptyWorkflow(name)}
+      initialDryRun={false}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Start run · ' + name });
+  const heading = screen.getByRole('heading', { name: 'Start run · ' + name });
+  expect(screen.getByTitle(name)).toBeVisible();
+  expect(heading).not.toHaveAccessibleDescription();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Dry run/ }));
+  expect(dialog).toHaveAccessibleName('Dry run · ' + name);
+  expect(screen.getByRole('heading', { name: 'Dry run · ' + name })).toBeVisible();
+});
+
 it('submits dry-run fixtures and declared inputs without spend or attempt controls', async () => {
   const workflow = createEmptyWorkflow('Fixture test');
   workflow.inputs = [{ name: 'item', required: true, default: 'example' }];
@@ -551,7 +570,8 @@ it('offers choices, long text and help text, and refuses values outside the choi
       onClose={() => undefined}
     />,
   );
-  expect(screen.getByText('What “Blog post” needs for this run:')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Start run · Blog post' })).toBeVisible();
+  expect(screen.getByText('Run inputs')).toBeVisible();
   const tone = screen.getByLabelText('Tone');
   expect(tone.tagName).toBe('SELECT');
   expect(tone).toHaveValue('Friendly');

@@ -12,8 +12,9 @@ where a human decision belongs.
 2. Choose **Try a sample without AI** on Welcome and **Create and open it** on
    Ready. If you already finished setup, choose **Try First Workflow** on Home,
    **Use template**, then **Create workflow**.
-3. Choose **Run**, then **Start run** to execute the local echo commands. To try
-   the routing first, choose **Dry run** instead.
+3. Choose **Run** and check the workflow name at the top of the form.
+   Choose **Start run** to execute the local echo commands. To try the routing
+   first, choose **Dry run**.
 4. Orchevia opens **Runs** at the new run. Open **Print a message** to see
    `Hello from Orchevia`, then choose **Approve & continue**. The run succeeds
    and **Finish the run** shows `Approval received`. Select **Show on canvas** to

@@ -233,12 +233,16 @@ it('reviews each workflow inputs and never carries another workflow values into 
   render(<WorkflowsView />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '▶ Run' }));
+  expect(screen.getByRole('heading', { name: 'Start run · First inputs' })).toBeVisible();
   await user.clear(screen.getByLabelText('branch (required)'));
   await user.type(screen.getByLabelText('branch (required)'), 'first-user-value');
   await user.type(screen.getByLabelText('firstOnly'), 'first-secret');
   // Switching workflows remounts the floating form: no leaked values.
   await user.click(screen.getByRole('button', { name: /Second inputs/ }));
   expect(await backend.listRuns()).toEqual([]);
+  expect(
+    screen.getByRole('heading', { name: 'Start run · Second inputs' }),
+  ).toBeVisible();
   expect(screen.getByLabelText('branch (required)')).toHaveValue('second-default');
   await user.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(async () =>
@@ -806,7 +810,9 @@ it('starts the selected workflow when Home asks to run it', async () => {
     pendingIntent: { kind: 'run' },
   });
   render(<WorkflowsView />);
-  expect(await screen.findByRole('dialog', { name: 'Start run' })).toBeInTheDocument();
+  expect(
+    await screen.findByRole('dialog', { name: 'Start run · Weekly' }),
+  ).toBeInTheDocument();
   expect(useAppStore.getState().pendingIntent).toBeNull();
 });
 

@@ -17,6 +17,7 @@ import {
   profileFromPreset,
   supportsProfileControls,
   supportsEffort,
+  effortArgs,
   effortChoices,
   profileTool,
   selectedModel,
@@ -1675,6 +1676,7 @@ function ProfileEditor({
           </label>
           <select
             id="prof-effort"
+            aria-describedby="prof-effort-hint"
             disabled={!currentEffort && (!supportsEffort(form.adapter) || !levels.length)}
             className="input"
             value={currentEffort}
@@ -1684,18 +1686,28 @@ function ProfileEditor({
           >
             <option value="">
               CLI default
-              {model?.defaultEffort ? ' · model default ' + model.defaultEffort : ''}
+              {model?.defaultEffort
+                ? ' · model default ' +
+                  effortLabel({ adapter: form.adapter, effort: model.defaultEffort })
+                : ''}
             </option>
             {unsupported && (
-              <option value={currentEffort}>{currentEffort} · review selection</option>
+              <option value={currentEffort}>
+                {effortLabel(form)} · review selection
+              </option>
             )}
             {levels.map((level) => (
               <option key={level.value} value={level.value}>
-                {level.value}
+                {level.label}
               </option>
             ))}
           </select>
-          <span className="field-hint">
+          <span className="field-hint" id="prof-effort-hint">
+            {currentEffort && !unsupported && (
+              <>
+                <code>{effortArgs(form).join(' ')}</code> ·{' '}
+              </>
+            )}
             {unsupported
               ? 'Review the saved effort for this model. Choose a supported level or CLI default.'
               : !supportsEffort(form.adapter) || model?.efforts?.length === 0
@@ -1710,7 +1722,7 @@ function ProfileEditor({
               <summary>{ADAPTER_LABELS[form.adapter]} effort levels</summary>
               {levels.map((level) => (
                 <div key={level.value}>
-                  <strong>{level.value}</strong> · {level.description}
+                  <strong>{level.label}</strong> · {level.description}
                 </div>
               ))}
             </details>

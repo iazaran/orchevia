@@ -19,6 +19,7 @@ import {
   renderPromptStrict,
   validateProfile,
   speedArgs,
+  effortArgs,
   validateSessionProfile,
   type AgentProfile,
   mergeModelSuggestions,
@@ -259,6 +260,30 @@ describe('prompt composition', () => {
 });
 
 describe('recommendations', () => {
+  it('labels reasoning levels without changing the CLI arguments', () => {
+    const codex = profile({
+      name: 'Builder',
+      adapter: 'codex',
+      model: 'gpt-6.3-astra',
+      effort: 'xhigh',
+    });
+    expect(profileOptionLabel(codex)).toBe(
+      'Builder (Codex · gpt-6.3-astra) · Extra High (xhigh)',
+    );
+    expect(effortArgs(codex)).toEqual(['-c', 'model_reasoning_effort="xhigh"']);
+    expect(effortArgs(profile({ effort: 'max' }))).toEqual(['--effort', 'max']);
+    expect(effortArgs(profile({ adapter: 'muse', effort: 'ultra' }))).toEqual([
+      '--reasoning-effort',
+      'ultra',
+    ]);
+    expect(effortArgs(profile({ adapter: 'antigravity', effort: 'high' }))).toEqual([
+      '--effort',
+      'high',
+    ]);
+    expect(effortArgs(profile({ adapter: 'gemini', effort: 'high' }))).toEqual([]);
+    expect(effortArgs(profile({ adapter: 'codex' }))).toEqual([]);
+  });
+
   it('keeps native effort order, aliases, incompatible saved choices and CLI defaults separate', () => {
     const p = { ...createDefaultProfile('codex'), effort: 'persistent' };
     expect(effortChoices(p, codexTool.catalog).map((e) => e.value)).toEqual([

@@ -246,7 +246,7 @@ function effortOptions(adapter: AdapterKind): Record<string, string> {
 export function effortChoices(
   profile: AgentProfile,
   catalog?: ModelCatalog,
-): { value: string; description: string }[] {
+): { value: string; label: string; description: string }[] {
   const model = selectedModel(profile, catalog);
   const options = effortOptions(profile.adapter);
   const levels =
@@ -256,6 +256,7 @@ export function effortChoices(
       : Object.keys(options).map((value) => ({ value, description: '' })));
   return levels.map(({ value, description }) => ({
     value,
+    label: effortLabel({ adapter: profile.adapter, effort: value }),
     description: description || options[value] || '',
   }));
 }
@@ -1161,6 +1162,14 @@ export function suggestedProfiles(
   return made;
 }
 
+/** Mirror push_model_options for the editor and mock command preview. */
+export function effortArgs(profile: AgentProfile): string[] {
+  const effort = profile.effort?.trim().toLowerCase();
+  if (!effort || !supportsEffort(profile.adapter)) return [];
+  if (profile.adapter === 'codex') return ['-c', `model_reasoning_effort="${effort}"`];
+  return [profile.adapter === 'muse' ? '--reasoning-effort' : '--effort', effort];
+}
+
 /** Mirror of AgentSpeed::arguments. Speed never selects a different model. */
 export function speedArgs(profile: AgentProfile): string[] {
   if (profile.speed === undefined) return [];
@@ -1364,9 +1373,12 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
   return errors;
 }
 
-export function effortLabel(profile: Pick<AgentProfile, 'effort'>): string {
-  const trimmed = (profile.effort ?? '').trim().toLowerCase();
-  return trimmed === '' ? 'CLI default' : trimmed;
+export function effortLabel(profile: Pick<AgentProfile, 'adapter' | 'effort'>): string {
+  const value = profile.effort?.trim().toLowerCase();
+  if (!value) return 'CLI default';
+  if (!Object.hasOwn(effortOptions(profile.adapter), value)) return value;
+  if (value === 'xhigh') return 'Extra High (xhigh)';
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 export function effectiveExecutable(profile: AgentProfile): string {

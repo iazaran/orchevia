@@ -157,6 +157,7 @@ import {
   readPermissionDefault,
   resolveForRun,
   browserArgs,
+  effortArgs,
   speedArgs,
   speedIssue,
   PERMISSION_DEFAULT_SETTING,
@@ -3874,18 +3875,12 @@ class MockBackend implements Backend {
     if ((profile.model ?? '').trim() !== '') {
       args.push('--model', (profile.model ?? '').trim());
     }
-    const effort = (profile.effort ?? '').trim().toLowerCase();
-    if (
-      effort !== '' &&
-      (profile.adapter === 'claude' || profile.adapter === 'antigravity')
-    )
-      args.push('--effort', effort);
-    if (effort !== '' && profile.adapter === 'muse')
-      args.push('--reasoning-effort', effort);
-    if (effort !== '' && profile.adapter === 'codex') {
-      args.push('-c', `model_reasoning_effort="${effort}"`);
-    }
-    args.push(...speedArgs(profile), ...permissionArgs(profile), ...browserArgs(profile));
+    args.push(
+      ...effortArgs(profile),
+      ...speedArgs(profile),
+      ...permissionArgs(profile),
+      ...browserArgs(profile),
+    );
     if (profile.adapter === 'codex' && !structured) args.push('-');
     args.push(...profile.extraArgs);
     if (profile.adapter === 'codex' && structured) args.push('-');

@@ -36,8 +36,11 @@ Your CLI may send prompts and context to its provider.
   Code with `/models` if you want to pin a specific model.
 - **CLI default** sends no effort flag. A model default is a reference point,
   since CLI settings can override it. Use the descriptions for that provider
-  and model to choose an explicit level. For instance, Codex may offer
-  `persistent` while Claude Code may omit `xhigh` on an older model.
+  and model to choose an explicit level. The editor shows its CLI argument.
+  For example, **Extra High (xhigh)** sends `--effort xhigh` to Claude Code
+  or `-c model_reasoning_effort="xhigh"` to Codex. Each model defines its
+  own levels and what they mean. Codex may offer `persistent` while Claude
+  Code may omit `xhigh` on an older model.
   Review a flagged level or select **CLI default** before saving. A refresh
   leaves existing commands unchanged. The CLI can still reject a saved choice.
   See [Claude Code effort](https://code.claude.com/docs/en/model-config#adjust-effort-level)
