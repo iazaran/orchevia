@@ -59,6 +59,25 @@ pub struct Link {
     pub expires: i64,
     pub pending: bool,
     pub conflict: bool,
+    #[serde(default)]
+    pub suspended: bool,
+    #[serde(default)]
+    pub shared_at: i64,
+}
+impl Link {
+    fn suspend(&mut self) {
+        self.pending = false;
+        self.suspended = true;
+        self.grant.can_check = false;
+        self.grant.can_watch = false;
+        self.grant.can_edit = false;
+    }
+    fn can_upload(&self) -> bool {
+        self.pending
+            && !self.conflict
+            && !self.suspended
+            && (self.grant.can_edit || self.grant.can_check)
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -110,6 +129,15 @@ pub struct Preview {
     pub fingerprint: String,
     pub graph: Graph,
     pub eligible: bool,
+    pub outline_available: bool,
+}
+fn progress_only(name: String) -> Graph {
+    Graph {
+        name,
+        inputs: vec![],
+        steps: vec![],
+        edges: vec![],
+    }
 }
 pub fn preview(db: &SqliteDb, id: &str) -> Result<Preview> {
     let w = db
@@ -117,10 +145,15 @@ pub fn preview(db: &SqliteDb, id: &str) -> Result<Preview> {
         .map_err(storage)?
         .ok_or("Workflow no longer available.")?
         .definition;
-    let graph = Graph::from_local(&w)?;
+    let (graph, outline_available) = match Graph::from_local(&w) {
+        Ok(graph) => (graph, true),
+        Err(_) if safe_text(&w.name, 80) => (progress_only(w.name.clone()), false),
+        Err(error) => return Err(error),
+    };
     Ok(Preview {
         fingerprint: digest(&w)?,
-        eligible: graph.eligible(&w),
+        outline_available,
+        eligible: outline_available && graph.eligible(&w),
         graph,
     })
 }
@@ -145,17 +178,57 @@ impl State {
             None => return Ok(Self::default()),
         };
         // Restart, restore and reconnect never inherit check permission.
+        // Legacy links have no trustworthy start time for sharing progress.
         for link in &mut state.links {
-            link.grant.can_check = false;
+            if link.shared_at <= 0 {
+                link.suspend();
+            }
         }
+        state.pause_checks();
         Ok(state)
     }
+    pub fn pause_checks(&mut self) {
+        self.expire_checks(i64::MAX);
+    }
+    fn expire_checks(&mut self, now: i64) {
+        self.links.retain_mut(|link| {
+            if now >= link.expires {
+                link.grant.can_check = false;
+            }
+            if !link.grant.can_check && !link.grant.can_edit {
+                if link.pending {
+                    link.pending = false;
+                    link.graph = progress_only(link.graph.name.clone());
+                    link.grant.revision = 0;
+                }
+                return link.grant.can_watch || link.suspended || link.conflict;
+            }
+            true
+        });
+    }
+    // Disconnect can still remove the OS credential if other saved fields
+    // fail to deserialize. Never use a partial record to resume a session.
+    pub fn device_id_for_cleanup(db: &SqliteDb) -> Option<String> {
+        let conn = db.connection().ok()?;
+        let id: String = conn
+            .query_row(
+                "SELECT json_extract(state,'$.deviceId') FROM paired_workspace WHERE singleton=1",
+                [],
+                |r| r.get(0),
+            )
+            .ok()?;
+        identifier(&id).then_some(id)
+    }
     pub fn save(&self, db: &SqliteDb) -> Result<()> {
-        let conn = db.connection().map_err(storage)?;
+        let mut conn = db.connection().map_err(storage)?;
         initialize(&conn)?;
         if self.device_id.is_empty() {
-            conn.execute("DELETE FROM paired_workspace", [])
+            let tx = conn.transaction().map_err(storage)?;
+            tx.execute("DELETE FROM paired_workspace", [])
                 .map_err(storage)?;
+            tx.execute("DELETE FROM workspace_checks", [])
+                .map_err(storage)?;
+            tx.commit().map_err(storage)?;
         } else {
             let encoded = serde_json::to_string(self).map_err(storage)?;
             conn.execute("INSERT INTO paired_workspace VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET state=excluded.state",[encoded]).map_err(storage)?;
@@ -172,6 +245,9 @@ impl State {
         let p = preview(db, &selection.workflow_id)?;
         if p.fingerprint != selection.fingerprint {
             return Err("This workflow changed. Review it again.".into());
+        }
+        if !p.outline_available && (selection.can_edit || selection.can_check) {
+            return Err("Only progress can be shared for this workflow.".into());
         }
         if selection.can_check && !p.eligible {
             return Err("Only a decision tree with fixed choices can run as a check.".into());
@@ -200,12 +276,7 @@ impl State {
         let graph = if selection.can_edit || selection.can_check {
             p.graph
         } else {
-            Graph {
-                name: p.graph.name,
-                inputs: vec![],
-                steps: vec![],
-                edges: vec![],
-            }
+            progress_only(p.graph.name)
         };
         let pending = selection.can_edit || selection.can_check;
         if !pending {
@@ -220,13 +291,19 @@ impl State {
             fingerprint: p.fingerprint,
             pending,
             conflict: false,
+            suspended: false,
+            shared_at: now,
             expires: now + 30 * 60_000,
         });
         Ok(())
     }
     pub fn outgoing(&mut self, db: &SqliteDb, now: i64, nonce: &str) -> Result<Value> {
+        self.expire_checks(now);
         let mut shares = Vec::new();
         for l in &mut self.links {
+            if l.suspended || l.conflict {
+                continue;
+            }
             let current = db.get_workflow(&l.local_id).map_err(storage)?;
             if current
                 .as_ref()
@@ -234,15 +311,10 @@ impl State {
                 .as_ref()
                 != Some(&l.fingerprint)
             {
-                l.grant.can_check = false;
-                l.grant.can_watch = false;
-                l.pending = false;
+                l.suspend();
                 continue;
             }
-            if now >= l.expires {
-                l.grant.can_check = false
-            }
-            if !l.pending && !l.conflict {
+            if !l.pending {
                 shares.push(l.grant.clone());
             }
         }
@@ -253,7 +325,10 @@ impl State {
             let mut seen = HashSet::new();
             for run in recent {
                 let Some(l) = self.links.iter().find(|l| {
-                    l.local_id == run.workflow_id && l.grant.can_watch && shares.contains(&l.grant)
+                    l.local_id == run.workflow_id
+                        && run.started_at.timestamp_millis() >= l.shared_at
+                        && l.grant.can_watch
+                        && shares.contains(&l.grant)
                 }) else {
                     continue;
                 };
@@ -275,7 +350,19 @@ impl State {
                     .take(64)
                 {
                     if let Some(pos) = w.nodes.iter().position(|n| n.id == row.node_id) {
-                        if !identifier(&row.status) {
+                        if !matches!(
+                            row.status.as_str(),
+                            "running"
+                                | "succeeded"
+                                | "failed"
+                                | "cancelled"
+                                | "paused"
+                                | "retrying"
+                                | "skipped"
+                                | "approved"
+                                | "rejected"
+                                | "checked"
+                        ) {
                             continue;
                         }
                         steps.push(json!({"label":format!("Step {}",pos+1),"status":row.status,"durationMs":row.duration_ms}));
@@ -295,18 +382,27 @@ impl State {
         Ok(json!({"v":1,"nonce":nonce,"shares":shares,"runs":runs,"receipts":self.receipts}))
     }
     pub fn pending(&self) -> Option<(&Link, Value)> {
-        let link = self.links.iter().find(|l| l.pending && !l.conflict)?;
+        let link = self.links.iter().find(|l| l.can_upload())?;
         Some((
             link,
             json!({"v":1,"draft":{"id":link.grant.id,"baseRevision":link.grant.revision,"graph":link.graph,"deleted":false}}),
         ))
+    }
+    pub fn suspend_upload(&mut self, id: &str) {
+        if let Some(link) = self
+            .links
+            .iter_mut()
+            .find(|l| l.grant.id == id && l.can_upload())
+        {
+            link.suspend();
+        }
     }
     pub fn accept_saved(&mut self, id: &str, draft: Draft) -> Result<()> {
         draft.validate()?;
         let link = self
             .links
             .iter_mut()
-            .find(|l| l.grant.id == id && l.pending)
+            .find(|l| l.grant.id == id && l.can_upload())
             .ok_or("Share no longer pending.")?;
         if draft.id != id
             || draft.revision != link.grant.revision.saturating_add(1)
@@ -314,6 +410,7 @@ impl State {
             || draft.deleted
         {
             link.conflict = true;
+            link.pending = false;
             link.grant.can_check = false;
             return Err("The online draft changed. Compare or keep both copies.".into());
         }
@@ -344,7 +441,8 @@ impl State {
             }
         }
         for link in &mut self.links {
-            if link.grant.revision > 0
+            if !link.suspended
+                && link.grant.revision > 0
                 && !link.pending
                 && !response.drafts.iter().any(|d| {
                     d.id == link.grant.id
@@ -366,7 +464,8 @@ impl State {
                     || session.is_empty()
                     || c.nonce != session
                     || c.expires <= now
-                    || c.expires > now + 30_000
+                    // Allow ten seconds of server clock lead, never an expired request.
+                    || c.expires > now + 40_000
                 {
                     continue;
                 }
@@ -375,6 +474,7 @@ impl State {
                         && l.grant.revision == c.revision
                         && l.grant.can_check
                         && !l.pending
+                        && !l.suspended
                         && !l.conflict
                         && l.expires > now
                 });

@@ -17,12 +17,16 @@ fn shared_wire_format_rejects_hidden_text_and_reserved_names() {
     }
     for v in [
         "Bearer status",
+        "x\u{0600}",
+        "x\u{2065}",
+        "x\u{e0041}",
         "bad\u{2028}line",
         "bad\u{2029}line",
         "sk-123456789012345",
     ] {
         assert!(!safe_text(v, 80));
     }
+    assert!(safe_text("risk-assessment-report", 80));
     assert!(safe_text("Summary for the hotel", 80));
 }
 fn ready() -> (SqliteDb, State, Workflow, Check) {
@@ -208,4 +212,199 @@ fn untrusted_revisions_and_conflicting_writes_fail_closed() {
         .unwrap();
     assert!(state.links[0].conflict);
     assert!(state.receipts.is_empty())
+}
+
+fn choose(w: &Workflow, edit: bool, watch: bool, check: bool) -> Selection {
+    Selection {
+        workflow_id: w.id.clone(),
+        fingerprint: digest(w).unwrap(),
+        can_edit: edit,
+        can_watch: watch,
+        can_check: check,
+        keep_both: false,
+    }
+}
+
+#[test]
+fn expired_paused_or_reloaded_checks_never_publish_pending_outlines() {
+    for watch in [false, true] {
+        let (db, mut original, w, _) = ready();
+        original
+            .queue(&db, choose(&w, false, watch, true), NOW)
+            .unwrap();
+        original.save(&db).unwrap();
+        assert!(original.pending().is_some());
+        let mut paused = original.clone();
+        paused.pause_checks();
+        let reloaded = State::load(&db).unwrap();
+        let expiry = original.links[0].expires;
+        for mut state in [paused, reloaded, original] {
+            let payload = state.outgoing(&db, expiry, "new").unwrap();
+            assert!(state.pending().is_none());
+            assert_eq!(state.links.len(), usize::from(watch));
+            assert_eq!(
+                payload["shares"].as_array().unwrap().len(),
+                usize::from(watch)
+            );
+            if watch {
+                assert!(state.links[0].graph.steps.is_empty());
+                assert_eq!(payload["shares"][0]["canCheck"], false);
+                assert_eq!(payload["shares"][0]["canWatch"], true);
+            }
+        }
+    }
+    let (db, mut state, w, _) = ready();
+    state
+        .queue(&db, choose(&w, true, false, true), NOW)
+        .unwrap();
+    state.pause_checks();
+    assert!(
+        state.pending().is_some(),
+        "editing still authorizes an upload"
+    );
+}
+
+#[test]
+fn refused_and_locally_changed_links_stay_suspended_until_shared_again() {
+    let (db, mut state, w, c) = ready();
+    state.queue(&db, choose(&w, true, true, true), NOW).unwrap();
+    let mut other = graph().local_copy().unwrap();
+    db.upsert_workflow(&other).unwrap();
+    state
+        .queue(&db, choose(&other, true, false, false), NOW)
+        .unwrap();
+    state.suspend_upload(&c.draft_id);
+    assert!(state.links[0].suspended);
+    assert_eq!(state.pending().unwrap().0.local_id, other.id);
+    poll(&mut state, &db, c);
+    assert!(state.receipts.is_empty());
+    state.save(&db).unwrap();
+    state = State::load(&db).unwrap();
+    assert!(state.links[0].suspended);
+    other.name = "Edited offline".into();
+    db.upsert_workflow(&other).unwrap();
+    let payload = state.outgoing(&db, NOW, "n").unwrap();
+    assert!(state.links.iter().all(|link| link.suspended));
+    assert!(state.pending().is_none());
+    assert_eq!(payload["shares"], json!([]));
+    state
+        .queue(&db, choose(&w, true, false, false), NOW)
+        .unwrap();
+    assert_eq!(state.pending().unwrap().0.local_id, w.id);
+}
+
+#[test]
+fn progress_requires_consent_before_run_and_hides_private_content() {
+    let (db, mut state, mut w, _) = ready();
+    w.nodes[0].label = Some("private node".into());
+    db.upsert_workflow(&w).unwrap();
+    let run = db
+        .create_run(
+            "private-run",
+            &w.id,
+            &std::collections::HashMap::from([("backup".into(), "private input".into())]),
+        )
+        .unwrap();
+    db.record_node_result(crate::db::NewNodeResult {
+        run_id: &run.id,
+        node_id: &w.nodes[0].id,
+        status: "succeeded",
+        exit_code: Some(0),
+        stdout: "private stdout",
+        stderr: "private stderr",
+        error: Some("private error"),
+        attempt: 1,
+        duration_ms: 17,
+        structured_json: r#"{"private":true}"#,
+    })
+    .unwrap();
+    let start = run.started_at.timestamp_millis();
+    state
+        .queue(&db, choose(&w, false, true, false), start + 1)
+        .unwrap();
+    assert_eq!(
+        state.outgoing(&db, start + 2, "n").unwrap()["runs"],
+        json!([])
+    );
+    state
+        .queue(&db, choose(&w, false, true, false), start - 1)
+        .unwrap();
+    let msg = state.outgoing(&db, start + 2, "n").unwrap();
+    assert_eq!(
+        msg["runs"][0]["steps"],
+        json!([{"label":"Step 1","durationMs":17,"status":"succeeded"}])
+    );
+    assert_eq!(msg["runs"][0]["startedAt"], start);
+    assert!(!msg.to_string().contains("private"));
+    assert!(!msg.to_string().contains(&w.id));
+}
+
+#[test]
+fn unsupported_outline_only_allows_progress_with_a_safe_name() {
+    let (db, mut state, mut w, _) = ready();
+    w.nodes[0].label = Some("hidden\u{0600}".into());
+    db.upsert_workflow(&w).unwrap();
+    let p = preview(&db, &w.id).unwrap();
+    assert!(!p.outline_available && !p.eligible && p.graph.steps.is_empty());
+    for selection in [choose(&w, true, true, false), choose(&w, false, true, true)] {
+        assert!(state.queue(&db, selection, NOW).is_err());
+    }
+    state
+        .queue(&db, choose(&w, false, true, false), NOW)
+        .unwrap();
+    assert!(state.pending().is_none());
+    assert_eq!(
+        state.outgoing(&db, NOW, "n").unwrap()["shares"][0]["canWatch"],
+        true
+    );
+    w.name = "hidden\u{0600}".into();
+    db.upsert_workflow(&w).unwrap();
+    assert!(preview(&db, &w.id).is_err());
+}
+
+#[test]
+fn clock_skew_is_bounded_and_disconnect_removes_saved_check_data() {
+    let (db, mut state, _, mut c) = ready();
+    c.expires = NOW + 40_001;
+    poll(&mut state, &db, c.clone());
+    assert!(state.receipts.is_empty());
+    c.expires = NOW + 40_000;
+    poll(&mut state, &db, c);
+    assert_eq!(state.receipts[0].state, "succeeded");
+    state.save(&db).unwrap();
+    db.connection()
+        .unwrap()
+        .execute(
+            "UPDATE paired_workspace SET state=json_remove(state,'$.links')",
+            [],
+        )
+        .unwrap();
+    assert!(State::load(&db).is_err());
+    assert_eq!(State::device_id_for_cleanup(&db).as_deref(), Some("home"));
+    State::default().save(&db).unwrap();
+    assert!(State::load(&db).unwrap().device_id.is_empty());
+    let count: i64 = db
+        .connection()
+        .unwrap()
+        .query_row("SELECT count(*) FROM workspace_checks", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[test]
+fn persisted_positions_keep_their_exact_fingerprint() {
+    let (db, mut state, mut w, _) = ready();
+    w.nodes[0].position.x = 120.10000000000001;
+    db.upsert_workflow(&w).unwrap();
+    state
+        .queue(&db, choose(&w, true, false, false), NOW)
+        .unwrap();
+    state.save(&db).unwrap();
+    let mut loaded = State::load(&db).unwrap();
+    loaded.outgoing(&db, NOW, "n").unwrap();
+    let link = loaded.pending().unwrap().0;
+    assert_eq!(link.graph.steps[0].x, w.nodes[0].position.x);
+    assert_eq!(link.fingerprint, digest(&w).unwrap());
 }

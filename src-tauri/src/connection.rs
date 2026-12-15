@@ -133,6 +133,7 @@ async fn load(id: String) -> Result<Arc<String>> {
     .await
     .map_err(|_| "Credential store unavailable.")?
 }
+const DRAFT_REFUSED: &str = "The service declined this draft. Review it and share again.";
 const REVOKED: &str = "Pairing expired or access revoked. Connect again.";
 async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value) -> Result<T> {
     let base = origin().ok_or("This build has no workspace service configured.")?;
@@ -153,15 +154,23 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         200 => (),
         401 => return Err(REVOKED.into()),
         409 if path == "drafts" => {
-            let value: Value = read_json(response).await?;
+            let value: Value = read_json(response).await.map_err(|_| DRAFT_REFUSED)?;
             return serde_json::from_value(value["current"].clone())
-                .map_err(|_| "Online copy unavailable. Keep both versions.".into());
+                .map_err(|_| DRAFT_REFUSED.into());
         }
+        400 | 403 | 404 | 413 | 415 | 422 if path == "drafts" => return Err(DRAFT_REFUSED.into()),
         429 => return Err("Too many requests. Try again later.".into()),
         _ => return Err("The service declined this request.".into()),
     }
-    read_json(response).await
+    match read_json(response).await {
+        Err(error) if path == "drafts" && (error == TOO_LARGE || error == INVALID_BODY) => {
+            Err(DRAFT_REFUSED.into())
+        }
+        result => result,
+    }
 }
+const TOO_LARGE: &str = "Workspace response is too large.";
+const INVALID_BODY: &str = "Invalid workspace response.";
 async fn read_json<T: serde::de::DeserializeOwned>(mut response: reqwest::Response) -> Result<T> {
     let mut data = Vec::new();
     while let Some(chunk) = response
@@ -170,11 +179,11 @@ async fn read_json<T: serde::de::DeserializeOwned>(mut response: reqwest::Respon
         .map_err(|_| "Interrupted response.")?
     {
         if data.len() + chunk.len() > 2 * 1024 * 1024 {
-            return Err("Workspace response is too large.".into());
+            return Err(TOO_LARGE.into());
         }
         data.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&data).map_err(|_| "Invalid workspace response.".into())
+    serde_json::from_slice(&data).map_err(|_| INVALID_BODY.into())
 }
 impl Session {
     fn read(&mut self, db: &SqliteDb) -> Result<connected::State> {
@@ -199,9 +208,7 @@ impl Session {
         self.pending = None;
         self.generation = self.generation.wrapping_add(1);
         if let Some(state) = &mut self.data {
-            for link in &mut state.links {
-                link.grant.can_check = false;
-            }
+            state.pause_checks();
         }
     }
 }
@@ -234,10 +241,20 @@ impl Connector {
         let now = Utc::now().timestamp_millis();
         {
             let mut local = self.inner.lock().await;
-            let mut workspace = local.read(db)?;
+            let mut workspace = match local.read(db) {
+                Ok(state) => state,
+                Err(_) if matches!(action, Action::Disconnect) => connected::State {
+                    device_id: connected::State::device_id_for_cleanup(db).unwrap_or_default(),
+                    ..Default::default()
+                },
+                Err(error) => return Err(error),
+            };
             match action {
                 Action::Status => (),
                 Action::Start { name } => {
+                    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+                        return Err("Secure storage is unavailable on this platform.".into());
+                    }
                     if !connected::safe_text(&name, 48) || !workspace.device_id.is_empty() {
                         return Err(
                             "Choose a short computer name and disconnect any existing pairing."
@@ -285,15 +302,16 @@ impl Connector {
                     local.generation = local.generation.wrapping_add(1);
                     let generation = local.generation;
                     drop(local);
-                    let _: Value = post(&key, "confirm", json!({"v":1,"account":account})).await?;
-                    if let Err(e) = store(id.clone(), Some(key.clone())).await {
-                        let _ = post::<Value>(&key, "disconnect", json!({"v":1})).await;
-                        return Err(e);
-                    }
-                    let mut l = self.inner.lock().await;
-                    let result = if generation != l.generation {
-                        Err("Pairing changed.".to_owned())
-                    } else {
+                    // A timeout can occur after the relay commits confirmation.
+                    // Install the key first, then undo both sides on every error.
+                    let result = async {
+                        store(id.clone(), Some(key.clone())).await?;
+                        let _: Value =
+                            post(&key, "confirm", json!({"v":1,"account":account})).await?;
+                        let mut l = self.inner.lock().await;
+                        if generation != l.generation {
+                            return Err("Pairing changed.".to_owned());
+                        }
                         l.update(
                             db,
                             connected::State {
@@ -301,15 +319,16 @@ impl Connector {
                                 account,
                                 ..Default::default()
                             },
-                        )
-                    };
+                        )?;
+                        l.active = Some(key.clone());
+                        Ok(())
+                    }
+                    .await;
                     if let Err(error) = result {
-                        drop(l);
                         let _ = store(id, None).await;
                         let _ = post::<Value>(&key, "disconnect", json!({"v":1})).await;
                         return Err(error);
                     }
-                    l.active = Some(key);
                 }
                 Action::Disconnect => {
                     let key = local
@@ -399,7 +418,7 @@ impl Connector {
                         if let Some(p) = l.pending.as_mut().filter(|p| p.offer.id == id) {
                             p.claim = status.account.filter(|a| connected::safe_text(a, 254));
                         }
-                        Ok(())
+                        Ok(None)
                     }
                     Ok(_) => Err(REVOKED.to_string()),
                     Err(e) => Err(e),
@@ -412,46 +431,67 @@ impl Connector {
         };
         let mut local = self.inner.lock().await;
         if local.generation == generation {
-            if let Err(e) = result {
-                local.challenge = None;
-                if e == REVOKED {
-                    local.stop()
+            match result {
+                Ok(issue) => local.issue = issue,
+                Err(e) => {
+                    local.challenge = None;
+                    if e == REVOKED {
+                        local.stop()
+                    }
+                    local.issue = Some(e)
                 }
-                local.issue = Some(e)
-            } else {
-                local.issue = None
             }
         }
     }
 
-    async fn exchange(&self, db: &SqliteDb, generation: u64, key: Arc<String>) -> Result<()> {
+    async fn exchange(
+        &self,
+        db: &SqliteDb,
+        generation: u64,
+        key: Arc<String>,
+    ) -> Result<Option<String>> {
         let now = Utc::now().timestamp_millis();
         let (mut data, previous) = {
             let mut l = self.inner.lock().await;
             if generation != l.generation {
-                return Ok(());
+                return Ok(None);
             }
             (l.read(db)?, l.challenge.take())
         };
         let nonce = new_id();
         let mut payload = data.outgoing(db, now, &nonce)?;
-        let mut conflict = false;
+        let mut issue = None;
         if let Some((link, out)) = data.pending() {
             let id = link.grant.id.clone();
-            let saved: Draft = post(&key, "drafts", out).await?;
+            if self.inner.lock().await.generation != generation {
+                return Ok(None);
+            }
+            let saved = post::<Draft>(&key, "drafts", out).await;
             let mut l = self.inner.lock().await;
             if l.generation != generation {
-                return Ok(());
+                return Ok(None);
             }
-            conflict = data.accept_saved(&id, saved).is_err();
+            match saved {
+                Ok(draft) => {
+                    if let Err(error) = data.accept_saved(&id, draft) {
+                        data.suspend_upload(&id);
+                        issue = Some(error);
+                    }
+                }
+                Err(error) if error == DRAFT_REFUSED => {
+                    data.suspend_upload(&id);
+                    issue = Some(error);
+                }
+                Err(error) => return Err(error),
+            }
             data.save(db)?;
             l.data = Some(data.clone());
-            payload = data.outgoing(db, now, &nonce)?;
+            payload = data.outgoing(db, Utc::now().timestamp_millis(), &nonce)?;
         }
         let incoming: Incoming = post(&key, "sync", payload).await?;
         let mut l = self.inner.lock().await;
         if generation != l.generation {
-            return Ok(());
+            return Ok(None);
         }
         let end = Utc::now().timestamp_millis();
         let live = previous.filter(|(_, sent)| (0..=45_000).contains(&(end - sent)));
@@ -459,10 +499,9 @@ impl Connector {
         data.save(db)?;
         l.data = Some(data);
         l.challenge = Some((nonce, now));
-        if conflict {
-            return Err("The online draft changed. Compare both versions.".into());
-        }
-        Ok(())
+        // A refused outline is a local warning. The sync itself succeeded,
+        // so unrelated checks must retain their fresh challenge.
+        Ok(issue)
     }
     pub async fn run(self: Arc<Self>, db: Arc<SqliteDb>) {
         loop {
