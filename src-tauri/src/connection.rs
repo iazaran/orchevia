@@ -21,6 +21,7 @@ use uuid::Uuid;
 )]
 pub enum Action {
     Status,
+    OpenSignIn,
     Start { name: String },
     Confirm { account: String },
     Disconnect,
@@ -87,6 +88,9 @@ fn allowed_origin(origin: &str, dev: bool) -> bool {
         || (dev && origin == "http://127.0.0.1:8787")
 }
 fn origin() -> Option<&'static str> {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+        return None;
+    }
     option_env!("ORCHEVIA_WORKSPACE_ORIGIN")
         .filter(|url| allowed_origin(url, cfg!(debug_assertions)))
 }
@@ -265,6 +269,12 @@ impl Connector {
             };
             match action {
                 Action::Status => (),
+                Action::OpenSignIn => {
+                    drop(local);
+                    let service =
+                        origin().ok_or("This build has no workspace service configured.")?;
+                    orchevia_core::desktop::open_web_link(&format!("{service}/login"))?;
+                }
                 Action::Start { name } => {
                     if !cfg!(any(target_os = "linux", target_os = "macos")) {
                         return Err("Secure storage is unavailable on this platform.".into());
@@ -530,6 +540,12 @@ impl Connector {
 mod tests {
     use super::*;
     use orchevia_core::db::{NewNodeResult, RunStatus};
+
+    #[test]
+    fn sign_in_action_accepts_the_settings_payload() {
+        let action: Action = serde_json::from_str(r#"{"type":"openSignIn"}"#).unwrap();
+        assert!(matches!(action, Action::OpenSignIn));
+    }
 
     #[test]
     fn progress_alone_enables_the_five_second_poll() {

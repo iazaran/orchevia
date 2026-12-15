@@ -6,7 +6,8 @@ workflows and current workflow schema continue to work without pairing.
 
 - The native session owns the vault credential, short pairing offer, network
   requests and session generation. Dropping the session invalidates pending
-  check challenges. No web page is loaded inside the app.
+  check challenges. The native connector opens the configured sign-in page in
+  the system browser. The pairing code stays out of the URL.
 - Progress and checks use the existing five-second poll. The desktop reads
   status and time metadata for watched workflows, prioritizing active runs
   and looking back over the latest 32 finishes. Each snapshot must match

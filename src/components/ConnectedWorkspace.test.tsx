@@ -59,6 +59,44 @@ afterEach(() => {
   localStorage.clear();
 });
 
+it.each([null, 'simulation'])(
+  'only offers browser sign-in for a configured service (%s)',
+  async (endpoint) => {
+    const backend = __setMockBackendForTests();
+    const view = { ...(await backend.workspaceAction({ type: 'status' })), endpoint };
+    vi.spyOn(backend, 'workspaceAction').mockResolvedValue(view);
+    render(<ConnectedWorkspace />);
+    await screen.findByRole('status', { name: 'Workspace connection' });
+    expect(
+      screen.queryByRole('button', { name: 'Open workspace in browser' }),
+    ).toBeNull();
+  },
+);
+
+it('opens the configured browser sign-in before or during pairing', async () => {
+  const backend = __setMockBackendForTests();
+  let view = {
+    ...(await backend.workspaceAction({ type: 'status' })),
+    endpoint: 'https://workspace.example.test',
+  };
+  const action = vi.spyOn(backend, 'workspaceAction').mockImplementation((request) => {
+    if (request.type === 'start') view = { ...view, code: 'ABC123456789' };
+    return Promise.resolve(view);
+  });
+  const user = userEvent.setup();
+  const signIn = { name: 'Open workspace in browser' };
+  render(<ConnectedWorkspace />);
+  await user.click(await screen.findByRole('button', signIn));
+  expect(action).toHaveBeenCalledWith({ type: 'openSignIn' });
+  await user.click(screen.getByRole('button', { name: 'Connect this computer' }));
+  await screen.findByText('ABC123456789');
+  await user.click(await screen.findByRole('button', signIn));
+  expect(
+    action.mock.calls.filter(([request]) => request.type === 'openSignIn'),
+  ).toHaveLength(2);
+  expect(screen.getByText('ABC123456789')).toBeInTheDocument();
+});
+
 it('pairs with progress off and distinguishes enabled, paused and suspended sharing', async () => {
   const backend = await pairedWorkspace();
   await useAppStore.getState().refreshWorkflows();

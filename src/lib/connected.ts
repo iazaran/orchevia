@@ -39,7 +39,7 @@ export interface ShareSelection extends Permission {
   keepBoth?: boolean;
 }
 export type WorkspaceAction =
-  | { type: 'status' | 'pause' | 'resume' | 'sync' | 'disconnect' }
+  | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'sync' | 'disconnect' }
   | { type: 'start'; name: string }
   | { type: 'confirm'; account: string }
   | { type: 'share'; selection: ShareSelection }
@@ -308,6 +308,8 @@ export class MockWorkspace {
       s.issue = 'Pairing expired or access revoked. Connect again.';
     }
     switch (a.type) {
+      case 'openSignIn':
+        throw new Error('This build has no workspace service configured.');
       case 'start':
         if (!valid(a.name, 48) || data.deviceId)
           throw new Error(

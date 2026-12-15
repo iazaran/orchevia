@@ -169,6 +169,15 @@ export function ConnectedWorkspace(): React.JSX.Element {
   const data = view?.workspace;
   const linked = !!data?.deviceId;
   const simulation = view?.endpoint === 'simulation';
+  const openSignIn = view?.endpoint && !simulation && !linked && !view.claim && (
+    <button
+      className="btn btn-ghost"
+      disabled={busy}
+      onClick={send({ type: 'openSignIn' })}
+    >
+      Open workspace in browser
+    </button>
+  );
   const delayed = !!(
     view?.connected &&
     !simulation &&
@@ -298,6 +307,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
             >
               Connect this computer
             </button>
+            {openSignIn}
           </div>
         </>
       )}
@@ -339,6 +349,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
                 {simulation ? 'Simulate entering code' : 'Check pairing'}
               </button>
             )}
+            {openSignIn}
             <button
               className="btn btn-ghost"
               disabled={busy}

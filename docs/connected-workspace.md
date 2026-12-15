@@ -6,11 +6,13 @@ for testing in a build configured by its maintainer.
 
 ## Pair a computer
 
-In **Settings → General → Connected devices**, select **Connect this computer**.
-Give it a name you are willing to share. Open your trusted workspace in a
-browser and enter the 12-character code in Settings. The code expires in five
-minutes. Compare the account shown on your computer with the one you used.
-Only confirm if you initiated this pairing and recognize the account.
+In **Settings → General → Connected devices**, choose **Open workspace in
+browser** to sign in with your invited account. Back on the computer, enter a
+name you are willing to share and select **Connect this computer**. In the
+browser, open **Settings → General → Connected devices** and enter the
+12-character code. The code expires in five minutes. Back on the computer,
+choose **Check pairing**, compare the reported account with the one you used,
+and confirm only if you started the pairing and recognize the account.
 
 The desktop initiates outbound requests. It opens no listening port. An
 unlocked Linux Secret Service or macOS Keychain is required. Restarting

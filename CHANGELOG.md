@@ -15,6 +15,8 @@ All notable changes are recorded here, following
 - **Connected devices** lists which workflows share progress for new runs
   and warns when updates are delayed. Sync prioritizes active runs and
   recent completions across the workflows you share.
+- Configured workspace builds can open the sign-in page in your default
+  browser before pairing.
 
 ### Changed
 
