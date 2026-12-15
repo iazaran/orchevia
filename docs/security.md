@@ -49,7 +49,8 @@ registry release; provenance and removal criteria are in
 4. **Output hygiene.** stdout/stderr are truncated (256 KiB Rust core / 200k chars
    engine) to bound memory; environment variables are inherited but never dumped,
    logged, or persisted.
-5. **No secret storage.** There is no field, table, or log for credentials. Do not paste
+5. **Credential handling.** A paired build stores its device credential in the OS
+   credential store. The desktop does not save it in SQLite. Do not paste
    tokens into workflow fields — they would land in SQLite-backed run history.
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
    (“application restarted…”), never silently resumed mid-command. Closing the
@@ -60,6 +61,24 @@ registry release; provenance and removal criteria are in
    agents read them only in runs that continue that memory. A memory's
    summarizer runs without its profile's permission level: Claude Code with no
    tools or MCP servers, Codex read-only. See [run memory](./run-memory.md).
+
+## Optional paired service
+
+Read the [connected workspace guide](./connected-workspace.md) before enabling
+sharing. The service can read the selected data. A compromised service could
+misreport an account or status, supply misleading draft text or request a
+permitted outcome. Treat every incoming label and choice as untrusted. Check
+what you accepted before binding a local action. No service response can grant
+itself permission to start the workflow engine.
+
+The desktop makes outbound requests to one build-time origin. It refuses
+redirects. The credential is scoped to that origin and device in the OS vault.
+The browser has no access to it. Checks evaluate a locally approved snapshot
+with a fixed-choice evaluator in Rust. The evaluator has no process, file,
+network or scheduling actions. The desktop rejects arbitrary fields, stale
+challenges, unexpected revisions, expired approvals and over-quota requests.
+Closing the process or pausing sharing disarms checks. Resume requires a local
+action. Disable sharing and revoke the device if a pairing is in doubt.
 
 ## Boundaries
 

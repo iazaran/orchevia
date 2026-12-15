@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { __setMockBackendForTests } from '../lib/backend';
+import { useAppStore } from '../store';
+import { ConnectedWorkspace } from './ConnectedWorkspace';
+import { ConfirmHost } from './ConfirmDialog';
+import { CURRENT_SCHEMA_VERSION, type Workflow } from '../lib/workflow';
+import fixture from '../../crates/core/src/connected/decision.json';
+
+function sample(): Workflow {
+  return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    id: 'flow',
+    name: fixture.name,
+    inputs: fixture.inputs.map((i) => ({ ...i, required: true })),
+    nodes: fixture.steps.map((s) => ({
+      id: s.id,
+      type: s.kind as 'start' | 'condition' | 'end',
+      label: s.label,
+      position: { x: s.x, y: s.y },
+      config: s.condition
+        ? {
+            condition: {
+              logic: 'and',
+              clauses: [
+                {
+                  left: 'input.' + s.condition.input,
+                  op: 'equals',
+                  right: s.condition.equals,
+                },
+              ],
+            },
+          }
+        : {},
+    })),
+    edges: fixture.edges.map((e, i) => ({
+      id: 'e' + String(i),
+      source: e.from,
+      target: e.to,
+      ...(e.when ? { label: e.when } : {}),
+    })),
+  };
+}
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+it('shares only the explicitly previewed version and saves a separate copy', async () => {
+  const backend = __setMockBackendForTests();
+  await backend.saveWorkflow(sample());
+  const initialCount = (await backend.listWorkflows()).length;
+  const original = await backend.workspacePreview('flow');
+  expect(original.graph).toEqual(fixture);
+  expect(original.eligible).toBe(true);
+  await useAppStore.getState().refreshWorkflows();
+  const user = userEvent.setup();
+  render(
+    <>
+      <ConnectedWorkspace />
+      <ConfirmHost />
+    </>,
+  );
+  const click = async (name: string): Promise<void> => {
+    await user.click(await screen.findByRole('button', { name }));
+  };
+  await click('Connect this computer');
+  await click('Simulate entering code');
+  await click('Confirm pairing');
+  await user.selectOptions(await screen.findByLabelText('Workflow to share'), 'flow');
+  await click('Preview sharing');
+  const send = await screen.findByRole('button', { name: 'Share this version' });
+  expect(send).toBeDisabled();
+  await user.click(screen.getByLabelText(/Allow fixed-choice/));
+  await user.click(send);
+  await click('Review changes');
+  await click('Save separate local copy');
+  expect(await screen.findByText(/Saved a separate copy/)).toBeInTheDocument();
+  expect(await backend.listWorkflows()).toHaveLength(initialCount + 1);
+  expect((await backend.getWorkflow('flow'))?.definition).toEqual(sample());
+  await click('Pause sharing');
+  expect(
+    (await backend.workspaceAction({ type: 'status' })).workspace.links[0]?.grant
+      .canCheck,
+  ).toBe(false);
+  await click('Disconnect');
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Disconnect',
+    }),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Connect this computer' }),
+  ).toBeEnabled();
+  expect(await backend.listWorkflows()).toHaveLength(initialCount + 1);
+});
+it('requires a local confirmation, a current preview and at least one grant', async () => {
+  const backend = __setMockBackendForTests();
+  await backend.saveWorkflow(sample());
+  const { fingerprint } = await backend.workspacePreview('flow');
+  const selection = {
+    workflowId: 'flow',
+    fingerprint,
+    canEdit: true,
+    canWatch: false,
+    canCheck: false,
+  };
+  await expect(backend.workspaceAction({ type: 'share', selection })).rejects.toThrow(
+    'Connect',
+  );
+  await backend.workspaceAction({ type: 'start', name: 'My PC' });
+  await expect(
+    backend.workspaceAction({ type: 'confirm', account: 'wrong' }),
+  ).rejects.toThrow('code');
+  const { claim } = await backend.workspaceAction({ type: 'sync' });
+  await backend.workspaceAction({ type: 'confirm', account: claim ?? '' });
+  await expect(
+    backend.workspaceAction({
+      type: 'share',
+      selection: { ...selection, canEdit: false },
+    }),
+  ).rejects.toThrow('permission');
+  await backend.saveWorkflow({ ...sample(), name: 'Changed' });
+  await expect(backend.workspaceAction({ type: 'share', selection })).rejects.toThrow(
+    'changed',
+  );
+});
+it('omits local files, profile data and prompt text from the shared outline', async () => {
+  const backend = __setMockBackendForTests();
+  const w = sample();
+  w.nodes.push({
+    id: 'private',
+    type: 'agent',
+    config: {
+      agentProfileId: 'never-send',
+      prompt: 'never-send',
+      workingDir: 'never-send',
+    },
+    position: { x: 2, y: 1 },
+  });
+  await backend.saveWorkflow(w);
+  const result = await backend.workspacePreview('flow');
+  expect(result.eligible).toBe(false);
+  expect(JSON.stringify(result)).not.toContain('never-send');
+});

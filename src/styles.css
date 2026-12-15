@@ -2336,7 +2336,7 @@ details[open] > .gen-summary::after {
   max-height: 440px;
   overflow: auto;
   overscroll-behavior: contain;
-  padding-right: 6px;
+  padding-right: 12px;
 }
 
 .report-full {
@@ -8442,4 +8442,98 @@ details[open] > .gen-summary::after {
   .draft-binding {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Overlay scrollbars float above the final characters. Give the scroll
+   owner a gap without compounding the surrounding form or modal padding. */
+.timeline-rows,
+.recovery-steps,
+.run-output-scroll,
+.feedback-text,
+.report-full,
+.connector-list,
+.mcp-tools-list,
+.mcp-tool-full,
+.gen-full,
+.watcher-result {
+  padding-inline-end: 12px;
+  scrollbar-gutter: stable;
+}
+.draft-checks .preview-checklist {
+  padding-right: 12px;
+  scrollbar-gutter: stable;
+}
+.run-details,
+.palette-list,
+.mcp-preset-grid {
+  padding-inline-end: 12px;
+}
+textarea.textarea,
+.json-input {
+  padding-inline-end: 16px;
+}
+.modal-body,
+.wf-list,
+.inspector,
+.run-details {
+  scroll-padding-inline-end: 16px;
+}
+.connected-workspace {
+  overflow-wrap: anywhere;
+}
+.connected-workspace h3 {
+  font-size: 14px;
+  margin: 16px 0 4px;
+}
+.connected-workspace .settings-row :is(.input, .select) {
+  flex: 1;
+  min-width: 180px;
+}
+.workspace-code {
+  letter-spacing: 0.13em;
+  font-weight: 650;
+  font-size: 18px;
+  color: var(--accent);
+}
+.workspace-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.workspace-item span {
+  flex: 1;
+  min-width: 180px;
+}
+.workspace-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.workspace-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+}
+.workspace-outline {
+  background: var(--bg-0);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  padding: 14px;
+  margin: 12px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workspace-outline h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.workspace-outline pre {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

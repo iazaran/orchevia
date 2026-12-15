@@ -1,0 +1,211 @@
+use super::*;
+use crate::workflow::NodeKind;
+
+const NOW: i64 = 1_800_000_000_000;
+fn graph() -> Graph {
+    serde_json::from_str(include_str!("decision.json")).unwrap()
+}
+#[test]
+fn shared_wire_format_rejects_hidden_text_and_reserved_names() {
+    for v in [
+        "prototype",
+        "__proto__",
+        "toLocaleString",
+        "__defineSetter__",
+    ] {
+        assert!(!identifier(v));
+    }
+    for v in [
+        "Bearer status",
+        "bad\u{2028}line",
+        "bad\u{2029}line",
+        "sk-123456789012345",
+    ] {
+        assert!(!safe_text(v, 80));
+    }
+    assert!(safe_text("Summary for the hotel", 80));
+}
+fn ready() -> (SqliteDb, State, Workflow, Check) {
+    let db = SqliteDb::open_in_memory().unwrap();
+    let mut w = graph().local_copy().unwrap();
+    w.name = "Release checklist".into();
+    db.upsert_workflow(&w).unwrap();
+    let p = preview(&db, &w.id).unwrap();
+    assert!(p.eligible, "{:?}", crate::workflow::validate_workflow(&w));
+    let mut state = State {
+        device_id: "home".into(),
+        ..Default::default()
+    };
+    state
+        .queue(
+            &db,
+            Selection {
+                workflow_id: w.id.clone(),
+                fingerprint: p.fingerprint,
+                can_edit: true,
+                can_watch: true,
+                can_check: true,
+                keep_both: false,
+            },
+            NOW,
+        )
+        .unwrap();
+    let id = state.links[0].grant.id.clone();
+    let saved = Draft {
+        id: id.clone(),
+        revision: 1,
+        updated_at: NOW,
+        graph: p.graph,
+        deleted: false,
+    };
+    state.accept_saved(&id, saved.clone()).unwrap();
+    state.drafts.push(saved);
+    let check = Check {
+        id: "request".into(),
+        nonce: "current".into(),
+        draft_id: id,
+        revision: 1,
+        expires: NOW + 29000,
+        inputs: BTreeMap::from([("backup".into(), "No".into())]),
+    };
+    (db, state, w, check)
+}
+fn poll(state: &mut State, db: &SqliteDb, c: Check) {
+    state
+        .receive(
+            db,
+            Incoming {
+                drafts: state.drafts.clone(),
+                requests: vec![c],
+            },
+            Some("current"),
+            NOW,
+        )
+        .unwrap();
+}
+#[test]
+fn only_bound_choices_can_reach_the_terminal_label() {
+    let (db, mut state, _, c) = ready();
+    assert_eq!(
+        graph()
+            .check(&BTreeMap::from([("backup".into(), "Yes".into())]))
+            .unwrap(),
+        "Ready for review"
+    );
+    for mut rejected in [c.clone(), c.clone()].into_iter().enumerate() {
+        if rejected.0 == 0 {
+            rejected.1.nonce = "stale".into()
+        } else {
+            rejected.1.expires = NOW
+        }
+        poll(&mut state, &db, rejected.1);
+        assert!(state.receipts.is_empty())
+    }
+    let mut bad = c.clone();
+    bad.inputs.insert("text".into(), "not a choice".into());
+    poll(&mut state, &db, bad);
+    assert_eq!(state.receipts[0].state, "failed");
+    poll(&mut state, &db, c.clone());
+    assert_eq!(state.receipts[0].result, "Confirm backup first");
+    for _ in 0..100 {
+        poll(&mut state, &db, c.clone());
+        assert_eq!(state.receipts[0].state, "failed");
+    }
+    let count: i64 = db
+        .connection()
+        .unwrap()
+        .query_row("SELECT count(*) FROM workspace_checks", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+    assert!(
+        db.list_runs(100).unwrap().is_empty(),
+        "no general engine run"
+    );
+}
+#[test]
+fn quota_and_clock_rollback_survive_new_request_ids() {
+    let (db, state, _, mut c) = ready();
+    for i in 0..7 {
+        c.id = format!("request{i}");
+        c.nonce = format!("nonce{i}");
+        assert_eq!(record_check(&db, &state.links[0], &c, NOW).is_ok(), i < 6)
+    }
+    assert!(record_check(&db, &state.links[0], &c, NOW - 999999).is_err())
+}
+#[test]
+fn edits_and_restart_disarm_the_grant() {
+    let (db, mut s, mut w, c) = ready();
+    s.save(&db).unwrap();
+    assert!(!State::load(&db).unwrap().links[0].grant.can_check);
+    w.name = "Do not share this change".into();
+    db.upsert_workflow(&w).unwrap();
+    poll(&mut s, &db, c);
+    assert_eq!(s.receipts[0].state, "failed");
+    let msg = s.outgoing(&db, NOW, "n").unwrap();
+    assert!(msg["shares"].as_array().unwrap().is_empty());
+    assert!(!msg.to_string().contains(&w.name));
+}
+#[test]
+fn importing_a_reviewed_copy_never_upserts_a_workflow() {
+    let (db, mut state, w, _) = ready();
+    state.drafts[0].id = w.id.clone();
+    let mut changed = state.drafts[0].clone();
+    changed.graph.name = "Spoof".into();
+    assert!(state.import(&db, &changed).is_err());
+    let new = state.import(&db, &state.drafts[0]).unwrap();
+    assert_ne!(new, w.id);
+    assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+    assert_eq!(db.list_workflows().unwrap().len(), 2);
+}
+#[test]
+fn private_fields_and_working_data_never_enter_a_projection() {
+    let (db, _, mut w, _) = ready();
+    let n = &mut w.nodes[1];
+    n.kind = NodeKind::Command;
+    n.config = Default::default();
+    n.config.script_file = Some("do-not-send".into());
+    n.config.working_dir = Some("do-not-send".into());
+    n.config.args.push("do-not-send".into());
+    w.inputs[0].default = Some("do-not-send".into());
+    w.inputs[0].description = Some("do-not-send".into());
+    db.upsert_workflow(&w).unwrap();
+    let p = preview(&db, &w.id).unwrap();
+    assert!(!p.eligible);
+    let private = serde_json::to_string(&p.graph).unwrap();
+    assert!(!private.contains("do-not-send") && !private.contains(&w.id));
+    let mut unsafe_graph = json!(graph());
+    unsafe_graph["steps"][0]["executable"] = json!("untrusted");
+    assert!(serde_json::from_value::<Graph>(unsafe_graph).is_err());
+    assert!(!safe_text("hidden\u{202e}", 80));
+}
+#[test]
+fn untrusted_revisions_and_conflicting_writes_fail_closed() {
+    let (db, mut state, _, c) = ready();
+    let mut remote = state.drafts[0].clone();
+    remote.graph.steps[1].label = "Changed".into();
+    assert!(state
+        .receive(
+            &db,
+            Incoming {
+                drafts: vec![remote.clone()],
+                requests: vec![]
+            },
+            None,
+            NOW
+        )
+        .is_err());
+    remote.revision += 1;
+    state
+        .receive(
+            &db,
+            Incoming {
+                drafts: vec![remote],
+                requests: vec![c],
+            },
+            Some("current"),
+            NOW,
+        )
+        .unwrap();
+    assert!(state.links[0].conflict);
+    assert!(state.receipts.is_empty())
+}

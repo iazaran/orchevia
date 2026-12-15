@@ -6,6 +6,18 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- Optional connected workspace preview in Settings for builds with a configured
+  service. Choose which workflow outlines and run summaries to share, compare
+  incoming drafts and save a separate copy. Only a locally approved decision
+  tree can answer a remote check. Regular builds keep the feature offline.
+
+### Changed
+
+- Leave space for overlay scrollbars in run details, reports, step results,
+  multiline fields and lists.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added

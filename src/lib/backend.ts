@@ -120,6 +120,13 @@ import {
   type WorkflowNode,
 } from './workflow';
 import {
+  MockWorkspace,
+  previewLocal,
+  type SharePreview,
+  type WorkspaceAction,
+  type WorkspaceView,
+} from './connected';
+import {
   encodeDocument,
   decodeDocument,
   type DocumentSession,
@@ -268,6 +275,8 @@ import {
 } from './usage';
 
 export interface Backend {
+  workspaceAction(action: WorkspaceAction): Promise<WorkspaceView>;
+  workspacePreview(workflowId: string): Promise<SharePreview>;
   encodeWorkflowDocument(workflow: Workflow): Promise<DocumentSession>;
   decodeWorkflowDocument(
     json: string,
@@ -529,6 +538,12 @@ function isTauri(): boolean {
 }
 
 class TauriBackend implements Backend {
+  workspaceAction(action: WorkspaceAction): Promise<WorkspaceView> {
+    return this.invoke('workspace_action', { action });
+  }
+  workspacePreview(workflowId: string): Promise<SharePreview> {
+    return this.invoke('workspace_preview', { workflowId });
+  }
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<T>(cmd, args);
@@ -1102,6 +1117,19 @@ function mockImageSvg(name: string, step: string): string {
 }
 
 class MockBackend implements Backend {
+  private workspace = new MockWorkspace();
+  async workspacePreview(workflowId: string): Promise<SharePreview> {
+    const stored = this.workflows.get(workflowId);
+    if (!stored) throw new Error('Workflow no longer available.');
+    return previewLocal(stored.definition);
+  }
+  workspaceAction(action: WorkspaceAction): Promise<WorkspaceView> {
+    return this.workspace.act(
+      action,
+      (id) => this.workspacePreview(id),
+      (w) => this.saveWorkflow(w),
+    );
+  }
   private preferences = new Map<string, Preference>();
   private observations = new Map<string, number>();
   private userTemplates = new Map<string, WorkflowTemplate>();

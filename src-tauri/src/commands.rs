@@ -22,6 +22,7 @@ use tauri::State;
 use uuid::Uuid;
 
 pub struct AppState {
+    pub connector: Arc<crate::connection::Connector>,
     pub db: Arc<SqliteDb>,
     pub engine: Engine,
     pub cancel: CancellationRegistry,
@@ -41,6 +42,7 @@ impl AppState {
         let cancel = CancellationRegistry::default();
         let engine = Engine::new(Arc::clone(&db), cancel.clone());
         Self {
+            connector: Arc::default(),
             db,
             engine,
             cancel,
@@ -57,6 +59,21 @@ impl AppState {
             cancel: self.cancel.clone(),
         }
     }
+}
+
+#[tauri::command]
+pub async fn workspace_action(
+    state: State<'_, AppState>,
+    action: crate::connection::Action,
+) -> Result<crate::connection::View, String> {
+    state.connector.act(&state.db, action).await
+}
+#[tauri::command]
+pub fn workspace_preview(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<orchevia_core::connected::Preview, String> {
+    orchevia_core::connected::preview(&state.db, &workflow_id)
 }
 
 #[derive(Debug, serde::Serialize)]

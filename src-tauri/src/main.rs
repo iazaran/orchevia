@@ -1,6 +1,7 @@
 //! Orchevia desktop entry point.
 
 mod commands;
+mod connection;
 
 use commands::AppState;
 use orchevia_core::db::SqliteDb;
@@ -132,6 +133,7 @@ fn main() {
                 Arc::new(state.scheduler_starter());
             let scheduler_wake = Arc::clone(&state.scheduler_wake);
             let tray_available = Arc::clone(&state.tray_available);
+            tauri::async_runtime::spawn(Arc::clone(&state.connector).run(Arc::clone(&db)));
             app.manage(state);
             // The tray probe may wait on the session bus; keep it off the UI
             // thread.
@@ -247,6 +249,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::workspace_action,
+            commands::workspace_preview,
             commands::encode_workflow_document,
             commands::decode_workflow_document,
             commands::list_workflows,

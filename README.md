@@ -29,11 +29,15 @@ agent, coach, shop owner) and it sets up your AI and the workflows that fit. A r
 plans the work, pauses for your approval, has a second agent check the first, and
 opens with a short result and a table.
 
-**Free and open source · no Orchevia account · no telemetry.**
+**Free and open source · no account required · no telemetry.**
 
 Workflows and history stay on your computer. The CLIs and connected apps you
 choose may send prompts, files or requests to their own services. The first
 workflow below runs without an AI account.
+
+An optional [connected workspace](./docs/connected-workspace.md) is in development.
+Standard builds have no workspace service configured. You can keep using the
+desktop offline.
 
 ## Download
 

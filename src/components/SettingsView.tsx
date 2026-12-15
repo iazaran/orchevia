@@ -14,6 +14,7 @@ import { GUIDE_URL, ISSUES_URL } from '../lib/updates';
 import { BrandMark, Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 import { UpdatesSection } from './Updates';
+import { ConnectedWorkspace } from './ConnectedWorkspace';
 import { Notice, useNoticeMessage } from './Notice';
 import { ThemeToggle } from './ThemeToggle';
 import type { ThemeChoice } from '../lib/theme';
@@ -279,6 +280,7 @@ export function GeneralSettings({
           <UpdatesSection />
         </div>
 
+        <ConnectedWorkspace />
         <section className="settings-card" aria-labelledby="settings-work-title">
           <div className="settings-card-head">
             <h2 id="settings-work-title" className="section-title">

@@ -9,6 +9,7 @@ mod agent_output;
 pub mod agent_speed;
 pub mod agents;
 pub mod conditions;
+pub mod connected;
 pub mod db;
 pub mod desktop;
 pub mod engine;

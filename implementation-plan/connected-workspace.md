@@ -1,0 +1,26 @@
+# Connected desktop preview
+
+Use the existing Backend interface, native commands and local mock. Keep the
+optional connection offline by default. The standalone app, existing SQLite
+workflows and current workflow schema continue to work without pairing.
+
+- The native session owns the vault credential, short pairing offer, network
+  requests and session generation. Dropping the session invalidates pending
+  check challenges. No web page is loaded inside the app.
+- The core projects a bounded outline. Review uses text and JSON in the shared
+  modal. Saving inserts a fresh workflow with no execution bindings. The
+  editor remains the only place to bind local actions.
+- Each check revalidates the local definition and permission inside a SQLite
+  transaction. A separate evaluator accepts only fixed alternatives and
+  returns a terminal label. No generic workflow execution is exposed. Check
+  receipts are unique by request and challenge and limited to six per minute.
+- Changes to a shared local workflow require a fresh preview. A conflicting
+  web change stays separate. Automatic activation, approval, remote pause of
+  normal runs and hosted execution are outside this preview.
+
+Before enabling a service in releases, verify secure storage, pairing,
+revocation and restart on Linux and macOS. Test a real workflow, a sleeping
+computer, conflicting changes, interrupted responses and a lost device.
+Check keyboard navigation, zoom, overlay scrollbars and classic scrollbars.
+See the [user guide](../docs/connected-workspace.md) and
+[security notes](../docs/security.md).
