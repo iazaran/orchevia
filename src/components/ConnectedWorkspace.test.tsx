@@ -80,10 +80,7 @@ it('shares only the explicitly previewed version and saves a separate copy', asy
   expect(await backend.listWorkflows()).toHaveLength(initialCount + 1);
   expect((await backend.getWorkflow('flow'))?.definition).toEqual(sample());
   await click('Pause sharing');
-  expect(
-    (await backend.workspaceAction({ type: 'status' })).workspace.links[0]?.grant
-      .canCheck,
-  ).toBe(false);
+  expect((await backend.workspaceAction({ type: 'status' })).workspace.links).toEqual([]);
   await click('Disconnect');
   await user.click(
     within(await screen.findByRole('alertdialog')).getByRole('button', {
@@ -143,4 +140,52 @@ it('omits local files, profile data and prompt text from the shared outline', as
   const result = await backend.workspacePreview('flow');
   expect(result.eligible).toBe(false);
   expect(JSON.stringify(result)).not.toContain('never-send');
+});
+it('disarms queued checks on resume and allows progress alone for unsupported outlines', async () => {
+  const backend = __setMockBackendForTests();
+  const workflow = { ...sample(), name: 'risk-assessment-report' };
+  await backend.saveWorkflow(workflow);
+  await backend.workspaceAction({ type: 'start', name: 'Monitor' });
+  const { claim } = await backend.workspaceAction({ type: 'sync' });
+  await backend.workspaceAction({ type: 'confirm', account: claim ?? '' });
+  await backend.workspaceAction({ type: 'pause' });
+  const { fingerprint } = await backend.workspacePreview('flow');
+  const selection = {
+    workflowId: 'flow',
+    fingerprint,
+    canCheck: true,
+    canEdit: false,
+    canWatch: false,
+  };
+  await backend.workspaceAction({ type: 'share', selection });
+  await backend.workspaceAction({ type: 'resume' });
+  const { workspace } = await backend.workspaceAction({ type: 'sync' });
+  expect(workspace.drafts).toEqual([]);
+  expect(workspace.links).toEqual([]);
+  const first = workflow.nodes[0];
+  if (!first) throw new Error('Missing start');
+  first.label = 'x'.repeat(81);
+  await backend.saveWorkflow(workflow);
+  const p = await backend.workspacePreview('flow');
+  expect(p).toMatchObject({
+    outlineAvailable: false,
+    eligible: false,
+    graph: { name: workflow.name, steps: [] },
+  });
+  const next = {
+    ...selection,
+    canCheck: false,
+    canEdit: true,
+    fingerprint: p.fingerprint,
+  };
+  await expect(
+    backend.workspaceAction({ type: 'share', selection: next }),
+  ).rejects.toThrow('progress');
+  await backend.workspaceAction({
+    type: 'share',
+    selection: { ...next, canWatch: true, canEdit: false },
+  });
+  const result = await backend.workspaceAction({ type: 'sync' });
+  expect(result.workspace.drafts).toEqual([]);
+  expect(result.workspace.links[0]?.grant.canWatch).toBe(true);
 });

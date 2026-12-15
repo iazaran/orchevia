@@ -49,6 +49,7 @@ export interface SharePreview {
   fingerprint: string;
   graph: SharedGraph;
   eligible: boolean;
+  outlineAvailable: boolean;
 }
 export interface SharedLink {
   localId: string;
@@ -58,6 +59,8 @@ export interface SharedLink {
   expires: number;
   pending: boolean;
   conflict: boolean;
+  sharedAt: number;
+  suspended: boolean;
 }
 export interface WorkspaceView {
   endpoint: string | null;
@@ -80,7 +83,7 @@ export interface WorkspaceView {
 const valid = (s: string, n = 80): boolean =>
   s.trim().length > 0 &&
   s.length <= n &&
-  !/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]|-----begin |ghp_|github_pat_|sk-proj-|bearer |(?:gh[ousr]_|sk-)[a-zA-Z0-9_-]{15,}/iu.test(
+  !/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029\u2065]|-----begin |(?:^|[^a-z0-9])(?:ghp_|github_pat_|sk-proj-|bearer |(?:gh[ousr]_|sk-)[a-z0-9_-]{15,})/iu.test(
     s,
   );
 function validate(graph: SharedGraph): void {
@@ -101,7 +104,7 @@ function validate(graph: SharedGraph): void {
     ) ||
     graph.inputs.some(
       (i) =>
-        !/^[\w-]{1,64}$/u.test(i.name) ||
+        !/^[a-zA-Z_][\w-]{0,63}$/u.test(i.name) ||
         i.name === 'prototype' ||
         Object.hasOwn(Object.prototype, i.name) ||
         i.options.length < 2 ||
@@ -116,7 +119,7 @@ function validate(graph: SharedGraph): void {
     throw new Error('Draft exceeds 32 KiB.');
 }
 
-export async function previewLocal(w: Workflow): Promise<SharePreview> {
+function outline(w: Workflow): Pick<SharePreview, 'graph' | 'eligible'> {
   const inputs = (w.inputs ?? []).flatMap((i) =>
     !i.kind && i.options && i.options.length >= 2
       ? [{ name: i.name, options: i.options }]
@@ -182,18 +185,35 @@ export async function previewLocal(w: Workflow): Promise<SharePreview> {
       Object.keys(n.config).every((k) => k === 'condition' && n.type === 'condition'),
     ) &&
     !validateWorkflowLocal(w).some((i) => i.severity === 'error');
+  return { graph, eligible };
+}
+export async function previewLocal(w: Workflow): Promise<SharePreview> {
+  if (!valid(w.name)) throw new Error('Use a short, visible workflow name.');
   const bytes = new TextEncoder().encode(JSON.stringify(w));
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   const fingerprint = Array.from(new Uint8Array(hash), (b) =>
     b.toString(16).padStart(2, '0'),
   ).join('');
-  return { graph, eligible, fingerprint };
+  try {
+    return { ...outline(w), fingerprint, outlineAvailable: true };
+  } catch {
+    return {
+      graph: { name: w.name, steps: [], edges: [], inputs: [] },
+      eligible: false,
+      fingerprint,
+      outlineAvailable: false,
+    };
+  }
 }
 function localCopy(g: SharedGraph): Workflow {
   validate(g);
   return {
     id: crypto.randomUUID(),
-    name: g.name + ' (copy)',
+    name:
+      g.name
+        .slice(0, 73)
+        .replace(/[\uD800-\uDBFF]$/u, '')
+        .trimEnd() + ' (copy)',
     schemaVersion: CURRENT_SCHEMA_VERSION,
     nodes: g.steps.map((s) => ({
       id: s.id,
@@ -242,6 +262,18 @@ const initial = (): WorkspaceView => ({
   },
 });
 const key = 'orchevia.mock-workspace.v1';
+function expireChecks(data: WorkspaceView['workspace'], now = Infinity): void {
+  data.links = data.links.filter((link) => {
+    if (link.expires <= now) link.grant.canCheck = false;
+    if (link.grant.canEdit || link.grant.canCheck) return true;
+    if (link.pending) {
+      link.pending = false;
+      link.graph = { name: link.graph.name, inputs: [], steps: [], edges: [] };
+      link.grant.revision = 0;
+    }
+    return link.grant.canWatch || link.suspended || link.conflict;
+  });
+}
 /** No live accounts or network in pnpm dev. Simulate the device handshake
  * on Sync, and round-trip draft copies through the same projection. */
 export class MockWorkspace {
@@ -251,7 +283,7 @@ export class MockWorkspace {
     if (raw)
       try {
         this.state.workspace = JSON.parse(raw) as WorkspaceView['workspace'];
-        for (const l of this.state.workspace.links) l.grant.canCheck = false;
+        expireChecks(this.state.workspace);
       } catch {
         this.state = initial();
       }
@@ -296,10 +328,11 @@ export class MockWorkspace {
         s.code = null;
         s.expires = null;
         s.claim = null;
-        for (const link of data.links) link.grant.canCheck = false;
+        expireChecks(data);
         break;
       case 'resume':
         if (!data.deviceId) throw new Error('Connect this computer first.');
+        expireChecks(data);
         s.connected = true;
         break;
       case 'disconnect':
@@ -315,6 +348,8 @@ export class MockWorkspace {
           throw new Error('This workflow changed. Review it again.');
         if (x.canCheck && !p.eligible)
           throw new Error('Only a decision tree with fixed choices can run as a check.');
+        if (x.canEdit && !p.outlineAvailable)
+          throw new Error('Only progress can be shared for this workflow.');
         const old = data.links.find((l) => l.localId === x.workflowId);
         if (!old && data.links.length >= 24) throw new Error('Share up to 24 workflows.');
         if (old?.conflict && !x.keepBoth)
@@ -335,6 +370,8 @@ export class MockWorkspace {
             ? p.graph
             : { name: p.graph.name, steps: [], edges: [], inputs: [] },
           fingerprint: p.fingerprint,
+          sharedAt: Date.now(),
+          suspended: false,
           expires: Date.now() + 1800000,
           pending,
           conflict: false,
@@ -347,9 +384,17 @@ export class MockWorkspace {
       case 'sync':
         if (s.code) s.claim = 'tester@localhost.invalid';
         if (s.connected) {
+          expireChecks(data, Date.now());
           for (const l of data.links) {
-            if (l.expires <= Date.now()) l.grant.canCheck = false;
-            if (!l.pending || l.conflict) continue;
+            const local = await preview(l.localId).catch(() => null);
+            if (local?.fingerprint !== l.fingerprint) {
+              l.suspended = true;
+              l.pending = false;
+              l.grant.canEdit = false;
+              l.grant.canCheck = false;
+              l.grant.canWatch = false;
+            }
+            if (!l.pending || l.conflict || l.suspended) continue;
             const current = data.drafts.find((d) => d.id === l.grant.id);
             if (current && current.revision !== l.grant.revision) {
               l.conflict = true;

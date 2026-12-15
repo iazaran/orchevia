@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import type {
   SharePreview,
+  SharedLink,
   SharedDraft,
   SharedGraph,
   WorkspaceAction,
@@ -13,6 +14,17 @@ import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+
+function linkStatus(link: SharedLink, drafts: SharedDraft[]): string {
+  if (link.suspended) return 'Sharing suspended · Preview and share again';
+  if (link.conflict)
+    return drafts.some((d) => d.id === link.grant.id && !d.deleted)
+      ? 'Sharing paused · Compare online changes'
+      : 'Online copy removed · Share again to create a new one';
+  if (link.pending) return 'Waiting to sync';
+  if (link.grant.revision) return 'Version ' + String(link.grant.revision);
+  return link.grant.canWatch ? 'Progress only' : 'Permission expired';
+}
 
 function Outline({
   graph,
@@ -87,7 +99,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
       }
       if (action.type === 'share') {
         setPreview(null);
-        setNote('Permissions saved on this computer. Sync to send the previewed fields.');
+        setNote('Permissions saved on this computer.');
       }
       if (action.type === 'disconnect' || action.type === 'unshare') {
         setNote('Local access removed. Previously shared copies may remain online.');
@@ -186,6 +198,15 @@ export function ConnectedWorkspace(): React.JSX.Element {
       {note && <Notice onDismiss={() => setNote('')}>{note}</Notice>}
       {view?.issue && <Notice variant="warn">{view.issue}</Notice>}
       {!view && !issue && <p>Checking connection…</p>}
+      {!view && issue && (
+        <button
+          className="btn btn-ghost danger-hover"
+          disabled={busy}
+          onClick={() => void forget()}
+        >
+          Disconnect this computer
+        </button>
+      )}
       {view && view.endpoint === null && !linked && (
         <p className="field-hint">
           Online pairing is unavailable in this build. Your workflows stay on this
@@ -333,16 +354,11 @@ export function ConnectedWorkspace(): React.JSX.Element {
           {data.links.map((l) => (
             <div className="workspace-item" key={l.grant.id}>
               <span>
-                <bdi>{l.graph.name}</bdi> ·{' '}
-                {l.conflict
-                  ? 'Online changes to compare'
-                  : l.pending
-                    ? 'Waiting to sync'
-                    : l.grant.revision
-                      ? 'Version ' + String(l.grant.revision)
-                      : 'Status only'}
-                {l.grant.canWatch ? ' · Progress' : ''}
-                {l.grant.canCheck
+                <bdi>{l.graph.name}</bdi> · {linkStatus(l, data.drafts)}
+                {!l.conflict && !l.suspended && l.grant.canWatch && l.grant.revision > 0
+                  ? ' · Progress'
+                  : ''}
+                {!l.conflict && !l.suspended && l.grant.canCheck
                   ? ' · Checks until ' + formatTime(new Date(l.expires).toISOString())
                   : ''}
               </span>
@@ -400,11 +416,18 @@ export function ConnectedWorkspace(): React.JSX.Element {
                 checked={watch}
                 onChange={(e) => setWatch(e.target.checked)}
               />
-              Share run progress, step numbers, timing and status
+              Share progress, step numbers and timing for runs started after sharing
             </label>
+            {!preview.outlineAvailable && (
+              <Notice>
+                Only progress can be shared for this workflow. Its outline includes
+                unsupported fields or connections.
+              </Notice>
+            )}
             <label className="workspace-choice">
               <input
                 type="checkbox"
+                disabled={!preview.outlineAvailable}
                 checked={edit}
                 onChange={(e) => setEdit(e.target.checked)}
               />
@@ -424,10 +447,6 @@ export function ConnectedWorkspace(): React.JSX.Element {
                 ? 'Checks share the outline and return the matching end label.'
                 : 'Only fixed-choice decision trees can run remotely.'}{' '}
               Commands, prompts, files and approvals stay local.
-            </p>
-            <p className="field-hint">
-              Check names, labels and choices for private information. The service can
-              read the fields you share.
             </p>
             {edit || check ? (
               <Outline title="Shared outline" graph={preview.graph} />

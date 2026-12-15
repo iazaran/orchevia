@@ -62,16 +62,15 @@ pub fn digest(value: &impl Serialize) -> Result<String> {
     Ok(hex)
 }
 pub fn safe_text(s: &str, max: usize) -> bool {
-    let lower = s.to_ascii_lowercase();
+    // Use Unicode categories instead of a partial list of direction,
+    // annotation and tag characters. Match the wire validator and mock.
+    static HIDDEN: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    let hidden = HIDDEN.get_or_init(|| {
+        regex::Regex::new(r"(?i)[\p{Cc}\p{Cf}\x{2028}\x{2029}\x{2065}]|-----begin |(?:^|[^a-z0-9])(?:ghp_|github_pat_|sk-proj-|bearer |(?:gh[ousr]_|sk-)[a-z0-9_-]{15,})").ok()
+    });
     !s.trim().is_empty()
         && s.encode_utf16().count() <= max
-        && !s.chars().any(|c| {
-            c.is_control() || matches!(c, '\u{00ad}'|'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}')
-        })
-        && !["-----begin ","ghp_","github_pat_","sk-proj-","bearer "].iter().any(|v|lower.contains(v))
-        && !["gho_", "ghu_", "ghs_", "ghr_", "sk-"].iter().any(|v| {
-            lower.match_indices(v).any(|(i,_)| lower[i+v.len()..].bytes().take_while(|c| c.is_ascii_alphanumeric() || matches!(c,b'_'|b'-')).count()>=15)
-        })
+        && hidden.as_ref().is_some_and(|re| !re.is_match(s))
 }
 pub fn identifier(value: &str) -> bool {
     (1..=64).contains(&value.len())
@@ -106,6 +105,7 @@ impl Graph {
             || self.inputs.iter().any(|c| {
                 !keys.insert(&c.name)
                     || !identifier(&c.name)
+                    || !crate::workflow::is_valid_input_name(&c.name)
                     || !(2..=12).contains(&c.options.len())
                     || c.options.iter().any(|o| !safe_text(o, 48))
                     || c.options.iter().collect::<HashSet<_>>().len() != c.options.len()
@@ -121,6 +121,7 @@ impl Graph {
                     || s.condition.as_ref().is_some_and(|r| {
                         s.kind != NodeKind::Condition
                             || !identifier(&r.input)
+                            || !crate::workflow::is_valid_input_name(&r.input)
                             || !safe_text(&r.equals, 48)
                     })
             })
@@ -263,7 +264,13 @@ impl Graph {
             .collect();
         Ok(Workflow {
             id: Uuid::new_v4().to_string(),
-            name: format!("{} (copy)", self.name),
+            name: {
+                let mut name = self.name.clone();
+                while name.encode_utf16().count() > 73 {
+                    name.pop();
+                }
+                format!("{} (copy)", name.trim_end())
+            },
             schema_version: CURRENT_SCHEMA_VERSION,
             nodes,
             edges,

@@ -28,6 +28,10 @@ Secrets can look like ordinary text and cannot always be detected.
 | Draft editing       | Workflow name, step names, kinds, layout, supported connections, fixed choices and simple matching rules. Actions appear as placeholders. |
 | Fixed-choice checks | The outline plus the selected end label for each accepted set of choices. The permission expires after 30 minutes.                        |
 
+Progress covers up to 16 runs started after sharing this version. A workflow
+with custom routes or unsupported outline fields can still share progress if
+its name is safe to send.
+
 Checks require a valid Start, Condition and End decision tree. For example,
 a checklist can ask whether a backup exists and return “Confirm backup first”
 when the answer is “No”. A check cannot inspect the backup. The app must be
