@@ -36,6 +36,12 @@ next, the last two weeks of runs and this month's usage; every figure opens the
 page it comes from. **Ctrl/⌘ + K** finds any view, workflow, template or recent
 run from anywhere.
 
+Choose **Review a pull request** or **Investigate a bug** to fill in an editable
+goal. You can describe work in any field. In **Templates**, choose **Start from
+scratch** to open a blank workflow. Under **Your workflows**, select a graph or
+name to edit one of your six most recently updated workflows. **Run** opens
+its run setup separately.
+
 ![Home with a workflow prompt, suggested goals and the next scheduled run](./images/home.webp)
 
 ## Turn a few notes into a follow-up

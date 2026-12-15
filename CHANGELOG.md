@@ -15,6 +15,10 @@ All notable changes are recorded here, following
 
 ### Changed
 
+- Home shows a workflow count alongside run metrics and graph previews for
+  recently edited workflows. Home and Templates lead with pull request review
+  and bug investigation. Templates also offers **Start from scratch**.
+
 - Leave space for overlay scrollbars in run details, reports, step results,
   multiline fields and lists.
 

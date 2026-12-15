@@ -371,9 +371,7 @@ it('keeps the figures and the chart out of a fresh install', () => {
   seed();
   useAppStore.setState({ runs: [] });
   render(<HomeView />);
-  expect(
-    screen.queryByRole('region', { name: 'The last 7 days at a glance' }),
-  ).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Workspace at a glance' })).toBeNull();
   expect(screen.queryByRole('region', { name: /Activity/ })).toBeNull();
   expect(screen.getByText('Nothing is running.')).toBeInTheDocument();
   expect(screen.getByText('All clear.')).toBeInTheDocument();
@@ -496,5 +494,38 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
     kind: 'generate',
     goal: 'Build a 5-day Rome itinerary',
   });
+  expect(useAppStore.getState().view).toBe('workflows');
+});
+
+it('offers editable developer goals first and opens a saved workflow without running it', () => {
+  seed();
+  render(<HomeView />);
+  const examples = within(
+    screen.getByRole('group', { name: 'Example goals' }),
+  ).getAllByRole('button');
+  expect(examples[0]).toHaveTextContent('Review a pull request');
+  expect(examples[1]).toHaveTextContent('Investigate a bug');
+  fireEvent.click(examples[0]!);
+  const goal = screen.getByLabelText('Describe what you want done');
+  expect(goal).toHaveFocus();
+  expect(goal).toHaveValue(
+    'Review a pull request with two agents and combine their findings into a checklist for me to approve.',
+  );
+  const cards = within(screen.getByRole('region', { name: 'Your workflows' }));
+  const open = cards.getByRole('button', { name: 'Weekly report' });
+  expect(open.querySelectorAll('svg rect')).toHaveLength(2);
+  expect(open.querySelectorAll('svg path')).toHaveLength(1);
+  fireEvent.click(open);
+  expect(useAppStore.getState().activeWorkflowId).toBe(
+    useAppStore.getState().workflows[0]!.id,
+  );
+  expect(useAppStore.getState().pendingIntent).toBeNull();
+  expect(useAppStore.getState().view).toBe('workflows');
+});
+
+it('opens the full workflow library from its count', () => {
+  seed();
+  render(<HomeView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Workflows (1). Open library' }));
   expect(useAppStore.getState().view).toBe('workflows');
 });

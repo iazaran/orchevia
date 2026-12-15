@@ -5907,11 +5907,19 @@ details[open] > .gen-summary::after {
   min-width: 0;
 }
 
-/* Keep two complete, short first tasks in sight above the catalog. */
+/* Offer quick starts and a blank workflow above the catalog. */
+.template-ideas {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 12px;
+}
 .template-quick {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 278px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 238px), 1fr));
   margin: 18px 0 22px;
 }
 .btn.template-quick-item {
@@ -6305,6 +6313,7 @@ details[open] > .gen-summary::after {
   margin-left: auto;
 }
 .home-examples {
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -6381,7 +6390,7 @@ details[open] > .gen-summary::after {
   background: linear-gradient(90deg, var(--accent), #a855f7);
 }
 
-/* At a glance: four figures, each opening where it comes from. */
+/* At a glance: five figures, each opening where it comes from. */
 .home-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
@@ -7010,7 +7019,7 @@ details[open] > .gen-summary::after {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
-    'name run'
+    'name name'
     'meta run'
     'last run';
   align-items: center;
@@ -7022,11 +7031,40 @@ details[open] > .gen-summary::after {
   box-shadow: var(--shadow-s);
   transition: border-color 0.15s ease;
 }
-.home-workflow:hover {
+.home-workflow:hover,
+.home-workflow:focus-within {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border-card));
 }
-.home-workflow-name {
+.home-workflow-open {
   grid-area: name;
+  min-width: 0;
+}
+.home-preview {
+  display: block;
+  width: 100%;
+  height: 80px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-m);
+  background: radial-gradient(var(--border) 1px, transparent 1px) center / 12px 12px
+    var(--bg-2);
+}
+.home-preview path {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+}
+.home-preview rect {
+  stroke: currentColor;
+  stroke-width: 1.5;
+  fill: var(--bg-1);
+}
+.home-preview text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-size: 11px;
+  fill: currentColor;
+}
+.home-workflow-name {
   font-weight: 650;
 }
 .home-workflow > .field-hint {

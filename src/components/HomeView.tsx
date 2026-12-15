@@ -33,7 +33,7 @@ import {
   type PlanCost,
   type UsageSummary,
 } from '../lib/usage';
-import type { StoredRun, Workflow } from '../lib/workflow';
+import { NODE_KIND_META, type StoredRun, type Workflow } from '../lib/workflow';
 import {
   PERSONAL_SETTING,
   WORK_ROLES,
@@ -47,10 +47,26 @@ import { WhatsNew } from './WhatsNew';
 
 /** Goals a first-time visitor can start from with one click. */
 export const EXAMPLE_GOALS = [
-  'Write a blog post about our new feature from my notes, then draft social posts',
-  'Review my current branch with two different agents and list what to fix',
-  'Research the best open-source CRMs for a 10-person team, with sources',
-  'Turn meeting notes into action items and a follow-up email',
+  [
+    'Review a pull request',
+    'Review a pull request with two agents and combine their findings into a checklist for me to approve.',
+  ],
+  [
+    'Investigate a bug',
+    'Reproduce a bug, identify the root cause and write a regression test. Ask me before applying the fix.',
+  ],
+  [
+    'Plan a video',
+    'Turn my notes into a video outline, a shot list and a script for review.',
+  ],
+  [
+    'Prepare a handover',
+    'Summarize completed work, open decisions and next steps for the person taking over.',
+  ],
+  [
+    'Turn meeting notes into actions',
+    'Turn meeting notes into action items and a follow-up email',
+  ],
 ] as const;
 
 const DOMAIN_ICON: Record<TemplateDomain, IconName> = {
@@ -221,6 +237,63 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'Cancelled',
   pending: 'Pending',
 };
+
+// Project the vertical canvas onto a wide card, keeping branches visible.
+function WorkflowPreview({ workflow }: { workflow: Workflow }): React.JSX.Element | null {
+  const { nodes, edges } = workflow;
+  if (!nodes.length) return null;
+  const project = (axis: 'x' | 'y', span: number) => {
+    const values = nodes.map((node) => node.position[axis]);
+    const min = Math.min(...values);
+    const range = Math.max(...values) - min;
+    return (value: number) =>
+      12 + (range === 0 ? span / 2 : ((value - min) / range) * span);
+  };
+  const across = project('y', 212);
+  const down = project('x', 44);
+  const points = new Map(
+    nodes.map(({ id, type, position }) => [
+      id,
+      { x: across(position.y), y: down(position.x), type },
+    ]),
+  );
+  return (
+    <svg className="home-preview" viewBox="0 0 236 68" aria-hidden="true">
+      {edges.map(({ id, source, target }) => {
+        const a = points.get(source);
+        const b = points.get(target);
+        if (!a || !b) return null;
+        const mid = (a.x + b.x) / 2;
+        return (
+          <path
+            key={id}
+            d={['M', a.x, a.y, 'C', mid, a.y, mid, b.y, b.x, b.y].join(' ')}
+          />
+        );
+      })}
+      {[...points].map(([id, { x, y, type }]) => (
+        <g
+          key={id}
+          transform={`translate(${String(x)},${String(y)})`}
+          color={NODE_KIND_META[type].accent}
+        >
+          <rect x="-9" y="-9" width="18" height="18" rx="5" />
+          <text>
+            {type === 'agent'
+              ? '✦'
+              : type === 'approval'
+                ? 'Ⅱ'
+                : type === 'condition'
+                  ? '◆'
+                  : type === 'end'
+                    ? '■'
+                    : '●'}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+}
 
 /** Seven tiny bars: runs per day this week. */
 function Sparkline({ days }: { days: ActivityDay[] }): React.JSX.Element {
@@ -424,8 +497,8 @@ function ForYou({
               Make Orchevia yours
             </h2>
             <p className="field-hint">
-              Tell it what you do (YouTuber, tour leader, salon owner, developer…) and get
-              AI helpers and workflows that fit, in about three minutes.
+              Describe your work in software, media or any other field and get AI helpers
+              and workflows that fit, in about three minutes.
             </p>
           </div>
           <button
@@ -527,6 +600,7 @@ export function HomeView(): React.JSX.Element {
   const setTemplateDomain = useAppStore((s) => s.setTemplateDomain);
   const setTemplateQuery = useAppStore((s) => s.setTemplateQuery);
   const setPendingIntent = useAppStore((s) => s.setPendingIntent);
+  const goalInput = useRef<HTMLTextAreaElement>(null);
   const [goal, setGoal] = useState('');
   const [now, setNow] = useState(() => Date.now());
   // The recent list plus older runs that still work or wait.
@@ -840,10 +914,11 @@ export function HomeView(): React.JSX.Element {
             </label>
             <textarea
               id="home-goal"
+              ref={goalInput}
               className="textarea"
               rows={2}
               value={goal}
-              placeholder="e.g. Every Monday, summarize our #releases Slack channel and draft a changelog post for the blog"
+              placeholder="Review my branch for regressions and suggest tests, or describe any other goal…"
               onChange={(e) => {
                 setGoal(e.target.value);
               }}
@@ -874,72 +949,47 @@ export function HomeView(): React.JSX.Element {
                 Browse templates
               </button>
               <span className="field-hint home-shortcut">
-                Your own AI CLI drafts it; you review before anything runs. Ctrl/⌘ + Enter
-                drafts.
+                Draft with your own AI CLI (Ctrl/⌘ + Enter). Review before running.
               </span>
             </div>
           </form>
           <div className="home-examples" role="group" aria-label="Example goals">
-            {EXAMPLE_GOALS.map((example) => (
+            <span className="field-hint">Try an example or describe your own idea</span>
+            {EXAMPLE_GOALS.map(([label, example]) => (
               <button
                 key={example}
                 type="button"
                 className="filter-chip"
                 onClick={() => {
                   setGoal(example);
+                  goalInput.current?.focus();
                 }}
               >
-                {example}
+                {label}
               </button>
             ))}
           </div>
         </section>
 
-        <WhatsNew />
-
-        <ForYou onDraft={draft} />
-
-        {setupLeft > 0 && (
-          <section className="home-card home-setup" aria-labelledby="home-setup-title">
-            <div className="home-card-head">
-              <h2 id="home-setup-title" className="section-title">
-                Get set up · {String(setupDone)} of {String(steps.length)}
-              </h2>
-              <span
-                className="home-meter"
-                role="progressbar"
-                aria-label="Setup progress"
-                aria-valuemin={0}
-                aria-valuemax={steps.length}
-                aria-valuenow={setupDone}
-              >
-                <span style={{ width: `${String((100 * setupDone) / steps.length)}%` }} />
-              </span>
-            </div>
-            <ol className="home-steps">
-              {steps.map((step, index) => (
-                <li key={step.label} className={step.done ? 'done' : undefined}>
-                  <span className="home-step-mark" aria-hidden="true">
-                    {step.done ? <Icon name="check" size={13} /> : String(index + 1)}
-                  </span>
-                  <span>
-                    <strong>{step.label}</strong>
-                    {step.done && <span className="sr-only"> (done)</span>}
-                    <span className="field-hint"> {step.hint}</span>
-                  </span>
-                  {!step.done && (
-                    <button className="btn" onClick={step.action}>
-                      {step.actionLabel ?? 'Start'}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
-
         {runs.length > 0 && (
-          <section className="home-stats" aria-label="The last 7 days at a glance">
+          <section className="home-stats" aria-label="Workspace at a glance">
+            <button
+              type="button"
+              className="home-stat"
+              aria-label={`Workflows (${String(workflows.length)}). Open library`}
+              onClick={() => {
+                setView('workflows');
+              }}
+            >
+              <span className="home-stat-label">Workflows</span>
+              <span className="home-stat-row">
+                <span className="home-stat-value">{workflows.length}</span>
+                <span className="home-stat-icon" aria-hidden="true">
+                  <Icon name="workflows" size={20} />
+                </span>
+              </span>
+              <span className="home-stat-hint">Open library →</span>
+            </button>
             <button
               type="button"
               className="home-stat"
@@ -1013,8 +1063,71 @@ export function HomeView(): React.JSX.Element {
           </section>
         )}
 
+        <WhatsNew />
+
+        <ForYou onDraft={draft} />
+
+        {setupLeft > 0 && (
+          <section className="home-card home-setup" aria-labelledby="home-setup-title">
+            <div className="home-card-head">
+              <h2 id="home-setup-title" className="section-title">
+                Get set up · {String(setupDone)} of {String(steps.length)}
+              </h2>
+              <span
+                className="home-meter"
+                role="progressbar"
+                aria-label="Setup progress"
+                aria-valuemin={0}
+                aria-valuemax={steps.length}
+                aria-valuenow={setupDone}
+              >
+                <span style={{ width: `${String((100 * setupDone) / steps.length)}%` }} />
+              </span>
+            </div>
+            <ol className="home-steps">
+              {steps.map((step, index) => (
+                <li key={step.label} className={step.done ? 'done' : undefined}>
+                  <span className="home-step-mark" aria-hidden="true">
+                    {step.done ? <Icon name="check" size={13} /> : String(index + 1)}
+                  </span>
+                  <span>
+                    <strong>{step.label}</strong>
+                    {step.done && <span className="sr-only"> (done)</span>}
+                    <span className="field-hint"> {step.hint}</span>
+                  </span>
+                  {!step.done && (
+                    <button className="btn" onClick={step.action}>
+                      {step.actionLabel ?? 'Start'}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
         <div className="home-grid">
           <div className="home-col">
+            {runs.length > 0 && (
+              <section className="home-card" aria-labelledby="home-activity-title">
+                <div className="home-card-head">
+                  <h2 id="home-activity-title" className="section-title">
+                    Activity · last 14 days
+                  </h2>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      setView('runs');
+                    }}
+                  >
+                    Runs <Icon name="arrowRight" size={14} />
+                  </button>
+                </div>
+                <ActivityChart days={activity} />
+              </section>
+            )}
+
             <section className="home-card" aria-labelledby="home-live-title">
               <div className="home-card-head">
                 <h2 id="home-live-title" className="section-title">
@@ -1159,26 +1272,6 @@ export function HomeView(): React.JSX.Element {
               )}
             </section>
 
-            {runs.length > 0 && (
-              <section className="home-card" aria-labelledby="home-activity-title">
-                <div className="home-card-head">
-                  <h2 id="home-activity-title" className="section-title">
-                    Activity · last 14 days
-                  </h2>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      setView('runs');
-                    }}
-                  >
-                    Runs <Icon name="arrowRight" size={14} />
-                  </button>
-                </div>
-                <ActivityChart days={activity} />
-              </section>
-            )}
-
             <section className="home-card" aria-labelledby="home-runs-title">
               <div className="home-card-head">
                 <h2 id="home-runs-title" className="section-title">
@@ -1310,40 +1403,6 @@ export function HomeView(): React.JSX.Element {
           </div>
         </div>
 
-        <section aria-labelledby="home-kinds-title">
-          <h2 id="home-kinds-title" className="section-title">
-            Start from a kind of work
-          </h2>
-          <div className="home-kinds">
-            {TEMPLATE_DOMAINS.filter((d) => d.id !== 'start').map((domain) => {
-              const count = builtinTemplates.filter(
-                (t) => templateDomain(t.category) === domain.id,
-              ).length;
-              return (
-                <button
-                  key={domain.id}
-                  type="button"
-                  className={`home-kind kind-${domain.id}`}
-                  onClick={() => {
-                    setTemplateQuery('');
-                    setTemplateDomain(domain.id);
-                    setView('templates');
-                  }}
-                >
-                  <span className="home-kind-icon" aria-hidden="true">
-                    <Icon name={DOMAIN_ICON[domain.id]} size={20} />
-                  </span>
-                  <span className="home-kind-label">{domain.label}</span>
-                  <span className="home-kind-blurb">{domain.blurb}</span>
-                  <span className="home-kind-count">
-                    {String(count)} template{count === 1 ? '' : 's'} →
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
         <section aria-labelledby="home-workflows-title">
           <div className="home-card-head">
             <h2 id="home-workflows-title" className="section-title">
@@ -1375,13 +1434,14 @@ export function HomeView(): React.JSX.Element {
                   <li key={workflow.id} className="home-workflow">
                     <button
                       type="button"
-                      className="home-link home-workflow-name"
+                      className="home-link home-workflow-open"
                       title={workflow.name}
                       onClick={() => {
                         openWorkflow(workflow.id, false);
                       }}
                     >
-                      {workflow.name}
+                      <WorkflowPreview workflow={workflow.definition} />
+                      <span className="home-workflow-name">{workflow.name}</span>
                     </button>
                     <span className="field-hint">
                       {String(stepCount)} step{stepCount === 1 ? '' : 's'}
@@ -1414,6 +1474,40 @@ export function HomeView(): React.JSX.Element {
               })}
             </ul>
           )}
+        </section>
+
+        <section aria-labelledby="home-kinds-title">
+          <h2 id="home-kinds-title" className="section-title">
+            Start from a kind of work
+          </h2>
+          <div className="home-kinds">
+            {TEMPLATE_DOMAINS.filter((d) => d.id !== 'start').map((domain) => {
+              const count = builtinTemplates.filter(
+                (t) => templateDomain(t.category) === domain.id,
+              ).length;
+              return (
+                <button
+                  key={domain.id}
+                  type="button"
+                  className={`home-kind kind-${domain.id}`}
+                  onClick={() => {
+                    setTemplateQuery('');
+                    setTemplateDomain(domain.id);
+                    setView('templates');
+                  }}
+                >
+                  <span className="home-kind-icon" aria-hidden="true">
+                    <Icon name={DOMAIN_ICON[domain.id]} size={20} />
+                  </span>
+                  <span className="home-kind-label">{domain.label}</span>
+                  <span className="home-kind-blurb">{domain.blurb}</span>
+                  <span className="home-kind-count">
+                    {String(count)} template{count === 1 ? '' : 's'} →
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </section>
       </div>
     </>
