@@ -338,6 +338,7 @@ fn progress_requires_consent_before_run_and_hides_private_content() {
         state.outgoing(&db, start + 2, "n").unwrap()["runs"],
         json!([])
     );
+    state.links.clear();
     state
         .queue(&db, choose(&w, false, true, false), start - 1)
         .unwrap();
@@ -363,10 +364,75 @@ fn progress_requires_consent_before_run_and_hides_private_content() {
 }
 
 #[test]
+fn renewing_progress_only_preserves_uninterrupted_consent() {
+    let (db, mut state, w, _) = ready();
+    state.links.clear();
+    let now = Utc::now().timestamp_millis();
+    state
+        .queue(&db, choose(&w, false, true, false), now)
+        .unwrap();
+    let run = db
+        .create_run("watched", &w.id, &Default::default())
+        .unwrap();
+    let later = run.started_at.timestamp_millis() + 1;
+    state
+        .queue(&db, choose(&w, false, true, false), later)
+        .unwrap();
+    assert_eq!(state.links[0].shared_at, now);
+    assert_eq!(
+        state.outgoing(&db, later, "n").unwrap()["runs"][0]["status"],
+        "running"
+    );
+    let interrupt: [fn(&mut Link); 4] = [
+        |l| l.suspend(),
+        |l| l.grant.can_watch = false,
+        |l| l.pending = true,
+        |l| l.fingerprint = "other".into(),
+    ];
+    for change in interrupt {
+        let mut changed = state.clone();
+        change(&mut changed.links[0]);
+        changed
+            .queue(&db, choose(&w, false, true, false), later)
+            .unwrap();
+        assert_eq!(
+            changed.outgoing(&db, later, "n").unwrap()["runs"],
+            json!([])
+        );
+    }
+}
+
+#[test]
+fn paused_runs_leave_space_for_a_recent_finish() {
+    let (db, mut state, w, _) = ready();
+    state.links.clear();
+    let now = Utc::now().timestamp_millis();
+    state
+        .queue(&db, choose(&w, false, true, false), now)
+        .unwrap();
+    for i in 0..16 {
+        let id = format!("paused-{i}");
+        db.create_run(&id, &w.id, &Default::default()).unwrap();
+        db.pause_for_feedback(&id, "review").unwrap();
+    }
+    db.create_run("latest", &w.id, &Default::default()).unwrap();
+    let before = state.outgoing(&db, now, "n").unwrap();
+    assert_eq!(before["runs"][0]["status"], "running");
+    db.finish_run("latest", RunStatus::Succeeded).unwrap();
+    let after = state.outgoing(&db, now + 5000, "n").unwrap();
+    let runs = after["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 16);
+    assert!(runs[..15].iter().all(|r| r["status"] == "paused"));
+    assert_eq!(runs[15]["id"], before["runs"][0]["id"]);
+    assert_eq!(runs[15]["status"], "succeeded");
+}
+
+#[test]
 fn watched_run_keeps_its_final_update_after_unrelated_starts() {
     use crate::db::NewNodeResult;
 
     let (db, mut state, w, _) = ready();
+    state.links.clear();
     let now = Utc::now().timestamp_millis();
     state
         .queue(&db, choose(&w, false, true, false), now)
@@ -421,6 +487,7 @@ fn watched_run_keeps_its_final_update_after_unrelated_starts() {
 #[test]
 fn progress_prioritizes_active_then_recent_finishes_across_watched_versions() {
     let (db, mut state, first, _) = ready();
+    state.links.clear();
     let mut second = graph().local_copy().unwrap();
     second.name = "Second workflow".into();
     db.upsert_workflow(&second).unwrap();
@@ -472,6 +539,7 @@ fn progress_keeps_only_the_latest_64_step_rows_in_order() {
     use crate::db::NewNodeResult;
 
     let (db, mut state, w, _) = ready();
+    state.links.clear();
     let now = Utc::now().timestamp_millis();
     state
         .queue(&db, choose(&w, false, true, false), now)

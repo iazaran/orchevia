@@ -45,13 +45,17 @@ claims it. Unknown results require a manual review.
 3. Start a new run on this computer. Keep Orchevia open and connected. The
    browser shows numbered steps as the run progresses and its final status.
    Only runs that start after you share this version appear. Local edits
-   suspend sharing until you preview and share the updated version.
+   suspend sharing until you preview and share the updated version. The browser
+   may keep the last status until the next sync. Runs from an earlier version
+   stop updating. Renewing uninterrupted progress sharing for the same version
+   keeps a run in progress visible.
 
 The desktop syncs about every five seconds while sharing progress. The
 browser checks separately, so updates can take a few more seconds. The first
 automatic sync can take up to 20 seconds if the desktop was idle. A short run
 may first appear as completed. Each sync covers up to 16 runs across selected
-workflows, prioritizing active runs and then recent finishes. Each run includes
+workflows, prioritizing active runs and reserving one place for the latest
+eligible finish. Older results can fall outside this window. Each run includes
 up to 64 step summaries.
 
 Check **Connected devices** for the last successful sync and each workflow's

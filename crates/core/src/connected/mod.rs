@@ -266,6 +266,17 @@ impl State {
             return Err("Keep both versions to preserve online changes.".into());
         }
         let previous = previous.filter(|_| !selection.keep_both);
+        // Renewing a check must not drop a run already in progress. Only
+        // uninterrupted consent for this exact local version carries over.
+        let shared_at = previous
+            .filter(|l| {
+                selection.can_watch
+                    && l.grant.can_watch
+                    && !l.suspended
+                    && !l.pending
+                    && l.fingerprint == p.fingerprint
+            })
+            .map_or(now, |l| l.shared_at);
         let mut grant = Grant {
             id: previous
                 .map(|l| l.grant.id.clone())
@@ -295,7 +306,7 @@ impl State {
             pending,
             conflict: false,
             suspended: false,
-            shared_at: now,
+            shared_at,
             expires: now + 30 * 60_000,
         });
         Ok(())
@@ -327,7 +338,13 @@ impl State {
         }
         let mut runs = vec![];
         if !watched.is_empty() {
+            use crate::db::RunStatus;
+            const MAX_RUNS: usize = 16;
             for (id, workflow_id, run) in db.workspace_run_stamps(&watched).map_err(storage)? {
+                let active = matches!(run.status, RunStatus::Running | RunStatus::Paused);
+                if active && runs.len() == MAX_RUNS {
+                    continue;
+                }
                 let Some(l) = self.links.iter().find(|l| {
                     l.local_id == workflow_id
                         && run.started_at.timestamp_millis() >= l.shared_at
@@ -368,8 +385,13 @@ impl State {
                 if let Some(end) = run.finished_at {
                     item["finishedAt"] = json!(end.timestamp_millis())
                 }
+                // With a full queue of active runs, leave room for the most
+                // recent eligible finish so the browser sees its outcome.
+                if runs.len() == MAX_RUNS {
+                    runs.pop();
+                }
                 runs.push(item);
-                if runs.len() >= 16 {
+                if !active && runs.len() == MAX_RUNS {
                     break;
                 }
             }
