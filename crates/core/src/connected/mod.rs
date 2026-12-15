@@ -196,9 +196,15 @@ impl State {
                 link.grant.can_check = false;
             }
             if !link.grant.can_check && !link.grant.can_edit {
+                // Keep the revision for renewal without advertising a grant.
+                // A renewal must compare with the online copy, not fork it.
+                if !link.grant.can_watch && !link.conflict && link.grant.revision > 0 {
+                    link.suspend();
+                }
                 if link.pending {
                     link.pending = false;
                     link.graph = progress_only(link.graph.name.clone());
+                    link.grant.id = Uuid::new_v4().to_string();
                     link.grant.revision = 0;
                 }
                 return link.grant.can_watch || link.suspended || link.conflict;

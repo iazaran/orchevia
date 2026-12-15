@@ -238,18 +238,29 @@ fn expired_paused_or_reloaded_checks_never_publish_pending_outlines() {
         paused.pause_checks();
         let reloaded = State::load(&db).unwrap();
         let expiry = original.links[0].expires;
+        let id = original.links[0].grant.id.clone();
         for mut state in [paused, reloaded, original] {
             let payload = state.outgoing(&db, expiry, "new").unwrap();
             assert!(state.pending().is_none());
-            assert_eq!(state.links.len(), usize::from(watch));
+            assert_eq!(state.links.len(), 1);
             assert_eq!(
                 payload["shares"].as_array().unwrap().len(),
                 usize::from(watch)
             );
             if watch {
+                assert_ne!(state.links[0].grant.id, id);
                 assert!(state.links[0].graph.steps.is_empty());
                 assert_eq!(payload["shares"][0]["canCheck"], false);
                 assert_eq!(payload["shares"][0]["canWatch"], true);
+            } else {
+                assert!(state.links[0].suspended);
+                assert_eq!(payload["shares"], json!([]));
+                state
+                    .queue(&db, choose(&w, false, false, true), expiry)
+                    .unwrap();
+                let (_, upload) = state.pending().unwrap();
+                assert_eq!(upload["draft"]["id"], id);
+                assert_eq!(upload["draft"]["baseRevision"], 1);
             }
         }
     }

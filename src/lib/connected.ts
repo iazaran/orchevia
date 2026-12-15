@@ -266,9 +266,14 @@ function expireChecks(data: WorkspaceView['workspace'], now = Infinity): void {
   data.links = data.links.filter((link) => {
     if (link.expires <= now) link.grant.canCheck = false;
     if (link.grant.canEdit || link.grant.canCheck) return true;
+    if (!link.grant.canWatch && !link.conflict && link.grant.revision > 0) {
+      link.suspended = true;
+      link.pending = false;
+    }
     if (link.pending) {
       link.pending = false;
       link.graph = { name: link.graph.name, inputs: [], steps: [], edges: [] };
+      link.grant.id = crypto.randomUUID();
       link.grant.revision = 0;
     }
     return link.grant.canWatch || link.suspended || link.conflict;

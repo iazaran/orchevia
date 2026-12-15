@@ -407,8 +407,8 @@ export function ConnectedWorkspace(): React.JSX.Element {
               </Notice>
             )}
             <p>
-              The service can read what you share. Check labels and choices for sensitive
-              information.
+              The service can read what you share. Check names, labels and choices for
+              sensitive information.
             </p>
             <label className="workspace-choice">
               <input

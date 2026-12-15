@@ -80,7 +80,16 @@ it('shares only the explicitly previewed version and saves a separate copy', asy
   expect(await backend.listWorkflows()).toHaveLength(initialCount + 1);
   expect((await backend.getWorkflow('flow'))?.definition).toEqual(sample());
   await click('Pause sharing');
-  expect((await backend.workspaceAction({ type: 'status' })).workspace.links).toEqual([]);
+  const paused = (await backend.workspaceAction({ type: 'status' })).workspace.links;
+  expect(paused).toMatchObject([
+    { suspended: true, pending: false, grant: { canCheck: false, revision: 1 } },
+  ]);
+  await click('Resume sharing');
+  await click('Preview sharing');
+  await user.click(screen.getByLabelText(/Allow fixed-choice/));
+  await click('Share this version');
+  const renewed = (await backend.workspaceAction({ type: 'sync' })).workspace;
+  expect(renewed.drafts).toMatchObject([{ id: paused[0]?.grant.id, revision: 2 }]);
   await click('Disconnect');
   await user.click(
     within(await screen.findByRole('alertdialog')).getByRole('button', {
