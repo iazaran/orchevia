@@ -265,7 +265,7 @@ export function App(): React.JSX.Element {
           );
         })}
         <div className="sidebar-foot">
-          {loading ? 'Loading…' : 'No accounts · no telemetry'}
+          {loading ? 'Loading…' : 'Local first · no telemetry'}
         </div>
         <button
           className={`nav-btn${view === 'inbox' ? ' active' : ''}`}

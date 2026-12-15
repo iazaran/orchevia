@@ -29,7 +29,7 @@
     "targets": "all",
     "category": "DeveloperTool",
     "shortDescription": "Local-first visual workflow orchestrator for developer AI agents.",
-    "longDescription": "Orchevia orchestrates locally installed developer tools and AI CLIs through visual workflows. Local-first: no accounts, no telemetry, no model API keys.",
+    "longDescription": "Orchevia runs visual workflows with your local tools and AI assistants. Use the desktop without an Orchevia account or model API key. No telemetry.",
     "linux": {
       "deb": {
         "depends": []
