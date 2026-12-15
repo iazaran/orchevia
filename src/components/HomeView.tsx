@@ -1408,16 +1408,29 @@ export function HomeView(): React.JSX.Element {
             <h2 id="home-workflows-title" className="section-title">
               Your workflows
             </h2>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                setPendingIntent({ kind: 'new' });
-                setView('workflows');
-              }}
-            >
-              <Icon name="plus" size={14} /> New
-            </button>
+            <div className="topbar-actions">
+              {workflows.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setView('workflows');
+                  }}
+                >
+                  All workflows ({workflows.length}) <Icon name="arrowRight" size={14} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  setPendingIntent({ kind: 'new' });
+                  setView('workflows');
+                }}
+              >
+                <Icon name="plus" size={14} /> New
+              </button>
+            </div>
           </div>
           {recentWorkflows.length === 0 ? (
             <p className="field-hint">

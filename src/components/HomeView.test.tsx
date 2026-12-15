@@ -367,6 +367,23 @@ it('keeps older waiting runs, says when opening fails, and marks overdue slots d
   expect(within(month).getByText('API value not reported')).toBeInTheDocument();
 });
 
+it('opens all saved workflows before the first run and counts beyond the six previews', () => {
+  seed();
+  const saved = useAppStore.getState().workflows[0]!;
+  const workflows = Array.from({ length: 7 }, (_, i) => ({
+    ...saved,
+    id: String(i),
+    name: 'Saved ' + String(i),
+  }));
+  useAppStore.setState({ runs: [], workflows });
+  render(<HomeView />);
+  const cards = within(screen.getByRole('region', { name: 'Your workflows' }));
+  expect(cards.getAllByRole('listitem')).toHaveLength(6);
+  fireEvent.click(cards.getByRole('button', { name: 'All workflows (7)' }));
+  expect(useAppStore.getState().view).toBe('workflows');
+  expect(useAppStore.getState().pendingIntent).toBeNull();
+});
+
 it('keeps the figures and the chart out of a fresh install', () => {
   seed();
   useAppStore.setState({ runs: [] });
