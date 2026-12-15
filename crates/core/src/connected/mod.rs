@@ -1,10 +1,7 @@
 //! Optional paired workspace. Only an explicit local action grants authority.
 //! The relay is untrusted, even after signing in.
 mod graph;
-use crate::{
-    db::{RunStatus, SqliteDb},
-    workflow::Workflow,
-};
+use crate::{db::SqliteDb, workflow::Workflow};
 use chrono::Utc;
 pub use graph::{digest, identifier, safe_text, Graph};
 use rusqlite::{params, OptionalExtension};
@@ -306,6 +303,7 @@ impl State {
     pub fn outgoing(&mut self, db: &SqliteDb, now: i64, nonce: &str) -> Result<Value> {
         self.expire_checks(now);
         let mut shares = Vec::new();
+        let mut watched = Vec::new();
         for l in &mut self.links {
             if l.suspended || l.conflict {
                 continue;
@@ -322,42 +320,33 @@ impl State {
             }
             if !l.pending {
                 shares.push(l.grant.clone());
+                if l.grant.can_watch {
+                    watched.push(l.local_id.as_str());
+                }
             }
         }
         let mut runs = vec![];
-        if shares.iter().any(|g| g.can_watch) {
-            let mut recent = db.list_active_runs().map_err(storage)?;
-            recent.extend(db.list_runs(32).map_err(storage)?);
-            let mut seen = HashSet::new();
-            for run in recent {
+        if !watched.is_empty() {
+            for (id, workflow_id, run) in db.workspace_run_stamps(&watched).map_err(storage)? {
                 let Some(l) = self.links.iter().find(|l| {
-                    l.local_id == run.workflow_id
+                    l.local_id == workflow_id
                         && run.started_at.timestamp_millis() >= l.shared_at
                         && l.grant.can_watch
                         && shares.contains(&l.grant)
                 }) else {
                     continue;
                 };
-                if !seen.insert(run.id.clone()) || run.status == RunStatus::Pending {
-                    continue;
-                }
-                let Some(w) = db.get_run_snapshot(&run.id).map_err(storage)? else {
+                let Some(w) = db.get_run_snapshot(&id).map_err(storage)? else {
                     continue;
                 };
                 if digest(&w)? != l.fingerprint {
                     continue;
                 }
                 let mut steps = Vec::new();
-                for row in db
-                    .list_node_results(&run.id)
-                    .map_err(storage)?
-                    .into_iter()
-                    .rev()
-                    .take(64)
-                {
-                    if let Some(pos) = w.nodes.iter().position(|n| n.id == row.node_id) {
+                for (node_id, status, duration) in db.workspace_step_stamps(&id).map_err(storage)? {
+                    if let Some(pos) = w.nodes.iter().position(|n| n.id == node_id) {
                         if !matches!(
-                            row.status.as_str(),
+                            status.as_str(),
                             "running"
                                 | "succeeded"
                                 | "failed"
@@ -371,11 +360,11 @@ impl State {
                         ) {
                             continue;
                         }
-                        steps.push(json!({"label":format!("Step {}",pos+1),"status":row.status,"durationMs":row.duration_ms}));
+                        steps.push(json!({"label":format!("Step {}",pos+1),"status":status,"durationMs":duration}));
                     }
                 }
                 steps.reverse();
-                let mut item = json!({"id":digest(&(&self.device_id,&run.id))?,"name":l.graph.name,"startedAt":run.started_at.timestamp_millis(),"status":run.status,"steps":steps});
+                let mut item = json!({"id":digest(&(&self.device_id,&id))?,"name":l.graph.name,"startedAt":run.started_at.timestamp_millis(),"status":run.status,"steps":steps});
                 if let Some(end) = run.finished_at {
                     item["finishedAt"] = json!(end.timestamp_millis())
                 }

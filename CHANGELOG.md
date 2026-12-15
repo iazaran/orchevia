@@ -12,6 +12,9 @@ All notable changes are recorded here, following
   service. Choose which workflow outlines and run summaries to share, compare
   incoming drafts and save a separate copy. Only a locally approved decision
   tree can answer a remote check. Regular builds keep the feature offline.
+- **Connected devices** lists which workflows share progress for new runs
+  and warns when updates are delayed. Sync prioritizes active runs and
+  recent completions across the workflows you share.
 
 ### Changed
 

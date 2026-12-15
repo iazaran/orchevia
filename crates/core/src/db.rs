@@ -1214,6 +1214,57 @@ impl SqliteDb {
         self.list_run_rows(i64::MAX, true, None)
     }
 
+    /// Poll only watched workflows. A long run's final update must survive
+    /// newer starts, including bursts of unrelated local work. Keep active
+    /// runs first and the same bounded window of recent history.
+    pub(crate) fn workspace_run_stamps(
+        &self,
+        workflows: &[&str],
+    ) -> DbResult<Vec<(String, String, RunStamp)>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "WITH watched AS (SELECT value FROM json_each(?1))
+             SELECT id, workflow_id, status, started_at, finished_at
+             FROM runs WHERE workflow_id IN watched
+               AND status IN ('running', 'paused', 'succeeded', 'failed', 'cancelled')
+             ORDER BY status IN ('running', 'paused') DESC,
+                      COALESCE(finished_at, started_at) DESC, rowid DESC
+             LIMIT 32 + (SELECT COUNT(*) FROM runs WHERE workflow_id IN watched
+                         AND status IN ('running', 'paused'))",
+        )?;
+        let mut rows = stmt.query([serde_json::to_string(workflows)?])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            // Never infer that a run started after consent if its time is unreadable.
+            let Ok(started_at) = row.get::<_, String>(3)?.parse() else {
+                continue;
+            };
+            let stamp = RunStamp {
+                status: RunStatus::parse_status(&row.get::<_, String>(2)?),
+                started_at,
+                finished_at: row
+                    .get::<_, Option<String>>(4)?
+                    .and_then(|s| s.parse().ok()),
+            };
+            out.push((row.get(0)?, row.get(1)?, stamp));
+        }
+        Ok(out)
+    }
+
+    /// The workspace needs only the latest step states, never captured streams.
+    pub(crate) fn workspace_step_stamps(&self, run: &str) -> DbResult<Vec<(String, String, u64)>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT node_id, status, duration_ms
+             FROM node_results WHERE run_id=?1 ORDER BY id DESC LIMIT 64",
+        )?;
+        let rows = stmt.query_map([run], |r| {
+            let duration = r.get::<_, Option<i64>>(2)?.unwrap_or(0).max(0) as u64;
+            Ok((r.get(0)?, r.get(1)?, duration))
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// Only successful reports advance the cursor. A cancelled or failed
     /// summary must leave its evidence available to the next check.
     pub(crate) fn motif_checkpoint(

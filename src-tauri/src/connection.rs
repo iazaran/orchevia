@@ -186,6 +186,20 @@ async fn read_json<T: serde::de::DeserializeOwned>(mut response: reqwest::Respon
     serde_json::from_slice(&data).map_err(|_| INVALID_BODY.into())
 }
 impl Session {
+    fn poll_delay(&self) -> Duration {
+        let seconds = if self.pending.is_some() || self.active.is_none() {
+            3
+        } else if self.data.as_ref().is_some_and(|d| {
+            d.links
+                .iter()
+                .any(|l| l.grant.can_check || l.grant.can_watch)
+        }) {
+            5
+        } else {
+            20
+        };
+        Duration::from_secs(seconds)
+    }
     fn read(&mut self, db: &SqliteDb) -> Result<connected::State> {
         if self.data.is_none() {
             self.data = Some(connected::State::load(db)?)
@@ -505,25 +519,8 @@ impl Connector {
     }
     pub async fn run(self: Arc<Self>, db: Arc<SqliteDb>) {
         loop {
-            let delay = {
-                let s = self.inner.lock().await;
-                if s.pending.is_some() {
-                    3
-                } else if s.active.is_some() {
-                    if s.data.as_ref().is_some_and(|d| {
-                        d.links
-                            .iter()
-                            .any(|l| l.grant.can_check || l.grant.can_watch)
-                    }) {
-                        5
-                    } else {
-                        20
-                    }
-                } else {
-                    3
-                }
-            };
-            tokio::time::sleep(Duration::from_secs(delay)).await;
+            let delay = self.inner.lock().await.poll_delay();
+            tokio::time::sleep(delay).await;
             self.tick(&db).await
         }
     }
@@ -532,6 +529,44 @@ impl Connector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use orchevia_core::db::{NewNodeResult, RunStatus};
+
+    #[test]
+    fn progress_alone_enables_the_five_second_poll() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let graph: connected::Graph = serde_json::from_str(include_str!(
+            "../../crates/core/src/connected/decision.json"
+        ))
+        .unwrap();
+        let w = graph.local_copy().unwrap();
+        db.upsert_workflow(&w).unwrap();
+        let mut session = Session {
+            active: Some(Arc::default()),
+            ..Default::default()
+        };
+        assert_eq!(session.poll_delay(), Duration::from_secs(20));
+        let mut state = connected::State {
+            device_id: "computer".into(),
+            ..Default::default()
+        };
+        let selection = Selection {
+            workflow_id: w.id.clone(),
+            fingerprint: connected::preview(&db, &w.id).unwrap().fingerprint,
+            can_edit: false,
+            can_watch: true,
+            can_check: false,
+            keep_both: false,
+        };
+        state
+            .queue(&db, selection, Utc::now().timestamp_millis())
+            .unwrap();
+        session.update(&db, state).unwrap();
+        assert_eq!(session.poll_delay(), Duration::from_secs(5));
+        session.stop();
+        assert!(session.active.is_none());
+        assert_eq!(session.poll_delay(), Duration::from_secs(3));
+    }
+
     #[test]
     fn only_exact_build_origins() {
         assert!(allowed_origin("https://app.example.test", false));
@@ -637,12 +672,55 @@ mod tests {
         .unwrap()
         .error_for_status()
         .unwrap();
+        // Insert the same live row the engine updates. No workflow or CLI runs.
+        let run = db
+            .create_run("private-run", &w.id, &Default::default())
+            .unwrap();
+        let node = &w.nodes[1].id;
+        let step = db.start_node_result(&run.id, node, 1).unwrap();
+        db.update_node_output(step, "private stream", "private error")
+            .unwrap();
         local.tick(&db).await;
         local.tick(&db).await;
         let status: Value = read_json(browser("workspace", None).send().await.unwrap())
             .await
             .unwrap();
         assert_eq!(status["requests"][0]["result"], "Confirm backup first");
+        let active = &status["runs"][0];
+        assert_eq!(active["name"], w.name);
+        assert_eq!(active["status"], "running");
+        assert_eq!(active["startedAt"], run.started_at.timestamp_millis());
+        assert!(active["finishedAt"].is_null());
+        assert!(active["id"].is_string());
+        assert_eq!(active["steps"][0]["label"], "Step 2");
+        assert_eq!(active["steps"][0]["status"], "running");
+        assert!(!active.to_string().contains("private"));
+
+        db.finish_node_result(
+            step,
+            NewNodeResult {
+                duration_ms: 123,
+                stdout: "private result",
+                ..NewNodeResult::simple(&run.id, node, "succeeded", Some(0), None)
+            },
+        )
+        .unwrap();
+        db.finish_run(&run.id, RunStatus::Succeeded).unwrap();
+        local.tick(&db).await;
+        let next: Value = read_json(browser("workspace", None).send().await.unwrap())
+            .await
+            .unwrap();
+        assert_eq!(next["runs"].as_array().unwrap().len(), 1);
+        let done = &next["runs"][0];
+        assert_eq!(done["id"], active["id"]);
+        assert_eq!(done["status"], "succeeded");
+        assert!(done["finishedAt"].is_number());
+        assert_eq!(
+            done["steps"],
+            json!([{"label":"Step 2","status":"succeeded","durationMs":123}])
+        );
+        assert!(!done.to_string().contains("private"));
+
         local.act(&db, Action::Pause).await.unwrap();
         let mut edited = json!(graph);
         edited["name"] = json!("While offline");

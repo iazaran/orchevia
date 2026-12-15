@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { __setMockBackendForTests } from '../lib/backend';
+import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import { useAppStore } from '../store';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
 import { ConfirmHost } from './ConfirmDialog';
@@ -42,11 +42,90 @@ function sample(): Workflow {
     })),
   };
 }
+
+async function pairedWorkspace(): Promise<Backend> {
+  const backend = __setMockBackendForTests();
+  await backend.saveWorkflow(sample());
+  await backend.workspaceAction({ type: 'start', name: 'My PC' });
+  const { claim } = await backend.workspaceAction({ type: 'sync' });
+  await backend.workspaceAction({ type: 'confirm', account: claim ?? '' });
+  return backend;
+}
+
 beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   localStorage.clear();
 });
+
+it('pairs with progress off and distinguishes enabled, paused and suspended sharing', async () => {
+  const backend = await pairedWorkspace();
+  await useAppStore.getState().refreshWorkflows();
+  const user = userEvent.setup();
+  render(<ConnectedWorkspace />);
+  const progress = await screen.findByRole('status', { name: 'Run progress' });
+  expect(progress).toHaveTextContent('Run progress is off');
+  await user.selectOptions(screen.getByLabelText('Workflow to share'), 'flow');
+  await user.click(screen.getByRole('button', { name: 'Preview sharing' }));
+  const watch = await screen.findByRole('checkbox', {
+    name: 'Share progress for new runs',
+  });
+  expect(watch).not.toBeChecked();
+  expect(watch).toHaveAccessibleDescription(/started after sharing this version/);
+  expect(watch).toHaveAccessibleDescription(/every 5 seconds/);
+  await user.click(watch);
+  await user.click(screen.getByRole('button', { name: 'Share this version' }));
+  const row = await screen.findByRole('group', { name: fixture.name });
+  expect(row).toHaveTextContent('Progress on');
+  expect(progress).toHaveTextContent('simulated');
+  expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Pause sharing' }));
+  expect(row).toHaveTextContent('Progress paused');
+  expect(progress).toHaveTextContent('Resume sharing');
+  await user.click(screen.getByRole('button', { name: 'Resume sharing' }));
+  expect(row).toHaveTextContent('Progress on');
+  await backend.saveWorkflow({ ...sample(), name: 'Edited locally' });
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(row).toHaveTextContent('Sharing suspended');
+  expect(progress).toHaveTextContent('Run progress is off');
+});
+
+it('flags stale browser progress and clears the warning after a successful sync', async () => {
+  const backend = await pairedWorkspace();
+  await backend.workspaceAction({
+    type: 'share',
+    selection: {
+      workflowId: 'flow',
+      fingerprint: (await backend.workspacePreview('flow')).fingerprint,
+      canWatch: true,
+      canEdit: false,
+      canCheck: false,
+    },
+  });
+  const view = {
+    ...(await backend.workspaceAction({ type: 'sync' })),
+    endpoint: 'https://workspace.example.test',
+  };
+  const action = vi.spyOn(backend, 'workspaceAction').mockResolvedValue({
+    ...view,
+    workspace: { ...view.workspace, lastSync: Date.now() - 60_000 },
+  });
+  const user = userEvent.setup();
+  render(<ConnectedWorkspace />);
+  const progress = await screen.findByRole('status', { name: 'Run progress' });
+  const connection = screen.getByRole('status', { name: 'Workspace connection' });
+  const row = screen.getByRole('group', { name: fixture.name });
+  expect(connection).toHaveTextContent('Sync delayed');
+  expect(row).toHaveTextContent('Progress delayed');
+  expect(progress).toHaveTextContent('older run status');
+  action.mockResolvedValue(view);
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(connection).toHaveTextContent('Connected');
+  expect(row).toHaveTextContent('Progress on');
+  expect(progress).toHaveTextContent('about every 5 seconds');
+});
+
 it('shares only the explicitly previewed version and saves a separate copy', async () => {
   const backend = __setMockBackendForTests();
   await backend.saveWorkflow(sample());
@@ -74,6 +153,9 @@ it('shares only the explicitly previewed version and saves a separate copy', asy
   expect(send).toBeDisabled();
   await user.click(screen.getByLabelText(/Allow fixed-choice/));
   await user.click(send);
+  expect(await screen.findByRole('group', { name: fixture.name })).toHaveTextContent(
+    'Progress off',
+  );
   await click('Review changes');
   await click('Save separate local copy');
   expect(await screen.findByText(/Saved a separate copy/)).toBeInTheDocument();

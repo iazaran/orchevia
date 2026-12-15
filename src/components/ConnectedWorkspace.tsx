@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import type {
   SharePreview,
@@ -15,15 +15,50 @@ import { confirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 
-function linkStatus(link: SharedLink, drafts: SharedDraft[]): string {
+function connectionLabel(view: WorkspaceView, delayed: boolean): string {
+  if (view.code) return 'Pairing';
+  if (!view.connected) return view.workspace.deviceId ? 'Paused' : 'Local only';
+  if (delayed) return 'Sync delayed';
+  return view.issue ? 'Check sync' : 'Connected';
+}
+
+function linkStatus(link: SharedLink, view: WorkspaceView, delayed: boolean): string {
   if (link.suspended) return 'Sharing suspended · Preview and share again';
   if (link.conflict)
-    return drafts.some((d) => d.id === link.grant.id && !d.deleted)
+    return view.workspace.drafts.some((d) => d.id === link.grant.id && !d.deleted)
       ? 'Sharing paused · Compare online changes'
       : 'Online copy removed · Share again to create a new one';
-  if (link.pending) return 'Waiting to sync';
-  if (link.grant.revision) return 'Version ' + String(link.grant.revision);
-  return link.grant.canWatch ? 'Progress only' : 'Permission expired';
+  const version = link.pending
+    ? 'Waiting to sync · '
+    : link.grant.revision
+      ? 'Version ' + String(link.grant.revision) + ' · '
+      : '';
+  if (!link.grant.canWatch)
+    return version ? version + 'Progress off' : 'Permission expired';
+  if (!view.connected) return version + 'Progress paused';
+  if (delayed) return version + 'Progress delayed';
+  if (
+    link.pending ||
+    view.workspace.lastSync === null ||
+    view.workspace.lastSync < link.sharedAt
+  )
+    return version + 'Progress pending';
+  return version + 'Progress on';
+}
+
+function progressHint(view: WorkspaceView, delayed: boolean): string {
+  const watched = view.workspace.links.some(
+    (l) => l.grant.canWatch && !l.suspended && !l.conflict,
+  );
+  if (!watched)
+    return 'Run progress is off. Choose Share progress for a workflow before starting a run.';
+  if (!view.connected)
+    return 'Progress is paused. Choose Resume sharing to send recent updates, including runs started during the pause.';
+  if (delayed)
+    return 'Your browser may show an older run status. Check your connection and choose Sync now.';
+  if (view.endpoint === 'simulation')
+    return 'Progress sharing is simulated on this computer.';
+  return 'Keep Orchevia open. It sends progress for new runs about every 5 seconds. Short runs may first appear as completed.';
 }
 
 function Outline({
@@ -67,7 +102,9 @@ function Outline({
 
 export function ConnectedWorkspace(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
+  const progressDescription = useId();
   const [view, setView] = useState<WorkspaceView | null>(null);
+  const [checkedAt, setCheckedAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState('');
   const [note, setNote] = useState('');
@@ -90,6 +127,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
       const result = await getBackend().workspaceAction(action);
       if (seq !== serial.current) return;
       setView(result);
+      setCheckedAt(Date.now());
       if (result.imported) {
         setReview(null);
         await useAppStore.getState().refreshWorkflows();
@@ -131,6 +169,13 @@ export function ConnectedWorkspace(): React.JSX.Element {
   const data = view?.workspace;
   const linked = !!data?.deviceId;
   const simulation = view?.endpoint === 'simulation';
+  const delayed = !!(
+    view?.connected &&
+    !simulation &&
+    data?.lastSync != null &&
+    (checkedAt - data.lastSync >= 60_000 || data.lastSync > checkedAt)
+  );
+  const warning = linked && (!view?.connected || !!view.issue || delayed);
   const prior = data?.links.find((l) => l.localId === workflowId);
   const current = data?.links.find((l) => l.grant.id === review?.id);
   const previewShare = async (): Promise<void> => {
@@ -190,13 +235,26 @@ export function ConnectedWorkspace(): React.JSX.Element {
     <section className="settings-card connected-workspace" aria-label="Connected devices">
       <div className="settings-card-head">
         <h2 className="section-title">Connected devices</h2>
-        <span className={'status-pill ' + (view?.connected ? 'status-succeeded' : '')}>
-          {view?.connected ? 'Connected' : linked ? 'Paused' : 'Local only'}
-        </span>
+        {view && (
+          <span
+            role="status"
+            aria-label="Workspace connection"
+            className={
+              'status-pill ' +
+              (warning ? 'status-paused' : view.connected ? 'status-succeeded' : '')
+            }
+          >
+            {connectionLabel(view, delayed)}
+          </span>
+        )}
       </div>
       {!review && !preview && message}
       {note && <Notice onDismiss={() => setNote('')}>{note}</Notice>}
-      {view?.issue && <Notice variant="warn">{view.issue}</Notice>}
+      {view?.issue && (
+        <Notice inline variant="warn">
+          {view.issue}
+        </Notice>
+      )}
       {!view && !issue && <p>Checking connection…</p>}
       {!view && issue && (
         <button
@@ -221,8 +279,8 @@ export function ConnectedWorkspace(): React.JSX.Element {
       {view?.endpoint && !linked && !view.code && (
         <>
           <p className="field-hint">
-            Link this computer to see selected runs and review drafts from another device.
-            Nothing is shared until you choose it.
+            Pair with the account you use in your browser. Then choose which workflows can
+            share progress or drafts.
           </p>
           {!simulation && <p>Service · {view.endpoint}</p>}
           <div className="settings-row">
@@ -295,12 +353,17 @@ export function ConnectedWorkspace(): React.JSX.Element {
         <>
           <p>
             <bdi>{data.account}</bdi>
-            {data.lastSync && (
+            {data.lastSync !== null ? (
               <span title={new Date(data.lastSync).toISOString()}>
                 {' '}
                 · Last sync {formatTime(new Date(data.lastSync).toISOString())}
               </span>
+            ) : (
+              ' · No sync yet'
             )}
+          </p>
+          <p className="field-hint" role="status" aria-label="Run progress">
+            {progressHint(view, delayed)}
           </p>
           <div className="settings-row">
             {view.connected && (
@@ -352,12 +415,14 @@ export function ConnectedWorkspace(): React.JSX.Element {
             </button>
           </div>
           {data.links.map((l) => (
-            <div className="workspace-item" key={l.grant.id}>
+            <div
+              className="workspace-item"
+              key={l.grant.id}
+              role="group"
+              aria-label={l.graph.name}
+            >
               <span>
-                <bdi>{l.graph.name}</bdi> · {linkStatus(l, data.drafts)}
-                {!l.conflict && !l.suspended && l.grant.canWatch && l.grant.revision > 0
-                  ? ' · Progress'
-                  : ''}
+                <bdi>{l.graph.name}</bdi> · {linkStatus(l, view, delayed)}
                 {!l.conflict && !l.suspended && l.grant.canCheck
                   ? ' · Checks until ' + formatTime(new Date(l.expires).toISOString())
                   : ''}
@@ -413,11 +478,17 @@ export function ConnectedWorkspace(): React.JSX.Element {
             <label className="workspace-choice">
               <input
                 type="checkbox"
+                aria-describedby={progressDescription}
                 checked={watch}
                 onChange={(e) => setWatch(e.target.checked)}
               />
-              Share progress, step numbers and timing for runs started after sharing
+              Share progress for new runs
             </label>
+            <p className="field-hint" id={progressDescription}>
+              Your browser shows runs started after sharing this version. While connected,
+              Orchevia sends status, numbered steps and timing about every 5 seconds. Run
+              inputs, logs and output stay on this computer.
+            </p>
             {!preview.outlineAvailable && (
               <Notice>
                 Only progress can be shared for this workflow. Its outline includes

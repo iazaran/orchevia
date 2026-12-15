@@ -1,4 +1,5 @@
 use super::*;
+use crate::db::RunStatus;
 use crate::workflow::NodeKind;
 
 const NOW: i64 = 1_800_000_000_000;
@@ -348,6 +349,148 @@ fn progress_requires_consent_before_run_and_hides_private_content() {
     assert_eq!(msg["runs"][0]["startedAt"], start);
     assert!(!msg.to_string().contains("private"));
     assert!(!msg.to_string().contains(&w.id));
+    db.connection()
+        .unwrap()
+        .execute(
+            "UPDATE runs SET started_at='invalid' WHERE id=?1",
+            [&run.id],
+        )
+        .unwrap();
+    assert_eq!(
+        state.outgoing(&db, start + 3, "n").unwrap()["runs"],
+        json!([])
+    );
+}
+
+#[test]
+fn watched_run_keeps_its_final_update_after_unrelated_starts() {
+    use crate::db::NewNodeResult;
+
+    let (db, mut state, w, _) = ready();
+    let now = Utc::now().timestamp_millis();
+    state
+        .queue(&db, choose(&w, false, true, false), now)
+        .unwrap();
+    let run = db
+        .create_run("local-run", &w.id, &Default::default())
+        .unwrap();
+    let step = db.start_node_result(&run.id, &w.nodes[1].id, 1).unwrap();
+    db.update_node_output(step, "private output", "private error")
+        .unwrap();
+    let active = state.outgoing(&db, now, "n").unwrap();
+    let current = &active["runs"][0];
+    assert_eq!(current["status"], "running");
+    assert!(current.get("finishedAt").is_none());
+    assert_eq!(
+        current["steps"],
+        json!([{"label":"Step 2","status":"running","durationMs":0}])
+    );
+    assert!(!active.to_string().contains("private"));
+
+    // Other workflows may run frequently while this one is still open.
+    let mut other = graph().local_copy().unwrap();
+    other.name = "Unshared".into();
+    db.upsert_workflow(&other).unwrap();
+    for i in 0..33 {
+        let id = format!("unshared-{i}");
+        db.create_run(&id, &other.id, &Default::default()).unwrap();
+        db.finish_run(&id, RunStatus::Succeeded).unwrap();
+    }
+    db.finish_node_result(
+        step,
+        NewNodeResult {
+            duration_ms: 123,
+            stdout: "private output",
+            ..NewNodeResult::simple(&run.id, &w.nodes[1].id, "succeeded", Some(0), None)
+        },
+    )
+    .unwrap();
+    db.finish_run(&run.id, RunStatus::Succeeded).unwrap();
+    let done = state.outgoing(&db, now + 5000, "next").unwrap();
+    assert_eq!(done["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(done["runs"][0]["id"], current["id"]);
+    assert_eq!(done["runs"][0]["status"], "succeeded");
+    assert!(done["runs"][0]["finishedAt"].is_number());
+    assert_eq!(
+        done["runs"][0]["steps"],
+        json!([{"label":"Step 2","status":"succeeded","durationMs":123}])
+    );
+    assert!(!done.to_string().contains("private"));
+}
+
+#[test]
+fn progress_prioritizes_active_then_recent_finishes_across_watched_versions() {
+    let (db, mut state, first, _) = ready();
+    let mut second = graph().local_copy().unwrap();
+    second.name = "Second workflow".into();
+    db.upsert_workflow(&second).unwrap();
+    let now = Utc::now().timestamp_millis();
+    for w in [&first, &second] {
+        state
+            .queue(&db, choose(w, false, true, false), now)
+            .unwrap();
+    }
+    db.create_run("active", &first.id, &Default::default())
+        .unwrap();
+    db.create_run("long", &second.id, &Default::default())
+        .unwrap();
+    for i in 0..18 {
+        let id = format!("quick-{i}");
+        db.create_run(&id, &first.id, &Default::default()).unwrap();
+        db.finish_run(&id, RunStatus::Succeeded).unwrap();
+    }
+    db.finish_run("long", RunStatus::Failed).unwrap();
+    let msg = state.outgoing(&db, now + 5000, "n").unwrap();
+    let runs = msg["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 16);
+    assert_eq!(runs[0]["status"], "running");
+    assert_eq!(runs[1]["name"], second.name);
+    assert_eq!(runs[1]["status"], "failed");
+    assert!(runs[2..].iter().all(|r| r["status"] == "succeeded"));
+
+    // Leave the first grant active to exercise per-workflow gating.
+    let restrictions: [fn(&mut Link); 4] = [
+        |l| l.conflict = true,
+        |l| l.pending = true,
+        |l| l.suspended = true,
+        |l| l.grant.can_watch = false,
+    ];
+    for restrict in restrictions {
+        let mut limited = state.clone();
+        // A pending outline must have its own edit or check permission.
+        limited.links[1].grant.can_edit = true;
+        restrict(&mut limited.links[1]);
+        let msg = limited.outgoing(&db, now + 10000, "n").unwrap();
+        let runs = msg["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), 16);
+        assert!(runs.iter().all(|r| r["name"] == first.name));
+    }
+}
+
+#[test]
+fn progress_keeps_only_the_latest_64_step_rows_in_order() {
+    use crate::db::NewNodeResult;
+
+    let (db, mut state, w, _) = ready();
+    let now = Utc::now().timestamp_millis();
+    state
+        .queue(&db, choose(&w, false, true, false), now)
+        .unwrap();
+    let run = db
+        .create_run("local-run", &w.id, &Default::default())
+        .unwrap();
+    for duration_ms in 0..66 {
+        db.record_node_result(NewNodeResult {
+            duration_ms,
+            ..NewNodeResult::simple(&run.id, &w.nodes[0].id, "succeeded", Some(0), None)
+        })
+        .unwrap();
+    }
+    let msg = state.outgoing(&db, now, "n").unwrap();
+    let steps = msg["runs"][0]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 64);
+    assert_eq!(steps[0]["durationMs"], 2);
+    assert_eq!(steps[63]["durationMs"], 65);
 }
 
 #[test]
