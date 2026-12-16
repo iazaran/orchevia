@@ -1,4 +1,6 @@
 import { useId, useMemo, useState } from 'react';
+import { mergeActiveRuns, runPriority } from '../lib/dashboard';
+import { formatTime } from '../lib/time';
 import { errorMessage } from '../lib/errors';
 import { useAppStore, type View } from '../store';
 import { Icon, type IconName } from './Icon';
@@ -66,6 +68,7 @@ export function CommandPalette({
 }): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
   const runs = useAppStore((s) => s.runs);
+  const activeRuns = useAppStore((s) => s.activeRuns);
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
   const userTemplates = useAppStore((s) => s.userTemplates);
   const [query, setQuery] = useState('');
@@ -155,29 +158,28 @@ export function CommandPalette({
           go('templates');
         },
       })),
-      ...runs.slice(0, 10).map((run) => ({
-        id: `past-run-${run.id}`,
-        label: `${names.get(run.workflowId) ?? run.workflowId} · ${run.status}`,
-        group: 'Run',
-        icon: 'runs' as const,
-        keywords: 'history result',
-        run: () => {
-          void store()
-            .openRunInRuns(run.id)
-            .then((opened) => {
-              if (!opened)
-                store().pushUiNotice({
-                  content: 'That run is no longer in Runs.',
-                  variant: 'warn',
-                });
-            })
-            .catch((err: unknown) => {
-              store().pushUiNotice({ content: errorMessage(err), variant: 'error' });
-            });
-        },
-      })),
+      ...mergeActiveRuns(runs, activeRuns)
+        .filter(
+          (run, index) =>
+            index < 10 || run.status === 'running' || run.status === 'paused',
+        )
+        .sort((a, b) => runPriority(b) - runPriority(a))
+        .map((run) => ({
+          id: `past-run-${run.id}`,
+          label: `${names.get(run.workflowId) ?? run.workflowId} · ${run.status} · ${formatTime(run.startedAt)}`,
+          group: 'Run',
+          icon: 'runs' as const,
+          keywords: 'history result',
+          run: () => {
+            void store()
+              .openRunInRuns(run.id)
+              .catch((err: unknown) => {
+                store().pushUiNotice({ content: errorMessage(err), variant: 'error' });
+              });
+          },
+        })),
     ];
-  }, [workflows, runs, builtinTemplates, userTemplates, onOpenWizard]);
+  }, [workflows, runs, activeRuns, builtinTemplates, userTemplates, onOpenWizard]);
 
   const trimmed = query.trim();
   const matches = useMemo(() => {

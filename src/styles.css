@@ -314,6 +314,96 @@ textarea {
   padding: 4px 8px;
 }
 
+/* Name the current workflow on pages without their own live list. */
+.running-shortcut {
+  flex: none;
+  min-width: 0;
+}
+.running-shortcut .menu-anchor {
+  width: 100%;
+}
+.running-shortcut .menu-list {
+  left: var(--page-gutter);
+  right: auto;
+  max-width: min(32rem, 90%);
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.running-shortcut .menu-item {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.running-shortcut .menu-item-icon {
+  flex: none;
+}
+.running-link {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  padding: 9px var(--page-gutter);
+  color: var(--text-0);
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--success) 25%, var(--border-soft));
+  background: color-mix(in srgb, var(--success) 8%, var(--bg-1));
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.running-link:hover {
+  background: color-mix(in srgb, var(--success) 15%, var(--bg-1));
+}
+.running-link > :not(.running-names) {
+  flex: none;
+}
+.running-names {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: auto;
+}
+.running-time {
+  font-size: 12px;
+  color: var(--text-1);
+}
+.running-link strong,
+.wf-activity.status-running,
+.home-workflow[data-status='running'] .home-workflow-last {
+  color: var(--success);
+}
+.wf-activity.status-paused,
+.home-workflow[data-status='paused'] .home-workflow-last {
+  color: var(--warning);
+}
+.wf-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  margin-top: 5px;
+}
+.home-workflow .home-workflow-last .home-dot.status-running,
+.wf-card .wf-activity .home-dot {
+  background: currentColor;
+}
+.home-workflow[data-status='running'] {
+  border-color: color-mix(in srgb, var(--success) 55%, var(--border-card));
+}
+.home-workflow .home-workflow-last {
+  justify-self: start;
+}
+.home-workflow-last .field-hint {
+  color: inherit;
+}
+@media (max-width: 920px) {
+  .running-time {
+    display: none;
+  }
+}
+
 .main {
   /* The page column's side padding (see .view): the same on every page. */
   --page-gutter: 24px;

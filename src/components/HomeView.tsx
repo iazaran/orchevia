@@ -17,6 +17,8 @@ import {
   formatSpan,
   localDayStart,
   mergeActiveRuns,
+  workflowHighlights,
+  runPriority,
   monthToDateFilter,
   upcomingAutomations,
   weekDelta,
@@ -664,17 +666,12 @@ export function HomeView(): React.JSX.Element {
   // minute then.
   const liveMinute = live ? String(Math.floor(now / 60_000)) : '';
   const usage = useMonthUsage(`${runsKey}#${monthKey}#${liveMinute}`);
-  const lastRunOf = useMemo(() => {
-    const last = new Map<string, StoredRun>();
-    for (const run of runs) {
-      const seen = last.get(run.workflowId);
-      if (seen === undefined || run.startedAt > seen.startedAt)
-        last.set(run.workflowId, run);
-    }
-    return last;
-  }, [runs]);
+  const highlights = useMemo(() => workflowHighlights(current), [current]);
+  const priority = (id: string): number => runPriority(highlights.get(id)?.run);
   const recentWorkflows = [...workflows]
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .sort(
+      (a, b) => priority(b.id) - priority(a.id) || b.updatedAt.localeCompare(a.updatedAt),
+    )
     .slice(0, 6);
   const steps = [
     {
@@ -1439,12 +1436,17 @@ export function HomeView(): React.JSX.Element {
           ) : (
             <ul className="home-workflows">
               {recentWorkflows.map((workflow) => {
-                const last = lastRunOf.get(workflow.id);
+                const highlight = highlights.get(workflow.id);
+                const last = highlight?.run;
                 const stepCount = workflow.definition.nodes.filter(
                   (n) => n.type !== 'start' && n.type !== 'end',
                 ).length;
                 return (
-                  <li key={workflow.id} className="home-workflow">
+                  <li
+                    key={workflow.id}
+                    className="home-workflow"
+                    data-status={last?.status}
+                  >
                     <button
                       type="button"
                       className="home-link home-workflow-open"
@@ -1461,16 +1463,28 @@ export function HomeView(): React.JSX.Element {
                       {last === undefined ? ' · never run' : ''}
                     </span>
                     {last !== undefined && (
-                      <span className="home-workflow-last">
+                      <button
+                        type="button"
+                        className="home-link home-workflow-last"
+                        aria-label={`View run for ${workflow.name} · ${last.status}`}
+                        onClick={() => openRun(last.id)}
+                        title={formatTime(last.startedAt)}
+                      >
                         <span
                           className={`home-dot status-${last.status}`}
                           aria-hidden="true"
                         />
                         <span className="field-hint" title={formatTime(last.startedAt)}>
-                          {STATUS_LABEL[last.status] ?? last.status}{' '}
-                          {formatRelative(last.startedAt, now)}
+                          {STATUS_LABEL[last.status] ?? last.status} ·{' '}
+                          {runPriority(last) > 0
+                            ? (runDuration(last, now) ?? '—')
+                            : formatRelative(last.startedAt, now)}
+                          {highlight &&
+                            highlight.activeCount > 1 &&
+                            ` +${String(highlight.activeCount - 1)}`}
                         </span>
-                      </span>
+                        <Icon name="arrowRight" size={13} />
+                      </button>
                     )}
                     <button
                       type="button"

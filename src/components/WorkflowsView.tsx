@@ -31,6 +31,7 @@ import { CopyButton } from './CopyButton';
 import type { McpServerConfig } from '../lib/integrations';
 import { StepAppPicker } from './StepAppPicker';
 import { getBackend } from '../lib/backend';
+import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
 import {
   DRAFTER_STORAGE_KEY,
   applyAssistancePreview,
@@ -222,6 +223,12 @@ function DraftStepChoice({
 
 export function WorkflowsView(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
+  const runs = useAppStore((s) => s.runs);
+  const activeRuns = useAppStore((s) => s.activeRuns);
+  const highlights = useMemo(
+    () => workflowHighlights(mergeActiveRuns(runs, activeRuns)),
+    [runs, activeRuns],
+  );
   const active = useAppStore(selectActiveWorkflow);
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
   const saveActiveWorkflow = useAppStore((s) => s.saveActiveWorkflow);
@@ -2363,21 +2370,38 @@ export function WorkflowsView(): React.JSX.Element {
           {workflows.length === 0 && (
             <p className="field-hint">No workflows yet — create one to begin.</p>
           )}
-          {workflows.map((w) => (
-            <button
-              key={w.id}
-              className={`wf-card${w.id === active?.id ? ' selected' : ''}`}
-              aria-current={w.id === active?.id ? 'true' : undefined}
-              onClick={() => {
-                selectWorkflow(w.id);
-              }}
-            >
-              <div className="wf-card-name">{w.name}</div>
-              <div className="wf-card-meta">
-                {w.definition.nodes.length} nodes · {w.definition.edges.length} edges
-              </div>
-            </button>
-          ))}
+          {workflows.map((w) => {
+            const highlight = highlights.get(w.id);
+            return (
+              <button
+                key={w.id}
+                className={`wf-card${w.id === active?.id ? ' selected' : ''}`}
+                aria-current={w.id === active?.id ? 'true' : undefined}
+                onClick={() => {
+                  selectWorkflow(w.id);
+                }}
+              >
+                <div className="wf-card-name">{w.name}</div>
+                {highlight && highlight.activeCount > 0 && (
+                  <span className={'wf-activity status-' + highlight.run.status}>
+                    <span
+                      className={'home-dot status-' + highlight.run.status}
+                      aria-hidden="true"
+                    />
+                    {highlight.run.status === 'running' ? 'Running' : 'Paused'}
+                    {highlight.activeCount > 1 &&
+                      ` +${String(highlight.activeCount - 1)}`}
+                  </span>
+                )}
+                <div className="wf-card-meta">
+                  {w.definition.nodes.length}{' '}
+                  {w.definition.nodes.length === 1 ? 'node' : 'nodes'} ·{' '}
+                  {w.definition.edges.length}{' '}
+                  {w.definition.edges.length === 1 ? 'edge' : 'edges'}
+                </div>
+              </button>
+            );
+          })}
         </div>
         {overlayWorkflow !== null ? (
           <WorkflowCanvas key={overlayRunId} workflow={overlayWorkflow} readOnly />

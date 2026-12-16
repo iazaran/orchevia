@@ -31,3 +31,14 @@ computer, conflicting changes, interrupted responses and a lost device.
 Check keyboard navigation, zoom, overlay scrollbars and classic scrollbars.
 See the [user guide](../docs/connected-workspace.md) and
 [security notes](../docs/security.md).
+
+## Desktop and browser run visibility
+
+Home and Workflows use the existing merged recent and active runs. Show running
+work first, then paused work. Within each group, including finished runs,
+show the most recently started run. Match on
+the desktop workflow ID even when names coincide. The shortcut and Search
+open a run by ID using the existing navigation action. Verify one run, two
+simultaneous runs of the same workflow, an older run outside recent history,
+and the transition to a completed state. No additional polling or sharing
+permissions are required.

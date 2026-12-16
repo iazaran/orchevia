@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { watchCardLayout } from './lib/card-layout';
 import { ViewErrorBoundary } from './components/ErrorBoundary';
 import { Notice, NoticeHost } from './components/Notice';
@@ -22,6 +22,9 @@ import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
+import { formatTime } from './lib/time';
+import { MenuButton } from './components/Menu';
+import type { StoredRun } from './lib/workflow';
 import { errorMessage } from './lib/errors';
 import { readLocal, writeLocal } from './lib/storage';
 import { getBackend } from './lib/backend';
@@ -38,6 +41,64 @@ const NAV: { id: View; label: string; icon: IconName }[] = [
   { id: 'automations', label: 'Automations', icon: 'automations' },
 ];
 
+function RunningShortcut({
+  running,
+}: {
+  running: StoredRun[];
+}): React.JSX.Element | null {
+  const workflows = useAppStore((s) => s.workflows);
+  const openRun = useAppStore((s) => s.openRunInRuns);
+  const pushUiNotice = useAppStore((s) => s.pushUiNotice);
+  const first = running[0];
+  if (!first) return null;
+  const names = new Map(workflows.map((w) => [w.id, w.name]));
+  const name = (run: StoredRun): string => names.get(run.workflowId) ?? run.workflowId;
+  const open = (id: string): void => {
+    // Missing runs reject. A false result means newer navigation took priority.
+    void openRun(id).catch((err: unknown) =>
+      pushUiNotice({ content: errorMessage(err), variant: 'error' }),
+    );
+  };
+  const multiple = running.length > 1;
+  const content = (
+    <>
+      <span className="live-dot" aria-hidden="true" />
+      <strong>{multiple ? `${String(running.length)} running` : 'Running'}</strong>
+      <span className="running-names">{running.map(name).join(' · ')}</span>
+      {!multiple && <span className="running-time">{formatTime(first.startedAt)}</span>}
+      <Icon name={multiple ? 'more' : 'arrowRight'} size={15} />
+    </>
+  );
+  return (
+    <div className="running-shortcut">
+      {multiple ? (
+        <MenuButton
+          label={`Choose from ${String(running.length)} runs in progress`}
+          className="running-link"
+          items={running.map((run) => ({
+            id: run.id,
+            icon: 'pulse',
+            label: `${name(run)} · ${formatTime(run.startedAt)}`,
+            onSelect: () => open(run.id),
+          }))}
+        >
+          {content}
+        </MenuButton>
+      ) : (
+        <button
+          type="button"
+          className="running-link"
+          aria-label={`View running workflow ${name(first)}`}
+          title={name(first)}
+          onClick={() => open(first.id)}
+        >
+          {content}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function App(): React.JSX.Element {
   const view = useAppStore((s) => s.view);
   const setView = useAppStore((s) => s.setView);
@@ -47,11 +108,13 @@ export function App(): React.JSX.Element {
   const setError = useAppStore((s) => s.setError);
   const notifications = useAppStore((s) => s.notifications);
   const unread = notifications.filter((n) => !n.read).length;
-  const runningCount = useAppStore(
-    (s) =>
-      mergeActiveRuns(s.runs, s.activeRuns).filter((run) => run.status === 'running')
-        .length,
+  const runs = useAppStore((s) => s.runs);
+  const activeRuns = useAppStore((s) => s.activeRuns);
+  const running = useMemo(
+    () => mergeActiveRuns(runs, activeRuns).filter((run) => run.status === 'running'),
+    [runs, activeRuns],
   );
+  const runningCount = running.length;
   const { theme, setTheme } = useTheme();
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
@@ -320,6 +383,9 @@ export function App(): React.JSX.Element {
         )}
         <UpdateBanner />
         <NoticeHost />
+        {view !== 'runs' && view !== 'home' && runningCount > 0 && (
+          <RunningShortcut running={running} />
+        )}
         {wizardOpen && (
           <OnboardingWizard
             onClose={() => {

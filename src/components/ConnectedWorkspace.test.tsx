@@ -206,7 +206,7 @@ it('shares only the explicitly previewed version and saves a separate copy', asy
   ]);
   await click('Resume sharing');
   await click('Preview sharing');
-  await user.click(screen.getByLabelText(/Allow fixed-choice/));
+  await user.click(await screen.findByLabelText(/Allow fixed-choice/));
   await click('Share this version');
   const renewed = (await backend.workspaceAction({ type: 'sync' })).workspace;
   expect(renewed.drafts).toMatchObject([{ id: paused[0]?.grant.id, revision: 2 }]);

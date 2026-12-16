@@ -546,3 +546,64 @@ it('opens the full workflow library from its count', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Workflows (1). Open library' }));
   expect(useAppStore.getState().view).toBe('workflows');
 });
+
+it('keeps active workflows visible and opens their exact run without starting another', async () => {
+  seed();
+  const { workflows } = useAppStore.getState();
+  const original = workflows[0]!;
+  const open = vi.spyOn(useAppStore.getState(), 'openRunInRuns').mockResolvedValue(true);
+  const now = new Date().toISOString();
+  useAppStore.setState({
+    runs: [
+      { id: 'finish', workflowId: original.id, status: 'succeeded', startedAt: now },
+    ],
+    activeRuns: [
+      {
+        id: 'older',
+        workflowId: original.id,
+        status: 'running',
+        startedAt: '2026-01-01T11:00:00.000Z',
+      },
+    ],
+    workflows: [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        ...original,
+        id: String(i),
+        name: 'Other ' + String(i),
+      })),
+      { ...original, updatedAt: '2025-01-01T00:00:00Z' },
+    ],
+  });
+  render(<HomeView />);
+  const cards = within(screen.getByRole('region', { name: 'Your workflows' }));
+  const link = await cards.findByRole('button', {
+    name: 'View run for Weekly report · running',
+  });
+  expect(cards.getAllByRole('listitem')[0]).toContainElement(link);
+  fireEvent.click(link);
+  expect(open).toHaveBeenCalledWith('older');
+  expect(useAppStore.getState().pendingIntent).toBeNull();
+});
+
+it('finds older active runs and distinguishes repeated runs by start time in the palette', () => {
+  seed();
+  const workflowId = useAppStore.getState().workflows[0]!.id;
+  const startedAt = '2026-10-11T11:30:00Z';
+  useAppStore.setState({
+    runs: Array.from({ length: 12 }, (_, i) => ({
+      id: String(i),
+      workflowId,
+      status: 'succeeded' as const,
+      startedAt: new Date(Date.parse(startedAt) + i * 60000).toISOString(),
+    })),
+    activeRuns: [{ id: 'active', workflowId, status: 'running', startedAt }],
+  });
+  render(<CommandPalette onClose={() => {}} onOpenWizard={() => {}} />);
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Weekly report' } });
+  expect(
+    screen.getByRole('option', { name: /Weekly report · running/ }),
+  ).toBeInTheDocument();
+  const entries = screen.getAllByRole('option', { name: /Weekly report · succeeded/ });
+  expect(entries.length).toBeGreaterThan(1);
+  expect(entries[0]?.textContent).not.toBe(entries[1]?.textContent);
+});

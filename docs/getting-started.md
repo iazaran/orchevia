@@ -22,6 +22,12 @@ where a human decision belongs.
    button under the zoom controls to hide or show the overview. Orchevia remembers
    your choice.
 
+While a workflow runs, select its name above the page to open its details.
+If several runs are active, choose one by name and start time. Home has its
+own **Running now** list. On a Home workflow card, select the status to open
+that run. The separate **Run** button starts a new one. The Workflows list
+marks running and paused work next to the workflow name.
+
 To try Simple JSON, paste [hello-workflow.json](./examples/hello-workflow.json)
 into a new workflow's **More → Edit as JSON** editor.
 

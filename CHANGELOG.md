@@ -20,6 +20,11 @@ All notable changes are recorded here, following
 
 ### Changed
 
+- See running workflows by name across pages. Choose a run to open its
+  details, find repeated runs by start time in Search and spot running or
+  paused work in the workflow list. Home keeps active work ahead of newer
+  completions and links each workflow status to the matching run.
+
 - Share the logo-derived blue-violet palette and dropdown styling with the web workspace.
 - Home shows a workflow count alongside run metrics and graph previews for
   recently edited workflows. Home and Templates lead with pull request review
