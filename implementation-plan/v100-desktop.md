@@ -4,6 +4,9 @@
   build, user consent and a working OS credential store.
 - Show running and paused work by name, keep the selected run stable as it
   finishes, and use previews to distinguish recently edited workflows.
+- Compare node colors on the canvas, run cards, Activity and Timing in both
+  themes. Check retries and unknown steps. Keep status text independent of
+  the node color and the LIVE indicator still when reduced motion is on.
 - Exercise pairing against a disposable local relay. Check workflow updates,
   completed runs, revocation and reconnect behavior without using personal data.
 - Before tagging, follow the [release checklist](../docs/hardening.md) and

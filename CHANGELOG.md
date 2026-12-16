@@ -22,6 +22,9 @@ All notable changes are recorded here, following
 
 ### Changed
 
+- Step cards, Activity numbers and Timing bars use each workflow node's color.
+  Status labels still show the outcome. A LIVE badge also appears beside the
+  selected run's title while the run is active.
 - See running workflows by name across pages. Choose a run to open its
   details, find repeated runs by start time in Search and spot running or
   paused work in the workflow list. Home keeps active work ahead of newer

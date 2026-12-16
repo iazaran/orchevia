@@ -281,7 +281,7 @@ export function answersSentText(
     : `Answers sent. ${step} continues with them.`;
 }
 
-/** The timeline bar colour for a step status (one of the status-* pills). */
+/** The status text and dot keep their semantic color independently of node type. */
 export function timelineBarStatus(status: string): string {
   switch (status) {
     case 'approved':

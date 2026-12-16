@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { RunTimeline } from './RunTimeline';
 import type { StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
+import { NODE_KIND_META } from '../lib/workflow';
 
 it('shows overlapping execution separately from wall time and unknown cost coverage', () => {
   const workflow: Workflow = {
@@ -89,7 +90,10 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
     id: 'w',
     name: 'Report',
     edges: [],
-    nodes: [],
+    nodes: [
+      { id: 'collect', type: 'command', position: { x: 0, y: 0 }, config: {} },
+      { id: 'review', type: 'agent', position: { x: 0, y: 0 }, config: {} },
+    ],
   };
   const results: StoredNodeResult[] = ['failed', 'skipped', 'running', 'running'].map(
     (status, i) => ({
@@ -120,6 +124,19 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
   expect(screen.getByText(/1 skipped step/)).toBeVisible();
   expect(screen.getByText(/1 earlier attempt/)).toBeVisible();
   const active = screen.getByRole('link', { name: /Step 3: collect/ });
+  expect(active).toHaveAccessibleDescription(
+    'collect · ' + NODE_KIND_META.command.label + ' · ' + run.startedAt,
+  );
+  const colors = (selector: string): string[] =>
+    Array.from(container.querySelectorAll<HTMLElement>(selector), (row) =>
+      row.style.getPropertyValue('--node-accent'),
+    );
+  expect(colors('.activity-row')).toEqual([
+    NODE_KIND_META.command.accent,
+    NODE_KIND_META.agent.accent,
+    NODE_KIND_META.command.accent,
+    '',
+  ]);
   active.focus();
   rerender(
     <RunTimeline
@@ -134,6 +151,12 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
     key: 'ArrowRight',
   });
   expect(container.querySelectorAll('.timeline-track')).toHaveLength(4);
+  expect(colors('.timeline-row')).toEqual([
+    NODE_KIND_META.command.accent,
+    '',
+    NODE_KIND_META.command.accent,
+    NODE_KIND_META.agent.accent,
+  ]);
   expect(screen.getByRole('link', { name: /Step 1: collect/ })).toHaveAttribute(
     'href',
     '#run-result-1',

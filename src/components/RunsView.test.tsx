@@ -6,6 +6,7 @@ import { createDefaultProfile } from '../lib/agents';
 import { useAppStore } from '../store';
 import type { GroupedFinding } from '../lib/scheduler';
 import type { RunStatus, StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
+import { NODE_KIND_META } from '../lib/workflow';
 import { RunsView } from './RunsView';
 import { emptyUsageSummary } from '../lib/usage';
 
@@ -159,6 +160,11 @@ it('promotes the successful snapshot command with run evidence only', async () =
   await user.click(await screen.findByText('Save this command to the project playbook…'));
   const save = screen.getByRole('button', { name: 'Save command to playbook' });
   expect(save.closest('.run-step')).toHaveTextContent('Tests');
+  const card = save.closest<HTMLElement>('.run-step');
+  expect(card?.style.getPropertyValue('--node-accent')).toBe(
+    NODE_KIND_META.command.accent,
+  );
+  expect(card?.querySelector('.status-pill')).toHaveClass('status-succeeded');
   expect(screen.getByLabelText("Save it as the project's")).toHaveValue('testCommand');
   await user.click(save);
   expect(await screen.findByText(/Saved verified command/)).toBeInTheDocument();
@@ -1898,7 +1904,7 @@ it('shows a run started in the background while nothing else runs', async () => 
   // A schedule starts a run while the page is open and idle.
   runs = [liveRun('scheduled', 'running'), ...runs];
   await advance(10_000);
-  expect(screen.getAllByLabelText('Live run')).toHaveLength(1);
+  expect(screen.getAllByRole('img', { name: 'Live run' })).toHaveLength(1);
 });
 
 it('titles a run of a deleted workflow with the name saved in the run', async () => {

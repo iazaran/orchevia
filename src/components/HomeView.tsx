@@ -36,6 +36,7 @@ import {
   type UsageSummary,
 } from '../lib/usage';
 import { NODE_KIND_META, type StoredRun, type Workflow } from '../lib/workflow';
+import { LiveBadge } from './LiveBadge';
 import {
   PERSONAL_SETTING,
   WORK_ROLES,
@@ -1130,11 +1131,7 @@ export function HomeView(): React.JSX.Element {
                 <h2 id="home-live-title" className="section-title">
                   Running now
                 </h2>
-                {live && (
-                  <span className="live-badge">
-                    <span className="live-dot" aria-hidden="true" /> Live
-                  </span>
-                )}
+                {live && <LiveBadge />}
               </div>
               {liveRuns.length === 0 ? (
                 <div className="home-idle">

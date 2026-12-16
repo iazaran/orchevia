@@ -1,9 +1,10 @@
 import { RunTimeline } from './RunTimeline';
+import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
 import { resultMetadata, type SpendPause, type UsagePause } from '../lib/run-controls';
 import { playbookField, successfulCommand } from '../lib/memory';
-import type { Workflow } from '../lib/workflow';
+import { NODE_KIND_META, type Workflow } from '../lib/workflow';
 import {
   useCallback,
   useEffect,
@@ -1288,10 +1289,7 @@ export function RunsView(): React.JSX.Element {
                           <span className="status-pill status-asking">Questions</span>
                         )}
                       {(run.status === 'running' || run.status === 'paused') && (
-                        <span className="live-badge" aria-label="Live run">
-                          <span className="live-dot" aria-hidden="true" />
-                          LIVE
-                        </span>
+                        <LiveBadge />
                       )}
                     </span>
                     <span
@@ -1365,6 +1363,8 @@ export function RunsView(): React.JSX.Element {
                     <span className={`status-pill status-${activeRun.status}`}>
                       {activeRun.status}
                     </span>
+                    {(activeRun.status === 'running' ||
+                      activeRun.status === 'paused') && <LiveBadge />}
                     {activeRun.execution?.options.dryRun && (
                       <span className="status-pill status-paused">DRY RUN</span>
                     )}
@@ -1853,6 +1853,7 @@ export function RunsView(): React.JSX.Element {
                         : null,
                     ].filter((item): item is string => item !== null && item !== '');
                     const workflowNode = nodesById.get(r.nodeId);
+                    const nodeMeta = workflowNode && NODE_KIND_META[workflowNode.type];
                     const summary = summarizeStep(r, workflowNode, {
                       results,
                       inputs: activeRun.inputs ?? {},
@@ -1932,6 +1933,7 @@ export function RunsView(): React.JSX.Element {
                         id={`run-result-${String(r.id)}`}
                         key={r.id}
                         className={`run-step step-${shownStatus}`}
+                        style={{ ['--node-accent' as string]: nodeMeta?.accent }}
                       >
                         <div className="run-step-head">
                           <span
@@ -1962,7 +1964,9 @@ export function RunsView(): React.JSX.Element {
                             </span>
                           )}
                           {node !== null && (
-                            <span className="step-kind">{node.type}</span>
+                            <span className="step-kind" title={nodeMeta?.label}>
+                              {node.type}
+                            </span>
                           )}
                           {summary.labels.map((label) => (
                             <span key={label} className="step-label">

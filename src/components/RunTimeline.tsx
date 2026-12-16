@@ -1,6 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Segmented } from './Segmented';
-import type { StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
+import {
+  NODE_KIND_META,
+  type StoredNodeResult,
+  type StoredRun,
+  type Workflow,
+} from '../lib/workflow';
 import { reportedSpend, timelineEntries } from '../lib/run-controls';
 import { CLI_COST_EXPLANATION, formatDurationMs } from '../lib/usage';
 import { stepLabel, stepStatusText, timelineBarStatus } from '../lib/run-report';
@@ -31,10 +36,7 @@ export function RunTimeline({
   const entries = timelineEntries(run, results, current);
   const [mode, setMode] = useState<'activity' | 'timing'>('activity');
   const timing = mode === 'timing';
-  const labels = useMemo(
-    () => new Map(workflow.nodes.map((n) => [n.id, n.label])),
-    [workflow],
-  );
+  const nodes = useMemo(() => new Map(workflow.nodes.map((n) => [n.id, n])), [workflow]);
   const spend = useMemo(
     () => reportedSpend(workflow, results, run.execution?.options.dryRun),
     [workflow, results, run.execution?.options.dryRun],
@@ -54,7 +56,7 @@ export function RunTimeline({
   const visible: number[] = [];
   entries.forEach((entry, i) => {
     if (live && entry.status === 'running')
-      active.push(stepLabel(entry.nodeId, labels.get(entry.nodeId)));
+      active.push(stepLabel(entry.nodeId, nodes.get(entry.nodeId)?.label));
     if (!timing && entry.status === 'skipped') skipped.push(i);
     else if (
       !timing &&
@@ -72,7 +74,9 @@ export function RunTimeline({
     const entry = entries[index];
     if (!entry) return null;
     const row = results[index];
-    const label = stepLabel(entry.nodeId, labels.get(entry.nodeId));
+    const node = nodes.get(entry.nodeId);
+    const meta = node && NODE_KIND_META[node.type];
+    const label = stepLabel(entry.nodeId, node?.label);
     const status =
       entry.status === 'paused' && latest.get(entry.nodeId) !== entry.id
         ? 'waited'
@@ -86,17 +90,22 @@ export function RunTimeline({
           : formatDurationMs(entry.durationMs) +
             (entry.offsetMs === null ? ' (position unknown)' : '');
     return (
-      <div key={entry.id} className={timing ? 'timeline-row' : 'activity-row'}>
+      <div
+        key={entry.id}
+        className={timing ? 'timeline-row' : 'activity-row'}
+        style={{ ['--node-accent' as string]: meta?.accent }}
+      >
         <a
           href={'#run-result-' + String(entry.id)}
           title={
             label +
+            (meta ? ' · ' + meta.label : '') +
             (row
               ? ' · ' + row.startedAt + (row.finishedAt ? ' → ' + row.finishedAt : '')
               : '')
           }
         >
-          <span className={'timeline-step step-' + entry.status} aria-hidden="true">
+          <span className="timeline-step" aria-hidden="true" title={meta?.label}>
             {index + 1}
           </span>
           <span className="sr-only">Step {index + 1}:</span> {label}
@@ -106,7 +115,7 @@ export function RunTimeline({
           <div className="timeline-track" aria-hidden="true">
             {entry.offsetMs !== null && entry.durationMs !== null && (
               <span
-                className={'timeline-bar status-' + timelineBarStatus(entry.status)}
+                className="timeline-bar"
                 style={{
                   left: String((entry.offsetMs / extent) * 100) + '%',
                   width: String(Math.max(0.5, (entry.durationMs / extent) * 100)) + '%',

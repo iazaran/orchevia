@@ -2265,6 +2265,8 @@ details[open] > .gen-summary::after {
 }
 
 .live-dot {
+  display: inline-block;
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 999px;
@@ -2728,29 +2730,12 @@ details[open] > .gen-summary::after {
   gap: 10px;
 }
 .run-step {
-  --step-color: var(--border);
   border: 1px solid var(--border-card);
-  border-left: 4px solid var(--step-color);
+  border-inline-start: 4px solid var(--node-accent, var(--border));
   border-radius: var(--radius-m);
   background: var(--bg-1);
   min-width: 0;
   scroll-margin-top: 16px;
-}
-.run-step.step-succeeded,
-.run-step.step-approved {
-  --step-color: var(--success);
-}
-.run-step.step-failed,
-.run-step.step-rejected {
-  --step-color: var(--danger);
-}
-.run-step.step-running {
-  --step-color: var(--accent);
-}
-.run-step.step-paused,
-.run-step.step-guardPaused,
-.run-step.step-retrying {
-  --step-color: var(--warning);
 }
 .run-step:target {
   box-shadow: 0 0 0 2px var(--accent);
@@ -2777,20 +2762,29 @@ details[open] > .gen-summary::after {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Run step identity follows the workflow node, independent of its result. */
+.timeline-step,
 .step-index {
   display: inline-grid;
   place-items: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: 24px;
+  height: 22px;
   padding: 0 4px;
   border-radius: 999px;
-  border: 2px solid var(--step-color, var(--border));
+  border: 1.5px solid var(--node-accent, var(--border));
   background: var(--bg-1);
   color: var(--text-0);
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+  vertical-align: middle;
+}
+.step-index {
+  min-width: 28px;
+  height: 28px;
+  border-width: 2px;
+  font-size: 12.5px;
 }
 .step-kind {
   font-size: 10.5px;
@@ -2801,6 +2795,22 @@ details[open] > .gen-summary::after {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 2px 8px;
+}
+.timeline-step,
+.step-index,
+.step-kind {
+  background-color: color-mix(
+    in srgb,
+    var(--node-accent, var(--text-2)) 10%,
+    var(--bg-1)
+  );
+  color: color-mix(in srgb, var(--node-accent, var(--text-2)) 78%, var(--text-0));
+}
+.step-kind {
+  border-color: color-mix(in srgb, var(--node-accent, var(--text-2)) 55%, var(--border));
+}
+[data-theme='light'] :is(.timeline-step, .step-index, .step-kind) {
+  color: color-mix(in srgb, var(--node-accent, var(--text-2)) 32%, var(--text-0));
 }
 .run-step-duration {
   margin-left: auto;
@@ -2831,12 +2841,6 @@ details[open] > .gen-summary::after {
 }
 .run-step-body > .run-output + .run-output {
   margin-top: 6px;
-}
-.run-step.step-checked {
-  --step-color: var(--border);
-}
-.run-step.step-correcting {
-  --step-color: var(--warning);
 }
 .status-correcting {
   color: var(--warning);
@@ -3130,35 +3134,7 @@ details[open] > .gen-summary::after {
   width: auto;
 }
 .timeline-step {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  height: 20px;
-  padding: 0 4px;
-  margin-right: 8px;
-  border-radius: 999px;
-  border: 1.5px solid var(--border);
-  color: var(--text-0);
-  font-size: 11px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  vertical-align: middle;
-}
-.timeline-step.step-succeeded,
-.timeline-step.step-approved {
-  border-color: var(--success);
-}
-.timeline-step.step-failed,
-.timeline-step.step-rejected {
-  border-color: var(--danger);
-}
-.timeline-step.step-running {
-  border-color: var(--accent);
-}
-.timeline-step.step-paused,
-.timeline-step.step-guardPaused,
-.timeline-step.step-retrying {
-  border-color: var(--warning);
+  margin-inline-end: 8px;
 }
 
 /* Generator repository context: collapsible grounding section. */
@@ -3815,17 +3791,8 @@ details[open] > .gen-summary::after {
 .timeline-bar {
   position: absolute;
   height: 100%;
-  background: var(--accent);
+  background: var(--node-accent, var(--text-2));
   border-radius: 3px;
-}
-.timeline-bar.status-failed {
-  background: var(--danger);
-}
-.timeline-bar.status-paused {
-  background: var(--warning);
-}
-.timeline-bar.status-cancelled {
-  background: var(--text-2);
 }
 .fixture-editor {
   width: 100%;

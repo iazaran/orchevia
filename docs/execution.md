@@ -157,8 +157,12 @@ an external action as confirmed. A successful process exit alone cannot prove it
 
 ![Activity lists the latest step results with links to their details](./images/activity.webp)
 
-**Activity** and **Timing** link to the same numbered step cards. Each card
-shows status and actions such as saving a command to the project playbook.
+**Activity** and **Timing** link to the same numbered step cards. Numbers,
+card edges and timing bars use the node colors from the workflow snapshot.
+For example, an AI Agent stays pink and a Command stays blue through retries.
+Read the status label for the outcome. The **LIVE** badge marks a running
+or paused run. Each card also shows available actions such as saving a
+command to the project playbook.
 
 Command and Agent output is capped at 200,000 characters per stream; capture
 retains at most 800,004 bytes per stream to accommodate UTF-8. Additional output
