@@ -19,28 +19,28 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '0.8.0',
+  version: '1.0.0',
   items: [
     {
-      id: 'generation-progress',
+      id: 'running-workflows',
+      icon: 'runs',
+      title: 'Find the workflow that’s running',
+      text: 'Open an active run from any page. Search shows start times so you can tell repeated runs apart.',
+      action: { label: 'Open Runs', view: 'runs' },
+    },
+    {
+      id: 'workflow-previews',
       icon: 'workflows',
-      title: 'Follow a draft as it takes shape',
-      text: 'See when the CLI last responded. Cancel a long wait, keep the request and compare retry times.',
+      title: 'Pick up your last workflow',
+      text: 'Home shows a preview of each recent workflow. Look for running and paused badges in the workflow list.',
       action: { label: 'Open Workflows', view: 'workflows' },
     },
     {
-      id: 'draft-checks',
-      icon: 'automations',
-      title: 'Check a draft before scheduling it',
-      text: 'Review required files, tools and failure routes in the preview. Check whether a failed step could still lead to publishing.',
-      action: { label: 'Open Automations', view: 'automations' },
-    },
-    {
-      id: 'agent-models',
-      icon: 'agents',
-      title: 'Choose a model and effort for each CLI',
-      text: 'Refresh detection to see models and reasoning levels reported by Codex and Claude Code. Saved choices stay in place.',
-      action: { label: 'Open AI agents', view: 'agents' },
+      id: 'template-start',
+      icon: 'templates',
+      title: 'Choose how to start',
+      text: 'Try a pull request review or bug investigation, or choose Start from scratch for a blank canvas.',
+      action: { label: 'Open Templates', view: 'templates' },
     },
   ],
 };

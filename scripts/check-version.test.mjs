@@ -42,10 +42,18 @@ function fixture(run) {
   }
 }
 
-test('matching manifests and lockfile accept only the matching release tag', () => {
-  fixture((_dir, check) => {
+test('only a dated release accepts its matching tag', () => {
+  fixture((dir, check) => {
+    const changelog = join(dir, 'CHANGELOG.md');
+    const prefix = `## [${version}] - `;
+    writeFileSync(changelog, prefix + 'Unreleased\n');
+    assert.equal(check().status, 0);
+    assert.match(check(`v${version}`).stderr, /before publishing/);
+    writeFileSync(changelog, prefix + '2026-01-01\n');
     assert.equal(check(`v${version}`).status, 0);
     assert.notEqual(check('v99.0.0').status, 0);
+    writeFileSync(changelog, prefix + 'unknown\n');
+    assert.notEqual(check().status, 0);
   });
 });
 

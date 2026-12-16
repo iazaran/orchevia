@@ -8,9 +8,8 @@
 # installed, and the command its desktop entry names is started; the AppImage
 # starts as downloaded, extracting itself because CI runners have no FUSE.
 # Each launch gets an empty home folder, a cleared environment and an Xvfb
-# display of its own, and must open its database there and keep running.
-# Nothing reaches an existing install's data, a desktop session or its D-Bus,
-# but Xvfb must be installed.
+# display and a private D-Bus session. It must open its database there and
+# keep running. The installed desktop session and its data stay isolated.
 set -euo pipefail
 
 usage='usage: verify-linux-app.sh <bundle-dir>'
@@ -31,6 +30,11 @@ if [ -z "$deb" ] || [ -z "$appimage" ]; then
 fi
 if ! command -v Xvfb >/dev/null; then
   echo 'Xvfb is required to launch the app (apt-get install xvfb).' >&2
+  exit 1
+fi
+
+if ! bus=$(command -v dbus-run-session); then
+  echo 'dbus-run-session is required for isolation (apt-get install dbus).' >&2
   exit 1
 fi
 
@@ -81,8 +85,9 @@ launch() {
   log="$work/${name// /-}.log"
   database="$home/.local/share/$identifier/orchevia.db"
   mkdir -p "$home" "$work/tmp"
+  # Tauri's single-instance guard requires a session bus, even under Xvfb.
   setsid env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin DISPLAY="$display" \
-    TMPDIR="$work/tmp" "$@" >"$log" 2>&1 &
+    TMPDIR="$work/tmp" "$bus" -- env "$@" >"$log" 2>&1 &
   pid=$!
   for _ in $(seq "$startup"); do
     if [ -s "$database" ] || ! kill -0 "$pid" 2>/dev/null; then break; fi

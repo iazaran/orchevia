@@ -564,7 +564,7 @@ impl McpPipes {
             serde_json::json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "orchevia", "version": "0.1.0"},
+                "clientInfo": {"name": "orchevia", "version": env!("CARGO_PKG_VERSION")},
             }),
         )?;
         self.send(&serde_json::json!({
@@ -984,6 +984,7 @@ mod tests {
 while IFS= read -r line; do
   case "$line" in
     *'"method":"initialize"'*)
+      printf '%s\n' "$line" > "$0.init"
       n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
       printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"fake","version":"0"}}}\n' "$n"
       ;;
@@ -1054,6 +1055,14 @@ done
             &cancel_flag(),
         );
         assert_eq!(report.status, "passed", "{report:#?}");
+        let init: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(format!("{}.init", config.command)).expect("initialize request"),
+        )
+        .expect("parse request");
+        assert_eq!(
+            init["params"]["clientInfo"]["version"],
+            env!("CARGO_PKG_VERSION")
+        );
         let result = call_first_listed(
             &config,
             &["stories-get-by-id", "jira_get_issue"],

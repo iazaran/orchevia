@@ -49,12 +49,20 @@ for (const [npm, crate] of pairs) {
       `${npm} ${String(npmVersion)} and ${crate} ${String(crateVersion)} must share major.minor`,
     );
 }
-if (!read('CHANGELOG.md').includes(`## [${version}] - `)) {
-  throw new Error(`CHANGELOG.md needs a dated entry for ${version}`);
-}
 const tag = process.argv[2];
 if (tag !== undefined && tag !== `v${version}`) {
   throw new Error(`Release tag ${tag} must match v${version}`);
+}
+const prefix = `## [${version}] - `;
+const entry = read('CHANGELOG.md')
+  .split('\n')
+  .find((line) => line.startsWith(prefix))
+  ?.slice(prefix.length);
+if (entry === 'Unreleased' && tag !== undefined) {
+  throw new Error(`Date the changelog entry for ${version} before publishing ${tag}`);
+}
+if (entry !== 'Unreleased' && !/^\d{4}-\d{2}-\d{2}$/.test(entry ?? '')) {
+  throw new Error(`CHANGELOG.md needs a date or Unreleased for ${version}`);
 }
 console.log(
   `Application versions match ${version}${tag === undefined ? '' : ` (${tag})`}`,

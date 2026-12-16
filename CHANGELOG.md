@@ -6,6 +6,8 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [1.0.0] - Unreleased
+
 ### Added
 
 - Optional connected workspace preview in Settings for builds with a configured
@@ -24,14 +26,16 @@ All notable changes are recorded here, following
   details, find repeated runs by start time in Search and spot running or
   paused work in the workflow list. Home keeps active work ahead of newer
   completions and links each workflow status to the matching run.
-
 - Share the logo-derived blue-violet palette and dropdown styling with the web workspace.
 - Home shows a workflow count alongside run metrics and graph previews for
   recently edited workflows. Home and Templates lead with pull request review
   and bug investigation. Templates also offers **Start from scratch**.
-
 - Leave space for overlay scrollbars in run details, reports, step results,
   multiline fields and lists.
+
+### Fixed
+
+- MCP connections now report the installed application version when they start.
 
 ## [0.8.0] - 2026-12-14
 
@@ -2006,7 +2010,12 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.8.0...HEAD
+[1.0.0]: https://github.com/iazaran/orchevia/pull/80
+[0.8.0]: https://github.com/iazaran/orchevia/compare/v0.7.6...v0.8.0
+[0.7.6]: https://github.com/iazaran/orchevia/compare/v0.7.5...v0.7.6
+[0.7.5]: https://github.com/iazaran/orchevia/compare/v0.7.4...v0.7.5
+[0.7.4]: https://github.com/iazaran/orchevia/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/iazaran/orchevia/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/iazaran/orchevia/compare/v0.7.0...v0.7.2
 [0.7.0]: https://github.com/iazaran/orchevia/compare/v0.6.1...v0.7.0

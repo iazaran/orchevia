@@ -197,6 +197,7 @@ jobs:
         timeout-minutes: 10
         run: |
           command -v Xvfb >/dev/null || sudo apt-get install -y --no-install-recommends xvfb
+          command -v dbus-run-session >/dev/null || sudo apt-get install -y --no-install-recommends dbus
           bash scripts/verify-linux-app.sh target/release/bundle
       - name: Stage artifacts
         env:

@@ -116,7 +116,15 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**New in 0.8.0:** [Refresh AI agents](./docs/agents.md#how-orchevia-finds-local-ai-clis)
+Version 1.0.0 is in testing. The download links above track the latest published release.
+
+**New in 1.0.0:** See which workflow is running from any page and jump to the
+[active run](./docs/execution.md). Find a previous run by its start time,
+recognize recent workflows by their previews on Home, or start with a blank
+canvas in Templates. The [connected workspace preview](./docs/connected-workspace.md)
+is optional and requires a configured build.
+
+**In 0.8.0:** [Refresh AI agents](./docs/agents.md#how-orchevia-finds-local-ai-clis)
 to compare installed CLIs, models and reasoning levels.
 [Follow a draft](./docs/getting-started.md#draft-a-workflow-from-a-goal) through
 a long wait, cancel and retry, then review required files, tools and recovery
