@@ -20,6 +20,7 @@ All notable changes are recorded here, following
 
 ### Changed
 
+- Share the logo-derived blue-violet palette and dropdown styling with the web workspace.
 - Home shows a workflow count alongside run metrics and graph previews for
   recently edited workflows. Home and Templates lead with pull request review
   and bug investigation. Templates also offers **Start from scratch**.

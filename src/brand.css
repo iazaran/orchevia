@@ -1,0 +1,72 @@
+/* Edit these colors to update the desktop app and the synced web theme. */
+:root {
+  --brand-blue: #3768e4;
+  --brand-violet: #9550ee;
+  --brand-mint: #31cc91;
+  --brand-sky: #71a9fa;
+  --brand-pink: #f572b7;
+  --brand-ink: #151c37;
+  --brand-night: #11162b;
+  --brand-paper: #f7f8ff;
+
+  /* Older desktop WebViews still need solid, legible theme colors. */
+  --brand-accent-light: #2e54b7;
+  --brand-accent-dark: var(--brand-sky);
+  --brand-action-start: var(--brand-blue);
+  --brand-action-end: #884bdc;
+  --brand-action: linear-gradient(
+    145deg,
+    var(--brand-action-start),
+    var(--brand-action-end)
+  );
+  --brand-action-hover: linear-gradient(
+    145deg,
+    var(--brand-accent-light),
+    var(--brand-action-end)
+  );
+}
+
+@supports (color: color-mix(in srgb, black, white)) {
+  :root {
+    --brand-accent-light: color-mix(in srgb, var(--brand-blue) 74%, var(--brand-ink));
+    --brand-accent-dark: color-mix(in srgb, var(--brand-sky) 65%, white);
+    --brand-action-end: color-mix(in srgb, var(--brand-violet) 90%, var(--brand-ink));
+    --brand-action-hover: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--brand-action-start) 94%, var(--brand-ink)),
+      color-mix(in srgb, var(--brand-action-end) 94%, var(--brand-ink))
+    );
+  }
+}
+
+/* Keep the native picker and give its single-select chevron the same room in both apps. */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2373819a' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-inline-end: 32px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+select:not([multiple]):not([size]):dir(rtl) {
+  background-position: left 12px center;
+}
+
+select:not([multiple]):not([size]):disabled {
+  cursor: not-allowed;
+}
+
+@media (forced-colors: active) {
+  select:not([multiple]):not([size]) {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: 11px;
+  }
+
+  select:not([multiple]):not([size]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

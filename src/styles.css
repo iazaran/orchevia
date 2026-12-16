@@ -1,10 +1,12 @@
 /* Orchevia design tokens + application shell styles.
    Dark mode first; light theme via [data-theme="light"]. */
 
+@import './brand.css';
+
 :root {
   color-scheme: dark;
-  --bg-0: #0b0d12;
-  --bg-1: #141b27;
+  --bg-0: var(--brand-night);
+  --bg-1: var(--brand-ink);
   --bg-2: #1c2433;
   --bg-3: #263146;
   --border: #3a4864;
@@ -12,8 +14,8 @@
   --text-0: #f2f5f9;
   --text-1: #c3ccd9;
   --text-2: #a6b3cc;
-  --accent: #9cafff;
-  --accent-strong: #4756cc;
+  --accent: var(--brand-accent-dark);
+  --accent-strong: var(--brand-accent-light);
   --success: #48dbba;
   --warning: #fbbf24;
   --danger: #ff8898;
@@ -47,7 +49,7 @@
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg-0: #f6f7f9;
+  --bg-0: var(--brand-paper);
   --bg-1: #ffffff;
   --bg-2: #eef1f6;
   --bg-3: #e4e9f2;
@@ -56,8 +58,7 @@
   --text-0: #141a24;
   --text-1: #3d4657;
   --text-2: #53627b;
-  --accent: #3549be;
-  --accent-strong: #3647bb;
+  --accent: var(--brand-accent-light);
   --success: #006957;
   --warning: #8b4b02;
   --danger: #b02146;
@@ -76,6 +77,18 @@
   --tab-selected-border: var(--accent);
   --tab-selected-text: var(--text-0);
   --tab-selected-shadow: none;
+}
+
+@supports (color: color-mix(in srgb, black, white)) {
+  :root {
+    --bg-2: color-mix(in srgb, var(--brand-ink) 88%, #50617b);
+    --bg-3: color-mix(in srgb, var(--brand-ink) 76%, #64738f);
+  }
+
+  [data-theme='light'] {
+    --bg-2: color-mix(in srgb, var(--brand-paper) 94%, var(--brand-blue));
+    --bg-3: color-mix(in srgb, var(--brand-paper) 89%, var(--brand-blue));
+  }
 }
 
 * {
@@ -131,7 +144,7 @@ textarea {
   position: absolute;
   left: -9999px;
   top: 0;
-  background: var(--accent);
+  background: var(--accent-strong);
   color: white;
   padding: 8px 12px;
   border-radius: 0 0 8px 0;
@@ -213,7 +226,9 @@ textarea {
   flex: none;
   display: grid;
   place-items: center;
-  filter: drop-shadow(0 4px 10px rgba(109, 100, 246, 0.35));
+  filter: drop-shadow(
+    0 4px 10px color-mix(in srgb, var(--brand-violet) 35%, transparent)
+  );
 }
 
 .brand-mark svg {
@@ -385,8 +400,8 @@ textarea {
 }
 
 .btn-primary {
-  background: linear-gradient(165deg, #5262da, var(--accent-strong));
-  border-color: color-mix(in srgb, var(--accent-strong) 70%, #000);
+  background: var(--brand-action) border-box;
+  border-color: transparent;
   color: #fff;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
@@ -395,12 +410,7 @@ textarea {
 }
 
 .btn-primary:hover {
-  background: linear-gradient(165deg, #4758c6, #3949b8);
-}
-
-[data-theme='light'] .btn-primary {
-  background: linear-gradient(165deg, #4859cc, var(--accent-strong));
-  border-color: var(--accent-strong);
+  background: var(--brand-action-hover) border-box;
 }
 
 .btn-danger {
@@ -1313,16 +1323,6 @@ input[type='radio'] {
   font-weight: 700;
 }
 
-select.input {
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238b96a9' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  padding-right: 30px;
-  cursor: pointer;
-}
-
 /* React Flow widgets follow the app theme instead of staying white. */
 .react-flow__controls {
   box-shadow: var(--shadow);
@@ -1640,7 +1640,7 @@ details[open] > .gen-summary::after {
 }
 .wizard-progress .is-current .wizard-progress-dot {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--brand-action);
   color: #fff;
 }
 .wizard-progress .is-current button {
@@ -1863,7 +1863,7 @@ details[open] > .gen-summary::after {
   color: var(--accent);
 }
 .choice-card[aria-pressed='true'] .choice-card-icon {
-  background: var(--accent);
+  background: var(--brand-action);
   color: #fff;
 }
 .choice-card-text {
@@ -3862,6 +3862,7 @@ details[open] > .gen-summary::after {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding: 4px;
+  padding-inline-end: 10px;
 }
 /* No run picked yet: a centred invitation instead of a lone line of text. */
 .run-details-empty {
@@ -8039,7 +8040,7 @@ details[open] > .gen-summary::after {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: linear-gradient(135deg, var(--accent), #a78bfa);
+  background: var(--brand-action);
   color: #fff;
   box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent);
   animation: badge-glow 2.8s ease-in-out infinite;
