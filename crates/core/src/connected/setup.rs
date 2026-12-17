@@ -188,6 +188,8 @@ impl Setup {
         }
         for w in self.workflows {
             insert("workflows", &w.id, &w.name, serde_json::to_string(&w))?;
+            // Older encrypted copies carry no provenance for display text.
+            super::mark_display(&tx, &w.id)?;
         }
         for s in self.schedules {
             insert("schedules", &s.id, &s.name, serde_json::to_string(&s))?;

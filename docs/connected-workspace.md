@@ -11,9 +11,15 @@ Choose **Sign in & sync** on Home or in the sidebar to open
 and use your invited email. Back on the computer, enter a
 name you are willing to share and select **Connect this computer**. In the
 browser, open **Settings → General → Connected devices** and enter the
-12-character code. Choose **Request pairing**. The code expires in five minutes. Back on the computer,
-choose **Check pairing**, compare the reported account with the one you used,
-and confirm only if you started the pairing and recognize the account.
+12-character code. Choose **Request pairing** within five minutes. Back on
+desktop, compare the email and the four groups of characters with the website.
+Cancel if either differs. Only confirm a request you started.
+
+For an existing connection, choose **Pair browser** on desktop and enter
+the code on the website. This keeps your current connection and permissions.
+Use **Change paired browser** if you clear site data or switch browsers.
+Each computer trusts one browser profile for reports and remote actions.
+Pairing another replaces that access. Regular sync is independent.
 
 Before confirming, choose **Sync everything** or **Custom**. Preview the
 names, labels and fixed choices. The service can read those fields. Check
@@ -113,10 +119,10 @@ unsaved changes. An active run finishes on the version it started with.
 ### View reports on the website
 
 Turn on **Connected devices → Encrypted reports** on the computer that
-runs the workflow. This opt-in also covers recent shared runs. Keep its
-report key private. In **Runs → Report**, enter that key to unlock reports
-from that computer. Choose **Lock reports** when finished. A report can
-contain private command or agent output. Use the key only on a trusted site.
+runs the workflow. This opt-in also covers recent shared runs. Keep
+reports private by pairing a browser only on a computer you trust. In that
+browser, select a run under **Runs**. Its **Report** opens automatically.
+The website can read the displayed output. Sign out when you finish.
 
 Only successful runs with final output are eligible. The desktop encrypts
 each report before sending it. The per-report limit is 48 KB and the shared
@@ -142,33 +148,30 @@ Settings. An account can hold five encrypted copies of up to 720 KB each.
 ## Manage work from a browser
 
 Select the owning computer in web Settings. **Automations** shows its actual
-schedules separately from draft proposals. Remote controls require a service
-that enables them, an active desktop and a separate local grant. Before leaving,
-open **Connected devices → Remote controls**, select the synced workflows,
-choose **Allow remote controls** and save the temporary key privately.
+schedules separately from draft proposals. Keep the computer awake and Orchevia running. When the service allows
+remote runs, select individual workflows during pairing or under **Connected
+devices → Remote controls** on desktop. Choose only workflows you trust.
+The paired browser can start them with their saved defaults and incur costs.
+Use **Run** on the website. There is no second confirmation or key to paste.
 
-On the web, start an eligible workflow with defaults, pause or resume a
-schedule, use **Run now** with its saved inputs, cancel a run or decide a
-standard approval. Enter the control key only in the trusted workspace.
-The web app can access the key while you enter it. A compromised website
-could issue actions within the grant. Check the computer if the outcome is
-unknown. Never assume an interrupted request failed. Questions, budget
-decisions, watcher setup and detailed logs still require desktop access.
+Permission remains until you clear that workflow, stop sharing its outline
+or progress, disconnect or change what it executes. Restarting or reconnecting
+keeps the selection. Step labels and layout can change. Changes to executable
+settings, routes or approvals need new desktop permission. Run waits for
+the latest saved version to sync. Resolve conflicts on desktop. Provide
+required inputs on desktop or set defaults there.
 
-Remote starts require the latest saved and acknowledged version. A layout
-change retains the temporary grant. Changing executable behavior requires a
-new grant. While versions conflict, the existing grant may still stop work.
-Deleting the draft removes those controls after sync. If progress remains
-enabled, new updates show numbered steps until you explicitly share an outline again.
-
-Controls expire after 12 hours, a pause, restart, import, restore or permission change.
-They cannot modify executable definitions or send arbitrary commands.
-Automatic sharing retries after a temporary network or keyring error at
-startup unless paused or revoked. This includes previous pairings. Checks and remote controls always require a new grant.
+**Temporary actions** is independent. Choose workflows separately to let the
+browser cancel runs, decide standard approvals and manage shared schedules,
+including **Run now** with saved inputs. This access ends after 12 hours or
+sooner on restart, pause or changes to sync permissions. Questions, budget
+decisions and watcher setup still require desktop access. If a request has
+an unknown outcome, check the computer before trying again.
 
 ## Stop sharing
 
-**Pause sharing** stops the local connection and disarms checks and remote controls. An upload
+**Pause sharing** stops the connection, checks and temporary actions.
+Web starts are suspended until you resume. An upload
 already in flight may arrive. Resuming can send progress for recent runs
 started during the pause. **Stop sharing** removes one workflow's
 permissions. **Disconnect** forgets the pairing and cached drafts locally.

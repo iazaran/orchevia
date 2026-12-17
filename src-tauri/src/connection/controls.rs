@@ -1,5 +1,6 @@
-//! Temporary remote actions. A desktop-only grant pins the saved workflow.
-//! The browser signs one command with a separate key, never the pairing token.
+//! Persistent start permission is separate from temporary management.
+//! A signed challenge authorizes exactly one action against a pinned snapshot.
+use super::browser;
 use super::{connected, new_id, Result, SqliteDb, Value};
 use crate::commands::EngineStarter;
 use chrono::Utc;
@@ -8,14 +9,102 @@ use orchevia_core::{
     engine::Engine,
     scheduler, Workflow,
 };
+use orchevia_core::{schedule::Schedule, workflow::NodeKind, workspace};
 use ring::hmac;
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::Notify;
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Choice {
+    pub workflow_id: String,
+    pub updated_at: chrono::DateTime<Utc>,
+}
+
+// Profile and MCP configuration can change independently of a saved workflow.
+fn execution(db: &SqliteDb, w: &Workflow) -> Result<String> {
+    let agents = w
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Agent)
+        .collect::<Vec<_>>();
+    let mut profiles = vec![];
+    if !agents.is_empty() {
+        profiles = db
+            .list_effective_agent_profiles()
+            .map_err(|_| "Cannot read profiles.")?;
+        profiles.retain(|p| {
+            agents.iter().any(|n| {
+                n.config.agent_profile_id.as_ref() == Some(&p.id)
+                    || (n.config.agent_role.is_some() && n.config.agent_role == p.role)
+            })
+        });
+    }
+    let mut servers = vec![];
+    for id in w
+        .nodes
+        .iter()
+        .filter_map(|n| n.config.mcp_server_id.as_ref())
+    {
+        servers.push(
+            db.get_mcp_server(id)
+                .map_err(|_| "Cannot read tool settings.")?,
+        );
+    }
+    let root = workspace::workflow_uses_workspace(w, &profiles).then(|| workspace::root(db));
+    digest(&(connected::execution_digest(w)?, profiles, servers, root))
+}
+
+pub(super) fn allow_start(db: &SqliteDb, data: &mut State, choice: &Choice) -> Result<()> {
+    let saved = db
+        .get_workflow(&choice.workflow_id)
+        .map_err(|_| "Cannot read workflow.")?
+        .ok_or("Workflow missing.")?;
+    let link = data.links.iter().find(|l| {
+        l.local_id == choice.workflow_id
+            && l.grant.can_edit
+            && l.grant.can_watch
+            && !l.conflict
+            && !l.suspended
+    }).ok_or_else(|| {
+        format!(
+            "Cannot enable web runs for “{}”. Share its outline and progress first, or deselect it.",
+            saved.name
+        )
+    })?;
+    if saved.updated_at != choice.updated_at || digest(&saved.definition)? != link.fingerprint {
+        return Err(format!("“{}” changed. Review it again.", saved.name));
+    }
+    data.starts.insert(
+        choice.workflow_id.clone(),
+        (link.grant.id.clone(), execution(db, &saved.definition)?),
+    );
+    Ok(())
+}
+
+pub(super) fn prune(db: &SqliteDb, data: &mut State) {
+    data.starts.retain(|id, (share, approved)| {
+        // A failed upload suspends both flags. A later successful sync of
+        // the same binding can resume it. targets() checks live access again.
+        if !data.links.iter().any(|l| {
+            l.local_id == *id
+                && l.grant.id == *share
+                && (l.suspended || (l.grant.can_edit && l.grant.can_watch))
+        }) {
+            return false;
+        }
+        match db.get_workflow(id) {
+            Ok(None) => false,
+            Ok(Some(w)) => execution(db, &w.definition).map_or(true, |hash| hash == *approved),
+            Err(_) => true,
+        }
+    });
+}
 pub(super) struct Controls {
-    pub key: String,
+    key: [u8; 32],
+    start_key: [u8; 32],
     pub expires: i64,
     grants: Vec<(String, String, u32)>,
     issued: std::time::Instant,
@@ -38,7 +127,6 @@ enum Subject {
     Schedule(Schedule, Workflow),
     Run(String, Workflow, Option<i64>),
 }
-use orchevia_core::schedule::Schedule;
 struct Target {
     id: String,
     version: String,
@@ -46,7 +134,26 @@ struct Target {
     subject: Subject,
 }
 impl Controls {
-    pub fn arm(db: &SqliteDb, data: &State, ids: &[String], now: i64) -> Result<Self> {
+    pub fn paired(data: &State, secret: &str, now: i64) -> Result<Self> {
+        Ok(Self {
+            key: browser::derive(secret, &data.device_id, "manage")?,
+            start_key: browser::derive(secret, &data.device_id, "start")?,
+            expires: 0,
+            grants: vec![],
+            issued: std::time::Instant::now(),
+            last_seen: now,
+            challenge: new_id(),
+            rotate: now + 90000,
+            receipt: None,
+        })
+    }
+    pub fn arm(
+        db: &SqliteDb,
+        data: &State,
+        ids: &[String],
+        now: i64,
+        secret: &str,
+    ) -> Result<Self> {
         let grants: Vec<_> = data
             .links
             .iter()
@@ -71,25 +178,16 @@ impl Controls {
                         "The local workflow changed. Sync it before allowing controls.".into(),
                     );
                 }
-                Ok((
-                    l.grant.id.clone(),
-                    connected::execution_digest(&w)?,
-                    l.grant.revision,
-                ))
+                Ok((l.grant.id.clone(), execution(db, &w)?, l.grant.revision))
             })
             .collect::<Result<_>>()?;
         if grants.is_empty() || grants.len() != ids.len() {
             return Err("Select a synced workflow with its outline and progress.".into());
         }
         Ok(Self {
-            key: new_id(),
             expires: now + 12 * 3600000,
             grants,
-            issued: std::time::Instant::now(),
-            last_seen: now,
-            challenge: new_id(),
-            rotate: now + 90000,
-            receipt: None,
+            ..Self::paired(data, secret, now)?
         })
     }
     pub fn revoke_changed(&mut self, db: &SqliteDb, data: &State) {
@@ -103,9 +201,7 @@ impl Controls {
             db.get_workflow(&link.local_id)
                 .ok()
                 .flatten()
-                .is_some_and(|stored| {
-                    connected::execution_digest(&stored.definition).as_ref() == Ok(old)
-                })
+                .is_some_and(|stored| execution(db, &stored.definition).as_ref() == Ok(old))
         });
     }
     fn targets(&self, db: &SqliteDb, data: &State, payload: &Value) -> Result<Vec<Target>> {
@@ -116,7 +212,11 @@ impl Controls {
         let active = db
             .list_active_runs()
             .map_err(|_| "Cannot read active runs.")?;
-        let schedules = db.list_schedules().map_err(|_| "Cannot read schedules.")?;
+        let schedules = if self.grants.is_empty() {
+            vec![]
+        } else {
+            db.list_schedules().map_err(|_| "Cannot read schedules.")?
+        };
         for link in &data.links {
             let id = &link.grant.id;
             if link.pending
@@ -124,7 +224,9 @@ impl Controls {
                 || (link.conflict && !data.drafts.iter().any(|d| d.id == *id && !d.deleted))
                 || !link.grant.can_edit
                 || !link.grant.can_watch
-                || !self.grants.iter().any(|(i, _, _)| i == id)
+                || link.grant.revision == 0
+                || (!data.starts.contains_key(&link.local_id)
+                    && !self.grants.iter().any(|(i, _, _)| i == id))
             {
                 continue;
             }
@@ -135,17 +237,19 @@ impl Controls {
                 continue;
             };
             let w = stored.definition;
-            let execution = connected::execution_digest(&w)?;
-            if digest(&w)? != link.fingerprint
-                || !self.grants.iter().any(|(i, f, revision)| {
-                    i == id && *f == execution && *revision <= link.grant.revision
-                })
-            {
+            // An unreadable profile or tool blocks this workflow, not the
+            // other workflows, reports and acknowledgements in this sync.
+            let Ok(approved) = execution(db, &w) else {
+                continue;
+            };
+            if digest(&w)? != link.fingerprint {
                 continue;
             }
-            // After an online edit, only allow stopping the pinned local
-            // work. Never use an online draft as an executable definition.
-            if !link.conflict {
+            let can_start = data
+                .starts
+                .get(&link.local_id)
+                .is_some_and(|(share, hash)| share == id && *hash == approved);
+            if can_start && !link.conflict {
                 // Keep the grant visible for the editor's save warning even
                 // when a required input prevents a direct start.
                 let requires_input = w.inputs.iter().any(|i| i.required && i.default.is_none());
@@ -159,6 +263,11 @@ impl Controls {
                     },
                     subject: Subject::Workflow(w.clone()),
                 });
+            }
+            if !self.grants.iter().any(|(i, f, revision)| {
+                i == id && *f == approved && *revision <= link.grant.revision
+            }) {
+                continue;
             }
             for s in schedules.iter().filter(|s| s.workflow_id == w.id) {
                 let target = digest(&(&data.device_id, "schedule", &s.id))?;
@@ -197,7 +306,7 @@ impl Controls {
                 else {
                     continue;
                 };
-                if connected::execution_digest(&snapshot)? != execution {
+                if execution(db, &snapshot)? != approved {
                     continue;
                 }
                 let gate = db
@@ -217,10 +326,15 @@ impl Controls {
         }
         Ok(targets)
     }
+    pub fn invalidate(&mut self, now: i64) {
+        self.challenge = new_id();
+        self.rotate = now + 90000;
+    }
     pub fn expired(&self, now: i64) -> bool {
         now < self.last_seen
-            || now >= self.expires
-            || self.issued.elapsed() >= std::time::Duration::from_secs(12 * 3600)
+            || (self.expires != 0
+                && (now >= self.expires
+                    || self.issued.elapsed() >= std::time::Duration::from_secs(12 * 3600)))
     }
     pub fn offer(
         &mut self,
@@ -243,7 +357,15 @@ impl Controls {
             .into_iter()
             .map(|t| json!({"id":t.id,"version":t.version,"actions":t.actions}))
             .collect::<Vec<_>>();
-        payload["controls"] = json!({"challenge":self.challenge,"expires":self.rotate.min(self.expires),"targets":items});
+        let expires = if self.expires == 0 {
+            self.rotate
+        } else {
+            self.rotate.min(self.expires)
+        };
+        if !items.is_empty() {
+            payload["controls"] =
+                json!({"challenge":self.challenge,"expires":expires,"targets":items});
+        }
         payload["ack"] = json!(self.receipt);
         Ok(())
     }
@@ -273,7 +395,14 @@ impl Controls {
         ]
         .join(".");
         hmac::verify(
-            &hmac::Key::new(hmac::HMAC_SHA256, self.key.as_bytes()),
+            &hmac::Key::new(
+                hmac::HMAC_SHA256,
+                if order.action == "start" {
+                    &self.start_key
+                } else {
+                    &self.key
+                },
+            ),
             message.as_bytes(),
             &signature,
         )
@@ -386,7 +515,14 @@ mod tests {
             data.device_id, c.challenge
         );
         let signature = hmac::sign(
-            &hmac::Key::new(hmac::HMAC_SHA256, c.key.as_bytes()),
+            &hmac::Key::new(
+                hmac::HMAC_SHA256,
+                if action == "start" {
+                    &c.start_key
+                } else {
+                    &c.key
+                },
+            ),
             message.as_bytes(),
         )
         .as_ref()
@@ -401,6 +537,146 @@ mod tests {
             signature,
         }
     }
+    #[tokio::test]
+    async fn persistent_starts_are_local_and_never_authorize_schedule_or_approval_actions() {
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        let runtime = (
+            EngineStarter {
+                db: db.clone(),
+                cancel: Default::default(),
+            },
+            Arc::new(Notify::new()),
+        );
+        let w=Workflow::from_json(&json!({"schemaVersion":6,"id":"daily","name":"Daily",
+          "nodes":[{"id":"a","type":"start"},{"id":"b","type":"approval","label":"Review","config":{"message":"Ready?"}},{"id":"c","type":"end"}],
+          "edges":[{"id":"ab","source":"a","target":"b"},{"id":"bc","source":"b","target":"c"}]}).to_string()).unwrap();
+        db.upsert_workflow(&w).unwrap();
+        db.upsert_schedule(&serde_json::from_value(json!({"id":"s","workflowId":"daily","name":"Daily","enabled":true,"kind":{"kind":"daily","hour":9,"minute":0}})).unwrap()).unwrap();
+        let now = Utc::now().timestamp_millis();
+        let mut state = State {
+            device_id: "pc".into(),
+            ..Default::default()
+        };
+        state
+            .configure(
+                &db,
+                Automatic {
+                    scope: Scope::ALL,
+                    only: None,
+                },
+                now,
+            )
+            .unwrap();
+        let secret = super::super::reports::generate().unwrap();
+        let id = state.links[0].grant.id.clone();
+        let mut d = Draft {
+            id: id.clone(),
+            revision: 1,
+            graph: state.links[0].graph.clone(),
+            updated_at: now,
+            deleted: false,
+        };
+        let choice = Choice {
+            workflow_id: w.id.clone(),
+            updated_at: db.get_workflow(&w.id).unwrap().unwrap().updated_at,
+        };
+        // Pairing can pin a local selection before the first upload.
+        let mut c = Controls::paired(&state, &secret, now).unwrap();
+        assert!(c.targets(&db, &state, &json!({})).unwrap().is_empty());
+        allow_start(&db, &mut state, &choice).unwrap();
+        assert!(c.targets(&db, &state, &json!({})).unwrap().is_empty());
+        let mut suspended = state.clone();
+        suspended.suspend_upload(&id);
+        prune(&db, &mut suspended);
+        assert!(suspended.starts.contains_key(&w.id));
+        assert!(c.targets(&db, &suspended, &json!({})).unwrap().is_empty());
+        state.accept_saved(&id, d.clone()).unwrap();
+        let mut payload = state.outgoing(&db, now, "hello").unwrap();
+        c.offer(&db, &state, &mut payload, now).unwrap();
+        let old = sign(&c, &state, &payload["controls"]["targets"][0], "start");
+        state.save(&db).unwrap();
+        let mut state = State::load(&db).unwrap();
+        let later = now + 86400000;
+        let mut c = Controls::paired(&state, &secret, later).unwrap();
+        assert!(!c.verify("pc", &old, later));
+        d.revision = 2;
+        d.graph.steps[1].label = "Review updated".into();
+        state
+            .receive(
+                &db,
+                connected::Incoming {
+                    drafts: vec![d.clone()],
+                    requests: vec![],
+                },
+                None,
+                later,
+            )
+            .unwrap();
+        prune(&db, &mut state);
+        let mut payload = state.outgoing(&db, later, "new").unwrap();
+        c.offer(&db, &state, &mut payload, later).unwrap();
+        assert_eq!(
+            payload["controls"]["targets"],
+            json!([{"id":id,"actions":["start"],"version":"2"}])
+        );
+        let target = &payload["controls"]["targets"][0];
+        for action in ["pause", "resume", "fire", "approve", "reject", "cancel"] {
+            let order = sign(&c, &state, target, action);
+            c.apply(&runtime, &state, &payload, order, later);
+            assert_eq!(c.receipt.as_ref().unwrap()["state"], "rejected");
+        }
+        let order = sign(&c, &state, target, "start");
+        let mut revoked = state.clone();
+        revoked.links[0].grant.can_watch = false;
+        prune(&db, &mut revoked);
+        assert!(revoked.starts.is_empty());
+        let mut reduced = suspended.clone();
+        reduced
+            .configure(
+                &db,
+                Automatic {
+                    scope: Scope {
+                        runs: false,
+                        ..Scope::ALL
+                    },
+                    only: None,
+                },
+                later,
+            )
+            .unwrap();
+        prune(&db, &mut reduced);
+        assert!(reduced.starts.is_empty());
+        suspended.links.clear();
+        prune(&db, &mut suspended);
+        assert!(suspended.starts.is_empty());
+        c.apply(&runtime, &revoked, &payload, order, later);
+        assert!(db.list_active_runs().unwrap().is_empty());
+        let order = sign(&c, &state, target, "start");
+        d.revision = 3;
+        d.graph.edges[0].to = d.graph.steps[2].id.clone();
+        state
+            .receive(
+                &db,
+                connected::Incoming {
+                    drafts: vec![d],
+                    requests: vec![],
+                },
+                None,
+                later,
+            )
+            .unwrap();
+        c.apply(&runtime, &state, &payload, order, later);
+        assert!(state.links[0].conflict);
+        assert!(db.list_active_runs().unwrap().is_empty());
+        // The next scheduled run still loads the original route and approval.
+        assert_eq!(
+            db.get_workflow("daily").unwrap().unwrap().definition.edges,
+            w.edges
+        );
+        assert!(db.get_schedule("s").unwrap().unwrap().enabled);
+        assert!(allow_start(&db, &mut state, &choice).is_err());
+    }
+
     #[test]
     fn restored_write_schedules_need_desktop_trust_even_with_a_remote_grant() {
         let db = Arc::new(SqliteDb::open_in_memory().unwrap());
@@ -465,8 +741,18 @@ mod tests {
             deleted: false,
         };
         data.accept_saved(&id, saved.clone()).unwrap();
-        assert!(Controls::arm(&db, &data, &[format!("{id}.2")], now).is_err());
-        let mut c = Controls::arm(&db, &data, &[format!("{id}.1")], now).unwrap();
+        let secret = super::super::reports::generate().unwrap();
+        allow_start(
+            &db,
+            &mut data,
+            &Choice {
+                workflow_id: w.id.clone(),
+                updated_at: db.get_workflow(&w.id).unwrap().unwrap().updated_at,
+            },
+        )
+        .unwrap();
+        assert!(Controls::arm(&db, &data, &[format!("{id}.2")], now, &secret).is_err());
+        let mut c = Controls::arm(&db, &data, &[format!("{id}.1")], now, &secret).unwrap();
         let mut saved = saved;
         saved.revision += 1;
         saved.graph.steps[1].y += 35.;
@@ -569,6 +855,8 @@ mod tests {
         edited.nodes[1].config.message = Some("Changed approval".into());
         db.upsert_workflow(&edited).unwrap();
         c.revoke_changed(&db, &data);
+        prune(&db, &mut data);
+        assert!(data.starts.is_empty());
         db.upsert_workflow(&original).unwrap();
         assert!(c.grants.is_empty());
         assert!(c.targets(&db, &data, &payload).unwrap().is_empty());

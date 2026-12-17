@@ -65,8 +65,12 @@ fn uses_name(w: &Workflow) -> bool {
     w.nodes
         .iter()
         .any(|n| crate::workspace::uses_workspace(n, w.defaults.as_ref()))
-        || serde_json::to_string(&(&w.nodes, &w.defaults, &w.inputs))
-            .map_or(true, |s| s.contains("workflow.name"))
+        || serde_json::to_string(&(
+            w.nodes.iter().map(|n| &n.config).collect::<Vec<_>>(),
+            &w.defaults,
+            &w.inputs,
+        ))
+        .map_or(true, |s| s.contains("workflow.name"))
 }
 
 /// Layout and labels do not change a command. A workflow name may be

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import type {
   Automatic,
+  StartChoice,
   SyncScope,
   SharePreview,
   SharedLink,
@@ -112,7 +113,7 @@ function PairingSteps({ current }: { current?: number }): React.JSX.Element {
       </li>
       <li aria-current={current === 4 ? 'step' : undefined}>
         <strong>Desktop</strong> · Choose <b>Check pairing</b>. Verify the email, then
-        choose <b>Confirm pairing</b> only if it matches.
+        compare the numbers and choose <b>Confirm pairing</b>.
       </li>
       <li>
         <strong>Test sync</strong> · Choose what to sync when you confirm. Open Workflows
@@ -571,9 +572,8 @@ function SyncChoices({
         </details>
       )}
       <p className="field-hint">
-        Sharing resumes when you reopen Orchevia unless paused. Up to 24 workflows and 64
-        schedules per computer. Online names, labels and positions sync automatically.
-        Check tool routing changes on desktop.
+        Sharing resumes automatically. Each computer can share 24 workflows and 64
+        schedules. Changes to tool routing need desktop approval.
       </p>
     </fieldset>
   );
@@ -589,8 +589,9 @@ export function ConnectedWorkspace(): React.JSX.Element {
   const [backupIds, setBackupIds] = useState<string[]>([]);
   const [recovery, setRecovery] = useState('');
   const [restoreCode, setRestoreCode] = useState('');
-  const [controlKey, setControlKey] = useState('');
-  const [reportKey, setReportKey] = useState('');
+  const [matched, setMatched] = useState('');
+  const [starts, setStarts] = useState<StartChoice[]>([]);
+  const [shareReports, setShareReports] = useState(false);
   const [editing, setEditing] = useState(false);
   const [view, setView] = useState<WorkspaceView | null>(null);
   const [checkedAt, setCheckedAt] = useState(0);
@@ -660,11 +661,16 @@ export function ConnectedWorkspace(): React.JSX.Element {
           store.refreshAutomations(),
         ]);
       }
-      if (result.reportKey) setReportKey(result.reportKey);
-      else if (!result.connected || !result.workspace.reports) setReportKey('');
-      if (result.controlKey) setControlKey(result.controlKey);
-      else if (!result.controlUntil) setControlKey('');
-      if (action.type === 'disconnect') setRemote([]);
+      if (
+        ['start', 'pairBrowser', 'confirm', 'disconnect', 'cancelBrowser'].includes(
+          action.type,
+        )
+      ) {
+        setRemote([]);
+        setStarts([]);
+        setMatched('');
+        setShareReports(false);
+      }
       showConnection(result);
       setCheckedAt(Date.now());
       if (action.type === 'applyVersion') {
@@ -843,14 +849,43 @@ export function ConnectedWorkspace(): React.JSX.Element {
     });
     if (accepted?.connected) await run({ type: 'sync' });
   };
+  const options = choices ?? everything;
+  const selectable = workflows.filter(
+    (w) =>
+      options.scope.workflows &&
+      options.scope.runs &&
+      (options.only === null || options.only.includes(w.id)),
+  );
+  const approved = Object.keys(data?.starts ?? {});
+  const changeAccess = async (action: WorkspaceAction): Promise<void> => {
+    const updated = await run(action);
+    if (updated?.connected) await run({ type: 'sync' });
+  };
   const configure = async (): Promise<void> => {
     const next = choices ?? (linked ? (data.automatic ?? manual) : everything);
     const accepted = await run(
       view?.claim
-        ? { type: 'confirm', account: view.claim, automatic: next }
+        ? {
+            type: 'confirm',
+            account: view.claim,
+            automatic: next,
+            browserId: view.verification ?? '',
+            reports: shareReports && next.scope.runs,
+            starts: view.controlsAvailable
+              ? starts.filter((c) =>
+                  selectable.some(
+                    (w) => w.id === c.workflowId && c.updatedAt === w.updatedAt,
+                  ),
+                )
+              : [],
+          }
         : { type: 'configure', automatic: next, expectedDevice: data?.deviceId ?? '' },
     );
-    if (accepted?.connected) await run({ type: 'sync' });
+    if (accepted?.connected) {
+      await run({ type: 'sync' });
+      if (accepted.workspace.deviceId && view?.claim)
+        useAppStore.getState().setPendingSettingsSection('settings-connected');
+    }
   };
   const message = issue && (
     <Notice variant="error" onDismiss={() => setIssue('')}>
@@ -913,10 +948,17 @@ export function ConnectedWorkspace(): React.JSX.Element {
       )}
       {view?.endpoint && !simulation && !linked && (
         <>
-          <p>
-            Pair with <strong>{view.endpoint}</strong>
-          </p>
-          <PairingSteps current={view.claim ? 4 : view.code ? 3 : 0} />
+          {!view.claim && (
+            <p>
+              Sign in to <strong>{view.endpoint}</strong>, then get a pairing code here.
+            </p>
+          )}
+          {!view.claim && (
+            <details>
+              <summary>How to pair this computer</summary>
+              <PairingSteps current={view.code ? 3 : 0} />
+            </details>
+          )}
         </>
       )}
       {view?.endpoint && !linked && !view.code && (
@@ -942,39 +984,127 @@ export function ConnectedWorkspace(): React.JSX.Element {
       )}
       {view?.code && (
         <>
-          <p>Keep this code private. The six-digit email code is only for signing in.</p>
-          <div className="settings-row">
-            <code className="workspace-code">{view.code}</code>
-            {!simulation && !view.claim && (
-              <CopyButton text={view.code} label="Copy code" />
-            )}
-            {view.expires && (
-              <span title={new Date(view.expires).toISOString()}>
-                Expires {formatTime(new Date(view.expires).toISOString())}
-              </span>
-            )}
-          </div>
-          {view.claim && (
-            <p>
-              Account reported by the service ·{' '}
-              <strong>
-                <bdi>{view.claim}</bdi>
-              </strong>
-              . Confirm only if you started this request.
-            </p>
+          {!view.claim && (
+            <>
+              <p>
+                Enter this code in the website’s <strong>Connected devices</strong>. Keep
+                it private.
+              </p>
+              <div className="settings-row">
+                <code className="workspace-code">{view.code}</code>
+                {!simulation && !view.claim && (
+                  <CopyButton text={view.code} label="Copy code" />
+                )}
+                {view.expires && (
+                  <span title={new Date(view.expires).toISOString()}>
+                    Expires {formatTime(new Date(view.expires).toISOString())}
+                  </span>
+                )}
+              </div>
+            </>
           )}
           {view.claim && (
-            <SyncChoices
-              options={choices ?? everything}
-              onChange={setChoices}
-              disabled={busy}
-            />
+            <div className="workspace-group">
+              <p>
+                Confirm{' '}
+                <strong>
+                  <bdi>{view.claim}</bdi>
+                </strong>{' '}
+                only if you started this request.
+              </p>
+              {simulation ? (
+                <p>Simulated browser pairing</p>
+              ) : (
+                <label className="workspace-choice">
+                  <input
+                    type="checkbox"
+                    checked={!!matched && matched === view.verification}
+                    onChange={(e) =>
+                      setMatched(e.target.checked ? (view.verification ?? '') : '')
+                    }
+                  />
+                  <span>
+                    These numbers match the website{' '}
+                    <code className="workspace-code">
+                      {view.verification?.match(/.{4}/g)?.join(' ')}
+                    </code>
+                  </span>
+                </label>
+              )}
+              {linked ? (
+                <p>
+                  This browser will replace the previous one for reports and web runs.
+                  Your current sharing choices will carry over.
+                </p>
+              ) : (
+                <>
+                  <SyncChoices options={options} onChange={setChoices} disabled={busy} />
+                  {options.scope.runs && (
+                    <fieldset className="sync-options" disabled={busy}>
+                      <legend>Browser access · optional</legend>
+                      <label className="workspace-choice">
+                        <input
+                          type="checkbox"
+                          checked={shareReports}
+                          onChange={(e) => setShareReports(e.target.checked)}
+                        />{' '}
+                        Share encrypted reports
+                      </label>
+                      <p className="field-hint">
+                        The paired browser can read final output from successful shared
+                        runs. Reports can include private text.
+                      </p>
+                      {view.controlsAvailable && selectable.length > 0 && (
+                        <>
+                          <h3>Run from the website</h3>
+                          <p className="field-hint">
+                            Only selected workflows can start with their saved defaults.
+                            Runs can use local tools and incur costs. You can turn this
+                            off here at any time.
+                          </p>
+                          <div className="sync-workflows">
+                            {selectable.map((w) => (
+                              <label key={w.id} className="workspace-choice">
+                                <input
+                                  type="checkbox"
+                                  checked={starts.some(
+                                    (c) =>
+                                      c.workflowId === w.id &&
+                                      c.updatedAt === w.updatedAt,
+                                  )}
+                                  onChange={(e) => {
+                                    const rest = starts.filter(
+                                      (c) => c.workflowId !== w.id,
+                                    );
+                                    setStarts(
+                                      e.target.checked
+                                        ? [
+                                            ...rest,
+                                            { workflowId: w.id, updatedAt: w.updatedAt },
+                                          ]
+                                        : rest,
+                                    );
+                                  }}
+                                />
+                                <bdi>{w.name}</bdi>
+                              </label>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </fieldset>
+                  )}
+                </>
+              )}
+            </div>
           )}
           <div className="settings-row">
             {view.claim ? (
               <button
                 className="btn btn-primary"
-                disabled={busy}
+                disabled={
+                  busy || (!simulation && (!matched || matched !== view.verification))
+                }
                 onClick={() => void configure()}
               >
                 Confirm pairing
@@ -988,16 +1118,16 @@ export function ConnectedWorkspace(): React.JSX.Element {
             <button
               className="btn btn-ghost"
               disabled={busy}
-              onClick={send({ type: 'disconnect' })}
+              onClick={send({ type: linked ? 'cancelBrowser' : 'disconnect' })}
             >
               Cancel pairing
             </button>
           </div>
         </>
       )}
-      {linked && view && (
+      {linked && view && !view.code && (
         <>
-          <p>
+          <p className="workspace-account">
             <bdi>{data.account}</bdi>
             {data.lastSync !== null ? (
               <span title={new Date(data.lastSync).toISOString()}>
@@ -1041,6 +1171,210 @@ export function ConnectedWorkspace(): React.JSX.Element {
               Disconnect
             </button>
           </div>
+          {!data.browserId && view.connected && (
+            <div className="workspace-access">
+              <strong>Pair this browser once</strong>
+              <p>
+                Keep this connection and add automatic access to shared reports and
+                approved web runs.
+              </p>
+              <button
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={send({ type: 'pairBrowser' })}
+              >
+                Pair browser
+              </button>
+            </div>
+          )}
+          {(data.browserId || data.reports) && (
+            <div className="workspace-access">
+              <div className="workspace-item">
+                <span>
+                  <strong>Encrypted reports · {data.reports ? 'On' : 'Off'}</strong>
+                  <small>
+                    {data.reports
+                      ? 'Open Runs → Report on the paired browser. Stopping removes reports at the next sync.'
+                      : 'Share final output from successful runs, including recent ones. It can contain private text.'}
+                  </small>
+                </span>
+                <button
+                  className="btn"
+                  disabled={
+                    busy || (!data.reports && (!view.connected || !data.browserId))
+                  }
+                  onClick={() =>
+                    void changeAccess({
+                      type: 'reports',
+                      device: data.deviceId,
+                      enabled: !data.reports,
+                    })
+                  }
+                >
+                  {data.reports ? 'Stop sharing reports' : 'Share encrypted reports'}
+                </button>
+              </div>
+              {data.browserId && (
+                <>
+                  <details>
+                    <summary>
+                      Remote controls ·{' '}
+                      {approved.length ? String(approved.length) + ' allowed' : 'Off'}
+                    </summary>
+                    <p className="field-hint">
+                      Run selected workflows from the paired browser with saved defaults.
+                      Runs use local tools and may incur costs. Changes to executable
+                      steps require your permission again.
+                    </p>
+                    {!view.controlsAvailable && (
+                      <p className="field-hint">
+                        Remote runs are paused. The service must allow them, with outlines
+                        and progress enabled.
+                      </p>
+                    )}
+                    {!eligibleLinks.length && (
+                      <p className="field-hint">
+                        Share a workflow’s outline and progress to allow web runs.
+                      </p>
+                    )}
+                    <div className="sync-workflows">
+                      {data.links
+                        .filter(
+                          (l) =>
+                            eligibleLinks.includes(l) || approved.includes(l.localId),
+                        )
+                        .map((l) => {
+                          const allowed = approved.includes(l.localId);
+                          const workflow = workflows.find((w) => w.id === l.localId);
+                          return (
+                            <label className="workspace-choice" key={l.localId}>
+                              <input
+                                type="checkbox"
+                                checked={allowed}
+                                disabled={
+                                  busy ||
+                                  !workflow ||
+                                  (!allowed &&
+                                    (!view.controlsAvailable || !view.connected))
+                                }
+                                onChange={(e) => {
+                                  if (workflow)
+                                    void changeAccess({
+                                      type: 'startAccess',
+                                      device: data.deviceId,
+                                      choice: {
+                                        workflowId: l.localId,
+                                        updatedAt: workflow.updatedAt,
+                                      },
+                                      enabled: e.target.checked,
+                                    });
+                                }}
+                              />
+                              <bdi>{l.graph.name}</bdi>
+                              {!eligibleLinks.includes(l) && ' · Paused'}
+                            </label>
+                          );
+                        })}
+                    </div>
+                    {view.controlsAvailable && (
+                      <details>
+                        <summary>
+                          Temporary actions · {view.controlUntil ? 'On' : 'Off'}
+                        </summary>
+                        {view.controlUntil ? (
+                          <div className="settings-row">
+                            <p>
+                              Until{' '}
+                              {formatTime(new Date(view.controlUntil).toISOString())} or
+                              restart.
+                            </p>
+                            <button
+                              className="btn"
+                              disabled={busy}
+                              onClick={() => void changeAccess({ type: 'disarm' })}
+                            >
+                              End temporary access
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="field-hint">
+                              Separately allow decisions on approvals, cancellations and
+                              schedule actions for up to 12 hours.
+                            </p>
+                            {eligibleLinks.map((l) => (
+                              <label className="workspace-choice" key={l.grant.id}>
+                                <input
+                                  type="checkbox"
+                                  checked={remote.includes(
+                                    l.grant.id + '.' + String(l.grant.revision),
+                                  )}
+                                  onChange={(e) =>
+                                    setRemote(
+                                      e.target.checked
+                                        ? [
+                                            ...remote,
+                                            l.grant.id + '.' + String(l.grant.revision),
+                                          ]
+                                        : remote.filter(
+                                            (id) =>
+                                              id !==
+                                              l.grant.id + '.' + String(l.grant.revision),
+                                          ),
+                                    )
+                                  }
+                                />
+                                {l.graph.name} · v{l.grant.revision}
+                              </label>
+                            ))}
+                            <button
+                              className="btn"
+                              disabled={busy || !selectedGrants.length}
+                              onClick={() =>
+                                void (async () => {
+                                  if (
+                                    await confirmDialog({
+                                      title: 'Allow remote actions for 12 hours?',
+                                      message:
+                                        'The paired browser can cancel runs, decide approvals and manage schedules for these workflows. This includes running schedules with saved inputs.',
+                                      confirmLabel: 'Allow temporary actions',
+                                      danger: true,
+                                    })
+                                  ) {
+                                    const granted = await run({
+                                      type: 'arm',
+                                      grants: selectedGrants,
+                                    });
+                                    if (granted?.connected) await run({ type: 'sync' });
+                                  }
+                                })()
+                              }
+                            >
+                              Allow temporary actions
+                            </button>
+                          </>
+                        )}
+                      </details>
+                    )}
+                  </details>
+                  <details>
+                    <summary>Change paired browser</summary>
+                    <p className="field-hint">
+                      Pair another browser if you switched devices or cleared site data.
+                      The previous browser loses access to new reports and runs.
+                    </p>
+                    <button
+                      className="btn"
+                      disabled={busy || !view.connected}
+                      onClick={send({ type: 'pairBrowser' })}
+                    >
+                      Pair browser
+                    </button>
+                  </details>
+                </>
+              )}
+            </div>
+          )}
           <div className="workspace-group">
             <h3>Sync permissions</h3>
             {editing ? (
@@ -1051,8 +1385,8 @@ export function ConnectedWorkspace(): React.JSX.Element {
                   disabled={busy}
                 />
                 <p className="field-hint">
-                  Saving replaces one-version shares and disarms checks and controls.
-                  Stopped and restored workflows stay excluded until you include them.
+                  Saving replaces one-version shares and ends temporary controls. Stopped
+                  and restored workflows stay excluded until you include them.
                 </p>
                 <div className="settings-row">
                   <button
@@ -1162,9 +1496,12 @@ export function ConnectedWorkspace(): React.JSX.Element {
               </button>
               {recovery && (
                 <Notice variant="warn" onDismiss={() => setRecovery('')}>
-                  Save this recovery key now. It will disappear when you leave Settings.{' '}
-                  <code>{recovery}</code>{' '}
-                  <CopyButton text={recovery} label="Copy recovery key" />
+                  Save this recovery key before leaving Settings. On the other desktop,
+                  open Transfer setup, paste it in Recovery key and choose Restore setup.
+                  <div className="settings-row setup-recovery">
+                    <code>{recovery}</code>
+                    <CopyButton text={recovery} label="Copy recovery key" />
+                  </div>
                 </Notice>
               )}
               <p className="field-hint">
@@ -1200,281 +1537,128 @@ export function ConnectedWorkspace(): React.JSX.Element {
               </div>
             </details>
           )}
-          {(view.connected || data.reports) && !simulation && (
-            <details className="workspace-group">
-              <summary>Encrypted reports · {data.reports ? 'Enabled' : 'Off'}</summary>
-              <p>
-                Include the final output from successful shared runs, including recent
-                runs. It may contain private text or command output. Reports are encrypted
-                before upload. Intermediate logs and error streams stay local.
-              </p>
-              <p className="field-hint">
-                Keep the separate report key private. Enter it only on the trusted
-                website. Reports over 48 KB are shortened. Older runs may fall outside the
-                sync limit. Stopping removes shared reports on the next successful sync.
-              </p>
-              <div className="settings-row">
-                <button
-                  className="btn"
-                  disabled={busy || !view.connected}
-                  onClick={() =>
-                    void run({
-                      type: 'reports',
-                      device: data.deviceId,
-                      enabled: true,
-                    }).then((v) => {
-                      if (v?.connected) void run({ type: 'sync' });
-                    })
-                  }
-                >
-                  {data.reports ? 'Show report key' : 'Share encrypted reports'}
-                </button>
-                {data.reports && (
-                  <button
-                    className="btn"
-                    disabled={busy}
-                    onClick={() =>
-                      void run({
-                        type: 'reports',
-                        device: data.deviceId,
-                        enabled: false,
-                      }).then((v) => {
-                        if (v?.connected) void run({ type: 'sync' });
-                      })
-                    }
-                  >
-                    Stop sharing reports
-                  </button>
-                )}
-              </div>
-              {reportKey && (
-                <div className="settings-row">
-                  <code>{reportKey}</code>
-                  <CopyButton text={reportKey} label="Copy report key" />
-                  <button className="btn" onClick={() => setReportKey('')}>
-                    Hide key
-                  </button>
-                </div>
-              )}
-            </details>
-          )}
-          {view.connected && !simulation && !view.controlsAvailable && (
+          <details open={simulation || data.links.some((l) => l.suspended || l.conflict)}>
+            <summary>Individual workflow permissions</summary>
             <p className="field-hint">
-              Remote controls are unavailable. Enable automatic sync for outlines and
-              progress on both sides. The workspace service must also allow controls.
+              Shared workflows follow future edits unless you choose one version. Stop
+              sharing excludes a workflow from automatic sync. Existing online copies
+              remain until removed.
             </p>
-          )}
-          {view.controlsAvailable && (
-            <details className="workspace-group">
-              <summary>Remote controls · {view.controlUntil ? 'Enabled' : 'Off'}</summary>
-              {view.controlUntil ? (
-                <>
-                  <p>
-                    Enabled until {formatTime(new Date(view.controlUntil).toISOString())}.
-                    Pausing, changing permissions, importing a draft, restoring setup or
-                    restarting turns controls off.
-                  </p>
-                  {controlKey && (
-                    <>
-                      <p>
-                        Keep this key private. Enter it only in your signed-in Orchevia
-                        workspace. It will disappear when you leave this page.
-                      </p>
-                      <div className="settings-row">
-                        <code>{controlKey}</code>
-                        <CopyButton text={controlKey} label="Copy control key" />
-                      </div>
-                    </>
-                  )}
-                  <button
-                    className="btn btn-ghost danger-hover"
-                    onClick={send({ type: 'disarm' })}
-                    disabled={busy}
-                  >
-                    Turn off controls
-                  </button>
-                </>
-              ) : (
-                <>
-                  <p>
-                    For 12 hours, allow a browser with your control key to run these
-                    workflows with defaults, cancel runs, decide approvals and manage
-                    shared schedules. These actions use your local tools and may incur
-                    costs. Select only workflows you trust. Layout and label edits keep
-                    access. Changes to executable steps need a new grant.
-                  </p>
-                  <p className="field-hint">
-                    Workflows need both an outline and progress. Sync them before enabling
-                    controls.
-                  </p>
-                  {eligibleLinks.map((l) => (
-                    <label className="workspace-choice" key={l.grant.id}>
-                      <input
-                        type="checkbox"
-                        checked={remote.includes(
-                          l.grant.id + '.' + String(l.grant.revision),
-                        )}
-                        onChange={(e) =>
-                          setRemote(
-                            e.target.checked
-                              ? [...remote, l.grant.id + '.' + String(l.grant.revision)]
-                              : remote.filter(
-                                  (id) =>
-                                    id !== l.grant.id + '.' + String(l.grant.revision),
-                                ),
-                          )
-                        }
-                      />
-                      {l.graph.name} · v{l.grant.revision}
-                    </label>
-                  ))}
-                  <button
-                    className="btn"
-                    disabled={busy || !selectedGrants.length}
-                    onClick={() =>
-                      void (async () => {
-                        if (
-                          await confirmDialog({
-                            title: 'Allow remote actions for 12 hours?',
-                            message:
-                              'Anyone with access to your account and this key can start the selected workflows and approve their actions on this computer.',
-                            confirmLabel: 'Allow controls',
-                            danger: true,
-                          })
-                        ) {
-                          const granted = await run({
-                            type: 'arm',
-                            grants: selectedGrants,
-                          });
-                          if (granted?.connected) await run({ type: 'sync' });
-                        }
-                      })()
-                    }
-                  >
-                    Allow remote controls
-                  </button>
-                </>
-              )}
-            </details>
-          )}
-          <h3>Share from this computer</h3>
-          <p className="field-hint">
-            Shared workflows follow future edits unless you choose one version. Stop
-            sharing excludes a workflow from automatic sync. Existing online copies remain
-            until removed.
-          </p>
-          <div className="settings-row">
-            <select
-              className="select"
-              aria-label="Workflow to share"
-              value={workflowId}
-              disabled={busy}
-              onChange={(e) => setId(e.target.value)}
-            >
-              <option value="">Select a workflow</option>
-              {workflows.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-            <button
-              className="btn"
-              disabled={busy || !workflowId}
-              onClick={() => void previewShare()}
-            >
-              Preview sharing
-            </button>
-          </div>
-          {data.automatic && data.exceptions?.includes(workflowId) && !prior && (
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={() =>
-                void run({ type: 'follow', workflowId }).then((v) => {
-                  if (v?.connected) void run({ type: 'sync' });
-                })
-              }
-            >
-              Include in automatic sync
-            </button>
-          )}
-          {data.links.map((l) => (
-            <div
-              className="workspace-item"
-              key={l.grant.id}
-              role="group"
-              aria-label={l.graph.name}
-            >
-              <span>
-                <bdi>{l.graph.name}</bdi> · {linkStatus(l, view, delayed)}
-                {!l.suspended &&
-                  !l.conflict &&
-                  l.grant.canWatch &&
-                  !l.grant.canEdit &&
-                  !l.grant.canCheck &&
-                  ' · Progress only'}
-                {data.followed?.[l.localId]
-                  ? ' · Automatic'
-                  : data.exceptions?.includes(l.localId) && ' · One version'}
-                {!l.conflict && !l.suspended && l.grant.canCheck
-                  ? ' · Checks until ' + formatTime(new Date(l.expires).toISOString())
-                  : ''}
-              </span>
-              {l.suspended &&
-                !l.conflict &&
-                data.automatic &&
-                !data.exceptions?.includes(l.localId) && (
-                  <button
-                    className="btn"
-                    disabled={busy}
-                    onClick={() =>
-                      void run({ type: 'follow', workflowId: l.localId }).then(
-                        (result) =>
-                          result?.connected ? run({ type: 'sync' }) : undefined,
-                      )
-                    }
-                  >
-                    Retry automatic sync
-                  </button>
-                )}
-              <button
-                className="btn btn-ghost danger-hover"
+            <div className="settings-row">
+              <select
+                className="select"
+                aria-label="Workflow to share"
+                value={workflowId}
                 disabled={busy}
-                onClick={() => void forget(l.localId)}
+                onChange={(e) => setId(e.target.value)}
               >
-                Stop sharing
+                <option value="">Select a workflow</option>
+                {workflows.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="btn"
+                disabled={busy || !workflowId}
+                onClick={() => void previewShare()}
+              >
+                Preview sharing
               </button>
             </div>
-          ))}
-          <h3>Online drafts</h3>
-          {!data.drafts.some((d) => !d.deleted) && (
-            <p className="field-hint">New drafts will appear after a sync.</p>
-          )}
-          {data.drafts
-            .filter((d) => !d.deleted)
-            .map((d) => (
-              <div key={d.id} className="workspace-item">
+            {data.automatic && data.exceptions?.includes(workflowId) && !prior && (
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  void run({ type: 'follow', workflowId }).then((v) => {
+                    if (v?.connected) void run({ type: 'sync' });
+                  })
+                }
+              >
+                Include in automatic sync
+              </button>
+            )}
+            {data.links.map((l) => (
+              <div
+                className="workspace-item"
+                key={l.grant.id}
+                role="group"
+                aria-label={l.graph.name}
+              >
                 <span>
-                  <bdi>{d.graph.name}</bdi> · Version {d.revision}
+                  <bdi>{l.graph.name}</bdi> · {linkStatus(l, view, delayed)}
+                  {!l.suspended &&
+                    !l.conflict &&
+                    l.grant.canWatch &&
+                    !l.grant.canEdit &&
+                    !l.grant.canCheck &&
+                    ' · Progress only'}
+                  {data.followed?.[l.localId]
+                    ? ' · Automatic'
+                    : data.exceptions?.includes(l.localId) && ' · One version'}
+                  {!l.conflict && !l.suspended && l.grant.canCheck
+                    ? ' · Checks until ' + formatTime(new Date(l.expires).toISOString())
+                    : ''}
                 </span>
+                {l.suspended &&
+                  !l.conflict &&
+                  data.automatic &&
+                  !data.exceptions?.includes(l.localId) && (
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() =>
+                        void run({ type: 'follow', workflowId: l.localId }).then(
+                          (result) =>
+                            result?.connected ? run({ type: 'sync' }) : undefined,
+                        )
+                      }
+                    >
+                      Retry automatic sync
+                    </button>
+                  )}
                 <button
-                  className="btn"
+                  className="btn btn-ghost danger-hover"
                   disabled={busy}
-                  onClick={() => {
-                    setIssue('');
-                    setReview({
-                      draft: d,
-                      latest: d.revision,
-                      fingerprint: data.links.find((l) => l.grant.id === d.id)
-                        ?.fingerprint,
-                    });
-                  }}
+                  onClick={() => void forget(l.localId)}
                 >
-                  {comparison(d) ? 'Review changes' : 'View draft'}
+                  Stop sharing
                 </button>
               </div>
             ))}
+          </details>
+          <details open={simulation || data.drafts.some((d) => !!comparison(d))}>
+            <summary>Online drafts and version history</summary>
+            {!data.drafts.some((d) => !d.deleted) && (
+              <p className="field-hint">New drafts will appear after a sync.</p>
+            )}
+            {data.drafts
+              .filter((d) => !d.deleted)
+              .map((d) => (
+                <div key={d.id} className="workspace-item">
+                  <span>
+                    <bdi>{d.graph.name}</bdi> · Version {d.revision}
+                  </span>
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => {
+                      setIssue('');
+                      setReview({
+                        draft: d,
+                        latest: d.revision,
+                        fingerprint: data.links.find((l) => l.grant.id === d.id)
+                          ?.fingerprint,
+                      });
+                    }}
+                  >
+                    {comparison(d) ? 'Review changes' : 'View draft'}
+                  </button>
+                </div>
+              ))}
+          </details>
         </>
       )}
       {preview && (

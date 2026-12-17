@@ -8770,3 +8770,88 @@ textarea.textarea,
   padding-top: 14px;
   width: 100%;
 }
+
+.connected-workspace .settings-row {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.connected-workspace .settings-row :is(.input, .select) {
+  min-width: min(100%, 180px);
+}
+.connected-workspace .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+.connected-workspace details,
+.workspace-access {
+  width: 100%;
+  min-width: 0;
+}
+.connected-workspace summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.connected-workspace details[open] > :not(summary),
+.setup-recovery {
+  margin-block: 12px 0;
+}
+.workspace-access {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  background: var(--bg-1);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  padding: 16px;
+}
+.workspace-access > .btn {
+  justify-self: start;
+}
+.workspace-access .workspace-item {
+  padding: 0 0 14px;
+}
+.workspace-access small {
+  display: block;
+  color: var(--text-2);
+  margin-top: 6px;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.connected-workspace .workspace-choice {
+  cursor: pointer;
+  line-height: 1.5;
+}
+.connected-workspace .workspace-choice input {
+  flex: none;
+  accent-color: var(--accent);
+}
+.connected-workspace .workspace-group > :is(label, p) {
+  margin: 0;
+}
+.connected-workspace .workspace-choice .workspace-code {
+  display: block;
+  letter-spacing: 0.06em;
+}
+.setup-recovery code {
+  flex: 1 1 230px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connected-workspace > p,
+.connected-workspace .sync-options > p {
+  margin: 0;
+  line-height: 1.5;
+}
+.connected-workspace .sync-options > details {
+  margin-block: 10px;
+}
+.connected-workspace .sync-workflows {
+  padding-inline: 0 10px;
+}
+.connected-workspace .workspace-access .workspace-choice {
+  align-items: flex-start;
+}
+.connected-workspace .workspace-access .workspace-choice input {
+  margin-top: 2px;
+}

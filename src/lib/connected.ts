@@ -48,10 +48,23 @@ export interface Automatic {
   scope: SyncScope;
   only: string[] | null;
 }
+export interface StartChoice {
+  workflowId: string;
+  updatedAt: string;
+}
 export type WorkspaceAction =
   | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'sync' | 'disconnect' }
   | { type: 'start'; name: string }
-  | { type: 'confirm'; account: string; automatic?: Automatic }
+  | { type: 'pairBrowser' | 'cancelBrowser' }
+  | {
+      type: 'confirm';
+      account: string;
+      browserId: string;
+      automatic?: Automatic;
+      reports?: boolean;
+      starts?: StartChoice[];
+    }
+  | { type: 'startAccess'; device: string; choice: StartChoice; enabled: boolean }
   | { type: 'configure'; automatic: Automatic; expectedDevice?: string }
   | { type: 'arm'; grants: string[] }
   | { type: 'reports'; device: string; enabled: boolean }
@@ -90,8 +103,7 @@ export interface SharedLink {
   priorVersions?: string[];
 }
 export interface WorkspaceView {
-  reportKey?: string | null;
-  controlKey?: string | null;
+  verification?: string | null;
   recoveryKey?: string | null;
   backupUnconfirmed?: boolean;
   controlUntil?: number | null;
@@ -105,6 +117,9 @@ export interface WorkspaceView {
     automatic?: Automatic | null;
     history?: SharedDraft[];
     reports?: boolean;
+    browserId?: string | null;
+    reportSalt?: string | null;
+    starts?: Record<string, [string, string]>;
     applied?: number;
     followed?: Record<string, SyncScope>;
     paused?: boolean;
@@ -359,10 +374,43 @@ export class MockWorkspace {
     a: WorkspaceAction,
     preview: (id: string) => Promise<SharePreview>,
     save: (w: Workflow) => Promise<StoredWorkflow>,
-    ids: string[] = [],
+    workflows: StoredWorkflow[] = [],
   ): Promise<WorkspaceView> {
     const s = this.state,
       data = s.workspace;
+    const ids = workflows.map((w) => w.id);
+    const execution = async (w: Workflow): Promise<string> =>
+      (
+        await previewLocal({
+          ...w,
+          nodes: w.nodes.map(({ label: _label, ...n }) => ({
+            ...n,
+            position: { x: 0, y: 0 },
+          })),
+        })
+      ).fingerprint;
+    const revoke = (id: string): void => {
+      data.starts = Object.fromEntries(
+        Object.entries(data.starts ?? {}).filter(([key]) => key !== id),
+      );
+    };
+    const approve = async (choice: StartChoice): Promise<void> => {
+      const w = workflows.find((w) => w.id === choice.workflowId);
+      const l = data.links.find((l) => l.localId === choice.workflowId);
+      if (
+        !w ||
+        choice.updatedAt !== w.updatedAt ||
+        !l?.grant.canWatch ||
+        !l.grant.canEdit ||
+        l.conflict ||
+        l.suspended
+      )
+        throw new Error('Share the current workflow outline and progress first.');
+      data.starts = {
+        ...data.starts,
+        [w.id]: [l.grant.id, await execution(w.definition)],
+      };
+    };
     s.imported = null;
     const clearOverride = (workflowId: string): void => {
       if (data.followed)
@@ -502,11 +550,53 @@ export class MockWorkspace {
       case 'restore':
         throw new Error('Setup transfer requires a paired desktop.');
       case 'arm':
-        throw new Error('Remote controls require a paired desktop.');
+        if (
+          !s.connected ||
+          !a.grants.length ||
+          !data.browserId ||
+          a.grants.some(
+            (id) =>
+              !data.links.some(
+                (l) =>
+                  l.grant.canEdit &&
+                  l.grant.canWatch &&
+                  !l.pending &&
+                  !l.conflict &&
+                  !l.suspended &&
+                  l.grant.id + '.' + String(l.grant.revision) === id,
+              ),
+          )
+        )
+          throw new Error('Select a synced workflow with its outline and progress.');
+        s.controlUntil = Date.now() + 12 * 3600000;
+        break;
+      case 'startAccess':
+        if (
+          data.deviceId !== a.device ||
+          (a.enabled && (!s.connected || !data.browserId))
+        )
+          throw new Error('Reconnect this computer first.');
+        if (a.enabled) await approve(a.choice);
+        else revoke(a.choice.workflowId);
+        break;
       case 'disarm':
+        s.controlUntil = null;
         break;
       case 'openSignIn':
         throw new Error('This build has no workspace service configured.');
+      case 'cancelBrowser':
+        s.code = null;
+        s.claim = null;
+        s.expires = null;
+        s.verification = null;
+        break;
+      case 'pairBrowser':
+        if (!s.connected) throw new Error('Reconnect this computer first.');
+        s.code = crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase();
+        s.claim = null;
+        s.verification = null;
+        s.expires = Date.now() + 300000;
+        break;
       case 'start':
         if (!valid(a.name, 48) || data.deviceId)
           throw new Error(
@@ -518,14 +608,26 @@ export class MockWorkspace {
         s.issue = null;
         break;
       case 'confirm':
-        if (!s.code || s.claim !== a.account)
+        if (
+          !s.code ||
+          s.claim !== a.account ||
+          !a.browserId ||
+          s.verification !== a.browserId
+        )
           throw new Error('Check the pairing code again.');
         data.account = a.account;
-        data.deviceId = crypto.randomUUID();
-        if (a.automatic) {
-          configure(a.automatic);
-          await refresh();
+        if (!data.deviceId) {
+          data.deviceId = crypto.randomUUID();
+          if (a.automatic) {
+            configure(a.automatic);
+            await refresh();
+          }
+          for (const choice of a.starts ?? []) await approve(choice);
+          data.reports = a.reports ?? false;
         }
+        data.browserId = a.browserId;
+        data.reportSalt = data.reports ? crypto.randomUUID() : null;
+        s.verification = null;
         s.connected = true;
         s.code = null;
         s.expires = null;
@@ -601,7 +703,10 @@ export class MockWorkspace {
         data.links = data.links.filter((l) => l.localId !== a.workflowId);
         break;
       case 'sync':
-        if (s.code) s.claim = 'tester@localhost.invalid';
+        if (s.code) {
+          s.claim = 'tester@localhost.invalid';
+          s.verification = '12345678abcdef90';
+        }
         if (s.connected) {
           expireChecks(data, Date.now());
           await refresh();
@@ -643,7 +748,15 @@ export class MockWorkspace {
         }
         break;
       case 'reports':
-        throw new Error('Report keys need a connected desktop.');
+        if (
+          !data.deviceId ||
+          a.device !== data.deviceId ||
+          (a.enabled && (!data.browserId || !s.connected))
+        )
+          throw new Error('Reconnect this computer first.');
+        data.reports = a.enabled;
+        data.reportSalt = a.enabled ? (data.reportSalt ?? crypto.randomUUID()) : null;
+        break;
       case 'applyVersion':
         throw new Error('Apply to a saved workflow in the connected desktop app.');
       case 'import':
@@ -658,6 +771,28 @@ export class MockWorkspace {
       case 'status':
         break;
     }
+    if (data.starts)
+      for (const [id, [share, hash]] of Object.entries(data.starts)) {
+        const w = workflows.find((w) => w.id === id);
+        if (
+          !w ||
+          (await execution(w.definition)) !== hash ||
+          !data.links.some(
+            (l) =>
+              l.localId === id &&
+              l.grant.id === share &&
+              (l.suspended || (l.grant.canEdit && l.grant.canWatch)),
+          )
+        )
+          revoke(id);
+      }
+    if (
+      !s.connected ||
+      ['configure', 'share', 'unshare', 'follow', 'import', 'confirm'].includes(a.type) ||
+      (s.controlUntil ?? 0) < Date.now()
+    )
+      s.controlUntil = null;
+    this.state.controlsAvailable = this.state.connected || !!this.state.claim;
     if (a.type !== 'status') writeLocal(key, JSON.stringify(this.state.workspace));
     return structuredClone(this.state);
   }

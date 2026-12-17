@@ -77,23 +77,33 @@ The browser has no access to it. Checks evaluate a locally approved snapshot
 with a fixed-choice evaluator in Rust. The evaluator has no process, file,
 network or scheduling actions. The desktop rejects arbitrary fields, stale
 challenges, unexpected revisions, expired approvals and over-quota requests.
-Closing the process or pausing sharing disarms checks and remote controls.
-Automatic sync can resume at startup. A separate local grant pins each
-workflow’s executable settings and uses a temporary browser control key. A signed request
-binds its device, target, revision, action and single-use challenge. Only
-enter the key on a trusted site. A compromised browser or service could
-capture it and act within the grant. Use **Turn off controls** or revoke the
-device if a pairing is in doubt.
+Pairing uses a fresh P-256 ECDH exchange. Check the matching numbers on
+both devices before trusting the browser. The OS credential store and a
+non-exportable browser key in IndexedDB hold the shared secret. HKDF-SHA256
+separates the comparison, report, start and management keys by purpose and
+device. The pairing code alone cannot open a report or authorize a start.
+Report sharing defaults to off. Each new opt-in uses a fresh salt. Each
+AES-256-GCM report uses a fresh nonce and authenticates device and run IDs.
 
-Automatic display changes use the existing local bindings. A save that would
-change tool routing, an approval or an interpolated workflow name needs local
-acceptance. A restore may bring back earlier local tool settings. The retained
-definitions stay in the local database and are removed on disconnect.
+The desktop binds persistent start permission to a local workflow and its
+shared outline, executable settings and referenced tool configuration.
+A signed request binds its device, action, target, revision and one-use
+challenge. Restart discards challenges and temporary approval, cancellation
+and schedule grants. Local start choices survive. Start requests accept
+no browser inputs or executable definitions.
 
-Report sharing is off by default. A separate AES-256-GCM key lives in the OS
-credential store. Each report uses a fresh nonce and authenticates the device
-and run IDs. This key confers no control permissions. A compromised browser
-could read an unlocked report or capture the key.
+An online edit cannot silently change a command, its routing, an approval
+or a name used by a tool. A conflicting version blocks remote starts.
+Schedules keep the local executable definition until you accept a change.
+After synced label edits, draft imports or setup restores, new run memory
+entries use the workflow ID and step numbers. Review local duplicates,
+exports and restored workflows before using them in automation.
+
+A compromised site running code in a trusted browser can read shared
+reports and request already permitted actions. Local tools, scripts,
+their dependencies and working folders must also be trustworthy. Turn
+off the relevant permission on desktop or disconnect a suspect device.
+Removing reports cannot recall previously decrypted copies.
 
 Setup transfers use a fresh local AES-256-GCM key per copy. The account
 and copy ID are authenticated. Keep the recovery key off the service and

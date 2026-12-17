@@ -215,6 +215,7 @@ it('opens pairing from Home and keeps the account and sync state in the sidebar'
   expect(actions.mock.calls.every(([a]) => a.type === 'status')).toBe(true);
   const devices = await home.findByRole('region', { name: 'Connected devices' });
   expect(devices).toHaveFocus();
+  await user.click(within(devices).getByText('How to pair this computer'));
   const guide = await home.findByRole('list', { name: 'How to pair' });
   expect(guide).toHaveTextContent('Request pairing');
   expect(guide).toHaveTextContent('Confirm pairing');
@@ -225,7 +226,13 @@ it('opens pairing from Home and keeps the account and sync state in the sidebar'
   await user.click(home.getByRole('button', { name: 'Copy code' }));
   expect(await navigator.clipboard.readText()).toBe(code);
   await user.click(await home.findByRole('button', { name: 'Check pairing' }));
-  await user.click(await home.findByRole('button', { name: 'Confirm pairing' }));
+  const confirm = await home.findByRole('button', { name: 'Confirm pairing' });
+  expect(confirm).toBeDisabled();
+  expect(
+    home.getByRole('checkbox', { name: 'Share encrypted reports' }),
+  ).not.toBeChecked();
+  await user.click(home.getByRole('checkbox', { name: /These numbers match/ }));
+  await user.click(confirm);
   const account = (await actOnWorkspace({ type: 'status' })).workspace.account;
   await sidebar.findByText(account);
   expect(

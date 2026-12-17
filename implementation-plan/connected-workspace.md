@@ -24,9 +24,15 @@ workflows and current workflow schema continue to work without pairing.
 - All confirmed computers reconnect unless paused or revoked. Keep older
   permissions intact and offer the automatic categories once on Home.
   Individual grants follow edits by default with a single-version choice.
-  A restart never restores temporary checks or remote execution grants. Conflicting drafts stay separate. Test mixed grants, revocation,
+  A restart keeps explicit per-workflow start choices and drops temporary
+  checks and management grants. Conflicting drafts stay separate.
+  Test mixed grants, revocation,
   duplicate names, stale commands, lost responses and setup restore across devices.
-- Temporary controls require both the service gate and a local version grant.
+- During pairing, compare the browser and desktop verification values.
+  Store only the comparison tag, report salt and selected start permissions
+  in workspace state. A replacement browser must be approved on desktop.
+  Existing connections keep sync access without browser authorization.
+- Remote actions require both the service gate and a local version grant.
   Check the signed target, expiry, one-use challenge and current desktop state
   before invoking the existing engine or scheduler. The service runs no tools.
 

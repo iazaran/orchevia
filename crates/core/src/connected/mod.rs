@@ -193,6 +193,15 @@ pub struct State {
     pub applied: u64,
     #[serde(default)]
     pub reports: bool,
+    /// Public confirmation tag only. The ECDH secret stays in the OS vault.
+    #[serde(default)]
+    pub browser_id: Option<String>,
+    #[serde(default)]
+    pub report_salt: Option<String>,
+    /// Local workflow -> (shared outline, approved execution digest). Never
+    /// transferred by an outline, setup copy or web permissions update.
+    #[serde(default)]
+    pub starts: BTreeMap<String, (String, String)>,
     pub last_sync: Option<i64>,
     pub receipts: Vec<Receipt>,
     #[serde(default)]
@@ -308,6 +317,18 @@ pub fn preview(db: &SqliteDb, id: &str) -> Result<Preview> {
         graph,
     })
 }
+pub(crate) fn display_key(id: &str) -> String {
+    format!("workspace.online-labels.{id}")
+}
+
+fn mark_display(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO settings(key,value) VALUES(?,'1')",
+        [display_key(id)],
+    )
+    .map_err(storage)?;
+    Ok(())
+}
 fn initialize(conn: &rusqlite::Connection) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS paired_workspace(singleton INTEGER PRIMARY KEY CHECK(singleton=1),state TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS workspace_versions(workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,share TEXT NOT NULL,revision INTEGER NOT NULL,graph_hash TEXT NOT NULL,definition TEXT NOT NULL,PRIMARY KEY(workflow_id,share,revision));
@@ -408,6 +429,18 @@ impl State {
                 let current = Workflow::from_json(&raw).map_err(storage)?;
                 if digest(&current)? != *before {
                     return Err("Local changes arrived. Compare the latest versions.".into());
+                }
+                // A synced display label must never become instructions to
+                // an agent via the next run's shared memory. Keep provenance
+                // after disconnect, even if a run finishes much later.
+                if w.name != current.name
+                    || w.nodes
+                        .iter()
+                        .zip(&current.nodes)
+                        .any(|(a, b)| a.label != b.label)
+                    || w.nodes.len() != current.nodes.len()
+                {
+                    mark_display(&tx, &w.id)?;
                 }
                 let definition = serde_json::to_string(w).map_err(storage)?;
                 tx.execute(
@@ -1095,13 +1128,15 @@ impl State {
         let w = reviewed.graph.local_copy()?;
         let now = Utc::now().to_rfc3339();
         let encoded = serde_json::to_string(&w).map_err(storage)?;
-        db.connection()
-            .map_err(storage)?
-            .execute(
-                "INSERT INTO workflows(id,name,definition,created_at,updated_at) VALUES(?,?,?,?,?)",
-                params![w.id, w.name, encoded, now, now],
-            )
-            .map_err(storage)?;
+        let mut conn = db.connection().map_err(storage)?;
+        let tx = conn.transaction().map_err(storage)?;
+        tx.execute(
+            "INSERT INTO workflows(id,name,definition,created_at,updated_at) VALUES(?,?,?,?,?)",
+            params![w.id, w.name, encoded, now, now],
+        )
+        .map_err(storage)?;
+        mark_display(&tx, &w.id)?;
+        tx.commit().map_err(storage)?;
         Ok(w.id)
     }
 }

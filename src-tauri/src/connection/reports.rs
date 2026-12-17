@@ -15,6 +15,7 @@ use std::{
 };
 
 const FAILED: &str = "Cannot encrypt the report. Check your OS credential store.";
+#[cfg(test)]
 pub(super) fn generate() -> Result<String> {
     let mut key = [0; 32];
     SystemRandom::new().fill(&mut key).map_err(|_| FAILED)?;

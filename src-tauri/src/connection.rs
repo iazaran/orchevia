@@ -1,5 +1,6 @@
 //! Outbound-only transport for the optional paired workspace. Device keys
 //! stay in the native process and OS vault. No endpoint comes from the UI.
+mod browser;
 mod controls;
 mod reports;
 mod setup;
@@ -29,13 +30,25 @@ pub enum Action {
     Start {
         name: String,
     },
+    PairBrowser,
+    CancelBrowser,
     Confirm {
         account: String,
+        browser_id: String,
+        #[serde(default)]
+        starts: Vec<controls::Choice>,
+        #[serde(default)]
+        reports: bool,
         automatic: Option<Automatic>,
     },
     Configure {
         automatic: Automatic,
         expected_device: Option<String>,
+    },
+    StartAccess {
+        device: String,
+        choice: controls::Choice,
+        enabled: bool,
     },
     Arm {
         grants: Vec<String>,
@@ -89,8 +102,7 @@ pub struct View {
     workspace: connected::State,
     issue: Option<String>,
     imported: Option<String>,
-    report_key: Option<String>,
-    control_key: Option<String>,
+    verification: Option<String>,
     recovery_key: Option<String>,
     backup_unconfirmed: bool,
     control_until: Option<i64>,
@@ -101,10 +113,12 @@ pub struct Connector {
     runtime: Option<(crate::commands::EngineStarter, Arc<tokio::sync::Notify>)>,
     inner: Mutex<Session>,
     poll: Mutex<()>,
-    report_actions: Mutex<()>,
+    pairing: Mutex<()>,
 }
 #[derive(Default)]
 struct Session {
+    browser: Option<Arc<String>>,
+    browser_load: Option<tokio::sync::oneshot::Receiver<Result<Arc<String>>>>,
     reports: reports::Reports,
     controls: Option<Controls>,
     controls_available: bool,
@@ -119,6 +133,9 @@ struct Offer {
     key: Arc<String>,
     offer: Invitation,
     claim: Option<String>,
+    private: Option<ring::agreement::EphemeralPrivateKey>,
+    browser: Option<browser::Pairing>,
+    controls: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -141,6 +158,10 @@ struct Status {
     id: String,
     account: Option<String>,
     confirmed: bool,
+    #[serde(default, rename = "browserKey")]
+    browser_key: Option<String>,
+    #[serde(default)]
+    controls: bool,
 }
 
 fn allowed_origin(origin: &str, dev: bool) -> bool {
@@ -304,7 +325,8 @@ impl Session {
             .clone()
             .ok_or_else(|| "Local workspace unavailable.".into())
     }
-    fn update(&mut self, db: &SqliteDb, data: connected::State) -> Result<()> {
+    fn update(&mut self, db: &SqliteDb, mut data: connected::State) -> Result<()> {
+        controls::prune(db, &mut data);
         self.save_state(db, data)?;
         self.controls = None;
         Ok(())
@@ -318,7 +340,56 @@ impl Session {
         self.issue = None;
         Ok(())
     }
+    fn trust_browser(
+        &mut self,
+        db: &SqliteDb,
+        mut state: connected::State,
+        replacing: bool,
+        tag: String,
+        secret: Arc<String>,
+    ) -> Result<()> {
+        if replacing {
+            // The vault could have been waiting on a user prompt across
+            // multiple successful syncs. Retain those acknowledgements.
+            let current = self.read(db)?;
+            if current.device_id != state.device_id
+                || current.account != state.account
+                || self.active.is_none()
+            {
+                return Err(REVOKED.into());
+            }
+            state = current;
+        }
+        state.browser_id = Some(tag);
+        state.report_salt = state.reports.then(new_id);
+        self.update(db, state)?;
+        self.browser_load = None;
+        self.reports = Default::default();
+        self.browser = Some(secret);
+        Ok(())
+    }
+    fn finish_browser_load(&mut self, data: &connected::State) {
+        let Some(load) = self.browser_load.as_mut() else {
+            return;
+        };
+        use tokio::sync::oneshot::error::TryRecvError;
+        match load.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Ok(Ok(secret))
+                if self.active.is_some()
+                    && data.browser_id.as_ref().is_some_and(|tag| {
+                        browser::verification(&secret, &data.device_id).as_ref() == Ok(tag)
+                    }) =>
+            {
+                self.browser = Some(secret)
+            }
+            _ => (),
+        }
+        self.browser_load = None;
+    }
     fn stop(&mut self) {
+        self.browser_load = None;
+        self.browser = None;
         self.reports = Default::default();
         self.controls = None;
         self.controls_available = false;
@@ -348,8 +419,8 @@ impl Connector {
             .as_ref()
             .is_some_and(|p| p.offer.expires <= Utc::now().timestamp_millis())
         {
-            local.stop();
-            local.issue = Some(REVOKED.into())
+            local.pending = None;
+            local.issue = Some("Pairing expired. Request a new code.".into())
         }
         let mut workspace = local.read(db)?;
         // The stored revision may predate an offline change. Do not present
@@ -369,8 +440,7 @@ impl Connector {
             workspace,
             issue: local.issue.clone(),
             imported,
-            report_key: None,
-            control_key: None,
+            verification: offer.and_then(|p| p.browser.as_ref().map(|b| b.id.clone())),
             recovery_key: None,
             backup_unconfirmed: false,
             control_until: local
@@ -378,20 +448,16 @@ impl Connector {
                 .as_ref()
                 .map(|c| c.expires)
                 .filter(|v| *v > Utc::now().timestamp_millis()),
-            controls_available: local.controls_available,
+            controls_available: offer.map_or(local.controls_available, |p| p.controls),
         })
     }
     pub async fn act(&self, db: &SqliteDb, action: Action) -> Result<View> {
         let mut imported = None;
-        // Serialize explicit vault changes without blocking unrelated edits,
-        // normal polling or pause while waiting on a credential prompt.
-        let _reports = if matches!(action, Action::Reports { .. }) {
-            Some(self.report_actions.lock().await)
+        let _pairing = if matches!(action, Action::Confirm { .. }) {
+            Some(self.pairing.lock().await)
         } else {
             None
         };
-        let mut report_key = None;
-        let mut control_key = None;
         let mut recovery_key = None;
         let mut backup_unconfirmed = false;
         let now = Utc::now().timestamp_millis();
@@ -459,13 +525,39 @@ impl Connector {
                     l.challenge = None;
                     l.generation = l.generation.wrapping_add(1);
                 }
+                Action::StartAccess {
+                    device,
+                    choice,
+                    enabled,
+                } => {
+                    if device.is_empty() || device != workspace.device_id {
+                        return Err("Pairing changed.".into());
+                    }
+                    if enabled {
+                        if local.active.is_none()
+                            || local.browser.is_none()
+                            || !local.controls_available
+                            || self.runtime.is_none()
+                        {
+                            return Err("Connect this browser and enable remote runs first.".into());
+                        }
+                        controls::allow_start(db, &mut workspace, &choice)?;
+                    } else {
+                        workspace.starts.remove(&choice.workflow_id);
+                    }
+                    local.save_state(db, workspace)?;
+                    // Outstanding signed requests must not survive a grant change.
+                    if let Some(c) = &mut local.controls {
+                        c.invalidate(now);
+                    }
+                }
                 Action::Arm { grants } => {
                     if local.active.is_none() || !local.controls_available || self.runtime.is_none()
                     {
                         return Err("Connect and sync before allowing controls.".into());
                     }
-                    let controls = Controls::arm(db, &workspace, &grants, now)?;
-                    control_key = Some(controls.key.clone());
+                    let secret = local.browser.as_deref().ok_or("Pair a browser first.")?;
+                    let controls = Controls::arm(db, &workspace, &grants, now, secret)?;
                     local.controls = Some(controls);
                     local.generation = local.generation.wrapping_add(1);
                 }
@@ -476,44 +568,20 @@ impl Connector {
                     {
                         return Err("Reconnect this computer first.".into());
                     }
-                    let id = format!("reports:{device}");
+                    if enabled && local.browser.is_none() {
+                        return Err("Pair a browser first.".into());
+                    }
+                    workspace.reports = enabled;
                     if enabled {
-                        let generation = local.generation;
-                        let existed = workspace.reports;
-                        let cached = local.reports.key.clone();
-                        drop(local);
-                        let key = if existed {
-                            if let Some(k) = cached {
-                                k
-                            } else {
-                                load(id.clone()).await?
-                            }
-                        } else {
-                            let key = Arc::new(reports::generate()?);
-                            store(id.clone(), Some(key.clone())).await?;
-                            key
-                        };
-                        let mut current = self.inner.lock().await;
-                        if current.generation != generation || current.active.is_none() {
-                            drop(current);
-                            if !existed {
-                                let _ = store(id, None).await;
-                            }
-                            return Err("Sharing changed. Review report access again.".into());
-                        }
-                        if !existed {
-                            let mut state = current.read(db)?;
-                            state.reports = true;
-                            current.save_state(db, state)?;
-                        }
-                        report_key = Some(key.as_ref().clone());
-                        current.reports.key = Some(key);
+                        workspace.report_salt.get_or_insert_with(new_id);
                     } else {
-                        workspace.reports = false;
-                        local.save_state(db, workspace)?;
-                        local.reports = Default::default();
+                        workspace.report_salt = None;
+                    }
+                    local.save_state(db, workspace)?;
+                    local.reports = Default::default();
+                    if !enabled {
                         drop(local);
-                        let _ = store(id, None).await;
+                        let _ = store(format!("reports:{device}"), None).await;
                     }
                 }
                 Action::Disarm => {
@@ -526,25 +594,50 @@ impl Connector {
                         origin().ok_or("This build has no workspace service configured.")?;
                     orchevia_core::desktop::open_web_link(&format!("{service}/login"))?;
                 }
-                Action::Start { name } => {
+                Action::CancelBrowser => {
+                    if workspace.device_id.is_empty() {
+                        return Err("No paired computer.".into());
+                    }
+                    local.pending = None;
+                    local.generation = local.generation.wrapping_add(1);
+                }
+                Action::PairBrowser | Action::Start { .. } => {
                     if !cfg!(any(target_os = "linux", target_os = "macos")) {
                         return Err("Secure storage is unavailable on this platform.".into());
                     }
-                    if !connected::safe_text(&name, 48) || !workspace.device_id.is_empty() {
-                        return Err(
-                            "Choose a short computer name and disconnect any existing pairing."
-                                .into(),
-                        );
-                    }
-                    local.stop();
+                    let (private, public) = browser::offer()?;
+                    let (key, path, body) = if let Action::Start { name } = action {
+                        if !connected::safe_text(&name, 48) || !workspace.device_id.is_empty() {
+                            return Err(
+                                "Choose a short computer name and disconnect any existing pairing."
+                                    .into(),
+                            );
+                        }
+                        local.stop();
+                        (
+                            Arc::new(format!(
+                                "{}{}",
+                                Uuid::new_v4().simple(),
+                                Uuid::new_v4().simple()
+                            )),
+                            "start",
+                            json!({"v":1,"name":name,"desktopKey":public}),
+                        )
+                    } else {
+                        let key = local
+                            .active
+                            .clone()
+                            .ok_or("Reconnect this computer first.")?;
+                        local.pending = None;
+                        local.generation = local.generation.wrapping_add(1);
+                        (key, "browser", json!({"v":1,"desktopKey":public}))
+                    };
                     let generation = local.generation;
                     drop(local);
-                    let key = Arc::new(format!(
-                        "{}{}",
-                        Uuid::new_v4().simple(),
-                        Uuid::new_v4().simple()
-                    ));
-                    let offer: Invitation = post(&key, "start", json!({"v":1,"name":name})).await?;
+                    let offer: Invitation = post(&key, path, body).await?;
+                    if !workspace.device_id.is_empty() && offer.id != workspace.device_id {
+                        return Err(INVALID_BODY.into());
+                    }
                     if !connected::identifier(&offer.id)
                         || offer.code.len() != 12
                         || !offer.code.bytes().all(|c| c.is_ascii_hexdigit())
@@ -559,51 +652,88 @@ impl Connector {
                             key,
                             offer,
                             claim: None,
+                            private: Some(private),
+                            browser: None,
+                            controls: false,
                         });
                         l.issue = None;
                     }
                 }
-                Action::Confirm { account, automatic } => {
+                Action::Confirm {
+                    account,
+                    automatic,
+                    browser_id,
+                    starts,
+                    reports,
+                } => {
                     let p = local
                         .pending
                         .as_ref()
                         .filter(|o| o.claim.as_ref() == Some(&account) && o.offer.expires > now)
                         .ok_or("Check the pairing code again.")?;
+                    let verified = p
+                        .browser
+                        .as_ref()
+                        .filter(|b| b.id == browser_id)
+                        .ok_or("Compare the verification numbers again.")?;
+                    let secret = Arc::new(verified.secret.clone());
                     let id = p.offer.id.clone();
                     let key = p.key.clone();
-                    // Consume the offer before waiting for I/O. A second
-                    // confirmation must not overwrite an existing vault item.
+                    let replacing = !workspace.device_id.is_empty();
+                    let previous = workspace.browser_id.clone();
+                    if replacing {
+                        if workspace.device_id != id || workspace.account != account {
+                            return Err(REVOKED.into());
+                        }
+                    } else {
+                        workspace.device_id = id.clone();
+                        workspace.account = account.clone();
+                        if let Some(options) = automatic {
+                            workspace.configure(db, options, now)?;
+                        }
+                        if !starts.is_empty() && (!p.controls || self.runtime.is_none()) {
+                            return Err("Remote runs are unavailable.".into());
+                        }
+                        for choice in starts {
+                            controls::allow_start(db, &mut workspace, &choice)?;
+                        }
+                        workspace.reports = reports;
+                    }
+                    let vault = format!("browser:{id}:{browser_id}");
                     local.pending = None;
                     local.generation = local.generation.wrapping_add(1);
                     let generation = local.generation;
                     drop(local);
-                    // A timeout can occur after the relay commits confirmation.
-                    // Install the key first, then undo both sides on every error.
                     let result = async {
-                        store(id.clone(), Some(key.clone())).await?;
-                        let _: Value =
-                            post(&key, "confirm", json!({"v":1,"account":account})).await?;
+                        store(vault.clone(), Some(secret.clone())).await?;
+                        if !replacing {
+                            store(id.clone(), Some(key.clone())).await?;
+                            let _: Value =
+                                post(&key, "confirm", json!({"v":1,"account":account})).await?;
+                        }
                         let mut l = self.inner.lock().await;
                         if generation != l.generation {
-                            return Err("Pairing changed.".to_owned());
+                            return Err("Pairing changed.".to_string());
                         }
-                        let mut data = connected::State {
-                            device_id: id.clone(),
-                            account,
-                            ..Default::default()
-                        };
-                        if let Some(options) = automatic {
-                            data.configure(db, options, now)?;
-                        }
-                        l.update(db, data)?;
+                        l.trust_browser(db, workspace, replacing, browser_id, secret)?;
                         l.active = Some(key.clone());
                         Ok(())
                     }
                     .await;
                     if let Err(error) = result {
-                        let _ = store(id, None).await;
-                        let _ = post::<Value>(&key, "disconnect", json!({"v":1})).await;
+                        let _ = store(vault, None).await;
+                        if !replacing {
+                            let _ = store(id, None).await;
+                            let _ = post::<Value>(&key, "disconnect", json!({"v":1})).await;
+                        }
                         return Err(error);
+                    }
+                    if replacing {
+                        let old = previous.map_or_else(
+                            || format!("reports:{id}"),
+                            |old| format!("browser:{id}:{old}"),
+                        );
+                        let _ = store(old, None).await;
                     }
                 }
                 Action::Disconnect => {
@@ -622,6 +752,9 @@ impl Connector {
                             key
                         };
                         if !id.is_empty() {
+                            if let Some(tag) = workspace.browser_id {
+                                let _ = store(format!("browser:{id}:{tag}"), None).await;
+                            }
                             let _ = store(format!("reports:{id}"), None).await;
                             let _ = store(id, None).await;
                         }
@@ -674,23 +807,34 @@ impl Connector {
                     {
                         return Err(REVOKED.into());
                     }
-                    // Try once per resume. A locked report key must never
-                    // hold the session lock or repeatedly prompt on every poll.
-                    let cached = if workspace.reports {
-                        tokio::time::timeout(
-                            Duration::from_secs(3),
-                            load(format!("reports:{}", workspace.device_id)),
-                        )
-                        .await
-                        .ok()
-                        .and_then(Result::ok)
-                    } else {
-                        None
-                    };
+                    // Keep a slow vault prompt alive across ordinary sync.
+                    // The receiver belongs to this session only and is
+                    // dropped on disconnect, pause or browser replacement.
+                    let mut pending = None;
+                    let mut browser = None;
+                    if let Some(tag) = &workspace.browser_id {
+                        let vault = format!("browser:{}:{tag}", workspace.device_id);
+                        let (tx, mut rx) = tokio::sync::oneshot::channel();
+                        tokio::spawn(async move {
+                            let _ = tx.send(load(vault).await);
+                        });
+                        match tokio::time::timeout(Duration::from_secs(3), &mut rx).await {
+                            Err(_) => pending = Some(rx),
+                            Ok(Ok(Ok(secret)))
+                                if browser::verification(&secret, &workspace.device_id)
+                                    .as_ref()
+                                    == Ok(tag) =>
+                            {
+                                browser = Some(secret)
+                            }
+                            _ => (),
+                        }
+                    }
                     let mut l = self.inner.lock().await;
                     if generation == l.generation {
                         l.stop();
-                        l.reports.key = cached;
+                        l.browser = browser;
+                        l.browser_load = pending;
                         workspace.pause_checks();
                         workspace.paused = false;
                         l.update(db, workspace)?;
@@ -756,21 +900,24 @@ impl Connector {
             }
         }
         let mut view = self.view(db, imported).await?;
-        view.report_key = report_key;
-        view.control_key = control_key;
         view.recovery_key = recovery_key;
         view.backup_unconfirmed = backup_unconfirmed;
         Ok(view)
     }
     pub async fn after_save(&self, db: &SqliteDb) {
         let mut session = self.inner.lock().await;
-        if let Session {
-            controls: Some(controls),
-            data: Some(state),
-            ..
-        } = &mut *session
-        {
-            controls.revoke_changed(db, state);
+        if let Ok(mut state) = session.read(db) {
+            let count = state.starts.len();
+            controls::prune(db, &mut state);
+            if count != state.starts.len() && session.save_state(db, state.clone()).is_err() {
+                session.stop();
+                session.issue = Some(
+                    "Cannot save permission changes. Reconnect after checking storage.".into(),
+                );
+            }
+            if let Some(c) = &mut session.controls {
+                c.revoke_changed(db, &state);
+            }
         }
     }
     pub async fn before_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
@@ -833,26 +980,62 @@ impl Connector {
                     .map(|o| (o.offer.id.clone(), o.key.clone(), o.offer.expires)),
             )
         };
+        if offer.is_none() && key.is_none() {
+            return;
+        }
         let result = if let Some((id, key, expires)) = offer {
             if expires <= Utc::now().timestamp_millis() {
-                Err(REVOKED.to_string())
+                let mut local = self.inner.lock().await;
+                if local.generation == generation {
+                    local.pending = None;
+                }
+                Err("Pairing expired. Request a new code.".into())
             } else {
-                match post::<Status>(&key, "status", json!({"v":1})).await {
-                    Ok(status) if status.id == id && !status.confirmed => {
+                match post::<Status>(&key, "status", json!({"v":1,"browser":true})).await {
+                    Ok(status) if status.id == id => {
                         let mut l = self.inner.lock().await;
-                        if let Some(p) = l.pending.as_mut().filter(|p| p.offer.id == id) {
-                            p.claim = status.account.filter(|a| connected::safe_text(a, 254));
+                        if l.generation != generation {
+                            return;
                         }
-                        Ok(None)
+                        let replacing = l.active.is_some();
+                        if status.confirmed != replacing {
+                            Err(REVOKED.into())
+                        } else if let Some(p) = l.pending.as_mut().filter(|p| p.offer.id == id) {
+                            p.controls = status.controls;
+                            if let (Some(point), Some(account)) = (
+                                status.browser_key,
+                                status.account.filter(|a| connected::safe_text(a, 254)),
+                            ) {
+                                if let Some(private) = p.private.take() {
+                                    match browser::pair(private, &point, &id) {
+                                        Ok(browser) => {
+                                            p.browser = Some(browser);
+                                            p.claim = Some(account);
+                                            Ok(None)
+                                        }
+                                        Err(e) => Err(e),
+                                    }
+                                } else {
+                                    Ok(None)
+                                }
+                            } else {
+                                Ok(None)
+                            }
+                        } else {
+                            Ok(None)
+                        }
                     }
-                    Ok(_) => Err(REVOKED.to_string()),
+                    Ok(_) => Err(REVOKED.into()),
                     Err(e) => Err(e),
                 }
             }
-        } else if let Some(key) = key {
-            self.exchange(db, generation, key).await
         } else {
-            return;
+            Ok(None)
+        };
+        // A browser replacement offer must not stall normal sync.
+        let result = match (result, key) {
+            (Ok(_), Some(key)) => self.exchange(db, generation, key).await,
+            (result, _) => result,
         };
         let mut local = self.inner.lock().await;
         if local.generation == generation {
@@ -959,15 +1142,51 @@ impl Connector {
             if session.generation != generation {
                 return Ok(None);
             }
+            controls::prune(db, &mut data);
             if session.controls.as_ref().is_some_and(|c| c.expired(now)) {
                 session.controls = None;
             }
-            if let Some(c) = session.controls.as_mut() {
-                c.offer(db, &data, &mut payload, now)?;
+            session.finish_browser_load(&data);
+            if let Some(id) = &data.browser_id {
+                payload["browserId"] = json!(id);
+                if session.browser.is_none() {
+                    payload["browserLocked"] = json!(true);
+                    issue = Some(if session.browser_load.is_some() {
+                        "Waiting for the OS credential store to unlock browser access.".into()
+                    } else {
+                        "Browser access is locked. Unlock your credential store, then pause and resume sharing or choose Change paired browser.".into()
+                    });
+                }
             }
-            if data.reports && data.allowed.is_none_or(|s| s.runs) {
-                if let Err(error) = session.reports.attach(db, &data, &mut payload) {
-                    issue = Some(error);
+            if let Some(secret) = session
+                .browser
+                .clone()
+                .filter(|_| data.browser_id.is_some())
+            {
+                if session.controls_available && self.runtime.is_some() {
+                    if session.controls.is_none() && !data.starts.is_empty() {
+                        session.controls = Some(Controls::paired(&data, &secret, now)?);
+                    }
+                    if let Some(c) = session.controls.as_mut() {
+                        c.offer(db, &data, &mut payload, now)?;
+                    }
+                }
+                if let Some(salt) = data
+                    .report_salt
+                    .as_ref()
+                    .filter(|_| data.reports && data.allowed.is_none_or(|s| s.runs))
+                {
+                    payload["reportSalt"] = json!(salt);
+                    if session.reports.key.is_none() {
+                        session.reports.key = Some(Arc::new(browser::report_key(
+                            &secret,
+                            &data.device_id,
+                            salt,
+                        )?));
+                    }
+                    if let Err(error) = session.reports.attach(db, &data, &mut payload) {
+                        issue = Some(error);
+                    }
                 }
             }
         }
@@ -986,6 +1205,7 @@ impl Connector {
         let end = Utc::now().timestamp_millis();
         let live = previous.filter(|(_, sent)| (0..=45_000).contains(&(end - sent)));
         data.receive(db, incoming, live.as_ref().map(|(s, _)| s.as_str()), end)?;
+        controls::prune(db, &mut data);
         data.save(db)?;
         if let Some(c) = &mut l.controls {
             c.revoke_changed(db, &data);
@@ -1164,6 +1384,47 @@ mod tests {
         assert!(!local.should_resume(&db));
     }
 
+    #[tokio::test]
+    async fn idle_ticks_preserve_issues_and_a_delayed_browser_key_is_scoped_to_one_session() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let connector = Connector::default();
+        connector.inner.lock().await.issue = Some(REVOKED.into());
+        connector.tick(&db).await;
+        assert_eq!(connector.inner.lock().await.issue.as_deref(), Some(REVOKED));
+        let secret = Arc::new(reports::generate().unwrap());
+        let mut state = connected::State {
+            device_id: "pc".into(),
+            account: "owner".into(),
+            browser_id: Some(browser::verification(&secret, "pc").unwrap()),
+            ..Default::default()
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut session = Session {
+            browser_load: Some(rx),
+            active: Some(Arc::new("device".into())),
+            ..Default::default()
+        };
+        session.finish_browser_load(&state);
+        assert!(session.browser.is_none() && session.browser_load.is_some());
+        tx.send(Ok(secret.clone())).unwrap();
+        session.finish_browser_load(&state);
+        assert_eq!(session.browser, Some(secret.clone()));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        session.browser_load = Some(rx);
+        let before = state.clone();
+        state.applied = 9;
+        state.last_sync = Some(100);
+        session.data = Some(state);
+        session
+            .trust_browser(&db, before, true, "new".into(), Arc::new("new key".into()))
+            .unwrap();
+        assert!(tx.send(Ok(secret)).is_err());
+        let saved = connected::State::load(&db).unwrap();
+        assert_eq!(saved.applied, 9);
+        assert_eq!(saved.last_sync, Some(100));
+        assert_eq!(saved.browser_id.as_deref(), Some("new"));
+    }
+
     #[test]
     fn sign_in_action_accepts_the_settings_payload() {
         let action: Action = serde_json::from_str(r#"{"type":"openSignIn"}"#).unwrap();
@@ -1319,19 +1580,26 @@ mod tests {
             )
             .await
             .unwrap();
-        browser("pair", Some(json!({"code":offer.code.unwrap()})))
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap();
+        browser(
+            "pair",
+            Some(json!({"code":offer.code.unwrap(),"browserKey":browser::offer().unwrap().1})),
+        )
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
         local.tick(&db).await;
         let claim = local.view(&db, None).await.unwrap().claim.unwrap();
         assert_eq!(claim, "tester@localhost.invalid");
+        let browser_id = local.view(&db, None).await.unwrap().verification.unwrap();
         let linked = local
             .act(
                 &db,
                 Action::Confirm {
+                    browser_id,
+                    starts: vec![],
+                    reports: false,
                     account: claim,
                     automatic: None,
                 },
@@ -1428,13 +1696,15 @@ mod tests {
             device: device.clone(),
             enabled,
         };
-        let report_key = local
+        let salt = local
             .act(&db, reporting(true))
             .await
             .unwrap()
-            .report_key
+            .workspace
+            .report_salt
             .unwrap();
         local.tick(&db).await;
+        let report_key = local.inner.lock().await.reports.key.clone().unwrap();
         let revealed: Value = read_json(browser("workspace", None).send().await.unwrap())
             .await
             .unwrap();
@@ -1447,16 +1717,16 @@ mod tests {
                 .unwrap();
         assert!(ciphertext.len() > 38);
         assert!(!ciphertext.contains("local-only-output"));
-        assert!(!revealed.to_string().contains(&report_key));
+        assert!(!revealed.to_string().contains(report_key.as_str()));
         assert!(!revealed.to_string().contains("local-only-output"));
         assert_eq!(
             local
                 .act(&db, reporting(true))
                 .await
                 .unwrap()
-                .report_key
-                .unwrap(),
-            report_key
+                .workspace
+                .report_salt,
+            Some(salt)
         );
         local.act(&db, Action::Pause).await.unwrap();
         assert!(local.act(&db, reporting(true)).await.is_err());
@@ -1543,12 +1813,15 @@ mod tests {
             .header("origin", ORIGIN)
             .header("X-Orchevia-Account", info["accountKey"].as_str().unwrap())
         };
-        browser("pair", Some(json!({"code":invite.code.unwrap()})))
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap();
+        browser(
+            "pair",
+            Some(json!({"code":invite.code.unwrap(),"browserKey":browser::offer().unwrap().1})),
+        )
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
         local.tick(&db).await;
         let account = local.view(&db, None).await.unwrap().claim.unwrap();
         assert_eq!(account, "tester@localhost.invalid");
@@ -1830,20 +2103,37 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            browser("pair", Some(json!({"code":invite.code.unwrap()})))
+            let (client_secret, client_point) = browser::offer().unwrap();
+            let response: Value = read_json(
+                browser(
+                    "pair",
+                    Some(json!({"code":invite.code.unwrap(),"browserKey":client_point})),
+                )
                 .send()
                 .await
                 .unwrap()
                 .error_for_status()
-                .unwrap();
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+            let client_pair = browser::pair(
+                client_secret,
+                response["desktopKey"].as_str().unwrap(),
+                response["id"].as_str().unwrap(),
+            )
+            .unwrap();
             pc.tick(storage).await;
             let offer = pc.inner.lock().await.pending.take().unwrap();
+            let paired = offer.browser.unwrap();
+            assert_eq!(client_pair.id, paired.id);
             let account = offer.claim.unwrap();
             let _: Value = post(&offer.key, "confirm", json!({"v":1,"account":account}))
                 .await
                 .unwrap();
             let mut state = connected::State {
                 device_id: offer.offer.id,
+                browser_id: Some(paired.id),
                 account,
                 ..Default::default()
             };
@@ -1861,6 +2151,7 @@ mod tests {
             let mut l = pc.inner.lock().await;
             l.update(storage, state).unwrap();
             l.active = Some(offer.key);
+            l.browser = Some(Arc::new(paired.secret));
             drop(l);
             pc.tick(storage).await;
             let status = pc.view(storage, None).await.unwrap();
@@ -1882,7 +2173,7 @@ mod tests {
             .drafts
             .iter()
             .any(|d| d.id == grant.id));
-        let key = local
+        local
             .act(
                 &db,
                 Action::Arm {
@@ -1890,15 +2181,16 @@ mod tests {
                 },
             )
             .await
-            .unwrap()
-            .control_key
             .unwrap();
+        let secret = local.inner.lock().await.browser.clone().unwrap();
+        let key = browser::derive(&secret, device, "manage").unwrap();
         local.tick(&db).await;
         let state: Value = read_json(browser("workspace", None).send().await.unwrap())
             .await
             .unwrap();
         assert!(
-            !state.to_string().contains("private details") && !state.to_string().contains(&key)
+            !state.to_string().contains("private details")
+                && !state.to_string().contains(secret.as_str())
         );
         let computer = state["computers"]
             .as_array()
@@ -1913,14 +2205,11 @@ mod tests {
             .as_str()
             .unwrap();
         let message = format!("orchevia-v1.{device}.{challenge}.pause.{target}.{version}");
-        let signature = hmac::sign(
-            &hmac::Key::new(hmac::HMAC_SHA256, key.as_bytes()),
-            message.as_bytes(),
-        )
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>();
+        let signature = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &key), message.as_bytes())
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
         let order = json!({"deviceId":device,"challenge":challenge,"action":"pause","target":target,"version":version,"signature":signature});
         browser("control", Some(order.clone()))
             .send()

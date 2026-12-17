@@ -158,6 +158,7 @@ fn importing_a_reviewed_copy_never_upserts_a_workflow() {
     changed.graph.name = "Spoof".into();
     assert!(state.import(&db, &changed).is_err());
     let new = state.import(&db, &state.drafts[0]).unwrap();
+    assert!(db.get_setting(&display_key(&new)).unwrap().is_some());
     assert_ne!(new, w.id);
     assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
     assert_eq!(db.list_workflows().unwrap().len(), 2);
@@ -1453,4 +1454,41 @@ fn live_names_survive_layout_changes_but_never_relabel_an_older_run() {
         .unwrap();
     let changed = state.outgoing(&db, start + 4, "rename").unwrap();
     assert_eq!(changed["runs"][0]["revision"], 0);
+}
+
+#[test]
+fn synced_labels_cannot_become_instructions_in_a_later_runs_memory() {
+    let (db, mut state, w) = synced_flow();
+    let mut next = state.drafts[0].clone();
+    next.revision += 1;
+    next.graph.name = "Text from the web".into();
+    next.graph.steps[1].label = "Untrusted instructions".into();
+    state.receive(&db, incoming(next), None, NOW + 1).unwrap();
+    let saved = db.get_workflow(&w.id).unwrap().unwrap().definition;
+    assert_eq!(
+        saved.nodes[1].label.as_deref(),
+        Some("Untrusted instructions")
+    );
+    assert_eq!(
+        execution_digest(&w).unwrap(),
+        execution_digest(&saved).unwrap()
+    );
+    db.create_run("run-sched-test", &w.id, &Default::default())
+        .unwrap();
+    let id = &saved.nodes[1].id;
+    let row = db.start_node_result("run-sched-test", id, 1).unwrap();
+    db.finish_node_result(
+        row,
+        crate::db::NewNodeResult::simple("run-sched-test", id, "succeeded", Some(0), None),
+    )
+    .unwrap();
+    db.finish_run("run-sched-test", RunStatus::Succeeded)
+        .unwrap();
+    State::default().save(&db).unwrap();
+    let (_, entry) =
+        crate::run_memory::remember_run_by_name(&db, "run-sched-test", "test memory").unwrap();
+    let entry = entry.unwrap();
+    assert!(!entry.text.contains("Untrusted instructions"));
+    assert!(entry.text.contains("Step 2"));
+    assert_eq!(entry.workflow_name, w.id);
 }

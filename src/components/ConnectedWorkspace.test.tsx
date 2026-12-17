@@ -48,7 +48,11 @@ async function pairedWorkspace(): Promise<Backend> {
   await backend.saveWorkflow(sample());
   await backend.workspaceAction({ type: 'start', name: 'My PC' });
   const { claim } = await backend.workspaceAction({ type: 'sync' });
-  await backend.workspaceAction({ type: 'confirm', account: claim ?? '' });
+  await backend.workspaceAction({
+    type: 'confirm',
+    browserId: '12345678abcdef90',
+    account: claim ?? '',
+  });
   return backend;
 }
 
@@ -295,10 +299,18 @@ it('requires a local confirmation, a current preview and at least one grant', as
   );
   await backend.workspaceAction({ type: 'start', name: 'My PC' });
   await expect(
-    backend.workspaceAction({ type: 'confirm', account: 'wrong' }),
+    backend.workspaceAction({
+      type: 'confirm',
+      browserId: '12345678abcdef90',
+      account: 'wrong',
+    }),
   ).rejects.toThrow('code');
   const { claim } = await backend.workspaceAction({ type: 'sync' });
-  await backend.workspaceAction({ type: 'confirm', account: claim ?? '' });
+  await backend.workspaceAction({
+    type: 'confirm',
+    browserId: '12345678abcdef90',
+    account: claim ?? '',
+  });
   await expect(
     backend.workspaceAction({
       type: 'share',
@@ -334,7 +346,11 @@ it('disarms queued checks on resume and allows progress alone for unsupported ou
   await backend.saveWorkflow(workflow);
   await backend.workspaceAction({ type: 'start', name: 'Monitor' });
   const { claim } = await backend.workspaceAction({ type: 'sync' });
-  await backend.workspaceAction({ type: 'confirm', account: claim ?? '' });
+  await backend.workspaceAction({
+    type: 'confirm',
+    browserId: '12345678abcdef90',
+    account: claim ?? '',
+  });
   await backend.workspaceAction({ type: 'pause' });
   const { fingerprint } = await backend.workspacePreview('flow');
   const selection = {
@@ -493,4 +509,57 @@ it('follows only the new permissions chosen for one workflow across edits and re
   expect(
     (await __setMockBackendForTests().workspaceAction({ type: 'status' })).connected,
   ).toBe(false);
+});
+
+it('keeps selected web starts and reports after reopening without enabling management', async () => {
+  const backend = __setMockBackendForTests();
+  const w = await backend.saveWorkflow(sample());
+  await backend.saveWorkflow({ ...sample(), id: 'unselected', name: 'Another workflow' });
+  await backend.workspaceAction({ type: 'start', name: 'Desktop' });
+  const pending = await backend.workspaceAction({ type: 'sync' });
+  const request = {
+    type: 'confirm' as const,
+    account: pending.claim ?? '',
+    browserId: pending.verification ?? '',
+    starts: [{ workflowId: w.id, updatedAt: w.updatedAt }],
+    reports: true,
+    automatic: {
+      scope: { workflows: true, runs: true, schedules: true, preferences: false },
+      only: null,
+    },
+  };
+  await expect(
+    backend.workspaceAction({ ...request, browserId: 'wrong' }),
+  ).rejects.toThrow('pairing');
+  await backend.workspaceAction(request);
+  await backend.workspaceAction({ type: 'sync' });
+  await backend.workspaceAction({ type: 'pause' });
+  await backend.workspaceAction({ type: 'resume' });
+  const restored = __setMockBackendForTests();
+  const status = await restored.workspaceAction({ type: 'status' });
+  expect(Object.keys(status.workspace.starts ?? {})).toEqual(['flow']);
+  expect(status.workspace.reports).toBe(true);
+  expect(status.controlUntil).toBeFalsy();
+  expect(status).not.toHaveProperty('reportKey');
+  const changed = sample();
+  changed.nodes[1]!.label = 'Renamed';
+  await restored.saveWorkflow(changed);
+  const renamed = await restored.workspaceAction({ type: 'sync' });
+  expect(renamed.workspace.starts).toHaveProperty('flow');
+  expect(
+    renamed.workspace.links.find((l) => l.localId === 'flow')?.graph.steps[1]?.label,
+  ).toBe('Renamed');
+  await restored.workspaceAction({
+    type: 'reports',
+    device: status.workspace.deviceId,
+    enabled: false,
+  });
+  const off = await restored.workspaceAction({
+    type: 'startAccess',
+    device: status.workspace.deviceId,
+    choice: request.starts[0]!,
+    enabled: false,
+  });
+  expect(off.workspace.starts).toEqual({});
+  expect(off.workspace.reportSalt).toBeNull();
 });

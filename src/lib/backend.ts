@@ -1128,7 +1128,7 @@ class MockBackend implements Backend {
       action,
       (id) => this.workspacePreview(id),
       (w) => this.saveWorkflow(w),
-      [...this.workflows.keys()],
+      [...this.workflows.values()],
     );
   }
   private preferences = new Map<string, Preference>();

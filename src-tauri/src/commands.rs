@@ -150,8 +150,10 @@ pub async fn save_workflow(
 }
 
 #[tauri::command]
-pub fn delete_workflow(state: State<AppState>, id: String) -> Result<bool, String> {
-    state.db.delete_workflow(&id).map_err(|e| e.to_string())
+pub async fn delete_workflow(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let deleted = state.db.delete_workflow(&id).map_err(|e| e.to_string())?;
+    state.connector.after_save(&state.db).await;
+    Ok(deleted)
 }
 
 #[tauri::command]

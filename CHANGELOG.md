@@ -12,14 +12,17 @@ All notable changes are recorded here, following
 
 - Choose automatic sync or specific workflows when pairing. Review shared
   outlines, sync appearance and transfer setup using a private recovery key.
-  Remote actions require a separate, expiring grant on selected workflows.
+  Allow one-click web starts for selected workflows across restarts.
+  Schedule controls, cancellations and approvals still need temporary access.
 - Reconnect paired computers automatically, including older pairings.
   Keep selected workflows up to date after edits unless sharing one version.
 - Keep successful runs and routine schedule starts out of notifications.
   Timing now combines live activity, durations and step links in one view.
 - Update linked workflow layouts in place. Compare changes, apply them to the
   current workflow or restore a previous version from history.
-- Share encrypted final reports with a separate read-only key.
+- Open shared encrypted reports automatically in the paired browser.
+  Compare numbers once on desktop and web. Existing users can pair a
+  browser without disconnecting or losing sync permissions.
 - Optional connected workspace preview in Settings for builds with a configured
   service. Choose which workflow outlines and run summaries to share, compare
   incoming drafts and save a separate copy. Only a locally approved decision
