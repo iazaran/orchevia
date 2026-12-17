@@ -126,7 +126,8 @@ it('pairs with progress off and distinguishes enabled, paused and suspended shar
   expect(row).toHaveTextContent('Progress on');
   await backend.saveWorkflow({ ...sample(), name: 'Edited locally' });
   await user.click(screen.getByRole('button', { name: 'Sync now' }));
-  expect(row).toHaveTextContent('Sharing suspended');
+  // Sync computes the new fingerprint asynchronously after the click.
+  await within(row).findByText(/Sharing suspended/);
   expect(progress).toHaveTextContent('Run progress is off');
 });
 
