@@ -2386,7 +2386,7 @@ export function WorkflowsView(): React.JSX.Element {
                   <div className="wf-card-name">
                     <bdi>{d.name}</bdi>
                   </div>
-                  <div className="wf-card-meta">Review online version {d.revision}</div>
+                  <div className="wf-card-meta">Online version {d.revision}</div>
                 </button>
               ))}
             </details>

@@ -697,7 +697,17 @@ export function ConnectedWorkspace(): React.JSX.Element {
   const selectedGrants = eligibleLinks
     .map((l) => l.grant.id + '.' + String(l.grant.revision))
     .filter((id) => remote.includes(id));
-  const current = data?.links.find((l) => l.grant.id === review?.id);
+  // The relay also returns our own uploads and drafts from other computers.
+  // A matching name alone cannot establish an earlier local version.
+  const comparison = (draft: SharedDraft): SharedLink | undefined =>
+    data?.links.find(
+      (link) =>
+        link.grant.id === draft.id &&
+        (link.conflict ||
+          (link.grant.revision > 0 && link.grant.revision < draft.revision)),
+    );
+  const current = review && comparison(review);
+  const draftTitle = current ? 'Review online changes' : 'Online draft';
   const previewShare = async (): Promise<void> => {
     setIssue('');
     setNote('');
@@ -1308,7 +1318,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
                     setReview(d);
                   }}
                 >
-                  Review changes
+                  {comparison(d) ? 'Review changes' : 'View draft'}
                 </button>
               </div>
             ))}
@@ -1428,18 +1438,14 @@ export function ConnectedWorkspace(): React.JSX.Element {
         </Modal>
       )}
       {review && (
-        <Modal
-          label="Review online draft"
-          onClose={close}
-          closeDisabled={busy}
-          maxWidth={860}
-        >
-          <h2 className="modal-title">Review online draft</h2>
+        <Modal label={draftTitle} onClose={close} closeDisabled={busy} maxWidth={860}>
+          <h2 className="modal-title">{draftTitle}</h2>
           <div className="modal-body">
             {message}
             <Notice variant="warn">
-              Online drafts can contain unsafe instructions. Only save changes you
-              understand. The copy has no local commands, profiles, paths or schedules.
+              Online drafts can contain unsafe instructions. Only save a copy if you
+              understand its contents. The copy has no local commands, profiles, paths or
+              schedules.
             </Notice>
             <div className="workspace-compare">
               {current && (

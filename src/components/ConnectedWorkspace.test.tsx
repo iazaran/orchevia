@@ -165,6 +165,40 @@ it('flags stale browser progress and clears the warning after a successful sync'
   expect(progress).toHaveTextContent('about every 5 seconds');
 });
 
+it('only offers review for a changed online version of the same shared draft', async () => {
+  const backend = await pairedWorkspace();
+  await backend.workspaceAction({
+    type: 'configure',
+    automatic: {
+      scope: { workflows: true, runs: true, schedules: false, preferences: false },
+      only: ['flow'],
+    },
+  });
+  const view = await backend.workspaceAction({ type: 'sync' });
+  const first = view.workspace.drafts[0]!;
+  const other = { ...first, id: 'another-computer', revision: 3 };
+  view.workspace.drafts.push(other);
+  const action = vi.spyOn(backend, 'workspaceAction').mockResolvedValue(view);
+  const user = userEvent.setup();
+  render(<ConnectedWorkspace />);
+  expect(await screen.findAllByRole('button', { name: 'View draft' })).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
+  const changed = structuredClone(view);
+  changed.workspace.drafts[0] = {
+    ...first,
+    revision: first.revision + 1,
+    graph: { ...first.graph, name: 'Edited online' },
+  };
+  changed.workspace.links[0]!.conflict = true;
+  action.mockResolvedValue(changed);
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(screen.getAllByRole('button', { name: 'View draft' })).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Review changes' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Review online changes' });
+  expect(within(dialog).getByText('Last shared from this computer')).toBeInTheDocument();
+  expect(within(dialog).getByText('Online version 2')).toBeInTheDocument();
+});
+
 it('shares only the explicitly previewed version and saves a separate copy', async () => {
   const backend = __setMockBackendForTests();
   await backend.saveWorkflow(sample());
@@ -198,7 +232,10 @@ it('shares only the explicitly previewed version and saves a separate copy', asy
   expect(await screen.findByRole('group', { name: fixture.name })).toHaveTextContent(
     'Progress off',
   );
-  await click('Review changes');
+  expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
+  await click('View draft');
+  expect(await screen.findByRole('dialog', { name: 'Online draft' })).toBeInTheDocument();
+  expect(screen.queryByText('Last shared from this computer')).toBeNull();
   await click('Save separate local copy');
   expect(await screen.findByText(/Saved a separate copy/)).toBeInTheDocument();
   expect(await backend.listWorkflows()).toHaveLength(initialCount + 1);
