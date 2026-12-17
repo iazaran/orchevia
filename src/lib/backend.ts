@@ -285,7 +285,7 @@ export interface Backend {
   ): Promise<Workflow>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
-  saveWorkflow(workflow: Workflow): Promise<StoredWorkflow>;
+  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow>;
   deleteWorkflow(id: string): Promise<boolean>;
   validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
   detectTools(): Promise<ToolStatus[]>;
@@ -565,8 +565,8 @@ class TauriBackend implements Backend {
   getWorkflow(id: string): Promise<StoredWorkflow | null> {
     return this.invoke('get_workflow', { id });
   }
-  saveWorkflow(workflow: Workflow): Promise<StoredWorkflow> {
-    return this.invoke('save_workflow', { workflow });
+  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow> {
+    return this.invoke('save_workflow', { workflow, expectedUpdatedAt });
   }
   deleteWorkflow(id: string): Promise<boolean> {
     return this.invoke('delete_workflow', { id });
@@ -1338,9 +1338,20 @@ class MockBackend implements Backend {
     return this.workflows.get(id) ?? null;
   }
 
-  async saveWorkflow(workflow: Workflow): Promise<StoredWorkflow> {
-    const now = new Date().toISOString();
+  async saveWorkflow(
+    workflow: Workflow,
+    expectedUpdatedAt?: string,
+  ): Promise<StoredWorkflow> {
     const existing = this.workflows.get(workflow.id);
+    if (expectedUpdatedAt && existing?.updatedAt !== expectedUpdatedAt)
+      throw new Error(
+        'A newer workflow was saved. Reload it or keep your edits as a separate copy.',
+      );
+    if (existing && JSON.stringify(existing.definition) === JSON.stringify(workflow))
+      return existing;
+    const now = new Date(
+      Math.max(Date.now(), existing ? Date.parse(existing.updatedAt) + 1 : 0),
+    ).toISOString();
     const stored: StoredWorkflow = {
       id: workflow.id,
       name: workflow.name,

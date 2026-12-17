@@ -16,7 +16,10 @@ All notable changes are recorded here, following
 - Reconnect paired computers automatically, including older pairings.
   Keep selected workflows up to date after edits unless sharing one version.
 - Keep successful runs and routine schedule starts out of notifications.
-  Activity and Timing links retain keyboard focus without underlining step names.
+  Timing now combines live activity, durations and step links in one view.
+- Update linked workflow layouts in place. Compare changes, apply them to the
+  current workflow or restore a previous version from history.
+- Share encrypted final reports with a separate read-only key.
 - Optional connected workspace preview in Settings for builds with a configured
   service. Choose which workflow outlines and run summaries to share, compare
   incoming drafts and save a separate copy. Only a locally approved decision

@@ -54,11 +54,19 @@ export type WorkspaceAction =
   | { type: 'confirm'; account: string; automatic?: Automatic }
   | { type: 'configure'; automatic: Automatic; expectedDevice?: string }
   | { type: 'arm'; grants: string[] }
+  | { type: 'reports'; device: string; enabled: boolean }
   | { type: 'disarm' }
   | { type: 'backup'; workflowIds: string[] }
   | { type: 'restore'; code: string }
   | { type: 'share'; selection: ShareSelection; follow?: boolean }
   | { type: 'unshare' | 'follow'; workflowId: string }
+  | {
+      type: 'applyVersion';
+      draft: SharedDraft;
+      fingerprint: string;
+      latest: number;
+      restore: boolean;
+    }
   | { type: 'import'; draft: SharedDraft };
 export interface SharePreview {
   fingerprint: string;
@@ -82,6 +90,7 @@ export interface SharedLink {
   priorVersions?: string[];
 }
 export interface WorkspaceView {
+  reportKey?: string | null;
   controlKey?: string | null;
   recoveryKey?: string | null;
   backupUnconfirmed?: boolean;
@@ -94,6 +103,9 @@ export interface WorkspaceView {
   claim: string | null;
   workspace: {
     automatic?: Automatic | null;
+    history?: SharedDraft[];
+    reports?: boolean;
+    applied?: number;
     followed?: Record<string, SyncScope>;
     paused?: boolean;
     exceptions?: string[];
@@ -630,6 +642,10 @@ export class MockWorkspace {
           data.lastSync = Date.now();
         }
         break;
+      case 'reports':
+        throw new Error('Report keys need a connected desktop.');
+      case 'applyVersion':
+        throw new Error('Apply to a saved workflow in the connected desktop app.');
       case 'import':
         if (
           a.draft.deleted ||

@@ -41,7 +41,13 @@ function syncDelayed(view: WorkspaceView | null, now: number): boolean {
 }
 
 function showConnection(view: WorkspaceView): void {
-  const { deviceId, account, lastSync } = view.workspace;
+  const { deviceId, account, lastSync, applied } = view.workspace;
+  const store = useAppStore.getState();
+  if (applied && store.workspaceSummary?.applied !== applied) {
+    void store
+      .refreshWorkflows()
+      .catch((error: unknown) => useAppStore.setState({ error: errorMessage(error) }));
+  }
   const status = connectionLabel(view, syncDelayed(view, Date.now()));
   useAppStore.setState({
     workspaceSummary:
@@ -53,6 +59,7 @@ function showConnection(view: WorkspaceView): void {
             view.connected
               ? { legacyDevice: deviceId }
               : {}),
+            applied: applied ?? 0,
             online: deviceId
               ? view.workspace.drafts
                   .filter(
@@ -339,6 +346,32 @@ function progressHint(view: WorkspaceView, delayed: boolean): string {
   return 'Keep Orchevia open. It sends progress for new runs about every 5 seconds. Short runs may first appear as completed.';
 }
 
+function describeChanges(before: SharedGraph, after: SharedGraph): string {
+  const edits: string[] = [];
+  if (before.name !== after.name) edits.push('Workflow renamed');
+  const old = new Map(before.steps.map((s) => [s.id, s]));
+  for (const next of after.steps) {
+    const prev = old.get(next.id);
+    if (!prev) edits.push('Added ' + next.label);
+    else {
+      if (prev.label !== next.label) edits.push(prev.label + ' renamed to ' + next.label);
+      if (prev.x !== next.x || prev.y !== next.y) edits.push('Moved ' + next.label);
+      if (
+        prev.kind !== next.kind ||
+        JSON.stringify(prev.condition) !== JSON.stringify(next.condition)
+      )
+        edits.push('Changed ' + next.label);
+    }
+    old.delete(next.id);
+  }
+  for (const step of old.values()) edits.push('Removed ' + step.label);
+  if (JSON.stringify(before.edges) !== JSON.stringify(after.edges))
+    edits.push('Connections changed');
+  if (JSON.stringify(before.inputs) !== JSON.stringify(after.inputs))
+    edits.push('Input choices changed');
+  return edits.join(' · ') || 'The shared fields match.';
+}
+
 function Outline({
   graph,
   title,
@@ -539,7 +572,8 @@ function SyncChoices({
       )}
       <p className="field-hint">
         Sharing resumes when you reopen Orchevia unless paused. Up to 24 workflows and 64
-        schedules per computer. Online edits stay separate for review.
+        schedules per computer. Online names, labels and positions sync automatically.
+        Check tool routing changes on desktop.
       </p>
     </fieldset>
   );
@@ -556,6 +590,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
   const [recovery, setRecovery] = useState('');
   const [restoreCode, setRestoreCode] = useState('');
   const [controlKey, setControlKey] = useState('');
+  const [reportKey, setReportKey] = useState('');
   const [editing, setEditing] = useState(false);
   const [view, setView] = useState<WorkspaceView | null>(null);
   const [checkedAt, setCheckedAt] = useState(0);
@@ -565,7 +600,12 @@ export function ConnectedWorkspace(): React.JSX.Element {
   const [name, setName] = useState('My computer');
   const [workflowId, setId] = useState('');
   const [preview, setPreview] = useState<SharePreview | null>(null);
-  const [review, setReview] = useState<SharedDraft | null>(null);
+  const [selection, setReview] = useState<{
+    draft: SharedDraft;
+    latest: number;
+    fingerprint: string | undefined;
+  } | null>(null);
+  const review = selection?.draft;
   const [edit, setEdit] = useState(false);
   const [watch, setWatch] = useState(false);
   const [follow, setFollow] = useState(true);
@@ -588,7 +628,13 @@ export function ConnectedWorkspace(): React.JSX.Element {
         const selected = result.workspace.drafts.find(
           (d) => d.id === pending && !d.deleted,
         );
-        if (selected) setReview(selected);
+        if (selected)
+          setReview({
+            draft: selected,
+            latest: selected.revision,
+            fingerprint: result.workspace.links.find((l) => l.grant.id === selected.id)
+              ?.fingerprint,
+          });
         else setIssue('This draft is no longer available.');
       }
       if (result.recoveryKey) {
@@ -614,11 +660,21 @@ export function ConnectedWorkspace(): React.JSX.Element {
           store.refreshAutomations(),
         ]);
       }
+      if (result.reportKey) setReportKey(result.reportKey);
+      else if (!result.connected || !result.workspace.reports) setReportKey('');
       if (result.controlKey) setControlKey(result.controlKey);
       else if (!result.controlUntil) setControlKey('');
       if (action.type === 'disconnect') setRemote([]);
       showConnection(result);
       setCheckedAt(Date.now());
+      if (action.type === 'applyVersion') {
+        setReview(null);
+        setNote(
+          action.draft.revision < action.latest
+            ? 'Restored this version. The next sync will publish it as a new version.'
+            : 'Updated the current workflow. Your local tool settings were kept for matching steps.',
+        );
+      }
       if (result.imported) {
         setReview(null);
         await useAppStore.getState().refreshWorkflows();
@@ -706,8 +762,41 @@ export function ConnectedWorkspace(): React.JSX.Element {
         (link.conflict ||
           (link.grant.revision > 0 && link.grant.revision < draft.revision)),
     );
-  const current = review && comparison(review);
-  const draftTitle = current ? 'Review online changes' : 'Online draft';
+  const latestDraft = data?.drafts.find((d) => d.id === review?.id && !d.deleted);
+  const retained = data?.history?.filter((d) => d.id === review?.id) ?? [];
+  const historical = !!selection && selection.draft.revision < selection.latest;
+  const changedDuringReview =
+    selection &&
+    (selection.latest !== latestDraft?.revision ||
+      selection.fingerprint !==
+        data?.links.find((l) => l.grant.id === selection.draft.id)?.fingerprint);
+  const current =
+    review &&
+    (historical ? data?.links.find((l) => l.grant.id === review.id) : comparison(review));
+  const draftTitle = historical
+    ? 'Version history'
+    : current
+      ? 'Review online changes'
+      : 'Online draft';
+  const canApply =
+    !changedDuringReview &&
+    current &&
+    current.grant.canEdit &&
+    !current.suspended &&
+    !current.pending &&
+    view?.connected &&
+    data?.allowed?.workflows !== false;
+  const applyVersion = async (): Promise<void> => {
+    if (!selection || !review || !current || !latestDraft || !canApply) return;
+    const accepted = await run({
+      type: 'applyVersion',
+      draft: review,
+      fingerprint: current.fingerprint,
+      latest: selection.latest,
+      restore: historical,
+    });
+    if (accepted?.connected) await run({ type: 'sync' });
+  };
   const previewShare = async (): Promise<void> => {
     setIssue('');
     setNote('');
@@ -1111,6 +1200,64 @@ export function ConnectedWorkspace(): React.JSX.Element {
               </div>
             </details>
           )}
+          {(view.connected || data.reports) && !simulation && (
+            <details className="workspace-group">
+              <summary>Encrypted reports · {data.reports ? 'Enabled' : 'Off'}</summary>
+              <p>
+                Include the final output from successful shared runs, including recent
+                runs. It may contain private text or command output. Reports are encrypted
+                before upload. Intermediate logs and error streams stay local.
+              </p>
+              <p className="field-hint">
+                Keep the separate report key private. Enter it only on the trusted
+                website. Reports over 48 KB are shortened. Older runs may fall outside the
+                sync limit. Stopping removes shared reports on the next successful sync.
+              </p>
+              <div className="settings-row">
+                <button
+                  className="btn"
+                  disabled={busy || !view.connected}
+                  onClick={() =>
+                    void run({
+                      type: 'reports',
+                      device: data.deviceId,
+                      enabled: true,
+                    }).then((v) => {
+                      if (v?.connected) void run({ type: 'sync' });
+                    })
+                  }
+                >
+                  {data.reports ? 'Show report key' : 'Share encrypted reports'}
+                </button>
+                {data.reports && (
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      void run({
+                        type: 'reports',
+                        device: data.deviceId,
+                        enabled: false,
+                      }).then((v) => {
+                        if (v?.connected) void run({ type: 'sync' });
+                      })
+                    }
+                  >
+                    Stop sharing reports
+                  </button>
+                )}
+              </div>
+              {reportKey && (
+                <div className="settings-row">
+                  <code>{reportKey}</code>
+                  <CopyButton text={reportKey} label="Copy report key" />
+                  <button className="btn" onClick={() => setReportKey('')}>
+                    Hide key
+                  </button>
+                </div>
+              )}
+            </details>
+          )}
           {view.connected && !simulation && !view.controlsAvailable && (
             <p className="field-hint">
               Remote controls are unavailable. Enable automatic sync for outlines and
@@ -1150,10 +1297,11 @@ export function ConnectedWorkspace(): React.JSX.Element {
               ) : (
                 <>
                   <p>
-                    For 12 hours, allow a browser with your control key to run these saved
-                    versions with defaults, cancel runs, decide approvals and manage
+                    For 12 hours, allow a browser with your control key to run these
+                    workflows with defaults, cancel runs, decide approvals and manage
                     shared schedules. These actions use your local tools and may incur
-                    costs. Select only workflows you trust.
+                    costs. Select only workflows you trust. Layout and label edits keep
+                    access. Changes to executable steps need a new grant.
                   </p>
                   <p className="field-hint">
                     Workflows need both an outline and progress. Sync them before enabling
@@ -1315,7 +1463,12 @@ export function ConnectedWorkspace(): React.JSX.Element {
                   disabled={busy}
                   onClick={() => {
                     setIssue('');
-                    setReview(d);
+                    setReview({
+                      draft: d,
+                      latest: d.revision,
+                      fingerprint: data.links.find((l) => l.grant.id === d.id)
+                        ?.fingerprint,
+                    });
                   }}
                 >
                   {comparison(d) ? 'Review changes' : 'View draft'}
@@ -1442,11 +1595,57 @@ export function ConnectedWorkspace(): React.JSX.Element {
           <h2 className="modal-title">{draftTitle}</h2>
           <div className="modal-body">
             {message}
-            <Notice variant="warn">
-              Online drafts can contain unsafe instructions. Only save a copy if you
-              understand its contents. The copy has no local commands, profiles, paths or
-              schedules.
-            </Notice>
+            {latestDraft && retained.length > 0 && (
+              <label className="settings-row">
+                Version history
+                <select
+                  className="select"
+                  disabled={busy}
+                  value={review.revision}
+                  onChange={(e) => {
+                    const selected = [latestDraft, ...retained].find(
+                      (d) => d.revision === Number(e.currentTarget.value),
+                    );
+                    if (selected)
+                      setReview({
+                        draft: selected,
+                        latest: latestDraft.revision,
+                        fingerprint: data?.links.find((l) => l.grant.id === selected.id)
+                          ?.fingerprint,
+                      });
+                  }}
+                >
+                  {[latestDraft, ...retained].map((d) => (
+                    <option key={d.revision} value={d.revision}>
+                      Version {d.revision} ·{' '}
+                      {formatTime(new Date(d.updatedAt).toISOString())}
+                      {d === latestDraft ? ' · Latest' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {current && (
+              <p className="field-hint">{describeChanges(current.graph, review.graph)}</p>
+            )}
+            {changedDuringReview ? (
+              <Notice inline variant="warn">
+                This workflow changed. Reopen the comparison before applying a version.
+              </Notice>
+            ) : canApply ? (
+              <Notice inline variant="warn">
+                {historical
+                  ? 'Restore the saved version, including its earlier local tool settings when available. This publishes a new version. '
+                  : 'Matching steps keep their local settings. '}
+                This updates the current workflow used by schedules. Check routes and
+                approvals before applying.
+              </Notice>
+            ) : (
+              <p className="field-hint">
+                A separate copy contains the outline only. Configure its tools, paths and
+                schedules on desktop.
+              </p>
+            )}
             <div className="workspace-compare">
               {current && (
                 <Outline title="Last shared from this computer" graph={current.graph} />
@@ -1462,12 +1661,21 @@ export function ConnectedWorkspace(): React.JSX.Element {
               Cancel
             </button>
             <button
-              className="btn btn-primary"
-              disabled={busy}
+              className={canApply ? 'btn' : 'btn btn-primary'}
+              disabled={busy || historical}
               onClick={send({ type: 'import', draft: review })}
             >
               Save separate local copy
             </button>
+            {canApply && (
+              <button
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() => void applyVersion()}
+              >
+                {historical ? 'Restore this version' : 'Apply to current workflow'}
+              </button>
+            )}
           </div>
         </Modal>
       )}

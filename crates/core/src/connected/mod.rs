@@ -5,7 +5,7 @@ mod setup;
 mod sync;
 use crate::{db::SqliteDb, workflow::Workflow};
 use chrono::Utc;
-pub use graph::{digest, identifier, safe_text, Graph};
+pub use graph::{digest, execution_digest, identifier, safe_text, Graph};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -68,6 +68,8 @@ pub struct Link {
     #[serde(default)]
     prior_versions: Vec<String>,
     #[serde(default)]
+    node_ids: Vec<String>,
+    #[serde(default)]
     relinking: bool,
     #[serde(default)]
     outline_removed: bool,
@@ -79,6 +81,96 @@ impl Link {
         self.grant.can_check = false;
         self.grant.can_watch = false;
         self.grant.can_edit = false;
+    }
+    /// Older clients marked even a move as a conflict. Only upgrade an
+    /// already-seen layout when the local copy predates sharing. Never
+    /// treat an upload collision or an edited local copy as a plain move.
+    fn legacy_layout(&self, db: &SqliteDb, draft: &Draft) -> Option<Draft> {
+        if !self.node_ids.is_empty()
+            || self.relinking
+            || self.shared_at <= 0
+            || self.grant.revision != 1
+            || self.graph.steps.len() != draft.graph.steps.len()
+        {
+            return None;
+        }
+        let mut layout = self.graph.clone();
+        for (step, next) in layout.steps.iter_mut().zip(&draft.graph.steps) {
+            step.x = next.x;
+            step.y = next.y;
+        }
+        if layout != draft.graph
+            || db
+                .get_workflow(&self.local_id)
+                .ok()??
+                .updated_at
+                .timestamp_millis()
+                > self.shared_at
+        {
+            return None;
+        }
+        Some(Draft {
+            id: self.grant.id.clone(),
+            revision: self.grant.revision,
+            updated_at: self.shared_at,
+            deleted: false,
+            graph: self.graph.clone(),
+        })
+    }
+
+    fn updated_workflow(
+        &mut self,
+        db: &SqliteDb,
+        draft: &Draft,
+        explicit: bool,
+        restore: bool,
+    ) -> Result<(String, Workflow)> {
+        let current = db
+            .get_workflow(&self.local_id)
+            .map_err(storage)?
+            .ok_or("Workflow no longer available.")?
+            .definition;
+        if digest(&current)? != self.fingerprint {
+            return Err("Local changes arrived. Sync before accepting a different version.".into());
+        }
+        let saved = if restore {
+            let conn = db.connection().map_err(storage)?;
+            initialize(&conn)?;
+            conn.query_row("SELECT definition FROM workspace_versions WHERE workflow_id=? AND share=? AND revision=? AND graph_hash=?",
+                params![self.local_id,draft.id,draft.revision,digest(&draft.graph)?],|r|r.get::<_,String>(0)).optional().map_err(storage)?
+        } else {
+            None
+        };
+        let updated = if let Some(raw) = saved {
+            let w = Workflow::from_json(&raw).map_err(storage)?;
+            if w.id != self.local_id {
+                return Err("Version belongs to a different workflow.".into());
+            }
+            w
+        } else {
+            draft.graph.update_local(&self.graph, &current, explicit)?
+        };
+        if explicit
+            && crate::workflow::validate_workflow(&updated)
+                .iter()
+                .any(|issue| issue.severity == crate::workflow::ValidationSeverity::Error)
+        {
+            return Err("This version needs configuration. Save a separate copy and fix the flagged steps before replacing the workflow.".into());
+        }
+        self.node_ids = updated.nodes.iter().map(|n| n.id.clone()).collect();
+        let new_hash = digest(&updated)?;
+        let previous = std::mem::replace(&mut self.fingerprint, new_hash);
+        if self.grant.can_watch && self.fingerprint != previous {
+            self.prior_versions.insert(0, previous.clone());
+            self.prior_versions.truncate(16);
+        }
+        self.graph = draft.graph.clone();
+        self.grant.can_check = false;
+        self.grant.revision = draft.revision;
+        self.pending = restore;
+        self.conflict = false;
+        self.relinking = false;
+        Ok((previous, updated))
     }
     fn can_upload(&self) -> bool {
         self.pending
@@ -94,6 +186,13 @@ pub struct State {
     pub account: String,
     pub links: Vec<Link>,
     pub drafts: Vec<Draft>,
+    /// Four preceding shared outlines, plus the current version in drafts.
+    #[serde(default)]
+    pub history: Vec<Draft>,
+    #[serde(default)]
+    pub applied: u64,
+    #[serde(default)]
+    pub reports: bool,
     pub last_sync: Option<i64>,
     pub receipts: Vec<Receipt>,
     #[serde(default)]
@@ -154,12 +253,32 @@ pub struct Selection {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preview {
+    #[serde(skip)]
+    node_ids: Vec<String>,
     pub fingerprint: String,
     pub graph: Graph,
     pub eligible: bool,
     pub outline_available: bool,
     pub reason: Option<String>,
 }
+fn step_aliases(ids: &[String], previous: Option<&Link>) -> Vec<String> {
+    ids.iter()
+        .map(|local| {
+            previous
+                .and_then(|old| {
+                    old.node_ids
+                        .iter()
+                        .position(|id| id == local)
+                        .and_then(|i| old.graph.steps.get(i))
+                })
+                .map_or_else(
+                    || Uuid::new_v4().simple().to_string(),
+                    |step| step.id.clone(),
+                )
+        })
+        .collect()
+}
+
 fn progress_only(name: String) -> Graph {
     Graph {
         name,
@@ -181,6 +300,7 @@ pub fn preview(db: &SqliteDb, id: &str) -> Result<Preview> {
     };
     let outline_available = reason.is_none();
     Ok(Preview {
+        node_ids: w.nodes.iter().map(|n| n.id.clone()).collect(),
         reason,
         fingerprint: digest(&w)?,
         outline_available,
@@ -190,6 +310,7 @@ pub fn preview(db: &SqliteDb, id: &str) -> Result<Preview> {
 }
 fn initialize(conn: &rusqlite::Connection) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS paired_workspace(singleton INTEGER PRIMARY KEY CHECK(singleton=1),state TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS workspace_versions(workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,share TEXT NOT NULL,revision INTEGER NOT NULL,graph_hash TEXT NOT NULL,definition TEXT NOT NULL,PRIMARY KEY(workflow_id,share,revision));
  CREATE TABLE IF NOT EXISTS workspace_checks(id TEXT PRIMARY KEY, nonce TEXT UNIQUE NOT NULL, approved_at INTEGER NOT NULL, snapshot TEXT NOT NULL, receipt TEXT NOT NULL);").map_err(storage)
 }
 impl State {
@@ -257,11 +378,16 @@ impl State {
         identifier(&id).then_some(id)
     }
     pub fn save(&self, db: &SqliteDb) -> Result<()> {
+        self.save_changes(db, &[])
+    }
+    fn save_changes(&self, db: &SqliteDb, changes: &[(String, Workflow)]) -> Result<()> {
         let mut conn = db.connection().map_err(storage)?;
         initialize(&conn)?;
         if self.device_id.is_empty() {
             let tx = conn.transaction().map_err(storage)?;
             tx.execute("DELETE FROM paired_workspace", [])
+                .map_err(storage)?;
+            tx.execute("DELETE FROM workspace_versions", [])
                 .map_err(storage)?;
             tx.execute("DELETE FROM workspace_checks", [])
                 .map_err(storage)?;
@@ -269,6 +395,30 @@ impl State {
         } else {
             let encoded = serde_json::to_string(self).map_err(storage)?;
             let tx = conn.transaction().map_err(storage)?;
+            // The local definition and its acknowledged online revision
+            // must advance together, even if the application is restarted.
+            for (before, w) in changes {
+                let raw: String = tx
+                    .query_row(
+                        "SELECT definition FROM workflows WHERE id=?",
+                        [&w.id],
+                        |r| r.get(0),
+                    )
+                    .map_err(storage)?;
+                let current = Workflow::from_json(&raw).map_err(storage)?;
+                if digest(&current)? != *before {
+                    return Err("Local changes arrived. Compare the latest versions.".into());
+                }
+                let definition = serde_json::to_string(w).map_err(storage)?;
+                tx.execute(
+                    "UPDATE workflows SET name=?,definition=?,updated_at=? WHERE id=?",
+                    params![w.name, definition, Utc::now().to_rfc3339(), w.id],
+                )
+                .map_err(storage)?;
+            }
+            // Keep private, executable history in SQLite only. Never serialize
+            // these snapshots into a workspace view, export or sync request.
+            tx.execute("DELETE FROM workspace_versions WHERE share NOT IN (SELECT json_extract(value,'$.grant.id') FROM json_each(?,'$.links'))",[&encoded]).map_err(storage)?;
             // Keep only an opaque pointer to an acknowledged draft, never a grant,
             // pairing secret or workflow body. Re-pairing still requires consent.
             for link in &self.links {
@@ -278,6 +428,27 @@ impl State {
                     && !link.conflict
                     && !link.suspended
                 {
+                    let raw:Option<String>=tx.query_row("SELECT definition FROM workflows WHERE id=? AND NOT EXISTS(SELECT 1 FROM workspace_versions WHERE workflow_id=? AND share=? AND revision=?)",
+                        params![link.local_id,link.local_id,link.grant.id,link.grant.revision],|r|r.get(0)).optional().map_err(storage)?;
+                    if let Some(raw) = raw {
+                        if Workflow::from_json(&raw)
+                            .ok()
+                            .is_some_and(|w| digest(&w).as_ref() == Ok(&link.fingerprint))
+                        {
+                            tx.execute(
+                                "INSERT OR IGNORE INTO workspace_versions VALUES(?,?,?,?,?)",
+                                params![
+                                    link.local_id,
+                                    link.grant.id,
+                                    link.grant.revision,
+                                    digest(&link.graph)?,
+                                    raw
+                                ],
+                            )
+                            .map_err(storage)?;
+                            tx.execute("DELETE FROM workspace_versions WHERE workflow_id=?1 AND share=?2 AND revision NOT IN (SELECT revision FROM workspace_versions WHERE workflow_id=?1 AND share=?2 ORDER BY revision DESC LIMIT 5)",params![link.local_id,link.grant.id]).map_err(storage)?;
+                        }
+                    }
                     let key = self.draft_key(&link.local_id)?;
                     let pointer = serde_json::to_string(&(&link.grant.id, link.grant.revision))
                         .map_err(storage)?;
@@ -412,7 +583,11 @@ impl State {
         }
         // A status-only grant never includes workflow structure or input choices.
         let graph = if selection.can_edit || selection.can_check {
-            p.graph
+            let mut graph = p.graph;
+            if grant.revision > 0 {
+                graph.aliases(step_aliases(&p.node_ids, previous))?;
+            }
+            graph
         } else {
             progress_only(p.graph.name)
         };
@@ -432,6 +607,7 @@ impl State {
             suspended: false,
             shared_at,
             prior_versions: vec![],
+            node_ids: p.node_ids,
             relinking: pending && relinking,
             outline_removed: false,
             expires: now + 30 * 60_000,
@@ -465,7 +641,11 @@ impl State {
                 .as_ref()
                 != Some(&l.fingerprint)
             {
-                l.suspend();
+                // A conflict can be compared again after the local editor
+                // fixes unsupported fields. Never upload an unmatched outline.
+                if !l.conflict {
+                    l.suspend();
+                }
                 continue;
             }
             if !l.pending || self.allowed.is_some_and(|a| !a.workflows) {
@@ -476,6 +656,7 @@ impl State {
             }
         }
         let mut runs = vec![];
+        let mut step_offsets = vec![];
         if !watched.is_empty() {
             use crate::db::RunStatus;
             const MAX_RUNS: usize = 16;
@@ -501,7 +682,14 @@ impl State {
                     continue;
                 }
                 let mut steps = Vec::new();
-                for (node_id, status, duration) in db.workspace_step_stamps(&id).map_err(storage)? {
+                let mut offsets = Vec::new();
+                for crate::db::StepStamp {
+                    node_id,
+                    status,
+                    duration,
+                    start,
+                } in db.workspace_step_stamps(&id).map_err(storage)?
+                {
                     if let Some(pos) = w.nodes.iter().position(|n| n.id == node_id) {
                         if !matches!(
                             status.as_str(),
@@ -518,13 +706,21 @@ impl State {
                         ) {
                             continue;
                         }
+                        offsets.push(start.and_then(|s| {
+                            u64::try_from(s.timestamp_millis() - run.started_at.timestamp_millis())
+                                .ok()
+                        }));
                         steps.push(json!({"label":format!("Step {}",pos+1),"status":status,"durationMs":duration}));
                     }
                 }
                 steps.reverse();
                 // Zero always renders numbered steps. Never relabel history
                 // using the new draft or grant controls for a past version.
-                let revision = if current { l.grant.revision } else { 0 };
+                let revision = if current && !l.conflict {
+                    l.grant.revision
+                } else {
+                    0
+                };
                 let mut item = json!({"shareId":l.grant.id,"revision":revision,"id":digest(&(&self.device_id,&id))?,"name":l.graph.name,"startedAt":run.started_at.timestamp_millis(),"status":run.status,"steps":steps});
                 if let Some(end) = run.finished_at {
                     item["finishedAt"] = json!(end.timestamp_millis())
@@ -533,7 +729,10 @@ impl State {
                 // recent eligible finish so the browser sees its outcome.
                 if runs.len() == MAX_RUNS {
                     runs.pop();
+                    step_offsets.pop();
                 }
+                offsets.reverse();
+                step_offsets.push(offsets);
                 runs.push(item);
                 if !active && runs.len() == MAX_RUNS {
                     break;
@@ -561,6 +760,11 @@ impl State {
             runs.clear();
         }
         let mut result = json!({"v":1,"failureRoutes":true,"nonce":nonce,"shares":grants,"runs":runs,"receipts":self.receipts});
+        // Keep offsets separate so an older relay can still accept the
+        // original strict RunSummary shape. Never send them for withheld runs.
+        if allowed.runs && !step_offsets.is_empty() {
+            result["stepOffsets"] = json!(step_offsets);
+        }
         self.skipped_schedules = 0;
         if let Some(scope) = self.sync_scope() {
             result["scope"] = json!(scope);
@@ -573,6 +777,49 @@ impl State {
             }
         }
         Ok(result)
+    }
+    /// Only terminal runs already in this exact, consented progress batch.
+    /// The map stays on desktop. The wire ID is opaque to the website.
+    pub fn report_runs(&self, db: &SqliteDb, payload: &Value) -> Result<Vec<(String, String)>> {
+        if !self.reports || self.paused || self.allowed.is_some_and(|a| !a.runs) {
+            return Ok(vec![]);
+        }
+        let ids: Vec<_> = self
+            .links
+            .iter()
+            .filter(|l| l.grant.can_watch && !l.suspended)
+            .map(|l| l.local_id.as_str())
+            .collect();
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut result = vec![];
+        for (id, _, run) in db.workspace_run_stamps(&ids).map_err(storage)? {
+            if run.finished_at.is_none() || run.status != crate::db::RunStatus::Succeeded {
+                continue;
+            }
+            let opaque = digest(&(&self.device_id, &id))?;
+            if payload["runs"].as_array().is_some_and(|runs| {
+                runs.iter()
+                    .any(|r| r["id"] == opaque && r["finishedAt"].is_number())
+            }) {
+                result.push((opaque, id));
+            }
+        }
+        Ok(result)
+    }
+    /// The poll can upload only one queued workflow. A second pending
+    /// local save may already be behind an online edit in the same batch.
+    pub fn needs_comparison(&self, local_id: &str) -> bool {
+        self.links.iter().any(|l| {
+            l.local_id == local_id
+                && l.grant.can_edit
+                && self.drafts.iter().any(|d| {
+                    !d.deleted
+                        && d.id == l.grant.id
+                        && (l.conflict || d.revision > l.grant.revision)
+                })
+        })
     }
     pub fn pending(&self) -> Option<(&Link, Value)> {
         if self.allowed.is_some_and(|s| !s.workflows) {
@@ -652,7 +899,70 @@ impl State {
                 }
             }
         }
+        let mut changes = Vec::new();
+        for d in &response.drafts {
+            if d.deleted {
+                continue;
+            }
+            if let Some(old) = self
+                .drafts
+                .iter()
+                .find(|x| x.id == d.id && !x.deleted && x.revision < d.revision)
+            {
+                self.history
+                    .retain(|v| v.id != old.id || v.revision != old.revision);
+                self.history.insert(0, old.clone());
+            }
+            let mut count = 0;
+            self.history.retain(|v| {
+                if v.id != d.id {
+                    return true;
+                }
+                count += 1;
+                count < 5 && v.revision < d.revision
+            });
+        }
+        self.history
+            .retain(|v| response.drafts.iter().any(|d| !d.deleted && d.id == v.id));
         for link in &mut self.links {
+            let follows = self
+                .followed
+                .get(&link.local_id)
+                .is_some_and(|s| s.workflows)
+                || self.automatic.as_ref().is_some_and(|o| {
+                    o.scope.workflows
+                        && o.includes(&link.local_id)
+                        && !self.exceptions.contains(&link.local_id)
+                });
+            if follows
+                && !self.paused
+                && self.allowed.is_none_or(|s| s.workflows)
+                && !link.suspended
+                && !link.pending
+                && link.grant.can_edit
+                && link.grant.revision > 0
+            {
+                if let Some(new) = response.drafts.iter().find(|d| {
+                    !d.deleted && d.id == link.grant.id && d.revision > link.grant.revision
+                }) {
+                    let prior = if link.conflict && self.drafts.contains(new) {
+                        link.legacy_layout(db, new)
+                    } else {
+                        None
+                    };
+                    if !link.conflict || prior.is_some() {
+                        if let Ok(change) = link.updated_workflow(db, new, false, false) {
+                            if let Some(old) = prior {
+                                self.history
+                                    .retain(|v| v.id != old.id || v.revision != old.revision);
+                                self.history.insert(0, old);
+                            }
+                            changes.push(change);
+                            self.applied = self.applied.wrapping_add(1);
+                        }
+                    }
+                }
+            }
             if !link.suspended
                 && link.grant.revision > 0
                 && !link.pending
@@ -684,6 +994,9 @@ impl State {
         self.receipts.clear();
         self.drafts = response.drafts;
         self.last_sync = Some(now);
+        if !changes.is_empty() {
+            self.save_changes(db, &changes)?;
+        }
         if let Some(session) = session {
             for c in response.requests {
                 if !identifier(&c.id)
@@ -715,6 +1028,50 @@ impl State {
         }
         Ok(())
     }
+    /// Apply a reviewed online draft or republish a retained revision.
+    /// Neither the relay nor the renderer gets to select the local row.
+    pub fn apply_version(
+        &mut self,
+        db: &SqliteDb,
+        draft: &Draft,
+        expected: &str,
+        latest: u32,
+        restore: bool,
+    ) -> Result<()> {
+        let online = self
+            .drafts
+            .iter()
+            .find(|d| d.id == draft.id && !d.deleted && d.revision == latest)
+            .ok_or("The online version changed. Compare it again.")?;
+        if (restore && (draft.revision >= latest || !self.history.contains(draft)))
+            || (!restore && draft != online)
+            || self.paused
+            || self.allowed.is_some_and(|s| !s.workflows)
+        {
+            return Err("Check the current draft and sharing permissions.".into());
+        }
+        let mut next = self.clone();
+        let link = next
+            .links
+            .iter_mut()
+            .find(|l| {
+                l.grant.id == draft.id
+                    && l.grant.can_edit
+                    && !l.suspended
+                    && !l.pending
+                    && l.fingerprint == expected
+            })
+            .ok_or("This workflow changed. Compare it again.")?;
+        let change = link.updated_workflow(db, draft, true, restore)?;
+        if restore {
+            link.grant.revision = latest;
+        }
+        next.applied = next.applied.wrapping_add(1);
+        next.save_changes(db, &[change])?;
+        *self = next;
+        Ok(())
+    }
+
     /// The UI supplies the full reviewed snapshot. Never accept a newer draft
     /// via the same ID or allow a network-selected local workflow ID.
     pub fn import(&self, db: &SqliteDb, reviewed: &Draft) -> Result<String> {
@@ -747,10 +1104,9 @@ fn record_check(db: &SqliteDb, link: &Link, c: &Check, now: i64) -> Result<Recei
         )
         .map_err(storage)?;
     let w: Workflow = serde_json::from_str(&stored).map_err(storage)?;
-    if digest(&w)? != link.fingerprint
-        || Graph::from_local(&w)? != link.graph
-        || !link.graph.eligible(&w)
-    {
+    let mut projected = Graph::from_local(&w)?;
+    projected.aliases(link.graph.steps.iter().map(|s| s.id.clone()).collect())?;
+    if digest(&w)? != link.fingerprint || projected != link.graph || !link.graph.eligible(&w) {
         return Err("Review the current workflow.".into());
     }
     let used: u32 = tx

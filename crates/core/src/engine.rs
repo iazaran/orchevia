@@ -3151,13 +3151,14 @@ impl Engine {
                 .iter()
                 .find(|i| i.node_id != target)
                 .map(|i| i.node_id.clone());
-            let written_label = written_on.as_deref().map(|id| graph_label(workflow, id));
+            // Display labels may be edited online. Use local IDs in the
+            // agent prompt, as the other node references already do.
             let written_result = written_on.as_deref().map(latest);
             let prompt = fb::check_prompt(&fb::CheckPrompt {
-                step_label: &graph_label(workflow, target),
+                step_label: target,
                 instructions: &instructions,
                 latest_result: &latest(target),
-                written_on: written_label.as_deref().zip(written_result.as_deref()),
+                written_on: written_on.as_deref().zip(written_result.as_deref()),
                 items,
             });
             run_check_attempt(&self.db, &task, &prompt, marker.clone(), flag).await
@@ -3539,15 +3540,6 @@ enum CheckResult {
     },
     /// Cancelled or out of attempts: its feedback waits again.
     Stopped { pending_again: FeedbackStep },
-}
-
-fn graph_label(workflow: &Workflow, id: &str) -> String {
-    workflow
-        .nodes
-        .iter()
-        .find(|n| n.id == id)
-        .and_then(|n| n.label.clone())
-        .unwrap_or_else(|| id.to_string())
 }
 
 /// Run a feedback check with the step's own profile, folder and limits, as

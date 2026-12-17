@@ -115,14 +115,11 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
       now={Date.parse(run.startedAt) + 3000}
     />,
   );
-  expect(screen.getByRole('radio', { name: 'Activity' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  expect(container.querySelector('.timeline-track')).toBeNull();
+  expect(screen.queryByRole('radiogroup')).toBeNull();
+  expect(screen.getByText('Timing')).toBeVisible();
+  expect(container.querySelectorAll('.timeline-track')).toHaveLength(4);
   expect(screen.getByText(/2 running/)).toBeVisible();
-  expect(screen.getByText(/1 skipped step/)).toBeVisible();
-  expect(screen.getByText(/1 earlier attempt/)).toBeVisible();
+  expect(screen.getByRole('link', { name: /Step 2: skip/ })).toBeVisible();
   const active = screen.getByRole('link', { name: /Step 3: collect/ });
   expect(active).toHaveAccessibleDescription(
     'collect · ' + NODE_KIND_META.command.label + ' · ' + run.startedAt,
@@ -131,12 +128,6 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
     Array.from(container.querySelectorAll<HTMLElement>(selector), (row) =>
       row.style.getPropertyValue('--node-accent'),
     );
-  expect(colors('.activity-row')).toEqual([
-    NODE_KIND_META.command.accent,
-    NODE_KIND_META.agent.accent,
-    NODE_KIND_META.command.accent,
-    '',
-  ]);
   active.focus();
   rerender(
     <RunTimeline
@@ -147,9 +138,6 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
     />,
   );
   expect(active).toHaveFocus();
-  fireEvent.keyDown(screen.getByRole('radio', { name: 'Activity' }), {
-    key: 'ArrowRight',
-  });
   expect(container.querySelectorAll('.timeline-track')).toHaveLength(4);
   expect(colors('.timeline-row')).toEqual([
     NODE_KIND_META.command.accent,
@@ -161,7 +149,6 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
     'href',
     '#run-result-1',
   );
-  fireEvent.click(screen.getByRole('radio', { name: 'Activity' }));
   rerender(
     <RunTimeline
       run={{ ...run, status: 'paused' }}

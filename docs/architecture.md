@@ -209,7 +209,7 @@ attempt, duration_ms, structured_json, …)`,
 - App-wide keys live in `lib/shortcuts.ts` (pure, tested) and the sheet ? opens
   lists them from the same table. `lib/whats-new.ts` holds the release notes Home
   shows once per version (`whatsNew.seen`).
-- Runs uses the same stored results for **Activity**, **Timing** and step
+- Runs uses the same stored results for **Timing** and step
   details. [File outputs](workflow-schema.md#run-outputs) are associated with
   the selected run. Preview and save operations recheck that association.
 

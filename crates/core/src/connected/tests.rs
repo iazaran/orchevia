@@ -422,6 +422,7 @@ fn paused_runs_leave_space_for_a_recent_finish() {
     let after = state.outgoing(&db, now + 5000, "n").unwrap();
     let runs = after["runs"].as_array().unwrap();
     assert_eq!(runs.len(), 16);
+    assert_eq!(runs.len(), after["stepOffsets"].as_array().unwrap().len());
     assert!(runs[..15].iter().all(|r| r["status"] == "paused"));
     assert_eq!(runs[15]["id"], before["runs"][0]["id"]);
     assert_eq!(runs[15]["status"], "succeeded");
@@ -446,6 +447,7 @@ fn watched_run_keeps_its_final_update_after_unrelated_starts() {
     let active = state.outgoing(&db, now, "n").unwrap();
     let current = &active["runs"][0];
     assert_eq!(current["status"], "running");
+    assert!(active["stepOffsets"][0][0].is_u64());
     assert!(current.get("finishedAt").is_none());
     assert_eq!(
         current["steps"],
@@ -559,6 +561,7 @@ fn progress_keeps_only_the_latest_64_step_rows_in_order() {
     assert_eq!(steps.len(), 64);
     assert_eq!(steps[0]["durationMs"], 2);
     assert_eq!(steps[63]["durationMs"], 65);
+    assert_eq!(msg["stepOffsets"][0].as_array().unwrap().len(), 64);
 }
 
 #[test]
@@ -1098,4 +1101,329 @@ fn selected_workflow_permissions_follow_edits_without_granting_checks_or_other_c
         resumed.outgoing(&db, NOW + 4, "stopped").unwrap()["shares"],
         json!([])
     );
+}
+
+fn synced_flow() -> (SqliteDb, State, Workflow) {
+    let (db, mut s, w, _) = ready();
+    s.automatic = Some(Automatic {
+        scope: Scope::ALL,
+        only: None,
+    });
+    s.save(&db).unwrap();
+    (db, s, w)
+}
+fn incoming(d: Draft) -> Incoming {
+    Incoming {
+        drafts: vec![d],
+        requests: vec![],
+    }
+}
+
+#[test]
+fn online_layout_applies_in_place_and_restores_as_a_new_revision() {
+    let (db, mut s, w) = synced_flow();
+    let old = s.drafts[0].clone();
+    let mut d = old.clone();
+    d.revision += 1;
+    d.graph.steps[1].x += 22.;
+    d.graph.steps[0].label = "Entry".into();
+    d.graph.name = "Saved from another device".into();
+    s.receive(&db, incoming(d.clone()), None, NOW + 1).unwrap();
+    let saved = db.get_workflow(&w.id).unwrap().unwrap().definition;
+    assert_eq!(saved.name, d.graph.name);
+    assert_eq!(saved.nodes[1].position.x, d.graph.steps[1].x);
+    assert_eq!(saved.nodes[1].config, w.nodes[1].config);
+    assert_eq!(saved.nodes[1].id, w.nodes[1].id);
+    assert_eq!(s.links[0].grant.revision, 2);
+    assert!(!s.links[0].grant.can_check);
+    assert!(!s.links[0].conflict);
+    assert_eq!(
+        s.outgoing(&db, NOW + 1, "n").unwrap()["shares"][0]["revision"],
+        2
+    );
+    assert!(s.pending().is_none());
+    let mut restarted = State::load(&db).unwrap();
+    assert_eq!(restarted.history, vec![old.clone()]);
+    let expected = digest(&saved).unwrap();
+    restarted
+        .apply_version(&db, &old, &expected, 2, true)
+        .unwrap();
+    assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().name, w.name);
+    let (link, payload) = restarted.pending().unwrap();
+    assert_eq!(link.grant.id, d.id);
+    assert_eq!(payload["draft"]["baseRevision"], 2);
+    assert_eq!(payload["draft"]["graph"]["name"], w.name);
+    assert!(restarted
+        .apply_version(&db, &old, &expected, 2, true)
+        .is_err());
+}
+
+#[test]
+fn online_changes_never_overwrite_a_racing_save_or_apply_to_an_unrelated_id() {
+    let (db, mut s, mut w) = synced_flow();
+    let mut d = s.drafts[0].clone();
+    d.revision += 1;
+    d.graph.name = "Online".into();
+    w.name = "Local".into();
+    db.upsert_workflow(&w).unwrap();
+    s.receive(&db, incoming(d.clone()), None, NOW + 1).unwrap();
+    assert!(s.links[0].conflict);
+    let before = s.links[0].fingerprint.clone();
+    assert!(s.apply_version(&db, &d, &before, 2, false).is_err());
+    assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().name, "Local");
+    d.id = "unrelated".into();
+    assert!(s.apply_version(&db, &d, &before, 2, false).is_err());
+}
+
+#[test]
+fn only_followed_edits_apply_and_manual_apply_checks_the_exact_online_version() {
+    let (db, mut s, w, _) = ready();
+    let mut d = s.drafts[0].clone();
+    d.revision += 1;
+    d.graph.name = "From the browser".into();
+    s.receive(&db, incoming(d.clone()), None, NOW + 1).unwrap();
+    assert!(s.links[0].conflict);
+    let fp = digest(&w).unwrap();
+    let mut fake = d.clone();
+    fake.graph.name = "Different".into();
+    assert!(s.apply_version(&db, &fake, &fp, 2, false).is_err());
+    assert!(s.apply_version(&db, &d, &fp, 1, false).is_err());
+    s.apply_version(&db, &d, &fp, 2, false).unwrap();
+    assert_eq!(db.list_workflows().unwrap().len(), 1);
+    assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().name, d.graph.name);
+    assert_eq!(s.links[0].grant.revision, 2);
+    assert!(!s.links[0].conflict);
+    assert!(!s.links[0].pending);
+}
+
+#[test]
+fn shared_version_history_is_bounded_and_does_not_survive_online_deletion() {
+    let (db, mut s, _) = synced_flow();
+    let mut d = s.drafts[0].clone();
+    for version in 2..=8 {
+        d.revision = version;
+        d.graph.steps[1].x += 1.;
+        s.receive(&db, incoming(d.clone()), None, NOW + version as i64)
+            .unwrap();
+    }
+    assert_eq!(
+        s.history.iter().map(|v| v.revision).collect::<Vec<_>>(),
+        vec![7, 6, 5, 4]
+    );
+    s.receive(
+        &db,
+        Incoming {
+            drafts: vec![],
+            requests: vec![],
+        },
+        None,
+        NOW + 20,
+    )
+    .unwrap();
+    assert!(s.history.is_empty());
+}
+
+#[test]
+fn executable_edits_require_local_acceptance_and_retain_existing_bindings() {
+    let db = SqliteDb::open_in_memory().unwrap();
+    let w=Workflow::from_json(&json!({"schemaVersion":6,"id":"w","name":"Stable","nodes":[{"id":"a","type":"start"},{"id":"b","type":"approval","config":{"message":"Approve work?"}},{"id":"c","type":"command","config":{"executable":"echo","args":["{{workflow.name}}"],"workingDir":"/work"}},{"id":"d","type":"end"}],"edges":[{"id":"a1","source":"a","target":"b"},{"id":"a2","source":"b","target":"c"},{"id":"a3","source":"c","target":"d"}]}).to_string()).unwrap();
+    db.upsert_workflow(&w).unwrap();
+    let mut s = State {
+        device_id: "dev".into(),
+        ..Default::default()
+    };
+    s.configure(
+        &db,
+        Automatic {
+            scope: Scope::ALL,
+            only: None,
+        },
+        NOW,
+    )
+    .unwrap();
+    let mut d = acknowledge_pending(&mut s);
+    let mut rename = d.graph.clone();
+    rename.name = "Other".into();
+    assert!(rename.update_local(&d.graph, &w, false).is_err());
+    d.graph.steps[2].x += 12.;
+    d.revision += 1;
+    s.receive(&db, incoming(d.clone()), None, NOW + 1).unwrap();
+    let latest = db.get_workflow(&w.id).unwrap().unwrap();
+    assert_eq!(
+        execution_digest(&w).unwrap(),
+        execution_digest(&latest.definition).unwrap()
+    );
+    assert_ne!(latest.definition, w);
+    d.revision += 1;
+    d.graph.steps[2].label = "Command".into();
+    d.graph.edges[0].to = "s2".into();
+    s.receive(&db, incoming(d.clone()), None, NOW + 2).unwrap();
+    assert!(s.links[0].conflict);
+    assert_eq!(
+        db.get_workflow(&w.id).unwrap().unwrap().definition,
+        latest.definition
+    );
+    s.apply_version(
+        &db,
+        &d,
+        &digest(&latest.definition).unwrap(),
+        d.revision,
+        false,
+    )
+    .unwrap();
+    let changed = db.get_workflow(&w.id).unwrap().unwrap().definition;
+    assert_eq!(changed.nodes[2].config, w.nodes[2].config);
+    assert_eq!(changed.edges[0].target, "c");
+    assert_ne!(
+        execution_digest(&w).unwrap(),
+        execution_digest(&changed).unwrap()
+    );
+    assert!(db
+        .save_workflow_version(&w, Some(latest.updated_at))
+        .is_err());
+}
+
+#[test]
+fn aliases_follow_private_ids_and_restoring_a_deleted_command_recovers_its_binding() {
+    let db = SqliteDb::open_in_memory().unwrap();
+    let mut w=Workflow::from_json(&json!({"schemaVersion":6,"id":"wk","name":"Local tasks","nodes":[
+ {"id":"s","type":"start"},{"id":"local-build","type":"command","label":"Build","config":{"executable":"echo","args":["first-private"]}},
+ {"id":"local-ship","type":"command","label":"Send","config":{"executable":"echo","args":["second-private"]}},{"id":"e","type":"end"}],
+ "edges":[{"id":"a","source":"s","target":"local-build"},{"id":"b","source":"local-build","target":"local-ship"},{"id":"c","source":"local-ship","target":"e"}]}).to_string()).unwrap();
+    db.upsert_workflow(&w).unwrap();
+    let mut s = State {
+        device_id: "device".into(),
+        ..Default::default()
+    };
+    s.configure(
+        &db,
+        Automatic {
+            scope: Scope::ALL,
+            only: None,
+        },
+        NOW,
+    )
+    .unwrap();
+    let old = acknowledge_pending(&mut s);
+    s.receive(&db, incoming(old.clone()), None, NOW).unwrap();
+    s.save(&db).unwrap();
+    let original = w.clone();
+    w.nodes.remove(1);
+    w.edges.remove(1);
+    w.edges[0].target = "local-ship".into();
+    db.upsert_workflow(&w).unwrap();
+    s.outgoing(&db, NOW + 1, "changed").unwrap();
+    let (link, wire) = s.pending().unwrap();
+    assert_eq!(link.graph.steps[1].id, old.graph.steps[2].id);
+    assert_ne!(link.graph.steps[1].id, old.graph.steps[1].id);
+    assert!(!wire.to_string().contains("local-ship"));
+    assert!(!wire.to_string().contains("private"));
+    let new = acknowledge_pending(&mut s);
+    s.receive(&db, incoming(new), None, NOW + 2).unwrap();
+    s.save(&db).unwrap();
+    let mut restored = State::load(&db).unwrap();
+    restored
+        .apply_version(&db, &old, &digest(&w).unwrap(), 2, true)
+        .unwrap();
+    assert_eq!(db.get_workflow("wk").unwrap().unwrap().definition, original);
+    assert!(!restored
+        .pending()
+        .unwrap()
+        .1
+        .to_string()
+        .contains("private"));
+    State::default().save(&db).unwrap();
+    let count: i64 = db
+        .connection()
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM workspace_versions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[test]
+fn concurrent_saves_stay_comparable_after_further_local_edits() {
+    for watch in [false, true] {
+        let (db, mut state, mut w) = synced_flow();
+        let mut online = state.drafts[0].clone();
+        online.revision += 1;
+        online.graph.name = "Online edit".into();
+        state.automatic.as_mut().unwrap().scope.runs = watch;
+        state.links[0].grant.can_watch = watch;
+        let old = state.links[0].fingerprint.clone();
+        w.name = "Local edit".into();
+        db.upsert_workflow(&w).unwrap();
+        state
+            .receive(&db, incoming(online.clone()), None, NOW + 1)
+            .unwrap();
+        w.name = "Further local edit".into();
+        db.upsert_workflow(&w).unwrap();
+        state.outgoing(&db, NOW + 2, "q").unwrap();
+        assert!(state.pending().is_none());
+        assert!(state.needs_comparison(&w.id));
+        assert!(state.links[0].conflict && !state.links[0].suspended);
+        assert_eq!(state.links[0].graph.name, w.name);
+        assert!(state.apply_version(&db, &online, &old, 2, false).is_err());
+        let fp = digest(&w).unwrap();
+        assert!(state.apply_version(&db, &online, &fp, 2, true).is_err());
+        state.apply_version(&db, &online, &fp, 2, false).unwrap();
+        assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().name, "Online edit");
+    }
+}
+
+#[test]
+fn pending_local_save_blocks_a_start_if_a_newer_online_version_exists() {
+    let (_, mut state, w) = synced_flow();
+    state.links[0].pending = true;
+    assert!(!state.needs_comparison(&w.id));
+    state.drafts[0].revision += 1;
+    assert!(state.needs_comparison(&w.id));
+    state.drafts[0].deleted = true;
+    assert!(!state.needs_comparison(&w.id));
+}
+
+#[test]
+fn first_sync_upgrades_a_legacy_layout_prompt_without_hiding_real_conflicts() {
+    for variant in ["move", "local-edit", "label", "not-followed"] {
+        let (db, mut s, w) = synced_flow();
+        let mut newer = s.drafts[0].clone();
+        newer.revision = 2;
+        newer.graph.steps[0].x += 10.;
+        if variant == "label" {
+            newer.graph.steps[0].label = "Different".into();
+        }
+        s.drafts = vec![newer.clone()];
+        let link = &mut s.links[0];
+        link.conflict = true;
+        link.node_ids.clear();
+        link.shared_at = db
+            .get_workflow(&w.id)
+            .unwrap()
+            .unwrap()
+            .updated_at
+            .timestamp_millis()
+            - i64::from(variant == "local-edit");
+        if variant == "not-followed" {
+            s.automatic = None;
+        }
+        s.save(&db).unwrap();
+        let mut s = State::load(&db).unwrap();
+        s.outgoing(&db, NOW, "n").unwrap();
+        s.receive(&db, incoming(newer.clone()), None, NOW + 1)
+            .unwrap();
+        let saved = db.get_workflow(&w.id).unwrap().unwrap().definition;
+        if variant == "move" {
+            assert!(!s.links[0].conflict);
+            assert_eq!(s.links[0].grant.revision, 2);
+            assert_eq!(saved.nodes[0].position.x, newer.graph.steps[0].x);
+            assert_eq!(s.history[0].revision, 1);
+            let before = s.history[0].clone();
+            s.apply_version(&db, &before, &digest(&saved).unwrap(), 2, true)
+                .unwrap();
+            assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+        } else {
+            assert!(s.links[0].conflict);
+            assert_eq!(saved, w);
+        }
+    }
 }

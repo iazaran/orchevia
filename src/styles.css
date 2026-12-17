@@ -3835,7 +3835,9 @@ details[open] > .gen-summary::after {
 .run-timeline {
   margin-bottom: 16px;
 }
-.timeline-rows,
+.timeline-rows {
+  position: relative;
+}
 .recovery-steps {
   position: relative;
   max-height: 420px;
@@ -3851,9 +3853,8 @@ details[open] > .gen-summary::after {
 .timeline-row a {
   color: var(--text-0);
   text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .timeline-track {
   position: relative;
@@ -3885,7 +3886,22 @@ details[open] > .gen-summary::after {
   }
 }
 
-/* One viewport owns live output scrolling, including formatted/raw content. */
+/* Run details owns vertical scrolling. Let long live logs keep their
+   follow-tail viewport, with scroll chaining at both boundaries. */
+.run-details :is(.report-preview, .step-fact-detail, .feedback-text),
+.run-details .run-step .md-body,
+.run-details [aria-label='Review findings'] .md-body {
+  max-height: none;
+  overflow: visible;
+}
+.run-details .run-output-scroll {
+  overscroll-behavior-y: auto;
+}
+.run-details .md-body pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .run-output-scroll {
   max-height: 320px;
   overflow: auto;
@@ -8615,7 +8631,6 @@ details[open] > .gen-summary::after {
 
 /* Overlay scrollbars float above the final characters. Give the scroll
    owner a gap without compounding the surrounding form or modal padding. */
-.timeline-rows,
 .recovery-steps,
 .run-output-scroll,
 .feedback-text,

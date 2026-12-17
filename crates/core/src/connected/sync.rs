@@ -82,7 +82,7 @@ impl Appearance {
 }
 
 pub fn schedule_version(device: &str, s: &Schedule, w: &Workflow) -> Result<String> {
-    digest(&(device, s, w))
+    digest(&(device, s, super::execution_digest(w)?))
 }
 fn timing(kind: &ScheduleKind) -> String {
     match kind {
@@ -167,10 +167,35 @@ impl State {
                 }
                 None => continue,
             };
-            let old = self.links.iter().find(|l| &l.local_id == id);
-            if old.is_some_and(|l| l.conflict || l.suspended) {
-                continue;
+            if let Some(link) = self.links.iter_mut().find(|l| &l.local_id == id) {
+                if link.suspended {
+                    continue;
+                }
+                if link.conflict {
+                    // Rebuild the comparison side without uploading it. Keep
+                    // the remote revision, private bindings and conflict intact.
+                    link.grant.can_watch &= scope.runs;
+                    link.grant.can_edit &= scope.workflows;
+                    link.grant.can_check = false;
+                    if link.grant.can_edit {
+                        if let Ok(mut p) = preview(db, id) {
+                            if p.outline_available && p.fingerprint != link.fingerprint {
+                                p.graph
+                                    .aliases(super::step_aliases(&p.node_ids, Some(link)))?;
+                                if link.grant.can_watch {
+                                    link.prior_versions.insert(0, link.fingerprint.clone());
+                                    link.prior_versions.truncate(16);
+                                }
+                                link.graph = p.graph;
+                                link.node_ids = p.node_ids;
+                                link.fingerprint = p.fingerprint;
+                            }
+                        }
+                    }
+                    continue;
+                }
             }
+            let old = self.links.iter().find(|l| &l.local_id == id);
             if old.is_none() && self.links.len() >= 24 {
                 self.skipped += 1;
                 continue;

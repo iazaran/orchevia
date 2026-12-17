@@ -1,6 +1,7 @@
 //! Outbound-only transport for the optional paired workspace. Device keys
 //! stay in the native process and OS vault. No endpoint comes from the UI.
 mod controls;
+mod reports;
 mod setup;
 use chrono::Utc;
 use controls::Controls;
@@ -40,6 +41,10 @@ pub enum Action {
         grants: Vec<String>,
     },
     Disarm,
+    Reports {
+        device: String,
+        enabled: bool,
+    },
     Backup {
         workflow_ids: Vec<String>,
     },
@@ -63,6 +68,12 @@ pub enum Action {
     Unshare {
         workflow_id: String,
     },
+    ApplyVersion {
+        draft: Draft,
+        fingerprint: String,
+        latest: u32,
+        restore: bool,
+    },
     Import {
         draft: Draft,
     },
@@ -78,6 +89,7 @@ pub struct View {
     workspace: connected::State,
     issue: Option<String>,
     imported: Option<String>,
+    report_key: Option<String>,
     control_key: Option<String>,
     recovery_key: Option<String>,
     backup_unconfirmed: bool,
@@ -89,9 +101,11 @@ pub struct Connector {
     runtime: Option<(crate::commands::EngineStarter, Arc<tokio::sync::Notify>)>,
     inner: Mutex<Session>,
     poll: Mutex<()>,
+    report_actions: Mutex<()>,
 }
 #[derive(Default)]
 struct Session {
+    reports: reports::Reports,
     controls: Option<Controls>,
     controls_available: bool,
     data: Option<connected::State>,
@@ -291,15 +305,21 @@ impl Session {
             .ok_or_else(|| "Local workspace unavailable.".into())
     }
     fn update(&mut self, db: &SqliteDb, data: connected::State) -> Result<()> {
+        self.save_state(db, data)?;
+        self.controls = None;
+        Ok(())
+    }
+    fn save_state(&mut self, db: &SqliteDb, data: connected::State) -> Result<()> {
+        // Report sharing is independent of remote execution authority.
         data.save(db)?;
         self.data = Some(data);
-        self.controls = None;
         self.generation = self.generation.wrapping_add(1);
         self.challenge = None;
         self.issue = None;
         Ok(())
     }
     fn stop(&mut self) {
+        self.reports = Default::default();
         self.controls = None;
         self.controls_available = false;
         self.active = None;
@@ -349,6 +369,7 @@ impl Connector {
             workspace,
             issue: local.issue.clone(),
             imported,
+            report_key: None,
             control_key: None,
             recovery_key: None,
             backup_unconfirmed: false,
@@ -362,6 +383,14 @@ impl Connector {
     }
     pub async fn act(&self, db: &SqliteDb, action: Action) -> Result<View> {
         let mut imported = None;
+        // Serialize explicit vault changes without blocking unrelated edits,
+        // normal polling or pause while waiting on a credential prompt.
+        let _reports = if matches!(action, Action::Reports { .. }) {
+            Some(self.report_actions.lock().await)
+        } else {
+            None
+        };
+        let mut report_key = None;
         let mut control_key = None;
         let mut recovery_key = None;
         let mut backup_unconfirmed = false;
@@ -435,10 +464,57 @@ impl Connector {
                     {
                         return Err("Connect and sync before allowing controls.".into());
                     }
-                    let controls = Controls::arm(&workspace, &grants, now)?;
+                    let controls = Controls::arm(db, &workspace, &grants, now)?;
                     control_key = Some(controls.key.clone());
                     local.controls = Some(controls);
                     local.generation = local.generation.wrapping_add(1);
+                }
+                Action::Reports { device, enabled } => {
+                    if device != workspace.device_id
+                        || device.is_empty()
+                        || (enabled && local.active.is_none())
+                    {
+                        return Err("Reconnect this computer first.".into());
+                    }
+                    let id = format!("reports:{device}");
+                    if enabled {
+                        let generation = local.generation;
+                        let existed = workspace.reports;
+                        let cached = local.reports.key.clone();
+                        drop(local);
+                        let key = if existed {
+                            if let Some(k) = cached {
+                                k
+                            } else {
+                                load(id.clone()).await?
+                            }
+                        } else {
+                            let key = Arc::new(reports::generate()?);
+                            store(id.clone(), Some(key.clone())).await?;
+                            key
+                        };
+                        let mut current = self.inner.lock().await;
+                        if current.generation != generation || current.active.is_none() {
+                            drop(current);
+                            if !existed {
+                                let _ = store(id, None).await;
+                            }
+                            return Err("Sharing changed. Review report access again.".into());
+                        }
+                        if !existed {
+                            let mut state = current.read(db)?;
+                            state.reports = true;
+                            current.save_state(db, state)?;
+                        }
+                        report_key = Some(key.as_ref().clone());
+                        current.reports.key = Some(key);
+                    } else {
+                        workspace.reports = false;
+                        local.save_state(db, workspace)?;
+                        local.reports = Default::default();
+                        drop(local);
+                        let _ = store(id, None).await;
+                    }
                 }
                 Action::Disarm => {
                     local.controls = None;
@@ -546,6 +622,7 @@ impl Connector {
                             key
                         };
                         if !id.is_empty() {
+                            let _ = store(format!("reports:{id}"), None).await;
                             let _ = store(id, None).await;
                         }
                         if let Some(k) = key {
@@ -597,9 +674,23 @@ impl Connector {
                     {
                         return Err(REVOKED.into());
                     }
+                    // Try once per resume. A locked report key must never
+                    // hold the session lock or repeatedly prompt on every poll.
+                    let cached = if workspace.reports {
+                        tokio::time::timeout(
+                            Duration::from_secs(3),
+                            load(format!("reports:{}", workspace.device_id)),
+                        )
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                    } else {
+                        None
+                    };
                     let mut l = self.inner.lock().await;
                     if generation == l.generation {
                         l.stop();
+                        l.reports.key = cached;
                         workspace.pause_checks();
                         workspace.paused = false;
                         l.update(db, workspace)?;
@@ -640,6 +731,18 @@ impl Connector {
                     workspace.links.retain(|l| l.local_id != workflow_id);
                     local.update(db, workspace)?;
                 }
+                Action::ApplyVersion {
+                    draft,
+                    fingerprint,
+                    latest,
+                    restore,
+                } => {
+                    if local.active.is_none() {
+                        return Err("Reconnect before applying a version.".into());
+                    }
+                    workspace.apply_version(db, &draft, &fingerprint, latest, restore)?;
+                    local.update(db, workspace)?;
+                }
                 Action::Import { draft } => {
                     let id = workspace.import(db, &draft)?;
                     workspace.exclude(&id);
@@ -653,15 +756,73 @@ impl Connector {
             }
         }
         let mut view = self.view(db, imported).await?;
+        view.report_key = report_key;
         view.control_key = control_key;
         view.recovery_key = recovery_key;
         view.backup_unconfirmed = backup_unconfirmed;
         Ok(view)
     }
+    pub async fn after_save(&self, db: &SqliteDb) {
+        let mut session = self.inner.lock().await;
+        if let Session {
+            controls: Some(controls),
+            data: Some(state),
+            ..
+        } = &mut *session
+        {
+            controls.revoke_changed(db, state);
+        }
+    }
+    pub async fn before_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
+        if origin().is_none() {
+            return Ok(());
+        }
+        let unavailable="Cannot confirm the latest version. Retry or pause sharing to run the saved local version.";
+        {
+            let mut s = tokio::time::timeout(Duration::from_secs(1), self.inner.lock())
+                .await
+                .map_err(|_| unavailable)?;
+            let state = s.read(db)?;
+            if state.paused
+                || state.allowed.is_some_and(|a| !a.workflows)
+                || !state
+                    .links
+                    .iter()
+                    .any(|l| l.local_id == id && l.grant.can_edit && !l.suspended)
+            {
+                return Ok(());
+            }
+            if s.active.is_none() {
+                return Err(unavailable.into());
+            }
+        }
+        let state = tokio::time::timeout(Duration::from_secs(5), async {
+            let _poll = self.poll.lock().await;
+            let previous = self.inner.lock().await.read(db)?.last_sync;
+            self.poll_once(db).await;
+            let state = self.inner.lock().await.read(db)?;
+            if previous == state.last_sync {
+                return Err(unavailable.to_string());
+            }
+            Ok(state)
+        })
+        .await
+        .map_err(|_| unavailable)??;
+        if state.needs_comparison(id) {
+            return Err(
+                "Resolve the conflicting workflow versions in Connected devices before running."
+                    .into(),
+            );
+        }
+        Ok(())
+    }
     pub async fn tick(&self, db: &SqliteDb) {
         let Ok(_poll) = self.poll.try_lock() else {
             return;
         };
+        self.poll_once(db).await;
+    }
+    async fn poll_once(&self, db: &SqliteDb) {
         let (generation, key, offer) = {
             let s = self.inner.lock().await;
             (
@@ -804,6 +965,11 @@ impl Connector {
             if let Some(c) = session.controls.as_mut() {
                 c.offer(db, &data, &mut payload, now)?;
             }
+            if data.reports && data.allowed.is_none_or(|s| s.runs) {
+                if let Err(error) = session.reports.attach(db, &data, &mut payload) {
+                    issue = Some(error);
+                }
+            }
         }
         let mut response: Value = post(&key, "sync", payload.clone()).await?;
         let order = response
@@ -821,6 +987,9 @@ impl Connector {
         let live = previous.filter(|(_, sent)| (0..=45_000).contains(&(end - sent)));
         data.receive(db, incoming, live.as_ref().map(|(s, _)| s.as_str()), end)?;
         data.save(db)?;
+        if let Some(c) = &mut l.controls {
+            c.revoke_changed(db, &data);
+        }
         if let (Some(c), Some(order), Some(runtime)) = (&mut l.controls, order, &self.runtime) {
             c.apply(runtime, &data, &payload, order, end);
         }
@@ -1254,6 +1423,59 @@ mod tests {
             .unwrap();
         assert_eq!(state["runs"][0]["id"], remote_id);
         assert_eq!(state["runs"][0]["status"], "succeeded");
+        assert!(state["runs"][0].get("reportId").is_none());
+        let reporting = |enabled| Action::Reports {
+            device: device.clone(),
+            enabled,
+        };
+        let report_key = local
+            .act(&db, reporting(true))
+            .await
+            .unwrap()
+            .report_key
+            .unwrap();
+        local.tick(&db).await;
+        let revealed: Value = read_json(browser("workspace", None).send().await.unwrap())
+            .await
+            .unwrap();
+        assert!(revealed["runs"][0].get("encryptedReport").is_none());
+        let query =
+            json!({"device":device,"run":remote_id,"reportId":revealed["runs"][0]["reportId"]});
+        let ciphertext: String =
+            read_json(browser("report", Some(query.clone())).send().await.unwrap())
+                .await
+                .unwrap();
+        assert!(ciphertext.len() > 38);
+        assert!(!ciphertext.contains("local-only-output"));
+        assert!(!revealed.to_string().contains(&report_key));
+        assert!(!revealed.to_string().contains("local-only-output"));
+        assert_eq!(
+            local
+                .act(&db, reporting(true))
+                .await
+                .unwrap()
+                .report_key
+                .unwrap(),
+            report_key
+        );
+        local.act(&db, Action::Pause).await.unwrap();
+        assert!(local.act(&db, reporting(true)).await.is_err());
+        let off = local.act(&db, reporting(false)).await.unwrap();
+        assert!(!off.workspace.reports && off.workspace.paused);
+        local.act(&db, Action::Resume).await.unwrap();
+        local.tick(&db).await;
+        let hidden: Value = read_json(browser("workspace", None).send().await.unwrap())
+            .await
+            .unwrap();
+        assert!(hidden["runs"][0].get("reportId").is_none());
+        assert_eq!(
+            browser("report", Some(query))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
         local.act(&db, select(&db, false)).await.unwrap();
         local.tick(&db).await;
         engine
@@ -1427,9 +1649,11 @@ mod tests {
         assert_eq!(done["id"], active["id"]);
         assert_eq!(done["status"], "succeeded");
         assert!(done["finishedAt"].is_number());
+        let offset = &active["steps"][0]["offsetMs"];
+        assert!(offset.is_u64());
         assert_eq!(
             done["steps"],
-            json!([{"label":"Step 2","status":"succeeded","durationMs":123}])
+            json!([{"label":"Step 2","status":"succeeded","durationMs":123,"offsetMs":offset}])
         );
         assert!(!done.to_string().contains("private"));
 

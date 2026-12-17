@@ -298,7 +298,8 @@ async fn feedback_on_a_command_goes_to_the_ai_step_whose_work_it_uses() {
     assert_eq!(items[0].target_node_id.as_deref(), Some("impl"));
     assert_eq!(items[0].status, feedback::ADDRESSED);
     let prompts = std::fs::read_to_string(h.dir.path().join("prompts.log")).expect("log");
-    assert!(prompts.contains("The feedback was written on the later step \"Run tests\""));
+    assert!(prompts.contains("The feedback was written on the later step \"tests\""));
+    assert!(!prompts.contains("The feedback was written on the later step \"Run tests\""));
     assert_eq!(outputs(&h, "fb-cmd", "impl"), ["ORIGINAL", "CORRECTED"]);
 }
 

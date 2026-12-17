@@ -64,7 +64,7 @@ claims it. Unknown results require a manual review.
 Enable workflow outlines and progress before starting a run. Use **Runs**
 for progress and **Workflows** for its editable outline. Progress alone
 creates a read-only listing and uses numbered steps. Run inputs, files,
-error text, detailed logs and output remain local. A run from a different
+error text and intermediate logs remain local. Final reports are optional. A run from a different
 workflow version cannot supply step names for a newer version. During
 continuous automatic sharing, runs from up to 16 earlier watched versions
 use numbered steps. Remote actions only apply to the granted version.
@@ -86,12 +86,42 @@ only needed after an explicit pause.
 
 ## Work on another computer
 
-Use **Workflows → Online drafts** to review an outline. An online edit or
-deletion that conflicts with the local copy stops automatic updates to that
-draft. Compare both versions in Connected devices before saving a separate
-copy or choosing **Keep both and share**. Keeping both with the same
-automatic permissions follows later local edits on the new copy. Review
-local bindings before running.
+Automatic sync brings names, step labels and positions back to the linked
+workflow. A workflow name used in a command or working folder needs local
+confirmation. A decision tree with no tools or approvals can also accept
+valid edits to its choices and routes. Private commands, profiles, prompts
+and credentials never come from an online outline.
+
+Under **Connected devices → Online drafts**, choose **View draft** to see a
+matching copy. **Review changes** appears for a newer linked version or a
+conflict. Compare moved steps, names and connections. **Apply to current
+workflow** preserves its identity, schedules and settings for matching steps.
+Use **Save separate local copy** for an independent outline. Changes to
+executable routing and approvals require local acceptance. Set up new tools
+locally before running them. **Keep both and share** retains separate versions
+after simultaneous edits.
+
+**Version history** keeps the current outline and up to four earlier ones.
+The desktop keeps local settings for its retained versions in the local
+database. Disconnecting removes that private history. Restoring publishes a
+new version and can restore earlier tool settings, so check your schedules.
+On the website use **More workflow actions → Version history** to restore a
+shared outline. An open editor follows incoming saves while it has no
+unsaved changes. An active run finishes on the version it started with.
+
+### View reports on the website
+
+Turn on **Connected devices → Encrypted reports** on the computer that
+runs the workflow. This opt-in also covers recent shared runs. Keep its
+report key private. In **Runs → Report**, enter that key to unlock reports
+from that computer. Choose **Lock reports** when finished. A report can
+contain private command or agent output. Use the key only on a trusted site.
+
+Only successful runs with final output are eligible. The desktop encrypts
+each report before sending it. The per-report limit is 48 KB and the shared
+batch has a separate size limit. Intermediate logs and error streams remain
+local. Stop sharing reports to remove them on the next sync. Previously
+downloaded or decrypted copies cannot be recalled.
 
 For runnable configuration, use **Transfer setup to another computer**.
 Select workflows and choose **Create encrypted copy**. These point-in-time
@@ -122,11 +152,11 @@ standard approval. Enter the control key only in the trusted workspace.
 The web app can access the key while you enter it. A compromised website
 could issue actions within the grant. Check the computer if the outcome is
 unknown. Never assume an interrupted request failed. Questions, budget
-decisions, watcher setup and private output still require desktop access.
+decisions, watcher setup and detailed logs still require desktop access.
 
-Editing an online draft suspends remote starts, approvals and schedule
-activation until local review. For an unchanged, automatically shared
-local version, the current grant can still stop a run or pause a schedule.
+Remote starts require the latest saved and acknowledged version. A layout
+change retains the temporary grant. Changing executable behavior requires a
+new grant. While versions conflict, the existing grant may still stop work.
 Deleting the draft removes those controls after sync. If progress remains
 enabled, new updates show numbered steps until you explicitly share an outline again.
 

@@ -122,6 +122,7 @@ interface AppState {
   pendingOnlineDraft: string | null;
   workspaceSummary: {
     legacyDevice?: string;
+    applied?: number;
     online?: { id: string; name: string; revision: number }[];
     appearance?: {
       theme: 'system' | 'dark' | 'light';
@@ -939,10 +940,24 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
   };
   status({ status: 'saving', error: null });
   const saving: Promise<StoredWorkflow> = (async () => {
-    await pending?.promise.catch(() => {});
+    const earlier = await pending?.promise.catch(() => undefined);
     const previous = await backend.getWorkflow(id);
     const before = previous ? structuredClone(previous.definition) : null;
-    const stored = await backend.saveWorkflow(workflow);
+    const stored = await backend.saveWorkflow(
+      workflow,
+      earlier?.updatedAt ?? active.updatedAt,
+    );
+    // Carry a completed save's revision forward even if another keystroke
+    // has already superseded its content.
+    useAppStore.setState((s) => ({
+      workflows: s.workflows.map((w) =>
+        w.id === id &&
+        w.definition !== workflow &&
+        w.updatedAt === (earlier?.updatedAt ?? active.updatedAt)
+          ? { ...w, updatedAt: stored.updatedAt }
+          : w,
+      ),
+    }));
     const validation = await backend.validateWorkflow(workflow).catch((err: unknown) => {
       useAppStore.setState({
         error: 'Workflow saved. Validation failed: ' + errorMessage(err),

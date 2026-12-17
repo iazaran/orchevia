@@ -90,6 +90,13 @@ impl RunStatus {
     }
 }
 
+pub(crate) struct StepStamp {
+    pub node_id: String,
+    pub status: String,
+    pub duration: u64,
+    pub start: Option<DateTime<Utc>>,
+}
+
 /// A run's outcome and times, without its inputs or execution settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -807,21 +814,58 @@ impl SqliteDb {
     // -- Workflows ----------------------------------------------------------
 
     pub fn upsert_workflow(&self, workflow: &Workflow) -> DbResult<StoredWorkflow> {
+        self.save_workflow_version(workflow, None)
+    }
+
+    pub fn save_workflow_version(
+        &self,
+        workflow: &Workflow,
+        expected: Option<DateTime<Utc>>,
+    ) -> DbResult<StoredWorkflow> {
         let now = Utc::now();
         let definition = serde_json::to_string(workflow)?;
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let existing_created: Option<String> = conn
+        let tx = conn.transaction()?;
+        let existing: Option<(String, String)> = tx
             .query_row(
-                "SELECT created_at FROM workflows WHERE id = ?1",
+                "SELECT created_at,updated_at FROM workflows WHERE id = ?1",
                 params![workflow.id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let created_at = existing_created.unwrap_or_else(|| now.to_rfc3339());
-        conn.execute(
+        if let Some(stamp) = expected {
+            if existing
+                .as_ref()
+                .and_then(|(_, value)| value.parse::<DateTime<Utc>>().ok())
+                != Some(stamp)
+            {
+                return Err(DbError::Io(
+                    "A newer workflow was saved. Reload it or keep your edits as a separate copy."
+                        .into(),
+                ));
+            }
+        }
+        if let Some((created, updated)) = &existing {
+            let same: bool = tx.query_row(
+                "SELECT definition=? FROM workflows WHERE id=?",
+                params![definition, workflow.id],
+                |r| r.get(0),
+            )?;
+            if same {
+                return Ok(StoredWorkflow {
+                    id: workflow.id.clone(),
+                    name: workflow.name.clone(),
+                    definition: workflow.clone(),
+                    created_at: created.parse().unwrap_or(now),
+                    updated_at: updated.parse().unwrap_or(now),
+                });
+            }
+        }
+        let created_at = existing.map(|r| r.0).unwrap_or_else(|| now.to_rfc3339());
+        tx.execute(
             "INSERT INTO workflows (id, name, definition, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, definition = excluded.definition, updated_at = excluded.updated_at",
@@ -833,9 +877,14 @@ impl SqliteDb {
                 now.to_rfc3339()
             ],
         )?;
-        drop(conn);
-        self.get_workflow(&workflow.id)?
-            .ok_or(DbError::NotFound(workflow.id.clone()))
+        tx.commit()?;
+        Ok(StoredWorkflow {
+            id: workflow.id.clone(),
+            name: workflow.name.clone(),
+            definition: workflow.clone(),
+            created_at: created_at.parse().unwrap_or(now),
+            updated_at: now,
+        })
     }
 
     pub fn get_workflow(&self, id: &str) -> DbResult<Option<StoredWorkflow>> {
@@ -1257,15 +1306,20 @@ impl SqliteDb {
     }
 
     /// The workspace needs only the latest step states, never captured streams.
-    pub(crate) fn workspace_step_stamps(&self, run: &str) -> DbResult<Vec<(String, String, u64)>> {
+    pub(crate) fn workspace_step_stamps(&self, run: &str) -> DbResult<Vec<StepStamp>> {
         let conn = self.connection()?;
         let mut stmt = conn.prepare(
-            "SELECT node_id, status, duration_ms
+            "SELECT node_id, status, duration_ms, started_at
              FROM node_results WHERE run_id=?1 ORDER BY id DESC LIMIT 64",
         )?;
         let rows = stmt.query_map([run], |r| {
             let duration = r.get::<_, Option<i64>>(2)?.unwrap_or(0).max(0) as u64;
-            Ok((r.get(0)?, r.get(1)?, duration))
+            Ok(StepStamp {
+                node_id: r.get(0)?,
+                status: r.get(1)?,
+                duration,
+                start: r.get::<_, String>(3)?.parse().ok(),
+            })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }

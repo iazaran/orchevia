@@ -155,9 +155,7 @@ Open **Raw** for the original text, **Open full report** for the expanded view
 or **Save as .md…** for a Markdown copy. Check links and receipts before treating
 an external action as confirmed. A successful process exit alone cannot prove it.
 
-![Activity lists the latest step results with links to their details](./images/activity.webp)
-
-**Activity** and **Timing** link to the same numbered step cards. Numbers,
+**Timing** links to the numbered step cards. Numbers,
 card edges and timing bars use the node colors from the workflow snapshot.
 For example, an AI Agent stays pink and a Command stays blue through retries.
 Read the status label for the outcome. The **LIVE** badge marks a running
@@ -318,9 +316,9 @@ return the existing child; conflicting decisions are rejected.
 
 ## Timeline, spend and usage pauses
 
-Open **Runs → Activity** to see which steps ran together, where the workflow
+Open **Runs → Timing** to see which steps ran together, where the workflow
 waited and which step needs attention. Select a step to read its details and log.
-Switch to **Timing** to compare attempts and repeated visits on a common axis.
+Compare attempts and repeated visits on a common axis.
 
 ![Timing view of two rounds of parallel reviews and an approval](./images/run-timeline.webp)
 

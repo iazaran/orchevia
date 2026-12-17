@@ -46,7 +46,7 @@ struct Target {
     subject: Subject,
 }
 impl Controls {
-    pub fn arm(data: &State, ids: &[String], now: i64) -> Result<Self> {
+    pub fn arm(db: &SqliteDb, data: &State, ids: &[String], now: i64) -> Result<Self> {
         let grants: Vec<_> = data
             .links
             .iter()
@@ -59,8 +59,25 @@ impl Controls {
                     && !l.pending
                     && !l.conflict
             })
-            .map(|l| (l.grant.id.clone(), l.fingerprint.clone(), l.grant.revision))
-            .collect();
+            .map(|l| {
+                let w = db
+                    .get_workflow(&l.local_id)
+                    .ok()
+                    .flatten()
+                    .ok_or("Sync the saved workflow before allowing controls.")?
+                    .definition;
+                if digest(&w)? != l.fingerprint {
+                    return Err(
+                        "The local workflow changed. Sync it before allowing controls.".into(),
+                    );
+                }
+                Ok((
+                    l.grant.id.clone(),
+                    connected::execution_digest(&w)?,
+                    l.grant.revision,
+                ))
+            })
+            .collect::<Result<_>>()?;
         if grants.is_empty() || grants.len() != ids.len() {
             return Err("Select a synced workflow with its outline and progress.".into());
         }
@@ -74,6 +91,22 @@ impl Controls {
             rotate: now + 90000,
             receipt: None,
         })
+    }
+    pub fn revoke_changed(&mut self, db: &SqliteDb, data: &State) {
+        self.grants.retain(|(id, old, _)| {
+            let Some(link) = data.links.iter().find(|l| &l.grant.id == id) else {
+                return false;
+            };
+            if link.suspended || !link.grant.can_edit || !link.grant.can_watch {
+                return false;
+            }
+            db.get_workflow(&link.local_id)
+                .ok()
+                .flatten()
+                .is_some_and(|stored| {
+                    connected::execution_digest(&stored.definition).as_ref() == Ok(old)
+                })
+        });
     }
     fn targets(&self, db: &SqliteDb, data: &State, payload: &Value) -> Result<Vec<Target>> {
         let mut targets = Vec::new();
@@ -91,9 +124,7 @@ impl Controls {
                 || (link.conflict && !data.drafts.iter().any(|d| d.id == *id && !d.deleted))
                 || !link.grant.can_edit
                 || !link.grant.can_watch
-                || !self.grants.iter().any(|(i, f, revision)| {
-                    i == id && *f == link.fingerprint && *revision == link.grant.revision
-                })
+                || !self.grants.iter().any(|(i, _, _)| i == id)
             {
                 continue;
             }
@@ -104,7 +135,12 @@ impl Controls {
                 continue;
             };
             let w = stored.definition;
-            if digest(&w)? != link.fingerprint {
+            let execution = connected::execution_digest(&w)?;
+            if digest(&w)? != link.fingerprint
+                || !self.grants.iter().any(|(i, f, revision)| {
+                    i == id && *f == execution && *revision <= link.grant.revision
+                })
+            {
                 continue;
             }
             // After an online edit, only allow stopping the pinned local
@@ -149,13 +185,19 @@ impl Controls {
             }
             for run in active.iter().filter(|r| r.workflow_id == w.id) {
                 let target = digest(&(&data.device_id, &run.id))?;
-                if !payload["runs"].as_array().is_some_and(|rs| {
-                    rs.iter().any(|r| {
-                        r["id"] == target
-                            && r["shareId"] == *id
-                            && r["revision"] == link.grant.revision
-                    })
-                }) {
+                if !payload["runs"]
+                    .as_array()
+                    .is_some_and(|rs| rs.iter().any(|r| r["id"] == target && r["shareId"] == *id))
+                {
+                    continue;
+                }
+                let Some(snapshot) = db
+                    .get_run_snapshot(&run.id)
+                    .map_err(|_| "Cannot read the run snapshot.")?
+                else {
+                    continue;
+                };
+                if connected::execution_digest(&snapshot)? != execution {
                     continue;
                 }
                 let gate = db
@@ -169,7 +211,7 @@ impl Controls {
                     id: target,
                     version: digest(&(&run.id, gate, run.status))?,
                     actions,
-                    subject: Subject::Run(run.id.clone(), w.clone(), gate),
+                    subject: Subject::Run(run.id.clone(), snapshot, gate),
                 });
             }
         }
@@ -190,6 +232,7 @@ impl Controls {
         if self.expired(now) {
             return Ok(());
         }
+        self.revoke_changed(db, data);
         self.last_seen = now;
         if now >= self.rotate {
             self.challenge = new_id();
@@ -422,11 +465,25 @@ mod tests {
             deleted: false,
         };
         data.accept_saved(&id, saved.clone()).unwrap();
-        assert!(Controls::arm(&data, &[format!("{id}.2")], now).is_err());
-        let mut c = Controls::arm(&data, &[format!("{id}.1")], now).unwrap();
+        assert!(Controls::arm(&db, &data, &[format!("{id}.2")], now).is_err());
+        let mut c = Controls::arm(&db, &data, &[format!("{id}.1")], now).unwrap();
+        let mut saved = saved;
+        saved.revision += 1;
+        saved.graph.steps[1].y += 35.;
+        data.receive(
+            &db,
+            connected::Incoming {
+                drafts: vec![saved.clone()],
+                requests: vec![],
+            },
+            None,
+            now,
+        )
+        .unwrap();
         let mut payload = data.outgoing(&db, now, "a").unwrap();
         c.offer(&db, &data, &mut payload, now).unwrap();
         let workflow = &payload["controls"]["targets"][0];
+        assert_eq!(workflow["version"], "2");
         let mut tampered = sign(&c, &data, workflow, "start");
         assert!(!c.verify("second", &tampered, now));
         assert!(!c.verify("first", &tampered, now + 90000));
@@ -450,8 +507,24 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
             assert!(db.pending_approval_id(run_id).unwrap().is_some());
+            // Send a heartbeat before the layout save. A signed action
+            // can arrive in the same response as that new revision.
             let mut current = data.outgoing(&db, now, "q").unwrap();
             c.offer(&db, &data, &mut current, now).unwrap();
+            if stage == 0 {
+                saved.revision += 1;
+                saved.graph.steps[1].x += 50.;
+                data.receive(
+                    &db,
+                    connected::Incoming {
+                        drafts: vec![saved.clone()],
+                        requests: vec![],
+                    },
+                    None,
+                    now,
+                )
+                .unwrap();
+            }
             let gate = &current["controls"]["targets"][1];
             assert_eq!(gate["actions"], json!(["cancel", "approve", "reject"]));
             if stage == 0 {
@@ -464,6 +537,9 @@ mod tests {
                 assert_eq!(c.receipt.as_ref().unwrap()["state"], "rejected");
                 let mut online = saved.clone();
                 online.revision += 1;
+                // Route around the first approval. Unlike a position update,
+                // this must never inherit the current execution grant.
+                online.graph.edges[0].to = online.graph.steps[2].id.clone();
                 data.receive(
                     &db,
                     connected::Incoming {
@@ -488,9 +564,13 @@ mod tests {
                 );
             }
         }
-        let mut edited = w;
-        edited.name = "Edited".into();
+        let original = db.get_workflow(&w.id).unwrap().unwrap().definition;
+        let mut edited = original.clone();
+        edited.nodes[1].config.message = Some("Changed approval".into());
         db.upsert_workflow(&edited).unwrap();
+        c.revoke_changed(&db, &data);
+        db.upsert_workflow(&original).unwrap();
+        assert!(c.grants.is_empty());
         assert!(c.targets(&db, &data, &payload).unwrap().is_empty());
     }
 }

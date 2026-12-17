@@ -130,17 +130,23 @@ pub fn get_workflow(state: State<AppState>, id: String) -> Result<Option<StoredW
 }
 
 #[tauri::command]
-pub fn save_workflow(state: State<AppState>, workflow: Workflow) -> Result<StoredWorkflow, String> {
+pub async fn save_workflow(
+    state: State<'_, AppState>,
+    workflow: Workflow,
+    expected_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<StoredWorkflow, String> {
     if workflow.schema_version > CURRENT_SCHEMA_VERSION {
         return Err(format!(
             "Unsupported schema version {}.",
             workflow.schema_version
         ));
     }
-    state
+    let saved = state
         .db
-        .upsert_workflow(&workflow)
-        .map_err(|e| e.to_string())
+        .save_workflow_version(&workflow, expected_updated_at)
+        .map_err(|e| e.to_string())?;
+    state.connector.after_save(&state.db).await;
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -205,6 +211,10 @@ pub async fn run_workflow(
     inputs: Option<std::collections::HashMap<String, String>>,
     options: Option<orchevia_core::run_controls::RunOptions>,
 ) -> Result<RunStarted, String> {
+    state
+        .connector
+        .before_start(&state.db, &workflow_id)
+        .await?;
     let stored = state
         .db
         .get_workflow(&workflow_id)

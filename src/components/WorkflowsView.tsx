@@ -825,7 +825,8 @@ export function WorkflowsView(): React.JSX.Element {
     if (active === null) return;
     setStarting(true);
     try {
-      await saveActiveWorkflow();
+      const saveStatus = useAppStore.getState().workflowSaveStates[active.id]?.status;
+      if (saveStatus === 'saving' || saveStatus === 'error') await saveActiveWorkflow();
       const { runId } = await getBackend().runWorkflow(active.id, inputs, options);
       await refreshRuns();
       await selectRun(runId);

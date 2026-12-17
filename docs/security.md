@@ -79,11 +79,21 @@ network or scheduling actions. The desktop rejects arbitrary fields, stale
 challenges, unexpected revisions, expired approvals and over-quota requests.
 Closing the process or pausing sharing disarms checks and remote controls.
 Automatic sync can resume at startup. A separate local grant pins each
-workflow version and uses a temporary browser control key. A signed request
+workflow’s executable settings and uses a temporary browser control key. A signed request
 binds its device, target, revision, action and single-use challenge. Only
 enter the key on a trusted site. A compromised browser or service could
 capture it and act within the grant. Use **Turn off controls** or revoke the
 device if a pairing is in doubt.
+
+Automatic display changes use the existing local bindings. A save that would
+change tool routing, an approval or an interpolated workflow name needs local
+acceptance. A restore may bring back earlier local tool settings. The retained
+definitions stay in the local database and are removed on disconnect.
+
+Report sharing is off by default. A separate AES-256-GCM key lives in the OS
+credential store. Each report uses a fresh nonce and authenticates the device
+and run IDs. This key confers no control permissions. A compromised browser
+could read an unlocked report or capture the key.
 
 Setup transfers use a fresh local AES-256-GCM key per copy. The account
 and copy ID are authenticated. Keep the recovery key off the service and

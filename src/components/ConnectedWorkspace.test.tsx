@@ -197,6 +197,22 @@ it('only offers review for a changed online version of the same shared draft', a
   const dialog = await screen.findByRole('dialog', { name: 'Review online changes' });
   expect(within(dialog).getByText('Last shared from this computer')).toBeInTheDocument();
   expect(within(dialog).getByText('Online version 2')).toBeInTheDocument();
+  expect(within(dialog).getByText('Workflow renamed')).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('button', { name: 'Apply to current workflow' }),
+  ).toBeEnabled();
+  expect(
+    within(dialog).getByRole('button', { name: 'Save separate local copy' }),
+  ).toBeEnabled();
+  const advanced = structuredClone(changed);
+  advanced.workspace.history = [advanced.workspace.drafts[0]!];
+  advanced.workspace.drafts[0] = { ...first, revision: first.revision + 2 };
+  action.mockResolvedValue(advanced);
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(within(dialog).getByText(/Reopen the comparison/)).toBeTruthy();
+  expect(
+    within(dialog).queryByRole('button', { name: 'Restore this version' }),
+  ).toBeNull();
 });
 
 it('shares only the explicitly previewed version and saves a separate copy', async () => {
