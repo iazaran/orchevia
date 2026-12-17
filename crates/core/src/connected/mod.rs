@@ -673,7 +673,7 @@ impl State {
                 }) else {
                     continue;
                 };
-                let Some(w) = db.get_run_snapshot(&id).map_err(storage)? else {
+                let Some(mut w) = db.get_run_snapshot(&id).map_err(storage)? else {
                     continue;
                 };
                 let fingerprint = digest(&w)?;
@@ -681,6 +681,20 @@ impl State {
                 if !current && !l.prior_versions.contains(&fingerprint) {
                     continue;
                 }
+                // The revision here identifies the matching outline used
+                // for labels. A previously watched snapshot must match the
+                // entire current definition after changing only coordinates.
+                let same_outline = if current {
+                    true
+                } else if l.grant.can_edit && w.nodes.len() == l.graph.steps.len() {
+                    for (node, step) in w.nodes.iter_mut().zip(&l.graph.steps) {
+                        node.position.x = step.x;
+                        node.position.y = step.y;
+                    }
+                    digest(&w)? == l.fingerprint
+                } else {
+                    false
+                };
                 let mut steps = Vec::new();
                 let mut offsets = Vec::new();
                 for crate::db::StepStamp {
@@ -714,9 +728,9 @@ impl State {
                     }
                 }
                 steps.reverse();
-                // Zero always renders numbered steps. Never relabel history
-                // using the new draft or grant controls for a past version.
-                let revision = if current && !l.conflict {
+                // Zero always renders numbered steps. Never relabel
+                // history from a different or conflicting definition.
+                let revision = if same_outline && !l.conflict {
                     l.grant.revision
                 } else {
                     0

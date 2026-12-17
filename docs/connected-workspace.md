@@ -64,10 +64,11 @@ claims it. Unknown results require a manual review.
 Enable workflow outlines and progress before starting a run. Use **Runs**
 for progress and **Workflows** for its editable outline. Progress alone
 creates a read-only listing and uses numbered steps. Run inputs, files,
-error text and intermediate logs remain local. Final reports are optional. A run from a different
-workflow version cannot supply step names for a newer version. During
-continuous automatic sharing, runs from up to 16 earlier watched versions
-use numbered steps. Remote actions only apply to the granted version.
+error text and intermediate logs remain local. Final reports are optional.
+Moving nodes on the canvas preserves step names for a run already in
+progress. During continuous automatic sharing, runs from up to 16 earlier
+watched versions use numbered steps when anything beyond position changed.
+Remote actions only apply within the existing execution grant.
 
 The desktop syncs about every five seconds while sharing progress. The
 browser checks separately, so updates can take a few more seconds. The first

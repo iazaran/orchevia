@@ -1427,3 +1427,30 @@ fn first_sync_upgrades_a_legacy_layout_prompt_without_hiding_real_conflicts() {
         }
     }
 }
+
+#[test]
+fn live_names_survive_layout_changes_but_never_relabel_an_older_run() {
+    let (db, mut state, w) = synced_flow();
+    let start = Utc::now().timestamp_millis();
+    state.links[0].shared_at = start;
+    let run = db
+        .create_run("before-move", &w.id, &Default::default())
+        .unwrap();
+    db.start_node_result(&run.id, &w.nodes[0].id, 1).unwrap();
+    let mut draft = state.drafts[0].clone();
+    draft.revision += 1;
+    draft.graph.steps[0].x += 55.;
+    state
+        .receive(&db, incoming(draft.clone()), None, start + 1)
+        .unwrap();
+    let during = state.outgoing(&db, start + 2, "move").unwrap();
+    assert_eq!(during["runs"][0]["revision"], 2);
+    assert_eq!(during["runs"][0]["steps"][0]["label"], "Step 1");
+    draft.revision += 1;
+    draft.graph.steps[0].label = "A new meaning".into();
+    state
+        .receive(&db, incoming(draft), None, start + 3)
+        .unwrap();
+    let changed = state.outgoing(&db, start + 4, "rename").unwrap();
+    assert_eq!(changed["runs"][0]["revision"], 0);
+}
