@@ -328,15 +328,20 @@ impl State {
         Ok(())
     }
     pub fn sync_scope(&self) -> Option<Scope> {
-        if self.automatic.is_none() && self.followed.is_empty() {
-            return None;
-        }
         let mut scope = self.automatic.as_ref().map_or(Scope::NONE, |a| a.scope);
         for selected in self.followed.values() {
             scope.runs |= selected.runs;
             scope.workflows |= selected.workflows;
         }
-        Some(scope)
+        // A single-version grant can outlive the last followed workflow.
+        // Keep fetching web restrictions and allow the owner to resume it.
+        for link in &self.links {
+            if !link.suspended {
+                scope.runs |= link.grant.can_watch;
+                scope.workflows |= link.grant.can_edit || link.grant.can_check;
+            }
+        }
+        (self.automatic.is_some() || scope != Scope::NONE).then_some(scope)
     }
     pub fn queue(&mut self, db: &SqliteDb, selection: Selection, now: i64) -> Result<()> {
         if self.device_id.is_empty() {

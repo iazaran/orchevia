@@ -352,6 +352,12 @@ export class MockWorkspace {
     const s = this.state,
       data = s.workspace;
     s.imported = null;
+    const clearOverride = (workflowId: string): void => {
+      if (data.followed)
+        data.followed = Object.fromEntries(
+          Object.entries(data.followed).filter(([id]) => id !== workflowId),
+        );
+    };
     const exclude = (id: string): void => {
       const exceptions = (data.exceptions ??= []);
       if (!exceptions.includes(id)) exceptions.push(id);
@@ -359,7 +365,9 @@ export class MockWorkspace {
     const configure = (options: Automatic): void => {
       if (!data.deviceId) throw new Error('Connect this computer first.');
       data.exceptions = (data.exceptions ?? []).filter(
-        (id) => !data.links.some((l) => l.localId === id),
+        (id) =>
+          !Object.hasOwn(data.followed ?? {}, id) &&
+          !data.links.some((l) => l.localId === id),
       );
       data.followed = {};
       expireChecks(data);
@@ -544,15 +552,12 @@ export class MockWorkspace {
           options.scope.runs === x.canWatch &&
           (options.only === null || options.only.includes(x.workflowId)) &&
           !data.exceptions?.includes(x.workflowId);
-        const followed = Object.fromEntries(
-          Object.entries(data.followed ?? {}).filter(([id]) => id !== x.workflowId),
-        );
-        data.followed = followed;
+        clearOverride(x.workflowId);
         if (a.follow && (x.canEdit || x.canWatch)) {
           if (!covered) {
             exclude(x.workflowId);
             data.followed = {
-              ...followed,
+              ...data.followed,
               [x.workflowId]: {
                 workflows: x.canEdit,
                 runs: x.canWatch,
@@ -566,6 +571,7 @@ export class MockWorkspace {
       }
       case 'follow':
         if (!data.automatic) throw new Error('Set up automatic sync first.');
+        clearOverride(a.workflowId);
         data.exceptions = (data.exceptions ?? []).filter((id) => id !== a.workflowId);
         if (data.automatic.only && !data.automatic.only.includes(a.workflowId))
           data.automatic.only.push(a.workflowId);
@@ -578,10 +584,7 @@ export class MockWorkspace {
         }
         break;
       case 'unshare':
-        if (data.followed)
-          data.followed = Object.fromEntries(
-            Object.entries(data.followed).filter(([id]) => id !== a.workflowId),
-          );
+        clearOverride(a.workflowId);
         exclude(a.workflowId);
         data.links = data.links.filter((l) => l.localId !== a.workflowId);
         break;

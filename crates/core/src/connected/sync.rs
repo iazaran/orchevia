@@ -105,8 +105,10 @@ impl State {
         }
         // An explicit save replaces version-specific permissions. Preserve
         // stopped/restored workflows until the person includes them again.
-        self.exceptions
-            .retain(|id| !self.links.iter().any(|l| &l.local_id == id));
+        // A temporarily unshareable override can have no current link.
+        self.exceptions.retain(|id| {
+            !self.followed.contains_key(id) && !self.links.iter().any(|l| &l.local_id == id)
+        });
         self.followed.clear();
         self.pause_checks();
         self.since = now;

@@ -621,6 +621,7 @@ impl Connector {
                             only.push(workflow_id.clone());
                         }
                     }
+                    workspace.followed.remove(&workflow_id);
                     workspace.exceptions.retain(|id| id != &workflow_id);
                     workspace.automatic = Some(options);
                     workspace.since = now;
@@ -998,6 +999,49 @@ mod tests {
     fn sign_in_action_accepts_the_settings_payload() {
         let action: Action = serde_json::from_str(r#"{"type":"openSignIn"}"#).unwrap();
         assert!(matches!(action, Action::OpenSignIn));
+    }
+
+    #[tokio::test]
+    async fn including_a_workflow_replaces_its_individual_override() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let graph: connected::Graph = serde_json::from_str(include_str!(
+            "../../crates/core/src/connected/decision.json"
+        ))
+        .unwrap();
+        let w = graph.local_copy().unwrap();
+        db.upsert_workflow(&w).unwrap();
+        let mut state = connected::State {
+            device_id: "computer".into(),
+            automatic: Some(Automatic {
+                scope: Scope {
+                    runs: true,
+                    ..Scope::NONE
+                },
+                only: None,
+            }),
+            ..Default::default()
+        };
+        let selection = Selection {
+            workflow_id: w.id.clone(),
+            fingerprint: connected::preview(&db, &w.id).unwrap().fingerprint,
+            can_edit: true,
+            can_watch: true,
+            can_check: false,
+            keep_both: false,
+        };
+        state.share_version(&db, selection, 1, true).unwrap();
+        assert!(state.followed.contains_key(&w.id));
+        state.save(&db).unwrap();
+        let mut data = Connector::default()
+            .act(&db, Action::Follow { workflow_id: w.id })
+            .await
+            .unwrap()
+            .workspace;
+        let payload = data.outgoing(&db, 2, "heartbeat").unwrap();
+        assert!(data.followed.is_empty());
+        assert_eq!(payload["shares"][0]["canEdit"], false);
+        assert_eq!(payload["shares"][0]["canWatch"], true);
+        assert!(data.pending().is_none());
     }
 
     #[test]
@@ -1388,6 +1432,88 @@ mod tests {
             json!([{"label":"Step 2","status":"succeeded","durationMs":123}])
         );
         assert!(!done.to_string().contains("private"));
+
+        // An individual progress follow must not hide the existing
+        // one-version grant or strand it when web restrictions change.
+        let other = graph.local_copy().unwrap();
+        db.upsert_workflow(&other).unwrap();
+        local
+            .act(
+                &db,
+                Action::Share {
+                    selection: Selection {
+                        workflow_id: other.id.clone(),
+                        fingerprint: connected::preview(&db, &other.id).unwrap().fingerprint,
+                        can_edit: false,
+                        can_watch: true,
+                        can_check: false,
+                        keep_both: false,
+                    },
+                    follow: true,
+                },
+            )
+            .await
+            .unwrap();
+        local.tick(&db).await;
+        let mixed: Value = read_json(browser("workspace", None).send().await.unwrap())
+            .await
+            .unwrap();
+        let device = &mixed["device"];
+        assert_eq!(device["scope"]["workflows"], true);
+        assert_eq!(device["shares"].as_array().unwrap().len(), 2);
+        // The browser preserves the scope's field order when sending
+        // the previous value for the service's conditional update.
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Permissions<'a> {
+            device_id: &'a Value,
+            previous: Scope,
+            allowed: Scope,
+        }
+        let original: Scope = serde_json::from_value(device["allowed"].clone()).unwrap();
+        let restricted = Scope {
+            workflows: false,
+            ..original
+        };
+        let permissions = |previous, allowed| {
+            let update = Permissions {
+                device_id: &device["id"],
+                previous,
+                allowed,
+            };
+            browser("permissions", Some(Value::Null)).body(serde_json::to_vec(&update).unwrap())
+        };
+        permissions(original, restricted)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        local.tick(&db).await;
+        local
+            .act(
+                &db,
+                Action::Unshare {
+                    workflow_id: other.id,
+                },
+            )
+            .await
+            .unwrap();
+        let paused = local.act(&db, Action::Sync).await.unwrap();
+        assert!(!paused.workspace.allowed.unwrap().workflows);
+        permissions(restricted, original)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        let resumed = local.act(&db, Action::Sync).await.unwrap();
+        assert!(resumed.workspace.allowed.unwrap().workflows);
+        let after: Value = read_json(browser("workspace", None).send().await.unwrap())
+            .await
+            .unwrap();
+        assert_eq!(after["device"]["shares"][0]["canEdit"], true);
+        assert_eq!(after["device"]["shares"][0]["id"], *id);
 
         local.act(&db, Action::Pause).await.unwrap();
         let mut edited = json!(graph);

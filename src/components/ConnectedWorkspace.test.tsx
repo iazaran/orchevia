@@ -383,6 +383,33 @@ it('offers an older pairing automatic permissions on Home without a trip to Sett
   expect((await act({ type: 'status' })).workspace.automatic?.scope.runs).toBe(true);
   expect(useAppStore.getState().view).toBe('home');
 });
+it('replaces a followed override when the workflow returns to automatic sync', async () => {
+  const backend = await pairedWorkspace();
+  await backend.workspaceAction({
+    type: 'configure',
+    automatic: {
+      scope: { workflows: false, runs: true, schedules: false, preferences: false },
+      only: null,
+    },
+  });
+  const { fingerprint } = await backend.workspacePreview('flow');
+  await backend.workspaceAction({
+    type: 'share',
+    follow: true,
+    selection: {
+      workflowId: 'flow',
+      fingerprint,
+      canEdit: true,
+      canWatch: true,
+      canCheck: false,
+    },
+  });
+  await backend.workspaceAction({ type: 'follow', workflowId: 'flow' });
+  const { workspace } = await backend.workspaceAction({ type: 'sync' });
+  expect(workspace.followed).toEqual({});
+  expect(workspace.links[0]?.grant).toMatchObject({ canEdit: false, canWatch: true });
+});
+
 it('follows only the new permissions chosen for one workflow across edits and restarts', async () => {
   const backend = await pairedWorkspace();
   const p = await backend.workspacePreview('flow');

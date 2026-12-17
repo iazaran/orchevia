@@ -998,6 +998,69 @@ fn online_deletion_during_a_local_edit_preserves_watch_without_republishing() {
 }
 
 #[test]
+fn automatic_setup_replaces_even_a_temporarily_unavailable_override() {
+    let (db, mut state, mut w, _) = ready();
+    let mut stopped = w.clone();
+    stopped.id = "stopped".into();
+    db.upsert_workflow(&stopped).unwrap();
+    state.exclude(&stopped.id);
+    state
+        .share_version(&db, choose(&w, true, false, false), NOW, true)
+        .unwrap();
+    w.name = "x".repeat(81);
+    db.upsert_workflow(&w).unwrap();
+    state.outgoing(&db, NOW + 1, "offline").unwrap();
+    assert!(state.links.is_empty());
+    w.name = "Ready".into();
+    db.upsert_workflow(&w).unwrap();
+    state
+        .configure(
+            &db,
+            Automatic {
+                scope: Scope::ALL,
+                only: None,
+            },
+            NOW + 2,
+        )
+        .unwrap();
+    assert_eq!(state.exceptions, vec![stopped.id]);
+    assert!(state.followed.is_empty());
+    assert_eq!(state.links.len(), 1);
+    assert_eq!(state.links[0].local_id, w.id);
+}
+
+#[test]
+fn one_version_grants_keep_policy_visible_after_the_last_follow_is_removed() {
+    let (db, mut state, w, _) = ready();
+    let mut other = w.clone();
+    other.id = "another".into();
+    db.upsert_workflow(&other).unwrap();
+    state
+        .share_version(&db, choose(&other, false, true, false), NOW, true)
+        .unwrap();
+    state.allowed = Some(Scope {
+        workflows: false,
+        ..Scope::ALL
+    });
+    let mixed = state.outgoing(&db, NOW + 1, "mixed").unwrap();
+    assert_eq!(mixed["scope"]["workflows"], true);
+    assert_eq!(mixed["scope"]["runs"], true);
+    assert_eq!(mixed["scope"]["preferences"], false);
+    assert_eq!(mixed["scope"]["schedules"], false);
+    assert_eq!(mixed["shares"][0]["canEdit"], false);
+    state.exclude(&other.id);
+    state.links.retain(|l| l.local_id != other.id);
+    state
+        .share_version(&db, choose(&w, true, false, false), NOW + 2, false)
+        .unwrap();
+    assert!(state.pending().is_none());
+    let scope = state.sync_scope().unwrap();
+    assert!(scope.workflows && !scope.runs);
+    state.allowed = Some(Scope::ALL);
+    assert!(state.pending().is_some());
+}
+
+#[test]
 fn selected_workflow_permissions_follow_edits_without_granting_checks_or_other_categories() {
     let (db, mut state, mut w, _) = ready();
     state
