@@ -121,6 +121,7 @@ interface AppState {
   /** Display only. Pairing codes and drafts stay in Connected devices. */
   pendingOnlineDraft: string | null;
   workspaceSummary: {
+    legacyDevice?: string;
     online?: { id: string; name: string; revision: number }[];
     appearance?: {
       theme: 'system' | 'dark' | 'light';

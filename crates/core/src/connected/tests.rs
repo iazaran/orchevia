@@ -781,6 +781,7 @@ fn automatic_reconsent_and_conflict_resolution_follow_later_saves() {
                 keep_both: true,
             },
             NOW,
+            true,
         )
         .unwrap();
     let fork = acknowledge_pending(&mut state);
@@ -932,7 +933,7 @@ fn unchanged_refused_upload_retries_and_a_temporary_check_preserves_automatic_sy
     };
     state.configure(&db, options.clone(), NOW).unwrap();
     let selection = choose(&w, true, true, true);
-    state.share_version(&db, selection, NOW).unwrap();
+    state.share_version(&db, selection, NOW, true).unwrap();
     assert!(state.exceptions.is_empty());
     let id = state.pending().unwrap().0.grant.id.clone();
     state.suspend_upload(&id);
@@ -940,7 +941,7 @@ fn unchanged_refused_upload_retries_and_a_temporary_check_preserves_automatic_sy
     assert_eq!(state.pending().unwrap().0.grant.id, id);
     acknowledge_pending(&mut state);
     state
-        .share_version(&db, choose(&w, true, true, true), NOW)
+        .share_version(&db, choose(&w, true, true, true), NOW, true)
         .unwrap();
     acknowledge_pending(&mut state);
     state.outgoing(&db, NOW + 31 * 60000, "n").unwrap();
@@ -994,4 +995,44 @@ fn online_deletion_during_a_local_edit_preserves_watch_without_republishing() {
     assert_eq!(heartbeat["shares"][0]["revision"], 0);
     assert_eq!(heartbeat["shares"][0]["canWatch"], true);
     assert!(state.pending().is_none());
+}
+
+#[test]
+fn selected_workflow_permissions_follow_edits_without_granting_checks_or_other_categories() {
+    let (db, mut state, mut w, _) = ready();
+    state
+        .share_version(&db, choose(&w, false, true, false), NOW, true)
+        .unwrap();
+    state.save(&db).unwrap();
+    let mut resumed = State::load(&db).unwrap();
+    w.name = "Edited after restart".into();
+    db.upsert_workflow(&w).unwrap();
+    let mut other = w.clone();
+    other.id = "not-selected".into();
+    db.upsert_workflow(&other).unwrap();
+    let msg = resumed.outgoing(&db, NOW + 1, "refresh").unwrap();
+    assert_eq!(
+        msg["scope"],
+        json!({"workflows":false,"runs":true,"schedules":false,"preferences":false})
+    );
+    assert_eq!(msg["shares"].as_array().unwrap().len(), 1);
+    assert_eq!(msg["shares"][0]["name"], w.name);
+    assert_eq!(msg["shares"][0]["canEdit"], false);
+    assert!(resumed.pending().is_none());
+    resumed
+        .share_version(&db, choose(&w, true, true, true), NOW + 2, true)
+        .unwrap();
+    let draft = acknowledge_pending(&mut resumed);
+    w.name = "Further edit".into();
+    db.upsert_workflow(&w).unwrap();
+    resumed.outgoing(&db, NOW + 3, "later").unwrap();
+    let updated = resumed.pending().unwrap().0;
+    assert_eq!(updated.grant.id, draft.id);
+    assert!(!updated.grant.can_check);
+    resumed.exclude(&w.id);
+    resumed.links.clear();
+    assert_eq!(
+        resumed.outgoing(&db, NOW + 4, "stopped").unwrap()["shares"],
+        json!([])
+    );
 }

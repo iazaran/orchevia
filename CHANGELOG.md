@@ -13,6 +13,8 @@ All notable changes are recorded here, following
 - Choose automatic sync or specific workflows when pairing. Review shared
   outlines, sync appearance and transfer setup using a private recovery key.
   Remote actions require a separate, expiring grant on selected workflows.
+- Reconnect paired computers automatically, including older pairings.
+  Keep selected workflows up to date after edits unless sharing one version.
 - Keep successful runs and routine schedule starts out of notifications.
   Activity and Timing links retain keyboard focus without underlining step names.
 - Optional connected workspace preview in Settings for builds with a configured

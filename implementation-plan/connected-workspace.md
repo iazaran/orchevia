@@ -21,8 +21,10 @@ workflows and current workflow schema continue to work without pairing.
   transaction. A separate evaluator accepts only fixed alternatives and
   returns a terminal label. No generic workflow execution is exposed. Check
   receipts are unique by request and challenge and limited to six per minute.
-- Manual grants remain version-specific. An explicit automatic selection tracks
-  local edits. Conflicting drafts stay separate. Test mixed grants, revocation,
+- All confirmed computers reconnect unless paused or revoked. Keep older
+  permissions intact and offer the automatic categories once on Home.
+  Individual grants follow edits by default with a single-version choice.
+  A restart never restores temporary checks or remote execution grants. Conflicting drafts stay separate. Test mixed grants, revocation,
   duplicate names, stale commands, lost responses and setup restore across devices.
 - Temporary controls require both the service gate and a local version grant.
   Check the signed target, expiry, one-use challenge and current desktop state

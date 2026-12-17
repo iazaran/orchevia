@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import { useAppStore } from '../store';
-import { ConnectedWorkspace } from './ConnectedWorkspace';
+import { ConnectedWorkspace, WorkspaceShortcut } from './ConnectedWorkspace';
 import { ConfirmHost } from './ConfirmDialog';
 import { CURRENT_SCHEMA_VERSION, type Workflow } from '../lib/workflow';
 import fixture from '../../crates/core/src/connected/decision.json';
@@ -111,6 +111,9 @@ it('pairs with progress off and distinguishes enabled, paused and suspended shar
   expect(watch).toHaveAccessibleDescription(/started after sharing this version/);
   expect(watch).toHaveAccessibleDescription(/every 5 seconds/);
   await user.click(watch);
+  const follow = screen.getByRole('checkbox', { name: 'Keep future edits in sync' });
+  expect(follow).toBeChecked();
+  await user.click(follow);
   await user.click(screen.getByRole('button', { name: 'Share this version' }));
   const row = await screen.findByRole('group', { name: fixture.name });
   expect(row).toHaveTextContent('Progress on');
@@ -348,4 +351,65 @@ it('keeps selected outlines up to date and honors an explicit opt-out', async ()
   const resumed = await backend.workspaceAction({ type: 'sync' });
   expect(resumed.workspace.drafts).toHaveLength(1);
   expect(resumed.workspace.drafts[0]).toMatchObject({ id, revision: 3 });
+});
+
+it('offers an older pairing automatic permissions on Home without a trip to Settings', async () => {
+  const backend = await pairedWorkspace();
+  await useAppStore.getState().refreshWorkflows();
+  const act = backend.workspaceAction.bind(backend);
+  const view = await act({ type: 'status' });
+  useAppStore.setState({
+    view: 'home',
+    workspaceSummary: {
+      legacyDevice: view.workspace.deviceId,
+      account: view.workspace.account,
+      status: 'Connected',
+      connected: true,
+      lastSync: null,
+    },
+  });
+  vi.spyOn(backend, 'workspaceAction').mockImplementation(async (request) => ({
+    ...(await act(request)),
+    endpoint: 'https://workspace.example.test',
+  }));
+  const user = userEvent.setup();
+  render(<WorkspaceShortcut home />);
+  await user.click(screen.getByRole('button', { name: 'Set up automatic sync' }));
+  expect(screen.getByRole('radio', { name: 'Sync everything' })).toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Keep in sync' }));
+  await vi.waitFor(() =>
+    expect(useAppStore.getState().workspaceSummary?.legacyDevice).toBeUndefined(),
+  );
+  expect((await act({ type: 'status' })).workspace.automatic?.scope.runs).toBe(true);
+  expect(useAppStore.getState().view).toBe('home');
+});
+it('follows only the new permissions chosen for one workflow across edits and restarts', async () => {
+  const backend = await pairedWorkspace();
+  const p = await backend.workspacePreview('flow');
+  await backend.workspaceAction({
+    type: 'share',
+    follow: true,
+    selection: {
+      workflowId: 'flow',
+      fingerprint: p.fingerprint,
+      canWatch: true,
+      canEdit: false,
+      canCheck: false,
+    },
+  });
+  await backend.saveWorkflow({ ...sample(), name: 'Changed name' });
+  const next = await backend.workspaceAction({ type: 'sync' });
+  expect(next.workspace.links[0]).toMatchObject({
+    suspended: false,
+    grant: { canEdit: false, canWatch: true, canCheck: false },
+    graph: { name: 'Changed name', steps: [] },
+  });
+  expect(next.workspace.drafts).toHaveLength(0);
+  expect(
+    (await __setMockBackendForTests().workspaceAction({ type: 'status' })).connected,
+  ).toBe(true);
+  await backend.workspaceAction({ type: 'pause' });
+  expect(
+    (await __setMockBackendForTests().workspaceAction({ type: 'status' })).connected,
+  ).toBe(false);
 });

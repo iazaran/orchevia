@@ -43,10 +43,12 @@ computers. Delete unneeded online drafts to free space. Long, hidden or unsuppor
 outline to progress only. Check **Preview sharing** for details. The panel also reports how many
 selected schedules exceed the limit or have names that cannot be shared.
 
-Older pairings retain manual sharing until you choose automatic sync. Use
-**Preview sharing → Share this version** for a one-version exception. A local
-edit suspends that exception. Saving automatic permissions replaces one-version
-grants. Stopped workflows remain excluded. Select a stopped or restored
+All paired computers reconnect automatically. Older pairings keep their
+approved scope. If you want broader sharing, choose **Set up automatic sync**
+on Home once. No manual refresh is needed. **Preview sharing** follows
+future edits by default for the selected permissions. Turn off **Keep
+future edits in sync** for a single version. A local edit suspends that
+exception. Saving automatic permissions replaces individual workflow grants. Stopped workflows remain excluded. Select a stopped or restored
 workflow and choose **Include in automatic sync** to include it again.
 
 **Allow fixed-choice checks for 30 minutes** shares the outline and sends
@@ -78,8 +80,9 @@ up to 64 step summaries.
 Check **Connected devices** for the last successful sync and each workflow's
 progress setting. **Progress pending** means the first sync for that version
 has yet to finish. After a minute without a fresh sync, **Sync delayed** warns
-that the browser may show an older status. Check the connection and choose
-**Sync now**. If sharing is paused, choose **Resume sharing**.
+that the browser may show an older status. The desktop keeps trying when
+the network or credential store becomes available. **Resume sharing** is
+only needed after an explicit pause.
 
 ## Work on another computer
 
@@ -130,8 +133,7 @@ enabled, new updates show numbered steps until you explicitly share an outline a
 Controls expire after 12 hours, a pause, restart, import, restore or permission change.
 They cannot modify executable definitions or send arbitrary commands.
 Automatic sharing retries after a temporary network or keyring error at
-startup unless paused or revoked. Old manual connections
-use **Resume sharing**. Checks and remote controls always require a new grant.
+startup unless paused or revoked. This includes previous pairings. Checks and remote controls always require a new grant.
 
 ## Stop sharing
 

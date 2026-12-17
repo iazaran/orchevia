@@ -34,6 +34,7 @@ pub enum Action {
     },
     Configure {
         automatic: Automatic,
+        expected_device: Option<String>,
     },
     Arm {
         grants: Vec<String>,
@@ -53,6 +54,8 @@ pub enum Action {
     Sync,
     Share {
         selection: Selection,
+        #[serde(default)]
+        follow: bool,
     },
     Follow {
         workflow_id: String,
@@ -262,13 +265,13 @@ impl Session {
             && self.issue.as_deref() != Some(REVOKED)
             && self
                 .read(db)
-                .is_ok_and(|s| !s.device_id.is_empty() && s.automatic.is_some() && !s.paused)
+                .is_ok_and(|s| !s.device_id.is_empty() && !s.paused)
     }
     fn poll_delay(&self) -> Duration {
         let seconds = if self.pending.is_some() || self.active.is_none() {
             3
         } else if self.data.as_ref().is_some_and(|d| {
-            d.automatic.is_some()
+            d.sync_scope().is_some()
                 || d.links
                     .iter()
                     .any(|l| l.grant.can_check || l.grant.can_watch)
@@ -556,7 +559,16 @@ impl Connector {
                     workspace.paused = true;
                     local.update(db, workspace)?;
                 }
-                Action::Configure { automatic } => {
+                Action::Configure {
+                    automatic,
+                    expected_device,
+                } => {
+                    if expected_device
+                        .as_ref()
+                        .is_some_and(|id| id != &workspace.device_id)
+                    {
+                        return Err("Pairing changed. Review the current computer.".into());
+                    }
                     workspace.configure(db, automatic, now)?;
                     local.update(db, workspace)?;
                 }
@@ -568,6 +580,12 @@ impl Connector {
                 Action::AutoResume(_) | Action::Resume => {
                     if workspace.device_id.is_empty() {
                         return Err("Connect this computer first.".into());
+                    }
+                    if workspace.paused {
+                        // Remember the intent even if the network or vault is
+                        // unavailable during this explicit resume.
+                        workspace.paused = false;
+                        local.update(db, workspace.clone())?;
                     }
                     let generation = local.generation;
                     drop(local);
@@ -589,8 +607,8 @@ impl Connector {
                         l.issue = None;
                     }
                 }
-                Action::Share { selection } => {
-                    workspace.share_version(db, selection, now)?;
+                Action::Share { selection, follow } => {
+                    workspace.share_version(db, selection, now, follow)?;
                     local.update(db, workspace)?;
                 }
                 Action::Follow { workflow_id } => {
@@ -704,8 +722,8 @@ impl Connector {
             (l.read(db)?, l.challenge.take())
         };
         let mut issue = None;
-        if let Some(options) = &data.automatic {
-            let preferences = options.scope.preferences;
+        if let Some(scope) = data.sync_scope() {
+            let preferences = scope.preferences;
             let policy: Policy =
                 post(&key, "policy", json!({"v":1,"preferences":preferences})).await?;
             {
@@ -888,6 +906,52 @@ impl Connector {
 mod tests {
     use super::*;
     use orchevia_core::db::{NewNodeResult, RunStatus};
+
+    #[tokio::test]
+    async fn legacy_pairing_reconnects_but_explicit_pause_and_revocation_win() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let connector = Connector::default();
+        let state = connected::State {
+            device_id: "old-pair".into(),
+            ..Default::default()
+        };
+        state.save(&db).unwrap();
+        let mut s = connector.inner.lock().await;
+        assert!(s.should_resume(&db));
+        assert_eq!(s.read(&db).unwrap().sync_scope(), None);
+        let generation = s.generation;
+        drop(s);
+        assert!(connector
+            .act(
+                &db,
+                Action::Configure {
+                    automatic: Automatic {
+                        scope: Scope::ALL,
+                        only: None
+                    },
+                    expected_device: Some("wrong".into())
+                }
+            )
+            .await
+            .is_err());
+        connector.act(&db, Action::Pause).await.unwrap();
+        assert!(
+            !connector
+                .act(&db, Action::AutoResume(generation))
+                .await
+                .unwrap()
+                .connected
+        );
+        assert!(!Session::default().should_resume(&db));
+        state.save(&db).unwrap();
+        let mut revoked = Session {
+            issue: Some(REVOKED.into()),
+            ..Default::default()
+        };
+        assert!(!revoked.should_resume(&db));
+        connected::State::default().save(&db).unwrap();
+        assert!(!Session::default().should_resume(&db));
+    }
 
     #[tokio::test]
     async fn transient_resume_errors_retry_without_reapplying_stale_preferences() {
@@ -1076,6 +1140,7 @@ mod tests {
         }).to_string()).unwrap();
         db.upsert_workflow(&workflow).unwrap();
         let select = |db: &SqliteDb, can_edit: bool| Action::Share {
+            follow: false,
             selection: Selection {
                 workflow_id: workflow.id.clone(),
                 fingerprint: connected::preview(db, &workflow.id).unwrap().fingerprint,
@@ -1118,9 +1183,20 @@ mod tests {
         drop(local);
         drop(db);
         let db = Arc::new(SqliteDb::open(&path).unwrap());
-        let local = Connector::default();
+        let local = Arc::new(Connector::default());
         assert!(!local.view(&db, None).await.unwrap().connected);
-        assert!(local.act(&db, Action::Resume).await.unwrap().connected);
+        let last_sync = local.view(&db, None).await.unwrap().workspace.last_sync;
+        let task = tokio::spawn(local.clone().run(db.clone()));
+        for _ in 0..100 {
+            if local.view(&db, None).await.unwrap().workspace.last_sync > last_sync {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let resumed = local.view(&db, None).await.unwrap();
+        assert!(resumed.connected && resumed.workspace.last_sync > last_sync);
+        task.abort();
+        let _ = task.await;
         let saved = db.get_workflow(&workflow.id).unwrap().unwrap().definition;
         assert_eq!(saved, workflow);
         let engine = Engine::new(db.clone(), Default::default());
@@ -1242,7 +1318,16 @@ mod tests {
             can_check: true,
             keep_both: false,
         };
-        local.act(&db, Action::Share { selection }).await.unwrap();
+        local
+            .act(
+                &db,
+                Action::Share {
+                    selection,
+                    follow: false,
+                },
+            )
+            .await
+            .unwrap();
         let sync = local.act(&db, Action::Sync).await.unwrap();
         assert!(sync.issue.is_none(), "{:?}", sync.issue);
         let id = &sync.workspace.links[0].grant.id;

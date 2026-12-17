@@ -16,6 +16,12 @@ pub struct Scope {
     pub preferences: bool,
 }
 impl Scope {
+    pub const NONE: Self = Self {
+        workflows: false,
+        runs: false,
+        schedules: false,
+        preferences: false,
+    };
     pub const ALL: Self = Self {
         workflows: true,
         runs: true,
@@ -101,6 +107,7 @@ impl State {
         // stopped/restored workflows until the person includes them again.
         self.exceptions
             .retain(|id| !self.links.iter().any(|l| &l.local_id == id));
+        self.followed.clear();
         self.pause_checks();
         self.since = now;
         if !options.scope.preferences {
@@ -117,6 +124,7 @@ impl State {
     }
 
     pub fn exclude(&mut self, id: &str) {
+        self.followed.remove(id);
         if !self.exceptions.iter().any(|s| s == id) {
             self.exceptions.push(id.into());
         }
@@ -125,27 +133,38 @@ impl State {
     // Refresh only links covered by an affirmative local selection. An online
     // conflict, rejected upload or per-workflow override always wins.
     pub(super) fn refresh_automatic(&mut self, db: &SqliteDb, now: i64) -> Result<()> {
-        let Some(options) = self.automatic.clone() else {
+        if self.automatic.is_none() && self.followed.is_empty() {
             return Ok(());
-        };
+        }
+        let options = self.automatic.clone().unwrap_or(Automatic {
+            scope: Scope::NONE,
+            only: Some(vec![]),
+        });
         self.skipped = 0;
         let workflows = db.list_workflows().map_err(storage)?;
         self.exceptions
             .retain(|id| workflows.iter().any(|w| w.id == *id));
+        self.followed
+            .retain(|id, _| workflows.iter().any(|w| w.id == *id));
         self.links.retain(|l| {
-            self.exceptions.contains(&l.local_id)
+            (self.automatic.is_none() && !self.followed.contains_key(&l.local_id))
+                || self.exceptions.contains(&l.local_id)
                 || (options.includes(&l.local_id)
                     && (options.scope.runs || options.scope.workflows)
                     && workflows.iter().any(|w| w.id == l.local_id))
         });
-        if !options.scope.runs && !options.scope.workflows {
-            return Ok(());
-        }
         for w in workflows {
             let id = &w.id;
-            if self.exceptions.contains(id) || !options.includes(id) {
-                continue;
-            }
+            let scope = match self.followed.get(id) {
+                Some(scope) => *scope,
+                None if options.includes(id)
+                    && !self.exceptions.contains(id)
+                    && (options.scope.workflows || options.scope.runs) =>
+                {
+                    options.scope
+                }
+                None => continue,
+            };
             let old = self.links.iter().find(|l| &l.local_id == id);
             if old.is_some_and(|l| l.conflict || l.suspended) {
                 continue;
@@ -160,15 +179,15 @@ impl State {
                 continue;
             };
             let removed = old.is_some_and(|l| l.outline_removed);
-            let edit = !removed && options.scope.workflows && p.outline_available;
-            if !edit && !options.scope.runs {
+            let edit = !removed && scope.workflows && p.outline_available;
+            if !edit && !scope.runs {
                 self.links.retain(|l| &l.local_id != id);
                 self.skipped += 1;
                 continue;
             }
             if old.is_some_and(|l| {
                 l.fingerprint == p.fingerprint
-                    && l.grant.can_watch == options.scope.runs
+                    && l.grant.can_watch == scope.runs
                     && l.grant.can_edit == edit
             }) {
                 continue;
@@ -178,7 +197,7 @@ impl State {
                 .map(|l| l.shared_at)
                 .unwrap_or(if self.since > 0 { self.since } else { now });
             let mut history = vec![];
-            if let Some(link) = old.filter(|l| l.grant.can_watch && options.scope.runs) {
+            if let Some(link) = old.filter(|l| l.grant.can_watch && scope.runs) {
                 history.clone_from(&link.prior_versions);
                 if link.fingerprint != p.fingerprint {
                     history.insert(0, link.fingerprint.clone());
@@ -191,7 +210,7 @@ impl State {
                     workflow_id: id.clone(),
                     fingerprint: p.fingerprint,
                     can_edit: edit,
-                    can_watch: options.scope.runs,
+                    can_watch: scope.runs,
                     can_check: false,
                     keep_both: false,
                 },

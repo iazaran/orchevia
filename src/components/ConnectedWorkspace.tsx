@@ -21,7 +21,11 @@ import { Notice } from './Notice';
 
 function connectionLabel(view: WorkspaceView, delayed: boolean): string {
   if (view.code) return 'Pairing';
-  if (!view.connected) return view.workspace.deviceId ? 'Paused' : 'Local only';
+  if (!view.connected) {
+    if (!view.workspace.deviceId) return 'Local only';
+    if (view.workspace.paused) return 'Paused';
+    return view.issue ? 'Check connection' : 'Reconnecting';
+  }
   if (delayed) return 'Sync delayed';
   return view.issue ? 'Check sync' : 'Connected';
 }
@@ -43,6 +47,12 @@ function showConnection(view: WorkspaceView): void {
     workspaceSummary:
       view.endpoint && view.endpoint !== 'simulation'
         ? {
+            ...(!view.workspace.automatic &&
+            deviceId &&
+            !view.workspace.paused &&
+            view.connected
+              ? { legacyDevice: deviceId }
+              : {}),
             online: deviceId
               ? view.workspace.drafts
                   .filter(
@@ -111,6 +121,28 @@ export function WorkspaceShortcut({
   home?: boolean;
 }): React.JSX.Element | null {
   const summary = useAppStore((s) => s.workspaceSummary);
+  const [upgrade, setUpgrade] = useState<{ id: string; options: Automatic }>();
+  const [saving, setSaving] = useState(false);
+  const [issue, setIssue] = useState('');
+  async function enableSync(): Promise<void> {
+    if (!upgrade || saving) return;
+    setSaving(true);
+    try {
+      const result = await getBackend().workspaceAction({
+        type: 'configure',
+        expectedDevice: upgrade.id,
+        automatic: upgrade.options,
+      });
+      showConnection(result);
+      setUpgrade(undefined);
+      if (result.connected)
+        showConnection(await getBackend().workspaceAction({ type: 'sync' }));
+    } catch (error) {
+      setIssue(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  }
   const settings = useAppStore((s) => s.view === 'settings');
   useEffect(() => {
     // The sidebar reads local status only. General settings already refreshes
@@ -126,7 +158,7 @@ export function WorkspaceShortcut({
         if (
           !view.connected &&
           !view.code &&
-          (!view.workspace.automatic || view.workspace.paused)
+          (!view.workspace.deviceId || view.workspace.paused)
         )
           return;
       } catch {
@@ -142,7 +174,7 @@ export function WorkspaceShortcut({
     };
   }, [home, settings]);
   if (!summary) return null;
-  const { status, account, lastSync, connected } = summary;
+  const { status, account, lastSync, connected, legacyDevice } = summary;
   const manage = (): void => {
     const store = useAppStore.getState();
     store.setPendingSettingsSection('settings-connected');
@@ -196,6 +228,55 @@ export function WorkspaceShortcut({
           )}
         </span>
       </div>
+      {legacyDevice && (
+        <button
+          className="btn btn-primary"
+          onClick={() => {
+            setIssue('');
+            setUpgrade({ id: legacyDevice, options: everything });
+          }}
+        >
+          Set up automatic sync
+        </button>
+      )}
+      {upgrade && upgrade.id === summary.legacyDevice && (
+        <Modal
+          label="Keep this computer in sync"
+          onClose={() => setUpgrade(undefined)}
+          closeDisabled={saving}
+        >
+          <h2 className="modal-title">Keep this computer in sync</h2>
+          <div className="modal-body">
+            <p>
+              Connected to <bdi>{account}</bdi>. Choose once for this computer. This
+              replaces earlier version-specific permissions. Stopped workflows stay
+              excluded.
+            </p>
+            <SyncChoices
+              options={upgrade.options}
+              disabled={saving}
+              onChange={(options) => setUpgrade({ ...upgrade, options })}
+            />
+            {issue && <Notice variant="error">{issue}</Notice>}
+          </div>
+          <div className="modal-footer">
+            <button
+              className="btn"
+              disabled={saving}
+              onClick={() => setUpgrade(undefined)}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={saving}
+              onClick={() => void enableSync()}
+            >
+              Keep in sync
+            </button>
+          </div>
+        </Modal>
+      )}
       <button className="btn" onClick={manage}>
         {account ? 'Manage sync' : pairing ? 'Continue pairing' : 'Sign in & sync'}
       </button>
@@ -247,6 +328,8 @@ function progressHint(view: WorkspaceView, delayed: boolean): string {
     return 'Run updates paused. Resume in Connected devices on the web.';
   if (!watched)
     return 'Run progress is off. Choose Share progress for a workflow before starting a run.';
+  if (!view.connected && !view.workspace.paused)
+    return 'Reconnecting automatically. Keep this computer online and unlock its credential store.';
   if (!view.connected)
     return 'Progress is paused. Choose Resume sharing to send recent updates, including runs started during the pause.';
   if (delayed)
@@ -485,6 +568,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
   const [review, setReview] = useState<SharedDraft | null>(null);
   const [edit, setEdit] = useState(false);
   const [watch, setWatch] = useState(false);
+  const [follow, setFollow] = useState(true);
   const [check, setCheck] = useState(false);
   const serial = useRef(0);
   const run = useCallback(async (action: WorkspaceAction) => {
@@ -566,7 +650,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
       if (seq === serial.current) setBusy(false);
     }
   }, []);
-  const reconnecting = !!view?.workspace.automatic && !view.workspace.paused;
+  const reconnecting = !!view?.workspace.deviceId && !view.workspace.paused;
   useEffect(() => {
     if (busy) return;
     const refresh = (): void => {
@@ -621,6 +705,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
     try {
       const result = await getBackend().workspacePreview(workflowId);
       setEdit(!!prior?.grant.canEdit && result.outlineAvailable && !prior.suspended);
+      setFollow(true);
       setWatch(!!prior?.grant.canWatch && !prior.suspended);
       setCheck(false);
       setPreview(result);
@@ -647,6 +732,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
     if (!preview) return;
     const accepted = await run({
       type: 'share',
+      follow: follow && (edit || watch),
       selection: {
         workflowId,
         fingerprint: preview.fingerprint,
@@ -663,7 +749,7 @@ export function ConnectedWorkspace(): React.JSX.Element {
     const accepted = await run(
       view?.claim
         ? { type: 'confirm', account: view.claim, automatic: next }
-        : { type: 'configure', automatic: next },
+        : { type: 'configure', automatic: next, expectedDevice: data?.deviceId ?? '' },
     );
     if (accepted?.connected) await run({ type: 'sync' });
   };
@@ -844,9 +930,9 @@ export function ConnectedWorkspace(): React.JSX.Element {
             <button
               className="btn"
               disabled={busy}
-              onClick={send({ type: view.connected ? 'pause' : 'resume' })}
+              onClick={send({ type: data.paused ? 'resume' : 'pause' })}
             >
-              {view.connected ? 'Pause sharing' : 'Resume sharing'}
+              {data.paused ? 'Resume sharing' : 'Pause sharing'}
             </button>
             <button
               className="btn btn-ghost danger-hover"
@@ -1115,8 +1201,9 @@ export function ConnectedWorkspace(): React.JSX.Element {
           )}
           <h3>Share from this computer</h3>
           <p className="field-hint">
-            Preview sharing sets an exception for one version. Stop sharing excludes that
-            workflow from automatic sync. Existing online copies remain until removed.
+            Shared workflows follow future edits unless you choose one version. Stop
+            sharing excludes a workflow from automatic sync. Existing online copies remain
+            until removed.
           </p>
           <div className="settings-row">
             <select
@@ -1169,7 +1256,9 @@ export function ConnectedWorkspace(): React.JSX.Element {
                   !l.grant.canEdit &&
                   !l.grant.canCheck &&
                   ' · Progress only'}
-                {data.exceptions?.includes(l.localId) && ' · One version'}
+                {data.followed?.[l.localId]
+                  ? ' · Automatic'
+                  : data.exceptions?.includes(l.localId) && ' · One version'}
                 {!l.conflict && !l.suspended && l.grant.canCheck
                   ? ' · Checks until ' + formatTime(new Date(l.expires).toISOString())
                   : ''}
@@ -1295,24 +1384,23 @@ export function ConnectedWorkspace(): React.JSX.Element {
               {!preview.eligible &&
                 ' Unavailable here. Use a decision tree with Start, fixed-choice Conditions and End steps only.'}
             </p>
-            {prior?.conflict &&
-              !data?.exceptions?.includes(workflowId) &&
-              data?.automatic?.scope.workflows &&
-              edit &&
-              !check &&
-              watch === data.automatic.scope.runs && (
-                <p>
-                  Keeping both creates a separate draft and continues automatic sync for
-                  this workflow.
+            {(edit || watch) && (
+              <>
+                <label className="workspace-choice">
+                  <input
+                    type="checkbox"
+                    checked={follow}
+                    onChange={(e) => setFollow(e.target.checked)}
+                  />
+                  Keep future edits in sync
+                </label>
+                <p className="field-hint">
+                  These permissions also apply after you edit the workflow. Fixed-choice
+                  checks expire after 30 minutes and stop on edit. Turn this off to share
+                  only the current version.
                 </p>
-              )}
-            {check &&
-              !data?.exceptions?.includes(workflowId) &&
-              data?.automatic?.scope.workflows &&
-              edit &&
-              watch === data.automatic.scope.runs && (
-                <p>Automatic sharing continues after the 30-minute check expires.</p>
-              )}
+              </>
+            )}
             {edit || check ? (
               <Outline title="Shared outline" graph={preview.graph} />
             ) : (
@@ -1330,7 +1418,11 @@ export function ConnectedWorkspace(): React.JSX.Element {
               className="btn btn-primary"
               onClick={() => void save()}
             >
-              {prior?.conflict ? 'Keep both and share' : 'Share this version'}
+              {prior?.conflict
+                ? 'Keep both and share'
+                : follow && (edit || watch)
+                  ? 'Keep in sync'
+                  : 'Share this version'}
             </button>
           </div>
         </Modal>

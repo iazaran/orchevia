@@ -98,6 +98,10 @@ pub struct State {
     pub receipts: Vec<Receipt>,
     #[serde(default)]
     pub automatic: Option<Automatic>,
+    /// Workflow-specific choices override the pairing defaults. Never infer
+    /// these from expired or suspended version grants when upgrading.
+    #[serde(default)]
+    pub followed: BTreeMap<String, Scope>,
     #[serde(default)]
     pub allowed: Option<Scope>,
     #[serde(default)]
@@ -295,22 +299,44 @@ impl State {
             ))?
         ))
     }
-    pub fn share_version(&mut self, db: &SqliteDb, selection: Selection, now: i64) -> Result<()> {
+    pub fn share_version(
+        &mut self,
+        db: &SqliteDb,
+        selection: Selection,
+        now: i64,
+        follow: bool,
+    ) -> Result<()> {
         let id = selection.workflow_id.clone();
-        // A fork that keeps the automatic permissions should keep following
-        // edits. A different combination is a deliberate one-version override.
-        let follow = (selection.keep_both || selection.can_check)
-            && self.automatic.as_ref().is_some_and(|a| {
-                a.includes(&id)
-                    && a.scope.workflows
-                    && selection.can_edit
-                    && a.scope.runs == selection.can_watch
-            });
+        let scope = Scope {
+            workflows: selection.can_edit,
+            runs: selection.can_watch,
+            ..Scope::NONE
+        };
         self.queue(db, selection, now)?;
-        if !follow {
+        let covered = self.automatic.as_ref().is_some_and(|a| {
+            a.includes(&id) && a.scope.workflows == scope.workflows && a.scope.runs == scope.runs
+        }) && !self.exceptions.contains(&id);
+        self.followed.remove(&id);
+        if follow && (scope.workflows || scope.runs) {
+            if !covered {
+                self.exclude(&id);
+                self.followed.insert(id, scope);
+            }
+        } else {
             self.exclude(&id);
         }
         Ok(())
+    }
+    pub fn sync_scope(&self) -> Option<Scope> {
+        if self.automatic.is_none() && self.followed.is_empty() {
+            return None;
+        }
+        let mut scope = self.automatic.as_ref().map_or(Scope::NONE, |a| a.scope);
+        for selected in self.followed.values() {
+            scope.runs |= selected.runs;
+            scope.workflows |= selected.workflows;
+        }
+        Some(scope)
     }
     pub fn queue(&mut self, db: &SqliteDb, selection: Selection, now: i64) -> Result<()> {
         if self.device_id.is_empty() {
@@ -417,11 +443,12 @@ impl State {
             // still-approved local version can finish under observation.
             let edited = l.conflict
                 && l.grant.can_watch
-                && self
-                    .automatic
-                    .as_ref()
-                    .is_some_and(|a| a.scope.runs && a.includes(&l.local_id))
-                && !self.exceptions.contains(&l.local_id)
+                && (self.followed.get(&l.local_id).is_some_and(|s| s.runs)
+                    || (self
+                        .automatic
+                        .as_ref()
+                        .is_some_and(|a| a.scope.runs && a.includes(&l.local_id))
+                        && !self.exceptions.contains(&l.local_id)))
                 && self.drafts.iter().any(|d| d.id == l.grant.id && !d.deleted);
             if l.suspended || (l.conflict && !edited) {
                 continue;
@@ -530,8 +557,10 @@ impl State {
         }
         let mut result = json!({"v":1,"failureRoutes":true,"nonce":nonce,"shares":grants,"runs":runs,"receipts":self.receipts});
         self.skipped_schedules = 0;
+        if let Some(scope) = self.sync_scope() {
+            result["scope"] = json!(scope);
+        }
         if let Some(options) = &self.automatic {
-            result["scope"] = json!(options.scope);
             if allowed.schedules && options.scope.schedules {
                 let (rows, skipped) = self.schedule_summaries(db, options)?;
                 self.skipped_schedules = skipped;

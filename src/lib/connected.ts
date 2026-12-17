@@ -52,12 +52,12 @@ export type WorkspaceAction =
   | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'sync' | 'disconnect' }
   | { type: 'start'; name: string }
   | { type: 'confirm'; account: string; automatic?: Automatic }
-  | { type: 'configure'; automatic: Automatic }
+  | { type: 'configure'; automatic: Automatic; expectedDevice?: string }
   | { type: 'arm'; grants: string[] }
   | { type: 'disarm' }
   | { type: 'backup'; workflowIds: string[] }
   | { type: 'restore'; code: string }
-  | { type: 'share'; selection: ShareSelection }
+  | { type: 'share'; selection: ShareSelection; follow?: boolean }
   | { type: 'unshare' | 'follow'; workflowId: string }
   | { type: 'import'; draft: SharedDraft };
 export interface SharePreview {
@@ -94,6 +94,7 @@ export interface WorkspaceView {
   claim: string | null;
   workspace: {
     automatic?: Automatic | null;
+    followed?: Record<string, SyncScope>;
     paused?: boolean;
     exceptions?: string[];
     skipped?: number;
@@ -337,7 +338,7 @@ export class MockWorkspace {
         this.state.workspace = JSON.parse(raw) as WorkspaceView['workspace'];
         expireChecks(this.state.workspace);
         this.state.connected =
-          !!this.state.workspace.automatic && !this.state.workspace.paused;
+          !!this.state.workspace.deviceId && !this.state.workspace.paused;
       } catch {
         this.state = initial();
       }
@@ -360,6 +361,7 @@ export class MockWorkspace {
       data.exceptions = (data.exceptions ?? []).filter(
         (id) => !data.links.some((l) => l.localId === id),
       );
+      data.followed = {};
       expireChecks(data);
       for (const link of data.links) {
         if (
@@ -424,19 +426,30 @@ export class MockWorkspace {
     };
     const refresh = async (): Promise<void> => {
       const options = data.automatic;
-      if (!options) return;
-      const { scope, only } = options;
+      if (!options && !Object.keys(data.followed ?? {}).length) return;
+      const { scope: globalScope, only } = options ?? {
+        scope: { runs: false, workflows: false },
+        only: [] as string[],
+      };
       data.skipped = 0;
       const selected = ids.filter(
         (id) =>
-          (only === null || only.includes(id)) &&
-          (scope.workflows || scope.runs) &&
-          !data.exceptions?.includes(id),
+          Object.hasOwn(data.followed ?? {}, id) ||
+          ((only === null || only.includes(id)) &&
+            (globalScope.workflows || globalScope.runs) &&
+            !data.exceptions?.includes(id)),
       );
       data.links = data.links.filter(
-        (l) => data.exceptions?.includes(l.localId) || selected.includes(l.localId),
+        (l) =>
+          !options ||
+          data.exceptions?.includes(l.localId) ||
+          selected.includes(l.localId),
       );
       for (const workflowId of selected) {
+        const scope =
+          (Object.hasOwn(data.followed ?? {}, workflowId)
+            ? data.followed?.[workflowId]
+            : undefined) ?? globalScope;
         const old = data.links.find((l) => l.localId === workflowId);
         if (old?.conflict || old?.suspended) continue;
         const p = await preview(workflowId).catch(() => null);
@@ -499,6 +512,8 @@ export class MockWorkspace {
         s.claim = null;
         break;
       case 'configure':
+        if (a.expectedDevice !== undefined && a.expectedDevice !== data.deviceId)
+          throw new Error('Pairing changed. Review the current computer.');
         configure(a.automatic);
         await refresh();
         break;
@@ -523,14 +538,30 @@ export class MockWorkspace {
         await queue(a.selection);
         const x = a.selection;
         const options = data.automatic;
-        if (!(
-          (x.keepBoth || x.canCheck) &&
-          options?.scope.workflows &&
-          x.canEdit &&
+        const covered =
+          options &&
+          options.scope.workflows === x.canEdit &&
           options.scope.runs === x.canWatch &&
-          (options.only === null || options.only.includes(x.workflowId))
-        ))
-          exclude(x.workflowId);
+          (options.only === null || options.only.includes(x.workflowId)) &&
+          !data.exceptions?.includes(x.workflowId);
+        const followed = Object.fromEntries(
+          Object.entries(data.followed ?? {}).filter(([id]) => id !== x.workflowId),
+        );
+        data.followed = followed;
+        if (a.follow && (x.canEdit || x.canWatch)) {
+          if (!covered) {
+            exclude(x.workflowId);
+            data.followed = {
+              ...followed,
+              [x.workflowId]: {
+                workflows: x.canEdit,
+                runs: x.canWatch,
+                schedules: false,
+                preferences: false,
+              },
+            };
+          }
+        } else exclude(x.workflowId);
         break;
       }
       case 'follow':
@@ -547,6 +578,10 @@ export class MockWorkspace {
         }
         break;
       case 'unshare':
+        if (data.followed)
+          data.followed = Object.fromEntries(
+            Object.entries(data.followed).filter(([id]) => id !== a.workflowId),
+          );
         exclude(a.workflowId);
         data.links = data.links.filter((l) => l.localId !== a.workflowId);
         break;
