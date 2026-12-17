@@ -630,3 +630,368 @@ fn persisted_positions_keep_their_exact_fingerprint() {
     assert_eq!(link.graph.steps[0].x, w.nodes[0].position.x);
     assert_eq!(link.fingerprint, digest(&w).unwrap());
 }
+
+#[test]
+fn automatic_sync_keeps_revisions_opt_out_and_device_limits() {
+    let (db, mut state, mut w, _) = ready();
+    state.links.clear();
+    let now = Utc::now().timestamp_millis();
+    state
+        .configure(
+            &db,
+            Automatic {
+                scope: Scope::ALL,
+                only: None,
+            },
+            now,
+        )
+        .unwrap();
+    let id = state.links[0].grant.id.clone();
+    assert!(!state.links[0].grant.can_check);
+    let saved = Draft {
+        id: id.clone(),
+        revision: 1,
+        updated_at: now,
+        deleted: false,
+        graph: state.links[0].graph.clone(),
+    };
+    state.accept_saved(&id, saved).unwrap();
+    db.create_run("new", &w.id, &Default::default()).unwrap();
+    let msg = state.outgoing(&db, now + 1, "n").unwrap();
+    assert_eq!(msg["runs"][0]["shareId"], id);
+    assert_eq!(msg["runs"][0]["revision"], 1);
+    state.allowed = Some(Scope {
+        runs: false,
+        ..Scope::ALL
+    });
+    assert_eq!(
+        state.outgoing(&db, now + 2, "n").unwrap()["runs"],
+        json!([])
+    );
+    w.nodes[0].label = Some("New start".into());
+    db.upsert_workflow(&w).unwrap();
+    state.outgoing(&db, now + 3, "n").unwrap();
+    let (link, upload) = state.pending().unwrap();
+    assert_eq!(link.grant.id, id);
+    assert_eq!(upload["draft"]["baseRevision"], 1);
+    assert_eq!(upload["draft"]["graph"]["steps"][0]["label"], "New start");
+    state.exclude(&w.id);
+    state.links.clear();
+    state.save(&db).unwrap();
+    let mut reloaded = State::load(&db).unwrap();
+    reloaded.outgoing(&db, now + 4, "n").unwrap();
+    assert!(reloaded.links.is_empty());
+    w.id = "future".into();
+    db.upsert_workflow(&w).unwrap();
+    reloaded.outgoing(&db, now + 5, "n").unwrap();
+    assert_eq!(reloaded.links.len(), 1);
+    assert_eq!(reloaded.links[0].local_id, w.id);
+}
+
+#[test]
+fn selected_schedules_and_failure_paths_exclude_private_values() {
+    let (db, mut state, mut w, _) = ready();
+    state.links.clear();
+    w.edges[0].label = Some("on failure".into());
+    db.upsert_workflow(&w).unwrap();
+    let p = preview(&db, &w.id).unwrap();
+    assert!(p.outline_available && !p.eligible);
+    assert_eq!(p.graph.edges[0].when.as_deref(), Some("failure"));
+    assert_eq!(
+        p.graph.local_copy().unwrap().edges[0].label.as_deref(),
+        Some("failure")
+    );
+    let schedule=serde_json::from_value(json!({"id":"private-id","workflowId":w.id,"name":"Daily prep","enabled":false,
+        "kind":{"kind":"daily","hour":9,"minute":15},"timezone":"utc","inputs":{"backup":"private value"},"lastStatus":"private output"})).unwrap();
+    db.upsert_schedule(&schedule).unwrap();
+    let mut hidden = schedule.clone();
+    hidden.id = "unsafe".into();
+    hidden.name = "private".repeat(15);
+    db.upsert_schedule(&hidden).unwrap();
+    let options = Automatic {
+        scope: Scope {
+            workflows: false,
+            ..Scope::ALL
+        },
+        only: Some(vec![w.id.clone()]),
+    };
+    state.configure(&db, options.clone(), NOW).unwrap();
+    let payload = state.outgoing(&db, NOW, "n").unwrap();
+    assert_eq!(state.skipped_schedules, 1);
+    assert_eq!(payload["schedules"][0]["timing"], "Daily at 09:15");
+    assert_eq!(payload["shares"][0]["revision"], 0);
+    assert_eq!(payload["shares"][0]["name"], w.name);
+    assert!(!payload.to_string().contains("private"));
+    assert!(state.pending().is_none());
+    state
+        .configure(
+            &db,
+            Automatic {
+                only: Some(vec![]),
+                ..options
+            },
+            NOW,
+        )
+        .unwrap();
+    let payload = state.outgoing(&db, NOW, "n").unwrap();
+    assert_eq!(payload["schedules"], json!([]));
+    assert_eq!(payload["shares"], json!([]));
+}
+
+fn acknowledge_pending(state: &mut State) -> Draft {
+    let (l, _) = state.pending().unwrap();
+    let saved = Draft {
+        id: l.grant.id.clone(),
+        revision: l.grant.revision + 1,
+        graph: l.graph.clone(),
+        updated_at: NOW,
+        deleted: false,
+    };
+    state.accept_saved(&saved.id, saved.clone()).unwrap();
+    saved
+}
+
+#[test]
+fn automatic_reconsent_and_conflict_resolution_follow_later_saves() {
+    let (db, mut state, mut w, _) = ready();
+    let options = Automatic {
+        scope: Scope::ALL,
+        only: None,
+    };
+    let id = state.links[0].grant.id.clone();
+    state.exclude(&w.id);
+    w.name = "Local edit".into();
+    db.upsert_workflow(&w).unwrap();
+    state.outgoing(&db, NOW, "n").unwrap();
+    assert!(state.links[0].suspended);
+    state.configure(&db, options.clone(), NOW).unwrap();
+    assert_eq!(acknowledge_pending(&mut state).id, id);
+    state.links[0].conflict = true;
+    state.configure(&db, options, NOW).unwrap();
+    assert!(state.pending().is_none());
+    state
+        .share_version(
+            &db,
+            Selection {
+                workflow_id: w.id.clone(),
+                fingerprint: digest(&w).unwrap(),
+                can_watch: true,
+                can_edit: true,
+                can_check: false,
+                keep_both: true,
+            },
+            NOW,
+        )
+        .unwrap();
+    let fork = acknowledge_pending(&mut state);
+    assert_ne!(fork.id, id);
+    w.name = "Next".into();
+    db.upsert_workflow(&w).unwrap();
+    state.outgoing(&db, NOW + 1, "next").unwrap();
+    let updated = acknowledge_pending(&mut state);
+    assert_eq!(updated.id, fork.id);
+    assert_eq!(updated.revision, 2);
+}
+
+#[test]
+fn repeated_pairing_reuses_24_draft_ids_without_reusing_permissions_or_crossing_accounts() {
+    let (db, _, mut w, _) = ready();
+    for i in 1..24 {
+        w.id = format!("flow{i}");
+        db.upsert_workflow(&w).unwrap();
+    }
+    let mut ids = HashSet::new();
+    for pass in 0..4 {
+        let mut state = State {
+            device_id: format!("pc{pass}"),
+            account: if pass == 3 { "other" } else { "owner" }.into(),
+            ..Default::default()
+        };
+        state
+            .configure(
+                &db,
+                Automatic {
+                    scope: Scope::ALL,
+                    only: None,
+                },
+                NOW,
+            )
+            .unwrap();
+        assert_eq!(state.links.len(), 24);
+        for _ in 0..24 {
+            let d = acknowledge_pending(&mut state);
+            if pass == 0 {
+                ids.insert(d.id.clone());
+            }
+            assert_eq!(ids.contains(&d.id), pass != 3);
+            assert_eq!(d.revision, if pass == 3 { 1 } else { pass + 1 });
+        }
+        state.save(&db).unwrap();
+        State::default().save(&db).unwrap();
+        let disconnected = State::load(&db).unwrap();
+        assert!(disconnected.device_id.is_empty() && disconnected.links.is_empty());
+    }
+}
+
+#[test]
+fn earlier_watched_runs_use_numbered_steps_after_an_edit_and_exclude_unshared_versions() {
+    let (db, mut state, mut w, _) = ready();
+    state.links.clear();
+    let now = Utc::now().timestamp_millis();
+    state
+        .configure(
+            &db,
+            Automatic {
+                scope: Scope::ALL,
+                only: None,
+            },
+            now,
+        )
+        .unwrap();
+    let draft = acknowledge_pending(&mut state);
+    db.create_run("before", &w.id, &Default::default()).unwrap();
+    w.name = "Intermediate".into();
+    db.upsert_workflow(&w).unwrap();
+    db.create_run("private", &w.id, &Default::default())
+        .unwrap();
+    w.name = "Later".into();
+    db.upsert_workflow(&w).unwrap();
+    state.outgoing(&db, now + 2, "a").unwrap();
+    acknowledge_pending(&mut state);
+    let output = state.outgoing(&db, now + 3, "b").unwrap();
+    assert_eq!(output["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(output["runs"][0]["shareId"], draft.id);
+    assert_eq!(output["runs"][0]["revision"], 0);
+    assert!(!output.to_string().contains("Intermediate"));
+}
+
+#[test]
+fn stale_pointers_retry_once_but_deleting_a_live_outline_keeps_only_progress() {
+    let (db, mut state, mut w, _) = ready();
+    let original = state.links[0].grant.id.clone();
+    state.save(&db).unwrap();
+    let options = Automatic {
+        scope: Scope::ALL,
+        only: None,
+    };
+    state.links.clear();
+    state.configure(&db, options.clone(), NOW).unwrap();
+    assert_eq!(state.pending().unwrap().0.grant.id, original);
+    assert!(state.retry_missing_pointer(&original));
+    let retry = state.pending().unwrap().0.grant.id.clone();
+    assert_ne!(retry, original);
+    assert!(!state.retry_missing_pointer(&retry));
+    state
+        .receive(
+            &db,
+            Incoming {
+                drafts: vec![],
+                requests: vec![],
+            },
+            None,
+            NOW,
+        )
+        .unwrap();
+    assert_eq!(state.pending().unwrap().0.grant.id, retry);
+    let fresh = acknowledge_pending(&mut state);
+    assert_eq!(fresh.revision, 1);
+    state.allowed = Some(Scope {
+        workflows: false,
+        ..Scope::ALL
+    });
+    state
+        .receive(
+            &db,
+            Incoming {
+                drafts: vec![],
+                requests: vec![],
+            },
+            None,
+            NOW,
+        )
+        .unwrap();
+    let grant = state.outgoing(&db, NOW, "a").unwrap()["shares"][0].clone();
+    assert_eq!(grant["canWatch"], true);
+    assert_eq!(grant["canEdit"], false);
+    assert_eq!(grant["revision"], 0);
+    assert_ne!(grant["id"], retry);
+    state.allowed = Some(Scope::ALL);
+    w.name = "Updated local workflow".into();
+    db.upsert_workflow(&w).unwrap();
+    let next = state.outgoing(&db, NOW + 1, "b").unwrap();
+    assert_eq!(next["shares"][0]["name"], w.name);
+    assert!(state.pending().is_none());
+}
+
+#[test]
+fn unchanged_refused_upload_retries_and_a_temporary_check_preserves_automatic_sync() {
+    let (db, mut state, w, _) = ready();
+    let options = Automatic {
+        scope: Scope::ALL,
+        only: None,
+    };
+    state.configure(&db, options.clone(), NOW).unwrap();
+    let selection = choose(&w, true, true, true);
+    state.share_version(&db, selection, NOW).unwrap();
+    assert!(state.exceptions.is_empty());
+    let id = state.pending().unwrap().0.grant.id.clone();
+    state.suspend_upload(&id);
+    state.configure(&db, options, NOW).unwrap();
+    assert_eq!(state.pending().unwrap().0.grant.id, id);
+    acknowledge_pending(&mut state);
+    state
+        .share_version(&db, choose(&w, true, true, true), NOW)
+        .unwrap();
+    acknowledge_pending(&mut state);
+    state.outgoing(&db, NOW + 31 * 60000, "n").unwrap();
+    assert!(!state.links[0].grant.can_check);
+    assert!(
+        state.links[0].grant.can_edit
+            && state.links[0].grant.can_watch
+            && state.exceptions.is_empty()
+    );
+}
+
+#[test]
+fn online_deletion_during_a_local_edit_preserves_watch_without_republishing() {
+    let (db, mut state, mut w, _) = ready();
+    state
+        .configure(
+            &db,
+            Automatic {
+                scope: Scope::ALL,
+                only: None,
+            },
+            NOW,
+        )
+        .unwrap();
+    w.name = "Offline change".into();
+    db.upsert_workflow(&w).unwrap();
+    state.outgoing(&db, NOW, "a").unwrap();
+    let id = state.pending().unwrap().0.grant.id.clone();
+    let tombstone = Draft {
+        id: id.clone(),
+        revision: 2,
+        updated_at: NOW,
+        graph: progress_only("Deleted workflow".into()),
+        deleted: true,
+    };
+    assert!(!state.retry_missing_pointer(&id));
+    assert!(state.accept_saved(&id, tombstone).is_err());
+    state.suspend_upload(&id);
+    state
+        .receive(
+            &db,
+            Incoming {
+                drafts: vec![],
+                requests: vec![],
+            },
+            None,
+            NOW,
+        )
+        .unwrap();
+    let heartbeat = state.outgoing(&db, NOW + 1, "b").unwrap();
+    assert_eq!(heartbeat["shares"][0]["revision"], 0);
+    assert_eq!(heartbeat["shares"][0]["canWatch"], true);
+    assert!(state.pending().is_none());
+}

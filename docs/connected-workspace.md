@@ -6,30 +6,51 @@ for testing in a build configured by its maintainer.
 
 ## Pair a computer
 
-In **Settings → General → Connected devices**, choose **Open workspace in
-browser** to sign in with your invited account. Back on the computer, enter a
+Choose **Sign in & sync** on Home or in the sidebar to open
+**Settings → General → Connected devices**. Choose **Sign in with browser**
+and use your invited email. Back on the computer, enter a
 name you are willing to share and select **Connect this computer**. In the
 browser, open **Settings → General → Connected devices** and enter the
-12-character code. The code expires in five minutes. Back on the computer,
+12-character code. Choose **Request pairing**. The code expires in five minutes. Back on the computer,
 choose **Check pairing**, compare the reported account with the one you used,
 and confirm only if you started the pairing and recognize the account.
 
-The desktop initiates outbound requests. It opens no listening port. An
-unlocked Linux Secret Service or macOS Keychain is required. Restarting
-Orchevia leaves sharing paused. Choose **Resume sharing** to reconnect.
+Before confirming, choose **Sync everything** or **Custom**. Preview the
+names, labels and fixed choices. The service can read those fields. Check
+them for private information, including on workflows you create later.
+You can pair up to five computers. Each uses its own credential in Linux
+Secret Service or macOS Keychain and makes outbound requests only.
 
 ## Choose what to share
 
-Start with one workflow. Use **Preview sharing** and review the actual fields,
-including all names, labels and choices. Remove private text before continuing.
-Secrets can look like ordinary text and cannot always be detected.
+**Sync everything** covers four categories for existing and future workflows.
+Use **Custom** to turn off categories or select particular workflows.
 
-| Permission          | What leaves the computer                                                                                                                  |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Progress            | Workflow name, opaque run identifier, status, times and numbered step summaries. Logs, output and error text stay local.                  |
-| Draft editing       | Workflow name, step names, kinds, layout, supported connections, fixed choices and simple matching rules. Actions appear as placeholders. |
-| Fixed-choice checks | The outline plus the selected end label for each accepted set of choices. The permission expires after 30 minutes.                        |
+| Category          | Shared information                                                                                                                 |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Workflow outlines | Workflow and step names, positions, types, supported routes, fixed choices and simple comparisons. Actions appear as placeholders. |
+| Run progress      | Name, opaque identifiers, status, timing and numbered steps for new runs. Matching outlines supply step names and colors.          |
+| Schedules         | Schedule and workflow names, timing, timezone, enabled status and last and next run times.                                         |
+| Appearance        | Theme choice and sidebar layout. The existing account preference wins when pairing another computer.                               |
 
+Changes to a selected local workflow update its outline automatically.
+**Connected devices → Change sync permissions** changes this selection.
+On the web, choose the computer in **Settings → General → Connected devices**
+to pause or resume categories already allowed on that desktop. Online drafts
+already shared remain until deleted. Each computer can share up to 24
+workflows and 64 schedules. An account holds up to 48 active drafts across all
+computers. Delete unneeded online drafts to free space. Long, hidden or unsupported fields may limit an
+outline to progress only. Check **Preview sharing** for details. The panel also reports how many
+selected schedules exceed the limit or have names that cannot be shared.
+
+Older pairings retain manual sharing until you choose automatic sync. Use
+**Preview sharing → Share this version** for a one-version exception. A local
+edit suspends that exception. Saving automatic permissions replaces one-version
+grants. Stopped workflows remain excluded. Select a stopped or restored
+workflow and choose **Include in automatic sync** to include it again.
+
+**Allow fixed-choice checks for 30 minutes** shares the outline and sends
+back a matching end label. This permission is separate from remote controls.
 Checks require a valid Start, Condition and End decision tree. For example,
 a checklist can ask whether a backup exists and return “Confirm backup first”
 when the answer is “No”. A check cannot inspect the backup. The app must be
@@ -38,19 +59,13 @@ claims it. Unknown results require a manual review.
 
 ## Follow a run in your browser
 
-1. Pair this computer with the account you use in the browser. Pairing alone
-   leaves progress off.
-2. Under **Share from this computer**, select a workflow and choose
-   **Preview sharing**. Check **Share progress for new runs** and choose
-   **Share this version**. You can share progress alone even if the outline
-   is unsupported, as long as the workflow name is safe to send.
-3. Start a new run on this computer. Keep Orchevia open and connected. The
-   browser shows numbered steps as the run progresses and its final status.
-   Only runs that start after you share this version appear. Local edits
-   suspend sharing until you preview and share the updated version. The browser
-   may keep the last status until the next sync. Runs from an earlier version
-   stop updating. Renewing uninterrupted progress sharing for the same version
-   keeps a run in progress visible.
+Enable workflow outlines and progress before starting a run. Use **Runs**
+for progress and **Workflows** for its editable outline. Progress alone
+creates a read-only listing and uses numbered steps. Run inputs, files,
+error text, detailed logs and output remain local. A run from a different
+workflow version cannot supply step names for a newer version. During
+continuous automatic sharing, runs from up to 16 earlier watched versions
+use numbered steps. Remote actions only apply to the granted version.
 
 The desktop syncs about every five seconds while sharing progress. The
 browser checks separately, so updates can take a few more seconds. The first
@@ -66,22 +81,66 @@ has yet to finish. After a minute without a fresh sync, **Sync delayed** warns
 that the browser may show an older status. Check the connection and choose
 **Sync now**. If sharing is paused, choose **Resume sharing**.
 
-## Work on both copies
+## Work on another computer
 
-The computer sends the previewed version and checks periodically for changes.
-You can edit an online draft while the computer sleeps. On reconnect, open the
-draft under **Online drafts**. Compare both outlines and save a separate local
-copy. Edits never replace an existing workflow or turn on a schedule. Review
-each step and configure local actions before running the copy. If both sides
-changed, keep both versions. Review and share local changes again before they
-can leave the computer.
+Use **Workflows → Online drafts** to review an outline. An online edit or
+deletion that conflicts with the local copy stops automatic updates to that
+draft. Compare both versions in Connected devices before saving a separate
+copy or choosing **Keep both and share**. Keeping both with the same
+automatic permissions follows later local edits on the new copy. Review
+local bindings before running.
+
+For runnable configuration, use **Transfer setup to another computer**.
+Select workflows and choose **Create encrypted copy**. These point-in-time
+copies contain commands, prompts, defaults and paths as entered. Remove
+embedded credentials before creating one. Keep the recovery key private.
+On another paired desktop enter that key and choose **Restore setup**.
+The service stores encrypted data. A lost key cannot be recovered.
+
+Restore creates independent workflows, the portable AI profiles these
+workflows use and paused, untrusted schedules. Custom CLI steps need a
+new local profile binding before they can run. Check local paths and command arguments. Reconnect tools,
+review profile permissions and re-enter schedule inputs. Do not enable the
+same schedule on two computers unless both should run it. History, app
+credentials and permission grants are excluded. Delete old copies in web
+Settings. An account can hold five encrypted copies of up to 720 KB each.
+
+## Manage work from a browser
+
+Select the owning computer in web Settings. **Automations** shows its actual
+schedules separately from draft proposals. Remote controls require a service
+that enables them, an active desktop and a separate local grant. Before leaving,
+open **Connected devices → Remote controls**, select the synced workflows,
+choose **Allow remote controls** and save the temporary key privately.
+
+On the web, start an eligible workflow with defaults, pause or resume a
+schedule, use **Run now** with its saved inputs, cancel a run or decide a
+standard approval. Enter the control key only in the trusted workspace.
+The web app can access the key while you enter it. A compromised website
+could issue actions within the grant. Check the computer if the outcome is
+unknown. Never assume an interrupted request failed. Questions, budget
+decisions, watcher setup and private output still require desktop access.
+
+Editing an online draft suspends remote starts, approvals and schedule
+activation until local review. For an unchanged, automatically shared
+local version, the current grant can still stop a run or pause a schedule.
+Deleting the draft removes those controls after sync. If progress remains
+enabled, new updates show numbered steps until you explicitly share an outline again.
+
+Controls expire after 12 hours, a pause, restart, import, restore or permission change.
+They cannot modify executable definitions or send arbitrary commands.
+Automatic sharing retries after a temporary network or keyring error at
+startup unless paused or revoked. Old manual connections
+use **Resume sharing**. Checks and remote controls always require a new grant.
 
 ## Stop sharing
 
-**Pause sharing** stops the local connection and disarms checks. An upload
+**Pause sharing** stops the local connection and disarms checks and remote controls. An upload
 already in flight may arrive. Resuming can send progress for recent runs
 started during the pause. **Stop sharing** removes one workflow's
 permissions. **Disconnect** forgets the pairing and cached drafts locally.
+The computer keeps opaque draft identifiers and revision numbers to prevent
+duplicates when sharing again with the same account and service. These carry no access.
 When offline, also revoke the computer in the browser. A disconnected
 computer needs a new pairing. Previously shared drafts remain online until
 you remove them or delete your account. Saved local workflows remain yours.
@@ -100,3 +159,10 @@ the same run identifier without executing a workflow.
 ```sh
 ORCHEVIA_WORKSPACE_ORIGIN=http://127.0.0.1:8787 cargo test -p orchevia local_workspace_round_trip -- --ignored
 ```
+
+The ignored Linux test `isolated_vault_and_workflow` also exercises Secret
+Service, retry, approval after reopening the local database, progress-only
+cancellation and revocation. Use a disposable home, a private D-Bus session
+with a fresh unlocked keyring and a clean loopback fixture. It requires the
+same debug origin and `ORCHEVIA_TEST_VAULT=isolated`. Never run it against
+a personal keyring.

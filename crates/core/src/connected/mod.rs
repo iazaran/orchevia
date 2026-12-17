@@ -1,13 +1,17 @@
 //! Optional paired workspace. Only an explicit local action grants authority.
 //! The relay is untrusted, even after signing in.
 mod graph;
+mod setup;
+mod sync;
 use crate::{db::SqliteDb, workflow::Workflow};
 use chrono::Utc;
 pub use graph::{digest, identifier, safe_text, Graph};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+pub use setup::Setup;
 use std::collections::{BTreeMap, HashSet};
+pub use sync::{schedule_version, Appearance, Automatic, Scope};
 use uuid::Uuid;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -60,6 +64,13 @@ pub struct Link {
     pub suspended: bool,
     #[serde(default)]
     pub shared_at: i64,
+    /// Previously watched automatic versions, never sent to the browser.
+    #[serde(default)]
+    prior_versions: Vec<String>,
+    #[serde(default)]
+    relinking: bool,
+    #[serde(default)]
+    outline_removed: bool,
 }
 impl Link {
     fn suspend(&mut self) {
@@ -85,6 +96,22 @@ pub struct State {
     pub drafts: Vec<Draft>,
     pub last_sync: Option<i64>,
     pub receipts: Vec<Receipt>,
+    #[serde(default)]
+    pub automatic: Option<Automatic>,
+    #[serde(default)]
+    pub allowed: Option<Scope>,
+    #[serde(default)]
+    pub exceptions: Vec<String>,
+    #[serde(default)]
+    pub since: i64,
+    #[serde(default)]
+    pub skipped: usize,
+    #[serde(default)]
+    pub skipped_schedules: usize,
+    #[serde(default)]
+    pub appearance: Option<Appearance>,
+    #[serde(default)]
+    pub paused: bool,
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -127,6 +154,7 @@ pub struct Preview {
     pub graph: Graph,
     pub eligible: bool,
     pub outline_available: bool,
+    pub reason: Option<String>,
 }
 fn progress_only(name: String) -> Graph {
     Graph {
@@ -142,12 +170,14 @@ pub fn preview(db: &SqliteDb, id: &str) -> Result<Preview> {
         .map_err(storage)?
         .ok_or("Workflow no longer available.")?
         .definition;
-    let (graph, outline_available) = match Graph::from_local(&w) {
-        Ok(graph) => (graph, true),
-        Err(_) if safe_text(&w.name, 80) => (progress_only(w.name.clone()), false),
+    let (graph, reason) = match Graph::from_local(&w) {
+        Ok(graph) => (graph, None),
+        Err(msg) if safe_text(&w.name, 80) => (progress_only(w.name.clone()), Some(msg)),
         Err(error) => return Err(error),
     };
+    let outline_available = reason.is_none();
     Ok(Preview {
+        reason,
         fingerprint: digest(&w)?,
         outline_available,
         eligible: outline_available && graph.eligible(&w),
@@ -234,7 +264,51 @@ impl State {
             tx.commit().map_err(storage)?;
         } else {
             let encoded = serde_json::to_string(self).map_err(storage)?;
-            conn.execute("INSERT INTO paired_workspace VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET state=excluded.state",[encoded]).map_err(storage)?;
+            let tx = conn.transaction().map_err(storage)?;
+            // Keep only an opaque pointer to an acknowledged draft, never a grant,
+            // pairing secret or workflow body. Re-pairing still requires consent.
+            for link in &self.links {
+                if link.grant.can_edit
+                    && link.grant.revision > 0
+                    && !link.pending
+                    && !link.conflict
+                    && !link.suspended
+                {
+                    let key = self.draft_key(&link.local_id)?;
+                    let pointer = serde_json::to_string(&(&link.grant.id, link.grant.revision))
+                        .map_err(storage)?;
+                    tx.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",params![key,pointer]).map_err(storage)?;
+                }
+            }
+            tx.execute("INSERT INTO paired_workspace VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET state=excluded.state",[encoded]).map_err(storage)?;
+            tx.commit().map_err(storage)?;
+        }
+        Ok(())
+    }
+    fn draft_key(&self, local_id: &str) -> Result<String> {
+        Ok(format!(
+            "workspace.draft.{}",
+            digest(&(
+                option_env!("ORCHEVIA_WORKSPACE_ORIGIN"),
+                &self.account,
+                local_id
+            ))?
+        ))
+    }
+    pub fn share_version(&mut self, db: &SqliteDb, selection: Selection, now: i64) -> Result<()> {
+        let id = selection.workflow_id.clone();
+        // A fork that keeps the automatic permissions should keep following
+        // edits. A different combination is a deliberate one-version override.
+        let follow = (selection.keep_both || selection.can_check)
+            && self.automatic.as_ref().is_some_and(|a| {
+                a.includes(&id)
+                    && a.scope.workflows
+                    && selection.can_edit
+                    && a.scope.runs == selection.can_watch
+            });
+        self.queue(db, selection, now)?;
+        if !follow {
+            self.exclude(&id);
         }
         Ok(())
     }
@@ -286,6 +360,25 @@ impl State {
             can_watch: selection.can_watch,
             can_check: selection.can_check,
         };
+        let mut relinking = previous.is_some_and(|l| l.relinking);
+        if selection.can_edit
+            && !selection.keep_both
+            && grant.revision == 0
+            && !previous.is_some_and(|l| l.pending)
+        {
+            if let Some(pointer) = db
+                .get_setting(&self.draft_key(&selection.workflow_id)?)
+                .map_err(storage)?
+            {
+                let (id, revision): (String, u32) =
+                    serde_json::from_str(&pointer).map_err(storage)?;
+                if identifier(&id) && revision > 0 {
+                    grant.id = id;
+                    grant.revision = revision;
+                    relinking = true;
+                }
+            }
+        }
         // A status-only grant never includes workflow structure or input choices.
         let graph = if selection.can_edit || selection.can_check {
             p.graph
@@ -307,16 +400,30 @@ impl State {
             conflict: false,
             suspended: false,
             shared_at,
+            prior_versions: vec![],
+            relinking: pending && relinking,
+            outline_removed: false,
             expires: now + 30 * 60_000,
         });
         Ok(())
     }
     pub fn outgoing(&mut self, db: &SqliteDb, now: i64, nonce: &str) -> Result<Value> {
         self.expire_checks(now);
+        self.refresh_automatic(db, now)?;
         let mut shares = Vec::new();
         let mut watched = Vec::new();
         for l in &mut self.links {
-            if l.suspended || l.conflict {
+            // An online edit freezes uploads and new execution, but the
+            // still-approved local version can finish under observation.
+            let edited = l.conflict
+                && l.grant.can_watch
+                && self
+                    .automatic
+                    .as_ref()
+                    .is_some_and(|a| a.scope.runs && a.includes(&l.local_id))
+                && !self.exceptions.contains(&l.local_id)
+                && self.drafts.iter().any(|d| d.id == l.grant.id && !d.deleted);
+            if l.suspended || (l.conflict && !edited) {
                 continue;
             }
             let current = db.get_workflow(&l.local_id).map_err(storage)?;
@@ -329,9 +436,9 @@ impl State {
                 l.suspend();
                 continue;
             }
-            if !l.pending {
+            if !l.pending || self.allowed.is_some_and(|a| !a.workflows) {
                 shares.push(l.grant.clone());
-                if l.grant.can_watch {
+                if l.grant.can_watch && self.allowed.is_none_or(|a| a.runs) {
                     watched.push(l.local_id.as_str());
                 }
             }
@@ -356,7 +463,9 @@ impl State {
                 let Some(w) = db.get_run_snapshot(&id).map_err(storage)? else {
                     continue;
                 };
-                if digest(&w)? != l.fingerprint {
+                let fingerprint = digest(&w)?;
+                let current = fingerprint == l.fingerprint;
+                if !current && !l.prior_versions.contains(&fingerprint) {
                     continue;
                 }
                 let mut steps = Vec::new();
@@ -381,7 +490,10 @@ impl State {
                     }
                 }
                 steps.reverse();
-                let mut item = json!({"id":digest(&(&self.device_id,&id))?,"name":l.graph.name,"startedAt":run.started_at.timestamp_millis(),"status":run.status,"steps":steps});
+                // Zero always renders numbered steps. Never relabel history
+                // using the new draft or grant controls for a past version.
+                let revision = if current { l.grant.revision } else { 0 };
+                let mut item = json!({"shareId":l.grant.id,"revision":revision,"id":digest(&(&self.device_id,&id))?,"name":l.graph.name,"startedAt":run.started_at.timestamp_millis(),"status":run.status,"steps":steps});
                 if let Some(end) = run.finished_at {
                     item["finishedAt"] = json!(end.timestamp_millis())
                 }
@@ -396,14 +508,62 @@ impl State {
                 }
             }
         }
-        Ok(json!({"v":1,"nonce":nonce,"shares":shares,"runs":runs,"receipts":self.receipts}))
+        let allowed = self.allowed.unwrap_or(Scope::ALL);
+        let mut grants = vec![];
+        for mut grant in shares {
+            grant.can_watch &= allowed.runs;
+            grant.can_edit &= allowed.workflows;
+            grant.can_check &= allowed.workflows;
+            if !(grant.can_edit || grant.can_check || grant.can_watch) {
+                continue;
+            }
+            let mut item = json!(grant);
+            if grant.can_watch {
+                if let Some(link) = self.links.iter().find(|l| l.grant.id == grant.id) {
+                    item["name"] = json!(link.graph.name);
+                }
+            }
+            grants.push(item);
+        }
+        if !allowed.runs {
+            runs.clear();
+        }
+        let mut result = json!({"v":1,"failureRoutes":true,"nonce":nonce,"shares":grants,"runs":runs,"receipts":self.receipts});
+        self.skipped_schedules = 0;
+        if let Some(options) = &self.automatic {
+            result["scope"] = json!(options.scope);
+            if allowed.schedules && options.scope.schedules {
+                let (rows, skipped) = self.schedule_summaries(db, options)?;
+                self.skipped_schedules = skipped;
+                result["schedules"] = json!(rows);
+            }
+        }
+        Ok(result)
     }
     pub fn pending(&self) -> Option<(&Link, Value)> {
+        if self.allowed.is_some_and(|s| !s.workflows) {
+            return None;
+        }
         let link = self.links.iter().find(|l| l.can_upload())?;
         Some((
             link,
             json!({"v":1,"draft":{"id":link.grant.id,"baseRevision":link.grant.revision,"graph":link.graph,"deleted":false}}),
         ))
+    }
+    /// Only a newly consented upload based on a remembered ID may retry
+    /// as a new draft. A deletion during an active link must stay deleted.
+    pub fn retry_missing_pointer(&mut self, id: &str) -> bool {
+        let Some(link) = self
+            .links
+            .iter_mut()
+            .find(|l| l.grant.id == id && l.can_upload() && l.relinking)
+        else {
+            return false;
+        };
+        link.grant.id = Uuid::new_v4().to_string();
+        link.grant.revision = 0;
+        link.relinking = false;
+        true
     }
     pub fn suspend_upload(&mut self, id: &str) {
         if let Some(link) = self
@@ -431,6 +591,7 @@ impl State {
             link.grant.can_check = false;
             return Err("The online draft changed. Compare or keep both copies.".into());
         }
+        link.relinking = false;
         link.grant.revision = draft.revision;
         link.pending = false;
         Ok(())
@@ -468,8 +629,22 @@ impl State {
                         && d.graph == link.graph
                 })
             {
-                link.conflict = true;
                 link.grant.can_check = false;
+                if link.grant.can_watch
+                    && !response
+                        .drafts
+                        .iter()
+                        .any(|d| d.id == link.grant.id && !d.deleted)
+                {
+                    link.outline_removed = true;
+                    link.conflict = false;
+                    link.grant.can_edit = false;
+                    link.grant.id = Uuid::new_v4().to_string();
+                    link.grant.revision = 0;
+                    link.graph = progress_only(link.graph.name.clone());
+                } else {
+                    link.conflict = true;
+                }
             }
         }
         self.receipts.clear();

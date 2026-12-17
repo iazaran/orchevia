@@ -10,6 +10,11 @@ All notable changes are recorded here, following
 
 ### Added
 
+- Choose automatic sync or specific workflows when pairing. Review shared
+  outlines, sync appearance and transfer setup using a private recovery key.
+  Remote actions require a separate, expiring grant on selected workflows.
+- Keep successful runs and routine schedule starts out of notifications.
+  Activity and Timing links retain keyboard focus without underlining step names.
 - Optional connected workspace preview in Settings for builds with a configured
   service. Choose which workflow outlines and run summaries to share, compare
   incoming drafts and save a separate copy. Only a locally approved decision

@@ -77,8 +77,18 @@ The browser has no access to it. Checks evaluate a locally approved snapshot
 with a fixed-choice evaluator in Rust. The evaluator has no process, file,
 network or scheduling actions. The desktop rejects arbitrary fields, stale
 challenges, unexpected revisions, expired approvals and over-quota requests.
-Closing the process or pausing sharing disarms checks. Resume requires a local
-action. Disable sharing and revoke the device if a pairing is in doubt.
+Closing the process or pausing sharing disarms checks and remote controls.
+Automatic sync can resume at startup. A separate local grant pins each
+workflow version and uses a temporary browser control key. A signed request
+binds its device, target, revision, action and single-use challenge. Only
+enter the key on a trusted site. A compromised browser or service could
+capture it and act within the grant. Use **Turn off controls** or revoke the
+device if a pairing is in doubt.
+
+Setup transfers use a fresh local AES-256-GCM key per copy. The account
+and copy ID are authenticated. Keep the recovery key off the service and
+review restored commands before use. Anyone with the encrypted copy and key
+can read the configuration, including any embedded secrets.
 
 ## Boundaries
 

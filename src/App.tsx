@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { watchCardLayout } from './lib/card-layout';
 import { ViewErrorBoundary } from './components/ErrorBoundary';
 import { Notice, NoticeHost } from './components/Notice';
@@ -8,6 +8,7 @@ import { InboxView } from './components/InboxView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { useTheme } from './components/ThemeToggle';
 import { GeneralSettings, isSettingsView } from './components/SettingsView';
+import { WorkspaceShortcut } from './components/ConnectedWorkspace';
 import { AutomationsView } from './components/AutomationsView';
 import { AppsView, ToolsView } from './components/EnvironmentView';
 import { MemoryView } from './components/MemoryView';
@@ -179,10 +180,37 @@ export function App(): React.JSX.Element {
   const [collapsed, setCollapsed] = useState<boolean>(
     () => readLocal('orchevia.sidebar.v1') === 'collapsed',
   );
+  const appearance = useAppStore((s) => s.workspaceSummary?.appearance);
+  // Migrate the sidebar choice saved before desktop sync existed.
+  useEffect(() => {
+    const backend = getBackend();
+    void backend
+      .getSetting('ui.sidebarCollapsed')
+      .then((saved) => {
+        if (saved === null && readLocal('orchevia.sidebar.v1') === 'collapsed')
+          return backend.setSetting('ui.sidebarCollapsed', '1');
+      })
+      .catch(() => {});
+  }, []);
+  const applied = useRef(0);
+  useEffect(() => {
+    if (!appearance) {
+      applied.current = 0;
+      return;
+    }
+    if (applied.current === appearance.revision) return;
+    applied.current = appearance.revision;
+    setCollapsed(appearance.collapsed);
+    writeLocal('orchevia.sidebar.v1', appearance.collapsed ? 'collapsed' : 'open');
+    if (theme !== appearance.theme) setTheme(appearance.theme);
+  }, [appearance, setTheme, theme]);
   const toggleSidebar = (): void => {
     setCollapsed((c) => {
       const next = !c;
       writeLocal('orchevia.sidebar.v1', next ? 'collapsed' : 'open');
+      void getBackend()
+        .setSetting('ui.sidebarCollapsed', next ? '1' : '0')
+        .catch(() => {});
       return next;
     });
   };
@@ -330,6 +358,7 @@ export function App(): React.JSX.Element {
         <div className="sidebar-foot">
           {loading ? 'Loading…' : 'Local first · no telemetry'}
         </div>
+        <WorkspaceShortcut />
         <button
           className={`nav-btn${view === 'inbox' ? ' active' : ''}`}
           onClick={() => {

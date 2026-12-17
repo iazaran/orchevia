@@ -67,9 +67,7 @@ it.each([null, 'simulation'])(
     vi.spyOn(backend, 'workspaceAction').mockResolvedValue(view);
     render(<ConnectedWorkspace />);
     await screen.findByRole('status', { name: 'Workspace connection' });
-    expect(
-      screen.queryByRole('button', { name: 'Open workspace in browser' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign in with browser' })).toBeNull();
   },
 );
 
@@ -84,7 +82,7 @@ it('opens the configured browser sign-in before or during pairing', async () => 
     return Promise.resolve(view);
   });
   const user = userEvent.setup();
-  const signIn = { name: 'Open workspace in browser' };
+  const signIn = { name: 'Sign in with browser' };
   render(<ConnectedWorkspace />);
   await user.click(await screen.findByRole('button', signIn));
   expect(action).toHaveBeenCalledWith({ type: 'openSignIn' });
@@ -184,6 +182,9 @@ it('shares only the explicitly previewed version and saves a separate copy', asy
   };
   await click('Connect this computer');
   await click('Simulate entering code');
+  expect(await screen.findByRole('radio', { name: 'Sync everything' })).toBeChecked();
+  await user.click(screen.getByRole('radio', { name: 'Custom' }));
+  for (const box of screen.getAllByRole('checkbox').slice(0, 4)) await user.click(box);
   await click('Confirm pairing');
   await user.selectOptions(await screen.findByLabelText('Workflow to share'), 'flow');
   await click('Preview sharing');
@@ -317,4 +318,34 @@ it('disarms queued checks on resume and allows progress alone for unsupported ou
   const result = await backend.workspaceAction({ type: 'sync' });
   expect(result.workspace.drafts).toEqual([]);
   expect(result.workspace.links[0]?.grant.canWatch).toBe(true);
+});
+
+it('keeps selected outlines up to date and honors an explicit opt-out', async () => {
+  const backend = await pairedWorkspace();
+  await backend.workspaceAction({
+    type: 'configure',
+    automatic: {
+      scope: { workflows: true, runs: true, schedules: false, preferences: false },
+      only: ['flow'],
+    },
+  });
+  const first = await backend.workspaceAction({ type: 'sync' });
+  const id = first.workspace.links[0]?.grant.id;
+  expect(first.workspace.drafts[0]).toMatchObject({ id, revision: 1 });
+  await backend.saveWorkflow({ ...sample(), name: 'After edit' });
+  const second = await backend.workspaceAction({ type: 'sync' });
+  expect(second.workspace.drafts[0]).toMatchObject({
+    id,
+    revision: 2,
+    graph: { name: 'After edit' },
+  });
+  expect(second.workspace.links[0]?.grant.canCheck).toBe(false);
+  await backend.workspaceAction({ type: 'unshare', workflowId: 'flow' });
+  expect((await backend.workspaceAction({ type: 'sync' })).workspace.links).toHaveLength(
+    0,
+  );
+  await backend.workspaceAction({ type: 'follow', workflowId: 'flow' });
+  const resumed = await backend.workspaceAction({ type: 'sync' });
+  expect(resumed.workspace.drafts).toHaveLength(1);
+  expect(resumed.workspace.drafts[0]).toMatchObject({ id, revision: 3 });
 });

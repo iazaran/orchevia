@@ -1055,6 +1055,11 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// Identify the exact approval without reading or exporting any step output.
+    pub fn pending_approval_id(&self, id: &str) -> DbResult<Option<i64>> {
+        self.connection()?.query_row("SELECT n.id FROM node_results n JOIN runs r ON r.id=n.run_id WHERE n.run_id=?1 AND n.status='paused' AND r.status='paused' AND json_extract(r.execution_json,'$.spendPause') IS NULL AND json_extract(r.execution_json,'$.usagePause') IS NULL AND json_extract(r.execution_json,'$.feedback.pause') IS NULL AND json_extract(r.execution_json,'$.questionsPause') IS NULL ORDER BY n.id DESC LIMIT 1",[id],|r|r.get(0)).optional().map_err(DbError::from)
+    }
+
     /// Claim a paused run and record its decision in one transaction. A second
     /// request cannot resume the same gate or alter a terminal run.
     pub fn decide_paused_run(

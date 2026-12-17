@@ -165,6 +165,7 @@ textarea {
 
 .sidebar {
   width: 232px;
+  overflow-y: auto;
   flex-shrink: 0;
   background: var(--bg-1);
   border-right: 1px solid var(--border-soft);
@@ -305,6 +306,77 @@ textarea {
   padding: 8px;
   font-size: 12px;
   color: var(--text-2);
+}
+.nav-workspace .nav-icon,
+.home-workspace > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.nav-workspace .nav-btn-label {
+  min-width: 0;
+}
+.nav-workspace bdi {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 450;
+}
+.home-workspace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-1));
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-card));
+  border-radius: var(--radius-l);
+}
+.home-workspace > div {
+  flex: 1 1 280px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-workspace .field-hint {
+  display: block;
+  margin: 3px 0 0;
+}
+.home-workspace > details {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-workspace summary {
+  color: var(--accent);
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+  font-size: 13px;
+}
+.pairing-steps {
+  margin: 6px 0;
+  padding-left: 26px;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.pairing-steps li {
+  padding: 5px 8px;
+  border-radius: var(--radius-m);
+}
+.pairing-steps li::marker {
+  font-weight: 750;
+  color: var(--accent);
+}
+.pairing-steps li[aria-current='step'] {
+  color: var(--text-0);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-1));
+}
+#settings-connected {
+  scroll-margin-top: 12px;
 }
 
 .sidebar-extra {
@@ -3777,6 +3849,8 @@ details[open] > .gen-summary::after {
   padding: 6px 0;
 }
 .timeline-row a {
+  color: var(--text-0);
+  text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -8329,10 +8403,9 @@ details[open] > .gen-summary::after {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
-.activity-row a:hover,
-.activity-row a:focus-visible {
+:is(.activity-row, .timeline-row) a:is(:hover, :focus-visible) {
   color: var(--accent);
-  text-decoration: underline;
+  text-decoration: none;
 }
 .activity-row .timeline-step {
   flex-shrink: 0;
@@ -8632,4 +8705,53 @@ textarea.textarea,
   font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.settings-card.connected-workspace {
+  border-color: color-mix(in srgb, var(--brand-violet) 42%, var(--border-soft));
+  border-inline-start: 4px solid var(--brand-violet);
+  background: color-mix(in srgb, var(--brand-violet) 7%, var(--bg-1));
+  overflow-wrap: anywhere;
+}
+.sync-options {
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.sync-options legend {
+  font-weight: 650;
+}
+.sync-options .workspace-choice {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  align-items: center;
+  margin: 10px 0;
+  cursor: pointer;
+}
+.sync-options input {
+  width: auto;
+  flex: none;
+  accent-color: var(--accent);
+}
+.sync-workflows {
+  max-height: 210px;
+  overflow: auto;
+  padding: 0 10px;
+}
+.workspace-group {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  min-width: 0;
+}
+.workspace-group > fieldset {
+  width: 100%;
+}
+.connected-workspace h3 {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 14px;
+  width: 100%;
 }

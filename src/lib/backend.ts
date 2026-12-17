@@ -1128,6 +1128,7 @@ class MockBackend implements Backend {
       action,
       (id) => this.workspacePreview(id),
       (w) => this.saveWorkflow(w),
+      [...this.workflows.keys()],
     );
   }
   private preferences = new Map<string, Preference>();
@@ -4276,6 +4277,7 @@ class MockBackend implements Backend {
         'background.mode',
         'notifications.os',
         'ui.theme',
+        'ui.sidebarCollapsed',
         'updates.check',
         'updates.dismissedVersion',
         'onboarding.completed',

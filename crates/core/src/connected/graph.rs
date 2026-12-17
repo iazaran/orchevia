@@ -128,7 +128,7 @@ impl Graph {
             || self.edges.iter().any(|l| {
                 !ids.contains(&l.from)
                     || !ids.contains(&l.to)
-                    || !matches!(l.when.as_deref(), None | Some("true" | "false"))
+                    || !matches!(l.when.as_deref(), None | Some("true" | "false" | "failure"))
             })
         {
             return Err("Use short, visible labels and supported draft fields.".into());
@@ -139,6 +139,19 @@ impl Graph {
     /// Project a local workflow for a human preview. Internal node IDs, free
     /// text fields, defaults, paths and execution policy never cross the boundary.
     pub fn from_local(w: &Workflow) -> Result<Self> {
+        if w.nodes.len() > 64 || w.edges.len() > 128 {
+            return Err("Use at most 64 steps and 128 connections.".into());
+        }
+        if let Some(index) = w.nodes.iter().position(|n| {
+            n.label
+                .as_ref()
+                .is_some_and(|l| !l.trim().is_empty() && !safe_text(l, 80))
+        }) {
+            return Err(format!(
+                "Check step {}. Use up to 80 visible characters and remove private credentials.",
+                index + 1
+            ));
+        }
         let inputs: Vec<_> = w
             .inputs
             .iter()
@@ -190,7 +203,8 @@ impl Graph {
                 crate::workflow::EdgeKind::TrueBranch => Some("true".into()),
                 crate::workflow::EdgeKind::FalseBranch => Some("false".into()),
                 crate::workflow::EdgeKind::Success => None,
-                _ => return Err("Failure or custom routes cannot be shared as a draft.".into()),
+                crate::workflow::EdgeKind::Failure => Some("failure".into()),
+                _ => return Err("Rename custom routes to success, failure, true or false.".into()),
             };
             edges.push(Link {
                 from: alias(&e.source)?,

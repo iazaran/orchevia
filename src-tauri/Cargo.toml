@@ -23,6 +23,8 @@ orchevia-core = { path = "../crates/core" }
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+ring = "0.17"
+base64 = "0.21"
 keyring = { version = "3.6", features = ["apple-native", "sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

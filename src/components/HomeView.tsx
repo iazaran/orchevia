@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store';
+import { WorkspaceShortcut } from './ConnectedWorkspace';
 import { Icon, type IconName } from './Icon';
 import { formatRelative, formatTime } from '../lib/time';
 import {
@@ -879,6 +880,7 @@ export function HomeView(): React.JSX.Element {
         </span>
       </div>
       <div className="view home-view">
+        <WorkspaceShortcut home />
         <section className="home-hero" aria-labelledby="home-goal-title">
           <div className="home-hero-head">
             <div>

@@ -18,7 +18,7 @@ export interface SharedGraph {
     y: number;
     condition?: { input: string; equals: string };
   }[];
-  edges: { from: string; to: string; when?: 'true' | 'false' }[];
+  edges: { from: string; to: string; when?: 'true' | 'false' | 'failure' }[];
   inputs: { name: string; options: string[] }[];
 }
 export interface SharedDraft {
@@ -38,18 +38,34 @@ export interface ShareSelection extends Permission {
   fingerprint: string;
   keepBoth?: boolean;
 }
+export interface SyncScope {
+  workflows: boolean;
+  runs: boolean;
+  schedules: boolean;
+  preferences: boolean;
+}
+export interface Automatic {
+  scope: SyncScope;
+  only: string[] | null;
+}
 export type WorkspaceAction =
   | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'sync' | 'disconnect' }
   | { type: 'start'; name: string }
-  | { type: 'confirm'; account: string }
+  | { type: 'confirm'; account: string; automatic?: Automatic }
+  | { type: 'configure'; automatic: Automatic }
+  | { type: 'arm'; grants: string[] }
+  | { type: 'disarm' }
+  | { type: 'backup'; workflowIds: string[] }
+  | { type: 'restore'; code: string }
   | { type: 'share'; selection: ShareSelection }
-  | { type: 'unshare'; workflowId: string }
+  | { type: 'unshare' | 'follow'; workflowId: string }
   | { type: 'import'; draft: SharedDraft };
 export interface SharePreview {
   fingerprint: string;
   graph: SharedGraph;
   eligible: boolean;
   outlineAvailable: boolean;
+  reason?: string | null;
 }
 export interface SharedLink {
   localId: string;
@@ -61,14 +77,34 @@ export interface SharedLink {
   conflict: boolean;
   sharedAt: number;
   suspended: boolean;
+  outlineRemoved?: boolean;
+  relinking?: boolean;
+  priorVersions?: string[];
 }
 export interface WorkspaceView {
+  controlKey?: string | null;
+  recoveryKey?: string | null;
+  backupUnconfirmed?: boolean;
+  controlUntil?: number | null;
+  controlsAvailable?: boolean;
   endpoint: string | null;
   connected: boolean;
   code: string | null;
   expires: number | null;
   claim: string | null;
   workspace: {
+    automatic?: Automatic | null;
+    paused?: boolean;
+    exceptions?: string[];
+    skipped?: number;
+    skippedSchedules?: number;
+    since?: number;
+    allowed?: SyncScope | null;
+    appearance?: {
+      theme: 'system' | 'dark' | 'light';
+      collapsed: boolean;
+      revision: number;
+    } | null;
     deviceId: string;
     account: string;
     links: SharedLink[];
@@ -120,6 +156,15 @@ function validate(graph: SharedGraph): void {
 }
 
 function outline(w: Workflow): Pick<SharePreview, 'graph' | 'eligible'> {
+  if (w.nodes.length > 64 || w.edges.length > 128)
+    throw new Error('Use at most 64 steps and 128 connections.');
+  const bad = w.nodes.findIndex((n) => n.label?.trim() && !valid(n.label));
+  if (bad >= 0)
+    throw new Error(
+      'Check step ' +
+        String(bad + 1) +
+        '. Use up to 80 visible characters and remove private credentials.',
+    );
   const inputs = (w.inputs ?? []).flatMap((i) =>
     !i.kind && i.options && i.options.length >= 2
       ? [{ name: i.name, options: i.options }]
@@ -155,8 +200,8 @@ function outline(w: Workflow): Pick<SharePreview, 'graph' | 'eligible'> {
   };
   const edges = w.edges.map((e) => {
     const when = classifyEdgeLabel(e.label);
-    if (when === 'unknown' || when === 'failure')
-      throw new Error('Failure or custom routes cannot be shared as a draft.');
+    if (when === 'unknown')
+      throw new Error('Rename custom routes to success, failure, true or false.');
     const link = { from: alias(e.source), to: alias(e.target) };
     return when === 'success' ? link : { ...link, when };
   });
@@ -196,8 +241,9 @@ export async function previewLocal(w: Workflow): Promise<SharePreview> {
   ).join('');
   try {
     return { ...outline(w), fingerprint, outlineAvailable: true };
-  } catch {
+  } catch (error) {
     return {
+      reason: error instanceof Error ? error.message : 'Review the outline fields.',
       graph: { name: w.name, steps: [], edges: [], inputs: [] },
       eligible: false,
       fingerprint,
@@ -283,12 +329,15 @@ function expireChecks(data: WorkspaceView['workspace'], now = Infinity): void {
  * on Sync, and round-trip draft copies through the same projection. */
 export class MockWorkspace {
   private state = initial();
+  private pointers = new Map<string, Pick<SharedDraft, 'id' | 'revision'>>();
   constructor() {
     const raw = readLocal(key);
     if (raw)
       try {
         this.state.workspace = JSON.parse(raw) as WorkspaceView['workspace'];
         expireChecks(this.state.workspace);
+        this.state.connected =
+          !!this.state.workspace.automatic && !this.state.workspace.paused;
       } catch {
         this.state = initial();
       }
@@ -297,17 +346,132 @@ export class MockWorkspace {
     a: WorkspaceAction,
     preview: (id: string) => Promise<SharePreview>,
     save: (w: Workflow) => Promise<StoredWorkflow>,
+    ids: string[] = [],
   ): Promise<WorkspaceView> {
     const s = this.state,
       data = s.workspace;
     s.imported = null;
+    const exclude = (id: string): void => {
+      const exceptions = (data.exceptions ??= []);
+      if (!exceptions.includes(id)) exceptions.push(id);
+    };
+    const configure = (options: Automatic): void => {
+      if (!data.deviceId) throw new Error('Connect this computer first.');
+      data.exceptions = (data.exceptions ?? []).filter(
+        (id) => !data.links.some((l) => l.localId === id),
+      );
+      expireChecks(data);
+      for (const link of data.links) {
+        if (
+          !link.conflict &&
+          (options.only === null || options.only.includes(link.localId))
+        )
+          link.suspended = false;
+      }
+      data.since = Date.now();
+      data.automatic = options;
+    };
     if (s.expires !== null && s.expires <= Date.now()) {
       s.code = null;
       s.claim = null;
       s.expires = null;
       s.issue = 'Pairing expired or access revoked. Connect again.';
     }
+    const queue = async (x: ShareSelection, since?: number): Promise<void> => {
+      if (!data.deviceId) throw new Error('Connect this computer first.');
+      if (!x.canEdit && !x.canCheck && !x.canWatch)
+        throw new Error('Select at least one permission.');
+      const p = await preview(x.workflowId);
+      if (p.fingerprint !== x.fingerprint)
+        throw new Error('This workflow changed. Review it again.');
+      if (x.canCheck && !p.eligible)
+        throw new Error('Only a decision tree with fixed choices can run as a check.');
+      if (x.canEdit && !p.outlineAvailable)
+        throw new Error('Only progress can be shared for this workflow.');
+      const old = data.links.find((l) => l.localId === x.workflowId);
+      if (!old && data.links.length >= 24) throw new Error('Share up to 24 workflows.');
+      if (old?.conflict && !x.keepBoth)
+        throw new Error('Keep both versions to preserve online changes.');
+      const prior =
+        !x.keepBoth && (x.canCheck || x.canEdit)
+          ? old?.grant.revision || old?.pending
+            ? old.grant
+            : x.canEdit
+              ? (this.pointers.get(x.workflowId) ?? old?.grant)
+              : old?.grant
+          : undefined;
+      data.links = data.links.filter((l) => l.localId !== x.workflowId);
+      const pending = x.canEdit || x.canCheck;
+      data.links.push({
+        localId: x.workflowId,
+        grant: {
+          id: prior?.id ?? crypto.randomUUID(),
+          revision: prior?.revision ?? 0,
+          canCheck: x.canCheck,
+          canWatch: x.canWatch,
+          canEdit: x.canEdit,
+        },
+        graph: pending
+          ? p.graph
+          : { name: p.graph.name, steps: [], edges: [], inputs: [] },
+        fingerprint: p.fingerprint,
+        sharedAt: since ?? Date.now(),
+        suspended: false,
+        expires: Date.now() + 1800000,
+        pending,
+        conflict: false,
+      });
+    };
+    const refresh = async (): Promise<void> => {
+      const options = data.automatic;
+      if (!options) return;
+      const { scope, only } = options;
+      data.skipped = 0;
+      const selected = ids.filter(
+        (id) =>
+          (only === null || only.includes(id)) &&
+          (scope.workflows || scope.runs) &&
+          !data.exceptions?.includes(id),
+      );
+      data.links = data.links.filter(
+        (l) => data.exceptions?.includes(l.localId) || selected.includes(l.localId),
+      );
+      for (const workflowId of selected) {
+        const old = data.links.find((l) => l.localId === workflowId);
+        if (old?.conflict || old?.suspended) continue;
+        const p = await preview(workflowId).catch(() => null);
+        const canEdit = scope.workflows && !!p?.outlineAvailable;
+        if (!p || (!canEdit && !scope.runs) || (!old && data.links.length >= 24)) {
+          data.links = data.links.filter((l) => l.localId !== workflowId);
+          data.skipped++;
+          continue;
+        }
+        if (
+          old?.fingerprint === p.fingerprint &&
+          old.grant.canEdit === canEdit &&
+          old.grant.canWatch === scope.runs
+        )
+          continue;
+        await queue(
+          {
+            workflowId,
+            fingerprint: p.fingerprint,
+            canEdit,
+            canWatch: scope.runs,
+            canCheck: false,
+          },
+          old?.grant.canWatch ? old.sharedAt : data.since,
+        );
+      }
+    };
     switch (a.type) {
+      case 'backup':
+      case 'restore':
+        throw new Error('Setup transfer requires a paired desktop.');
+      case 'arm':
+        throw new Error('Remote controls require a paired desktop.');
+      case 'disarm':
+        break;
       case 'openSignIn':
         throw new Error('This build has no workspace service configured.');
       case 'start':
@@ -325,12 +489,21 @@ export class MockWorkspace {
           throw new Error('Check the pairing code again.');
         data.account = a.account;
         data.deviceId = crypto.randomUUID();
+        if (a.automatic) {
+          configure(a.automatic);
+          await refresh();
+        }
         s.connected = true;
         s.code = null;
         s.expires = null;
         s.claim = null;
         break;
+      case 'configure':
+        configure(a.automatic);
+        await refresh();
+        break;
       case 'pause':
+        data.paused = true;
         s.connected = false;
         s.code = null;
         s.expires = null;
@@ -340,58 +513,48 @@ export class MockWorkspace {
       case 'resume':
         if (!data.deviceId) throw new Error('Connect this computer first.');
         expireChecks(data);
+        data.paused = false;
         s.connected = true;
         break;
       case 'disconnect':
         this.state = initial();
         break;
       case 'share': {
+        await queue(a.selection);
         const x = a.selection;
-        if (!data.deviceId) throw new Error('Connect this computer first.');
-        if (!x.canEdit && !x.canCheck && !x.canWatch)
-          throw new Error('Select at least one permission.');
-        const p = await preview(x.workflowId);
-        if (p.fingerprint !== x.fingerprint)
-          throw new Error('This workflow changed. Review it again.');
-        if (x.canCheck && !p.eligible)
-          throw new Error('Only a decision tree with fixed choices can run as a check.');
-        if (x.canEdit && !p.outlineAvailable)
-          throw new Error('Only progress can be shared for this workflow.');
-        const old = data.links.find((l) => l.localId === x.workflowId);
-        if (!old && data.links.length >= 24) throw new Error('Share up to 24 workflows.');
-        if (old?.conflict && !x.keepBoth)
-          throw new Error('Keep both versions to preserve online changes.');
-        const prior = !x.keepBoth && (x.canCheck || x.canEdit) ? old : undefined;
-        data.links = data.links.filter((l) => l.localId !== x.workflowId);
-        const pending = x.canEdit || x.canCheck;
-        data.links.push({
-          localId: x.workflowId,
-          grant: {
-            id: prior?.grant.id ?? crypto.randomUUID(),
-            revision: prior?.grant.revision ?? 0,
-            canCheck: x.canCheck,
-            canWatch: x.canWatch,
-            canEdit: x.canEdit,
-          },
-          graph: pending
-            ? p.graph
-            : { name: p.graph.name, steps: [], edges: [], inputs: [] },
-          fingerprint: p.fingerprint,
-          sharedAt: Date.now(),
-          suspended: false,
-          expires: Date.now() + 1800000,
-          pending,
-          conflict: false,
-        });
+        const options = data.automatic;
+        if (!(
+          (x.keepBoth || x.canCheck) &&
+          options?.scope.workflows &&
+          x.canEdit &&
+          options.scope.runs === x.canWatch &&
+          (options.only === null || options.only.includes(x.workflowId))
+        ))
+          exclude(x.workflowId);
         break;
       }
+      case 'follow':
+        if (!data.automatic) throw new Error('Set up automatic sync first.');
+        data.exceptions = (data.exceptions ?? []).filter((id) => id !== a.workflowId);
+        if (data.automatic.only && !data.automatic.only.includes(a.workflowId))
+          data.automatic.only.push(a.workflowId);
+        data.since = Date.now();
+        for (const link of data.links) {
+          if (link.localId === a.workflowId && !link.conflict) {
+            link.suspended = false;
+            link.grant.canCheck = false;
+          }
+        }
+        break;
       case 'unshare':
+        exclude(a.workflowId);
         data.links = data.links.filter((l) => l.localId !== a.workflowId);
         break;
       case 'sync':
         if (s.code) s.claim = 'tester@localhost.invalid';
         if (s.connected) {
           expireChecks(data, Date.now());
+          await refresh();
           for (const l of data.links) {
             const local = await preview(l.localId).catch(() => null);
             if (local?.fingerprint !== l.fingerprint) {
@@ -409,6 +572,11 @@ export class MockWorkspace {
               continue;
             }
             l.grant.revision++;
+            if (l.grant.canEdit)
+              this.pointers.set(l.localId, {
+                id: l.grant.id,
+                revision: l.grant.revision,
+              });
             l.pending = false;
             data.drafts = [
               {
@@ -431,6 +599,7 @@ export class MockWorkspace {
         )
           throw new Error('Review the current draft before saving a copy.');
         s.imported = (await save(localCopy(a.draft.graph))).id;
+        exclude(s.imported);
         break;
       case 'status':
         break;

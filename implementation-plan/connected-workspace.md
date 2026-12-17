@@ -21,9 +21,12 @@ workflows and current workflow schema continue to work without pairing.
   transaction. A separate evaluator accepts only fixed alternatives and
   returns a terminal label. No generic workflow execution is exposed. Check
   receipts are unique by request and challenge and limited to six per minute.
-- Changes to a shared local workflow require a fresh preview. A conflicting
-  web change stays separate. Automatic activation, approval, remote pause of
-  normal runs and hosted execution are outside this preview.
+- Manual grants remain version-specific. An explicit automatic selection tracks
+  local edits. Conflicting drafts stay separate. Test mixed grants, revocation,
+  duplicate names, stale commands, lost responses and setup restore across devices.
+- Temporary controls require both the service gate and a local version grant.
+  Check the signed target, expiry, one-use challenge and current desktop state
+  before invoking the existing engine or scheduler. The service runs no tools.
 
 Before enabling a service in releases, verify secure storage, pairing,
 revocation and restart on Linux and macOS. Test a real workflow, a sleeping

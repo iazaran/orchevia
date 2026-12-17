@@ -1268,9 +1268,6 @@ impl Engine {
 
     /// Execute (or resume) a run to a terminal state. Durable + cancellable.
     ///
-    /// Scheduler-started runs use ids prefixed `run-sched-`; completion
-    /// notifications honor that (scheduled-success prefs) without extra
-    /// plumbing through approve/resume paths.
     pub async fn execute(&self, workflow: Workflow, run_id: String) {
         let scheduled = run_id.starts_with("run-sched-");
         let workflow_name = workflow.name.clone();
@@ -1409,8 +1406,6 @@ impl Engine {
         }
     }
 
-    /// Completion notifications: failures, successes (pref-gated), and
-    /// actionable P0/P1 review findings extracted from agent outputs.
     /// Add a run that is ending as `status` to the memory it continued, then
     /// let the memory's summarizer fold older entries in the background when
     /// it outgrew its budget. Failures are kept on the memory, never on the run.
@@ -1470,14 +1465,6 @@ impl Engine {
                         },
                     );
                 }
-                crate::notify::emit_event(
-                    &self.db,
-                    &crate::notify::NotifyEvent::WorkflowSucceeded {
-                        run_id: run_id.to_string(),
-                        workflow: workflow_name.to_string(),
-                        scheduled,
-                    },
-                );
             }
             _ => {}
         }

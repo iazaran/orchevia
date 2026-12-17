@@ -118,6 +118,20 @@ interface AppState {
   knownFolders: string[];
   /** Where folderless steps run (`<root>/<Workflow name>`); null until known. */
   workspaceRoot: string | null;
+  /** Display only. Pairing codes and drafts stay in Connected devices. */
+  pendingOnlineDraft: string | null;
+  workspaceSummary: {
+    online?: { id: string; name: string; revision: number }[];
+    appearance?: {
+      theme: 'system' | 'dark' | 'light';
+      collapsed: boolean;
+      revision: number;
+    } | null;
+    account: string;
+    status: string;
+    lastSync: number | null;
+    connected: boolean;
+  } | null;
   /** The Templates filter, so Home's use-case tiles can open a domain. */
   templateDomain: TemplateDomain | 'all';
   setTemplateDomain: (domain: TemplateDomain | 'all') => void;
@@ -224,7 +238,6 @@ interface AppState {
 function noticeVariant(kind: string): 'info' | 'warn' | 'error' {
   if (['failure', 'schedule-blocked', 'schedule-failed', 'watcher-error'].includes(kind))
     return 'error';
-  if (kind === 'success' || kind === 'schedule-started') return 'info';
   return 'warn';
 }
 
@@ -261,6 +274,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   hostAbilities: {},
   knownFolders: [],
   workspaceRoot: null,
+  pendingOnlineDraft: null,
+  workspaceSummary: null,
   templateDomain: 'all',
   setTemplateDomain: (templateDomain) => {
     set({ templateDomain });
@@ -320,7 +335,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
     // visible one in place and restarts its lifetime: no stacked copies, and a
     // focused Dismiss button keeps its focus.
     const repeats = (n: UiNotice): boolean =>
-      text !== '' && n.text === text && n.variant === notice.variant;
+      text !== '' &&
+      n.text === text &&
+      n.variant === notice.variant &&
+      n.group === notice.group;
     const previous = get().uiNotices.find(repeats);
     const next: UiNotice = {
       ...notice,
@@ -420,6 +438,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (request !== runsRefreshSequence) return;
     // A directly opened older run may sit outside the recent list. Retain the
     // selection across refreshes so polling cannot remove it from under Runs.
+    const showRuns = (updated: StoredRun[]): void => {
+      const finished = new Set(
+        updated
+          .filter((run) => ['succeeded', 'failed', 'cancelled'].includes(run.status))
+          .map((run) => 'approval:' + run.id),
+      );
+      set((current) => ({
+        runs: updated,
+        uiNotices: current.uiNotices.filter((n) => !n.group || !finished.has(n.group)),
+      }));
+    };
     const selected = get().activeRunId;
     if (selected !== null && !runs.some((run) => run.id === selected)) {
       try {
@@ -428,18 +457,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
         if (get().activeRunId !== selected) {
           return;
         }
-        set({ runs: retained === null ? runs : [retained, ...runs] });
+        showRuns(retained === null ? runs : [retained, ...runs]);
       } catch {
         if (request !== runsRefreshSequence) return;
         // A transient fetch failure is not evidence that the selected run was
         // deleted. Keep its cached row instead of blanking its detail pane.
         const cached = get().runs.find((run) => run.id === selected);
         if (get().activeRunId === selected)
-          set({ runs: cached === undefined ? runs : [cached, ...runs] });
+          showRuns(cached === undefined ? runs : [cached, ...runs]);
       }
       return;
     }
-    set({ runs });
+    showRuns(runs);
   },
 
   refreshActiveRuns: async () => {
@@ -584,8 +613,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
       if (current.notificationSnapshotLoaded) {
         for (const notification of incoming.sort((a, b) => a.id - b.id)) {
           // The update banner already shows new releases.
-          if (notification.kind === 'update') continue;
+          if (['update', 'success', 'schedule-started'].includes(notification.kind))
+            continue;
+          const approval = notification.kind === 'approval' && notification.runId;
+          if (
+            approval &&
+            get().runs.some(
+              (run) =>
+                run.id === approval &&
+                ['succeeded', 'failed', 'cancelled'].includes(run.status),
+            )
+          )
+            continue;
           get().pushUiNotice({
+            ...(approval ? { group: 'approval:' + approval } : {}),
             content: `${notification.title}: ${notification.body}`,
             variant: noticeVariant(notification.kind),
           });

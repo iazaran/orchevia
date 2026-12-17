@@ -9,6 +9,8 @@
   the node color and the LIVE indicator still when reduced motion is on.
 - Exercise pairing against a disposable local relay. Check workflow updates,
   completed runs, revocation and reconnect behavior without using personal data.
+- Exercise two paired computers, an encrypted restore and an expired control
+  key. Verify new run names with mixed sharing. Keep success alerts silent.
 - Before tagging, follow the [release checklist](../docs/hardening.md) and
   [smoke tests](../docs/smoke-tests.md). Check both Linux installers and the
   two macOS architectures. Preserve the signed apt repository on Pages.

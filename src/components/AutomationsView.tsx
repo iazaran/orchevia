@@ -1449,7 +1449,7 @@ function fromPrefs(stored: NotificationPrefs | null): NotificationPrefs {
     onApproval: stored?.onApproval ?? true,
     onFailure: stored?.onFailure ?? true,
     onActionableFindings: stored?.onActionableFindings ?? true,
-    onScheduledSuccess: stored?.onScheduledSuccess ?? false,
+    onScheduledSuccess: false,
     onFeedbackNeedsAction: stored?.onFeedbackNeedsAction ?? true,
   };
 }
@@ -1519,7 +1519,6 @@ function NotificationPrefsEditor({
           ['onApproval', 'Approval needed'],
           ['onFailure', 'Failures (workflows, blocked schedules, watcher errors)'],
           ['onActionableFindings', 'Actionable P0/P1 findings'],
-          ['onScheduledSuccess', 'Scheduled success (off by default — no spam)'],
           ['onFeedbackNeedsAction', 'Feedback needs action'],
         ] as const
       ).map(([key, label]) => (

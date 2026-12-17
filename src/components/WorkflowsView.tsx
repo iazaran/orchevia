@@ -222,6 +222,7 @@ function DraftStepChoice({
 }
 
 export function WorkflowsView(): React.JSX.Element {
+  const online = useAppStore((s) => s.workspaceSummary?.online);
   const workflows = useAppStore((s) => s.workflows);
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
@@ -2367,8 +2368,31 @@ export function WorkflowsView(): React.JSX.Element {
       )}
       <div className="view workflows-layout" style={{ padding: 0 }}>
         <div className="wf-list" aria-label="Workflow list">
+          {online?.length ? (
+            <details open={!workflows.length}>
+              <summary>Online drafts ({online.length})</summary>
+              {online.map((d) => (
+                <button
+                  key={d.id}
+                  className="wf-card"
+                  onClick={() => {
+                    useAppStore.setState({ pendingOnlineDraft: d.id });
+                    useAppStore
+                      .getState()
+                      .setPendingSettingsSection('settings-connected');
+                    setView('settings');
+                  }}
+                >
+                  <div className="wf-card-name">
+                    <bdi>{d.name}</bdi>
+                  </div>
+                  <div className="wf-card-meta">Review online version {d.revision}</div>
+                </button>
+              ))}
+            </details>
+          ) : null}
           {workflows.length === 0 && (
-            <p className="field-hint">No workflows yet — create one to begin.</p>
+            <p className="field-hint">No local workflows yet — create one to begin.</p>
           )}
           {workflows.map((w) => {
             const highlight = highlights.get(w.id);

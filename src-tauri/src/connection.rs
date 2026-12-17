@@ -1,8 +1,11 @@
 //! Outbound-only transport for the optional paired workspace. Device keys
 //! stay in the native process and OS vault. No endpoint comes from the UI.
+mod controls;
+mod setup;
 use chrono::Utc;
+use controls::Controls;
 use orchevia_core::{
-    connected::{self, Draft, Incoming, Result, Selection},
+    connected::{self, Appearance, Automatic, Draft, Incoming, Result, Scope, Selection},
     db::SqliteDb,
 };
 use serde::{Deserialize, Serialize};
@@ -22,15 +25,44 @@ use uuid::Uuid;
 pub enum Action {
     Status,
     OpenSignIn,
-    Start { name: String },
-    Confirm { account: String },
+    Start {
+        name: String,
+    },
+    Confirm {
+        account: String,
+        automatic: Option<Automatic>,
+    },
+    Configure {
+        automatic: Automatic,
+    },
+    Arm {
+        grants: Vec<String>,
+    },
+    Disarm,
+    Backup {
+        workflow_ids: Vec<String>,
+    },
+    Restore {
+        code: String,
+    },
     Disconnect,
     Pause,
     Resume,
+    #[serde(skip)]
+    AutoResume(u64),
     Sync,
-    Share { selection: Selection },
-    Unshare { workflow_id: String },
-    Import { draft: Draft },
+    Share {
+        selection: Selection,
+    },
+    Follow {
+        workflow_id: String,
+    },
+    Unshare {
+        workflow_id: String,
+    },
+    Import {
+        draft: Draft,
+    },
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,14 +75,22 @@ pub struct View {
     workspace: connected::State,
     issue: Option<String>,
     imported: Option<String>,
+    control_key: Option<String>,
+    recovery_key: Option<String>,
+    backup_unconfirmed: bool,
+    control_until: Option<i64>,
+    controls_available: bool,
 }
 #[derive(Default)]
 pub struct Connector {
+    runtime: Option<(crate::commands::EngineStarter, Arc<tokio::sync::Notify>)>,
     inner: Mutex<Session>,
     poll: Mutex<()>,
 }
 #[derive(Default)]
 struct Session {
+    controls: Option<Controls>,
+    controls_available: bool,
     data: Option<connected::State>,
     active: Option<Arc<String>>,
     pending: Option<Offer>,
@@ -69,6 +109,14 @@ struct Invitation {
     id: String,
     code: String,
     expires: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Policy {
+    allowed: Scope,
+    appearance: Option<Appearance>,
+    #[serde(default)]
+    controls: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -137,6 +185,9 @@ async fn load(id: String) -> Result<Arc<String>> {
     .await
     .map_err(|_| "Credential store unavailable.")?
 }
+const FULL_BACKUP: &str = "Remove an older setup copy in web Settings before creating another.";
+const MISSING: &str = "The remembered draft no longer exists.";
+const UNCONFIRMED: &str = "The service did not confirm the setup copy.";
 const DRAFT_REFUSED: &str = "The service declined this draft. Review it and share again.";
 const REVOKED: &str = "Pairing expired or access revoked. Connect again.";
 async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value) -> Result<T> {
@@ -153,20 +204,35 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         .body(serde_json::to_vec(&body).map_err(|_| "Could not prepare request.")?)
         .send()
         .await
-        .map_err(|_| "Cannot reach the service. Local work is saved.")?;
+        .map_err(|_| {
+            if path == "backup" {
+                UNCONFIRMED
+            } else {
+                "Cannot reach the service. Local work is saved."
+            }
+        })?;
     match response.status().as_u16() {
         200 => (),
         401 => return Err(REVOKED.into()),
         409 if path == "drafts" => {
             let value: Value = read_json(response).await.map_err(|_| DRAFT_REFUSED)?;
+            if value.get("current") == Some(&Value::Null) {
+                return Err(MISSING.into());
+            }
             return serde_json::from_value(value["current"].clone())
                 .map_err(|_| DRAFT_REFUSED.into());
         }
-        400 | 403 | 404 | 413 | 415 | 422 if path == "drafts" => return Err(DRAFT_REFUSED.into()),
+        403 if path == "drafts" => {
+            return Err("Workflow sync paused on the web. Refresh permissions.".into())
+        }
+        400 | 404 | 413 | 415 | 422 if path == "drafts" => return Err(DRAFT_REFUSED.into()),
+        409 if path == "backup" => return Err(FULL_BACKUP.into()),
         429 => return Err("Too many requests. Try again later.".into()),
+        500..=599 if path == "backup" => return Err(UNCONFIRMED.into()),
         _ => return Err("The service declined this request.".into()),
     }
     match read_json(response).await {
+        Err(_) if path == "backup" => Err(UNCONFIRMED.into()),
         Err(error) if path == "drafts" && (error == TOO_LARGE || error == INVALID_BODY) => {
             Err(DRAFT_REFUSED.into())
         }
@@ -190,13 +256,22 @@ async fn read_json<T: serde::de::DeserializeOwned>(mut response: reqwest::Respon
     serde_json::from_slice(&data).map_err(|_| INVALID_BODY.into())
 }
 impl Session {
+    fn should_resume(&mut self, db: &SqliteDb) -> bool {
+        self.pending.is_none()
+            && self.active.is_none()
+            && self.issue.as_deref() != Some(REVOKED)
+            && self
+                .read(db)
+                .is_ok_and(|s| !s.device_id.is_empty() && s.automatic.is_some() && !s.paused)
+    }
     fn poll_delay(&self) -> Duration {
         let seconds = if self.pending.is_some() || self.active.is_none() {
             3
         } else if self.data.as_ref().is_some_and(|d| {
-            d.links
-                .iter()
-                .any(|l| l.grant.can_check || l.grant.can_watch)
+            d.automatic.is_some()
+                || d.links
+                    .iter()
+                    .any(|l| l.grant.can_check || l.grant.can_watch)
         }) {
             5
         } else {
@@ -215,12 +290,15 @@ impl Session {
     fn update(&mut self, db: &SqliteDb, data: connected::State) -> Result<()> {
         data.save(db)?;
         self.data = Some(data);
+        self.controls = None;
         self.generation = self.generation.wrapping_add(1);
         self.challenge = None;
         self.issue = None;
         Ok(())
     }
     fn stop(&mut self) {
+        self.controls = None;
+        self.controls_available = false;
         self.active = None;
         self.challenge = None;
         self.pending = None;
@@ -231,6 +309,15 @@ impl Session {
     }
 }
 impl Connector {
+    pub fn with_runtime(
+        starter: crate::commands::EngineStarter,
+        wake: Arc<tokio::sync::Notify>,
+    ) -> Self {
+        Self {
+            runtime: Some((starter, wake)),
+            ..Default::default()
+        }
+    }
     async fn view(&self, db: &SqliteDb, imported: Option<String>) -> Result<View> {
         let mut local = self.inner.lock().await;
         if local
@@ -241,7 +328,14 @@ impl Connector {
             local.stop();
             local.issue = Some(REVOKED.into())
         }
-        let workspace = local.read(db)?;
+        let mut workspace = local.read(db)?;
+        // The stored revision may predate an offline change. Do not present
+        // it as a fresh remote update to the UI while the upload is pending.
+        if let Some(last) = &workspace.appearance {
+            if Appearance::from_local(db, last.revision).as_ref() != Ok(last) {
+                workspace.appearance = None;
+            }
+        }
         let offer = local.pending.as_ref();
         Ok(View {
             endpoint: origin().map(str::to_owned),
@@ -252,10 +346,22 @@ impl Connector {
             workspace,
             issue: local.issue.clone(),
             imported,
+            control_key: None,
+            recovery_key: None,
+            backup_unconfirmed: false,
+            control_until: local
+                .controls
+                .as_ref()
+                .map(|c| c.expires)
+                .filter(|v| *v > Utc::now().timestamp_millis()),
+            controls_available: local.controls_available,
         })
     }
     pub async fn act(&self, db: &SqliteDb, action: Action) -> Result<View> {
         let mut imported = None;
+        let mut control_key = None;
+        let mut recovery_key = None;
+        let mut backup_unconfirmed = false;
         let now = Utc::now().timestamp_millis();
         {
             let mut local = self.inner.lock().await;
@@ -269,6 +375,72 @@ impl Connector {
             };
             match action {
                 Action::Status => (),
+                Action::Backup { workflow_ids } => {
+                    let key = local
+                        .active
+                        .clone()
+                        .ok_or("Resume sharing before creating a copy.")?;
+                    let generation = local.generation;
+                    let snapshot = connected::Setup::capture(db, &workflow_ids)?;
+                    let (id, data, code) = setup::seal(&snapshot, &workspace.account)?;
+                    drop(local);
+                    let upload =
+                        post::<Value>(&key, "backup", json!({"v":1,"id":id,"data":data})).await;
+                    if self.inner.lock().await.generation != generation {
+                        return Err(
+                            "Pairing changed. Check your encrypted copies in web Settings.".into(),
+                        );
+                    }
+                    match upload {
+                        Ok(_) => (),
+                        Err(e) if e == UNCONFIRMED => backup_unconfirmed = true,
+                        Err(e) => return Err(e),
+                    }
+                    recovery_key = Some(code);
+                }
+                Action::Restore { code } => {
+                    let key = local
+                        .active
+                        .clone()
+                        .ok_or("Resume sharing before restoring.")?;
+                    let generation = local.generation;
+                    let id = code
+                        .split_once('.')
+                        .map(|(id, _)| id)
+                        .filter(|id| Uuid::parse_str(id).is_ok())
+                        .ok_or("Check your recovery key.")?;
+                    drop(local);
+                    let saved: Value = post(&key, "restore", json!({"v":1,"id":id})).await?;
+                    let mut l = self.inner.lock().await;
+                    if l.generation != generation {
+                        return Err("Pairing changed.".into());
+                    }
+                    let mut current = l.read(db)?;
+                    let copy = setup::open(
+                        saved["data"].as_str().ok_or("Invalid setup.")?,
+                        &current.account,
+                        &code,
+                    )?;
+                    copy.restore(db, &mut current, &connected::digest(&code)?)?;
+                    l.data = Some(current);
+                    l.controls = None;
+                    l.challenge = None;
+                    l.generation = l.generation.wrapping_add(1);
+                }
+                Action::Arm { grants } => {
+                    if local.active.is_none() || !local.controls_available || self.runtime.is_none()
+                    {
+                        return Err("Connect and sync before allowing controls.".into());
+                    }
+                    let controls = Controls::arm(&workspace, &grants, now)?;
+                    control_key = Some(controls.key.clone());
+                    local.controls = Some(controls);
+                    local.generation = local.generation.wrapping_add(1);
+                }
+                Action::Disarm => {
+                    local.controls = None;
+                    local.generation = local.generation.wrapping_add(1);
+                }
                 Action::OpenSignIn => {
                     drop(local);
                     let service =
@@ -312,7 +484,7 @@ impl Connector {
                         l.issue = None;
                     }
                 }
-                Action::Confirm { account } => {
+                Action::Confirm { account, automatic } => {
                     let p = local
                         .pending
                         .as_ref()
@@ -336,14 +508,15 @@ impl Connector {
                         if generation != l.generation {
                             return Err("Pairing changed.".to_owned());
                         }
-                        l.update(
-                            db,
-                            connected::State {
-                                device_id: id.clone(),
-                                account,
-                                ..Default::default()
-                            },
-                        )?;
+                        let mut data = connected::State {
+                            device_id: id.clone(),
+                            account,
+                            ..Default::default()
+                        };
+                        if let Some(options) = automatic {
+                            data.configure(db, options, now)?;
+                        }
+                        l.update(db, data)?;
                         l.active = Some(key.clone());
                         Ok(())
                     }
@@ -377,8 +550,22 @@ impl Connector {
                         }
                     });
                 }
-                Action::Pause => local.stop(),
-                Action::Resume => {
+                Action::Pause => {
+                    local.stop();
+                    workspace.pause_checks();
+                    workspace.paused = true;
+                    local.update(db, workspace)?;
+                }
+                Action::Configure { automatic } => {
+                    workspace.configure(db, automatic, now)?;
+                    local.update(db, workspace)?;
+                }
+                Action::AutoResume(expected)
+                    if expected != local.generation || !local.should_resume(db) =>
+                {
+                    ()
+                }
+                Action::AutoResume(_) | Action::Resume => {
                     if workspace.device_id.is_empty() {
                         return Err("Connect this computer first.".into());
                     }
@@ -395,20 +582,50 @@ impl Connector {
                     let mut l = self.inner.lock().await;
                     if generation == l.generation {
                         l.stop();
+                        workspace.pause_checks();
+                        workspace.paused = false;
+                        l.update(db, workspace)?;
                         l.active = Some(key);
                         l.issue = None;
                     }
                 }
                 Action::Share { selection } => {
-                    workspace.queue(db, selection, now)?;
+                    workspace.share_version(db, selection, now)?;
+                    local.update(db, workspace)?;
+                }
+                Action::Follow { workflow_id } => {
+                    let mut options = workspace
+                        .automatic
+                        .clone()
+                        .ok_or("Set up automatic sync first.")?;
+                    if let Some(only) = &mut options.only {
+                        if !only.contains(&workflow_id) {
+                            only.push(workflow_id.clone());
+                        }
+                    }
+                    workspace.exceptions.retain(|id| id != &workflow_id);
+                    workspace.automatic = Some(options);
+                    workspace.since = now;
+                    if let Some(link) = workspace
+                        .links
+                        .iter_mut()
+                        .find(|l| l.local_id == workflow_id && !l.conflict)
+                    {
+                        link.suspended = false;
+                        link.grant.can_check = false;
+                    }
                     local.update(db, workspace)?;
                 }
                 Action::Unshare { workflow_id } => {
+                    workspace.exclude(&workflow_id);
                     workspace.links.retain(|l| l.local_id != workflow_id);
                     local.update(db, workspace)?;
                 }
                 Action::Import { draft } => {
-                    imported = Some(workspace.import(db, &draft)?);
+                    let id = workspace.import(db, &draft)?;
+                    workspace.exclude(&id);
+                    local.update(db, workspace)?;
+                    imported = Some(id);
                 }
                 Action::Sync => {
                     drop(local);
@@ -416,7 +633,11 @@ impl Connector {
                 }
             }
         }
-        self.view(db, imported).await
+        let mut view = self.view(db, imported).await?;
+        view.control_key = control_key;
+        view.recovery_key = recovery_key;
+        view.backup_unconfirmed = backup_unconfirmed;
+        Ok(view)
     }
     pub async fn tick(&self, db: &SqliteDb) {
         let Ok(_poll) = self.poll.try_lock() else {
@@ -482,9 +703,46 @@ impl Connector {
             }
             (l.read(db)?, l.challenge.take())
         };
+        let mut issue = None;
+        if let Some(options) = &data.automatic {
+            let preferences = options.scope.preferences;
+            let policy: Policy =
+                post(&key, "policy", json!({"v":1,"preferences":preferences})).await?;
+            {
+                let mut session = self.inner.lock().await;
+                if session.generation != generation {
+                    return Ok(None);
+                }
+                session.controls_available =
+                    policy.controls && policy.allowed.runs && policy.allowed.workflows;
+                if !session.controls_available {
+                    session.controls = None;
+                }
+            }
+            if data.allowed.is_some_and(|prior| !prior.runs) && policy.allowed.runs {
+                for link in &mut data.links {
+                    link.shared_at = now;
+                }
+                data.since = now;
+            }
+            data.allowed = Some(policy.allowed);
+            if !policy.allowed.workflows {
+                data.pause_checks();
+            }
+            if preferences && policy.allowed.preferences {
+                if let Err(error) = self
+                    .sync_appearance(db, generation, &key, &mut data, policy.appearance)
+                    .await
+                {
+                    if error == REVOKED {
+                        return Err(error);
+                    }
+                    issue = Some(format!("Appearance sync delayed. {error}"));
+                }
+            }
+        }
         let nonce = new_id();
         let mut payload = data.outgoing(db, now, &nonce)?;
-        let mut issue = None;
         if let Some((link, out)) = data.pending() {
             let id = link.grant.id.clone();
             if self.inner.lock().await.generation != generation {
@@ -496,13 +754,17 @@ impl Connector {
                 return Ok(None);
             }
             match saved {
+                Ok(draft) if draft.deleted && draft.id == id && data.retry_missing_pointer(&id) => {
+                    ()
+                }
+                Err(error) if error == MISSING && data.retry_missing_pointer(&id) => (),
                 Ok(draft) => {
                     if let Err(error) = data.accept_saved(&id, draft) {
                         data.suspend_upload(&id);
                         issue = Some(error);
                     }
                 }
-                Err(error) if error == DRAFT_REFUSED => {
+                Err(error) if error == DRAFT_REFUSED || error == MISSING => {
                     data.suspend_upload(&id);
                     issue = Some(error);
                 }
@@ -512,7 +774,26 @@ impl Connector {
             l.data = Some(data.clone());
             payload = data.outgoing(db, Utc::now().timestamp_millis(), &nonce)?;
         }
-        let incoming: Incoming = post(&key, "sync", payload).await?;
+        {
+            let mut session = self.inner.lock().await;
+            if session.generation != generation {
+                return Ok(None);
+            }
+            if session.controls.as_ref().is_some_and(|c| c.expired(now)) {
+                session.controls = None;
+            }
+            if let Some(c) = session.controls.as_mut() {
+                c.offer(db, &data, &mut payload, now)?;
+            }
+        }
+        let mut response: Value = post(&key, "sync", payload.clone()).await?;
+        let order = response
+            .as_object_mut()
+            .and_then(|map| map.remove("order"))
+            .map(serde_json::from_value::<controls::Order>)
+            .transpose()
+            .map_err(|_| INVALID_BODY)?;
+        let incoming: Incoming = serde_json::from_value(response).map_err(|_| INVALID_BODY)?;
         let mut l = self.inner.lock().await;
         if generation != l.generation {
             return Ok(None);
@@ -521,17 +802,84 @@ impl Connector {
         let live = previous.filter(|(_, sent)| (0..=45_000).contains(&(end - sent)));
         data.receive(db, incoming, live.as_ref().map(|(s, _)| s.as_str()), end)?;
         data.save(db)?;
+        if let (Some(c), Some(order), Some(runtime)) = (&mut l.controls, order, &self.runtime) {
+            c.apply(runtime, &data, &payload, order, end);
+        }
         l.data = Some(data);
         l.challenge = Some((nonce, now));
         // A refused outline is a local warning. The sync itself succeeded,
         // so unrelated checks must retain their fresh challenge.
         Ok(issue)
     }
+    async fn sync_appearance(
+        &self,
+        db: &SqliteDb,
+        generation: u64,
+        key: &str,
+        data: &mut connected::State,
+        remote: Option<Appearance>,
+    ) -> Result<()> {
+        let revision = data.appearance.as_ref().map_or(0, |v| v.revision);
+        let local = Appearance::from_local(db, revision)?;
+        if let Some(remote) = remote {
+            if remote.revision < revision {
+                return Err("The account revision moved backwards. Turn appearance sync off and back on to reset it.".into());
+            }
+            if remote.revision != revision {
+                let session = self.inner.lock().await;
+                if session.generation == generation {
+                    remote.apply(db)?;
+                    data.appearance = Some(remote);
+                }
+                return Ok(());
+            }
+            if data.appearance.as_ref() == Some(&local) {
+                return Ok(());
+            }
+        }
+        let saved: Appearance = post(
+            key,
+            "appearance",
+            json!({"v":1,"theme":local.theme,"collapsed":local.collapsed,"revision":revision}),
+        )
+        .await?;
+        if saved.revision != revision.saturating_add(1)
+            || saved.theme != local.theme
+            || saved.collapsed != local.collapsed
+        {
+            return Err(INVALID_BODY.into());
+        }
+        data.appearance = Some(saved);
+        Ok(())
+    }
+
     pub async fn run(self: Arc<Self>, db: Arc<SqliteDb>) {
+        if origin().is_none() {
+            return;
+        }
+        let mut retry = Duration::from_secs(3);
         loop {
+            let resume = {
+                let mut s = self.inner.lock().await;
+                s.should_resume(&db).then_some(s.generation)
+            };
+            if let Some(generation) = resume {
+                if let Err(error) = self.act(&db, Action::AutoResume(generation)).await {
+                    {
+                        let mut s = self.inner.lock().await;
+                        if s.generation == generation {
+                            s.issue = Some(error);
+                        }
+                    }
+                    tokio::time::sleep(retry).await;
+                    retry = (retry * 2).min(Duration::from_secs(60));
+                    continue;
+                }
+            }
+            retry = Duration::from_secs(3);
+            self.tick(&db).await;
             let delay = self.inner.lock().await.poll_delay();
             tokio::time::sleep(delay).await;
-            self.tick(&db).await
         }
     }
 }
@@ -540,6 +888,47 @@ impl Connector {
 mod tests {
     use super::*;
     use orchevia_core::db::{NewNodeResult, RunStatus};
+
+    #[tokio::test]
+    async fn transient_resume_errors_retry_without_reapplying_stale_preferences() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let connector = Connector::default();
+        let mut local = connector.inner.lock().await;
+        let data = connected::State {
+            device_id: "pc".into(),
+            automatic: Some(Automatic {
+                scope: Scope::ALL,
+                only: None,
+            }),
+            appearance: Some(Appearance {
+                revision: 4,
+                theme: "dark".into(),
+                collapsed: false,
+            }),
+            ..Default::default()
+        };
+        local.update(&db, data).unwrap();
+        local.issue = Some("Offline".into());
+        assert!(local.should_resume(&db));
+        local.issue = Some(REVOKED.into());
+        assert!(!local.should_resume(&db));
+        local.issue = None;
+        local.active = Some(Arc::new("local".into()));
+        assert!(!local.should_resume(&db));
+        drop(local);
+        db.set_setting("ui.theme", "light").unwrap();
+        assert!(connector
+            .view(&db, None)
+            .await
+            .unwrap()
+            .workspace
+            .appearance
+            .is_none());
+        let mut local = connector.inner.lock().await;
+        local.stop();
+        local.data.as_mut().unwrap().paused = true;
+        assert!(!local.should_resume(&db));
+    }
 
     #[test]
     fn sign_in_action_accepts_the_settings_payload() {
@@ -591,11 +980,189 @@ mod tests {
             "http://127.0.0.1:8787",
             "https://name@app.example.test",
             "https://app.example.test/private",
+            "https://app.example.test/",
             "https://app.example.test?token",
         ] {
             assert!(!allowed_origin(value, false));
         }
         assert!(allowed_origin("http://127.0.0.1:8787", true));
+    }
+    // Opt in only with an isolated Secret Service, disposable home and local Worker.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires a disposable Linux keyring and the loopback Worker"]
+    async fn isolated_vault_and_workflow() {
+        use orchevia_core::{engine::Engine, Workflow};
+        const URL: &str = "http://127.0.0.1:8787";
+        assert_eq!(origin(), Some(URL));
+        assert_eq!(
+            std::env::var("ORCHEVIA_TEST_VAULT").as_deref(),
+            Ok("isolated")
+        );
+        let folder = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("test.db");
+        let db = SqliteDb::open(&path).unwrap();
+        let local = Connector::default();
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let session: Value = read_json(
+            client
+                .get(format!("{URL}/api/session"))
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(session["user"]["email"], "tester@localhost.invalid");
+        let browser = |route: &str, body: Option<Value>| {
+            let url = format!("{URL}/api/{route}");
+            match body {
+                Some(b) => client
+                    .post(url)
+                    .header("content-type", "application/json")
+                    .body(b.to_string()),
+                None => client.get(url),
+            }
+            .header("origin", URL)
+            .header(
+                "X-Orchevia-Account",
+                session["accountKey"].as_str().unwrap(),
+            )
+        };
+        let offer = local
+            .act(
+                &db,
+                Action::Start {
+                    name: "Private Linux fixture".into(),
+                },
+            )
+            .await
+            .unwrap();
+        browser("pair", Some(json!({"code":offer.code.unwrap()})))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        local.tick(&db).await;
+        let claim = local.view(&db, None).await.unwrap().claim.unwrap();
+        assert_eq!(claim, "tester@localhost.invalid");
+        let linked = local
+            .act(
+                &db,
+                Action::Confirm {
+                    account: claim,
+                    automatic: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(linked.connected);
+        let device = linked.workspace.device_id;
+        assert!(load(device.clone()).await.is_ok());
+        let workflow=Workflow::from_json(&json!({
+            "schemaVersion":6,"id":"vault-check","name":"Private approval sample",
+            "nodes":[{"id":"start","type":"start"},
+            {"id":"test","type":"command","label":"Try twice","config":{
+               "workingDir":folder,"executable":"/bin/sh","args":["-c","if [ ! -e once ]; then touch once; exit 1; fi; echo local-only-output"],
+               "retry":{"maxAttempts":2,"delayMs":0}}},
+            {"id":"approve","type":"approval","label":"Review","config":{"message":"Continue?"}},
+            {"id":"end","type":"end"}],
+            "edges":[{"id":"a","source":"start","target":"test"},{"id":"b","source":"test","target":"approve"},{"id":"c","source":"approve","target":"end"}]
+        }).to_string()).unwrap();
+        db.upsert_workflow(&workflow).unwrap();
+        let select = |db: &SqliteDb, can_edit: bool| Action::Share {
+            selection: Selection {
+                workflow_id: workflow.id.clone(),
+                fingerprint: connected::preview(db, &workflow.id).unwrap().fingerprint,
+                can_edit,
+                can_watch: true,
+                can_check: false,
+                keep_both: false,
+            },
+        };
+        local.act(&db, select(&db, true)).await.unwrap();
+        local.tick(&db).await;
+        let db = Arc::new(db);
+        let engine = Engine::new(db.clone(), Default::default());
+        engine
+            .start_run(&workflow, "retry", &Default::default())
+            .unwrap();
+        engine.execute(workflow.clone(), "retry".into()).await;
+        assert_eq!(
+            db.get_run("retry").unwrap().unwrap().status,
+            RunStatus::Paused
+        );
+        assert!(db
+            .list_node_results("retry")
+            .unwrap()
+            .iter()
+            .any(|r| r.status == "retrying"));
+        local.tick(&db).await;
+        let state: Value = read_json(browser("workspace", None).send().await.unwrap())
+            .await
+            .unwrap();
+        assert_eq!(state["runs"][0]["status"], "paused");
+        assert!(!state.to_string().contains("local-only-output"));
+        assert!(state["runs"][0]["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["status"] == "retrying"));
+        let remote_id = state["runs"][0]["id"].clone();
+        drop(engine);
+        drop(local);
+        drop(db);
+        let db = Arc::new(SqliteDb::open(&path).unwrap());
+        let local = Connector::default();
+        assert!(!local.view(&db, None).await.unwrap().connected);
+        assert!(local.act(&db, Action::Resume).await.unwrap().connected);
+        let saved = db.get_workflow(&workflow.id).unwrap().unwrap().definition;
+        assert_eq!(saved, workflow);
+        let engine = Engine::new(db.clone(), Default::default());
+        engine
+            .approve_run("retry", true, None, saved)
+            .await
+            .unwrap();
+        local.tick(&db).await;
+        let state: Value = read_json(browser("workspace", None).send().await.unwrap())
+            .await
+            .unwrap();
+        assert_eq!(state["runs"][0]["id"], remote_id);
+        assert_eq!(state["runs"][0]["status"], "succeeded");
+        local.act(&db, select(&db, false)).await.unwrap();
+        local.tick(&db).await;
+        engine
+            .start_run(&workflow, "cancel", &Default::default())
+            .unwrap();
+        engine.execute(workflow.clone(), "cancel".into()).await;
+        assert!(engine.cancel_run("cancel").unwrap());
+        local.tick(&db).await;
+        let state: Value = read_json(browser("workspace", None).send().await.unwrap())
+            .await
+            .unwrap();
+        assert_eq!(state["runs"][0]["status"], "cancelled");
+        assert!(!state["runs"][0].to_string().contains("Try twice"));
+        browser("disconnect", Some(json!({"deviceId":device})))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        local.tick(&db).await;
+        assert!(!local.view(&db, None).await.unwrap().connected);
+        local.act(&db, Action::Disconnect).await.unwrap();
+        for _ in 0..30 {
+            if load(device.clone()).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(load(device).await.is_err());
     }
     // Exercise the real native HTTP client and the loopback fixture. No OS
     // credential is written and no other service can be selected for this test.
@@ -766,5 +1333,206 @@ mod tests {
         assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
         local.tick(&db).await;
         assert!(!local.view(&db, None).await.unwrap().connected);
+    }
+    #[tokio::test]
+    #[ignore = "requires the local Worker on 127.0.0.1:8787, synthetic account only"]
+    async fn automatic_workspace_round_trip() {
+        use orchevia_core::{db::SqliteDb, engine::CancellationRegistry, Workflow};
+        use ring::hmac;
+        const URL: &str = "http://127.0.0.1:8787";
+        assert_eq!(origin(), Some(URL));
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let session: Value = read_json(
+            client
+                .get(format!("{URL}/api/session"))
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(session["user"]["email"], "tester@localhost.invalid");
+        let browser = |route: &str, body: Option<Value>| {
+            let url = format!("{URL}/api/{route}");
+            match body {
+                Some(v) => client
+                    .post(url)
+                    .header("content-type", "application/json")
+                    .body(v.to_string()),
+                None => client.get(url),
+            }
+            .header("origin", URL)
+            .header(
+                "X-Orchevia-Account",
+                session["accountKey"].as_str().unwrap(),
+            )
+        };
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        let starter = crate::commands::EngineStarter {
+            db: db.clone(),
+            cancel: CancellationRegistry::default(),
+        };
+        let local = Connector::with_runtime(starter, Arc::default());
+        let workflow=Workflow::from_json(&json!({"schemaVersion":6,"id":"daily","name":"Morning",
+          "nodes":[{"id":"a","type":"start"},{"id":"b","type":"approval","label":"Confirm draft","config":{"message":"private details"}},{"id":"c","type":"end"}],
+          "edges":[{"id":"ab","source":"a","target":"b"},{"id":"bc","source":"b","target":"c"}]}).to_string()).unwrap();
+        db.upsert_workflow(&workflow).unwrap();
+        db.upsert_schedule(&serde_json::from_value(json!({"id":"daily-job","workflowId":"daily","name":"Morning prep","enabled":true,"kind":{"kind":"daily","hour":8,"minute":0}})).unwrap()).unwrap();
+        let mut keys = Vec::new();
+        let other = Connector::default();
+        let second = SqliteDb::open_in_memory().unwrap();
+        db.set_setting("ui.theme", "dark").unwrap();
+        for (pc, storage) in [(&local, db.as_ref()), (&other, &second)] {
+            let invite = pc
+                .act(
+                    storage,
+                    Action::Start {
+                        name: "Test PC".into(),
+                    },
+                )
+                .await
+                .unwrap();
+            browser("pair", Some(json!({"code":invite.code.unwrap()})))
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap();
+            pc.tick(storage).await;
+            let offer = pc.inner.lock().await.pending.take().unwrap();
+            let account = offer.claim.unwrap();
+            let _: Value = post(&offer.key, "confirm", json!({"v":1,"account":account}))
+                .await
+                .unwrap();
+            let mut state = connected::State {
+                device_id: offer.offer.id,
+                account,
+                ..Default::default()
+            };
+            state
+                .configure(
+                    storage,
+                    Automatic {
+                        scope: Scope::ALL,
+                        only: None,
+                    },
+                    Utc::now().timestamp_millis(),
+                )
+                .unwrap();
+            keys.push(offer.key.clone());
+            let mut l = pc.inner.lock().await;
+            l.update(storage, state).unwrap();
+            l.active = Some(offer.key);
+            drop(l);
+            pc.tick(storage).await;
+            let status = pc.view(storage, None).await.unwrap();
+            assert!(status.issue.is_none(), "{:?}", status.issue);
+            assert!(status.controls_available);
+        }
+        assert_eq!(
+            second.get_setting("ui.theme").unwrap().as_deref(),
+            Some("dark")
+        );
+        let status = local.view(&db, None).await.unwrap();
+        let grant = &status.workspace.links[0].grant;
+        let device = &status.workspace.device_id;
+        assert!(other
+            .view(&second, None)
+            .await
+            .unwrap()
+            .workspace
+            .drafts
+            .iter()
+            .any(|d| d.id == grant.id));
+        let key = local
+            .act(
+                &db,
+                Action::Arm {
+                    grants: vec![format!("{}.{}", grant.id, grant.revision)],
+                },
+            )
+            .await
+            .unwrap()
+            .control_key
+            .unwrap();
+        local.tick(&db).await;
+        let state: Value = read_json(browser("workspace", None).send().await.unwrap())
+            .await
+            .unwrap();
+        assert!(
+            !state.to_string().contains("private details") && !state.to_string().contains(&key)
+        );
+        let computer = state["computers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["device"]["id"] == *device)
+            .unwrap();
+        let schedule = &computer["device"]["schedules"][0];
+        let target = schedule["id"].as_str().unwrap();
+        let version = schedule["version"].as_str().unwrap();
+        let challenge = computer["device"]["controls"]["challenge"]
+            .as_str()
+            .unwrap();
+        let message = format!("orchevia-v1.{device}.{challenge}.pause.{target}.{version}");
+        let signature = hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, key.as_bytes()),
+            message.as_bytes(),
+        )
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+        let order = json!({"deviceId":device,"challenge":challenge,"action":"pause","target":target,"version":version,"signature":signature});
+        browser("control", Some(order.clone()))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        local.tick(&db).await;
+        assert!(!db.get_schedule("daily-job").unwrap().unwrap().enabled);
+        local.tick(&db).await;
+        assert_eq!(
+            browser("control", Some(order))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            409
+        );
+        let code = local
+            .act(
+                &db,
+                Action::Backup {
+                    workflow_ids: vec!["daily".into()],
+                },
+            )
+            .await
+            .unwrap()
+            .recovery_key
+            .unwrap();
+        let id = code.split_once('.').unwrap().0.to_string();
+        other.act(&second, Action::Restore { code }).await.unwrap();
+        assert!(!second.list_schedules().unwrap()[0].enabled);
+        assert_eq!(
+            second.list_workflows().unwrap()[0].definition.nodes[1]
+                .config
+                .message
+                .as_deref(),
+            Some("private details")
+        );
+        browser("delete-setup", Some(json!({"id":id})))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        for key in keys {
+            let _: Value = post(&key, "disconnect", json!({"v":1})).await.unwrap();
+        }
     }
 }

@@ -495,12 +495,6 @@ impl Scheduler {
                             schedule.last_status = Some(format!("started {run_id}"));
                             self.record_schedule(&before, &schedule, true);
                             notes.push(format!("schedule '{}' started {run_id}", schedule.name));
-                            self.notify(
-                                "schedule-started",
-                                "Scheduled run started",
-                                &format!("Schedule '{}' started {run_id}.", schedule.name),
-                                Some(&run_id),
-                            );
                         }
                         Err(e) if e == crate::engine::UPDATE_INSTALLING => {
                             // The app restarts in a moment: the slot keeps its
@@ -927,14 +921,9 @@ impl Scheduler {
     }
 
     /// Inbox entry, plus a desktop notification when system notifications
-    /// are on (Settings) and the matching preference allows it. Routine
-    /// starts stay in the Inbox; blocked, failed and watcher errors follow
-    /// the failure preference.
+    /// are on and the failure preference allows it. Routine starts stay in Runs.
     fn notify(&self, kind: &str, title: &str, body: &str, run_id: Option<&str>) {
         let _ = self.db.push_notification(kind, title, body, run_id);
-        if kind == "schedule-started" {
-            return;
-        }
         let prefs = self.db.get_notification_prefs().unwrap_or_default();
         let os_enabled = self
             .db
@@ -2135,6 +2124,7 @@ fi
             .tick_once(&starter, slot + chrono::Duration::seconds(40))
             .await;
         assert_eq!(recorder.inputs.lock().expect("inputs").len(), 1);
+        assert!(db.list_notifications(10, false).unwrap().is_empty());
     }
 
     #[tokio::test]

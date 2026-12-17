@@ -41,12 +41,19 @@ impl AppState {
     pub fn new(db: Arc<SqliteDb>) -> Self {
         let cancel = CancellationRegistry::default();
         let engine = Engine::new(Arc::clone(&db), cancel.clone());
+        let scheduler_wake = Arc::new(tokio::sync::Notify::new());
         Self {
-            connector: Arc::default(),
+            connector: Arc::new(crate::connection::Connector::with_runtime(
+                EngineStarter {
+                    db: Arc::clone(&db),
+                    cancel: cancel.clone(),
+                },
+                Arc::clone(&scheduler_wake),
+            )),
             db,
             engine,
             cancel,
-            scheduler_wake: Arc::new(tokio::sync::Notify::new()),
+            scheduler_wake,
             quit_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tray_available: Arc::new(std::sync::OnceLock::new()),
             background_notice_shown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -682,13 +689,23 @@ impl orchevia_core::scheduler::RunStarter for EngineStarter {
             .get_workflow(workflow_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
-        orchevia_core::scheduler::validate_dispatch_inputs(&self.db, &stored.definition, inputs)?;
-        let run_id = format!("run-sched-{}", Uuid::new_v4().simple());
+        self.start_snapshot(stored.definition, inputs, true)
+    }
+}
+impl EngineStarter {
+    pub(crate) fn start_snapshot(
+        &self,
+        workflow: Workflow,
+        inputs: &std::collections::HashMap<String, String>,
+        scheduled: bool,
+    ) -> Result<String, String> {
+        orchevia_core::scheduler::validate_dispatch_inputs(&self.db, &workflow, inputs)?;
+        let source = if scheduled { "sched" } else { "remote" };
+        let run_id = format!("run-{source}-{}", Uuid::new_v4().simple());
         let engine = Engine::new(Arc::clone(&self.db), self.cancel.clone());
         engine
-            .start_run(&stored.definition, &run_id, inputs)
+            .start_run(&workflow, &run_id, inputs)
             .map_err(|e| e.to_string())?;
-        let workflow = stored.definition.clone();
         let run_id_clone = run_id.clone();
         tokio::spawn(async move {
             engine.execute(workflow, run_id_clone).await;
@@ -1079,6 +1096,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     "background.mode",
     "notifications.os",
     "ui.theme",
+    "ui.sidebarCollapsed",
     "updates.check",
     "updates.dismissedVersion",
     "onboarding.completed",
