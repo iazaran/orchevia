@@ -156,16 +156,33 @@ export function App(): React.JSX.Element {
     () => readLocal('orchevia.sidebar.v1') === 'collapsed',
   );
   const appearance = useAppStore((s) => s.workspaceSummary?.appearance);
-  // Migrate the sidebar choice saved before desktop sync existed.
+  const sidebarEdits = useRef({ revision: 0, pending: 0 });
   useEffect(() => {
+    let mounted = true;
     const backend = getBackend();
-    void backend
-      .getSetting('ui.sidebarCollapsed')
-      .then((saved) => {
-        if (saved === null && readLocal('orchevia.sidebar.v1') === 'collapsed')
-          return backend.setSetting('ui.sidebarCollapsed', '1');
-      })
-      .catch(() => {});
+    const refresh = (): void => {
+      if (sidebarEdits.current.pending) return;
+      const revision = sidebarEdits.current.revision;
+      void backend
+        .getSetting('ui.sidebarCollapsed')
+        .then((saved) => {
+          if (!mounted || revision !== sidebarEdits.current.revision) return;
+          if (saved === '0' || saved === '1') {
+            setCollapsed(saved === '1');
+            writeLocal('orchevia.sidebar.v1', saved === '1' ? 'collapsed' : 'open');
+          } else if (saved === null && readLocal('orchevia.sidebar.v1') === 'collapsed') {
+            // Migrate the sidebar choice saved before desktop sync existed.
+            return backend.setSetting('ui.sidebarCollapsed', '1');
+          }
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener('orchevia-refresh-view', refresh);
+    return () => {
+      mounted = false;
+      window.removeEventListener('orchevia-refresh-view', refresh);
+    };
   }, []);
   const applied = useRef(0);
   useEffect(() => {
@@ -180,14 +197,17 @@ export function App(): React.JSX.Element {
     if (theme !== appearance.theme) setTheme(appearance.theme);
   }, [appearance, setTheme, theme]);
   const toggleSidebar = (): void => {
-    setCollapsed((c) => {
-      const next = !c;
-      writeLocal('orchevia.sidebar.v1', next ? 'collapsed' : 'open');
-      void getBackend()
-        .setSetting('ui.sidebarCollapsed', next ? '1' : '0')
-        .catch(() => {});
-      return next;
-    });
+    const next = !collapsed;
+    sidebarEdits.current.revision++;
+    sidebarEdits.current.pending++;
+    setCollapsed(next);
+    writeLocal('orchevia.sidebar.v1', next ? 'collapsed' : 'open');
+    void getBackend()
+      .setSetting('ui.sidebarCollapsed', next ? '1' : '0')
+      .catch(() => {})
+      .finally(() => {
+        sidebarEdits.current.pending--;
+      });
   };
   useEffect(() => {
     let alive = true;

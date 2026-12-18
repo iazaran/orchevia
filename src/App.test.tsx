@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -356,4 +356,36 @@ it('keeps the sidebar count without a separate running strip on other pages', as
   });
   expect(screen.getByRole('button', { name: 'Runs, 2 running' })).toBeVisible();
   expect(document.querySelector('.running-shortcut')).toBeNull();
+});
+
+it('reflects desktop sidebar and theme changes without writing them back on refresh', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  await backend.setSetting('ui.theme', 'dark');
+  await backend.setSetting('ui.sidebarCollapsed', '1');
+  useAppStore.setState({ view: 'home', workspaceSummary: null });
+  render(<App />);
+  await screen.findByRole('button', { name: 'Expand sidebar' });
+  await backend.setSetting('ui.sidebarCollapsed', '0');
+  await backend.setSetting('ui.theme', 'light');
+  const write = vi.spyOn(backend, 'setSetting');
+  act(() => {
+    window.dispatchEvent(new Event('orchevia-refresh-view'));
+  });
+  await screen.findByRole('button', { name: 'Collapse sidebar' });
+  await waitFor(() =>
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light'),
+  );
+  expect(write).not.toHaveBeenCalledWith('ui.theme', 'light');
+  expect(write).not.toHaveBeenCalledWith('ui.sidebarCollapsed', '0');
+  document.documentElement.removeAttribute('data-theme');
+  write.mockRestore();
 });

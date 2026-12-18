@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { Segmented } from './Segmented';
 import {
@@ -11,17 +11,29 @@ import {
 export function useTheme(): { theme: ThemeChoice; setTheme: (t: ThemeChoice) => void } {
   const [theme, setThemeState] = useState<ThemeChoice>(() => loadThemeLocal());
 
+  const edits = useRef({ revision: 0, pending: 0 });
   useEffect(() => {
-    // Prefer the persisted desktop setting; fall back to local choice.
-    void getBackend()
-      .getSetting('ui.theme')
-      .then((saved) => {
-        if (saved === 'light' || saved === 'dark' || saved === 'system') {
-          setThemeState(saved);
-          saveThemeLocal(saved);
-        }
-      })
-      .catch(() => {});
+    let mounted = true;
+    const refresh = (): void => {
+      if (edits.current.pending) return;
+      const revision = edits.current.revision;
+      void getBackend()
+        .getSetting('ui.theme')
+        .then((saved) => {
+          if (!mounted || revision !== edits.current.revision) return;
+          if (saved === 'light' || saved === 'dark' || saved === 'system') {
+            setThemeState(saved);
+            saveThemeLocal(saved);
+          }
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener('orchevia-refresh-view', refresh);
+    return () => {
+      mounted = false;
+      window.removeEventListener('orchevia-refresh-view', refresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -40,11 +52,16 @@ export function useTheme(): { theme: ThemeChoice; setTheme: (t: ThemeChoice) => 
   }, [theme]);
 
   const setTheme = (next: ThemeChoice): void => {
+    edits.current.revision++;
+    edits.current.pending++;
     setThemeState(next);
     saveThemeLocal(next);
     void getBackend()
       .setSetting('ui.theme', next)
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        edits.current.pending--;
+      });
   };
 
   return { theme, setTheme };
