@@ -485,12 +485,7 @@ impl Session {
             .clone()
             .filter(|_| self.roster.is_none() && self.roster_load.is_none())
         {
-            let device = data.device_id.clone();
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            self.roster_load = Some(rx);
-            tokio::spawn(async move {
-                let _ = tx.send(members::Roster::read(&device, &grant).await);
-            });
+            self.roster_load = Some(members::Roster::load_async(data.device_id.clone(), grant));
         }
         self.retry_keys = Some(std::time::Instant::now() + Duration::from_secs(30));
     }
@@ -579,7 +574,11 @@ impl Connector {
             action,
             Action::RevokeBrowser { .. }
                 | Action::AcceptBrowsers { .. }
-                | Action::BrowserAccess { full: true, .. }
+                | Action::BrowserAccess {
+                    full: true,
+                    enabled: true,
+                    ..
+                }
         ) {
             Some(self.enrollment.lock().await)
         } else {
@@ -1031,6 +1030,11 @@ impl Connector {
                     // Keep a slow vault prompt alive across ordinary sync.
                     // The receiver belongs to this session only and is
                     // dropped on disconnect, pause or browser replacement.
+                    // Start both vault reads before the first heartbeat. A
+                    // normal restart must never publish a transient lock.
+                    let mut roster_load = workspace.account_access.as_ref().map(|grant| {
+                        members::Roster::load_async(workspace.device_id.clone(), grant.clone())
+                    });
                     let mut pending = None;
                     let mut browser = None;
                     if let Some(tag) = &workspace.browser_id {
@@ -1051,9 +1055,18 @@ impl Connector {
                             _ => (),
                         }
                     }
+                    let mut roster = None;
+                    if let Some(rx) = roster_load.as_mut() {
+                        if let Ok(result) = tokio::time::timeout(Duration::from_secs(3), rx).await {
+                            roster = result.ok().and_then(Result::ok).map(Arc::new);
+                            roster_load = None;
+                        }
+                    }
                     let mut l = self.inner.lock().await;
                     if generation == l.generation {
                         l.stop();
+                        l.roster = roster;
+                        l.roster_load = roster_load;
                         l.browser = browser;
                         l.browser_load = pending;
                         workspace.pause_checks();

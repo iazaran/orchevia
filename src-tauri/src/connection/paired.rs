@@ -539,6 +539,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
     let mut replies = vec![];
     let mut warm = 0;
     let mut single_reply = false;
+    let mut enrollment: Option<tokio::task::JoinHandle<()>> = None;
     let mut sent_roster: Option<Arc<members::Roster>> = None;
     loop {
         let access = Access::current(&*state.connector.inner.lock().await);
@@ -638,13 +639,6 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             // An interrupted relay update may have lost a public answer.
             // Republish known answers and tombstones without re-keying.
             sent_roster = roster.filter(|r| !mail.requests.iter().any(|req| r.knows(req)));
-            if enroll(&state, &access, mail.requests).await.is_err() {
-                let mut session = state.connector.inner.lock().await;
-                if access.check(&session).is_ok() {
-                    session.issue =
-                        Some("Cannot add a browser. Unlock the credential store and retry.".into())
-                }
-            }
             single_reply = false;
             for reply in replies.drain(..count) {
                 if reply["progress"] == true {
@@ -697,6 +691,29 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                         let _ = tx.send((access.grant, reply)).await;
                     }
                 });
+            }
+            // A prompt while saving a new key must not block the other
+            // browsers' replies or make their live commands miss a deadline.
+            if !mail.requests.is_empty()
+                && enrollment
+                    .as_ref()
+                    .map_or(true, tokio::task::JoinHandle::is_finished)
+            {
+                let app = app.clone();
+                let access = access.clone();
+                enrollment = Some(tokio::spawn(async move {
+                    let state = app.state::<AppState>();
+                    if enroll(&state, &access, mail.requests).await.is_err() {
+                        {
+                            let mut session = state.connector.inner.lock().await;
+                            if access.check(&session).is_err() {
+                                return;
+                            }
+                            session.issue = Some("Cannot add a browser. Unlock your credential store. Retrying in 30 seconds.".into());
+                        }
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                    }
+                }));
             }
         } else {
             warm = 0;

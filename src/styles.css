@@ -157,7 +157,14 @@ textarea {
   outline-offset: -2px;
 }
 
-/* Layout */
+/* The notice portal and the sidebar share the same navigation gutter. */
+:root {
+  --sidebar-width: 232px;
+}
+body:has(.app-shell.sidebar-collapsed) {
+  --sidebar-width: 64px;
+}
+
 .app-shell {
   display: flex;
   height: 100vh;
@@ -165,7 +172,7 @@ textarea {
 }
 
 .sidebar {
-  width: 232px;
+  width: var(--sidebar-width);
   overflow-y: auto;
   flex-shrink: 0;
   background: var(--bg-1);
@@ -1138,7 +1145,6 @@ input[type='radio'] {
 
 /* Collapsible sidebar: icon rail. */
 .app-shell.sidebar-collapsed .sidebar {
-  width: 64px;
   padding: 16px 8px;
 }
 
@@ -3709,6 +3715,15 @@ details[open] > .gen-summary::after {
   flex-direction: column;
   gap: 8px;
   pointer-events: none;
+}
+
+/* A persistent security notice must leave Settings and the connection
+   shortcut reachable. On phones navigation runs across the top. */
+@media (min-width: 761px) {
+  body:has(.app-shell) .notice-stack {
+    left: calc(var(--sidebar-width) + 16px);
+    width: min(420px, calc(100vw - var(--sidebar-width) - 32px));
+  }
 }
 
 .notice-stack .floating-notice {

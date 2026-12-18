@@ -157,7 +157,17 @@ impl Roster {
         )
         .await
     }
-    pub async fn read(device: &str, grant: &str) -> Result<Self> {
+    pub fn load_async(
+        device: String,
+        grant: String,
+    ) -> tokio::sync::oneshot::Receiver<Result<Self>> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let _ = tx.send(Self::read(&device, &grant).await);
+        });
+        rx
+    }
+    async fn read(device: &str, grant: &str) -> Result<Self> {
         let data = load(format!("full:{device}:{grant}")).await?;
         let roster: Self = serde_json::from_str(&data).map_err(|_| INVALID)?;
         if roster.grant != grant || roster.members.len() > MAX {
