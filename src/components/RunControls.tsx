@@ -56,9 +56,8 @@ function memoryHint(
 
 /**
  * One floating start-run form for live and dry runs (v0.1.14). Inputs and
- * ordinary run options share a single explicit Start/Cancel flow, so every
- * run — with or without declared inputs — reviews the same effective limits
- * before starting. Overrides here apply to this run only; saved workflow
+ * ordinary run options share a single explicit Start/Cancel flow. A live run
+ * without declared inputs can also start directly with saved defaults. Overrides here apply to this run only; saved workflow
  * limits change through the Usage limits dialog instead.
  */
 export function StartRunDialog({

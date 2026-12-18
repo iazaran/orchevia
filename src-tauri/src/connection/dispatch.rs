@@ -188,6 +188,18 @@ pub(super) async fn dispatch(
         "get_run_results" => encode(commands::get_run_results(state, arg!("runId"))?),
         "workspace_root" => encode(commands::workspace_root(state)?),
         "list_run_files" => encode(commands::list_run_files(state, arg!("runId")).await?),
+        "read_run_file" if args["download"] == true => {
+            let run: String = arg!("runId");
+            let path: String = arg!("path");
+            let db = std::sync::Arc::clone(&state.db);
+            encode(
+                tauri::async_runtime::spawn_blocking(move || {
+                    orchevia_core::outputs::download_run_file(&db, &run, &path)
+                })
+                .await
+                .map_err(|e| e.to_string())??,
+            )
+        }
         "read_run_file" => {
             encode(commands::read_run_file(state, arg!("runId"), arg!("path")).await?)
         }

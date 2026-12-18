@@ -148,6 +148,7 @@ struct Request {
     args: Value,
     expires: i64,
     base: Option<Value>,
+    after: Option<String>,
 }
 
 fn class(cmd: &str) -> Result<&'static str> {
@@ -219,13 +220,8 @@ fn revision(kind: &str, value: &Value) -> Result<Value> {
     }
     Ok(Value::Object(items))
 }
-fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>) -> Result<bool> {
-    let current = revision(kind, current)?;
-    let Some(base) = base else { return Ok(false) };
-    if !current.is_object() || !base.is_object() {
-        return Ok(base == &current);
-    }
-    let target = [
+fn target(args: &Value) -> Option<&str> {
+    [
         "workflow",
         "profile",
         "server",
@@ -242,8 +238,26 @@ fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>)
     })
     .or_else(|| args["id"].as_str())
     .or_else(|| args["key"].as_str())
-    .or_else(|| args["memoryId"].as_str());
-    Ok(match target {
+    .or_else(|| args["memoryId"].as_str())
+}
+
+fn edit_stamp(kind: &str, args: &Value, revision: &Value) -> Result<String> {
+    let id = target(args);
+    let record = if revision.is_object() {
+        id.map_or(revision, |k| &revision[k])
+    } else {
+        revision
+    };
+    digest(&(kind, id, &args["adapter"], record))
+}
+
+fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>) -> Result<bool> {
+    let current = revision(kind, current)?;
+    let Some(base) = base else { return Ok(false) };
+    if !current.is_object() || !base.is_object() {
+        return Ok(base == &current);
+    }
+    Ok(match target(args) {
         Some(id) => current.get(id) == base.get(id),
         None => base == &current,
     })
@@ -259,11 +273,10 @@ async fn execute(
     writes: &Mutex<()>,
     progress: tauri::ipc::Channel<&'static str>,
 ) -> Result<Value> {
-    let request = access.open(message)?;
+    let mut request = access.open(message)?;
     let kind = authorize(access, &request, Utc::now().timestamp_millis())?;
     let state = app.state::<AppState>();
     let cmd = request.cmd.as_str();
-    let args = &request.args;
     let edited = !matches!(kind, "read" | "live" | "limited");
     let _writer = if edited {
         Some(writes.lock().await)
@@ -272,21 +285,34 @@ async fn execute(
     };
     let read = cmd == "run_form" || kind == "read";
     if cmd == "run_workflow" {
-        let workflow = args["workflowId"].as_str().ok_or(INVALID)?;
+        let workflow = request.args["workflowId"].as_str().ok_or(INVALID)?;
         state.connector.before_start(&state.db, workflow).await?;
+    } else if cmd == "start_form" {
+        let workflow = {
+            let session = state.connector.inner.lock().await;
+            access.check(&session)?;
+            session.controls.as_ref().ok_or(LOCKED)?.form(
+                &state.db,
+                session.data.as_ref().ok_or(LOCKED)?,
+                &request.args,
+                Utc::now().timestamp_millis(),
+            )?
+        };
+        state
+            .connector
+            .before_start(&state.db, &workflow.id)
+            .await?;
     }
-    let now = Utc::now().timestamp_millis();
     let mut session = state.connector.inner.lock().await;
+    let now = Utc::now().timestamp_millis();
     access.check(&session)?;
     authorize(access, &request, now)?;
+    let args = &mut request.args;
+    let receipt = digest(&(&access.grant, &message.id))?;
     if !read
         && !state
             .db
-            .claim_browser_request(
-                &digest(&(&access.grant, &message.id))?,
-                request.expires,
-                now,
-            )
+            .claim_browser_request(&receipt, request.expires, now)
             .map_err(|_| "Cannot record browser request.")?
     {
         return Err("Outcome unknown. Check the computer before trying again.".into());
@@ -345,7 +371,25 @@ async fn execute(
     drop(session);
     if edited {
         let current = dispatch::dispatch(app, kind, args, empty_channel()).await?;
-        if !matches_base(kind, &current, args, request.base.as_ref())? {
+        if let Some(after) = &request.after {
+            let previous = digest(&(&access.grant, after))?;
+            let stamp = edit_stamp(kind, args, &revision(kind, &current)?)?;
+            if !state
+                .db
+                .browser_edit_matches(&previous, &stamp)
+                .map_err(|_| CONFLICT)?
+            {
+                return Err(CONFLICT.into());
+            }
+            if cmd == "save_workflow" {
+                let saved = current.as_array().and_then(|list| {
+                    list.iter()
+                        .find(|item| item["id"] == args["workflow"]["id"])
+                });
+                args["expectedUpdatedAt"] =
+                    saved.map_or(Value::Null, |item| item["updatedAt"].clone());
+            }
+        } else if !matches_base(kind, &current, args, request.base.as_ref())? {
             return Err(CONFLICT.into());
         }
         access.check(&*state.connector.inner.lock().await)?;
@@ -353,10 +397,15 @@ async fn execute(
     let result = dispatch::dispatch(app, cmd, args, progress).await?;
     let revision = if edited {
         let _ = app.emit("orchevia://workspace-changed", cmd);
-        dispatch::dispatch(app, kind, args, empty_channel())
-            .await
-            .ok()
-            .and_then(|v| revision(kind, &v).ok())
+        let updated = dispatch::dispatch(app, kind, args, empty_channel()).await?;
+        let stamp = revision(kind, &updated)?;
+        state
+            .db
+            .record_browser_edit(&receipt, &edit_stamp(kind, args, &stamp)?)
+            .map_err(|_| {
+                "Saved, but could not record the new version. Refresh before editing again."
+            })?;
+        Some(stamp)
     } else if read {
         Some(revision(cmd, &result)?)
     } else {
@@ -538,6 +587,7 @@ mod tests {
             args: json!({}),
             expires: 100,
             base: None,
+            after: None,
         };
         assert!(authorize(&fixture(false), &request, 90).is_ok());
         for name in [
@@ -643,5 +693,21 @@ mod tests {
         assert!(db.claim_browser_request("id", 1000, 100).unwrap());
         assert!(!db.claim_browser_request("id", 1000, 900).unwrap());
         assert!(db.claim_browser_request("other", 1000, 900).unwrap());
+        let args = json!({"schedule":{"id":"a"}});
+        let stamp = edit_stamp("list_schedules", &args, &json!({"a":"new","b":"other"})).unwrap();
+        db.record_browser_edit("id", &stamp).unwrap();
+        for (key, version, ok) in [
+            ("a", "new", true),
+            ("b", "new", false),
+            ("a", "changed", false),
+        ] {
+            let current =
+                edit_stamp("list_schedules", &json!({"id":key}), &json!({key:version})).unwrap();
+            assert_eq!(db.browser_edit_matches("id", &current).unwrap(), ok);
+            assert!(!db.browser_edit_matches("other", &current).unwrap());
+        }
+        db.claim_browser_request("later", 2 * DAY, DAY + 2000)
+            .unwrap();
+        assert!(!db.browser_edit_matches("id", &stamp).unwrap());
     }
 }

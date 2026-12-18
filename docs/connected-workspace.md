@@ -49,7 +49,8 @@ Open **Manage sync** to select the computer. The browser keeps using that
 computer until you change it. Use **Run** to start a workflow without inputs
 or open the input form. More workflow actions also offers **Run options**.
 The desktop validates and runs each request. Browser downloads save to the
-browser machine. Typed paths and tool commands refer to the paired computer.
+browser machine, including original document bytes up to 20 MiB. Opening a
+file or showing its folder on the computer requires confirmation. Typed paths and tool commands refer to the paired computer.
 Only the computer itself can change its access grants or install an update.
 
 The browser stores encrypted edits while disconnected. Reopen the same

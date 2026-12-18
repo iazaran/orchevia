@@ -2832,7 +2832,8 @@ impl SqliteDb {
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
         let tx = conn.transaction()?;
-        tx.execute_batch("CREATE TABLE IF NOT EXISTS browser_requests (id TEXT PRIMARY KEY, expires INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS browser_expiry ON browser_requests(expires);")?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS browser_requests (id TEXT PRIMARY KEY, expires INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS browser_expiry ON browser_requests(expires);
+            CREATE TABLE IF NOT EXISTS browser_edits (id TEXT PRIMARY KEY REFERENCES browser_requests(id) ON DELETE CASCADE, stamp TEXT NOT NULL);")?;
         tx.execute(
             "DELETE FROM browser_requests WHERE expires < ?1",
             params![now - 86400000],
@@ -2843,6 +2844,32 @@ impl SqliteDb {
         )?;
         tx.commit()?;
         Ok(claimed == 1)
+    }
+
+    /// A later queued edit may use only the exact record left by its
+    /// predecessor. The receipt contains a fingerprint, never the content.
+    pub fn record_browser_edit(&self, id: &str, stamp: &str) -> DbResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        conn.execute(
+            "INSERT INTO browser_edits (id, stamp) VALUES (?1, ?2)",
+            params![id, stamp],
+        )?;
+        Ok(())
+    }
+
+    pub fn browser_edit_matches(&self, id: &str, stamp: &str) -> DbResult<bool> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM browser_edits WHERE id=?1 AND stamp=?2)",
+            params![id, stamp],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn get_setting(&self, key: &str) -> DbResult<Option<String>> {
