@@ -58,7 +58,10 @@ If a session is too old to register a new browser, sign out and sign back in.
 Anyone able to sign in, including through your email, or controlling the
 workspace service, can run code on this computer without you present.
 In **Connected devices**, match the short ID under **Manage sync**.
-**Pause new browsers** keeps current ones working. **Revoke browser** ends
+**Pause new browsers** keeps current ones working. Pending requests expire
+after five minutes and are dropped during a pause. New browsers must sign
+in after access resumes. If the OS key store is locked, unlock it and let
+the desktop reconnect automatically. **Revoke browser** ends
 that browser’s Full access and drops its queued changes. It does not block a
 person who can sign in with a new browser. If you suspect compromise, revoke
 Full workspace, secure your account and review this computer and its credentials.

@@ -960,8 +960,11 @@ function LocalWorkspace(): React.JSX.Element {
     if (
       !data?.browserId ||
       !(await confirmDialog({
-        title: 'Allow full workspace?',
-        message: fullWarning,
+        title: fullAccess ? 'Include signed-in browsers?' : 'Allow full workspace?',
+        message: fullAccess
+          ? 'This replaces the original browser grant and discards its queued edits. Sync any pending changes first. ' +
+            fullWarning
+          : fullWarning,
         confirmLabel: 'Allow access',
         danger: true,
       }))
@@ -1355,6 +1358,11 @@ function LocalWorkspace(): React.JSX.Element {
                                   : 'Use this entire workspace from browsers signed in to your account. Only enable this if you trust the service and your sign-in methods.'
                                 : 'Let the browser enter inputs and override limits for workflows you allow under Remote controls.'}
                             </p>
+                            {full && !view.accountBrowsers && view.connected && (
+                              <p className="field-hint">
+                                Signed-in browsers need an updated workspace service.
+                              </p>
+                            )}
                             {restricted && (
                               <p className="field-hint">
                                 Allow all four sync categories on the website first.
@@ -1367,6 +1375,7 @@ function LocalWorkspace(): React.JSX.Element {
                               busy ||
                               (!enabled &&
                                 (restricted ||
+                                  (full && !view.accountBrowsers) ||
                                   !view.connected ||
                                   !view.controlsAvailable))
                             }
@@ -1427,7 +1436,12 @@ function LocalWorkspace(): React.JSX.Element {
                       </p>
                       <button
                         className="btn"
-                        disabled={busy || !view.connected || !view.controlsAvailable}
+                        disabled={
+                          busy ||
+                          !view.connected ||
+                          !view.controlsAvailable ||
+                          !view.accountBrowsers
+                        }
                         onClick={() => void allowFull()}
                       >
                         Include signed-in browsers
@@ -1442,8 +1456,9 @@ function LocalWorkspace(): React.JSX.Element {
                             New browsers · {view.members.accepting ? 'Allowed' : 'Paused'}
                           </b>
                           <p className="field-hint">
-                            Pause sign-ins from new browsers without interrupting existing
-                            access. Match the browser ID in Manage sync.
+                            Existing browsers stay connected during a pause. New browsers
+                            must sign in after you resume. Match the browser ID in Manage
+                            sync.
                           </p>
                         </div>
                         <button

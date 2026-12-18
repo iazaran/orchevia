@@ -124,6 +124,7 @@ pub struct View {
     backup_unconfirmed: bool,
     control_until: Option<i64>,
     controls_available: bool,
+    account_browsers: bool,
     members: Option<Value>,
 }
 #[derive(Default)]
@@ -138,10 +139,13 @@ pub struct Connector {
 struct Session {
     browser: Option<Arc<String>>,
     roster: Option<Arc<members::Roster>>,
+    roster_load: Option<tokio::sync::oneshot::Receiver<Result<members::Roster>>>,
+    retry_keys: Option<std::time::Instant>,
     browser_load: Option<tokio::sync::oneshot::Receiver<Result<Arc<String>>>>,
     reports: reports::Reports,
     controls: Option<Controls>,
     controls_available: bool,
+    account_browsers: bool,
     data: Option<connected::State>,
     active: Option<Arc<String>>,
     pending: Option<Offer>,
@@ -169,6 +173,8 @@ struct Invitation {
 struct Policy {
     allowed: Scope,
     appearance: Option<Appearance>,
+    #[serde(default, rename = "accountBrowsers")]
+    account_browsers: bool,
     #[serde(default)]
     controls: bool,
 }
@@ -378,6 +384,7 @@ impl Session {
         }
         if data.account_access.is_none() {
             self.roster = None;
+            self.roster_load = None;
         }
         self.data = Some(data);
         self.generation = self.generation.wrapping_add(1);
@@ -435,7 +442,62 @@ impl Session {
         }
         self.browser_load = None;
     }
+    // Never hold a sync open for a credential-store prompt. Keep at most
+    // one read in flight per key, scoped to this session and grant.
+    fn refresh_keys(&mut self, data: &connected::State) {
+        self.finish_browser_load(data);
+        if let Some(rx) = self.roster_load.as_mut() {
+            match rx.try_recv() {
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => (),
+                result => {
+                    self.roster_load = None;
+                    if let Ok(Ok(roster)) = result {
+                        if Some(&roster.grant) == data.account_access.as_ref()
+                            && self.active.is_some()
+                        {
+                            self.roster = Some(Arc::new(roster));
+                        }
+                    }
+                }
+            }
+        }
+        if self.active.is_none()
+            || self
+                .retry_keys
+                .is_some_and(|t| t > std::time::Instant::now())
+        {
+            return;
+        }
+        if let Some(tag) = data
+            .browser_id
+            .as_ref()
+            .filter(|_| self.browser.is_none() && self.browser_load.is_none())
+        {
+            let key = format!("browser:{}:{tag}", data.device_id);
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            self.browser_load = Some(rx);
+            tokio::spawn(async move {
+                let _ = tx.send(load(key).await);
+            });
+        }
+        if let Some(grant) = data
+            .account_access
+            .clone()
+            .filter(|_| self.roster.is_none() && self.roster_load.is_none())
+        {
+            let device = data.device_id.clone();
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            self.roster_load = Some(rx);
+            tokio::spawn(async move {
+                let _ = tx.send(members::Roster::read(&device, &grant).await);
+            });
+        }
+        self.retry_keys = Some(std::time::Instant::now() + Duration::from_secs(30));
+    }
     fn stop(&mut self) {
+        self.roster_load = None;
+        self.retry_keys = None;
+        self.account_browsers = false;
         self.browser_load = None;
         self.browser = None;
         self.roster = None;
@@ -503,6 +565,7 @@ impl Connector {
                 .map(|c| c.expires)
                 .filter(|v| *v > Utc::now().timestamp_millis()),
             controls_available: offer.map_or(local.controls_available, |p| p.controls),
+            account_browsers: local.account_browsers,
         })
     }
     pub async fn act(&self, db: &SqliteDb, action: Action) -> Result<View> {
@@ -635,7 +698,9 @@ impl Connector {
                                 || local.browser.is_none()
                                 || !local.controls_available
                                 || self.runtime.is_none()
-                                || (full && workspace.allowed != Some(Scope::ALL))))
+                                || (full
+                                    && (!local.account_browsers
+                                        || workspace.allowed != Some(Scope::ALL)))))
                     {
                         return Err(
                             "Connect the paired browser and check sync permissions first.".into(),
@@ -647,7 +712,10 @@ impl Connector {
                         drop(local);
                         roster.save(&device).await?;
                         let mut session = self.inner.lock().await;
-                        if session.generation != generation || !session.controls_available {
+                        if session.generation != generation
+                            || !session.controls_available
+                            || !session.account_browsers
+                        {
                             forget_full(&device, &roster.grant);
                             return Err("Connection changed. Review access again.".into());
                         }
@@ -983,18 +1051,9 @@ impl Connector {
                             _ => (),
                         }
                     }
-                    let roster = if let Some(grant) = &workspace.account_access {
-                        members::Roster::read(&workspace.device_id, grant)
-                            .await
-                            .ok()
-                            .map(Arc::new)
-                    } else {
-                        None
-                    };
                     let mut l = self.inner.lock().await;
                     if generation == l.generation {
                         l.stop();
-                        l.roster = roster;
                         l.browser = browser;
                         l.browser_load = pending;
                         workspace.pause_checks();
@@ -1234,13 +1293,18 @@ impl Connector {
             .or_else(|| data.browser_id.as_ref().map(|_| Scope::NONE))
         {
             let preferences = scope.preferences;
-            let policy: Policy =
-                post(&key, "policy", json!({"v":1,"preferences":preferences})).await?;
+            let policy: Policy = post(
+                &key,
+                "policy",
+                json!({"v":1,"preferences":preferences,"accountBrowsers":true}),
+            )
+            .await?;
             {
                 let mut session = self.inner.lock().await;
                 if session.generation != generation {
                     return Ok(None);
                 }
+                session.account_browsers = policy.account_browsers;
                 session.controls_available =
                     policy.controls && policy.allowed.runs && policy.allowed.workflows;
                 if !session.controls_available {
@@ -1317,27 +1381,30 @@ impl Connector {
             if session.controls.as_ref().is_some_and(|c| c.expired(now)) {
                 session.controls = None;
             }
-            session.finish_browser_load(&data);
+            session.refresh_keys(&data);
             if let Some(id) = &data.browser_id {
                 payload["browserId"] = json!(id);
-                if session.browser.is_none()
-                    || (data.account_access.is_some() && session.roster.is_none())
-                {
+                if session.browser.is_none() {
                     payload["browserLocked"] = json!(true);
-                    issue = Some(if session.browser_load.is_some() {
-                        "Waiting for the OS credential store to unlock browser access.".into()
-                    } else {
-                        "Browser access is locked. Unlock your credential store, then pause and resume sharing or choose Change paired browser.".into()
-                    });
+                    issue = Some("Unlock your OS credential store. Browser access retries automatically without changing your permissions.".into());
                 }
             }
-            if let Some(secret) = session.browser.clone().filter(|_| {
-                data.browser_id.is_some()
-                    && !(data.account_access.is_some() && session.roster.is_none())
-            }) {
+            if let Some(secret) = session
+                .browser
+                .clone()
+                .filter(|_| data.browser_id.is_some())
+            {
                 if session.controls_available && self.runtime.is_some() {
-                    if let Some((grant, full)) = paired::grant(&data) {
-                        payload["access"] = json!({"version":if data.account_access.is_some(){2}else{1},"grant":grant,"full":full});
+                    if data.account_access.is_some() && !session.account_browsers {
+                        issue = Some("Signed-in browsers need an updated workspace service. Other sync remains available.".into());
+                    } else if let Some((grant, full)) = paired::grant(&data) {
+                        let multi = data.account_access.is_some();
+                        payload["access"] =
+                            json!({"version": if multi {2} else {1},"grant":grant,"full":full});
+                        if multi && session.roster.is_none() {
+                            payload["workspaceLocked"] = json!(true);
+                            issue = Some("Unlock the OS credential store for Full workspace. Browser permissions retry automatically.".into());
+                        }
                     }
                     if session.controls.is_none() && !data.starts.is_empty() {
                         session.controls = Some(Controls::paired(&data, &secret, now)?);
@@ -1393,6 +1460,7 @@ impl Connector {
                 forget_full(&data.device_id, old);
             }
             l.roster = None;
+            l.roster_load = None;
         }
         l.data = Some(data);
         l.challenge = Some((nonce, now));
@@ -1563,6 +1631,32 @@ mod tests {
         local.stop();
         local.data.as_mut().unwrap().paused = true;
         assert!(!local.should_resume(&db));
+    }
+
+    #[tokio::test]
+    async fn restored_roster_must_match_the_active_grant_and_drops_on_stop() {
+        let state = connected::State {
+            device_id: "pc".into(),
+            account_access: Some("new".into()),
+            ..Default::default()
+        };
+        let mut session = Session {
+            active: Some(Arc::new("token".into())),
+            retry_keys: Some(std::time::Instant::now() + Duration::from_secs(30)),
+            ..Default::default()
+        };
+        for grant in ["old", "new"] {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            session.roster_load = Some(rx);
+            session.refresh_keys(&state);
+            assert!(session.roster.is_none());
+            assert!(tx.send(Ok(members::Roster::new(grant.into()))).is_ok());
+            session.refresh_keys(&state);
+            assert_eq!(session.roster.is_some(), grant == "new");
+        }
+        session.stop();
+        assert!(session.roster.is_none() && session.roster_load.is_none());
+        assert!(!session.account_browsers);
     }
 
     #[tokio::test]

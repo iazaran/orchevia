@@ -60,7 +60,7 @@ impl Access {
         let data = session.data.as_ref()?;
         let (grant, full) = grant(data)?;
         let multi = data.account_access.as_deref() == Some(grant);
-        if multi && session.roster.as_ref()?.grant != grant {
+        if multi && (!session.account_browsers || session.roster.as_ref()?.grant != grant) {
             return None;
         }
         Some(Self {
@@ -580,6 +580,9 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             let mut body = json!({"v":1,"device":access.device,"browser":access.browser,"grant":access.grant,"send":items});
             if access.multi {
                 body["version"] = json!(2);
+                if changed {
+                    body["accepting"] = json!(roster.as_ref().is_some_and(|r| r.accepting));
+                }
                 body["members"] = if changed {
                     json!(roster.as_ref().map(|r| r.answers()))
                 } else {
@@ -632,7 +635,9 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             post::<Mail>(&access.token, "mail", body).await
         };
         if let Ok(mail) = result {
-            sent_roster = roster;
+            // An interrupted relay update may have lost a public answer.
+            // Republish known answers and tombstones without re-keying.
+            sent_roster = roster.filter(|r| !mail.requests.iter().any(|req| r.knows(req)));
             if enroll(&state, &access, mail.requests).await.is_err() {
                 let mut session = state.connector.inner.lock().await;
                 if access.check(&session).is_ok() {

@@ -58,8 +58,16 @@ impl Roster {
         Some((m.secret.as_deref()?, &m.answer))
     }
     pub fn view(&self) -> Value {
-        let browsers:Vec<_>=self.members.iter().filter(|(_,m)|m.secret.is_some()).map(|(id,m)|json!({"id":id,"kind":m.kind,"paired":m.confirmation.is_some(),"created":m.created})).collect();
+        let browsers: Vec<_> = self.members.iter()
+            .filter(|(_, m)| m.secret.is_some())
+            .map(|(id, m)| json!({
+                "id": id, "kind": m.kind, "paired": m.confirmation.is_some(), "created": m.created
+            }))
+            .collect();
         json!({"accepting":self.accepting,"browsers":browsers})
+    }
+    pub fn knows(&self, request: &Request) -> bool {
+        self.members.contains_key(&request.id)
     }
     pub fn answers(&self) -> Vec<Value> {
         self.members
@@ -100,10 +108,19 @@ impl Roster {
             &browser::derive(primary, device, "enroll-v2")?,
         );
         let paired = if let Some(proof) = proof {
-            let tag = mac(&key, &format!("browser.{}.{id}", self.grant));
-            if tag != proof {
+            if proof.len() != 64 || !proof.is_ascii() {
                 return Err(INVALID.into());
             }
+            let bytes: Vec<_> = (0..64)
+                .step_by(2)
+                .filter_map(|i| u8::from_str_radix(&proof[i..i + 2], 16).ok())
+                .collect();
+            hmac::verify(
+                &key,
+                format!("browser.{}.{id}", self.grant).as_bytes(),
+                &bytes,
+            )
+            .map_err(|_| INVALID)?;
             true
         } else {
             false

@@ -581,7 +581,7 @@ it('keeps reports independent and restores limited choices without rearming temp
       action.type === 'sync' ||
       action.type === 'browserAccess'
     )
-      return { ...view, controlsAvailable: true };
+      return { ...view, controlsAvailable: true, accountBrowsers: true };
     return original(action);
   });
   render(
@@ -596,6 +596,9 @@ it('keeps reports independent and restores limited choices without rearming temp
   expect(screen.queryByText(/Remote controls ·/)).toBeNull();
   expect(screen.queryByText(/Temporary actions ·/)).toBeNull();
   expect(screen.queryByText(/Run inputs and options ·/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Include signed-in browsers' }));
+  expect(await screen.findByText(/discards its queued edits/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
   await user.click(revoke);
   await user.click(await screen.findByRole('button', { name: 'Revoke access' }));
   expect(await screen.findByText('Run inputs and options · On')).toBeVisible();

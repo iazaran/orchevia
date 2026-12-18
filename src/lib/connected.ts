@@ -121,6 +121,7 @@ export interface WorkspaceView {
   } | null;
   controlUntil?: number | null;
   controlsAvailable?: boolean;
+  accountBrowsers?: boolean;
   endpoint: string | null;
   connected: boolean;
   code: string | null;
@@ -846,6 +847,7 @@ export class MockWorkspace {
       (s.controlUntil ?? 0) < Date.now()
     )
       s.controlUntil = null;
+    this.state.accountBrowsers = true;
     this.state.controlsAvailable = this.state.connected || !!this.state.claim;
     if (a.type !== 'status') writeLocal(key, JSON.stringify(this.state.workspace));
     return structuredClone(this.state);
