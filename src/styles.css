@@ -160,9 +160,10 @@ textarea {
 /* The notice portal and the sidebar share the same navigation gutter. */
 :root {
   --sidebar-width: 232px;
+  --sidebar-rail: 64px;
 }
 body:has(.app-shell.sidebar-collapsed) {
-  --sidebar-width: 64px;
+  --sidebar-width: var(--sidebar-rail);
 }
 
 .app-shell {
@@ -1145,6 +1146,7 @@ input[type='radio'] {
 
 /* Collapsible sidebar: icon rail. */
 .app-shell.sidebar-collapsed .sidebar {
+  width: var(--sidebar-rail);
   padding: 16px 8px;
 }
 
