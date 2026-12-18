@@ -1268,9 +1268,6 @@ impl Engine {
 
     /// Execute (or resume) a run to a terminal state. Durable + cancellable.
     ///
-    /// Scheduler-started runs use ids prefixed `run-sched-`; completion
-    /// notifications honor that (scheduled-success prefs) without extra
-    /// plumbing through approve/resume paths.
     pub async fn execute(&self, workflow: Workflow, run_id: String) {
         let scheduled = run_id.starts_with("run-sched-");
         let workflow_name = workflow.name.clone();
@@ -1409,8 +1406,6 @@ impl Engine {
         }
     }
 
-    /// Completion notifications: failures, successes (pref-gated), and
-    /// actionable P0/P1 review findings extracted from agent outputs.
     /// Add a run that is ending as `status` to the memory it continued, then
     /// let the memory's summarizer fold older entries in the background when
     /// it outgrew its budget. Failures are kept on the memory, never on the run.
@@ -1470,14 +1465,6 @@ impl Engine {
                         },
                     );
                 }
-                crate::notify::emit_event(
-                    &self.db,
-                    &crate::notify::NotifyEvent::WorkflowSucceeded {
-                        run_id: run_id.to_string(),
-                        workflow: workflow_name.to_string(),
-                        scheduled,
-                    },
-                );
             }
             _ => {}
         }
@@ -3164,13 +3151,14 @@ impl Engine {
                 .iter()
                 .find(|i| i.node_id != target)
                 .map(|i| i.node_id.clone());
-            let written_label = written_on.as_deref().map(|id| graph_label(workflow, id));
+            // Display labels may be edited online. Use local IDs in the
+            // agent prompt, as the other node references already do.
             let written_result = written_on.as_deref().map(latest);
             let prompt = fb::check_prompt(&fb::CheckPrompt {
-                step_label: &graph_label(workflow, target),
+                step_label: target,
                 instructions: &instructions,
                 latest_result: &latest(target),
-                written_on: written_label.as_deref().zip(written_result.as_deref()),
+                written_on: written_on.as_deref().zip(written_result.as_deref()),
                 items,
             });
             run_check_attempt(&self.db, &task, &prompt, marker.clone(), flag).await
@@ -3552,15 +3540,6 @@ enum CheckResult {
     },
     /// Cancelled or out of attempts: its feedback waits again.
     Stopped { pending_again: FeedbackStep },
-}
-
-fn graph_label(workflow: &Workflow, id: &str) -> String {
-    workflow
-        .nodes
-        .iter()
-        .find(|n| n.id == id)
-        .and_then(|n| n.label.clone())
-        .unwrap_or_else(|| id.to_string())
 }
 
 /// Run a feedback check with the step's own profile, folder and limits, as

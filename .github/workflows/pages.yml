@@ -12,12 +12,14 @@ on:
       - '.github/workflows/pages.yml'
       - 'scripts/ci-changes.mjs'
       - 'scripts/build-apt-repo.sh'
+      - 'scripts/pages-redirect.html'
   pull_request:
     paths:
       - 'docs/**'
       - '.github/workflows/pages.yml'
       - 'scripts/ci-changes.mjs'
       - 'scripts/build-apt-repo.sh'
+      - 'scripts/pages-redirect.html'
   workflow_dispatch:
 
 permissions:
@@ -46,26 +48,13 @@ jobs:
       - id: paths
         if: github.event_name != 'workflow_dispatch'
         run: node scripts/ci-changes.mjs
-      - name: Validate docs/index.html
+      - name: Validate the homepage redirect and installer links
         run: |
-          test -f docs/index.html
-          grep -qi "orchevia" docs/index.html
-          python3 - <<'PY'
-          import html.parser
-          import re
-          from pathlib import Path
-          content = Path('docs/index.html').read_text()
-          html.parser.HTMLParser().feed(content)
-          assert 'api.github.com' not in content
-          assert '/releases/download/v' not in content
-          for asset in ('Orchevia-macos-arm64.dmg', 'Orchevia-macos-x86_64.dmg',
-                        'Orchevia-linux-x86_64.AppImage', 'Orchevia-linux-x86_64.deb',
-                        'SHA256SUMS'):
-              assert f'/releases/latest/download/{asset}' in content, asset
-          for src in re.findall(r'src="\./([^"]+)"', content):
-              assert (Path('docs') / src).is_file(), src
-          print('docs OK')
-          PY
+          test ! -e docs/index.html
+          grep -Fq 'content="0;url=https://orchevia.dev/"' scripts/pages-redirect.html
+          for asset in Orchevia-macos-{arm64,x86_64}.dmg Orchevia-linux-x86_64.{AppImage,deb} SHA256SUMS; do
+            grep -Fq "/releases/latest/download/$asset" README.md
+          done
       # Hosted runners can start without package indexes for apt-utils.
       - name: Install APT tools for validation
         run: |
@@ -125,6 +114,7 @@ jobs:
         run: |
           mkdir -p _site
           cp -R docs/. _site/
+          cp scripts/pages-redirect.html _site/index.html
           scripts/build-apt-repo.sh _site/apt
       # deploy-pages refuses a run holding two artifacts of the same name, so
       # each attempt uploads its own and "Re-run jobs" works.

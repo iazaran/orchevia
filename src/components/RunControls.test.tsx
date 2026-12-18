@@ -723,3 +723,39 @@ it('asks for a file with Browse and sends a pasted file URI as its path', async 
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   }
 });
+
+it.each([
+  ['Implement ticket', 'jira', 'EXAMPLE-13'],
+  ['Answer this', 'request', 'A short question'],
+])(
+  'validates %s identically with a limited browser grant',
+  async (name, field, value) => {
+    const workflow = createEmptyWorkflow(name);
+    workflow.inputs = [
+      { name: field, required: true, multiline: field === 'request' },
+      { name: 'mode', required: false, default: 'review', options: ['review', 'edit'] },
+    ];
+    const submit = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn();
+    render(
+      <StartRunDialog
+        limited
+        workflow={workflow}
+        initialDryRun={false}
+        onStart={submit}
+        onClose={close}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    expect(
+      await screen.findByText("Input '" + field + "' is required."),
+    ).toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(field + ' (required)'), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith({ [field]: value, mode: 'review' }, {}),
+    );
+    expect(close).toHaveBeenCalledOnce();
+  },
+);

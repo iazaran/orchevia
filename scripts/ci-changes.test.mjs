@@ -13,7 +13,11 @@ const none = {
 
 test('documentation edits avoid compilers but site edits request deployment', () => {
   assert.deepEqual(classifyChanges(['README.md', 'docs/development.md']), none);
-  assert.deepEqual(classifyChanges(['docs/index.html']), { ...none, site: true });
+  assert.deepEqual(classifyChanges(['scripts/pages-redirect.html']), {
+    ...none,
+    site: true,
+    workflows: true,
+  });
   assert.deepEqual(classifyChanges(['docs/favicon.png']), { ...none, site: true });
 });
 
@@ -131,7 +135,7 @@ test('unknown inputs fail safe and changed sets combine their requirements', () 
   });
   assert.deepEqual(classifyChanges([]), none);
   assert.deepEqual(
-    classifyChanges(['src/App.tsx', 'crates/core/src/lib.rs', 'docs/index.html']),
+    classifyChanges(['src/App.tsx', 'crates/core/src/lib.rs', 'docs/favicon.png']),
     { ...none, frontend: true, rust: true, desktop: true, site: true },
   );
 });

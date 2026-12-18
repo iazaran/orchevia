@@ -1370,13 +1370,25 @@ fn remember_run_as(
     ) {
         return Err("Only a run that succeeded or failed can be remembered.".into());
     }
-    let workflow = db
+    let mut workflow = db
         .get_run_workflow(run_id)
         .map_err(db_error)?
         .ok_or_else(|| "This run's workflow is no longer recorded.".to_string())?;
     // Results a feedback correction superseded are not what the run did.
     let rows =
         crate::run_controls::current_results(&db.list_node_results(run_id).map_err(db_error)?);
+    // Memory entries are fed into later agent prompts. Keep names and
+    // labels synced from a website in the UI only.
+    if db
+        .get_setting(&crate::connected::display_key(&workflow.id))
+        .map_err(db_error)?
+        .is_some()
+    {
+        workflow.name.clone_from(&workflow.id);
+        for (i, node) in workflow.nodes.iter_mut().enumerate() {
+            node.label = Some(format!("Step {}", i + 1));
+        }
+    }
     let text = build_entry(&workflow, &run, &rows);
     let ended = run
         .finished_at

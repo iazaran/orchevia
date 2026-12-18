@@ -100,8 +100,7 @@
 - `notify.rs`: preference-gated `emit_event` → Notification Center rows +
   opt-in OS dispatch (no new dependencies).
 - `trust.rs`: risk categories from node mix + enable gates.
-- Engine emits completion notifications (failures, pref-gated successes,
-  actionable findings); scheduler-started runs carry the `run-sched-` prefix.
+- The engine reports failures and actionable findings. Scheduled runs carry the `run-sched-` prefix.
 - Tauri: tray (generated icon, Show/Quit), hide-on-close background mode,
   single-instance guard, due-time scheduler loop (at most 60 s between checks;
   the 30–3600 s setting was removed in v0.1.20), settings allowlist, ~15 new
@@ -210,7 +209,7 @@ attempt, duration_ms, structured_json, …)`,
 - App-wide keys live in `lib/shortcuts.ts` (pure, tested) and the sheet ? opens
   lists them from the same table. `lib/whats-new.ts` holds the release notes Home
   shows once per version (`whatsNew.seen`).
-- Runs uses the same stored results for **Activity**, **Timing** and step
+- Runs uses the same stored results for **Timing** and step
   details. [File outputs](workflow-schema.md#run-outputs) are associated with
   the selected run. Preview and save operations recheck that association.
 

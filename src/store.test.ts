@@ -459,6 +459,44 @@ it('does not save a different workflow when a supplied draft no longer matches s
   expect((await backend.getWorkflow(selected.id))?.name).toBe('Selected');
 });
 
+it('removes only the finished run’s approval popup and keeps both inbox entries', async () => {
+  const backend = __setMockBackendForTests();
+  const run: StoredRun = {
+    id: 'first',
+    startedAt: '2026-12-17T00:00:00Z',
+    status: 'paused',
+    workflowId: 'a',
+  };
+  const second = { ...run, id: 'second' };
+  const inbox = [run, second].map(({ id }, i) => ({
+    id: i,
+    kind: 'approval',
+    title: 'Approval needed',
+    body: 'Waiting',
+    runId: id,
+    read: false,
+    createdAt: run.startedAt,
+  }));
+  useAppStore.setState({
+    runs: [run, second],
+    activeRunId: null,
+    uiNotices: [],
+    notificationSnapshotLoaded: true,
+    seenNotificationIds: [],
+  });
+  vi.spyOn(backend, 'listNotifications').mockResolvedValue(inbox);
+  await useAppStore.getState().refreshNotifications();
+  expect(useAppStore.getState().uiNotices).toHaveLength(2);
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([
+    { ...run, status: 'succeeded' },
+    second,
+  ]);
+  await useAppStore.getState().refreshRuns();
+  expect(useAppStore.getState().uiNotices.map((n) => n.group)).toEqual([
+    'approval:second',
+  ]);
+  expect(useAppStore.getState().notifications).toEqual(inbox);
+});
 it('shows new inbox notifications once with their severity and preserves inbox history', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
@@ -486,7 +524,6 @@ it('shows new inbox notifications once with their severity and preserves inbox h
   const notices = useAppStore.getState().uiNotices;
   expect(notices.map((n) => [n.content, n.variant])).toEqual([
     ['Run failed: Done', 'error'],
-    ['New result: Done', 'info'],
   ]);
   for (const notice of notices) useAppStore.getState().removeUiNotice(notice.id);
   await useAppStore.getState().refreshNotifications();

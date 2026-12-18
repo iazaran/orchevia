@@ -90,13 +90,13 @@ clipboard screenshot, a queue file, scratch patches and a bare Git clone.
 Only the JSON should appear. Verify its preview and the bytes of **Save a copy**.
 Repeat with an explicitly returned PNG and patch. With many files, **Show all
 outputs** must still omit every incidental file. An unrelated file by itself
-should leave Activity next to the report. Try an older named deliverable too.
+should leave Timing next to the report. Try an older named deliverable too.
 
 **Reports and timing.** Try a Command report with two review links, one confirmed
 and one awaiting verification. Even on a successful run, the next action for
 the second stays visible. Compare the full report, copy and export with stdout.
 Follow overlapping steps, a retry, an approval and a skipped branch using the
-keyboard. Switch from **Activity** to **Timing** and compare durations and links.
+keyboard. Check the durations, links and scrolling in **Timing**.
 
 **Settings and automation.** At 960 × 660 and desktop width, try light, dark
 and reduced motion. Search for a profile, a missing CLI and a new install.
@@ -138,7 +138,7 @@ no MCP process is left afterwards (`ps -ef | grep <server>`).
 
 **Approvals.** Run a workflow with an approval step. The run pauses; approve once
 and reject once. Approving continues the run, rejecting fails it, and both show in
-the run’s **Activity** and **Timing** views.
+the run’s **Timing** view.
 
 **New CLI profiles (v0.3.0).** For Muse Code (`muse`), Antigravity (`agy`), Gemini
 CLI (`gemini`), and OpenCode (`opencode`), record the installed version and run

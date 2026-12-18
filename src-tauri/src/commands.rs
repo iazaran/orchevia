@@ -41,12 +41,19 @@ impl AppState {
     pub fn new(db: Arc<SqliteDb>) -> Self {
         let cancel = CancellationRegistry::default();
         let engine = Engine::new(Arc::clone(&db), cancel.clone());
+        let scheduler_wake = Arc::new(tokio::sync::Notify::new());
         Self {
-            connector: Arc::default(),
+            connector: Arc::new(crate::connection::Connector::with_runtime(
+                EngineStarter {
+                    db: Arc::clone(&db),
+                    cancel: cancel.clone(),
+                },
+                Arc::clone(&scheduler_wake),
+            )),
             db,
             engine,
             cancel,
-            scheduler_wake: Arc::new(tokio::sync::Notify::new()),
+            scheduler_wake,
             quit_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tray_available: Arc::new(std::sync::OnceLock::new()),
             background_notice_shown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -123,22 +130,30 @@ pub fn get_workflow(state: State<AppState>, id: String) -> Result<Option<StoredW
 }
 
 #[tauri::command]
-pub fn save_workflow(state: State<AppState>, workflow: Workflow) -> Result<StoredWorkflow, String> {
+pub async fn save_workflow(
+    state: State<'_, AppState>,
+    workflow: Workflow,
+    expected_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<StoredWorkflow, String> {
     if workflow.schema_version > CURRENT_SCHEMA_VERSION {
         return Err(format!(
             "Unsupported schema version {}.",
             workflow.schema_version
         ));
     }
-    state
+    let saved = state
         .db
-        .upsert_workflow(&workflow)
-        .map_err(|e| e.to_string())
+        .save_workflow_version(&workflow, expected_updated_at)
+        .map_err(|e| e.to_string())?;
+    state.connector.after_save(&state.db).await;
+    Ok(saved)
 }
 
 #[tauri::command]
-pub fn delete_workflow(state: State<AppState>, id: String) -> Result<bool, String> {
-    state.db.delete_workflow(&id).map_err(|e| e.to_string())
+pub async fn delete_workflow(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let deleted = state.db.delete_workflow(&id).map_err(|e| e.to_string())?;
+    state.connector.after_save(&state.db).await;
+    Ok(deleted)
 }
 
 #[tauri::command]
@@ -198,25 +213,37 @@ pub async fn run_workflow(
     inputs: Option<std::collections::HashMap<String, String>>,
     options: Option<orchevia_core::run_controls::RunOptions>,
 ) -> Result<RunStarted, String> {
+    state
+        .connector
+        .before_start(&state.db, &workflow_id)
+        .await?;
     let stored = state
         .db
         .get_workflow(&workflow_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
+    start_saved(
+        &state,
+        stored.definition,
+        inputs.unwrap_or_default(),
+        options.unwrap_or_default(),
+    )
+}
+
+pub(crate) fn start_saved(
+    state: &AppState,
+    workflow: Workflow,
+    inputs: std::collections::HashMap<String, String>,
+    options: orchevia_core::run_controls::RunOptions,
+) -> Result<RunStarted, String> {
     let run_id = format!("run-{}", Uuid::new_v4().simple());
     state
         .engine
-        .start_run_with_options(
-            &stored.definition,
-            &run_id,
-            &inputs.unwrap_or_default(),
-            &options.unwrap_or_default(),
-        )
+        .start_run_with_options(&workflow, &run_id, &inputs, &options)
         .map_err(|e| e.to_string())?;
     // Clone what the background task needs; the command returns immediately.
     let engine_db = Arc::clone(&state.db);
     let cancel = state.cancel.clone();
-    let workflow = stored.definition.clone();
     let run_id_clone = run_id.clone();
     tokio::spawn(async move {
         let engine = Engine::new(engine_db, cancel);
@@ -682,13 +709,23 @@ impl orchevia_core::scheduler::RunStarter for EngineStarter {
             .get_workflow(workflow_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
-        orchevia_core::scheduler::validate_dispatch_inputs(&self.db, &stored.definition, inputs)?;
-        let run_id = format!("run-sched-{}", Uuid::new_v4().simple());
+        self.start_snapshot(stored.definition, inputs, true)
+    }
+}
+impl EngineStarter {
+    pub(crate) fn start_snapshot(
+        &self,
+        workflow: Workflow,
+        inputs: &std::collections::HashMap<String, String>,
+        scheduled: bool,
+    ) -> Result<String, String> {
+        orchevia_core::scheduler::validate_dispatch_inputs(&self.db, &workflow, inputs)?;
+        let source = if scheduled { "sched" } else { "remote" };
+        let run_id = format!("run-{source}-{}", Uuid::new_v4().simple());
         let engine = Engine::new(Arc::clone(&self.db), self.cancel.clone());
         engine
-            .start_run(&stored.definition, &run_id, inputs)
+            .start_run(&workflow, &run_id, inputs)
             .map_err(|e| e.to_string())?;
-        let workflow = stored.definition.clone();
         let run_id_clone = run_id.clone();
         tokio::spawn(async move {
             engine.execute(workflow, run_id_clone).await;
@@ -1079,6 +1116,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     "background.mode",
     "notifications.os",
     "ui.theme",
+    "ui.sidebarCollapsed",
     "updates.check",
     "updates.dismissedVersion",
     "onboarding.completed",
@@ -1782,17 +1820,31 @@ pub fn cancel_generation(state: State<'_, AppState>, request_id: String) -> bool
     state.cancel.cancel(&format!("draft-{request_id}"))
 }
 
-#[tauri::command]
-pub async fn generate_workflow(
-    state: State<'_, AppState>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GenerationRequest {
     profile_id: String,
     goal: String,
     repo_dir: Option<String>,
     branch: Option<String>,
     assistance: Option<WorkflowAssistanceRequest>,
     request_id: Option<String>,
+}
+
+#[tauri::command]
+pub async fn generate_workflow(
+    state: State<'_, AppState>,
+    request: GenerationRequest,
     progress: tauri::ipc::Channel<&'static str>,
 ) -> Result<GenerationPreview, String> {
+    let GenerationRequest {
+        profile_id,
+        goal,
+        repo_dir,
+        branch,
+        assistance,
+        request_id,
+    } = request;
     let id = format!(
         "draft-{}",
         request_id.unwrap_or_else(|| Uuid::new_v4().to_string())

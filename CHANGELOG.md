@@ -6,29 +6,52 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-18
 
 ### Added
 
-- Optional connected workspace preview in Settings for builds with a configured
-  service. Choose which workflow outlines and run summaries to share, compare
+- Allow signed-in browsers to use Full workspace with independent keys.
+  Review and revoke browsers individually or pause new ones. Existing
+  single-browser grants stay limited until you include other browsers.
+- Keep run details in place while their saved workflow and steps load.
+  Refresh Your work when another device saves the profile.
+
+- Use the desktop editor, runs, automations, AI agents, apps, tools, playbooks,
+  memory and usage views in a paired browser with **Full workspace**.
+  A separate permission lets selected workflows accept run inputs and options.
+  Review and revoke both on the computer under **Connected devices**.
+- Choose automatic sync or specific workflows when pairing. Review shared
+  outlines, sync appearance and transfer setup using a private recovery key.
+  Allow one-click web starts for selected workflows across restarts.
+  With limited sharing, schedule controls, cancellations and approvals need temporary access.
+- Reconnect paired computers automatically, including older pairings.
+  Keep selected workflows up to date after edits unless sharing one version.
+- Keep successful runs and routine schedule starts out of notifications.
+  Timing now combines live activity, durations and step links in one view.
+- Update linked workflow layouts in place. Compare changes, apply them to the
+  current workflow or restore a previous version from history.
+- Open shared encrypted reports automatically in the paired browser.
+  Compare numbers once on desktop and web. Existing users can pair a
+  browser without disconnecting or losing sync permissions.
+- Connect to [Orchevia Web](https://orchevia.dev/) from the official installers. Choose which workflow outlines and run summaries to share, compare
   incoming drafts and save a separate copy. Only a locally approved decision
-  tree can answer a remote check. Regular builds keep the feature offline.
+  tree can answer a remote check. Source builds default to offline.
 - **Connected devices** lists which workflows share progress for new runs
   and warns when updates are delayed. Sync prioritizes active runs and
   recent completions across the workflows you share.
-- Configured workspace builds can open the sign-in page in your default
-  browser before pairing.
+- Review sync status, browser access and encrypted reports in the redesigned
+  **Connected devices** section. Follow live steps over an encrypted connection
+  while edits and offline changes retain their delivery history.
 
 ### Changed
 
 - Step cards, Activity numbers and Timing bars use each workflow node's color.
   Status labels still show the outcome. A LIVE badge also appears beside the
   selected run's title while the run is active.
-- See running workflows by name across pages. Choose a run to open its
-  details, find repeated runs by start time in Search and spot running or
-  paused work in the workflow list. Home keeps active work ahead of newer
-  completions and links each workflow status to the matching run.
+- Follow active work from Home, the Runs count and the workflow list.
+  Removed the extra strip across the top of the workspace. Workflows without
+  inputs start in one click. Use **More workflow actions → Run options** to
+  review limits or choose a memory first.
 - Share the logo-derived blue-violet palette and dropdown styling with the web workspace.
 - Home shows a workflow count alongside run metrics and graph previews for
   recently edited workflows. Home and Templates lead with pull request review

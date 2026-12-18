@@ -99,12 +99,9 @@ pub enum NotifyEvent {
 pub fn should_notify(prefs: &NotificationPrefs, event: &NotifyEvent) -> bool {
     match event {
         NotifyEvent::ApprovalNeeded { .. } => prefs.on_approval,
-        NotifyEvent::WorkflowFailed { scheduled, .. } => {
-            prefs.on_failure || (*scheduled && prefs.on_scheduled_success)
-        }
-        NotifyEvent::WorkflowSucceeded { scheduled, .. } => {
-            *scheduled && prefs.on_scheduled_success
-        }
+        NotifyEvent::WorkflowFailed { .. } => prefs.on_failure,
+        // Keep accepting the legacy preference without reviving success alerts.
+        NotifyEvent::WorkflowSucceeded { .. } => false,
         NotifyEvent::ActionableFindings { .. } => prefs.on_actionable_findings,
         NotifyEvent::FeedbackNeedsAction { .. } => prefs.on_feedback_needs_action,
     }
@@ -266,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn scheduled_success_opt_in() {
+    fn scheduled_success_stays_quiet_with_legacy_opt_in() {
         let mut prefs = NotificationPrefs::default();
         assert!(!should_notify(
             &prefs,
@@ -277,7 +274,7 @@ mod tests {
             }
         ));
         prefs.on_scheduled_success = true;
-        assert!(should_notify(
+        assert!(!should_notify(
             &prefs,
             &NotifyEvent::WorkflowSucceeded {
                 run_id: "r".into(),

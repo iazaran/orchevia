@@ -46,7 +46,7 @@ it('opens finished runs on the canvas through exact snapshot navigation', async 
   expect(details).toHaveAttribute('tabindex', '0');
   expect(history).not.toContainElement(details);
   expect(details).toContainElement(
-    screen.getByRole('button', { name: 'Show on canvas' }),
+    await screen.findByRole('button', { name: 'Show on canvas' }),
   );
   await userEvent.setup().click(screen.getByRole('button', { name: 'Show on canvas' }));
   expect(showRunOverlay).toHaveBeenCalledWith('finished-run');
@@ -96,7 +96,7 @@ it('disables duplicate decisions and displays approval failures', async () => {
   });
   render(<RunsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Approve & continue' }));
+  await user.click(await screen.findByRole('button', { name: 'Approve & continue' }));
   expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Cancel run' })).toBeDisabled();
   expect(approve).toHaveBeenCalledTimes(1);
@@ -1756,7 +1756,9 @@ it('waits for the run workflow before choosing the report', async () => {
     profiles: [],
   });
   render(<RunsView />);
-  await screen.findByRole('list', { name: 'Steps' });
+  await screen.findByText('Loading run details…');
+  expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull();
+  expect(screen.getByRole('region', { name: 'Run history' })).toBeVisible();
   // Until the workflow arrives, "false" could be mistaken for the report.
   expect(screen.queryByRole('region', { name: 'Run report' })).toBeNull();
   await act(async () => {

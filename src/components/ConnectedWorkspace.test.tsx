@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import { useAppStore } from '../store';
-import { ConnectedWorkspace } from './ConnectedWorkspace';
+import { ConnectedWorkspace, WorkspaceShortcut } from './ConnectedWorkspace';
 import { ConfirmHost } from './ConfirmDialog';
 import { CURRENT_SCHEMA_VERSION, type Workflow } from '../lib/workflow';
 import fixture from '../../crates/core/src/connected/decision.json';
@@ -48,7 +48,11 @@ async function pairedWorkspace(): Promise<Backend> {
   await backend.saveWorkflow(sample());
   await backend.workspaceAction({ type: 'start', name: 'My PC' });
   const { claim } = await backend.workspaceAction({ type: 'sync' });
-  await backend.workspaceAction({ type: 'confirm', account: claim ?? '' });
+  await backend.workspaceAction({
+    type: 'confirm',
+    browserId: '12345678abcdef90',
+    account: claim ?? '',
+  });
   return backend;
 }
 
@@ -67,9 +71,7 @@ it.each([null, 'simulation'])(
     vi.spyOn(backend, 'workspaceAction').mockResolvedValue(view);
     render(<ConnectedWorkspace />);
     await screen.findByRole('status', { name: 'Workspace connection' });
-    expect(
-      screen.queryByRole('button', { name: 'Open workspace in browser' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign in with browser' })).toBeNull();
   },
 );
 
@@ -84,7 +86,7 @@ it('opens the configured browser sign-in before or during pairing', async () => 
     return Promise.resolve(view);
   });
   const user = userEvent.setup();
-  const signIn = { name: 'Open workspace in browser' };
+  const signIn = { name: 'Sign in with browser' };
   render(<ConnectedWorkspace />);
   await user.click(await screen.findByRole('button', signIn));
   expect(action).toHaveBeenCalledWith({ type: 'openSignIn' });
@@ -113,6 +115,9 @@ it('pairs with progress off and distinguishes enabled, paused and suspended shar
   expect(watch).toHaveAccessibleDescription(/started after sharing this version/);
   expect(watch).toHaveAccessibleDescription(/every 5 seconds/);
   await user.click(watch);
+  const follow = screen.getByRole('checkbox', { name: 'Keep future edits in sync' });
+  expect(follow).toBeChecked();
+  await user.click(follow);
   await user.click(screen.getByRole('button', { name: 'Share this version' }));
   const row = await screen.findByRole('group', { name: fixture.name });
   expect(row).toHaveTextContent('Progress on');
@@ -125,7 +130,8 @@ it('pairs with progress off and distinguishes enabled, paused and suspended shar
   expect(row).toHaveTextContent('Progress on');
   await backend.saveWorkflow({ ...sample(), name: 'Edited locally' });
   await user.click(screen.getByRole('button', { name: 'Sync now' }));
-  expect(row).toHaveTextContent('Sharing suspended');
+  // Sync computes the new fingerprint asynchronously after the click.
+  await within(row).findByText(/Sharing suspended/);
   expect(progress).toHaveTextContent('Run progress is off');
 });
 
@@ -164,6 +170,56 @@ it('flags stale browser progress and clears the warning after a successful sync'
   expect(progress).toHaveTextContent('about every 5 seconds');
 });
 
+it('only offers review for a changed online version of the same shared draft', async () => {
+  const backend = await pairedWorkspace();
+  await backend.workspaceAction({
+    type: 'configure',
+    automatic: {
+      scope: { workflows: true, runs: true, schedules: false, preferences: false },
+      only: ['flow'],
+    },
+  });
+  const view = await backend.workspaceAction({ type: 'sync' });
+  const first = view.workspace.drafts[0]!;
+  const other = { ...first, id: 'another-computer', revision: 3 };
+  view.workspace.drafts.push(other);
+  const action = vi.spyOn(backend, 'workspaceAction').mockResolvedValue(view);
+  const user = userEvent.setup();
+  render(<ConnectedWorkspace />);
+  expect(await screen.findAllByRole('button', { name: 'View draft' })).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
+  const changed = structuredClone(view);
+  changed.workspace.drafts[0] = {
+    ...first,
+    revision: first.revision + 1,
+    graph: { ...first.graph, name: 'Edited online' },
+  };
+  changed.workspace.links[0]!.conflict = true;
+  action.mockResolvedValue(changed);
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(screen.getAllByRole('button', { name: 'View draft' })).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Review changes' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Review online changes' });
+  expect(within(dialog).getByText('Last shared from this computer')).toBeInTheDocument();
+  expect(within(dialog).getByText('Online version 2')).toBeInTheDocument();
+  expect(within(dialog).getByText('Workflow renamed')).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('button', { name: 'Apply to current workflow' }),
+  ).toBeEnabled();
+  expect(
+    within(dialog).getByRole('button', { name: 'Save separate local copy' }),
+  ).toBeEnabled();
+  const advanced = structuredClone(changed);
+  advanced.workspace.history = [advanced.workspace.drafts[0]!];
+  advanced.workspace.drafts[0] = { ...first, revision: first.revision + 2 };
+  action.mockResolvedValue(advanced);
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(within(dialog).getByText(/Reopen the comparison/)).toBeTruthy();
+  expect(
+    within(dialog).queryByRole('button', { name: 'Restore this version' }),
+  ).toBeNull();
+});
+
 it('shares only the explicitly previewed version and saves a separate copy', async () => {
   const backend = __setMockBackendForTests();
   await backend.saveWorkflow(sample());
@@ -184,6 +240,9 @@ it('shares only the explicitly previewed version and saves a separate copy', asy
   };
   await click('Connect this computer');
   await click('Simulate entering code');
+  expect(await screen.findByRole('radio', { name: 'Sync everything' })).toBeChecked();
+  await user.click(screen.getByRole('radio', { name: 'Custom' }));
+  for (const box of screen.getAllByRole('checkbox').slice(0, 4)) await user.click(box);
   await click('Confirm pairing');
   await user.selectOptions(await screen.findByLabelText('Workflow to share'), 'flow');
   await click('Preview sharing');
@@ -194,7 +253,10 @@ it('shares only the explicitly previewed version and saves a separate copy', asy
   expect(await screen.findByRole('group', { name: fixture.name })).toHaveTextContent(
     'Progress off',
   );
-  await click('Review changes');
+  expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
+  await click('View draft');
+  expect(await screen.findByRole('dialog', { name: 'Online draft' })).toBeInTheDocument();
+  expect(screen.queryByText('Last shared from this computer')).toBeNull();
   await click('Save separate local copy');
   expect(await screen.findByText(/Saved a separate copy/)).toBeInTheDocument();
   expect(await backend.listWorkflows()).toHaveLength(initialCount + 1);
@@ -237,10 +299,18 @@ it('requires a local confirmation, a current preview and at least one grant', as
   );
   await backend.workspaceAction({ type: 'start', name: 'My PC' });
   await expect(
-    backend.workspaceAction({ type: 'confirm', account: 'wrong' }),
+    backend.workspaceAction({
+      type: 'confirm',
+      browserId: '12345678abcdef90',
+      account: 'wrong',
+    }),
   ).rejects.toThrow('code');
   const { claim } = await backend.workspaceAction({ type: 'sync' });
-  await backend.workspaceAction({ type: 'confirm', account: claim ?? '' });
+  await backend.workspaceAction({
+    type: 'confirm',
+    browserId: '12345678abcdef90',
+    account: claim ?? '',
+  });
   await expect(
     backend.workspaceAction({
       type: 'share',
@@ -276,7 +346,11 @@ it('disarms queued checks on resume and allows progress alone for unsupported ou
   await backend.saveWorkflow(workflow);
   await backend.workspaceAction({ type: 'start', name: 'Monitor' });
   const { claim } = await backend.workspaceAction({ type: 'sync' });
-  await backend.workspaceAction({ type: 'confirm', account: claim ?? '' });
+  await backend.workspaceAction({
+    type: 'confirm',
+    browserId: '12345678abcdef90',
+    account: claim ?? '',
+  });
   await backend.workspaceAction({ type: 'pause' });
   const { fingerprint } = await backend.workspacePreview('flow');
   const selection = {
@@ -317,4 +391,251 @@ it('disarms queued checks on resume and allows progress alone for unsupported ou
   const result = await backend.workspaceAction({ type: 'sync' });
   expect(result.workspace.drafts).toEqual([]);
   expect(result.workspace.links[0]?.grant.canWatch).toBe(true);
+});
+
+it('keeps selected outlines up to date and honors an explicit opt-out', async () => {
+  const backend = await pairedWorkspace();
+  await backend.workspaceAction({
+    type: 'configure',
+    automatic: {
+      scope: { workflows: true, runs: true, schedules: false, preferences: false },
+      only: ['flow'],
+    },
+  });
+  const first = await backend.workspaceAction({ type: 'sync' });
+  const id = first.workspace.links[0]?.grant.id;
+  expect(first.workspace.drafts[0]).toMatchObject({ id, revision: 1 });
+  await backend.saveWorkflow({ ...sample(), name: 'After edit' });
+  const second = await backend.workspaceAction({ type: 'sync' });
+  expect(second.workspace.drafts[0]).toMatchObject({
+    id,
+    revision: 2,
+    graph: { name: 'After edit' },
+  });
+  expect(second.workspace.links[0]?.grant.canCheck).toBe(false);
+  await backend.workspaceAction({ type: 'unshare', workflowId: 'flow' });
+  expect((await backend.workspaceAction({ type: 'sync' })).workspace.links).toHaveLength(
+    0,
+  );
+  await backend.workspaceAction({ type: 'follow', workflowId: 'flow' });
+  const resumed = await backend.workspaceAction({ type: 'sync' });
+  expect(resumed.workspace.drafts).toHaveLength(1);
+  expect(resumed.workspace.drafts[0]).toMatchObject({ id, revision: 3 });
+});
+
+it('offers an older pairing automatic permissions on Home without a trip to Settings', async () => {
+  const backend = await pairedWorkspace();
+  await useAppStore.getState().refreshWorkflows();
+  const act = backend.workspaceAction.bind(backend);
+  const view = await act({ type: 'status' });
+  useAppStore.setState({
+    view: 'home',
+    workspaceSummary: {
+      legacyDevice: view.workspace.deviceId,
+      account: view.workspace.account,
+      status: 'Connected',
+      connected: true,
+      lastSync: null,
+    },
+  });
+  vi.spyOn(backend, 'workspaceAction').mockImplementation(async (request) => ({
+    ...(await act(request)),
+    endpoint: 'https://workspace.example.test',
+  }));
+  const user = userEvent.setup();
+  render(<WorkspaceShortcut home />);
+  await user.click(screen.getByRole('button', { name: 'Set up automatic sync' }));
+  expect(screen.getByRole('radio', { name: 'Sync everything' })).toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Keep in sync' }));
+  await vi.waitFor(() =>
+    expect(useAppStore.getState().workspaceSummary?.legacyDevice).toBeUndefined(),
+  );
+  expect((await act({ type: 'status' })).workspace.automatic?.scope.runs).toBe(true);
+  expect(useAppStore.getState().view).toBe('home');
+});
+it('replaces a followed override when the workflow returns to automatic sync', async () => {
+  const backend = await pairedWorkspace();
+  await backend.workspaceAction({
+    type: 'configure',
+    automatic: {
+      scope: { workflows: false, runs: true, schedules: false, preferences: false },
+      only: null,
+    },
+  });
+  const { fingerprint } = await backend.workspacePreview('flow');
+  await backend.workspaceAction({
+    type: 'share',
+    follow: true,
+    selection: {
+      workflowId: 'flow',
+      fingerprint,
+      canEdit: true,
+      canWatch: true,
+      canCheck: false,
+    },
+  });
+  await backend.workspaceAction({ type: 'follow', workflowId: 'flow' });
+  const { workspace } = await backend.workspaceAction({ type: 'sync' });
+  expect(workspace.followed).toEqual({});
+  expect(workspace.links[0]?.grant).toMatchObject({ canEdit: false, canWatch: true });
+});
+
+it('follows only the new permissions chosen for one workflow across edits and restarts', async () => {
+  const backend = await pairedWorkspace();
+  const p = await backend.workspacePreview('flow');
+  await backend.workspaceAction({
+    type: 'share',
+    follow: true,
+    selection: {
+      workflowId: 'flow',
+      fingerprint: p.fingerprint,
+      canWatch: true,
+      canEdit: false,
+      canCheck: false,
+    },
+  });
+  await backend.saveWorkflow({ ...sample(), name: 'Changed name' });
+  const next = await backend.workspaceAction({ type: 'sync' });
+  expect(next.workspace.links[0]).toMatchObject({
+    suspended: false,
+    grant: { canEdit: false, canWatch: true, canCheck: false },
+    graph: { name: 'Changed name', steps: [] },
+  });
+  expect(next.workspace.drafts).toHaveLength(0);
+  expect(
+    (await __setMockBackendForTests().workspaceAction({ type: 'status' })).connected,
+  ).toBe(true);
+  await backend.workspaceAction({ type: 'pause' });
+  expect(
+    (await __setMockBackendForTests().workspaceAction({ type: 'status' })).connected,
+  ).toBe(false);
+});
+
+it('keeps selected web starts and reports after reopening without enabling management', async () => {
+  const backend = __setMockBackendForTests();
+  const w = await backend.saveWorkflow(sample());
+  await backend.saveWorkflow({ ...sample(), id: 'unselected', name: 'Another workflow' });
+  await backend.workspaceAction({ type: 'start', name: 'Desktop' });
+  const pending = await backend.workspaceAction({ type: 'sync' });
+  const request = {
+    type: 'confirm' as const,
+    account: pending.claim ?? '',
+    browserId: pending.verification ?? '',
+    starts: [{ workflowId: w.id, updatedAt: w.updatedAt }],
+    reports: true,
+    automatic: {
+      scope: { workflows: true, runs: true, schedules: true, preferences: false },
+      only: null,
+    },
+  };
+  await expect(
+    backend.workspaceAction({ ...request, browserId: 'wrong' }),
+  ).rejects.toThrow('pairing');
+  await backend.workspaceAction(request);
+  await backend.workspaceAction({ type: 'sync' });
+  await backend.workspaceAction({ type: 'pause' });
+  await backend.workspaceAction({ type: 'resume' });
+  const restored = __setMockBackendForTests();
+  const status = await restored.workspaceAction({ type: 'status' });
+  expect(Object.keys(status.workspace.starts ?? {})).toEqual(['flow']);
+  expect(status.workspace.reports).toBe(true);
+  expect(status.controlUntil).toBeFalsy();
+  expect(status).not.toHaveProperty('reportKey');
+  const changed = sample();
+  changed.nodes[1]!.label = 'Renamed';
+  await restored.saveWorkflow(changed);
+  const renamed = await restored.workspaceAction({ type: 'sync' });
+  expect(renamed.workspace.starts).toHaveProperty('flow');
+  expect(
+    renamed.workspace.links.find((l) => l.localId === 'flow')?.graph.steps[1]?.label,
+  ).toBe('Renamed');
+  await restored.workspaceAction({
+    type: 'reports',
+    device: status.workspace.deviceId,
+    enabled: false,
+  });
+  const off = await restored.workspaceAction({
+    type: 'startAccess',
+    device: status.workspace.deviceId,
+    choice: request.starts[0]!,
+    enabled: false,
+  });
+  expect(off.workspace.starts).toEqual({});
+  expect(off.workspace.reportSalt).toBeNull();
+});
+
+it('separates new browser admission from current access and report sharing', async () => {
+  const backend = await pairedWorkspace();
+  const view = await backend.workspaceAction({ type: 'status' });
+  view.workspace.accountAccess = 'epoch';
+  view.workspace.reports = true;
+  view.members = {
+    accepting: true,
+    browsers: [
+      { id: 'phone1234567890', paired: false, kind: 'mobile', created: Date.now() },
+    ],
+  };
+  const action = vi.spyOn(backend, 'workspaceAction').mockImplementation((change) => {
+    if (change.type === 'acceptBrowsers' && view.members)
+      view.members.accepting = change.enabled;
+    return Promise.resolve({ ...view });
+  });
+  render(<ConnectedWorkspace />);
+  expect(await screen.findByRole('heading', { name: 'Browser access' })).toBeVisible();
+  expect(screen.getByText('Authorized browsers (1)')).toBeVisible();
+  expect(screen.getByText(/Mobile · phone1234567/)).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Pause new browsers' }));
+  expect(action).toHaveBeenCalledWith({
+    type: 'acceptBrowsers',
+    grant: 'epoch',
+    enabled: false,
+  });
+  expect(await screen.findByRole('button', { name: 'Allow new browsers' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Revoke browser' })).toBeVisible();
+  expect(screen.getByText('Encrypted reports · On')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Change sync permissions' })).toBeVisible();
+});
+
+it('keeps reports independent and restores limited choices without rearming temporary actions', async () => {
+  const backend = await pairedWorkspace();
+  const view = await backend.workspaceAction({ type: 'status' });
+  const { workspace } = view;
+  workspace.inputAccess = 'previous';
+  workspace.workspaceAccess = 'legacy';
+  workspace.reports = true;
+  workspace.starts = { flow: ['outline', 'hash'] };
+  const original = backend.workspaceAction.bind(backend);
+  vi.spyOn(backend, 'workspaceAction').mockImplementation(async (action) => {
+    if (action.type === 'browserAccess' && action.full && !action.enabled)
+      workspace.workspaceAccess = null;
+    if (
+      action.type === 'status' ||
+      action.type === 'sync' ||
+      action.type === 'browserAccess'
+    )
+      return { ...view, controlsAvailable: true, accountBrowsers: true };
+    return original(action);
+  });
+  render(
+    <>
+      <ConnectedWorkspace />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  const revoke = await screen.findByRole('button', { name: 'Revoke full workspace' });
+  expect(screen.getByText('Encrypted reports · On')).toBeVisible();
+  expect(screen.queryByText(/Remote controls ·/)).toBeNull();
+  expect(screen.queryByText(/Temporary actions ·/)).toBeNull();
+  expect(screen.queryByText(/Run inputs and options ·/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Include signed-in browsers' }));
+  expect(await screen.findByText(/discards its queued edits/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(revoke);
+  await user.click(await screen.findByRole('button', { name: 'Revoke access' }));
+  expect(await screen.findByText('Run inputs and options · On')).toBeVisible();
+  expect(screen.getByText(/Remote controls ·/)).toHaveTextContent('1 allowed');
+  expect(screen.getByText('Temporary actions · Off')).toBeInTheDocument();
+  expect(screen.getByText('Encrypted reports · On')).toBeVisible();
 });

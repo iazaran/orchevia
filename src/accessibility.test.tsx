@@ -476,7 +476,7 @@ describe('Workflows view', () => {
       await checkDialog(user, more, 'Edit workflow as JSON', 'Edit as JSON');
       await checkDialog(user, more, 'Usage limits', 'Usage limits');
       await checkDialog(user, button('Dry run'), /^Dry run · .+/);
-      await checkDialog(user, button('▶ Run'), /^Start run · .+/);
+      await checkDialog(user, more, /^Start run · .+/, 'Run options…');
     },
     SLOW,
   );

@@ -14,7 +14,7 @@
 [![Built with Tauri 2](https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20React-24c8db)](./docs/architecture.md)
 [![GitHub stars](https://img.shields.io/github/stars/iazaran/orchevia?style=flat&color=fbbf24)](https://github.com/iazaran/orchevia/stargazers)
 
-[**Download**](#download) · [Website](https://iazaran.github.io/orchevia/) ·
+[**Download**](#download) · [Open Orchevia Web](https://orchevia.dev/app) ·
 [Getting started](./docs/getting-started.md) · [Docs](./docs/architecture.md) ·
 [Changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
 
@@ -29,15 +29,29 @@ agent, coach, shop owner) and it sets up your AI and the workflows that fit. A r
 plans the work, pauses for your approval, has a second agent check the first, and
 opens with a short result and a table.
 
-**Free and open source · no account required · no telemetry.**
+**Orchevia Desktop and Orchevia Web are free.** The desktop app is open source,
+runs locally without an account and sends no telemetry. Your AI providers and
+connected apps may charge for their own services. Try the first workflow below
+without an AI account.
 
-Workflows and history stay on your computer. The CLIs and connected apps you
-choose may send prompts, files or requests to their own services. The first
-workflow below runs without an AI account.
+## Take your work with you
 
-An optional [connected workspace](./docs/connected-workspace.md) is in development.
-Standard builds have no workspace service configured. You can keep using the
-desktop offline.
+Start a workflow before you leave your desk. On your phone, follow each step,
+check the result and approve the next action. You can also open your workspace
+from another computer.
+
+1. Install **Orchevia Desktop 1.0.0** or newer. Open **Settings → General →
+   Connected devices**, sign in with Google and compare the pairing codes.
+2. Choose what to share. Enable **Full workspace** only if you trust the service
+   and every device that can sign in. It lets your account run commands on
+   this computer. You can pause sharing or revoke access on the desktop.
+3. Keep the computer **awake and online with Orchevia running**. Open
+   [orchevia.dev](https://orchevia.dev/) on your phone or another PC and sign
+   in with the same Google account. Your computer runs each workflow.
+
+[Review what syncs and how to disconnect](./docs/connected-workspace.md).
+The service can read shared outlines and progress. Full workspace messages
+and shared reports are encrypted between the computer and browser.
 
 ## Download
 
@@ -116,47 +130,13 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-Version 1.0.0 is in testing. The download links above track the latest published release.
+**Version 1.0.0** brings your workspace to the browser. Manage trusted browsers,
+encrypted reports and sync permissions together in Connected devices.
+Jump to the [active run](./docs/execution.md) from any page, find previous
+runs by start time and recognize your recent workflows by their previews.
 
-**New in 1.0.0:** See which workflow is running from any page and jump to the
-[active run](./docs/execution.md). Find a previous run by its start time,
-recognize recent workflows by their previews on Home, or start with a blank
-canvas in Templates. The [connected workspace preview](./docs/connected-workspace.md)
-is optional and requires a configured build.
-
-**In 0.8.0:** [Refresh AI agents](./docs/agents.md#how-orchevia-finds-local-ai-clis)
-to compare installed CLIs, models and reasoning levels.
-[Follow a draft](./docs/getting-started.md#draft-a-workflow-from-a-goal) through
-a long wait, cancel and retry, then review required files, tools and recovery
-routes before scheduling it.
-
-**In 0.7.5:** Follow a run in [Activity](./docs/execution.md#timeline-spend-and-usage-pauses),
-compare parallel steps in **Timing** and [save the files a workflow returns](./docs/getting-started.md#work-beyond-code).
-Set inputs on each schedule or watcher and [check Fast availability](./docs/agents.md#profile-speed)
-for supported Claude Code and Codex profiles. Try a [Motif change report](./docs/scheduling.md#motif-change-reports)
-without an AI call, draft release highlights or triage a failing build.
-Tell each profile [what it’s best for](./docs/agents.md#roles), choose role
-defaults and check each helper and connected app before you accept a draft.
-
-**In 0.7.4:** AI profiles are grouped by CLI, [Usage & costs](./docs/workflow-costs.md)
-supports individual plans and Runs shows files in a preview gallery.
-
-**In 0.7.3:** macOS installer builds retry DMG packaging once if the disk image
-tool reports a busy resource.
-
-**In 0.7.2:** GitHub Pages refreshes package indexes before publishing the
-signed APT repository for Debian and Ubuntu updates.
-
-**In 0.7.0:** Drafts and refinements open with the apply action in view.
-**Assist** is now **Refine**, with step types and prompt or command edits
-described in plain language. Inspect settings under **Exact draft (JSON)** or
-**Exact changes (JSON)**. The **AppImage works on Debian 13** again, and the
-**Known models** Add button fits on narrow windows.
-
-**In 0.6.1:** clearer Settings, app logos, keyboard shortcuts and help adding
-missing AI profiles when you import a workflow. Earlier releases added setup for
-your work, short results with tables and memory between runs.
-[Changelog](./CHANGELOG.md)
+Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
+Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.
 
 ## Why Orchevia
 

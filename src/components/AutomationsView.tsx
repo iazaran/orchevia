@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import './Automations.css';
 import { isMotif, type Workflow } from '../lib/workflow';
 import { WorkflowInputFields } from './WorkflowInputFields';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import {
   RISK_LABELS,
   WEEKDAYS,
@@ -369,9 +369,18 @@ export function AutomationsView(): React.JSX.Element {
             </Notice>
           )}
           <div className="background-card-actions">
-            <button className="btn btn-ghost danger-hover" onClick={quit}>
-              Quit Orchevia
-            </button>
+            {pairedBrowser() ? (
+              <button
+                className="btn btn-ghost"
+                onClick={() => pairedBrowser()?.devices()}
+              >
+                Manage sync
+              </button>
+            ) : (
+              <button className="btn btn-ghost danger-hover" onClick={quit}>
+                Quit Orchevia
+              </button>
+            )}
             <span className="field-hint">
               Schedules start on time while Orchevia runs; it checks again at least every
               minute.
@@ -1449,7 +1458,7 @@ function fromPrefs(stored: NotificationPrefs | null): NotificationPrefs {
     onApproval: stored?.onApproval ?? true,
     onFailure: stored?.onFailure ?? true,
     onActionableFindings: stored?.onActionableFindings ?? true,
-    onScheduledSuccess: stored?.onScheduledSuccess ?? false,
+    onScheduledSuccess: false,
     onFeedbackNeedsAction: stored?.onFeedbackNeedsAction ?? true,
   };
 }
@@ -1519,7 +1528,6 @@ function NotificationPrefsEditor({
           ['onApproval', 'Approval needed'],
           ['onFailure', 'Failures (workflows, blocked schedules, watcher errors)'],
           ['onActionableFindings', 'Actionable P0/P1 findings'],
-          ['onScheduledSuccess', 'Scheduled success (off by default — no spam)'],
           ['onFeedbackNeedsAction', 'Feedback needs action'],
         ] as const
       ).map(([key, label]) => (

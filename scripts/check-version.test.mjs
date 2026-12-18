@@ -16,7 +16,7 @@ const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
 function fixture(run) {
   const dir = mkdtempSync(join(tmpdir(), 'orchevia-version-'));
   try {
-    for (const path of ['scripts', 'src-tauri', 'crates/core', 'docs'])
+    for (const path of ['scripts', 'src-tauri', 'crates/core', 'src/lib'])
       mkdirSync(join(dir, path), { recursive: true });
     for (const path of [
       'scripts/check-version.mjs',
@@ -27,7 +27,8 @@ function fixture(run) {
       'Cargo.lock',
       'pnpm-lock.yaml',
       'CHANGELOG.md',
-      'docs/index.html',
+      'README.md',
+      'src/lib/whats-new.ts',
     ])
       cpSync(path, join(dir, path));
     run(dir, (tag) =>
@@ -67,15 +68,12 @@ test('version drift in an application manifest is rejected', () => {
   });
 });
 
-test("version drift in the website's structured data is rejected", () => {
+test('version drift in the desktop README is rejected', () => {
   fixture((dir, check) => {
-    const path = join(dir, 'docs/index.html');
+    const path = join(dir, 'README.md');
     writeFileSync(
       path,
-      readFileSync(path, 'utf8').replace(
-        `"softwareVersion": "${version}"`,
-        '"softwareVersion": "0.3.2"',
-      ),
+      readFileSync(path, 'utf8').replace(`**Version ${version}**`, '**Version 0.3.2**'),
     );
     assert.notEqual(check().status, 0);
   });

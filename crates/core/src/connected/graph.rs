@@ -61,6 +61,31 @@ pub fn digest(value: &impl Serialize) -> Result<String> {
     }
     Ok(hex)
 }
+fn uses_name(w: &Workflow) -> bool {
+    w.nodes
+        .iter()
+        .any(|n| crate::workspace::uses_workspace(n, w.defaults.as_ref()))
+        || serde_json::to_string(&(
+            w.nodes.iter().map(|n| &n.config).collect::<Vec<_>>(),
+            &w.defaults,
+            &w.inputs,
+        ))
+        .map_or(true, |s| s.contains("workflow.name"))
+}
+
+/// Layout and labels do not change a command. A workflow name may be
+/// interpolated into a command or used to select its working directory.
+pub fn execution_digest(w: &Workflow) -> Result<String> {
+    let mut data = w.clone();
+    if !uses_name(w) {
+        data.name.clear();
+    }
+    for node in &mut data.nodes {
+        node.position = Position::default();
+        node.label = None;
+    }
+    digest(&data)
+}
 pub fn safe_text(s: &str, max: usize) -> bool {
     // Use Unicode categories instead of a partial list of direction,
     // annotation and tag characters. Match the wire validator and mock.
@@ -95,6 +120,27 @@ pub fn identifier(value: &str) -> bool {
         )
 }
 impl Graph {
+    /// Replace the positional aliases from from_local without exposing
+    /// private node identifiers. The wire edges must change in the same pass.
+    pub(super) fn aliases(&mut self, names: Vec<String>) -> Result<()> {
+        if names.len() != self.steps.len() {
+            return Err("The shared step map changed.".into());
+        }
+        let aliases: BTreeMap<_, _> = self
+            .steps
+            .iter_mut()
+            .zip(names)
+            .map(|(step, name)| (std::mem::replace(&mut step.id, name.clone()), name))
+            .collect();
+        for edge in &mut self.edges {
+            edge.from = aliases
+                .get(&edge.from)
+                .ok_or("Unknown shared step.")?
+                .clone();
+            edge.to = aliases.get(&edge.to).ok_or("Unknown shared step.")?.clone();
+        }
+        self.validate()
+    }
     pub fn validate(&self) -> Result<()> {
         let mut ids = HashSet::new();
         let mut keys = HashSet::new();
@@ -128,7 +174,7 @@ impl Graph {
             || self.edges.iter().any(|l| {
                 !ids.contains(&l.from)
                     || !ids.contains(&l.to)
-                    || !matches!(l.when.as_deref(), None | Some("true" | "false"))
+                    || !matches!(l.when.as_deref(), None | Some("true" | "false" | "failure"))
             })
         {
             return Err("Use short, visible labels and supported draft fields.".into());
@@ -139,6 +185,19 @@ impl Graph {
     /// Project a local workflow for a human preview. Internal node IDs, free
     /// text fields, defaults, paths and execution policy never cross the boundary.
     pub fn from_local(w: &Workflow) -> Result<Self> {
+        if w.nodes.len() > 64 || w.edges.len() > 128 {
+            return Err("Use at most 64 steps and 128 connections.".into());
+        }
+        if let Some(index) = w.nodes.iter().position(|n| {
+            n.label
+                .as_ref()
+                .is_some_and(|l| !l.trim().is_empty() && !safe_text(l, 80))
+        }) {
+            return Err(format!(
+                "Check step {}. Use up to 80 visible characters and remove private credentials.",
+                index + 1
+            ));
+        }
         let inputs: Vec<_> = w
             .inputs
             .iter()
@@ -190,7 +249,8 @@ impl Graph {
                 crate::workflow::EdgeKind::TrueBranch => Some("true".into()),
                 crate::workflow::EdgeKind::FalseBranch => Some("false".into()),
                 crate::workflow::EdgeKind::Success => None,
-                _ => return Err("Failure or custom routes cannot be shared as a draft.".into()),
+                crate::workflow::EdgeKind::Failure => Some("failure".into()),
+                _ => return Err("Rename custom routes to success, failure, true or false.".into()),
             };
             edges.push(Link {
                 from: alias(&e.source)?,
@@ -214,6 +274,140 @@ impl Graph {
         }
         Ok(g)
     }
+    /// Resolve only against the exact local version that produced the shared
+    /// aliases. Names and array positions in the incoming draft are not IDs.
+    pub(super) fn update_local(
+        &self,
+        base: &Graph,
+        current: &Workflow,
+        explicit: bool,
+    ) -> Result<Workflow> {
+        self.validate()?;
+        if base.steps.len() != current.nodes.len()
+            || base
+                .steps
+                .iter()
+                .zip(&current.nodes)
+                .any(|(s, n)| s.kind != n.kind)
+        {
+            return Err("The shared steps no longer match this workflow.".into());
+        }
+        if !explicit && self.name != current.name && uses_name(current) {
+            return Err("The name affects local execution. Apply this rename on desktop.".into());
+        }
+        let mut updated = current.clone();
+        updated.name.clone_from(&self.name);
+        let display_only = base.edges == self.edges
+            && base.inputs == self.inputs
+            && self.steps.len() == base.steps.len()
+            && self.steps.iter().zip(&base.steps).all(|(next, old)| {
+                next.id == old.id && next.kind == old.kind && next.condition == old.condition
+            });
+        if display_only {
+            for ((node, old), next) in updated.nodes.iter_mut().zip(&base.steps).zip(&self.steps) {
+                if next.label != old.label {
+                    node.label = Some(next.label.clone());
+                }
+                node.position = Position {
+                    x: next.x,
+                    y: next.y,
+                };
+            }
+            return Ok(updated);
+        }
+
+        // The service can reorder routes or remove an approval. Never let
+        // unsigned edits change how an existing local tool is invoked.
+        let pure = |g: &Graph| {
+            g.steps.iter().all(|s| {
+                matches!(
+                    s.kind,
+                    NodeKind::Start | NodeKind::Condition | NodeKind::End
+                )
+            })
+        };
+        if !explicit && !(pure(base) && pure(self)) {
+            return Err("Apply changes to tools, inputs or routes on this computer.".into());
+        }
+        let outline = self.local_copy()?;
+        let mut names = BTreeMap::new();
+        updated.nodes.clear();
+        for (next, mut node) in self.steps.iter().zip(outline.nodes) {
+            if let Some(index) = base.steps.iter().position(|s| s.id == next.id) {
+                let old = &base.steps[index];
+                if old.kind != next.kind {
+                    return Err("A shared step changed type. Use a separate local copy.".into());
+                }
+                let mut source = current.nodes[index].clone();
+                if old.label != next.label {
+                    source.label = node.label;
+                }
+                source.position = node.position;
+                if old.condition != next.condition {
+                    source.config.condition = node.config.condition;
+                }
+                node = source;
+            } else {
+                // New steps must never inherit credentials or tool bindings.
+                node.id = Uuid::new_v4().to_string();
+            }
+            names.insert(next.id.as_str(), node.id.clone());
+            updated.nodes.push(node);
+        }
+        updated.edges.clear();
+        for e in &self.edges {
+            let source = &names[e.from.as_str()];
+            let target = &names[e.to.as_str()];
+            let existing = base
+                .edges
+                .iter()
+                .position(|old| old == e)
+                .and_then(|i| current.edges.get(i))
+                .filter(|old| &old.source == source && &old.target == target);
+            updated
+                .edges
+                .push(existing.cloned().unwrap_or_else(|| Edge {
+                    id: Uuid::new_v4().to_string(),
+                    source: source.clone(),
+                    target: target.clone(),
+                    label: e.when.clone(),
+                }));
+        }
+        if self.inputs != base.inputs {
+            updated
+                .inputs
+                .retain(|i| !base.inputs.iter().any(|old| old.name == i.name));
+            for choice in outline.inputs {
+                if updated.inputs.iter().any(|i| i.name == choice.name) {
+                    return Err("An input would replace a private desktop input.".into());
+                }
+                let mut next = current
+                    .inputs
+                    .iter()
+                    .find(|i| i.name == choice.name)
+                    .cloned()
+                    .unwrap_or_else(|| choice.clone());
+                next.options = choice.options;
+                if next
+                    .default
+                    .as_ref()
+                    .is_some_and(|value| !next.options.contains(value))
+                {
+                    return Err("An online choice would remove a local default. Update the default on desktop first.".into());
+                }
+                updated.inputs.push(next);
+            }
+        }
+        if !explicit
+            && crate::workflow::validate_workflow(&updated)
+                .iter()
+                .any(|i| i.severity == crate::workflow::ValidationSeverity::Error)
+        {
+            return Err("The new outline needs configuration on desktop.".into());
+        }
+        Ok(updated)
+    }
+
     /// Make an independent local outline, leaving every local binding unset.
     pub fn local_copy(&self) -> Result<Workflow> {
         self.validate()?;

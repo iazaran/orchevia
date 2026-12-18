@@ -1033,6 +1033,31 @@ pub fn save_run_file(
     Ok(())
 }
 
+/// The exact original for a browser Save a copy. Never return preview text
+/// (which may be truncated or decoded lossily) as a complete document.
+pub fn download_run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<String, String> {
+    use std::io::Read;
+    let file = run_file(db, run_id, path)?;
+    if file.size > MAX_MEDIA_BYTES {
+        return Err("Save files over 20 MiB on the computer.".into());
+    }
+    let mut handle = open_checked(&file)?;
+    let mut bytes = Vec::new();
+    handle
+        .by_ref()
+        .take(file.size)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    let after = handle.metadata().map_err(|e| e.to_string())?;
+    if bytes.len() as u64 != file.size
+        || after.len() != file.size
+        || after.modified().ok().map(DateTime::<Utc>::from) != Some(file.modified_at)
+    {
+        return Err("The source file changed. Refresh and try again.".into());
+    }
+    Ok(base64(&bytes))
+}
+
 /// A listed file's content for preview: text (cut at 512 KiB) or base64 for
 /// images, audio, video and PDFs up to 20 MiB. Other files have no content.
 pub fn read_run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<RunFilePreview, String> {
@@ -1616,11 +1641,16 @@ mod tests {
         let copy = folder.join("copy.txt");
         save_run_file(&db, "run-ws", big.to_str().unwrap(), &copy).unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), std::fs::read(&big).unwrap());
+        assert_eq!(
+            download_run_file(&db, "run-ws", big.to_str().unwrap()).unwrap(),
+            base64(&std::fs::read(&big).unwrap())
+        );
         let large = big.with_file_name("large.png");
         std::fs::File::create(&large)
             .unwrap()
             .set_len(MAX_MEDIA_BYTES + 1)
             .unwrap();
+        assert!(download_run_file(&db, "run-ws", large.to_str().unwrap()).is_err());
         let preview = read_run_file(&db, "run-ws", large.to_str().unwrap()).unwrap();
         assert!(preview.truncated);
         assert!(preview.base64.is_none());

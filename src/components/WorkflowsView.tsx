@@ -222,6 +222,7 @@ function DraftStepChoice({
 }
 
 export function WorkflowsView(): React.JSX.Element {
+  const online = useAppStore((s) => s.workspaceSummary?.online);
   const workflows = useAppStore((s) => s.workflows);
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
@@ -765,9 +766,8 @@ export function WorkflowsView(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // One live-start path for every run: the floating start form. Workflows
-  // without inputs still open it so saved limits can be reviewed or
-  // overridden before starting.
+  // Workflows with inputs open the form. Run options is always available
+  // for reviewing limits or choosing a memory before starting.
   const openStartForm = (mode: 'dry' | 'live'): void => {
     // Read from the store: a palette request may have just selected another
     // workflow that this render has not seen yet.
@@ -824,7 +824,15 @@ export function WorkflowsView(): React.JSX.Element {
     if (active === null) return;
     setStarting(true);
     try {
-      await saveActiveWorkflow();
+      const saveStatus = useAppStore.getState().workflowSaveStates[active.id]?.status;
+      if (saveStatus === 'saving' || saveStatus === 'error') await saveActiveWorkflow();
+      if (!active.definition.inputs?.length && startMode === null) {
+        const blocking = (await getBackend().validateWorkflow(active.definition)).filter(
+          (issue) => issue.severity === 'error',
+        );
+        if (blocking.length > 0)
+          throw new Error(blocking.map((issue) => issue.message).join(' '));
+      }
       const { runId } = await getBackend().runWorkflow(active.id, inputs, options);
       await refreshRuns();
       await selectRun(runId);
@@ -1484,7 +1492,15 @@ export function WorkflowsView(): React.JSX.Element {
             </button>
             <button
               className="btn btn-primary"
-              onClick={() => openStartForm('live')}
+              onClick={() => {
+                if (active && !active.definition.inputs?.length) {
+                  void startFromDialog({}, {}).catch((error: unknown) => {
+                    useAppStore
+                      .getState()
+                      .pushUiNotice({ content: errorMessage(error), variant: 'error' });
+                  });
+                } else openStartForm('live');
+              }}
               disabled={active === null || starting}
             >
               {starting ? 'Starting…' : '▶ Run'}
@@ -1494,6 +1510,12 @@ export function WorkflowsView(): React.JSX.Element {
             label="More workflow actions"
             className="btn btn-ghost btn-icon"
             items={[
+              {
+                id: 'run-options',
+                label: 'Run options…',
+                disabled: active === null || starting,
+                onSelect: () => openStartForm('live'),
+              },
               {
                 id: 'samples',
                 label: 'Samples…',
@@ -2367,8 +2389,31 @@ export function WorkflowsView(): React.JSX.Element {
       )}
       <div className="view workflows-layout" style={{ padding: 0 }}>
         <div className="wf-list" aria-label="Workflow list">
+          {online?.length ? (
+            <details open={!workflows.length}>
+              <summary>Online drafts ({online.length})</summary>
+              {online.map((d) => (
+                <button
+                  key={d.id}
+                  className="wf-card"
+                  onClick={() => {
+                    useAppStore.setState({ pendingOnlineDraft: d.id });
+                    useAppStore
+                      .getState()
+                      .setPendingSettingsSection('settings-connected');
+                    setView('settings');
+                  }}
+                >
+                  <div className="wf-card-name">
+                    <bdi>{d.name}</bdi>
+                  </div>
+                  <div className="wf-card-meta">Online version {d.revision}</div>
+                </button>
+              ))}
+            </details>
+          ) : null}
           {workflows.length === 0 && (
-            <p className="field-hint">No workflows yet — create one to begin.</p>
+            <p className="field-hint">No local workflows yet — create one to begin.</p>
           )}
           {workflows.map((w) => {
             const highlight = highlights.get(w.id);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { formatTime } from '../lib/time';
 import {
@@ -21,6 +21,7 @@ import { Switch } from './Switch';
 /** Automatic update checks: shortly after launch, then twice a day, unless off. */
 export function useAutomaticUpdateChecks(): void {
   useEffect(() => {
+    if (pairedBrowser()) return;
     let alive = true;
     const run = async (): Promise<void> => {
       try {
@@ -158,7 +159,8 @@ export function UpdatesSection(): React.JSX.Element {
   const available = check?.updateAvailable === true ? check.latest : null;
   const asset = available === null ? undefined : assetFor(available, desktop);
   // A release built without the signing key has no manifest to install from.
-  const inPlace = available !== null && canInstallInPlace(available, desktop);
+  const inPlace =
+    available !== null && !pairedBrowser() && canInstallInPlace(available, desktop);
   const install = async (target: string): Promise<void> => {
     const ok = await confirmDialog({
       title: `Install Orchevia ${target}?`,
