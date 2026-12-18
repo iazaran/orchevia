@@ -117,19 +117,19 @@ it('keeps the account reachable and suppresses stale badges and spent schedules 
   document.body.append(modal);
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
   try {
-    await act(async () => {
+    await act(() => {
       state().setPairedConnection(true, Date.now());
       window.dispatchEvent(new Event('orchevia-workspace-changed'));
     });
     expect(state().runsCurrent).toBe(false);
     hidden.mockReturnValue(false);
-    await act(async () => {
+    await act(() => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(state().runsCurrent).toBe(true);
     expect(state().automationsCurrent).toBe(true);
     expect(state().activeRuns).toHaveLength(2);
-    await act(async () => {
+    await act(() => {
       state().setPairedConnection(false, seen);
       state().setPairedConnection(true, Date.now());
       window.dispatchEvent(new Event('orchevia-workspace-changed'));
@@ -225,7 +225,7 @@ it('keeps a loaded final report visible offline without persisting new step data
   const details = screen.getByRole('region', { name: 'Run details' });
   await within(details).findByText('succeeded');
   results.mockClear();
-  await act(async () => state().setPairedConnection(false, seen));
+  await act(() => state().setPairedConnection(false, seen));
   expect(within(details).getByText('succeeded')).toBeVisible();
   expect(results).not.toHaveBeenCalled();
   cleanup();
@@ -234,7 +234,7 @@ it('keeps a loaded final report visible offline without persisting new step data
   expect(results).not.toHaveBeenCalled();
 });
 
-it('keeps the spend limit draft but blocks submission during an online refresh failure', async () => {
+it('keeps the spend limit draft but blocks submission during failed polls and disconnects', async () => {
   const mock = seed();
   const spendRun = {
     ...paused,
@@ -262,4 +262,17 @@ it('keeps the spend limit draft but blocks submission during an online refresh f
   });
   expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
   expect(screen.getByRole('button', { name: 'Continue run' })).toBeEnabled();
+  await act(() => state().setPairedConnection(false, seen));
+  expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
+  expect(screen.getByRole('button', { name: 'Checking run…' })).toBeDisabled();
+  const reconnect = delayed<StoredNodeResult[]>();
+  vi.spyOn(mock, 'getRunResults').mockReturnValue(reconnect.promise);
+  await act(() => state().setPairedConnection(true, Date.now()));
+  expect(screen.getByRole('button', { name: 'Checking run…' })).toBeDisabled();
+  await act(async () => {
+    reconnect.resolve([]);
+    await reconnect.promise;
+  });
+  expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
+  expect(await screen.findByRole('button', { name: 'Continue run' })).toBeEnabled();
 });

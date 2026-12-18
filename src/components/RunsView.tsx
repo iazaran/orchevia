@@ -1246,12 +1246,12 @@ export function RunsView(): React.JSX.Element {
           }}
         />
       )}
-      {!offline &&
-        spendDecision !== null &&
-        activeRun?.id === spendDecision.runId &&
+      {spendDecision !== null &&
+        activeRun?.status === 'paused' &&
+        activeRun.id === spendDecision.runId &&
         activeRun.execution?.spendPause?.id === spendDecision.pause.id && (
           <SpendContinueDialog
-            waiting={holdActions}
+            waiting={offline || holdActions}
             key={`${spendDecision.runId}-${String(spendDecision.pause.id)}`}
             runId={spendDecision.runId}
             pause={spendDecision.pause}
@@ -1259,12 +1259,11 @@ export function RunsView(): React.JSX.Element {
             onContinued={() => refreshRunData()}
           />
         )}
-      {!offline &&
-        feedbackPauseOpen &&
-        activeRun !== null &&
+      {feedbackPauseOpen &&
+        activeRun?.status === 'paused' &&
         activeRun.execution?.feedback?.pause !== undefined && (
           <FeedbackPauseDialog
-            waiting={holdActions}
+            waiting={offline || holdActions}
             key={`${activeRun.id}-${String(activeRun.execution.feedback.pause.id)}`}
             runId={activeRun.id}
             pause={activeRun.execution.feedback.pause}
@@ -1273,12 +1272,12 @@ export function RunsView(): React.JSX.Element {
             onContinued={() => refreshRunData()}
           />
         )}
-      {!offline &&
-        usageDecision !== null &&
-        activeRun?.id === usageDecision.runId &&
+      {usageDecision !== null &&
+        activeRun?.status === 'paused' &&
+        activeRun.id === usageDecision.runId &&
         activeRun.execution?.usagePause?.id === usageDecision.pause.id && (
           <UsageContinueDialog
-            waiting={holdActions}
+            waiting={offline || holdActions}
             key={`${usageDecision.runId}-${String(usageDecision.pause.id)}`}
             runId={usageDecision.runId}
             pause={usageDecision.pause}
@@ -1494,7 +1493,7 @@ export function RunsView(): React.JSX.Element {
               ) : (
                 <WorkspaceLoader>Loading run details…</WorkspaceLoader>
               ))}
-            {activeRun !== null && (!offline || !unconfirmed) && detailsReady && (
+            {activeRun !== null && detailsReady && (
               <section className="run-detail" hidden={unconfirmed} inert={holdActions}>
                 <header className="run-header">
                   <div className="run-header-title">
@@ -1502,8 +1501,9 @@ export function RunsView(): React.JSX.Element {
                     <span className={`status-pill status-${activeRun.status}`}>
                       {activeRun.status}
                     </span>
-                    {(activeRun.status === 'running' ||
-                      activeRun.status === 'paused') && <LiveBadge />}
+                    {!unconfirmed &&
+                      (activeRun.status === 'running' ||
+                        activeRun.status === 'paused') && <LiveBadge />}
                     {activeRun.execution?.options.dryRun && (
                       <span className="status-pill status-paused">DRY RUN</span>
                     )}
