@@ -6,12 +6,6 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
-### Fixed
-
-- In Full workspace, find your account and sign-out controls from Home or
-  the sidebar. Offline history no longer shows live progress or a next
-  scheduled run until the computer confirms the latest activity.
-
 ## [1.0.0] - 2026-12-18
 
 ### Added
@@ -67,6 +61,10 @@ All notable changes are recorded here, following
 
 ### Fixed
 
+- In Full workspace, open **Account & sync** from Home or the sidebar to
+  see your account and sign out. When your computer is offline, Runs shows
+  the last known status. Live progress and upcoming schedules return when
+  your computer confirms them.
 - MCP connections now report the installed application version when they start.
 
 ## [0.8.0] - 2026-12-14
@@ -2042,8 +2040,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v0.8.0...HEAD
-[1.0.0]: https://github.com/iazaran/orchevia/pull/80
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/iazaran/orchevia/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/iazaran/orchevia/compare/v0.7.6...v0.8.0
 [0.7.6]: https://github.com/iazaran/orchevia/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/iazaran/orchevia/compare/v0.7.4...v0.7.5
