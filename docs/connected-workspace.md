@@ -1,14 +1,15 @@
-# Connected workspace preview
+# Connected workspace
 
-Orchevia works offline without an account. Standard builds do not have a
-workspace address and never contact a workspace service. This preview is
-for testing in a build configured by its maintainer.
+[Orchevia Web](https://orchevia.dev/app) is a free companion to Orchevia
+Desktop 1.0.0 and later. Follow a run from your phone or pick up work on
+another computer. Keep the original computer awake, online and running
+Orchevia. You can still use the desktop offline without an account.
 
 ## Pair a computer
 
 Choose **Sign in & sync** on Home or in the sidebar to open
 **Settings → General → Connected devices**. Choose **Sign in with browser**
-and use your invited email. Back on the computer, enter a
+and sign in with Google. Back on the computer, enter a
 name you are willing to share and select **Connect this computer**. In the
 browser, open **Settings → General → Connected devices** and enter the
 12-character code. Choose **Request pairing** within five minutes. Back on
@@ -51,7 +52,7 @@ Pairing alone never gives a browser control of the workspace.
 Choose **Allow full workspace** on the computer. Existing grants for one
 browser stay that way until you choose **Include signed-in browsers**.
 Save pending edits before upgrading. Sign in on the other device with your
-invited account. The desktop must be online for the first connection. The
+same Google account. The desktop must be online for the first connection. The
 website opens automatically. Finish any unsaved outline before switching.
 If a session is too old to register a new browser, sign out and sign back in.
 
@@ -140,8 +141,14 @@ progress. During continuous automatic sharing, runs from up to 16 earlier
 watched versions use numbered steps when anything beyond position changed.
 Remote actions only apply within the existing execution grant.
 
-The desktop syncs about every five seconds while sharing progress. The
-browser checks separately, so updates can take a few more seconds. The first
+Full workspace uses an encrypted live connection for frequent reads such as
+step results. You can still edit and control runs through the existing queue
+during a temporary interruption. Live reads retry more slowly until the
+connection recovers. Revoking the grant ends both paths.
+
+The desktop normally shares progress about every five seconds. While the
+live connection is active, it refreshes summaries about every 15 seconds.
+The browser checks separately, so updates can take a few more seconds. The first
 automatic sync can take up to 20 seconds if the desktop was idle. A short run
 may first appear as completed. Each sync covers up to 16 runs across selected
 workflows, prioritizing active runs and reserving one place for the latest
@@ -246,6 +253,10 @@ computer needs a new pairing. Previously shared drafts remain online until
 you remove them or delete your account. Saved local workflows remain yours.
 
 ## Developer checks
+
+Official installers use `https://orchevia.dev`. Source builds have no service
+address unless you configure one. A test pairing belongs to its original service.
+Disconnect it before switching to an official build and pair again.
 
 The mock backend in `pnpm dev` simulates the pairing flow locally. The
 native build reads `ORCHEVIA_WORKSPACE_ORIGIN` at compile time. Use an

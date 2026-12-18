@@ -6,7 +6,7 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-18
 
 ### Added
 
@@ -33,15 +33,15 @@ All notable changes are recorded here, following
 - Open shared encrypted reports automatically in the paired browser.
   Compare numbers once on desktop and web. Existing users can pair a
   browser without disconnecting or losing sync permissions.
-- Optional connected workspace preview in Settings for builds with a configured
-  service. Choose which workflow outlines and run summaries to share, compare
+- Connect to [Orchevia Web](https://orchevia.dev/) from the official installers. Choose which workflow outlines and run summaries to share, compare
   incoming drafts and save a separate copy. Only a locally approved decision
-  tree can answer a remote check. Regular builds keep the feature offline.
+  tree can answer a remote check. Source builds default to offline.
 - **Connected devices** lists which workflows share progress for new runs
   and warns when updates are delayed. Sync prioritizes active runs and
   recent completions across the workflows you share.
-- Configured workspace builds can open the sign-in page in your default
-  browser before pairing.
+- Review sync status, browser access and encrypted reports in the redesigned
+  **Connected devices** section. Follow live steps over an encrypted connection
+  while edits and offline changes retain their delivery history.
 
 ### Changed
 

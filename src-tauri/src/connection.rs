@@ -137,6 +137,7 @@ pub struct Connector {
 }
 #[derive(Default)]
 struct Session {
+    live: Option<String>,
     browser: Option<Arc<String>>,
     roster: Option<Arc<members::Roster>>,
     roster_load: Option<tokio::sync::oneshot::Receiver<Result<members::Roster>>>,
@@ -346,6 +347,15 @@ impl Session {
     fn poll_delay(&self) -> Duration {
         let seconds = if self.pending.is_some() || self.active.is_none() {
             3
+        } else if self.live.is_some()
+            && self
+                .data
+                .as_ref()
+                .is_some_and(|d| d.account_access == self.live)
+        {
+            // Active Full workspace readers get immediate encrypted responses.
+            // Keep a slower heartbeat for outlines, policy and offline recovery.
+            15
         } else if self.data.as_ref().is_some_and(|d| {
             d.sync_scope().is_some()
                 || d.links

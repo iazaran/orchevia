@@ -211,7 +211,7 @@ interface AppState {
   setAgentAbilities: (abilities: AppAbilities) => Promise<void>;
   /** Run the CLI's listing commands to see what it brings (no prompt). */
   detectHostAbilities: (adapter: 'claude' | 'codex') => Promise<void>;
-  refreshIntegrations: () => Promise<void>;
+  refreshIntegrations: (keepGitHub?: boolean) => Promise<void>;
   refreshAutomations: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
   /**
@@ -563,9 +563,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
-  refreshIntegrations: async () => {
+  refreshIntegrations: async (keepGitHub = false) => {
     const backend = getBackend();
     try {
+      // A periodic browser refresh must not spawn the GitHub CLI.
+      if (keepGitHub) {
+        set({ mcpServers: await backend.listMcpServers() });
+        return;
+      }
       const [mcpServers, githubState] = await Promise.all([
         backend.listMcpServers(),
         backend.githubState(),

@@ -1,6 +1,7 @@
 //! A paired browser uses the same commands as the desktop renderer. Only
 //! explicit local grants reach this channel. Neither device credentials nor
 //! limited outline sharing confer workspace access.
+mod live;
 use super::{browser, connected, dispatch, members, origin, post, Result, Scope, Session, Value};
 use crate::commands::{self, AppState};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
@@ -146,10 +147,13 @@ impl Access {
         ))
     }
     fn open(&self, message: &Message) -> Result<Request> {
+        self.open_at(message, "request")
+    }
+    fn open_at(&self, message: &Message, direction: &str) -> Result<Request> {
         if !connected::identifier(&message.id) {
             return Err(INVALID.into());
         }
-        let (key, aad) = self.cipher("request", &message.id)?;
+        let (key, aad) = self.cipher(direction, &message.id)?;
         let mut data = B64.decode(&message.ciphertext).map_err(|_| INVALID)?;
         if data.len() < 28 {
             return Err(INVALID.into());
@@ -165,7 +169,15 @@ impl Access {
         serde_json::from_slice(clear).map_err(|_| INVALID.into())
     }
     fn seal(&self, id: &str, value: &Value, progress: bool) -> Result<Value> {
-        let (key, aad) = self.cipher(if progress { "progress" } else { "reply" }, id)?;
+        self.seal_at(
+            id,
+            value,
+            if progress { "progress" } else { "reply" },
+            progress,
+        )
+    }
+    fn seal_at(&self, id: &str, value: &Value, direction: &str, progress: bool) -> Result<Value> {
+        let (key, aad) = self.cipher(direction, id)?;
         let mut data = serde_json::to_vec(value).map_err(|_| INVALID)?;
         if data.len() > 29_900_000 {
             data = br#"{"error":"Response exceeds the paired transfer limit."}"#.to_vec();
@@ -533,6 +545,8 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
     }
     let state = app.state::<AppState>();
     let writes = Arc::new(Mutex::new(()));
+    let (signal, mut wake) = mpsc::channel(1);
+    tokio::spawn(live::listen(app.clone(), signal.clone()));
     let (tx, mut rx) = mpsc::channel::<(String, Value)>(48);
     let mut current = None;
     let mut active: HashMap<String, String> = HashMap::new();
@@ -701,6 +715,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             {
                 let app = app.clone();
                 let access = access.clone();
+                let signal = signal.clone();
                 enrollment = Some(tokio::spawn(async move {
                     let state = app.state::<AppState>();
                     if enroll(&state, &access, mail.requests).await.is_err() {
@@ -713,6 +728,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                         }
                         tokio::time::sleep(Duration::from_secs(30)).await;
                     }
+                    let _ = signal.try_send(());
                 }));
             }
         } else {
@@ -739,15 +755,30 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 }
             }
         }
-        let delay = if warm > 0 {
+        let streaming =
+            access.multi && state.connector.inner.lock().await.live.as_ref() == Some(&access.grant);
+        let delay = if streaming && active.is_empty() && replies.is_empty() {
+            warm = 0;
+            18000 + u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 10
+        } else if warm > 0 {
             warm -= 1;
             250
         } else {
             2000
         };
         tokio::select! {
+            Some(())=wake.recv()=>{},
             Some((grant,item))=rx.recv()=>if grant==access.grant{replies.push(item);tokio::time::sleep(Duration::from_millis(25)).await;},
-            _=tokio::time::sleep(Duration::from_millis(delay))=>{}
+            _=tokio::time::sleep(Duration::from_millis(delay))=>{},
+            // A pause or a desktop revocation must also interrupt the idle poll.
+            _=async {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    let session=state.connector.inner.lock().await;
+                    if Access::current(&session)!=current || session.roster.as_ref().is_some_and(|r|
+                        !sent_roster.as_ref().is_some_and(|s|Arc::ptr_eq(s,r))) {break;}
+                }
+            },if streaming=>{}
         }
     }
 }
@@ -828,6 +859,27 @@ mod tests {
             ciphertext: B64.encode([nonce.to_vec(), bytes].concat()),
         };
         assert_eq!(access.open(&message).unwrap().cmd, "run_form");
+        assert!(access.open_at(&message, "peek.nonce.route").is_err());
+        let transient = access
+            .seal_at(
+                "id",
+                &json!({"cmd":"list_runs","args":{},"expires":110}),
+                "peek.nonce.route",
+                false,
+            )
+            .unwrap();
+        let query = Message {
+            id: "id".into(),
+            recipient: None,
+            ciphertext: transient["box"].as_str().unwrap().into(),
+        };
+        assert_eq!(
+            access.open_at(&query, "peek.nonce.route").unwrap().cmd,
+            "list_runs"
+        );
+        assert!(access.open(&query).is_err());
+        assert!(access.open_at(&query, "view.nonce.route").is_err());
+        assert!(access.open_at(&query, "peek.other.route").is_err());
         access.browser = "wrong".into();
         assert!(access.open(&message).is_err());
         access = fixture(true);

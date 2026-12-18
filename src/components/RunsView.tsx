@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
 import { isMarkdown } from '../lib/markdown';
 import { formatTime } from '../lib/time';
@@ -897,14 +897,32 @@ export function RunsView(): React.JSX.Element {
     (updatingFinalSteps && (resultStatus === 'running' || resultStatus === 'paused')) ||
     runs.some((r) => r.status === 'running' || r.status === 'paused');
   useEffect(() => {
+    let refreshed = 0;
     const timer = setInterval(
       () => {
+        const browser = pairedBrowser();
+        if (
+          browser &&
+          (document.hidden || (browser.slowRefresh?.() && Date.now() - refreshed < 10000))
+        )
+          return;
+        refreshed = Date.now();
         setNow(Date.now());
         void refreshRunData({ poll: true });
       },
       pollFrequently ? 1500 : 10_000,
     );
-    return () => clearInterval(timer);
+    const resume = () => {
+      if (document.hidden || !pairedBrowser()) return;
+      refreshed = Date.now();
+      setNow(refreshed);
+      void refreshRunData({ poll: true });
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
   }, [pollFrequently, refreshRunData]);
 
   const actOnRun = async (

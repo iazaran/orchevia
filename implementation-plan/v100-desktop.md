@@ -1,7 +1,11 @@
 # Orchevia desktop 1.0.0
 
-- Keep the standard build account-free. Pairing requires an explicitly configured
-  build, user consent and a working OS credential store.
+- Keep local use account-free. Tag builds use https://orchevia.dev. Pairing
+  requires consent and a working OS credential store. Check Connected devices
+  at narrow and wide widths, in dark and light themes.
+- Confirm that only encrypted read requests use the live channel. Check
+  concurrent browsers, revoked sessions, locks, reattachment, large results,
+  delayed replies, relay outages and durable offline edits.
 - Show running and paused work by name, keep the selected run stable as it
   finishes, and use previews to distinguish recently edited workflows.
 - Compare node colors on the canvas, run cards, Activity and Timing in both

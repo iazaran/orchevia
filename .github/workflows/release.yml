@@ -113,6 +113,7 @@ jobs:
         id: package
         shell: bash
         env:
+          ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
           RELEASE_BUNDLES: ${{ matrix.bundles }}
           MACOS_NOTARIZE: ${{ needs.validate.outputs.macos_notarize }}
           RELEASE_TARGET: ${{ matrix.target }}

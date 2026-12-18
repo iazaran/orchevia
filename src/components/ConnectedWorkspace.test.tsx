@@ -564,6 +564,41 @@ it('keeps selected web starts and reports after reopening without enabling manag
   expect(off.workspace.reportSalt).toBeNull();
 });
 
+it('separates new browser admission from current access and report sharing', async () => {
+  const backend = await pairedWorkspace();
+  const view = await backend.workspaceAction({ type: 'status' });
+  view.workspace.accountAccess = 'epoch';
+  view.workspace.reports = true;
+  view.members = {
+    accepting: true,
+    browsers: [
+      { id: 'phone1234567890', paired: false, kind: 'mobile', created: Date.now() },
+    ],
+  };
+  const action = vi
+    .spyOn(backend, 'workspaceAction')
+    .mockImplementation(async (change) => {
+      if (change.type === 'acceptBrowsers' && view.members)
+        view.members.accepting = change.enabled;
+      return { ...view };
+    });
+  render(<ConnectedWorkspace />);
+  expect(await screen.findByRole('heading', { name: 'Browser access' })).toBeVisible();
+  expect(screen.getByText('Authorized browsers (1)')).toBeVisible();
+  expect(screen.getByText(/Mobile · phone1234567/)).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Pause new browsers' }));
+  expect(action).toHaveBeenCalledWith({
+    type: 'acceptBrowsers',
+    grant: 'epoch',
+    enabled: false,
+  });
+  expect(await screen.findByRole('button', { name: 'Allow new browsers' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Revoke browser' })).toBeVisible();
+  expect(screen.getByText('Encrypted reports · On')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Change sync permissions' })).toBeVisible();
+});
+
 it('keeps reports independent and restores limited choices without rearming temporary actions', async () => {
   const backend = await pairedWorkspace();
   const view = await backend.workspaceAction({ type: 'status' });

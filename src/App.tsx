@@ -77,7 +77,7 @@ export function App(): React.JSX.Element {
         state.refreshProfiles(),
         state.refreshLibrary(),
         state.refreshAutomations(),
-        state.refreshIntegrations(),
+        state.refreshIntegrations(!!browser),
         state.refreshWorkspaceRoot(),
         state.refreshRuns(),
         state.refreshActiveRuns(),
@@ -265,7 +265,15 @@ export function App(): React.JSX.Element {
   }, []);
 
   useEffect(() => {
+    let refreshed = 0;
     const timer = setInterval(() => {
+      if (
+        pairedBrowser() &&
+        (document.hidden ||
+          (pairedBrowser()?.slowRefresh?.() && Date.now() - refreshed < 20000))
+      )
+        return;
+      refreshed = Date.now();
       const state = useAppStore.getState();
       void state.refreshNotifications();
       // Scheduled and watcher runs start on their own: keep the sidebar's

@@ -1765,6 +1765,17 @@ details[open] > .gen-summary::after {
     display: none;
   }
 }
+@media (max-width: 700px) {
+  .wizard-progress .wizard-progress-text {
+    display: none;
+  }
+  .wizard-progress button {
+    padding-inline: 2px;
+  }
+  .wizard-progress li:not(:last-child)::after {
+    margin-inline: 2px;
+  }
+}
 .wizard-eyebrow {
   margin: 0 0 2px;
   color: var(--text-2);
@@ -8681,10 +8692,144 @@ textarea.textarea,
 }
 
 .settings-card.connected-workspace {
-  border-color: color-mix(in srgb, var(--brand-violet) 42%, var(--border-soft));
-  border-inline-start: 4px solid var(--brand-violet);
-  background: color-mix(in srgb, var(--brand-violet) 7%, var(--bg-1));
+  container-type: inline-size;
+  gap: 14px;
   overflow-wrap: anywhere;
+}
+.connected-workspace .section-title {
+  font-size: 17px;
+}
+.workspace-overview,
+.workspace-account,
+.access-row,
+.sync-summary li,
+.access-settings h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.workspace-overview {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+}
+.workspace-identity {
+  flex: 1 1 310px;
+  min-width: 0;
+}
+.workspace-account {
+  margin: 0 0 5px;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-weight: 600;
+}
+.workspace-account span {
+  font-size: 13px;
+  color: var(--text-2);
+  font-weight: 400;
+}
+.workspace-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  gap: 14px;
+}
+.connected-workspace .access-settings {
+  align-content: start;
+  gap: 16px;
+  padding: 18px;
+  background: color-mix(in srgb, var(--bg-2) 56%, var(--bg-1));
+}
+.connected-workspace .access-settings h3 {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  font-size: 15px;
+}
+.access-settings h3 svg {
+  color: var(--accent);
+  width: 19px;
+  height: 19px;
+}
+.access-settings .settings-row {
+  justify-content: space-between;
+  margin: 0;
+}
+.access-settings .settings-row > :is(div, p) {
+  flex: 1 1 235px;
+  min-width: 0;
+}
+.access-settings .field-hint,
+.workspace-overview .field-hint {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.access-settings .field-hint {
+  margin-top: 5px;
+}
+.access-settings .access-row[data-enabled] > div > :is(b, strong)::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 100%;
+  background: var(--text-2);
+  margin-right: 7px;
+}
+.access-settings .access-row[data-enabled='true'] > div > :is(b, strong)::before {
+  background: var(--success);
+}
+.access-settings > .access-row,
+.browser-list,
+.browser-grants > .access-row + .access-row {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 14px;
+}
+.browser-list .settings-row {
+  margin-top: 12px;
+}
+.workspace-group.sharing-settings {
+  gap: 16px;
+}
+.sharing-settings .sync-summary {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 9px;
+  color: var(--text-1);
+  font-size: 13px;
+}
+.sync-summary svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--success);
+}
+.sync-summary [data-paused='true'] svg {
+  color: var(--text-2);
+}
+.connected-workspace > details {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 12px;
+}
+.connected-workspace > details > summary {
+  color: var(--text-1);
+}
+@container (max-width:520px) {
+  .connected-workspace .connection-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .connected-workspace .access-settings {
+    padding: 14px;
+  }
+  .connected-workspace .access-row > .btn {
+    width: 100%;
+  }
+  .workspace-account span {
+    width: 100%;
+  }
 }
 .sync-options {
   min-width: 0;
