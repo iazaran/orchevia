@@ -222,20 +222,28 @@ pub async fn run_workflow(
         .get_workflow(&workflow_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
+    start_saved(
+        &state,
+        stored.definition,
+        inputs.unwrap_or_default(),
+        options.unwrap_or_default(),
+    )
+}
+
+pub(crate) fn start_saved(
+    state: &AppState,
+    workflow: Workflow,
+    inputs: std::collections::HashMap<String, String>,
+    options: orchevia_core::run_controls::RunOptions,
+) -> Result<RunStarted, String> {
     let run_id = format!("run-{}", Uuid::new_v4().simple());
     state
         .engine
-        .start_run_with_options(
-            &stored.definition,
-            &run_id,
-            &inputs.unwrap_or_default(),
-            &options.unwrap_or_default(),
-        )
+        .start_run_with_options(&workflow, &run_id, &inputs, &options)
         .map_err(|e| e.to_string())?;
     // Clone what the background task needs; the command returns immediately.
     let engine_db = Arc::clone(&state.db);
     let cancel = state.cancel.clone();
-    let workflow = stored.definition.clone();
     let run_id_clone = run_id.clone();
     tokio::spawn(async move {
         let engine = Engine::new(engine_db, cancel);
@@ -1812,17 +1820,31 @@ pub fn cancel_generation(state: State<'_, AppState>, request_id: String) -> bool
     state.cancel.cancel(&format!("draft-{request_id}"))
 }
 
-#[tauri::command]
-pub async fn generate_workflow(
-    state: State<'_, AppState>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GenerationRequest {
     profile_id: String,
     goal: String,
     repo_dir: Option<String>,
     branch: Option<String>,
     assistance: Option<WorkflowAssistanceRequest>,
     request_id: Option<String>,
+}
+
+#[tauri::command]
+pub async fn generate_workflow(
+    state: State<'_, AppState>,
+    request: GenerationRequest,
     progress: tauri::ipc::Channel<&'static str>,
 ) -> Result<GenerationPreview, String> {
+    let GenerationRequest {
+        profile_id,
+        goal,
+        repo_dir,
+        branch,
+        assistance,
+        request_id,
+    } = request;
     let id = format!(
         "draft-{}",
         request_id.unwrap_or_else(|| Uuid::new_v4().to_string())

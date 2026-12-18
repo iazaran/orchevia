@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import './Automations.css';
 import { isMotif, type Workflow } from '../lib/workflow';
 import { WorkflowInputFields } from './WorkflowInputFields';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import {
   RISK_LABELS,
   WEEKDAYS,
@@ -369,9 +369,18 @@ export function AutomationsView(): React.JSX.Element {
             </Notice>
           )}
           <div className="background-card-actions">
-            <button className="btn btn-ghost danger-hover" onClick={quit}>
-              Quit Orchevia
-            </button>
+            {pairedBrowser() ? (
+              <button
+                className="btn btn-ghost"
+                onClick={() => pairedBrowser()?.devices()}
+              >
+                Manage sync
+              </button>
+            ) : (
+              <button className="btn btn-ghost danger-hover" onClick={quit}>
+                Quit Orchevia
+              </button>
+            )}
             <span className="field-hint">
               Schedules start on time while Orchevia runs; it checks again at least every
               minute.

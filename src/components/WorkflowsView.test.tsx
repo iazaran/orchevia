@@ -1649,3 +1649,26 @@ it('labels live workflows by ID even with matching names and removes a stale bad
   });
   expect(list.queryByText(/Running|Paused/)).toBeNull();
 });
+
+it('starts an input-free workflow once with one click and keeps options in More', async () => {
+  const backend = __setMockBackendForTests();
+  const item = await backend.saveWorkflow(createEmptyWorkflow('Ready to start'));
+  useAppStore.setState({
+    workflows: [item],
+    activeWorkflowId: item.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    pendingIntent: null,
+  });
+  const run = vi.spyOn(backend, 'runWorkflow');
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '▶ Run' }));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  expect(run).toHaveBeenCalledWith(item.id, {}, {});
+  expect(screen.queryByRole('dialog', { name: /Start run/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  expect(screen.getByRole('menuitem', { name: 'Run options…' })).toBeVisible();
+});

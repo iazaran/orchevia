@@ -2,6 +2,8 @@
 //! stay in the native process and OS vault. No endpoint comes from the UI.
 mod browser;
 mod controls;
+mod dispatch;
+pub(crate) mod paired;
 mod reports;
 mod setup;
 use chrono::Utc;
@@ -44,6 +46,12 @@ pub enum Action {
     Configure {
         automatic: Automatic,
         expected_device: Option<String>,
+    },
+    BrowserAccess {
+        device: String,
+        browser: String,
+        full: bool,
+        enabled: bool,
     },
     StartAccess {
         device: String,
@@ -360,6 +368,8 @@ impl Session {
             }
             state = current;
         }
+        state.workspace_access = None;
+        state.input_access = None;
         state.browser_id = Some(tag);
         state.report_salt = state.reports.then(new_id);
         self.update(db, state)?;
@@ -524,6 +534,32 @@ impl Connector {
                     l.controls = None;
                     l.challenge = None;
                     l.generation = l.generation.wrapping_add(1);
+                }
+                Action::BrowserAccess {
+                    device,
+                    browser,
+                    full,
+                    enabled,
+                } => {
+                    if workspace.device_id != device
+                        || workspace.browser_id.as_ref() != Some(&browser)
+                        || (enabled
+                            && (local.active.is_none()
+                                || local.browser.is_none()
+                                || !local.controls_available
+                                || self.runtime.is_none()
+                                || (full && workspace.allowed != Some(Scope::ALL))))
+                    {
+                        return Err(
+                            "Connect the paired browser and check sync permissions first.".into(),
+                        );
+                    }
+                    if full {
+                        workspace.workspace_access = enabled.then(new_id);
+                    } else {
+                        workspace.input_access = enabled.then(new_id);
+                    }
+                    local.update(db, workspace)?;
                 }
                 Action::StartAccess {
                     device,
@@ -766,6 +802,8 @@ impl Connector {
                 Action::Pause => {
                     local.stop();
                     workspace.pause_checks();
+                    workspace.workspace_access = None;
+                    workspace.input_access = None;
                     workspace.paused = true;
                     local.update(db, workspace)?;
                 }
@@ -783,10 +821,7 @@ impl Connector {
                     local.update(db, workspace)?;
                 }
                 Action::AutoResume(expected)
-                    if expected != local.generation || !local.should_resume(db) =>
-                {
-                    ()
-                }
+                    if expected != local.generation || !local.should_resume(db) => {}
                 Action::AutoResume(_) | Action::Resume => {
                     if workspace.device_id.is_empty() {
                         return Err("Connect this computer first.".into());
@@ -1067,7 +1102,10 @@ impl Connector {
             (l.read(db)?, l.challenge.take())
         };
         let mut issue = None;
-        if let Some(scope) = data.sync_scope() {
+        if let Some(scope) = data
+            .sync_scope()
+            .or_else(|| data.browser_id.as_ref().map(|_| Scope::NONE))
+        {
             let preferences = scope.preferences;
             let policy: Policy =
                 post(&key, "policy", json!({"v":1,"preferences":preferences})).await?;
@@ -1087,6 +1125,12 @@ impl Connector {
                     link.shared_at = now;
                 }
                 data.since = now;
+            }
+            if policy.allowed != Scope::ALL {
+                data.workspace_access = None;
+            }
+            if !policy.allowed.runs || !policy.allowed.workflows {
+                data.input_access = None;
             }
             data.allowed = Some(policy.allowed);
             if !policy.allowed.workflows {
@@ -1118,7 +1162,6 @@ impl Connector {
             }
             match saved {
                 Ok(draft) if draft.deleted && draft.id == id && data.retry_missing_pointer(&id) => {
-                    ()
                 }
                 Err(error) if error == MISSING && data.retry_missing_pointer(&id) => (),
                 Ok(draft) => {
@@ -1164,6 +1207,9 @@ impl Connector {
                 .filter(|_| data.browser_id.is_some())
             {
                 if session.controls_available && self.runtime.is_some() {
+                    if let Some((grant, full)) = paired::grant(&data) {
+                        payload["access"] = json!({"version":1,"grant":grant,"full":full});
+                    }
                     if session.controls.is_none() && !data.starts.is_empty() {
                         session.controls = Some(Controls::paired(&data, &secret, now)?);
                     }
@@ -1174,7 +1220,7 @@ impl Connector {
                 if let Some(salt) = data
                     .report_salt
                     .as_ref()
-                    .filter(|_| data.reports && data.allowed.is_none_or(|s| s.runs))
+                    .filter(|_| data.reports && data.allowed.map_or(true, |s| s.runs))
                 {
                     payload["reportSalt"] = json!(salt);
                     if session.reports.key.is_none() {

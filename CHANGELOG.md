@@ -10,10 +10,14 @@ All notable changes are recorded here, following
 
 ### Added
 
+- Use the desktop editor, runs, automations, AI agents, apps, tools, playbooks,
+  memory and usage views in a paired browser with **Full workspace**.
+  A separate permission lets selected workflows accept run inputs and options.
+  Review and revoke both on the computer under **Connected devices**.
 - Choose automatic sync or specific workflows when pairing. Review shared
   outlines, sync appearance and transfer setup using a private recovery key.
   Allow one-click web starts for selected workflows across restarts.
-  Schedule controls, cancellations and approvals still need temporary access.
+  With limited sharing, schedule controls, cancellations and approvals need temporary access.
 - Reconnect paired computers automatically, including older pairings.
   Keep selected workflows up to date after edits unless sharing one version.
 - Keep successful runs and routine schedule starts out of notifications.
@@ -38,10 +42,10 @@ All notable changes are recorded here, following
 - Step cards, Activity numbers and Timing bars use each workflow node's color.
   Status labels still show the outcome. A LIVE badge also appears beside the
   selected run's title while the run is active.
-- See running workflows by name across pages. Choose a run to open its
-  details, find repeated runs by start time in Search and spot running or
-  paused work in the workflow list. Home keeps active work ahead of newer
-  completions and links each workflow status to the matching run.
+- Follow active work from Home, the Runs count and the workflow list.
+  Removed the extra strip across the top of the workspace. Workflows without
+  inputs start in one click. Use **More workflow actions → Run options** to
+  review limits or choose a memory first.
 - Share the logo-derived blue-violet palette and dropdown styling with the web workspace.
 - Home shows a workflow count alongside run metrics and graph previews for
   recently edited workflows. Home and Templates lead with pull request review

@@ -196,6 +196,11 @@ pub struct State {
     /// Public confirmation tag only. The ECDH secret stays in the OS vault.
     #[serde(default)]
     pub browser_id: Option<String>,
+    /// A separate, desktop-only grant. Public rotation IDs, never credentials.
+    #[serde(default)]
+    pub workspace_access: Option<String>,
+    #[serde(default)]
+    pub input_access: Option<String>,
     #[serde(default)]
     pub report_salt: Option<String>,
     /// Local workflow -> (shared outline, approved execution digest). Never

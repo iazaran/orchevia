@@ -23,12 +23,9 @@ import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
-import { formatTime } from './lib/time';
-import { MenuButton } from './components/Menu';
-import type { StoredRun } from './lib/workflow';
 import { errorMessage } from './lib/errors';
 import { readLocal, writeLocal } from './lib/storage';
-import { getBackend } from './lib/backend';
+import { getBackend, pairedBrowser } from './lib/backend';
 import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
 import { BrandMark, Icon, type IconName } from './components/Icon';
@@ -41,64 +38,6 @@ const NAV: { id: View; label: string; icon: IconName }[] = [
   { id: 'runs', label: 'Runs', icon: 'runs' },
   { id: 'automations', label: 'Automations', icon: 'automations' },
 ];
-
-function RunningShortcut({
-  running,
-}: {
-  running: StoredRun[];
-}): React.JSX.Element | null {
-  const workflows = useAppStore((s) => s.workflows);
-  const openRun = useAppStore((s) => s.openRunInRuns);
-  const pushUiNotice = useAppStore((s) => s.pushUiNotice);
-  const first = running[0];
-  if (!first) return null;
-  const names = new Map(workflows.map((w) => [w.id, w.name]));
-  const name = (run: StoredRun): string => names.get(run.workflowId) ?? run.workflowId;
-  const open = (id: string): void => {
-    // Missing runs reject. A false result means newer navigation took priority.
-    void openRun(id).catch((err: unknown) =>
-      pushUiNotice({ content: errorMessage(err), variant: 'error' }),
-    );
-  };
-  const multiple = running.length > 1;
-  const content = (
-    <>
-      <span className="live-dot" aria-hidden="true" />
-      <strong>{multiple ? `${String(running.length)} running` : 'Running'}</strong>
-      <span className="running-names">{running.map(name).join(' · ')}</span>
-      {!multiple && <span className="running-time">{formatTime(first.startedAt)}</span>}
-      <Icon name={multiple ? 'more' : 'arrowRight'} size={15} />
-    </>
-  );
-  return (
-    <div className="running-shortcut">
-      {multiple ? (
-        <MenuButton
-          label={`Choose from ${String(running.length)} runs in progress`}
-          className="running-link"
-          items={running.map((run) => ({
-            id: run.id,
-            icon: 'pulse',
-            label: `${name(run)} · ${formatTime(run.startedAt)}`,
-            onSelect: () => open(run.id),
-          }))}
-        >
-          {content}
-        </MenuButton>
-      ) : (
-        <button
-          type="button"
-          className="running-link"
-          aria-label={`View running workflow ${name(first)}`}
-          title={name(first)}
-          onClick={() => open(first.id)}
-        >
-          {content}
-        </button>
-      )}
-    </div>
-  );
-}
 
 export function App(): React.JSX.Element {
   const view = useAppStore((s) => s.view);
@@ -123,6 +62,42 @@ export function App(): React.JSX.Element {
   const shortcutsOpen = useAppStore((s) => s.shortcutsOpen);
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   useAutomaticUpdateChecks();
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const refresh = (): void => {
+      if (disposed || document.hidden) return;
+      const state = useAppStore.getState();
+      if (document.querySelector('[aria-modal="true"]')) return;
+      window.dispatchEvent(new Event('orchevia-refresh-view'));
+      void Promise.all([
+        state.refreshWorkflows(),
+        state.refreshProfiles(),
+        state.refreshLibrary(),
+        state.refreshAutomations(),
+        state.refreshIntegrations(),
+        state.refreshWorkspaceRoot(),
+        state.refreshRuns(),
+        state.refreshActiveRuns(),
+      ]).catch(() => undefined);
+    };
+    const browser = pairedBrowser();
+    if (browser) {
+      window.addEventListener('orchevia-workspace-changed', refresh);
+    } else if ('__TAURI_INTERNALS__' in window) {
+      void import('@tauri-apps/api/event')
+        .then(({ listen }) => listen('orchevia://workspace-changed', refresh))
+        .then((stop) => {
+          if (disposed) stop();
+          else unlisten = stop;
+        });
+    }
+    return () => {
+      disposed = true;
+      unlisten?.();
+      window.removeEventListener('orchevia-workspace-changed', refresh);
+    };
+  }, []);
   useEffect(() => {
     if (
       !['automations', 'apps', 'tools', 'usage', 'home', 'templates', 'agents'].includes(
@@ -412,9 +387,6 @@ export function App(): React.JSX.Element {
         )}
         <UpdateBanner />
         <NoticeHost />
-        {view !== 'runs' && view !== 'home' && runningCount > 0 && (
-          <RunningShortcut running={running} />
-        )}
         {wizardOpen && (
           <OnboardingWizard
             onClose={() => {

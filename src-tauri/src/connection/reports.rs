@@ -128,7 +128,7 @@ impl Reports {
             if self
                 .cache
                 .get(&id)
-                .is_none_or(|(stamp, _)| *stamp != finished)
+                .map_or(true, |(stamp, _)| *stamp != finished)
             {
                 let Some(w) = db.get_run_snapshot(&local).map_err(|_| FAILED)? else {
                     continue;

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { newId } from './lib/workflow';
 import { commandEdits } from './lib/memory';
 import { create } from 'zustand';
-import { getBackend } from './lib/backend';
+import { getBackend, pairedBrowser } from './lib/backend';
 import {
   PERMISSION_DEFAULT_SETTING,
   readPermissionDefault,
@@ -940,7 +940,11 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
   };
   status({ status: 'saving', error: null });
   const saving: Promise<StoredWorkflow> = (async () => {
-    const earlier = await pending?.promise.catch(() => undefined);
+    // A paired save is chained in the durable browser outbox. Waiting here
+    // would leave every subsequent offline edit only in this tab's memory.
+    const earlier = pairedBrowser()
+      ? undefined
+      : await pending?.promise.catch(() => undefined);
     const previous = await backend.getWorkflow(id);
     const before = previous ? structuredClone(previous.definition) : null;
     const stored = await backend.saveWorkflow(

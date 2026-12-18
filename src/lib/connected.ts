@@ -64,6 +64,13 @@ export type WorkspaceAction =
       reports?: boolean;
       starts?: StartChoice[];
     }
+  | {
+      type: 'browserAccess';
+      device: string;
+      browser: string;
+      full: boolean;
+      enabled: boolean;
+    }
   | { type: 'startAccess'; device: string; choice: StartChoice; enabled: boolean }
   | { type: 'configure'; automatic: Automatic; expectedDevice?: string }
   | { type: 'arm'; grants: string[] }
@@ -118,6 +125,8 @@ export interface WorkspaceView {
     history?: SharedDraft[];
     reports?: boolean;
     browserId?: string | null;
+    workspaceAccess?: string | null;
+    inputAccess?: string | null;
     reportSalt?: string | null;
     starts?: Record<string, [string, string]>;
     applied?: number;
@@ -570,6 +579,20 @@ export class MockWorkspace {
           throw new Error('Select a synced workflow with its outline and progress.');
         s.controlUntil = Date.now() + 12 * 3600000;
         break;
+      case 'browserAccess':
+        if (
+          data.deviceId !== a.device ||
+          data.browserId !== a.browser ||
+          (a.enabled &&
+            (!s.connected ||
+              !s.controlsAvailable ||
+              (a.full && (!data.allowed || !Object.values(data.allowed).every(Boolean)))))
+        )
+          throw new Error('Connect the paired browser and check sync permissions first.');
+        data[a.full ? 'workspaceAccess' : 'inputAccess'] = a.enabled
+          ? crypto.randomUUID()
+          : null;
+        break;
       case 'startAccess':
         if (
           data.deviceId !== a.device ||
@@ -625,6 +648,8 @@ export class MockWorkspace {
           for (const choice of a.starts ?? []) await approve(choice);
           data.reports = a.reports ?? false;
         }
+        data.workspaceAccess = null;
+        data.inputAccess = null;
         data.browserId = a.browserId;
         data.reportSalt = data.reports ? crypto.randomUUID() : null;
         s.verification = null;
@@ -640,6 +665,8 @@ export class MockWorkspace {
         await refresh();
         break;
       case 'pause':
+        data.workspaceAccess = null;
+        data.inputAccess = null;
         data.paused = true;
         s.connected = false;
         s.code = null;

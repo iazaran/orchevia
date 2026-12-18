@@ -27,7 +27,42 @@ them for private information, including on workflows you create later.
 You can pair up to five computers. Each uses its own credential in Linux
 Secret Service or macOS Keychain and makes outbound requests only.
 
-## Choose what to share
+## Use the workspace in a paired browser
+
+In **Connected devices** on the computer, compare the browser identifier and
+choose the narrowest access you need. Existing connections keep their permissions.
+Pairing alone never gives a browser control of the workspace.
+
+- **Run inputs and options** lets you fill in the usual run form for workflows
+  you also allow under **Remote controls**. The paired browser sees input
+  definitions and defaults. It can pass arguments to local commands, choose a
+  memory and override limits. Only grant this for workflows you trust with
+  those choices. Inputs and options travel encrypted.
+- **Full workspace** gives the browser the same authority as the desktop
+  operator, including all local workflows and history, logs, file previews,
+  profiles, tools, approvals, schedules and watchers. That includes workflows
+  outside limited sharing. Code can run with your local permissions and incur
+  costs. Enable this only on a trusted browser and service. It requires all
+  four online permission categories and a build that supports paired controls.
+
+Open **Manage sync** to select the computer. The browser keeps using that
+computer until you change it. Use **Run** to start a workflow without inputs
+or open the input form. More workflow actions also offers **Run options**.
+The desktop validates and runs each request. Browser downloads save to the
+browser machine. Typed paths and tool commands refer to the paired computer.
+Only the computer itself can change its access grants or install an update.
+
+The browser stores encrypted edits while disconnected. Reopen the same
+account and browser to send changes that have not reached the service.
+Once delivered to the service, queued edits wait up to seven days for the
+computer even if the tab closes. A live action such as Run or Approve
+requires a recent connection and expires within 90 seconds. Wait for
+**Applied**. If versions conflict, review the saved version before retrying.
+Check Runs before repeating an action with an unknown outcome. Revoking
+access, pausing sharing or changing the paired browser ends the grant.
+Already started work continues until you stop it on the computer.
+
+## Choose what to share with limited access
 
 **Sync everything** covers four categories for existing and future workflows.
 Use **Custom** to turn off categories or select particular workflows.
@@ -158,8 +193,8 @@ Permission remains until you clear that workflow, stop sharing its outline
 or progress, disconnect or change what it executes. Restarting or reconnecting
 keeps the selection. Step labels and layout can change. Changes to executable
 settings, routes or approvals need new desktop permission. Run waits for
-the latest saved version to sync. Resolve conflicts on desktop. Provide
-required inputs on desktop or set defaults there.
+the latest saved version to sync. Resolve conflicts on desktop. To provide
+inputs in the browser, also allow **Run inputs and options**.
 
 **Temporary actions** is independent. Choose workflows separately to let the
 browser cancel runs, decide standard approvals and manage shared schedules,

@@ -71,6 +71,19 @@ permitted outcome. Treat every incoming label and choice as untrusted. Check
 what you accepted before binding a local action. No service response can grant
 itself permission to start the workflow engine.
 
+**Full workspace** is an independent, high-trust permission. The browser
+can read and edit the entire workspace and execute commands as the signed-in
+computer user. Those commands can access anything available to that user.
+A compromised site or browser could exercise this authority. Pairing,
+outline sync and the per-workflow start list alone do not enable it.
+The browser cannot issue pairing, grant or installer commands through the
+paired command list. Remote paths are on the selected computer.
+A service can see message sizes, timing, destinations and expiration.
+The endpoints encrypt content using separate request and reply keys
+derived from the paired secret. Changing the grant changes those keys.
+Clearing access cannot recall data already seen or downloaded by a browser.
+
+The remaining restrictions describe **limited sharing**.
 The desktop makes outbound requests to one build-time origin. It refuses
 redirects. The credential is scoped to that origin and device in the OS vault.
 The browser has no access to it. Checks evaluate a locally approved snapshot
@@ -89,8 +102,9 @@ The desktop binds persistent start permission to a local workflow and its
 shared outline, executable settings and referenced tool configuration.
 A signed request binds its device, action, target, revision and one-use
 challenge. Restart discards challenges and temporary approval, cancellation
-and schedule grants. Local start choices survive. Start requests accept
-no browser inputs or executable definitions.
+and schedule grants. Local start choices survive. Default starts accept no arguments. The separate
+input grant permits declared inputs and run options on the approved snapshot.
+It does not transfer an executable definition.
 
 An online edit cannot silently change a command, its routing, an approval
 or a name used by a tool. A conflicting version blocks remote starts.

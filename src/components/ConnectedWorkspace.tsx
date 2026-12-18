@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { getBackend } from '../lib/backend';
+import { pairedBrowser, getBackend, type PairedBrowser } from '../lib/backend';
 import type {
   Automatic,
   StartChoice,
@@ -123,11 +123,96 @@ function PairingSteps({ current }: { current?: number }): React.JSX.Element {
   );
 }
 
+function BrowserStatus({
+  browser,
+  home = false,
+  settings = false,
+}: {
+  browser: PairedBrowser;
+  home?: boolean;
+  settings?: boolean;
+}): React.JSX.Element {
+  const [status, setStatus] = useState(browser.status);
+  useEffect(() => browser.subscribe(() => setStatus(browser.status())), [browser]);
+  const failed = status.includes('Failed') || status.includes('unsaved changes');
+  if (settings)
+    return (
+      <section id="settings-connected" className="tool-card">
+        <h2>Connected devices</h2>
+        <p>
+          {browser.device} · {status}
+        </p>
+        <button className="btn" onClick={browser.devices}>
+          Manage computers and account
+        </button>
+        <p className="field-hint">Change browser access on the computer itself.</p>
+        {failed && (
+          <div className="row">
+            <button className="btn" onClick={() => void browser.recover()}>
+              Download unsaved changes
+            </button>
+            <button
+              className="btn btn-ghost danger-hover"
+              onClick={() => {
+                void confirmDialog({
+                  title: 'Discard unsaved changes?',
+                  message:
+                    'Download any edits you need first. This removes failed changes saved in this browser.',
+                  confirmLabel: 'Discard changes',
+                  danger: true,
+                }).then((ok) => (ok ? browser.dismiss() : undefined));
+              }}
+            >
+              Discard changes
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  if (home)
+    return (
+      <section className="home-workspace" aria-label="Account and sync">
+        <Icon name="checkCircle" />
+        <div>
+          <strong>{browser.device}</strong>
+          <span className="field-hint" role="status">
+            {status}
+          </span>
+        </div>
+        <button className="btn" onClick={browser.devices}>
+          Manage sync
+        </button>
+      </section>
+    );
+  return (
+    <button
+      className="nav-btn nav-workspace"
+      title={browser.device + ' · ' + status}
+      onClick={browser.devices}
+    >
+      <span className="nav-icon">
+        <Icon name={status.startsWith('Offline') ? 'users' : 'checkCircle'} />
+      </span>
+      <span className="nav-btn-label">
+        <span role="status">{status}</span>
+        <bdi>{browser.device}</bdi>
+      </span>
+    </button>
+  );
+}
 export function WorkspaceShortcut({
   home = false,
 }: {
   home?: boolean;
 }): React.JSX.Element | null {
+  const browser = pairedBrowser();
+  return browser ? (
+    <BrowserStatus browser={browser} home={home} />
+  ) : (
+    <LocalShortcut home={home} />
+  );
+}
+function LocalShortcut({ home = false }: { home?: boolean }): React.JSX.Element | null {
   const summary = useAppStore((s) => s.workspaceSummary);
   const [upgrade, setUpgrade] = useState<{ id: string; options: Automatic }>();
   const [saving, setSaving] = useState(false);
@@ -580,6 +665,10 @@ function SyncChoices({
 }
 
 export function ConnectedWorkspace(): React.JSX.Element {
+  const browser = pairedBrowser();
+  return browser ? <BrowserStatus browser={browser} settings /> : <LocalWorkspace />;
+}
+function LocalWorkspace(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
   const progressDescription = useId();
   const outlineDescription = useId();
@@ -1216,14 +1305,90 @@ export function ConnectedWorkspace(): React.JSX.Element {
               </div>
               {data.browserId && (
                 <>
+                  <div className="browser-grants">
+                    <strong>Paired browser · {data.browserId}</strong>
+                    {([true, false] as const).map((full) => {
+                      const enabled = Boolean(
+                        full ? data.workspaceAccess : data.inputAccess,
+                      );
+                      const label = full ? 'Full workspace' : 'Run inputs and options';
+                      const restricted =
+                        full &&
+                        (!data.allowed || !Object.values(data.allowed).every(Boolean));
+                      return (
+                        <div className="settings-row" key={label}>
+                          <div>
+                            <b>
+                              {label} · {enabled ? 'On' : 'Off'}
+                            </b>
+                            <p className="field-hint">
+                              {full
+                                ? 'Use this computer’s entire workspace in your browser. This includes private workflows, run files, logs, memory, settings and running commands. It is separate from limited sharing below.'
+                                : 'Let the browser enter inputs and override limits for workflows you allow under Remote controls.'}
+                            </p>
+                            {restricted && (
+                              <p className="field-hint">
+                                Allow all four sync categories on the website first.
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            className="btn"
+                            disabled={
+                              busy ||
+                              (!enabled &&
+                                (restricted ||
+                                  !view.connected ||
+                                  !view.controlsAvailable))
+                            }
+                            onClick={() => {
+                              void (async () => {
+                                if (
+                                  !enabled &&
+                                  !(await confirmDialog({
+                                    title: 'Allow ' + label.toLowerCase() + '?',
+                                    message:
+                                      'Check browser ' +
+                                      (data.browserId ?? '') +
+                                      ' on ' +
+                                      data.account +
+                                      '. ' +
+                                      (full
+                                        ? 'This browser will be able to read and change all workflows and settings, view private history and files, manage automations, approve requests and run code with your computer’s permissions. This includes workflows outside your shared list. Pending changes can apply when you reconnect.'
+                                        : 'The paired browser will see input fields and defaults for workflows allowed to run. It can supply arbitrary input, choose run memory and override limits. Inputs can affect local commands.'),
+                                    confirmLabel: 'Allow access',
+                                    danger: true,
+                                  }))
+                                )
+                                  return;
+                                await changeAccess({
+                                  type: 'browserAccess',
+                                  device: data.deviceId,
+                                  browser: data.browserId ?? '',
+                                  full,
+                                  enabled: !enabled,
+                                });
+                              })();
+                            }}
+                          >
+                            {' '}
+                            {enabled ? 'Revoke' : 'Allow'} {label.toLowerCase()}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                   <details>
                     <summary>
                       Remote controls ·{' '}
                       {approved.length ? String(approved.length) + ' allowed' : 'Off'}
                     </summary>
                     <p className="field-hint">
-                      Run selected workflows from the paired browser with saved defaults.
-                      Runs use local tools and may incur costs. Changes to executable
+                      Run selected workflows from the paired browser{' '}
+                      {data.inputAccess
+                        ? 'with inputs and options'
+                        : 'with saved defaults'}
+                      . Runs use local tools and may incur costs. Changes to executable
                       steps require your permission again.
                     </p>
                     {!view.controlsAvailable && (

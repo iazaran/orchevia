@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { pairedBrowser } from '../lib/backend';
+import { errorMessage } from '../lib/errors';
+import { Modal } from './Modal';
+import { Notice } from './Notice';
 import { useDraftText } from './DraftText';
 
 export function isDesktop(): boolean {
@@ -29,8 +33,30 @@ export function BrowseButton({
   label?: string;
 }): React.JSX.Element | null {
   const [busy, setBusy] = useState(false);
-  if (!isDesktop()) return null;
+  const browser = pairedBrowser();
+  const [folders, setFolders] = useState<{
+    path: string;
+    parent: string | null;
+    items: { name: string; folder: boolean; path: string }[];
+    more: boolean;
+  } | null>(null);
+  const [error, setError] = useState('');
+  if (!isDesktop() && !browser) return null;
+  const list = (path: string): void => {
+    if (!browser) return;
+    setBusy(true);
+    setError('');
+    void browser
+      .invoke('browse_folder', { path })
+      .then((data) => setFolders(data as typeof folders))
+      .catch((e: unknown) => setError(errorMessage(e)))
+      .finally(() => setBusy(false));
+  };
   const browse = (): void => {
+    if (browser) {
+      list('');
+      return;
+    }
     setBusy(true);
     void (async () => {
       try {
@@ -52,17 +78,109 @@ export function BrowseButton({
     })();
   };
   return (
-    <button
-      type="button"
-      className="btn"
-      style={{ whiteSpace: 'nowrap' }}
-      disabled={busy || disabled}
-      onClick={browse}
-      title={`Choose a ${pick} with the system picker`}
-      {...(label === undefined ? {} : { 'aria-label': label })}
-    >
-      {busy ? '…' : 'Browse…'}
-    </button>
+    <>
+      <button
+        type="button"
+        className="btn"
+        style={{ whiteSpace: 'nowrap' }}
+        disabled={busy || disabled}
+        onClick={browse}
+        title={
+          browser
+            ? 'Browse on ' + browser.device
+            : 'Choose a ' + pick + ' with the system picker'
+        }
+        {...(label === undefined ? {} : { 'aria-label': label })}
+      >
+        {busy ? '…' : 'Browse…'}
+      </button>
+      {browser && (folders || error) && (
+        <Modal
+          label={'Choose a ' + pick}
+          onClose={() => {
+            setError('');
+            setFolders(null);
+          }}
+          closeDisabled={busy}
+        >
+          <h2 className="modal-title">
+            Choose a {pick} · {browser.device}
+          </h2>
+          <div className="modal-body">
+            {error && <Notice variant="error">{error}</Notice>}
+            {folders && (
+              <>
+                <p className="field-hint" style={{ overflowWrap: 'anywhere' }}>
+                  {folders.path}
+                </p>
+                {folders.parent && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => list(folders.parent ?? '')}
+                  >
+                    Parent folder
+                  </button>
+                )}
+                <div className="paired-folder">
+                  {folders.items
+                    .filter((item) => item.folder || pick === 'file')
+                    .map((item) => (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        key={item.path}
+                        onClick={() => {
+                          if (item.folder) list(item.path);
+                          else {
+                            onPicked(item.path);
+                            setFolders(null);
+                          }
+                        }}
+                      >
+                        {item.name}
+                        {item.folder ? '/' : ''}
+                      </button>
+                    ))}
+                </div>
+                <p className="field-hint">
+                  Browsing shows {folders.more ? 'the first 500 ' : ''}visible items in
+                  your home and workspace folders. You can also type a path.
+                </p>
+              </>
+            )}
+          </div>
+          <div className="modal-footer">
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                setError('');
+                setFolders(null);
+              }}
+            >
+              Cancel
+            </button>
+            {folders && pick === 'folder' && (
+              <button
+                type="button"
+                disabled={busy}
+                className="btn btn-primary"
+                onClick={() => {
+                  onPicked(folders.path);
+                  setFolders(null);
+                }}
+              >
+                Choose folder
+              </button>
+            )}
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
 

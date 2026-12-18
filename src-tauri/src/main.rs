@@ -135,6 +135,7 @@ fn main() {
             let tray_available = Arc::clone(&state.tray_available);
             tauri::async_runtime::spawn(Arc::clone(&state.connector).run(Arc::clone(&db)));
             app.manage(state);
+            tauri::async_runtime::spawn(connection::paired::serve(app.handle().clone()));
             // The tray probe may wait on the session bus; keep it off the UI
             // thread.
             tauri::async_runtime::spawn_blocking(move || {

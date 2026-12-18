@@ -64,6 +64,7 @@ function memoryHint(
 export function StartRunDialog({
   workflow,
   initialDryRun,
+  limited = false,
   initialInputs,
   onInputsChange,
   onStart,
@@ -72,6 +73,7 @@ export function StartRunDialog({
 }: {
   workflow: Workflow;
   initialDryRun: boolean;
+  limited?: boolean;
   initialInputs?: Record<string, string>;
   onInputsChange?: (values: Record<string, string>) => void;
   onStart: (inputs: Record<string, string>, options: RunOptions) => Promise<void>;
@@ -115,6 +117,7 @@ export function StartRunDialog({
   const [memory, setMemory] = useState(workflow.defaults?.memory ?? '');
   const [memories, setMemories] = useState<Memory[]>([]);
   useEffect(() => {
+    if (limited) return;
     let alive = true;
     getBackend()
       .listMemories()
@@ -125,7 +128,7 @@ export function StartRunDialog({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [limited]);
   const [error, setError] = useState<string | null>(null);
   const [setupIssues, setSetupIssues] = useState<ValidationIssue[]>([]);
   const [busy, setBusy] = useState(false);
@@ -144,9 +147,11 @@ export function StartRunDialog({
     setSetupIssues([]);
     void (async () => {
       // Pressing Start is when unfinished steps are named, each with a way to it.
-      const blocking = (await getBackend().validateWorkflow(workflow)).filter(
-        (issue) => issue.severity === 'error',
-      );
+      const blocking = limited
+        ? []
+        : (await getBackend().validateWorkflow(workflow)).filter(
+            (issue) => issue.severity === 'error',
+          );
       if (blocking.length > 0) {
         setSetupIssues(blocking);
         return;
@@ -199,7 +204,9 @@ export function StartRunDialog({
         />{' '}
         Dry run (simulated fixtures; never measures real usage)
       </label>
-      {!dryRun && <ToolGrantNotice workflow={workflow} style={{ marginBottom: 12 }} />}
+      {!limited && !dryRun && (
+        <ToolGrantNotice workflow={workflow} style={{ marginBottom: 12 }} />
+      )}
       {dryRun && (
         <p className="field-hint">
           Test conditions, loops, joins and retries with supplied results. No developer

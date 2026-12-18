@@ -2824,6 +2824,27 @@ impl SqliteDb {
 
     // -- Settings ---------------------------------------------------------------
 
+    /// Claim before dispatch, including for non-transactional tool calls.
+    /// A crash between claim and receipt is an unknown outcome, never a retry.
+    pub fn claim_browser_request(&self, id: &str, expires: i64, now: i64) -> DbResult<bool> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        let tx = conn.transaction()?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS browser_requests (id TEXT PRIMARY KEY, expires INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS browser_expiry ON browser_requests(expires);")?;
+        tx.execute(
+            "DELETE FROM browser_requests WHERE expires < ?1",
+            params![now - 86400000],
+        )?;
+        let claimed = tx.execute(
+            "INSERT OR IGNORE INTO browser_requests VALUES (?1,?2)",
+            params![id, expires],
+        )?;
+        tx.commit()?;
+        Ok(claimed == 1)
+    }
+
     pub fn get_setting(&self, key: &str) -> DbResult<Option<String>> {
         let conn = self
             .conn

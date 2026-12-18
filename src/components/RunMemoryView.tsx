@@ -218,6 +218,19 @@ export function RunMemoryView(): React.JSX.Element {
     draft !== null &&
     draft.memoryId === memory.id &&
     draftChanged(draft, memory);
+  useEffect(() => {
+    if (dirty || busy) return;
+    const onChange = (): void => {
+      void loadList()
+        .then(async () => {
+          if (selectedId !== null) await loadDetail(selectedId);
+        })
+        .catch((err: unknown) => setMessage(errorMessage(err), 'error'));
+    };
+    window.addEventListener('orchevia-refresh-view', onChange);
+    return () => window.removeEventListener('orchevia-refresh-view', onChange);
+  }, [busy, dirty, loadList, loadDetail, selectedId, setMessage]);
+
   const pending: Memory | null =
     memory === undefined || draft === null
       ? null

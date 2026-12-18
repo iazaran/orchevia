@@ -256,7 +256,9 @@ impl Controls {
                 targets.push(Target {
                     id: id.clone(),
                     version: link.grant.revision.to_string(),
-                    actions: if requires_input {
+                    actions: if data.input_access.is_some() && !w.inputs.is_empty() {
+                        vec!["input"]
+                    } else if requires_input {
                         vec![]
                     } else {
                         vec!["start"]
@@ -325,6 +327,35 @@ impl Controls {
             }
         }
         Ok(targets)
+    }
+    pub(super) fn form(
+        &self,
+        db: &SqliteDb,
+        data: &State,
+        args: &Value,
+        now: i64,
+    ) -> Result<Workflow> {
+        if data.input_access.is_none()
+            || self.expired(now)
+            || now >= self.rotate
+            || args["challenge"] != self.challenge
+        {
+            return Err("Run authorization refreshed. Try again.".into());
+        }
+        self.targets(db, data, &Value::Null)?
+            .into_iter()
+            .find_map(|target| {
+                if args["target"] == target.id
+                    && args["version"] == target.version
+                    && target.actions.contains(&"input")
+                {
+                    if let Subject::Workflow(w) = target.subject {
+                        return Some(w);
+                    }
+                }
+                None
+            })
+            .ok_or_else(|| "Workflow or permission changed. Sync and try again.".into())
     }
     pub fn invalidate(&mut self, now: i64) {
         self.challenge = new_id();

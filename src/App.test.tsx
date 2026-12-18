@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -333,47 +333,27 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   ).toBeInTheDocument();
 });
 
-it('opens named live runs on other pages and removes the shortcut when work stops', async () => {
+it('keeps the sidebar count without a separate running strip on other pages', async () => {
   const backend = __setMockBackendForTests();
   await backend.setSetting('onboarding.completed', '1');
   useAppStore.setState({ view: 'templates', wizardOpen: false });
   render(<App />);
   await screen.findByRole('button', { name: 'Start from scratch' });
-  const open = vi.spyOn(useAppStore.getState(), 'openRunInRuns').mockResolvedValue(true);
-  try {
-    const first = {
-      id: 'a',
-      workflowId: 'First',
-      status: 'running',
-      startedAt: new Date().toISOString(),
-    } as const;
-    const second = { ...first, id: 'b', workflowId: 'Second' };
-    act(() => {
-      useAppStore.setState({ runs: [first], activeRuns: [first] });
-    });
-    const link = screen.getByRole('button', { name: 'View running workflow First' });
-    open.mockResolvedValueOnce(false);
-    await userEvent.setup().click(link);
-    expect(open).toHaveBeenCalledWith('a');
-    expect(screen.queryByText('That run is no longer in Runs.')).toBeNull();
-    open.mockRejectedValueOnce(new Error('Unknown run'));
-    fireEvent.click(link);
-    expect(await screen.findByText('Unknown run')).toBeInTheDocument();
-    act(() => {
-      useAppStore.setState({ activeRuns: [first, second] });
-    });
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Choose from 2 runs in progress' }),
-    );
-    fireEvent.click(screen.getByRole('menuitem', { name: /Second/ }));
-    expect(open).toHaveBeenLastCalledWith('b');
-    act(() => {
-      useAppStore.setState({ activeRuns: [], runs: [{ ...first, status: 'succeeded' }] });
-    });
-    expect(
-      screen.queryByRole('button', { name: /running workflow|runs in progress/ }),
-    ).toBeNull();
-  } finally {
-    open.mockRestore();
-  }
+  const first = {
+    id: 'a',
+    workflowId: 'First',
+    status: 'running',
+    startedAt: new Date().toISOString(),
+  } as const;
+  const second = { ...first, id: 'b', workflowId: 'Second' };
+  act(() => {
+    useAppStore.setState({ runs: [first], activeRuns: [first] });
+  });
+  expect(screen.getByRole('button', { name: 'Runs, 1 running' })).toBeVisible();
+  expect(document.querySelector('.running-shortcut')).toBeNull();
+  act(() => {
+    useAppStore.setState({ activeRuns: [first, second] });
+  });
+  expect(screen.getByRole('button', { name: 'Runs, 2 running' })).toBeVisible();
+  expect(document.querySelector('.running-shortcut')).toBeNull();
 });

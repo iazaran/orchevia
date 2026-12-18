@@ -537,6 +537,28 @@ function isTauri(): boolean {
   );
 }
 
+export interface PairedBrowser {
+  invoke: (
+    cmd: string,
+    args: Record<string, unknown>,
+    progress?: GenerationControl['onProgress'],
+  ) => Promise<unknown>;
+  devices: () => void;
+  recover: () => Promise<void>;
+  dismiss: () => Promise<void>;
+  status: () => string;
+  subscribe: (changed: () => void) => () => void;
+  device: string;
+  scope: string;
+}
+let paired: PairedBrowser | null = null;
+export function pairedBrowser(): PairedBrowser | null {
+  return paired;
+}
+export function usePairedComputer(browser: PairedBrowser): void {
+  paired = browser;
+  cached = new TauriBackend();
+}
 class TauriBackend implements Backend {
   workspaceAction(action: WorkspaceAction): Promise<WorkspaceView> {
     return this.invoke('workspace_action', { action });
@@ -545,6 +567,7 @@ class TauriBackend implements Backend {
     return this.invoke('workspace_preview', { workflowId });
   }
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+    if (paired) return (await paired.invoke(cmd, args ?? {})) as T;
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<T>(cmd, args);
   }
@@ -860,15 +883,27 @@ class TauriBackend implements Backend {
     return this.invoke('quit_app');
   }
   openLink(url: string): Promise<void> {
+    if (paired) {
+      if (!webLinkOk(url))
+        return Promise.reject(new Error('This link cannot be opened.'));
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return Promise.resolve();
+    }
     return this.invoke('open_link', { url });
   }
   saveTextAs(suggestedName: string, text: string): Promise<string | null> {
     return this.invoke('save_text_as', { suggestedName, text });
   }
   openExternalUrl(url: string): Promise<void> {
+    if (paired && allowedExternalUrl(url)) return this.openLink(url);
     return this.invoke('open_external_url', { url });
   }
   checkForUpdate(): Promise<UpdateCheck> {
+    if (paired)
+      return fetchUpdateCheck(
+        appVersion,
+        async () => new Response(JSON.stringify(await this.invoke('latest_release'))),
+      );
     return fetchUpdateCheck(appVersion);
   }
   recordUpdateNotice(version: string): Promise<boolean> {
@@ -922,18 +957,24 @@ class TauriBackend implements Backend {
     assistance?: WorkflowAssistance,
     control?: GenerationControl,
   ): Promise<GenerationPreview> {
-    const { Channel } = await import('@tauri-apps/api/core');
-    const progress = new Channel<GenerationEvent>();
-    if (control) progress.onmessage = control.onProgress;
-    return this.invoke('generate_workflow', {
+    const request = {
       requestId: control?.requestId ?? null,
-      progress,
       profileId,
       goal,
       repoDir: repo?.dir ?? null,
       branch: repo?.branch ?? null,
       assistance: assistance ?? null,
-    });
+    };
+    if (paired)
+      return (await paired.invoke(
+        'generate_workflow',
+        { request },
+        control?.onProgress,
+      )) as GenerationPreview;
+    const { Channel } = await import('@tauri-apps/api/core');
+    const progress = new Channel<GenerationEvent>();
+    if (control) progress.onmessage = control.onProgress;
+    return this.invoke('generate_workflow', { request, progress });
   }
   markGenerationStatus(id: string, status: string): Promise<void> {
     return this.invoke('mark_generation_status', { id, status });
@@ -998,6 +1039,7 @@ class TauriBackend implements Backend {
     return this.invoke('summarize_memory', { id, profileId: profileId ?? null });
   }
   onQuitRequested(handler: (running: number) => void): () => void {
+    if (paired) return () => {};
     let unlisten: (() => void) | null = null;
     let disposed = false;
     void import('@tauri-apps/api/event')
@@ -5076,6 +5118,8 @@ let cached: Backend | null = null;
 
 export function getBackend(): Backend {
   if (cached === null) {
+    if (import.meta.env.VITE_PAIRED_RENDERER === '1')
+      throw new Error('Choose a paired computer first.');
     cached = isTauri() ? new TauriBackend() : new MockBackend();
   }
   return cached;
