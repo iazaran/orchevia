@@ -267,12 +267,9 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     let refreshed = 0;
     const timer = setInterval(() => {
-      if (
-        pairedBrowser() &&
-        (document.hidden ||
-          (pairedBrowser()?.refreshDelayMs?.() && Date.now() - refreshed < 20000))
-      )
-        return;
+      const browser = pairedBrowser();
+      const delay = browser?.refreshDelayMs?.() ?? 0;
+      if (browser && (document.hidden || Date.now() - refreshed < delay * 3)) return;
       refreshed = Date.now();
       const state = useAppStore.getState();
       void state.refreshNotifications();

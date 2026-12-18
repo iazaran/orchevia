@@ -124,11 +124,12 @@ async fn stream(app: &tauri::AppHandle, root: &Access, wake: &mpsc::Sender<()>) 
                 continue;
             },
             _ = heartbeat.tick() => None,
-            inbound = socket.next() => {
+            // Backpressure rather than discarding an authenticated refresh
+            // during simultaneous tab startup. Each read has a four-second timeout.
+            inbound = socket.next(), if work.len() < 32 => {
                 match inbound.ok_or(INVALID)?.map_err(|_|INVALID)? {
                     Frame::Text(text) => {
                         if text == "wake" { let _ = wake.try_send(()); continue; }
-                        if work.len() >= 32 { continue; }
                         let packet:Incoming=serde_json::from_str(&text).map_err(|_|INVALID)?;
                         if !connected::identifier(&packet.from) {continue;}
                         let Some(access) = root.channel(&*state.connector.inner.lock().await,Some(&packet.recipient)) else {continue};

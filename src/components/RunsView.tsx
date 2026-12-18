@@ -893,6 +893,7 @@ export function RunsView(): React.JSX.Element {
   // Keep one timer, independent of changes to result/list object identities.
   // While nothing runs it still checks now and then, so a run a schedule or
   // watcher starts appears without pressing Refresh.
+  const [slowUpdates, setSlowUpdates] = useState(false);
   const pollFrequently =
     (updatingFinalSteps && (resultStatus === 'running' || resultStatus === 'paused')) ||
     runs.some((r) => r.status === 'running' || r.status === 'paused');
@@ -901,11 +902,9 @@ export function RunsView(): React.JSX.Element {
     const timer = setInterval(
       () => {
         const browser = pairedBrowser();
-        if (
-          browser &&
-          (document.hidden || Date.now() - refreshed < (browser.refreshDelayMs?.() ?? 0))
-        )
-          return;
+        const delay = browser?.refreshDelayMs?.() ?? 0;
+        if (browser) setSlowUpdates(delay >= 60000);
+        if (browser && (document.hidden || Date.now() - refreshed < delay)) return;
         refreshed = Date.now();
         setNow(Date.now());
         void refreshRunData({ poll: true });
@@ -1259,6 +1258,12 @@ export function RunsView(): React.JSX.Element {
         </div>
       </div>
       <div className="view runs-view">
+        {slowUpdates && (
+          <p className="field-hint" role="status">
+            Live updates are unavailable. Automatic checks are slower. Choose Refresh for
+            the latest steps.
+          </p>
+        )}
         {memoryMessage && (
           <Notice eventId={memoryMessageEvent} onDismiss={() => setMemoryMessage(null)}>
             {memoryMessage}
