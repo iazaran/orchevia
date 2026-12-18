@@ -133,6 +133,12 @@ function BrowserStatus({
   settings?: boolean;
 }): React.JSX.Element {
   const [status, setStatus] = useState(browser.status);
+  const connection = useAppStore((s) => s.pairedConnection);
+  const offline = connection?.online === false;
+  const lastSeen =
+    offline && connection.lastSeen > 0
+      ? new Date(connection.lastSeen).toISOString()
+      : null;
   useEffect(() => browser.subscribe(() => setStatus(browser.status())), [browser]);
   const failed = status.includes('Failed') || status.includes('unsaved changes');
   if (settings)
@@ -140,10 +146,10 @@ function BrowserStatus({
       <section id="settings-connected" className="tool-card">
         <h2>Connected devices</h2>
         <p>
-          {browser.device} · {status}
+          <bdi>{browser.device}</bdi> · {status}
         </p>
         <button className="btn" onClick={browser.devices}>
-          Manage computers and account
+          Account & sync
         </button>
         <p className="field-hint">
           Full workspace · Run workflows with inputs, decide approvals, cancel runs and
@@ -175,31 +181,48 @@ function BrowserStatus({
   if (home)
     return (
       <section className="home-workspace" aria-label="Account and sync">
-        <Icon name="checkCircle" />
+        <Icon name={offline ? 'clock' : 'checkCircle'} />
         <div>
-          <strong>{browser.device}</strong>
+          <strong>
+            <bdi>{browser.device}</bdi>
+          </strong>
           <span className="field-hint" role="status">
             {status}
+            {lastSeen && (
+              <>
+                {' '}
+                · Last contact{' '}
+                <time dateTime={lastSeen} title={lastSeen}>
+                  {formatTime(lastSeen)}
+                </time>
+              </>
+            )}
           </span>
         </div>
-        <button className="btn" onClick={browser.devices}>
-          Manage sync
-        </button>
+        <div className="browser-account">
+          <bdi>{browser.email}</bdi>
+          <button className="btn" onClick={browser.devices} aria-haspopup="dialog">
+            <Icon name="users" size={15} /> Account & sync
+          </button>
+        </div>
       </section>
     );
   return (
     <button
       className="nav-btn nav-workspace"
-      aria-label={'Manage sync · ' + browser.device}
-      title={browser.device + ' · ' + status}
+      aria-label={'Account & sync · ' + browser.device + ' · ' + status}
+      aria-haspopup="dialog"
+      title={'Account & sync · ' + browser.device + ' · ' + status}
       onClick={browser.devices}
     >
       <span className="nav-icon">
-        <Icon name={status.startsWith('Offline') ? 'users' : 'checkCircle'} />
+        <Icon name="users" />
       </span>
       <span className="nav-btn-label">
-        <span role="status">{status}</span>
-        <bdi>{browser.device}</bdi>
+        <span>Account & sync</span>
+        <bdi>
+          {status} · {browser.device}
+        </bdi>
       </span>
     </button>
   );
@@ -1471,7 +1494,7 @@ function LocalWorkspace(): React.JSX.Element {
                       </strong>
                       {view.members.browsers.length > 0 && (
                         <p className="field-hint">
-                          Match the ID shown in Manage sync on each device.
+                          Match the ID shown in Account &amp; sync on each device.
                         </p>
                       )}
                       {view.members.browsers.map((b) => (

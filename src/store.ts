@@ -92,6 +92,13 @@ interface AppState {
   selectedNodeId: string | null;
   validation: ValidationIssue[];
   workflowSaveStates: Record<string, WorkflowSaveState>;
+  // Null on native desktop. Each change of connection invalidates outstanding
+  // reads without changing any saved run, schedule or offline edit.
+  pairedConnection: { online: boolean; lastSeen: number } | null;
+  setPairedConnection: (online: boolean, lastSeen: number) => void;
+  runsCurrent: boolean;
+  automationsCurrent: boolean;
+  confirmedRunId: string | null;
   runs: StoredRun[];
   /**
    * Runs still pending, running or waiting, however old. `runs` is the newest
@@ -246,6 +253,8 @@ function noticeVariant(kind: string): 'info' | 'warn' | 'error' {
 let toolRefreshSequence = 0;
 let navigationSequence = 0;
 let runsRefreshSequence = 0;
+let activeRunsSequence = 0;
+let automationsSequence = 0;
 let workflowRefreshSequence = 0;
 let runSelectionSequence = 0;
 let notificationRefreshSequence = 0;
@@ -262,6 +271,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectedNodeId: null,
   validation: [],
   workflowSaveStates: {},
+  pairedConnection: null,
+  runsCurrent: true,
+  automationsCurrent: true,
+  confirmedRunId: null,
+  setPairedConnection: (online, lastSeen) => {
+    const prior = get().pairedConnection;
+    if (prior?.online === online && (online || prior.lastSeen === lastSeen)) return;
+    set({
+      pairedConnection: { online, lastSeen },
+      runsCurrent: false,
+      automationsCurrent: false,
+      confirmedRunId: null,
+      activeRuns: [],
+    });
+  },
   runs: [],
   activeRuns: [],
   activeRunId: null,
@@ -436,11 +460,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
   refreshRuns: async () => {
     const backend = getBackend();
     const request = ++runsRefreshSequence;
-    const runs = await backend.listRuns(100);
-    if (request !== runsRefreshSequence) return;
+    const connection = get().pairedConnection;
+    const current = (): boolean =>
+      request === runsRefreshSequence && connection === get().pairedConnection;
+    const runs = await backend.listRuns(100).catch((error: unknown) => {
+      if (connection && current()) set({ runsCurrent: false, confirmedRunId: null });
+      throw error;
+    });
+    if (!current()) return;
     // A directly opened older run may sit outside the recent list. Retain the
     // selection across refreshes so polling cannot remove it from under Runs.
-    const showRuns = (updated: StoredRun[]): void => {
+    const showRuns = (updated: StoredRun[], confirmed = true): void => {
       const finished = new Set(
         updated
           .filter((run) => ['succeeded', 'failed', 'cancelled'].includes(run.status))
@@ -448,6 +478,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       );
       set((current) => ({
         runs: updated,
+        runsCurrent: connection === null || (connection.online && confirmed),
         uiNotices: current.uiNotices.filter((n) => !n.group || !finished.has(n.group)),
       }));
     };
@@ -455,18 +486,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (selected !== null && !runs.some((run) => run.id === selected)) {
       try {
         const retained = await backend.getRun(selected);
-        if (request !== runsRefreshSequence) return;
+        if (!current()) return;
         if (get().activeRunId !== selected) {
           return;
         }
         showRuns(retained === null ? runs : [retained, ...runs]);
       } catch {
-        if (request !== runsRefreshSequence) return;
+        if (!current()) return;
         // A transient fetch failure is not evidence that the selected run was
         // deleted. Keep its cached row instead of blanking its detail pane.
         const cached = get().runs.find((run) => run.id === selected);
         if (get().activeRunId === selected)
-          showRuns(cached === undefined ? runs : [cached, ...runs]);
+          showRuns(cached === undefined ? runs : [cached, ...runs], cached === undefined);
       }
       return;
     }
@@ -474,8 +505,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   refreshActiveRuns: async () => {
-    const activeRuns = await getBackend().listActiveRuns();
-    set({ activeRuns });
+    const connection = get().pairedConnection;
+    if (connection && !connection.online) return;
+    const request = ++activeRunsSequence;
+    const current = (): boolean =>
+      request === activeRunsSequence && connection === get().pairedConnection;
+    const activeRuns = await getBackend()
+      .listActiveRuns()
+      .catch((error: unknown) => {
+        if (connection && current()) set({ activeRuns: [] });
+        throw error;
+      });
+    if (current()) set({ activeRuns });
   },
 
   refreshTools: async () => {
@@ -583,16 +624,23 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   refreshAutomations: async () => {
     const backend = getBackend();
+    const connection = get().pairedConnection;
+    const request = ++automationsSequence;
     try {
       const [schedules, watchers, prefs, background] = await Promise.all([
-        backend.listSchedules().catch(() => [] as Schedule[]),
-        backend.listWatchers().catch(() => [] as Watcher[]),
+        backend.listSchedules().catch(() => null),
+        backend.listWatchers().catch(() => null),
         backend.getNotificationPrefs().catch(() => null),
         backend.getSetting('background.mode').catch(() => null),
       ]);
+      if (request !== automationsSequence || connection !== get().pairedConnection)
+        return;
       set({
-        schedules,
-        watchers,
+        schedules: schedules ?? (connection ? get().schedules : []),
+        watchers: watchers ?? (connection ? get().watchers : []),
+        automationsCurrent:
+          connection === null ||
+          (connection.online && schedules !== null && watchers !== null),
         notificationPrefs: prefs,
         backgroundMode: background === '1',
       });
@@ -707,6 +755,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   openRunOnCanvas: async (runId) => {
     const request = ++navigationSequence;
     const backend = getBackend();
+    const connection = get().pairedConnection;
     const [run, workflow, results] = await Promise.all([
       backend.getRun(runId),
       backend.getRunWorkflow(runId),
@@ -714,7 +763,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
     ]);
     if (run === null || workflow === null)
       throw new Error(`Unknown run '${runId}' or its saved workflow is unavailable.`);
-    if (request !== navigationSequence) return false;
+    if (request !== navigationSequence || connection !== get().pairedConnection)
+      return false;
     set({
       view: 'workflows',
       templateQuery: '',
@@ -751,15 +801,28 @@ export const useAppStore = create<AppState>()((set, get) => ({
     // what Runs renders; its snapshot workflow loads like any selection).
     const request = ++navigationSequence;
     const selection = ++runSelectionSequence;
+    const connection = get().pairedConnection;
+    if (connection && !connection.online && get().runs.some((r) => r.id === runId)) {
+      set({ view: 'runs', templateQuery: '', activeRunId: runId });
+      return true;
+    }
     const backend = getBackend();
     const run = await backend.getRun(runId);
     if (run === null) throw new Error(`Unknown run '${runId}'.`);
-    if (request !== navigationSequence || selection !== runSelectionSequence)
+    if (
+      connection !== get().pairedConnection ||
+      request !== navigationSequence ||
+      selection !== runSelectionSequence
+    )
       return false;
     // Load before mounting Runs: its mount refresh selects the run again and
     // would otherwise invalidate this navigation before Inbox can mark read.
     const results = await backend.getRunResults(runId);
-    if (request !== navigationSequence || selection !== runSelectionSequence)
+    if (
+      connection !== get().pairedConnection ||
+      request !== navigationSequence ||
+      selection !== runSelectionSequence
+    )
       return false;
     const { runResults, runResultStatus } = get();
     const cached = runResults[runId];
@@ -769,6 +832,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       view: 'runs',
       templateQuery: '',
       activeRunId: runId,
+      confirmedRunId: runId,
       runs: [run, ...get().runs.filter((existing) => existing.id !== runId)],
       runResults:
         cached !== undefined && sameNodeResults(cached, results)
@@ -877,16 +941,31 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectRun: async (id) => {
     const request = ++runSelectionSequence;
     runsRefreshSequence++;
+    const connection = get().pairedConnection;
     set({ activeRunId: id });
-    if (id === null) return;
+    if (id === null || (connection && !connection.online)) return;
     const backend = getBackend();
     const status = get().runs.find((run) => run.id === id)?.status;
-    const results = await backend.getRunResults(id);
-    if (request !== runSelectionSequence || get().activeRunId !== id) return;
+    const results = await backend.getRunResults(id).catch((error: unknown) => {
+      if (
+        connection &&
+        request === runSelectionSequence &&
+        connection === get().pairedConnection
+      )
+        set({ confirmedRunId: null });
+      throw error;
+    });
+    if (
+      request !== runSelectionSequence ||
+      get().activeRunId !== id ||
+      connection !== get().pairedConnection
+    )
+      return;
     const { runResults, runResultStatus } = get();
     // Identical results keep their identity so views and findings do not redo work.
     const cached = runResults[id];
     set({
+      confirmedRunId: id,
       runResults:
         cached !== undefined && sameNodeResults(cached, results)
           ? runResults

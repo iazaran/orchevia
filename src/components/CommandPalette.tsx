@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { mergeActiveRuns, runPriority } from '../lib/dashboard';
+import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
 import { errorMessage } from '../lib/errors';
 import { useAppStore, type View } from '../store';
@@ -69,6 +69,7 @@ export function CommandPalette({
   const workflows = useAppStore((s) => s.workflows);
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
+  const runsCurrent = useAppStore((s) => s.runsCurrent);
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
   const userTemplates = useAppStore((s) => s.userTemplates);
   const [query, setQuery] = useState('');
@@ -166,7 +167,7 @@ export function CommandPalette({
         .sort((a, b) => runPriority(b) - runPriority(a))
         .map((run) => ({
           id: `past-run-${run.id}`,
-          label: `${names.get(run.workflowId) ?? run.workflowId} · ${run.status} · ${formatTime(run.startedAt)}`,
+          label: `${names.get(run.workflowId) ?? run.workflowId} · ${!runsCurrent && unfinished(run) ? 'unconfirmed' : run.status} · ${formatTime(run.startedAt)}`,
           group: 'Run',
           icon: 'runs' as const,
           keywords: 'history result',
@@ -179,7 +180,15 @@ export function CommandPalette({
           },
         })),
     ];
-  }, [workflows, runs, activeRuns, builtinTemplates, userTemplates, onOpenWizard]);
+  }, [
+    workflows,
+    runs,
+    activeRuns,
+    runsCurrent,
+    builtinTemplates,
+    userTemplates,
+    onOpenWizard,
+  ]);
 
   const trimmed = query.trim();
   const matches = useMemo(() => {

@@ -58,7 +58,7 @@ If a session is too old to register a new browser, sign out and sign back in.
 
 Anyone able to sign in, including through your email, or controlling the
 workspace service, can run code on this computer without you present.
-In **Connected devices**, match the short ID under **Manage sync**.
+In **Connected devices**, match the short ID under **Account & sync**.
 **Pause new browsers** keeps current ones working. Pending requests expire
 after five minutes and are dropped during a pause. New browsers must sign
 in after access resumes. If the OS key store is locked, unlock it and let
@@ -74,7 +74,14 @@ browser's still-valid workflow and input permissions. Temporary access ends
 when switching modes. Encrypted report sharing remains independent. Browsers
 with Full access already have live access to local run history and results.
 
-Open **Manage sync** to select the computer. The browser keeps using that
+In a Full workspace, open **Account & sync** from Home or the sidebar.
+Your signed-in account and **Sign out** appear above the computer settings.
+When a computer is unreachable, Home shows its last contact. Unfinished
+runs keep their last known status in Runs until the computer responds.
+The browser cannot confirm approvals or the next scheduled run while
+offline. A disconnected browser does not stop local work.
+
+Open **Account & sync** to select the computer. The browser keeps using that
 computer until you change it. Use **Run** to start a workflow without inputs
 or open the input form. More workflow actions also offers **Run options**.
 The desktop validates and runs each request. Browser downloads save to the

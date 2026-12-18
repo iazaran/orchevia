@@ -99,6 +99,7 @@ function overdueNote(schedule: Schedule): string | null {
 
 export function AutomationsView(): React.JSX.Element {
   const schedules = useAppStore((s) => s.schedules);
+  const current = useAppStore((s) => s.automationsCurrent);
   const watchers = useAppStore((s) => s.watchers);
   const workflows = useAppStore((s) => s.workflows);
   const notifications = useAppStore((s) => s.notifications);
@@ -374,7 +375,7 @@ export function AutomationsView(): React.JSX.Element {
                 className="btn btn-ghost"
                 onClick={() => pairedBrowser()?.devices()}
               >
-                Manage sync
+                Account &amp; sync
               </button>
             ) : (
               <button className="btn btn-ghost danger-hover" onClick={quit}>
@@ -539,12 +540,14 @@ export function AutomationsView(): React.JSX.Element {
                 </div>
                 <div>
                   <dt>Next check</dt>
-                  <dd title={watcherNextCheck(w)}>
-                    {!w.enabled
-                      ? 'Paused'
-                      : watcherNextCheck(w) !== undefined
-                        ? formatTime(watcherNextCheck(w) ?? '')
-                        : 'Queued for first check'}
+                  <dd title={current ? watcherNextCheck(w) : undefined}>
+                    {!current
+                      ? 'Unconfirmed'
+                      : !w.enabled
+                        ? 'Paused'
+                        : watcherNextCheck(w) !== undefined
+                          ? formatTime(watcherNextCheck(w) ?? '')
+                          : 'Queued for first check'}
                   </dd>
                 </div>
                 <div>
@@ -697,6 +700,7 @@ function ScheduleCard({
   const [open, setOpen] = useState(false);
   const toggleId = useId();
   const detailsId = useId();
+  const current = useAppStore((state) => state.automationsCurrent);
   return (
     <div className="automation-pair">
       <div
@@ -752,15 +756,17 @@ function ScheduleCard({
           </div>
           <div>
             <dt>Next run</dt>
-            <dd title={s.nextRunAt ?? undefined}>
-              {!s.enabled && oneTimeSpent(s) !== null
-                ? '—'
-                : !s.enabled
-                  ? 'Paused'
-                  : s.nextRunAt !== undefined
-                    ? formatTime(s.nextRunAt)
-                    : '—'}
-              {overdueNote(s) !== null && (
+            <dd title={current ? s.nextRunAt : undefined}>
+              {!current
+                ? 'Unconfirmed'
+                : !s.enabled && oneTimeSpent(s) !== null
+                  ? '—'
+                  : !s.enabled
+                    ? 'Paused'
+                    : s.nextRunAt !== undefined
+                      ? formatTime(s.nextRunAt)
+                      : '—'}
+              {current && overdueNote(s) !== null && (
                 <span className="fact-note">{overdueNote(s)}</span>
               )}
             </dd>

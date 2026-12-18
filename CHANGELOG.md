@@ -6,6 +6,12 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Fixed
+
+- In Full workspace, find your account and sign-out controls from Home or
+  the sidebar. Offline history no longer shows live progress or a next
+  scheduled run until the computer confirms the latest activity.
+
 ## [1.0.0] - 2026-12-18
 
 ### Added

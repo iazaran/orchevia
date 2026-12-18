@@ -18,6 +18,7 @@ import {
   formatSpan,
   localDayStart,
   mergeActiveRuns,
+  unfinished,
   workflowHighlights,
   runPriority,
   monthToDateFilter,
@@ -608,7 +609,13 @@ export function HomeView(): React.JSX.Element {
   const [goal, setGoal] = useState('');
   const [now, setNow] = useState(() => Date.now());
   // The recent list plus older runs that still work or wait.
-  const current = useMemo(() => mergeActiveRuns(runs, activeRuns), [runs, activeRuns]);
+  const runsCurrent = useAppStore((s) => s.runsCurrent);
+  const automationsCurrent = useAppStore((s) => s.automationsCurrent);
+  const connection = useAppStore((s) => s.pairedConnection);
+  const current = useMemo(() => {
+    if (!runsCurrent) return runs.filter((run) => !unfinished(run));
+    return mergeActiveRuns(runs, activeRuns);
+  }, [runs, activeRuns, runsCurrent]);
   const running = current.filter((r) => r.status === 'running');
   const live = running.length > 0;
   // The app refreshes runs every 5 s; this clock decides "today" and "the
@@ -647,12 +654,18 @@ export function HomeView(): React.JSX.Element {
   const liveRuns = running.slice(0, LIVE_LIMIT);
   const progress = useLiveProgress(liveRuns.map((r) => r.id));
   const waiting = current.filter((r) => r.status === 'paused');
-  const attention = attentionItems(current, notifications, now, 4);
+  const attention = attentionItems(
+    current,
+    runsCurrent ? notifications : notifications.filter((n) => !n.runId),
+    now,
+    4,
+  );
   const moreNotices = attention.rest.filter((item) => item.kind === 'notice').length;
   const moreRuns = attention.rest.length - moreNotices;
   // A run starting, pausing or finishing changes this key, and so does a new
   // UTC month: the figures and this month's usage are read again then.
-  const runsKey = current.map((run) => `${run.id}:${run.status}`).join('|');
+  const runsKey =
+    String(runsCurrent) + current.map((run) => `${run.id}:${run.status}`).join('|');
   const monthKey = new Date(now).toISOString().slice(0, 7);
   const stamps = useRunStamps(runsKey);
   // Until the window arrives (or if it cannot be read) count what is listed.
@@ -663,12 +676,17 @@ export function HomeView(): React.JSX.Element {
     () => activityByDay(counted, now, DASHBOARD_DAYS),
     [counted, now],
   );
-  const upcoming = upcomingAutomations(schedules, watchers, workflows);
+  const upcoming = automationsCurrent
+    ? upcomingAutomations(schedules, watchers, workflows)
+    : [];
   // Agent steps record usage while their run still runs: read it again each
   // minute then.
   const liveMinute = live ? String(Math.floor(now / 60_000)) : '';
   const usage = useMonthUsage(`${runsKey}#${monthKey}#${liveMinute}`);
-  const highlights = useMemo(() => workflowHighlights(current), [current]);
+  const highlights = useMemo(
+    () => workflowHighlights(runsCurrent ? current : runs),
+    [current, runs, runsCurrent],
+  );
   const priority = (id: string): number => runPriority(highlights.get(id)?.run);
   const recentWorkflows = [...workflows]
     .sort(
@@ -737,9 +755,13 @@ export function HomeView(): React.JSX.Element {
     setView('workflows');
   };
   const today = new Date(now);
-  const next = upcoming[0];
+  const next = connection
+    ? upcoming.find((item) => Date.parse(item.at) > now)
+    : upcoming[0];
 
   const pulse: { key: string; tone: string; text: string }[] = [];
+  if (!runsCurrent)
+    pulse.push({ key: 'unconfirmed', tone: 'idle', text: 'Run status unavailable' });
   if (running.length > 0)
     pulse.push({
       key: 'running',
@@ -852,6 +874,8 @@ export function HomeView(): React.JSX.Element {
   };
 
   const costTile = ((): { value: string; hint: string } => {
+    if (connection?.online === false)
+      return { value: '—', hint: 'Reconnect to update usage' };
     if (usage === null) return { value: '…', hint: 'Reading usage' };
     if (usage === 'error') return { value: '—', hint: 'Usage could not be read' };
     if (usage.hasPlans && usage.cost.totalUsd !== null)
@@ -1131,11 +1155,17 @@ export function HomeView(): React.JSX.Element {
             <section className="home-card" aria-labelledby="home-live-title">
               <div className="home-card-head">
                 <h2 id="home-live-title" className="section-title">
-                  Running now
+                  {runsCurrent ? 'Running now' : 'Run status'}
                 </h2>
                 {live && <LiveBadge />}
               </div>
-              {liveRuns.length === 0 ? (
+              {!runsCurrent ? (
+                <p className="field-hint">
+                  {connection?.online === false
+                    ? 'Can’t reach the computer. Recent runs show the last available history.'
+                    : 'Waiting for the computer to confirm current runs.'}
+                </p>
+              ) : liveRuns.length === 0 ? (
                 <div className="home-idle">
                   <span className="home-idle-icon" aria-hidden="true">
                     <Icon name="pulse" size={22} />
@@ -1235,7 +1265,11 @@ export function HomeView(): React.JSX.Element {
                   Automations <Icon name="arrowRight" size={14} />
                 </button>
               </div>
-              {upcoming.length === 0 ? (
+              {!automationsCurrent ? (
+                <p className="field-hint">
+                  The computer hasn’t confirmed the next run or check yet.
+                </p>
+              ) : upcoming.length === 0 ? (
                 <p className="field-hint">
                   Nothing scheduled. Run a workflow every morning, or whenever a pull
                   request changes.
@@ -1294,9 +1328,18 @@ export function HomeView(): React.JSX.Element {
                 <ul className="home-list">
                   {runs.slice(0, 6).map((run) => (
                     <li key={run.id}>
-                      <span className={`status-pill status-${run.status}`}>
-                        {STATUS_LABEL[run.status] ?? run.status}
-                      </span>
+                      {!runsCurrent && unfinished(run) ? (
+                        <span
+                          className="status-pill"
+                          title={'Last known status · ' + run.status}
+                        >
+                          Unconfirmed
+                        </span>
+                      ) : (
+                        <span className={`status-pill status-${run.status}`}>
+                          {STATUS_LABEL[run.status] ?? run.status}
+                        </span>
+                      )}
                       <button
                         type="button"
                         className="home-list-name home-link"
@@ -1307,7 +1350,9 @@ export function HomeView(): React.JSX.Element {
                         {nameOf(run)}
                       </button>
                       <span className="field-hint home-list-meta">
-                        {runDuration(run, now) ?? ''}
+                        {runsCurrent || !unfinished(run)
+                          ? (runDuration(run, now) ?? '')
+                          : ''}
                       </span>
                       <span
                         className="field-hint home-list-when"
@@ -1335,7 +1380,11 @@ export function HomeView(): React.JSX.Element {
                   <span className="home-count">{attention.total}</span>
                 )}
               </div>
-              {attention.total === 0 ? (
+              {!runsCurrent && attention.total === 0 ? (
+                <p className="field-hint">
+                  Approvals and other requests will update when the computer responds.
+                </p>
+              ) : attention.total === 0 ? (
                 <div className="home-idle">
                   <span className="home-idle-icon ok" aria-hidden="true">
                     <Icon name="checkCircle" size={22} />
@@ -1394,7 +1443,11 @@ export function HomeView(): React.JSX.Element {
                   Details <Icon name="arrowRight" size={14} />
                 </button>
               </div>
-              <HomeUsage usage={usage} />
+              {connection?.online === false ? (
+                <p className="field-hint">Reconnect the computer to update usage.</p>
+              ) : (
+                <HomeUsage usage={usage} />
+              )}
             </section>
           </div>
         </div>
@@ -1437,6 +1490,7 @@ export function HomeView(): React.JSX.Element {
               {recentWorkflows.map((workflow) => {
                 const highlight = highlights.get(workflow.id);
                 const last = highlight?.run;
+                const stale = !runsCurrent && last !== undefined && unfinished(last);
                 const stepCount = workflow.definition.nodes.filter(
                   (n) => n.type !== 'start' && n.type !== 'end',
                 ).length;
@@ -1444,7 +1498,7 @@ export function HomeView(): React.JSX.Element {
                   <li
                     key={workflow.id}
                     className="home-workflow"
-                    data-status={last?.status}
+                    data-status={stale ? undefined : last?.status}
                   >
                     <button
                       type="button"
@@ -1465,20 +1519,26 @@ export function HomeView(): React.JSX.Element {
                       <button
                         type="button"
                         className="home-link home-workflow-last"
-                        aria-label={`View run for ${workflow.name} · ${last.status}`}
+                        aria-label={`View run for ${workflow.name} · ${stale ? 'unconfirmed' : last.status}`}
                         onClick={() => openRun(last.id)}
                         title={formatTime(last.startedAt)}
                       >
                         <span
-                          className={`home-dot status-${last.status}`}
+                          className={
+                            stale ? 'home-dot' : `home-dot status-${last.status}`
+                          }
                           aria-hidden="true"
                         />
                         <span className="field-hint" title={formatTime(last.startedAt)}>
-                          {STATUS_LABEL[last.status] ?? last.status} ·{' '}
-                          {runPriority(last) > 0
+                          {stale
+                            ? 'Unconfirmed'
+                            : (STATUS_LABEL[last.status] ?? last.status)}{' '}
+                          ·{' '}
+                          {!stale && runPriority(last) > 0
                             ? (runDuration(last, now) ?? '—')
                             : formatRelative(last.startedAt, now)}
-                          {highlight &&
+                          {!stale &&
+                            highlight &&
                             highlight.activeCount > 1 &&
                             ` +${String(highlight.activeCount - 1)}`}
                         </span>

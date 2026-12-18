@@ -56,7 +56,8 @@ export function App(): React.JSX.Element {
     () => mergeActiveRuns(runs, activeRuns).filter((run) => run.status === 'running'),
     [runs, activeRuns],
   );
-  const runningCount = running.length;
+  const runsCurrent = useAppStore((s) => s.runsCurrent);
+  const runningCount = runsCurrent ? running.length : 0;
   const { theme, setTheme } = useTheme();
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
