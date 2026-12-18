@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
+import { confirmDialog } from './ConfirmDialog';
 import { errorMessage } from '../lib/errors';
 import { MarkdownText } from './Markdown';
 import { Modal } from './Modal';
@@ -280,7 +281,22 @@ function RunFileDialog({
   const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
-  const open = (reveal: boolean): void => {
+  const remote = pairedBrowser()?.device;
+  const open = async (reveal: boolean): Promise<void> => {
+    if (
+      remote &&
+      !(await confirmDialog({
+        title: reveal
+          ? 'Show folder on the paired computer?'
+          : 'Open file on the paired computer?',
+        message:
+          'Anyone looking at ' +
+          remote +
+          ' can see this. Choose Save a copy to open the file here instead.',
+        confirmLabel: reveal ? 'Show on computer' : 'Open on computer',
+      }))
+    )
+      return;
     setActionError(null);
     setSaved(null);
     getBackend()
@@ -367,19 +383,20 @@ function RunFileDialog({
           <button
             className="btn"
             onClick={() => {
-              open(false);
+              void open(false);
             }}
           >
-            Open
+            {remote ? 'Open on computer' : 'Open'}
           </button>
         )}
         <button
           className="btn"
           onClick={() => {
-            open(true);
+            void open(true);
           }}
         >
-          <Icon name="folder" size={15} /> Show in folder
+          <Icon name="folder" size={15} />{' '}
+          {remote ? 'Show folder on computer' : 'Show in folder'}
         </button>
         <CopyButton text={file.path} label="Copy path" className="btn btn-ghost" />
         {preview?.text !== undefined && (

@@ -848,3 +848,34 @@ it('allows creating an unbound workflow while a slow first check is still runnin
     stored?.definition.nodes.find((n) => n.type === 'mcp')?.config.mcpServerId,
   ).toBeUndefined();
 });
+
+it('offers review and bug shortcuts first and a blank workflow for any other field', async () => {
+  const { user } = await templateSetup();
+  render(<TemplatesView />);
+  const quick = within(screen.getByRole('group', { name: 'Quick start' })).getAllByRole(
+    'button',
+  );
+  expect(quick[0]).toHaveTextContent('Review Pull Request');
+  expect(quick[1]).toHaveTextContent('Investigate Bug');
+  await user.click(quick[0]!);
+  expect(
+    await screen.findByRole('dialog', { name: 'Use template Review Pull Request' }),
+  ).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Start from scratch' }));
+  expect(useAppStore.getState().pendingIntent).toEqual({ kind: 'new' });
+  expect(useAppStore.getState().view).toBe('workflows');
+});
+
+it('keeps software before other matching templates when searching across fields', async () => {
+  const { builtin } = await templateSetup();
+  const templates = ['quick-follow-up', 'review-pr'].map((id) => ({
+    ...builtin.find((template) => template.id === id)!,
+    description: 'A shared keyword',
+  }));
+  useAppStore.setState({ builtinTemplates: templates, templateQuery: 'keyword' });
+  render(<TemplatesView />);
+  const headings = screen.getAllByRole('heading', { level: 3 });
+  expect(headings[0]).toHaveTextContent('Review Pull Request');
+  expect(headings[1]).toHaveTextContent('Notes to a Follow-up Email');
+});

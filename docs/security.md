@@ -49,7 +49,8 @@ registry release; provenance and removal criteria are in
 4. **Output hygiene.** stdout/stderr are truncated (256 KiB Rust core / 200k chars
    engine) to bound memory; environment variables are inherited but never dumped,
    logged, or persisted.
-5. **No secret storage.** There is no field, table, or log for credentials. Do not paste
+5. **Credential handling.** A paired build stores its device credential in the OS
+   credential store. The desktop does not save it in SQLite. Do not paste
    tokens into workflow fields — they would land in SQLite-backed run history.
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
    (“application restarted…”), never silently resumed mid-command. Closing the
@@ -60,6 +61,68 @@ registry release; provenance and removal criteria are in
    agents read them only in runs that continue that memory. A memory's
    summarizer runs without its profile's permission level: Claude Code with no
    tools or MCP servers, Codex read-only. See [run memory](./run-memory.md).
+
+## Optional paired service
+
+Read the [connected workspace guide](./connected-workspace.md) before enabling
+sharing. The service can read the selected data. A compromised service could
+misreport an account or status, supply misleading draft text or request a
+permitted outcome. Treat every incoming label and choice as untrusted. Check
+what you accepted before binding a local action. No service response can grant
+itself permission to start the workflow engine.
+
+**Full workspace** is an independent, high-trust permission. The browser
+can read and edit the entire workspace and execute commands as the signed-in
+computer user. Those commands can access anything available to that user.
+A compromised site or browser could exercise this authority. Pairing,
+outline sync and the per-workflow start list alone do not enable it.
+The browser cannot issue pairing, grant or installer commands through the
+paired command list. Remote paths are on the selected computer.
+A service can see message sizes, timing, destinations and expiration.
+The endpoints encrypt content using separate request and reply keys
+derived from the paired secret. Changing the grant changes those keys.
+Clearing access cannot recall data already seen or downloaded by a browser.
+
+The remaining restrictions describe **limited sharing**.
+The desktop makes outbound requests to one build-time origin. It refuses
+redirects. The credential is scoped to that origin and device in the OS vault.
+The browser has no access to it. Checks evaluate a locally approved snapshot
+with a fixed-choice evaluator in Rust. The evaluator has no process, file,
+network or scheduling actions. The desktop rejects arbitrary fields, stale
+challenges, unexpected revisions, expired approvals and over-quota requests.
+Pairing uses a fresh P-256 ECDH exchange. Check the matching numbers on
+both devices before trusting the browser. The OS credential store and a
+non-exportable browser key in IndexedDB hold the shared secret. HKDF-SHA256
+separates the comparison, report, start and management keys by purpose and
+device. The pairing code alone cannot open a report or authorize a start.
+Report sharing defaults to off. Each new opt-in uses a fresh salt. Each
+AES-256-GCM report uses a fresh nonce and authenticates device and run IDs.
+
+The desktop binds persistent start permission to a local workflow and its
+shared outline, executable settings and referenced tool configuration.
+A signed request binds its device, action, target, revision and one-use
+challenge. Restart discards challenges and temporary approval, cancellation
+and schedule grants. Local start choices survive. Default starts accept no arguments. The separate
+input grant permits declared inputs and run options on the approved snapshot.
+It does not transfer an executable definition.
+
+An online edit cannot silently change a command, its routing, an approval
+or a name used by a tool. A conflicting version blocks remote starts.
+Schedules keep the local executable definition until you accept a change.
+After synced label edits, draft imports or setup restores, new run memory
+entries use the workflow ID and step numbers. Review local duplicates,
+exports and restored workflows before using them in automation.
+
+A compromised site running code in a trusted browser can read shared
+reports and request already permitted actions. Local tools, scripts,
+their dependencies and working folders must also be trustworthy. Turn
+off the relevant permission on desktop or disconnect a suspect device.
+Removing reports cannot recall previously decrypted copies.
+
+Setup transfers use a fresh local AES-256-GCM key per copy. The account
+and copy ID are authenticated. Keep the recovery key off the service and
+review restored commands before use. Anyone with the encrypted copy and key
+can read the configuration, including any embedded secrets.
 
 ## Boundaries
 
@@ -192,3 +255,26 @@ registry release; provenance and removal criteria are in
 ## Reporting
 
 See [SECURITY.md](../SECURITY.md). Private advisories preferred; 72 h acknowledgment goal.
+
+## Full workspace on multiple browsers
+
+Only a new grant made on the computer authorizes enrollment through account
+sign-in. The desktop trusts the service for the identity and freshness of
+additional sign-ins. An attacker who controls the service or the account
+(including its email) can enroll a browser while enrollment is open and run
+commands as the desktop user. End-to-end encryption protects stored messages
+but cannot prevent that attack. The primary browser additionally authenticates
+both public points using the original pairing. Treat a compromised Full
+browser as a possible compromise of the computer. Secure the account, revoke
+the grant and audit access to local files, secrets and processes.
+
+Each browser gets an independent ephemeral P-256 exchange. Only the derived
+secret, the desktop answer and a grant-scoped hash of the browser point are
+needed after admission. The allowlist, keys and revoked entries live together
+in the OS vault under the origin, device and grant. Missing credentials fail
+closed. New browsers trigger an Inbox notice. The desktop checks the channel
+before opening an envelope and again before dispatch, binds receipts to
+the browser and serializes edits across browsers. Revocation stops new work
+and delivery of queued commands. Already started operations can finish.
+Previously decrypted data, downloaded files and offline copies cannot be
+recalled. The direct permission and installer commands remain desktop-only.

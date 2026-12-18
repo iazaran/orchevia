@@ -129,6 +129,10 @@ window hides it sends a desktop notification explaining how to get back. No
 autostart is installed — reboot means relaunch, and missed schedules apply
 their policy on boot.
 
+Successful runs and routine schedule starts stay in Runs. They create no
+Inbox entry, desktop alert or popup. Failures, blocked schedules and actionable
+findings still have their own notifications.
+
 Scheduler and watcher desktop notifications follow the same switch as every
 other event (Notification preferences → desktop notifications) and the
 **Failures** preference.

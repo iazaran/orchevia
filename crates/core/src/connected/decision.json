@@ -1,0 +1,59 @@
+{
+  "name": "Release checklist",
+  "steps": [
+    {
+      "id": "s0",
+      "kind": "start",
+      "label": "Start",
+      "x": 0,
+      "y": 50
+    },
+    {
+      "id": "s1",
+      "kind": "condition",
+      "label": "Backup ready?",
+      "x": 240,
+      "y": 50,
+      "condition": {
+        "input": "backup",
+        "equals": "Yes"
+      }
+    },
+    {
+      "id": "s2",
+      "kind": "end",
+      "label": "Ready for review",
+      "x": 480,
+      "y": 0
+    },
+    {
+      "id": "s3",
+      "kind": "end",
+      "label": "Confirm backup first",
+      "x": 480,
+      "y": 120
+    }
+  ],
+  "edges": [
+    {
+      "from": "s0",
+      "to": "s1"
+    },
+    {
+      "from": "s1",
+      "to": "s2",
+      "when": "true"
+    },
+    {
+      "from": "s1",
+      "to": "s3",
+      "when": "false"
+    }
+  ],
+  "inputs": [
+    {
+      "name": "backup",
+      "options": ["Yes", "No"]
+    }
+  ]
+}

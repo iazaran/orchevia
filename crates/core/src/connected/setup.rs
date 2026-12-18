@@ -1,0 +1,260 @@
+//! A separate, explicit encrypted transfer. Never accept executable contents
+//! from the outline protocol or merge them into an existing definition.
+use super::{storage, Result, State};
+use crate::{
+    agents::{AdapterKind, AgentProfile, PermissionLevel, WorkingDirMode},
+    db::SqliteDb,
+    schedule::Schedule,
+    workflow::{Workflow, CURRENT_SCHEMA_VERSION},
+};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Setup {
+    workflows: Vec<Workflow>,
+    profiles: Vec<AgentProfile>,
+    schedules: Vec<Schedule>,
+}
+impl Setup {
+    pub fn capture(db: &SqliteDb, ids: &[String]) -> Result<Self> {
+        let workflows: Vec<_> = db
+            .list_workflows()
+            .map_err(storage)?
+            .into_iter()
+            .filter(|w| ids.contains(&w.id))
+            .map(|w| w.definition)
+            .collect();
+        if workflows.is_empty() || workflows.len() != ids.len() {
+            return Err("Select the saved workflows to transfer.".into());
+        }
+        let mut value = Self {
+            workflows,
+            profiles: db.list_agent_profiles().map_err(storage)?,
+            schedules: db
+                .list_schedules()
+                .map_err(storage)?
+                .into_iter()
+                .filter(|s| ids.contains(&s.workflow_id))
+                .collect(),
+        };
+        value.migrate()?;
+        value.portable();
+        if let Some(profile) = value
+            .profiles
+            .iter()
+            .find(|p| !p.validate_for_save().is_empty())
+        {
+            return Err(format!(
+                "Check AI profile ‘{}’ before transferring this setup.",
+                profile.name
+            ));
+        }
+        Ok(value)
+    }
+    fn migrate(&mut self) -> Result<()> {
+        for w in &mut self.workflows {
+            if w.schema_version > CURRENT_SCHEMA_VERSION {
+                return Err("Update Orchevia before transferring a newer workflow.".into());
+            }
+            if w.schema_version < CURRENT_SCHEMA_VERSION {
+                *w = Workflow::from_json(&w.to_json().map_err(storage)?).map_err(storage)?;
+            }
+        }
+        Ok(())
+    }
+    fn portable(&mut self) {
+        // A custom CLI requires an executable path. Never copy the binding or
+        // resolve its role to an unrelated local profile on another computer.
+        let custom: std::collections::HashSet<_> = self
+            .profiles
+            .iter()
+            .filter(|p| p.adapter == AdapterKind::Custom)
+            .map(|p| p.id.clone())
+            .collect();
+        let mut used = std::collections::HashSet::new();
+        for w in &mut self.workflows {
+            for n in &mut w.nodes {
+                if let Some(id) = &n.config.agent_profile_id {
+                    if custom.contains(id) {
+                        n.config.agent_profile_id = None;
+                        n.config.agent_role = None;
+                    } else {
+                        used.insert(id.clone());
+                    }
+                }
+            }
+        }
+        self.profiles.retain(|p| used.contains(&p.id));
+        for p in &mut self.profiles {
+            p.executable = None;
+            p.extra_args.clear();
+            p.skills.clear();
+            p.working_dir_mode = WorkingDirMode::Node;
+            p.working_dir = None;
+            p.permission_level = PermissionLevel::CliSettings;
+            p.allowed_tools.clear();
+            p.browser = Some(false);
+        }
+        for w in &mut self.workflows {
+            if let Some(defaults) = &mut w.defaults {
+                defaults.memory = None;
+            }
+            for node in &mut w.nodes {
+                node.config.mcp_server_id = None;
+            }
+        }
+        for s in &mut self.schedules {
+            s.trusted = false;
+            s.enabled = false;
+            s.inputs.clear();
+            s.last_status = None;
+            s.last_run_at = None;
+            s.next_run_at = None;
+            s.deferred_slot = None;
+        }
+    }
+    pub fn restore(mut self, db: &SqliteDb, state: &mut State, receipt: &str) -> Result<()> {
+        self.migrate()?;
+        self.portable();
+        let mut profiles = HashMap::new();
+        let mut workflows = HashMap::new();
+        for p in &mut self.profiles {
+            let new_id = Uuid::new_v4().to_string();
+            profiles.insert(p.id.clone(), new_id.clone());
+            p.id = new_id;
+            if !p.validate_for_save().is_empty() {
+                return Err(format!(
+                    "Check AI profile ‘{}’ before restoring this setup.",
+                    p.name
+                ));
+            }
+        }
+        for w in &mut self.workflows {
+            let new_id = Uuid::new_v4().to_string();
+            workflows.insert(w.id.clone(), new_id.clone());
+            w.id = new_id;
+            state.exclude(&w.id);
+            for n in &mut w.nodes {
+                n.config.agent_profile_id = n
+                    .config
+                    .agent_profile_id
+                    .as_ref()
+                    .and_then(|id| profiles.get(id).cloned());
+            }
+        }
+        for s in &mut self.schedules {
+            s.id = Uuid::new_v4().to_string();
+            s.workflow_id = workflows
+                .get(&s.workflow_id)
+                .ok_or("Missing schedule workflow.")?
+                .clone();
+            if !s.validate().is_empty() {
+                return Err("This setup has an incompatible schedule.".into());
+            }
+        }
+        let mut conn = db.connection().map_err(storage)?;
+        let tx = conn.transaction().map_err(storage)?;
+        tx.execute(
+            "CREATE TABLE IF NOT EXISTS restored_setups(receipt TEXT PRIMARY KEY)",
+            [],
+        )
+        .map_err(storage)?;
+        if tx
+            .execute(
+                "INSERT OR IGNORE INTO restored_setups(receipt) VALUES(?)",
+                [receipt],
+            )
+            .map_err(storage)?
+            != 1
+        {
+            return Err("This setup copy was already restored on this computer.".into());
+        }
+        let now = Utc::now().to_rfc3339();
+        let insert = |table: &str,
+                      id: &str,
+                      name: &str,
+                      definition: serde_json::Result<String>|
+         -> Result<()> {
+            tx.execute(&format!("INSERT INTO {table}(id,name,definition,created_at,updated_at) VALUES(?,?,?,?,?)"),
+            rusqlite::params![id,name,definition.map_err(storage)?,now,now]).map_err(storage)?;
+            Ok(())
+        };
+        for p in self.profiles {
+            insert("agent_profiles", &p.id, &p.name, serde_json::to_string(&p))?;
+        }
+        for w in self.workflows {
+            insert("workflows", &w.id, &w.name, serde_json::to_string(&w))?;
+            // Older encrypted copies carry no provenance for display text.
+            super::mark_display(&tx, &w.id)?;
+        }
+        for s in self.schedules {
+            insert("schedules", &s.id, &s.name, serde_json::to_string(&s))?;
+        }
+        tx.execute(
+            "UPDATE paired_workspace SET state=? WHERE singleton=1",
+            [serde_json::to_string(state).map_err(storage)?],
+        )
+        .map_err(storage)?;
+        tx.commit().map_err(storage)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn transfers_only_referenced_profiles_and_leaves_custom_clis_unbound() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let graph: super::super::Graph =
+            serde_json::from_str(include_str!("decision.json")).unwrap();
+        let mut w = graph.local_copy().unwrap();
+        let custom:AgentProfile=serde_json::from_value(serde_json::json!({"id":"pc-cli","name":"Computer CLI","adapter":"custom","executable":"tool"})).unwrap();
+        assert!(custom.validate_for_save().is_empty());
+        db.upsert_agent_profile(&custom).unwrap();
+        db.upsert_workflow(&w).unwrap();
+        assert!(Setup::capture(&db, std::slice::from_ref(&w.id))
+            .unwrap()
+            .profiles
+            .is_empty());
+        let builtin: AgentProfile = serde_json::from_value(
+            serde_json::json!({"id":"portable","name":"Reviewer","adapter":"codex"}),
+        )
+        .unwrap();
+        db.upsert_agent_profile(&builtin).unwrap();
+        w.nodes[0].config.agent_profile_id = Some(custom.id.clone());
+        w.nodes[0].config.agent_role = Some("reviewer".into());
+        w.nodes[1].config.agent_profile_id = Some(builtin.id.clone());
+        db.upsert_workflow(&w).unwrap();
+        let copy = Setup::capture(&db, std::slice::from_ref(&w.id)).unwrap();
+        assert_eq!(copy.profiles.len(), 1);
+        assert_eq!(copy.profiles[0].id, builtin.id);
+        let cfg = &copy.workflows[0].nodes[0].config;
+        assert!(cfg.agent_profile_id.is_none() && cfg.agent_role.is_none());
+        assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+    }
+    #[test]
+    fn older_setups_are_migrated_and_newer_ones_are_rejected_before_writing() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let graph: super::super::Graph =
+            serde_json::from_str(include_str!("decision.json")).unwrap();
+        let w = graph.local_copy().unwrap();
+        db.upsert_workflow(&w).unwrap();
+        let mut state = State {
+            device_id: "computer".into(),
+            ..State::default()
+        };
+        state.save(&db).unwrap();
+        let mut old = Setup::capture(&db, std::slice::from_ref(&w.id)).unwrap();
+        old.workflows[0].schema_version = CURRENT_SCHEMA_VERSION - 1;
+        old.restore(&db, &mut state, "old").unwrap();
+        assert_eq!(db.list_workflows().unwrap().len(), 2);
+        let mut newer = Setup::capture(&db, std::slice::from_ref(&w.id)).unwrap();
+        newer.workflows[0].schema_version = CURRENT_SCHEMA_VERSION + 1;
+        assert!(newer.restore(&db, &mut state, "future").is_err());
+        assert_eq!(db.list_workflows().unwrap().len(), 2);
+    }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { watchCardLayout } from './lib/card-layout';
 import { ViewErrorBoundary } from './components/ErrorBoundary';
 import { Notice, NoticeHost } from './components/Notice';
@@ -8,6 +8,8 @@ import { InboxView } from './components/InboxView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { useTheme } from './components/ThemeToggle';
 import { GeneralSettings, isSettingsView } from './components/SettingsView';
+import { WorkspaceLoader } from './components/WorkspaceLoader';
+import { WorkspaceShortcut } from './components/ConnectedWorkspace';
 import { AutomationsView } from './components/AutomationsView';
 import { AppsView, ToolsView } from './components/EnvironmentView';
 import { MemoryView } from './components/MemoryView';
@@ -24,7 +26,7 @@ import { useAppStore, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
 import { errorMessage } from './lib/errors';
 import { readLocal, writeLocal } from './lib/storage';
-import { getBackend } from './lib/backend';
+import { getBackend, pairedBrowser } from './lib/backend';
 import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
 import { BrandMark, Icon, type IconName } from './components/Icon';
@@ -43,15 +45,18 @@ export function App(): React.JSX.Element {
   const setView = useAppStore((s) => s.setView);
   const refreshAll = useAppStore((s) => s.refreshAll);
   const loading = useAppStore((s) => s.loading);
+  const [opening, setOpening] = useState(true);
   const error = useAppStore((s) => s.error);
   const setError = useAppStore((s) => s.setError);
   const notifications = useAppStore((s) => s.notifications);
   const unread = notifications.filter((n) => !n.read).length;
-  const runningCount = useAppStore(
-    (s) =>
-      mergeActiveRuns(s.runs, s.activeRuns).filter((run) => run.status === 'running')
-        .length,
+  const runs = useAppStore((s) => s.runs);
+  const activeRuns = useAppStore((s) => s.activeRuns);
+  const running = useMemo(
+    () => mergeActiveRuns(runs, activeRuns).filter((run) => run.status === 'running'),
+    [runs, activeRuns],
   );
+  const runningCount = running.length;
   const { theme, setTheme } = useTheme();
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
@@ -59,6 +64,42 @@ export function App(): React.JSX.Element {
   const shortcutsOpen = useAppStore((s) => s.shortcutsOpen);
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   useAutomaticUpdateChecks();
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const refresh = (): void => {
+      if (disposed || document.hidden) return;
+      const state = useAppStore.getState();
+      if (document.querySelector('[aria-modal="true"]')) return;
+      window.dispatchEvent(new Event('orchevia-refresh-view'));
+      void Promise.all([
+        state.refreshWorkflows(),
+        state.refreshProfiles(),
+        state.refreshLibrary(),
+        state.refreshAutomations(),
+        state.refreshIntegrations(!!browser),
+        state.refreshWorkspaceRoot(),
+        state.refreshRuns(),
+        state.refreshActiveRuns(),
+      ]).catch(() => undefined);
+    };
+    const browser = pairedBrowser();
+    if (browser) {
+      window.addEventListener('orchevia-workspace-changed', refresh);
+    } else if ('__TAURI_INTERNALS__' in window) {
+      void import('@tauri-apps/api/event')
+        .then(({ listen }) => listen('orchevia://workspace-changed', refresh))
+        .then((stop) => {
+          if (disposed) stop();
+          else unlisten = stop;
+        });
+    }
+    return () => {
+      disposed = true;
+      unlisten?.();
+      window.removeEventListener('orchevia-workspace-changed', refresh);
+    };
+  }, []);
   useEffect(() => {
     if (
       !['automations', 'apps', 'tools', 'usage', 'home', 'templates', 'agents'].includes(
@@ -116,12 +157,59 @@ export function App(): React.JSX.Element {
   const [collapsed, setCollapsed] = useState<boolean>(
     () => readLocal('orchevia.sidebar.v1') === 'collapsed',
   );
+  const appearance = useAppStore((s) => s.workspaceSummary?.appearance);
+  const sidebarEdits = useRef({ revision: 0, pending: 0 });
+  useEffect(() => {
+    let mounted = true;
+    const backend = getBackend();
+    const refresh = (): void => {
+      if (sidebarEdits.current.pending) return;
+      const revision = sidebarEdits.current.revision;
+      void backend
+        .getSetting('ui.sidebarCollapsed')
+        .then((saved) => {
+          if (!mounted || revision !== sidebarEdits.current.revision) return;
+          if (saved === '0' || saved === '1') {
+            setCollapsed(saved === '1');
+            writeLocal('orchevia.sidebar.v1', saved === '1' ? 'collapsed' : 'open');
+          } else if (saved === null && readLocal('orchevia.sidebar.v1') === 'collapsed') {
+            // Migrate the sidebar choice saved before desktop sync existed.
+            return backend.setSetting('ui.sidebarCollapsed', '1');
+          }
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener('orchevia-refresh-view', refresh);
+    return () => {
+      mounted = false;
+      window.removeEventListener('orchevia-refresh-view', refresh);
+    };
+  }, []);
+  const applied = useRef(0);
+  useEffect(() => {
+    if (!appearance) {
+      applied.current = 0;
+      return;
+    }
+    if (applied.current === appearance.revision) return;
+    applied.current = appearance.revision;
+    setCollapsed(appearance.collapsed);
+    writeLocal('orchevia.sidebar.v1', appearance.collapsed ? 'collapsed' : 'open');
+    if (theme !== appearance.theme) setTheme(appearance.theme);
+  }, [appearance, setTheme, theme]);
   const toggleSidebar = (): void => {
-    setCollapsed((c) => {
-      const next = !c;
-      writeLocal('orchevia.sidebar.v1', next ? 'collapsed' : 'open');
-      return next;
-    });
+    const next = !collapsed;
+    sidebarEdits.current.revision++;
+    sidebarEdits.current.pending++;
+    setCollapsed(next);
+    writeLocal('orchevia.sidebar.v1', next ? 'collapsed' : 'open');
+    void getBackend()
+      .setSetting('ui.sidebarCollapsed', next ? '1' : '0')
+      .catch(() => {})
+      .finally(() => {
+        sidebarEdits.current.pending--;
+      });
   };
   useEffect(() => {
     let alive = true;
@@ -158,18 +246,35 @@ export function App(): React.JSX.Element {
   );
 
   useEffect(() => {
-    void refreshAll().catch((err: unknown) => {
-      setError(errorMessage(err));
-    });
+    let alive = true;
+    void refreshAll()
+      .catch((err: unknown) => {
+        setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (alive) setOpening(false);
+      });
     void useAppStore
       .getState()
       .refreshActiveRuns()
       .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    let refreshed = 0;
     const timer = setInterval(() => {
+      const browser = pairedBrowser();
+      const delay = browser?.refreshDelayMs?.() ?? 0;
+      if (
+        browser &&
+        (document.hidden || Date.now() - refreshed < Math.min(delay * 3, 300000))
+      )
+        return;
+      refreshed = Date.now();
       const state = useAppStore.getState();
       void state.refreshNotifications();
       // Scheduled and watcher runs start on their own: keep the sidebar's
@@ -182,6 +287,7 @@ export function App(): React.JSX.Element {
     return () => clearInterval(timer);
   }, []);
 
+  if (opening) return <WorkspaceLoader opening />;
   return (
     <div className={`app-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
       <a className="skip-link" href="#main-content">
@@ -265,8 +371,9 @@ export function App(): React.JSX.Element {
           );
         })}
         <div className="sidebar-foot">
-          {loading ? 'Loading…' : 'No accounts · no telemetry'}
+          {loading ? 'Loading…' : 'Local first · no telemetry'}
         </div>
+        <WorkspaceShortcut />
         <button
           className={`nav-btn${view === 'inbox' ? ' active' : ''}`}
           onClick={() => {

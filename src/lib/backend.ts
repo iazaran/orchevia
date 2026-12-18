@@ -120,6 +120,13 @@ import {
   type WorkflowNode,
 } from './workflow';
 import {
+  MockWorkspace,
+  previewLocal,
+  type SharePreview,
+  type WorkspaceAction,
+  type WorkspaceView,
+} from './connected';
+import {
   encodeDocument,
   decodeDocument,
   type DocumentSession,
@@ -268,6 +275,8 @@ import {
 } from './usage';
 
 export interface Backend {
+  workspaceAction(action: WorkspaceAction): Promise<WorkspaceView>;
+  workspacePreview(workflowId: string): Promise<SharePreview>;
   encodeWorkflowDocument(workflow: Workflow): Promise<DocumentSession>;
   decodeWorkflowDocument(
     json: string,
@@ -276,7 +285,7 @@ export interface Backend {
   ): Promise<Workflow>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
-  saveWorkflow(workflow: Workflow): Promise<StoredWorkflow>;
+  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow>;
   deleteWorkflow(id: string): Promise<boolean>;
   validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
   detectTools(): Promise<ToolStatus[]>;
@@ -528,8 +537,38 @@ function isTauri(): boolean {
   );
 }
 
+export interface PairedBrowser {
+  invoke: (
+    cmd: string,
+    args: Record<string, unknown>,
+    progress?: GenerationControl['onProgress'],
+  ) => Promise<unknown>;
+  refreshDelayMs?: () => number;
+  devices: () => void;
+  recover: () => Promise<void>;
+  dismiss: () => Promise<void>;
+  status: () => string;
+  subscribe: (changed: () => void) => () => void;
+  device: string;
+  scope: string;
+}
+let paired: PairedBrowser | null = null;
+export function pairedBrowser(): PairedBrowser | null {
+  return paired;
+}
+export function usePairedComputer(browser: PairedBrowser): void {
+  paired = browser;
+  cached = new TauriBackend();
+}
 class TauriBackend implements Backend {
+  workspaceAction(action: WorkspaceAction): Promise<WorkspaceView> {
+    return this.invoke('workspace_action', { action });
+  }
+  workspacePreview(workflowId: string): Promise<SharePreview> {
+    return this.invoke('workspace_preview', { workflowId });
+  }
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+    if (paired) return (await paired.invoke(cmd, args ?? {})) as T;
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<T>(cmd, args);
   }
@@ -550,8 +589,8 @@ class TauriBackend implements Backend {
   getWorkflow(id: string): Promise<StoredWorkflow | null> {
     return this.invoke('get_workflow', { id });
   }
-  saveWorkflow(workflow: Workflow): Promise<StoredWorkflow> {
-    return this.invoke('save_workflow', { workflow });
+  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow> {
+    return this.invoke('save_workflow', { workflow, expectedUpdatedAt });
   }
   deleteWorkflow(id: string): Promise<boolean> {
     return this.invoke('delete_workflow', { id });
@@ -845,15 +884,27 @@ class TauriBackend implements Backend {
     return this.invoke('quit_app');
   }
   openLink(url: string): Promise<void> {
+    if (paired) {
+      if (!webLinkOk(url))
+        return Promise.reject(new Error('This link cannot be opened.'));
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return Promise.resolve();
+    }
     return this.invoke('open_link', { url });
   }
   saveTextAs(suggestedName: string, text: string): Promise<string | null> {
     return this.invoke('save_text_as', { suggestedName, text });
   }
   openExternalUrl(url: string): Promise<void> {
+    if (paired && allowedExternalUrl(url)) return this.openLink(url);
     return this.invoke('open_external_url', { url });
   }
   checkForUpdate(): Promise<UpdateCheck> {
+    if (paired)
+      return fetchUpdateCheck(
+        appVersion,
+        async () => new Response(JSON.stringify(await this.invoke('latest_release'))),
+      );
     return fetchUpdateCheck(appVersion);
   }
   recordUpdateNotice(version: string): Promise<boolean> {
@@ -907,18 +958,24 @@ class TauriBackend implements Backend {
     assistance?: WorkflowAssistance,
     control?: GenerationControl,
   ): Promise<GenerationPreview> {
-    const { Channel } = await import('@tauri-apps/api/core');
-    const progress = new Channel<GenerationEvent>();
-    if (control) progress.onmessage = control.onProgress;
-    return this.invoke('generate_workflow', {
+    const request = {
       requestId: control?.requestId ?? null,
-      progress,
       profileId,
       goal,
       repoDir: repo?.dir ?? null,
       branch: repo?.branch ?? null,
       assistance: assistance ?? null,
-    });
+    };
+    if (paired)
+      return (await paired.invoke(
+        'generate_workflow',
+        { request },
+        control?.onProgress,
+      )) as GenerationPreview;
+    const { Channel } = await import('@tauri-apps/api/core');
+    const progress = new Channel<GenerationEvent>();
+    if (control) progress.onmessage = control.onProgress;
+    return this.invoke('generate_workflow', { request, progress });
   }
   markGenerationStatus(id: string, status: string): Promise<void> {
     return this.invoke('mark_generation_status', { id, status });
@@ -983,6 +1040,7 @@ class TauriBackend implements Backend {
     return this.invoke('summarize_memory', { id, profileId: profileId ?? null });
   }
   onQuitRequested(handler: (running: number) => void): () => void {
+    if (paired) return () => {};
     let unlisten: (() => void) | null = null;
     let disposed = false;
     void import('@tauri-apps/api/event')
@@ -1102,6 +1160,20 @@ function mockImageSvg(name: string, step: string): string {
 }
 
 class MockBackend implements Backend {
+  private workspace = new MockWorkspace();
+  async workspacePreview(workflowId: string): Promise<SharePreview> {
+    const stored = this.workflows.get(workflowId);
+    if (!stored) throw new Error('Workflow no longer available.');
+    return previewLocal(stored.definition);
+  }
+  workspaceAction(action: WorkspaceAction): Promise<WorkspaceView> {
+    return this.workspace.act(
+      action,
+      (id) => this.workspacePreview(id),
+      (w) => this.saveWorkflow(w),
+      [...this.workflows.values()],
+    );
+  }
   private preferences = new Map<string, Preference>();
   private observations = new Map<string, number>();
   private userTemplates = new Map<string, WorkflowTemplate>();
@@ -1309,9 +1381,20 @@ class MockBackend implements Backend {
     return this.workflows.get(id) ?? null;
   }
 
-  async saveWorkflow(workflow: Workflow): Promise<StoredWorkflow> {
-    const now = new Date().toISOString();
+  async saveWorkflow(
+    workflow: Workflow,
+    expectedUpdatedAt?: string,
+  ): Promise<StoredWorkflow> {
     const existing = this.workflows.get(workflow.id);
+    if (expectedUpdatedAt && existing?.updatedAt !== expectedUpdatedAt)
+      throw new Error(
+        'A newer workflow was saved. Reload it or keep your edits as a separate copy.',
+      );
+    if (existing && JSON.stringify(existing.definition) === JSON.stringify(workflow))
+      return existing;
+    const now = new Date(
+      Math.max(Date.now(), existing ? Date.parse(existing.updatedAt) + 1 : 0),
+    ).toISOString();
     const stored: StoredWorkflow = {
       id: workflow.id,
       name: workflow.name,
@@ -4248,6 +4331,7 @@ class MockBackend implements Backend {
         'background.mode',
         'notifications.os',
         'ui.theme',
+        'ui.sidebarCollapsed',
         'updates.check',
         'updates.dismissedVersion',
         'onboarding.completed',
@@ -5035,6 +5119,8 @@ let cached: Backend | null = null;
 
 export function getBackend(): Backend {
   if (cached === null) {
+    if (import.meta.env.VITE_PAIRED_RENDERER === '1')
+      throw new Error('Choose a paired computer first.');
     cached = isTauri() ? new TauriBackend() : new MockBackend();
   }
   return cached;

@@ -27,6 +27,9 @@ walkthrough and the [changelog](./CHANGELOG.md) for release history.
 2. Use real workflow feedback to improve generation accuracy and setup guidance.
 3. Improve run observability, failure recovery, accessibility, and interface consistency.
 4. Keep documentation, CLI contracts, and installation guidance current.
+5. Test the optional [connected workspace](./docs/connected-workspace.md) with
+   real desktop workflows, including offline changes and disconnected computers.
+   Preserve the account-free desktop experience.
 
 These priorities improve existing capabilities. New features should follow a
 concrete use case, fit the existing architecture, and include tests and documentation.

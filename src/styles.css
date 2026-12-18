@@ -1,10 +1,13 @@
 /* Orchevia design tokens + application shell styles.
    Dark mode first; light theme via [data-theme="light"]. */
 
+@import './brand.css';
+@import './workspace-loader.css';
+
 :root {
   color-scheme: dark;
-  --bg-0: #0b0d12;
-  --bg-1: #141b27;
+  --bg-0: var(--brand-night);
+  --bg-1: var(--brand-ink);
   --bg-2: #1c2433;
   --bg-3: #263146;
   --border: #3a4864;
@@ -12,8 +15,8 @@
   --text-0: #f2f5f9;
   --text-1: #c3ccd9;
   --text-2: #a6b3cc;
-  --accent: #9cafff;
-  --accent-strong: #4756cc;
+  --accent: var(--brand-accent-dark);
+  --accent-strong: var(--brand-accent-light);
   --success: #48dbba;
   --warning: #fbbf24;
   --danger: #ff8898;
@@ -47,7 +50,7 @@
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg-0: #f6f7f9;
+  --bg-0: var(--brand-paper);
   --bg-1: #ffffff;
   --bg-2: #eef1f6;
   --bg-3: #e4e9f2;
@@ -56,8 +59,7 @@
   --text-0: #141a24;
   --text-1: #3d4657;
   --text-2: #53627b;
-  --accent: #3549be;
-  --accent-strong: #3647bb;
+  --accent: var(--brand-accent-light);
   --success: #006957;
   --warning: #8b4b02;
   --danger: #b02146;
@@ -76,6 +78,18 @@
   --tab-selected-border: var(--accent);
   --tab-selected-text: var(--text-0);
   --tab-selected-shadow: none;
+}
+
+@supports (color: color-mix(in srgb, black, white)) {
+  :root {
+    --bg-2: color-mix(in srgb, var(--brand-ink) 88%, #50617b);
+    --bg-3: color-mix(in srgb, var(--brand-ink) 76%, #64738f);
+  }
+
+  [data-theme='light'] {
+    --bg-2: color-mix(in srgb, var(--brand-paper) 94%, var(--brand-blue));
+    --bg-3: color-mix(in srgb, var(--brand-paper) 89%, var(--brand-blue));
+  }
 }
 
 * {
@@ -131,7 +145,7 @@ textarea {
   position: absolute;
   left: -9999px;
   top: 0;
-  background: var(--accent);
+  background: var(--accent-strong);
   color: white;
   padding: 8px 12px;
   border-radius: 0 0 8px 0;
@@ -143,7 +157,15 @@ textarea {
   outline-offset: -2px;
 }
 
-/* Layout */
+/* The notice portal and the sidebar share the same navigation gutter. */
+:root {
+  --sidebar-width: 232px;
+  --sidebar-rail: 64px;
+}
+body:has(.app-shell.sidebar-collapsed) {
+  --sidebar-width: var(--sidebar-rail);
+}
+
 .app-shell {
   display: flex;
   height: 100vh;
@@ -151,7 +173,8 @@ textarea {
 }
 
 .sidebar {
-  width: 232px;
+  width: var(--sidebar-width);
+  overflow-y: auto;
   flex-shrink: 0;
   background: var(--bg-1);
   border-right: 1px solid var(--border-soft);
@@ -213,7 +236,9 @@ textarea {
   flex: none;
   display: grid;
   place-items: center;
-  filter: drop-shadow(0 4px 10px rgba(109, 100, 246, 0.35));
+  filter: drop-shadow(
+    0 4px 10px color-mix(in srgb, var(--brand-violet) 35%, transparent)
+  );
 }
 
 .brand-mark svg {
@@ -291,6 +316,77 @@ textarea {
   font-size: 12px;
   color: var(--text-2);
 }
+.nav-workspace .nav-icon,
+.home-workspace > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.nav-workspace .nav-btn-label {
+  min-width: 0;
+}
+.nav-workspace bdi {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 450;
+}
+.home-workspace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-1));
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-card));
+  border-radius: var(--radius-l);
+}
+.home-workspace > div {
+  flex: 1 1 280px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-workspace .field-hint {
+  display: block;
+  margin: 3px 0 0;
+}
+.home-workspace > details {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-workspace summary {
+  color: var(--accent);
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+  font-size: 13px;
+}
+.pairing-steps {
+  margin: 6px 0;
+  padding-left: 26px;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.pairing-steps li {
+  padding: 5px 8px;
+  border-radius: var(--radius-m);
+}
+.pairing-steps li::marker {
+  font-weight: 750;
+  color: var(--accent);
+}
+.pairing-steps li[aria-current='step'] {
+  color: var(--text-0);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-1));
+}
+#settings-connected {
+  scroll-margin-top: 12px;
+}
 
 .sidebar-extra {
   display: flex;
@@ -299,6 +395,35 @@ textarea {
   padding: 4px 8px;
 }
 
+.wf-activity.status-running,
+.home-workflow[data-status='running'] .home-workflow-last {
+  color: var(--success);
+}
+.wf-activity.status-paused,
+.home-workflow[data-status='paused'] .home-workflow-last {
+  color: var(--warning);
+}
+.wf-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  margin-top: 5px;
+}
+.home-workflow .home-workflow-last .home-dot.status-running,
+.wf-card .wf-activity .home-dot {
+  background: currentColor;
+}
+.home-workflow[data-status='running'] {
+  border-color: color-mix(in srgb, var(--success) 55%, var(--border-card));
+}
+.home-workflow .home-workflow-last {
+  justify-self: start;
+}
+.home-workflow-last .field-hint {
+  color: inherit;
+}
 .main {
   /* The page column's side padding (see .view): the same on every page. */
   --page-gutter: 24px;
@@ -385,8 +510,8 @@ textarea {
 }
 
 .btn-primary {
-  background: linear-gradient(165deg, #5262da, var(--accent-strong));
-  border-color: color-mix(in srgb, var(--accent-strong) 70%, #000);
+  background: var(--brand-action) border-box;
+  border-color: transparent;
   color: #fff;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
@@ -395,12 +520,7 @@ textarea {
 }
 
 .btn-primary:hover {
-  background: linear-gradient(165deg, #4758c6, #3949b8);
-}
-
-[data-theme='light'] .btn-primary {
-  background: linear-gradient(165deg, #4859cc, var(--accent-strong));
-  border-color: var(--accent-strong);
+  background: var(--brand-action-hover) border-box;
 }
 
 .btn-danger {
@@ -1026,7 +1146,7 @@ input[type='radio'] {
 
 /* Collapsible sidebar: icon rail. */
 .app-shell.sidebar-collapsed .sidebar {
-  width: 64px;
+  width: var(--sidebar-rail);
   padding: 16px 8px;
 }
 
@@ -1102,7 +1222,7 @@ input[type='radio'] {
   position: fixed;
   inset: 0;
   background: rgba(5, 8, 14, 0.62);
-  backdrop-filter: blur(3px);
+
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -1311,16 +1431,6 @@ input[type='radio'] {
 }
 .react-flow__edge.edge-connected .react-flow__edge-text {
   font-weight: 700;
-}
-
-select.input {
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238b96a9' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  padding-right: 30px;
-  cursor: pointer;
 }
 
 /* React Flow widgets follow the app theme instead of staying white. */
@@ -1640,7 +1750,7 @@ details[open] > .gen-summary::after {
 }
 .wizard-progress .is-current .wizard-progress-dot {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--brand-action);
   color: #fff;
 }
 .wizard-progress .is-current button {
@@ -1653,6 +1763,17 @@ details[open] > .gen-summary::after {
 @media (max-width: 980px) {
   .wizard-progress li:not(.is-current) .wizard-progress-text {
     display: none;
+  }
+}
+@media (max-width: 700px) {
+  .wizard-progress .wizard-progress-text {
+    display: none;
+  }
+  .wizard-progress button {
+    padding-inline: 2px;
+  }
+  .wizard-progress li:not(:last-child)::after {
+    margin-inline: 2px;
   }
 }
 .wizard-eyebrow {
@@ -1863,7 +1984,7 @@ details[open] > .gen-summary::after {
   color: var(--accent);
 }
 .choice-card[aria-pressed='true'] .choice-card-icon {
-  background: var(--accent);
+  background: var(--brand-action);
   color: #fff;
 }
 .choice-card-text {
@@ -2175,6 +2296,8 @@ details[open] > .gen-summary::after {
 }
 
 .live-dot {
+  display: inline-block;
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 999px;
@@ -2336,7 +2459,7 @@ details[open] > .gen-summary::after {
   max-height: 440px;
   overflow: auto;
   overscroll-behavior: contain;
-  padding-right: 6px;
+  padding-right: 12px;
 }
 
 .report-full {
@@ -2638,29 +2761,12 @@ details[open] > .gen-summary::after {
   gap: 10px;
 }
 .run-step {
-  --step-color: var(--border);
   border: 1px solid var(--border-card);
-  border-left: 4px solid var(--step-color);
+  border-inline-start: 4px solid var(--node-accent, var(--border));
   border-radius: var(--radius-m);
   background: var(--bg-1);
   min-width: 0;
   scroll-margin-top: 16px;
-}
-.run-step.step-succeeded,
-.run-step.step-approved {
-  --step-color: var(--success);
-}
-.run-step.step-failed,
-.run-step.step-rejected {
-  --step-color: var(--danger);
-}
-.run-step.step-running {
-  --step-color: var(--accent);
-}
-.run-step.step-paused,
-.run-step.step-guardPaused,
-.run-step.step-retrying {
-  --step-color: var(--warning);
 }
 .run-step:target {
   box-shadow: 0 0 0 2px var(--accent);
@@ -2687,20 +2793,29 @@ details[open] > .gen-summary::after {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Run step identity follows the workflow node, independent of its result. */
+.timeline-step,
 .step-index {
   display: inline-grid;
   place-items: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: 24px;
+  height: 22px;
   padding: 0 4px;
   border-radius: 999px;
-  border: 2px solid var(--step-color, var(--border));
+  border: 1.5px solid var(--node-accent, var(--border));
   background: var(--bg-1);
   color: var(--text-0);
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+  vertical-align: middle;
+}
+.step-index {
+  min-width: 28px;
+  height: 28px;
+  border-width: 2px;
+  font-size: 12.5px;
 }
 .step-kind {
   font-size: 10.5px;
@@ -2711,6 +2826,22 @@ details[open] > .gen-summary::after {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 2px 8px;
+}
+.timeline-step,
+.step-index,
+.step-kind {
+  background-color: color-mix(
+    in srgb,
+    var(--node-accent, var(--text-2)) 10%,
+    var(--bg-1)
+  );
+  color: color-mix(in srgb, var(--node-accent, var(--text-2)) 78%, var(--text-0));
+}
+.step-kind {
+  border-color: color-mix(in srgb, var(--node-accent, var(--text-2)) 55%, var(--border));
+}
+[data-theme='light'] :is(.timeline-step, .step-index, .step-kind) {
+  color: color-mix(in srgb, var(--node-accent, var(--text-2)) 32%, var(--text-0));
 }
 .run-step-duration {
   margin-left: auto;
@@ -2741,12 +2872,6 @@ details[open] > .gen-summary::after {
 }
 .run-step-body > .run-output + .run-output {
   margin-top: 6px;
-}
-.run-step.step-checked {
-  --step-color: var(--border);
-}
-.run-step.step-correcting {
-  --step-color: var(--warning);
 }
 .status-correcting {
   color: var(--warning);
@@ -3040,35 +3165,7 @@ details[open] > .gen-summary::after {
   width: auto;
 }
 .timeline-step {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  height: 20px;
-  padding: 0 4px;
-  margin-right: 8px;
-  border-radius: 999px;
-  border: 1.5px solid var(--border);
-  color: var(--text-0);
-  font-size: 11px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  vertical-align: middle;
-}
-.timeline-step.step-succeeded,
-.timeline-step.step-approved {
-  border-color: var(--success);
-}
-.timeline-step.step-failed,
-.timeline-step.step-rejected {
-  border-color: var(--danger);
-}
-.timeline-step.step-running {
-  border-color: var(--accent);
-}
-.timeline-step.step-paused,
-.timeline-step.step-guardPaused,
-.timeline-step.step-retrying {
-  border-color: var(--warning);
+  margin-inline-end: 8px;
 }
 
 /* Generator repository context: collapsible grounding section. */
@@ -3633,6 +3730,15 @@ details[open] > .gen-summary::after {
   pointer-events: none;
 }
 
+/* A persistent security notice must leave Settings and the connection
+   shortcut reachable. On phones navigation runs across the top. */
+@media (min-width: 761px) {
+  body:has(.app-shell) .notice-stack {
+    left: calc(var(--sidebar-width) + 16px);
+    width: min(420px, calc(100vw - var(--sidebar-width) - 32px));
+  }
+}
+
 .notice-stack .floating-notice {
   flex-shrink: 0;
   margin: 0;
@@ -3697,7 +3803,9 @@ details[open] > .gen-summary::after {
 .run-timeline {
   margin-bottom: 16px;
 }
-.timeline-rows,
+.timeline-rows {
+  position: relative;
+}
 .recovery-steps {
   position: relative;
   max-height: 420px;
@@ -3711,9 +3819,10 @@ details[open] > .gen-summary::after {
   padding: 6px 0;
 }
 .timeline-row a {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--text-0);
+  text-decoration: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .timeline-track {
   position: relative;
@@ -3725,17 +3834,8 @@ details[open] > .gen-summary::after {
 .timeline-bar {
   position: absolute;
   height: 100%;
-  background: var(--accent);
+  background: var(--node-accent, var(--text-2));
   border-radius: 3px;
-}
-.timeline-bar.status-failed {
-  background: var(--danger);
-}
-.timeline-bar.status-paused {
-  background: var(--warning);
-}
-.timeline-bar.status-cancelled {
-  background: var(--text-2);
 }
 .fixture-editor {
   width: 100%;
@@ -3754,7 +3854,22 @@ details[open] > .gen-summary::after {
   }
 }
 
-/* One viewport owns live output scrolling, including formatted/raw content. */
+/* Run details owns vertical scrolling. Let long live logs keep their
+   follow-tail viewport, with scroll chaining at both boundaries. */
+.run-details :is(.report-preview, .step-fact-detail, .feedback-text),
+.run-details .run-step .md-body,
+.run-details [aria-label='Review findings'] .md-body {
+  max-height: none;
+  overflow: visible;
+}
+.run-details .run-output-scroll {
+  overscroll-behavior-y: auto;
+}
+.run-details .md-body pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .run-output-scroll {
   max-height: 320px;
   overflow: auto;
@@ -3862,6 +3977,7 @@ details[open] > .gen-summary::after {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding: 4px;
+  padding-inline-end: 10px;
 }
 /* No run picked yet: a centred invitation instead of a lone line of text. */
 .run-details-empty {
@@ -5313,6 +5429,7 @@ details[open] > .gen-summary::after {
 }
 .agent-entry-top {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 14px;
 }
@@ -5907,11 +6024,19 @@ details[open] > .gen-summary::after {
   min-width: 0;
 }
 
-/* Keep two complete, short first tasks in sight above the catalog. */
+/* Offer quick starts and a blank workflow above the catalog. */
+.template-ideas {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 12px;
+}
 .template-quick {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 278px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 238px), 1fr));
   margin: 18px 0 22px;
 }
 .btn.template-quick-item {
@@ -6305,6 +6430,7 @@ details[open] > .gen-summary::after {
   margin-left: auto;
 }
 .home-examples {
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -6381,7 +6507,7 @@ details[open] > .gen-summary::after {
   background: linear-gradient(90deg, var(--accent), #a855f7);
 }
 
-/* At a glance: four figures, each opening where it comes from. */
+/* At a glance: five figures, each opening where it comes from. */
 .home-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
@@ -7010,7 +7136,7 @@ details[open] > .gen-summary::after {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
-    'name run'
+    'name name'
     'meta run'
     'last run';
   align-items: center;
@@ -7022,11 +7148,40 @@ details[open] > .gen-summary::after {
   box-shadow: var(--shadow-s);
   transition: border-color 0.15s ease;
 }
-.home-workflow:hover {
+.home-workflow:hover,
+.home-workflow:focus-within {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border-card));
 }
-.home-workflow-name {
+.home-workflow-open {
   grid-area: name;
+  min-width: 0;
+}
+.home-preview {
+  display: block;
+  width: 100%;
+  height: 80px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-m);
+  background: radial-gradient(var(--border) 1px, transparent 1px) center / 12px 12px
+    var(--bg-2);
+}
+.home-preview path {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+}
+.home-preview rect {
+  stroke: currentColor;
+  stroke-width: 1.5;
+  fill: var(--bg-1);
+}
+.home-preview text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-size: 11px;
+  fill: currentColor;
+}
+.home-workflow-name {
   font-weight: 650;
 }
 .home-workflow > .field-hint {
@@ -8001,7 +8156,7 @@ details[open] > .gen-summary::after {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: linear-gradient(135deg, var(--accent), #a78bfa);
+  background: var(--brand-action);
   color: #fff;
   box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent);
   animation: badge-glow 2.8s ease-in-out infinite;
@@ -8233,10 +8388,9 @@ details[open] > .gen-summary::after {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
-.activity-row a:hover,
-.activity-row a:focus-visible {
+:is(.activity-row, .timeline-row) a:is(:hover, :focus-visible) {
   color: var(--accent);
-  text-decoration: underline;
+  text-decoration: none;
 }
 .activity-row .timeline-step {
   flex-shrink: 0;
@@ -8441,5 +8595,576 @@ details[open] > .gen-summary::after {
 @media (max-width: 640px) {
   .draft-binding {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Overlay scrollbars float above the final characters. Give the scroll
+   owner a gap without compounding the surrounding form or modal padding. */
+.recovery-steps,
+.run-output-scroll,
+.feedback-text,
+.report-full,
+.connector-list,
+.mcp-tools-list,
+.mcp-tool-full,
+.gen-full,
+.watcher-result {
+  padding-inline-end: 12px;
+  scrollbar-gutter: stable;
+}
+.draft-checks .preview-checklist {
+  padding-right: 12px;
+  scrollbar-gutter: stable;
+}
+.run-details,
+.palette-list,
+.mcp-preset-grid {
+  padding-inline-end: 12px;
+}
+textarea.textarea,
+.json-input {
+  padding-inline-end: 16px;
+}
+.modal-body,
+.wf-list,
+.inspector,
+.run-details {
+  scroll-padding-inline-end: 16px;
+}
+.connected-workspace {
+  overflow-wrap: anywhere;
+}
+.connected-workspace h3 {
+  font-size: 14px;
+  margin: 16px 0 4px;
+}
+.connected-workspace .settings-row :is(.input, .select) {
+  flex: 1;
+  min-width: 180px;
+}
+.workspace-code {
+  letter-spacing: 0.13em;
+  font-weight: 650;
+  font-size: 18px;
+  color: var(--accent);
+}
+.workspace-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.workspace-item span {
+  flex: 1;
+  min-width: 180px;
+}
+.workspace-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.workspace-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+}
+.workspace-outline {
+  background: var(--bg-0);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  padding: 14px;
+  margin: 12px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workspace-outline h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.workspace-outline pre {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.settings-card.connected-workspace {
+  container-type: inline-size;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.connected-workspace .section-title {
+  font-size: 17px;
+}
+.workspace-overview,
+.workspace-account,
+.access-row,
+.sync-summary li,
+.access-settings h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.workspace-overview {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+}
+.workspace-identity {
+  flex: 1 1 310px;
+  min-width: 0;
+}
+.workspace-account {
+  margin: 0 0 5px;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-weight: 600;
+}
+.workspace-account span {
+  font-size: 13px;
+  color: var(--text-2);
+  font-weight: 400;
+}
+.workspace-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  gap: 14px;
+}
+.connected-workspace .access-settings {
+  align-content: start;
+  gap: 16px;
+  padding: 18px;
+  background: color-mix(in srgb, var(--bg-2) 56%, var(--bg-1));
+}
+.connected-workspace .access-settings h3 {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  font-size: 15px;
+}
+.access-settings h3 svg {
+  color: var(--accent);
+  width: 19px;
+  height: 19px;
+}
+.access-settings .settings-row {
+  justify-content: space-between;
+  margin: 0;
+}
+.access-settings .settings-row > :is(div, p) {
+  flex: 1 1 235px;
+  min-width: 0;
+}
+.access-settings .field-hint,
+.workspace-overview .field-hint {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.access-settings .field-hint {
+  margin-top: 5px;
+}
+.access-settings .access-row[data-enabled] > div > :is(b, strong)::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 100%;
+  background: var(--text-2);
+  margin-right: 7px;
+}
+.access-settings .access-row[data-enabled='true'] > div > :is(b, strong)::before {
+  background: var(--success);
+}
+.access-settings > .access-row,
+.browser-list,
+.browser-grants > .access-row + .access-row {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 14px;
+}
+.browser-list .settings-row {
+  margin-top: 12px;
+}
+.workspace-group.sharing-settings {
+  gap: 16px;
+}
+.sharing-settings .sync-summary {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 9px;
+  color: var(--text-1);
+  font-size: 13px;
+}
+.sync-summary svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--success);
+}
+.sync-summary [data-paused='true'] svg {
+  color: var(--text-2);
+}
+.connected-workspace > details {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 12px;
+}
+.connected-workspace > details > summary {
+  color: var(--text-1);
+}
+@container (max-width:520px) {
+  .connected-workspace .connection-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .connected-workspace .access-settings {
+    padding: 14px;
+  }
+  .connected-workspace .access-row > .btn {
+    width: 100%;
+  }
+  .workspace-account span {
+    width: 100%;
+  }
+}
+.sync-options {
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.sync-options legend {
+  font-weight: 650;
+}
+.sync-options .workspace-choice {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  align-items: center;
+  margin: 10px 0;
+  cursor: pointer;
+}
+.sync-options input {
+  width: auto;
+  flex: none;
+  accent-color: var(--accent);
+}
+.sync-workflows {
+  max-height: 210px;
+  overflow: auto;
+  padding: 0 10px;
+}
+.workspace-group {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  min-width: 0;
+}
+.workspace-group > fieldset {
+  width: 100%;
+}
+.connected-workspace h3 {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 14px;
+  width: 100%;
+}
+
+.connected-workspace .settings-row {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.connected-workspace .settings-row :is(.input, .select) {
+  min-width: min(100%, 180px);
+}
+.connected-workspace .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+.connected-workspace details,
+.workspace-access {
+  width: 100%;
+  min-width: 0;
+}
+.connected-workspace summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.connected-workspace details[open] > :not(summary),
+.setup-recovery {
+  margin-block: 12px 0;
+}
+.workspace-access {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  background: var(--bg-1);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  padding: 16px;
+}
+.workspace-access > .btn {
+  justify-self: start;
+}
+.workspace-access .workspace-item {
+  padding: 0 0 14px;
+}
+.workspace-access small {
+  display: block;
+  color: var(--text-2);
+  margin-top: 6px;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.connected-workspace .workspace-choice {
+  cursor: pointer;
+  line-height: 1.5;
+}
+.connected-workspace .workspace-choice input {
+  flex: none;
+  accent-color: var(--accent);
+}
+.connected-workspace .workspace-group > :is(label, p) {
+  margin: 0;
+}
+.connected-workspace .workspace-choice .workspace-code {
+  display: block;
+  letter-spacing: 0.06em;
+}
+.setup-recovery code {
+  flex: 1 1 230px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connected-workspace > p,
+.connected-workspace .sync-options > p {
+  margin: 0;
+  line-height: 1.5;
+}
+.connected-workspace .sync-options > details {
+  margin-block: 10px;
+}
+.connected-workspace .sync-workflows {
+  padding-inline: 0 10px;
+}
+.connected-workspace .workspace-access .workspace-choice {
+  align-items: flex-start;
+}
+.connected-workspace .workspace-access .workspace-choice input {
+  margin-top: 2px;
+}
+
+.browser-grants {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.browser-grants .settings-row {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.browser-grants .settings-row > div {
+  flex: 1 1 260px;
+}
+
+.paired-folder {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  max-height: 45vh;
+  overflow: auto;
+}
+.paired-folder button {
+  justify-content: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.device-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.device-manager > * {
+  flex-shrink: 0;
+}
+.device-manager label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 8px;
+}
+.device-manager summary {
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .app-shell {
+    height: 100dvh;
+    flex-direction: column;
+    --page-gutter: 12px;
+  }
+  .app-shell .sidebar,
+  .app-shell.sidebar-collapsed .sidebar {
+    width: 100%;
+    padding: 5px 6px;
+    flex-direction: row;
+    gap: 2px;
+    overflow: auto;
+    border: 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  /* Keep the logo's SVG definitions available to the General view. */
+  .app-shell .sidebar .sidebar-header {
+    position: absolute;
+    width: 0;
+    height: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .sidebar :is(.sidebar-toggle, .sidebar-foot, .nav-search, .nav-live, .nav-badge),
+  .sidebar .nav-btn .nav-btn-label {
+    display: none;
+  }
+  .sidebar .nav-btn,
+  .app-shell.sidebar-collapsed .sidebar .nav-btn {
+    flex: 1 0 36px;
+    padding: 9px 4px;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    justify-content: center;
+    min-height: 40px;
+  }
+  .sidebar .nav-btn.active::before {
+    display: none;
+  }
+  .app-shell .main {
+    min-height: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+  .app-shell .topbar,
+  .settings-section-head {
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    height: auto;
+    gap: 8px;
+    padding: 9px 12px;
+  }
+  .topbar :is(.subtitle, .topbar-sub),
+  .settings-section-copy .field-hint {
+    display: none;
+  }
+  .settings-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    flex-shrink: 0;
+    scroll-padding: 10px;
+  }
+  .settings-tab {
+    flex-shrink: 0;
+    min-height: 38px;
+  }
+  .app-shell :is(.settings-view, .view) {
+    padding: 12px;
+  }
+  .app-shell
+    :is(
+      .settings-card,
+      .settings-about,
+      .tool-card,
+      .settings-updates,
+      .home-workspace,
+      .settings-card-head,
+      .settings-row,
+      .row,
+      .topbar-actions,
+      .settings-section-copy
+    ) {
+    min-width: 0;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .app-shell
+    :is(
+      .tool-grid,
+      .usage-cards,
+      .memory-layout,
+      .playbook-intro,
+      .settings-about,
+      .agents-grid,
+      .home-grid
+    ) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell :is(.settings-card, .settings-about, .tool-card, .settings-updates) {
+    padding: 12px;
+  }
+  .app-shell :is(input, select, textarea),
+  .modal-body :is(input, select, textarea) {
+    max-width: 100%;
+    min-width: 0;
+    font-size: 16px;
+  }
+  .app-shell .btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .modal-body {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell .workflows-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(310px, 1fr) auto;
+    overflow: auto;
+    padding: 0;
+  }
+  .workflows-layout .wf-list {
+    flex-direction: row;
+    padding: 8px;
+    border-bottom: 1px solid var(--border-soft);
+    overflow-x: auto;
+  }
+  .workflows-layout .wf-card {
+    flex: 0 0 min(75%, 240px);
+    min-width: 0;
+  }
+  .workflows-layout .inspector {
+    display: block;
+    max-height: 40dvh;
+    border-top: 1px solid var(--border-soft);
+  }
+  .canvas-wrap .canvas-toolbar {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 6px;
+  }
+  .canvas-toolbar > * {
+    flex-shrink: 0;
+  }
+  .canvas-toolbar > .field-hint,
+  .canvas-wrap .react-flow__minimap {
+    display: none;
+  }
+  .setup-check-item {
+    overflow-wrap: anywhere;
+  }
+  .settings-facts dd {
+    overflow-wrap: anywhere;
+    min-width: 0;
   }
 }

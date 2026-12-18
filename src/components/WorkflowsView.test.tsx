@@ -1614,3 +1614,61 @@ it('keeps the request during a six-minute silent wait, cancellation and retry', 
     vi.useRealTimers();
   }
 });
+
+it('labels live workflows by ID even with matching names and removes a stale badge', () => {
+  __setMockBackendForTests();
+  const definition = createEmptyWorkflow('Same name');
+  const startedAt = new Date().toISOString();
+  const workflow = {
+    id: definition.id,
+    name: definition.name,
+    definition,
+    createdAt: startedAt,
+    updatedAt: startedAt,
+  };
+  const live = {
+    id: 'active',
+    workflowId: workflow.id,
+    startedAt,
+    status: 'running',
+  } as const;
+  useAppStore.setState({
+    workflows: [workflow, { ...workflow, id: 'other' }],
+    activeWorkflowId: null,
+    overlayRunId: null,
+    overlayWorkflow: null,
+    runs: [{ id: 'recent', workflowId: 'other', startedAt, status: 'paused' }],
+    activeRuns: [live, { ...live, id: 'second' }],
+  });
+  render(<WorkflowsView />);
+  const list = within(screen.getByLabelText('Workflow list'));
+  expect(list.getByRole('button', { name: /Same name Running \+1/ })).toBeInTheDocument();
+  expect(list.getByRole('button', { name: /Same name Paused/ })).toBeInTheDocument();
+  act(() => {
+    useAppStore.setState({ activeRuns: [], runs: [] });
+  });
+  expect(list.queryByText(/Running|Paused/)).toBeNull();
+});
+
+it('starts an input-free workflow once with one click and keeps options in More', async () => {
+  const backend = __setMockBackendForTests();
+  const item = await backend.saveWorkflow(createEmptyWorkflow('Ready to start'));
+  useAppStore.setState({
+    workflows: [item],
+    activeWorkflowId: item.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    pendingIntent: null,
+  });
+  const run = vi.spyOn(backend, 'runWorkflow');
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '▶ Run' }));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  expect(run).toHaveBeenCalledWith(item.id, {}, {});
+  expect(screen.queryByRole('dialog', { name: /Start run/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  expect(screen.getByRole('menuitem', { name: 'Run options…' })).toBeVisible();
+});

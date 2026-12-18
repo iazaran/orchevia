@@ -1,9 +1,11 @@
+import { WorkspaceLoader } from './WorkspaceLoader';
 import { RunTimeline } from './RunTimeline';
+import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
 import { resultMetadata, type SpendPause, type UsagePause } from '../lib/run-controls';
 import { playbookField, successfulCommand } from '../lib/memory';
-import type { Workflow } from '../lib/workflow';
+import { NODE_KIND_META, type Workflow } from '../lib/workflow';
 import {
   useCallback,
   useEffect,
@@ -12,7 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
 import { isMarkdown } from '../lib/markdown';
 import { formatTime } from '../lib/time';
@@ -156,7 +158,6 @@ function RunFacts({
   results,
   workflow,
   countingWorkflow,
-  workflowLoaded,
   now,
 }: {
   run: StoredRun;
@@ -164,8 +165,6 @@ function RunFacts({
   workflow: Workflow | null;
   /** The workflow when it describes every recorded step; the bar counts by it. */
   countingWorkflow: Workflow | null;
-  /** False while the run's saved workflow is still on its way. */
-  workflowLoaded: boolean;
   now: number;
 }): React.JSX.Element {
   const setView = useAppStore((s) => s.setView);
@@ -216,18 +215,13 @@ function RunFacts({
       )}
       <div>
         <dt>Steps</dt>
-        {workflowLoaded ? (
-          <dd>
-            {String(counts.total)}
-            {counts.skipped > 0 && <> · {String(counts.skipped)} skipped</>}
-            {counts.failed > 0 && <> · {String(counts.failed)} failed</>}
-            {counts.rejected > 0 && <> · {String(counts.rejected)} rejected</>}
-            {counts.cancelled > 0 && <> · {String(counts.cancelled)} cancelled</>}
-          </dd>
-        ) : (
-          // Counted once the saved workflow arrives, so the number never jumps.
-          <dd aria-busy="true">…</dd>
-        )}
+        <dd>
+          {String(counts.total)}
+          {counts.skipped > 0 && <> · {String(counts.skipped)} skipped</>}
+          {counts.failed > 0 && <> · {String(counts.failed)} failed</>}
+          {counts.rejected > 0 && <> · {String(counts.rejected)} rejected</>}
+          {counts.cancelled > 0 && <> · {String(counts.cancelled)} cancelled</>}
+        </dd>
       </div>
       <div>
         <dt>Agent attempts</dt>
@@ -711,6 +705,21 @@ export function RunsView(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
 
   const activeRun = runs.find((r) => r.id === activeRunId) ?? null;
+  const [unavailable, setUnavailable] = useState<string | null>(null);
+  const openDetails = async (id: string): Promise<void> => {
+    try {
+      await selectRun(id);
+    } catch (err: unknown) {
+      if (mounted.current && useAppStore.getState().activeRunId === id) {
+        setUnavailable(id);
+        setActionError(errorMessage(err));
+      }
+    }
+  };
+  const detailsReady =
+    activeRun !== null &&
+    snapshot?.runId === activeRun.id &&
+    runResults[activeRun.id] !== undefined;
   const results = activeRunId !== null ? (runResults[activeRunId] ?? []) : [];
   // The sidebar can refresh the run list before the detail poll fetches the
   // last steps. An earlier command's output is not the completed report.
@@ -861,7 +870,10 @@ export function RunsView(): React.JSX.Element {
         if (options?.poll === true && settled) return;
         await selectRun(selected);
       } catch (error: unknown) {
-        if (mounted.current) setActionError(errorMessage(error));
+        if (mounted.current) {
+          setUnavailable(useAppStore.getState().activeRunId);
+          setActionError(errorMessage(error));
+        }
       } finally {
         refreshBusy.current = false;
       }
@@ -881,18 +893,35 @@ export function RunsView(): React.JSX.Element {
   // Keep one timer, independent of changes to result/list object identities.
   // While nothing runs it still checks now and then, so a run a schedule or
   // watcher starts appears without pressing Refresh.
+  const [slowUpdates, setSlowUpdates] = useState(false);
   const pollFrequently =
     (updatingFinalSteps && (resultStatus === 'running' || resultStatus === 'paused')) ||
     runs.some((r) => r.status === 'running' || r.status === 'paused');
   useEffect(() => {
+    let refreshed = 0;
     const timer = setInterval(
       () => {
+        const browser = pairedBrowser();
+        const delay = browser?.refreshDelayMs?.() ?? 0;
+        if (browser) setSlowUpdates(delay >= 60000);
+        if (browser && (document.hidden || Date.now() - refreshed < delay)) return;
+        refreshed = Date.now();
         setNow(Date.now());
         void refreshRunData({ poll: true });
       },
       pollFrequently ? 1500 : 10_000,
     );
-    return () => clearInterval(timer);
+    const resume = (): void => {
+      if (document.hidden || !pairedBrowser()) return;
+      refreshed = Date.now();
+      setNow(refreshed);
+      void refreshRunData({ poll: true });
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
   }, [pollFrequently, refreshRunData]);
 
   const actOnRun = async (
@@ -1229,6 +1258,11 @@ export function RunsView(): React.JSX.Element {
         </div>
       </div>
       <div className="view runs-view">
+        {slowUpdates && (
+          <p className="field-hint" role="status">
+            Automatic updates are slower. Choose Refresh for the latest steps.
+          </p>
+        )}
         {memoryMessage && (
           <Notice eventId={memoryMessageEvent} onDismiss={() => setMemoryMessage(null)}>
             {memoryMessage}
@@ -1271,7 +1305,7 @@ export function RunsView(): React.JSX.Element {
                   className={`run-row${run.id === activeRunId ? ' selected' : ''}`}
                   aria-current={run.id === activeRunId ? 'true' : undefined}
                   style={{ paddingRight: 44 }}
-                  onClick={() => void selectRun(run.id)}
+                  onClick={() => void openDetails(run.id)}
                   title={run.id}
                 >
                   <span className="run-row-body">
@@ -1288,10 +1322,7 @@ export function RunsView(): React.JSX.Element {
                           <span className="status-pill status-asking">Questions</span>
                         )}
                       {(run.status === 'running' || run.status === 'paused') && (
-                        <span className="live-badge" aria-label="Live run">
-                          <span className="live-dot" aria-hidden="true" />
-                          LIVE
-                        </span>
+                        <LiveBadge />
                       )}
                     </span>
                     <span
@@ -1350,14 +1381,23 @@ export function RunsView(): React.JSX.Element {
                   className="btn btn-primary"
                   onClick={() => {
                     const latest = runs[0];
-                    if (latest !== undefined) void selectRun(latest.id);
+                    if (latest !== undefined) void openDetails(latest.id);
                   }}
                 >
                   Open the latest run
                 </button>
               </div>
             )}
-            {activeRun !== null && (
+            {activeRun !== null &&
+              !detailsReady &&
+              (unavailable === activeRun.id && runResults[activeRun.id] === undefined ? (
+                <button className="btn" onClick={() => void openDetails(activeRun.id)}>
+                  Retry loading steps
+                </button>
+              ) : (
+                <WorkspaceLoader>Loading run details…</WorkspaceLoader>
+              ))}
+            {activeRun !== null && detailsReady && (
               <section className="run-detail">
                 <header className="run-header">
                   <div className="run-header-title">
@@ -1365,6 +1405,8 @@ export function RunsView(): React.JSX.Element {
                     <span className={`status-pill status-${activeRun.status}`}>
                       {activeRun.status}
                     </span>
+                    {(activeRun.status === 'running' ||
+                      activeRun.status === 'paused') && <LiveBadge />}
                     {activeRun.execution?.options.dryRun && (
                       <span className="status-pill status-paused">DRY RUN</span>
                     )}
@@ -1375,7 +1417,6 @@ export function RunsView(): React.JSX.Element {
                     results={results}
                     workflow={runWorkflow}
                     countingWorkflow={countingWorkflow}
-                    workflowLoaded={snapshot?.runId === activeRun.id}
                     now={now}
                   />
                   {updatingFinalSteps && (
@@ -1582,7 +1623,6 @@ export function RunsView(): React.JSX.Element {
                   // Wait for the run's workflow: without it a branch decision
                   // cannot be told apart from a real report.
                   if (
-                    snapshot?.runId !== activeRunId ||
                     snapshot.failed === true ||
                     (report === undefined && failedRow === undefined)
                   )
@@ -1853,6 +1893,7 @@ export function RunsView(): React.JSX.Element {
                         : null,
                     ].filter((item): item is string => item !== null && item !== '');
                     const workflowNode = nodesById.get(r.nodeId);
+                    const nodeMeta = workflowNode && NODE_KIND_META[workflowNode.type];
                     const summary = summarizeStep(r, workflowNode, {
                       results,
                       inputs: activeRun.inputs ?? {},
@@ -1932,6 +1973,7 @@ export function RunsView(): React.JSX.Element {
                         id={`run-result-${String(r.id)}`}
                         key={r.id}
                         className={`run-step step-${shownStatus}`}
+                        style={{ ['--node-accent' as string]: nodeMeta?.accent }}
                       >
                         <div className="run-step-head">
                           <span
@@ -1962,7 +2004,9 @@ export function RunsView(): React.JSX.Element {
                             </span>
                           )}
                           {node !== null && (
-                            <span className="step-kind">{node.type}</span>
+                            <span className="step-kind" title={nodeMeta?.label}>
+                              {node.type}
+                            </span>
                           )}
                           {summary.labels.map((label) => (
                             <span key={label} className="step-label">

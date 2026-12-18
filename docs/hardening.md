@@ -76,11 +76,14 @@ by hand, so keep a backup of it and its password.
 
 ## Release checklist (maintainers)
 
-1. All versions `0.x.y` in sync: `package.json`, `src-tauri/tauri.conf.json`,
+1. All versions `x.y.z` in sync: `package.json`, `src-tauri/tauri.conf.json`,
    `src-tauri/Cargo.toml`, `crates/core/Cargo.toml`.
-2. `CHANGELOG.md`: move `Unreleased` items under the release header.
+2. Move changes to `## [x.y.z] - Unreleased` in `CHANGELOG.md` during testing.
+   Once approved, replace `Unreleased` on that line with the release date
+   (`YYYY-MM-DD`), update the comparison links and run
+   `pnpm version:check vx.y.z`. The tag check refuses an undated candidate.
 3. `pnpm check`, `cargo test -p orchevia-core`, clippy/fmt clean.
-4. Tag `v0.x.y` → release workflow validates, builds Linux/macOS artifacts,
+4. Tag `vx.y.z` → release workflow validates, builds Linux/macOS artifacts,
    refuses a macOS app not signed as a whole bundle
    (`scripts/verify-macos-app.sh`), writes SHA256SUMS, publishes with the
    macOS first-launch notice.

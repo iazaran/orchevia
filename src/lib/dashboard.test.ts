@@ -5,6 +5,7 @@ import {
   formatSpan,
   localDay,
   mergeActiveRuns,
+  workflowHighlights,
   monthToDateFilter,
   upcomingAutomations,
   weekDelta,
@@ -298,5 +299,25 @@ describe('helpers', () => {
     expect(formatSpan(2 * HOUR)).toBe('2h');
     expect(formatSpan(2 * HOUR + 16 * 60_000)).toBe('2h 16m');
     expect(formatSpan(Number.NaN)).toBe('0m');
+  });
+});
+
+it('prefers running and paused runs by workflow ID before a more recent completion', () => {
+  const recent = [
+    run('done', 'succeeded', 1000, 500, 'w'),
+    run('stopped', 'failed', 1000, 100, 'v'),
+  ];
+  const older = [
+    run('old', 'running', 5000, undefined, 'w'),
+    run('live', 'running', 4000, undefined, 'w'),
+    run('paused', 'paused', 3000, undefined, 'v'),
+    run('done', 'running', 9000, undefined, 'w'),
+  ];
+  const highlights = workflowHighlights(mergeActiveRuns(recent, older));
+  expect(highlights.get('w')).toMatchObject({ run: { id: 'live' }, activeCount: 2 });
+  expect(highlights.get('v')).toMatchObject({ run: { id: 'paused' }, activeCount: 1 });
+  expect(workflowHighlights(recent).get('w')).toMatchObject({
+    run: { id: 'done' },
+    activeCount: 0,
   });
 });

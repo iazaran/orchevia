@@ -203,6 +203,29 @@ export function mergeActiveRuns(runs: StoredRun[], activeRuns: StoredRun[]): Sto
   return older.length === 0 ? runs : [...runs, ...older];
 }
 
+export function runPriority(run: StoredRun | undefined): number {
+  return run?.status === 'running' ? 2 : run?.status === 'paused' ? 1 : 0;
+}
+
+// Recent and older active runs are merged before calling this. Keep work
+// in progress ahead of a later finish, even when two runs share a workflow.
+export function workflowHighlights(
+  runs: StoredRun[],
+): Map<string, { run: StoredRun; activeCount: number }> {
+  const highlights = new Map<string, { run: StoredRun; activeCount: number }>();
+  for (const run of runs) {
+    const current = highlights.get(run.workflowId);
+    const activeCount = (current?.activeCount ?? 0) + Number(runPriority(run) > 0);
+    const replace =
+      current === undefined ||
+      runPriority(run) > runPriority(current.run) ||
+      (runPriority(run) === runPriority(current.run) &&
+        run.startedAt > current.run.startedAt);
+    highlights.set(run.workflowId, { run: replace ? run : current.run, activeCount });
+  }
+  return highlights;
+}
+
 export type AttentionItem =
   | { kind: 'waiting'; run: StoredRun }
   | { kind: 'failed'; run: StoredRun }

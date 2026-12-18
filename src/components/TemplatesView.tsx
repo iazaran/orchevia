@@ -86,7 +86,6 @@ function categoryTone(category: string): string {
 
 export function TemplatesView(): React.JSX.Element {
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
-  const starter = builtinTemplates.find((template) => template.id === STARTER_TEMPLATE);
   const domain = useAppStore((s) => s.templateDomain);
   const setDomain = useAppStore((s) => s.setTemplateDomain);
   const tools = useAppStore((s) => s.tools);
@@ -622,7 +621,7 @@ export function TemplatesView(): React.JSX.Element {
             id="template-search"
             className="input template-search"
             type="search"
-            placeholder="Search templates (blog, video, review, research…)"
+            placeholder="Search templates (review, bug, video, research…)"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -651,40 +650,62 @@ export function TemplatesView(): React.JSX.Element {
             })}
           </div>
         </div>
-        {domain === 'all' && query.trim() === '' && starter && (
+        <div className="template-ideas">
+          <p className="field-hint">
+            These are starting points. Build your own workflow for any field.
+          </p>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              useAppStore.getState().setPendingIntent({ kind: 'new' });
+              setView('workflows');
+            }}
+          >
+            <Icon name="plus" size={14} /> Start from scratch
+          </button>
+        </div>
+        {domain === 'all' && query.trim() === '' && (
           <div className="template-quick" role="group" aria-label="Quick start">
-            {[starter, builtinTemplates.find((t) => t.id === 'quick-follow-up')].map(
-              (t) =>
-                t && (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className="btn template-quick-item"
-                    onClick={() => openUse(t, true)}
-                  >
-                    <Icon name={t === starter ? 'play' : 'sparkle'} size={18} />
-                    <span>
-                      <strong>{t.name}</strong>
-                      <small>
-                        {t === starter
-                          ? 'Local approval demo · No AI needed'
-                          : 'Paste notes · One AI helper'}
-                      </small>
-                    </span>
-                    <Icon name="arrowRight" size={16} />
-                  </button>
-                ),
-            )}
+            {(
+              [
+                ['review-pr', 'code', 'Compare two code reviews'],
+                ['investigate-bug', 'search', 'Reproduce, test and fix'],
+                [STARTER_TEMPLATE, 'play', 'Local approval demo · No AI needed'],
+                ['quick-follow-up', 'sparkle', 'Paste notes · One AI helper'],
+              ] as const
+            ).map(([id, icon, hint]) => {
+              const template = builtinTemplates.find((t) => t.id === id);
+              if (!template) return null;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="btn template-quick-item"
+                  onClick={() => openUse(template, true)}
+                >
+                  <Icon name={icon} size={18} />
+                  <span>
+                    <strong>{template.name}</strong>
+                    <small>{hint}</small>
+                  </span>
+                  <Icon name="arrowRight" size={16} />
+                </button>
+              );
+            })}
           </div>
         )}
         {(() => {
           const shown = (t: WorkflowTemplate): boolean =>
             (domain === 'all' || templateDomain(t.category) === domain) &&
             matchesTemplateSearch(t, query);
-          const builtins = [
-            ...(starter === undefined ? [] : [starter]),
-            ...builtinTemplates.filter((t) => t.id !== STARTER_TEMPLATE),
-          ].filter(shown);
+          const builtins = builtinTemplates
+            .filter(shown)
+            .sort(
+              (a, b) =>
+                Number(templateDomain(b.category) === 'software') -
+                Number(templateDomain(a.category) === 'software'),
+            );
           const mine = userTemplates.filter(shown);
           const grouped = domain === 'all' && query.trim() === '';
           return (

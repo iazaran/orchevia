@@ -113,6 +113,7 @@ jobs:
         id: package
         shell: bash
         env:
+          ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
           RELEASE_BUNDLES: ${{ matrix.bundles }}
           MACOS_NOTARIZE: ${{ needs.validate.outputs.macos_notarize }}
           RELEASE_TARGET: ${{ matrix.target }}
@@ -197,6 +198,7 @@ jobs:
         timeout-minutes: 10
         run: |
           command -v Xvfb >/dev/null || sudo apt-get install -y --no-install-recommends xvfb
+          command -v dbus-run-session >/dev/null || sudo apt-get install -y --no-install-recommends dbus
           bash scripts/verify-linux-app.sh target/release/bundle
       - name: Stage artifacts
         env:

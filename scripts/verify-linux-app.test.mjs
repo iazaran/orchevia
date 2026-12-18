@@ -20,7 +20,7 @@ const tool = (path, body) =>
   writeFileSync(path, `#!/bin/bash\n${body}\n`, { mode: 0o755 });
 
 // Fixture: a Tauri bundle folder whose .deb and AppImage hold fake apps, with
-// stand-ins for Xvfb and dpkg-deb. The apps run with a cleared environment, so
+// stand-ins for Xvfb, D-Bus and dpkg-deb. The apps run with a cleared environment, so
 // they report to files named in their own text.
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'orchevia-linux-'));
@@ -35,6 +35,13 @@ function fixture() {
 if [ "$FAKE_XVFB" = fails ]; then echo 'Fatal server error: no screens' >&2; exit 1; fi
 echo 99 >&3
 exec sleep 30`,
+  );
+  tool(
+    join(bin, 'dbus-run-session'),
+    `[ "$1" = -- ] || exit 2
+shift
+export DBUS_SESSION_BUS_ADDRESS=unix:path="$TMPDIR/fixture-bus"
+exec "$@"`,
   );
   tool(
     join(bin, 'dpkg-deb'),
@@ -97,6 +104,7 @@ data="$HOME/.local/share/dev.orchevia.app"`;
         HOME: home,
         TMPDIR: temp,
         XDG_DATA_HOME: join(home, 'xdg-data'),
+        DBUS_SESSION_BUS_ADDRESS: 'unix:path=/do-not-inherit',
         FAKE_LOG: join(dir, 'commands'),
         VERIFY_SETTLE_SECONDS: '1',
         VERIFY_STARTUP_SECONDS: '2',
@@ -156,9 +164,10 @@ test('launches the .deb and the AppImage in isolation and stops them', linux, ()
     assert.match(commands(), /^dpkg-deb -x .*Orchevia_0\.1\.24_amd64\.deb /m);
     for (const name of ['deb', 'appimage']) {
       const env = read(`${name}.env`);
-      // A cleared environment: an empty home folder and its own display only.
+      // Each app gets its own home, display and bus, outside the user's session.
       assert.match(env, /^DISPLAY=:99$/m);
-      assert.doesNotMatch(env, /^(XDG_DATA_HOME|FAKE_LOG|DBUS_SESSION_BUS_ADDRESS)=/m);
+      assert.doesNotMatch(env, /^(XDG_DATA_HOME|FAKE_LOG)=|do-not-inherit/m);
+      assert.match(env, /^DBUS_SESSION_BUS_ADDRESS=unix:path=.*fixture-bus$/m);
       const appHome = /^HOME=(.*)$/m.exec(env)?.[1] ?? '';
       assert.notEqual(appHome, home);
       assert.ok(appHome.startsWith(join(dir, 'tmp')), appHome);

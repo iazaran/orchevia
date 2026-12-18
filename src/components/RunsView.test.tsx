@@ -6,6 +6,7 @@ import { createDefaultProfile } from '../lib/agents';
 import { useAppStore } from '../store';
 import type { GroupedFinding } from '../lib/scheduler';
 import type { RunStatus, StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
+import { NODE_KIND_META } from '../lib/workflow';
 import { RunsView } from './RunsView';
 import { emptyUsageSummary } from '../lib/usage';
 
@@ -45,7 +46,7 @@ it('opens finished runs on the canvas through exact snapshot navigation', async 
   expect(details).toHaveAttribute('tabindex', '0');
   expect(history).not.toContainElement(details);
   expect(details).toContainElement(
-    screen.getByRole('button', { name: 'Show on canvas' }),
+    await screen.findByRole('button', { name: 'Show on canvas' }),
   );
   await userEvent.setup().click(screen.getByRole('button', { name: 'Show on canvas' }));
   expect(showRunOverlay).toHaveBeenCalledWith('finished-run');
@@ -95,7 +96,7 @@ it('disables duplicate decisions and displays approval failures', async () => {
   });
   render(<RunsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Approve & continue' }));
+  await user.click(await screen.findByRole('button', { name: 'Approve & continue' }));
   expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Cancel run' })).toBeDisabled();
   expect(approve).toHaveBeenCalledTimes(1);
@@ -159,6 +160,11 @@ it('promotes the successful snapshot command with run evidence only', async () =
   await user.click(await screen.findByText('Save this command to the project playbook…'));
   const save = screen.getByRole('button', { name: 'Save command to playbook' });
   expect(save.closest('.run-step')).toHaveTextContent('Tests');
+  const card = save.closest<HTMLElement>('.run-step');
+  expect(card?.style.getPropertyValue('--node-accent')).toBe(
+    NODE_KIND_META.command.accent,
+  );
+  expect(card?.querySelector('.status-pill')).toHaveClass('status-succeeded');
   expect(screen.getByLabelText("Save it as the project's")).toHaveValue('testCommand');
   await user.click(save);
   expect(await screen.findByText(/Saved verified command/)).toBeInTheDocument();
@@ -1750,7 +1756,9 @@ it('waits for the run workflow before choosing the report', async () => {
     profiles: [],
   });
   render(<RunsView />);
-  await screen.findByRole('list', { name: 'Steps' });
+  await screen.findByText('Loading run details…');
+  expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull();
+  expect(screen.getByRole('region', { name: 'Run history' })).toBeVisible();
   // Until the workflow arrives, "false" could be mistaken for the report.
   expect(screen.queryByRole('region', { name: 'Run report' })).toBeNull();
   await act(async () => {
@@ -1898,7 +1906,7 @@ it('shows a run started in the background while nothing else runs', async () => 
   // A schedule starts a run while the page is open and idle.
   runs = [liveRun('scheduled', 'running'), ...runs];
   await advance(10_000);
-  expect(screen.getAllByLabelText('Live run')).toHaveLength(1);
+  expect(screen.getAllByRole('img', { name: 'Live run' })).toHaveLength(1);
 });
 
 it('titles a run of a deleted workflow with the name saved in the run', async () => {

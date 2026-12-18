@@ -78,6 +78,8 @@ it('keeps hidden timeline labels inside the timeline on a long run', () => {
   expect(view).not.toBeNull();
   if (view === null) return;
   expect(getComputedStyle(view).position).toBe('relative');
+  const timeline = container.querySelector('.timeline-rows')!;
+  expect(getComputedStyle(timeline).overflow).not.toMatch(/scroll|auto/);
   const labels = container.querySelectorAll('.sr-only');
   expect(labels).toHaveLength(33);
   for (const label of labels) {

@@ -72,3 +72,11 @@ left-aligned narrow content with full-width content.
   seeded entries show in `pnpm dev`.
 - Home's live progress reads each live run's results (with output) every 3 s;
   a light progress endpoint or an event stream would make it cheaper.
+
+## Dashboard follow-up
+
+- [x] Keep the first-run setup and personalized ideas. Lead with editable developer
+  examples and offer a blank workflow alongside the Templates shortcuts.
+- [x] Add the workflow count to the metric row. Pair activity with Needs you and
+  show the six recent workflows before the category list. Use saved canvas
+  positions and node colors for local thumbnails. Keep Run separate from editing.

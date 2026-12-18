@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -174,6 +174,78 @@ it('asks before a quit stops running runs, and can keep them running', async () 
   await vi.waitFor(() => expect(quit).toHaveBeenCalled());
 });
 
+it('opens pairing from Home and keeps the account and sync state in the sidebar', async ({
+  onTestFinished,
+}) => {
+  const originalScroll = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollIntoView',
+  );
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: vi.fn(),
+  });
+  onTestFinished(() => {
+    if (originalScroll)
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  const actOnWorkspace = backend.workspaceAction.bind(backend);
+  const actions = vi
+    .spyOn(backend, 'workspaceAction')
+    .mockImplementation(async (request) => ({
+      ...(await actOnWorkspace(request)),
+      endpoint: 'https://workspace.example.test',
+    }));
+  useAppStore.setState({ view: 'home', shortcutsOpen: false });
+  const user = userEvent.setup();
+  render(<App />);
+  const sidebar = within(await screen.findByRole('navigation', { name: 'Primary' }));
+  const home = within(screen.getByRole('main'));
+  await user.click(await home.findByRole('button', { name: 'Sign in & sync' }));
+  expect(actions.mock.calls.every(([a]) => a.type === 'status')).toBe(true);
+  const devices = await home.findByRole('region', { name: 'Connected devices' });
+  expect(devices).toHaveFocus();
+  await user.click(within(devices).getByText('How to pair this computer'));
+  const guide = await home.findByRole('list', { name: 'How to pair' });
+  expect(guide).toHaveTextContent('Request pairing');
+  expect(guide).toHaveTextContent('Confirm pairing');
+  await user.click(await home.findByRole('button', { name: 'Connect this computer' }));
+  await sidebar.findByText('Pairing');
+  const { code } = await actOnWorkspace({ type: 'status' });
+  expect(sidebar.queryByText(code ?? '')).toBeNull();
+  await user.click(home.getByRole('button', { name: 'Copy code' }));
+  expect(await navigator.clipboard.readText()).toBe(code);
+  await user.click(await home.findByRole('button', { name: 'Check pairing' }));
+  const confirm = await home.findByRole('button', { name: 'Confirm pairing' });
+  expect(confirm).toBeDisabled();
+  expect(
+    home.getByRole('checkbox', { name: 'Share encrypted reports' }),
+  ).not.toBeChecked();
+  await user.click(home.getByRole('checkbox', { name: /These numbers match/ }));
+  await user.click(confirm);
+  const account = (await actOnWorkspace({ type: 'status' })).workspace.account;
+  await sidebar.findByText(account);
+  expect(
+    home.getByRole('button', { name: 'Open workspace in browser' }),
+  ).toBeInTheDocument();
+  expect(home.queryByRole('list', { name: 'How to pair' })).toBeNull();
+  await user.click(await home.findByRole('button', { name: 'Pause sharing' }));
+  await user.click(sidebar.getByRole('button', { name: 'Home' }));
+  expect(await home.findByText(account)).toBeInTheDocument();
+  await user.click(sidebar.getByRole('button', { name: /Sync paused/ }));
+  expect(await home.findByRole('button', { name: 'Resume sharing' })).toBeInTheDocument();
+});
+
 it('keeps everyday pages in the sidebar and the rest under Settings', async () => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -189,6 +261,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   render(<App />);
   await screen.findByRole('heading', { name: /What do you want done/ });
   const sidebar = screen.getByRole('navigation', { name: 'Primary' });
+  expect(screen.queryByText('Sign in & sync')).toBeNull();
   for (const name of ['Home', 'Workflows', 'Templates', 'Runs', 'Automations'])
     expect(within(sidebar).getByRole('button', { name })).toBeInTheDocument();
   for (const name of [
@@ -258,4 +331,61 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   expect(
     await screen.findByRole('heading', { name: 'Make Orchevia yours' }),
   ).toBeInTheDocument();
+});
+
+it('keeps the sidebar count without a separate running strip on other pages', async () => {
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  useAppStore.setState({ view: 'templates', wizardOpen: false });
+  render(<App />);
+  await screen.findByRole('button', { name: 'Start from scratch' });
+  const first = {
+    id: 'a',
+    workflowId: 'First',
+    status: 'running',
+    startedAt: new Date().toISOString(),
+  } as const;
+  const second = { ...first, id: 'b', workflowId: 'Second' };
+  act(() => {
+    useAppStore.setState({ runs: [first], activeRuns: [first] });
+  });
+  expect(screen.getByRole('button', { name: 'Runs, 1 running' })).toBeVisible();
+  expect(document.querySelector('.running-shortcut')).toBeNull();
+  act(() => {
+    useAppStore.setState({ activeRuns: [first, second] });
+  });
+  expect(screen.getByRole('button', { name: 'Runs, 2 running' })).toBeVisible();
+  expect(document.querySelector('.running-shortcut')).toBeNull();
+});
+
+it('reflects desktop sidebar and theme changes without writing them back on refresh', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  await backend.setSetting('ui.theme', 'dark');
+  await backend.setSetting('ui.sidebarCollapsed', '1');
+  useAppStore.setState({ view: 'home', workspaceSummary: null });
+  render(<App />);
+  await screen.findByRole('button', { name: 'Expand sidebar' });
+  await backend.setSetting('ui.sidebarCollapsed', '0');
+  await backend.setSetting('ui.theme', 'light');
+  const write = vi.spyOn(backend, 'setSetting');
+  act(() => {
+    window.dispatchEvent(new Event('orchevia-refresh-view'));
+  });
+  await screen.findByRole('button', { name: 'Collapse sidebar' });
+  await waitFor(() =>
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light'),
+  );
+  expect(write).not.toHaveBeenCalledWith('ui.theme', 'light');
+  expect(write).not.toHaveBeenCalledWith('ui.sidebarCollapsed', '0');
+  document.documentElement.removeAttribute('data-theme');
+  write.mockRestore();
 });

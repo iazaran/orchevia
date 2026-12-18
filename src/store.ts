@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { newId } from './lib/workflow';
 import { commandEdits } from './lib/memory';
 import { create } from 'zustand';
-import { getBackend } from './lib/backend';
+import { getBackend, pairedBrowser } from './lib/backend';
 import {
   PERMISSION_DEFAULT_SETTING,
   readPermissionDefault,
@@ -118,6 +118,22 @@ interface AppState {
   knownFolders: string[];
   /** Where folderless steps run (`<root>/<Workflow name>`); null until known. */
   workspaceRoot: string | null;
+  /** Display only. Pairing codes and drafts stay in Connected devices. */
+  pendingOnlineDraft: string | null;
+  workspaceSummary: {
+    legacyDevice?: string;
+    applied?: number;
+    online?: { id: string; name: string; revision: number }[];
+    appearance?: {
+      theme: 'system' | 'dark' | 'light';
+      collapsed: boolean;
+      revision: number;
+    } | null;
+    account: string;
+    status: string;
+    lastSync: number | null;
+    connected: boolean;
+  } | null;
   /** The Templates filter, so Home's use-case tiles can open a domain. */
   templateDomain: TemplateDomain | 'all';
   setTemplateDomain: (domain: TemplateDomain | 'all') => void;
@@ -195,7 +211,7 @@ interface AppState {
   setAgentAbilities: (abilities: AppAbilities) => Promise<void>;
   /** Run the CLI's listing commands to see what it brings (no prompt). */
   detectHostAbilities: (adapter: 'claude' | 'codex') => Promise<void>;
-  refreshIntegrations: () => Promise<void>;
+  refreshIntegrations: (keepGitHub?: boolean) => Promise<void>;
   refreshAutomations: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
   /**
@@ -224,7 +240,6 @@ interface AppState {
 function noticeVariant(kind: string): 'info' | 'warn' | 'error' {
   if (['failure', 'schedule-blocked', 'schedule-failed', 'watcher-error'].includes(kind))
     return 'error';
-  if (kind === 'success' || kind === 'schedule-started') return 'info';
   return 'warn';
 }
 
@@ -261,6 +276,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   hostAbilities: {},
   knownFolders: [],
   workspaceRoot: null,
+  pendingOnlineDraft: null,
+  workspaceSummary: null,
   templateDomain: 'all',
   setTemplateDomain: (templateDomain) => {
     set({ templateDomain });
@@ -320,7 +337,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
     // visible one in place and restarts its lifetime: no stacked copies, and a
     // focused Dismiss button keeps its focus.
     const repeats = (n: UiNotice): boolean =>
-      text !== '' && n.text === text && n.variant === notice.variant;
+      text !== '' &&
+      n.text === text &&
+      n.variant === notice.variant &&
+      n.group === notice.group;
     const previous = get().uiNotices.find(repeats);
     const next: UiNotice = {
       ...notice,
@@ -420,6 +440,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (request !== runsRefreshSequence) return;
     // A directly opened older run may sit outside the recent list. Retain the
     // selection across refreshes so polling cannot remove it from under Runs.
+    const showRuns = (updated: StoredRun[]): void => {
+      const finished = new Set(
+        updated
+          .filter((run) => ['succeeded', 'failed', 'cancelled'].includes(run.status))
+          .map((run) => 'approval:' + run.id),
+      );
+      set((current) => ({
+        runs: updated,
+        uiNotices: current.uiNotices.filter((n) => !n.group || !finished.has(n.group)),
+      }));
+    };
     const selected = get().activeRunId;
     if (selected !== null && !runs.some((run) => run.id === selected)) {
       try {
@@ -428,18 +459,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
         if (get().activeRunId !== selected) {
           return;
         }
-        set({ runs: retained === null ? runs : [retained, ...runs] });
+        showRuns(retained === null ? runs : [retained, ...runs]);
       } catch {
         if (request !== runsRefreshSequence) return;
         // A transient fetch failure is not evidence that the selected run was
         // deleted. Keep its cached row instead of blanking its detail pane.
         const cached = get().runs.find((run) => run.id === selected);
         if (get().activeRunId === selected)
-          set({ runs: cached === undefined ? runs : [cached, ...runs] });
+          showRuns(cached === undefined ? runs : [cached, ...runs]);
       }
       return;
     }
-    set({ runs });
+    showRuns(runs);
   },
 
   refreshActiveRuns: async () => {
@@ -532,9 +563,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
-  refreshIntegrations: async () => {
+  refreshIntegrations: async (keepGitHub = false) => {
     const backend = getBackend();
     try {
+      // A periodic browser refresh must not spawn the GitHub CLI.
+      if (keepGitHub) {
+        set({ mcpServers: await backend.listMcpServers() });
+        return;
+      }
       const [mcpServers, githubState] = await Promise.all([
         backend.listMcpServers(),
         backend.githubState(),
@@ -584,8 +620,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
       if (current.notificationSnapshotLoaded) {
         for (const notification of incoming.sort((a, b) => a.id - b.id)) {
           // The update banner already shows new releases.
-          if (notification.kind === 'update') continue;
+          if (['update', 'success', 'schedule-started'].includes(notification.kind))
+            continue;
+          const approval = notification.kind === 'approval' && notification.runId;
+          if (
+            approval &&
+            get().runs.some(
+              (run) =>
+                run.id === approval &&
+                ['succeeded', 'failed', 'cancelled'].includes(run.status),
+            )
+          )
+            continue;
           get().pushUiNotice({
+            ...(approval ? { group: 'approval:' + approval } : {}),
             content: `${notification.title}: ${notification.body}`,
             variant: noticeVariant(notification.kind),
           });
@@ -897,10 +945,28 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
   };
   status({ status: 'saving', error: null });
   const saving: Promise<StoredWorkflow> = (async () => {
-    await pending?.promise.catch(() => {});
+    // A paired save is chained in the durable browser outbox. Waiting here
+    // would leave every subsequent offline edit only in this tab's memory.
+    const earlier = pairedBrowser()
+      ? undefined
+      : await pending?.promise.catch(() => undefined);
     const previous = await backend.getWorkflow(id);
     const before = previous ? structuredClone(previous.definition) : null;
-    const stored = await backend.saveWorkflow(workflow);
+    const stored = await backend.saveWorkflow(
+      workflow,
+      earlier?.updatedAt ?? active.updatedAt,
+    );
+    // Carry a completed save's revision forward even if another keystroke
+    // has already superseded its content.
+    useAppStore.setState((s) => ({
+      workflows: s.workflows.map((w) =>
+        w.id === id &&
+        w.definition !== workflow &&
+        w.updatedAt === (earlier?.updatedAt ?? active.updatedAt)
+          ? { ...w, updatedAt: stored.updatedAt }
+          : w,
+      ),
+    }));
     const validation = await backend.validateWorkflow(workflow).catch((err: unknown) => {
       useAppStore.setState({
         error: 'Workflow saved. Validation failed: ' + errorMessage(err),

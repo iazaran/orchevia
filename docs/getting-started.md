@@ -22,6 +22,12 @@ where a human decision belongs.
    button under the zoom controls to hide or show the overview. Orchevia remembers
    your choice.
 
+While a workflow runs, select its name above the page to open its details.
+If several runs are active, choose one by name and start time. Home has its
+own **Running now** list. On a Home workflow card, select the status to open
+that run. The separate **Run** button starts a new one. The Workflows list
+marks running and paused work next to the workflow name.
+
 To try Simple JSON, paste [hello-workflow.json](./examples/hello-workflow.json)
 into a new workflow's **More → Edit as JSON** editor.
 
@@ -35,6 +41,12 @@ run's current step), what needs you (approvals, failures, findings), what runs
 next, the last two weeks of runs and this month's usage; every figure opens the
 page it comes from. **Ctrl/⌘ + K** finds any view, workflow, template or recent
 run from anywhere.
+
+Choose **Review a pull request** or **Investigate a bug** to fill in an editable
+goal. You can describe work in any field. In **Templates**, choose **Start from
+scratch** to open a blank workflow. Under **Your workflows**, select a graph or
+name to edit one of your six most recently updated workflows. **Run** opens
+its run setup separately.
 
 ![Home with a workflow prompt, suggested goals and the next scheduled run](./images/home.webp)
 

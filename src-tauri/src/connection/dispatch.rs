@@ -1,0 +1,365 @@
+//! Explicit native allowlist. Browser messages never enter the IPC router.
+//! Parameter types, application state, validation and execution are shared
+//! with the registered desktop commands.
+use crate::commands::{self, AppState};
+use orchevia_core::connected::Result;
+use serde_json::{json, Value};
+use tauri::Manager;
+
+fn encode(data: impl serde::Serialize) -> Result<Value> {
+    serde_json::to_value(data).map_err(|_| "Cannot encode desktop result.".into())
+}
+pub(super) async fn dispatch(
+    app: &tauri::AppHandle,
+    cmd: &str,
+    args: &Value,
+    progress: tauri::ipc::Channel<&'static str>,
+) -> Result<Value> {
+    let state = app.state::<AppState>();
+    macro_rules! arg {
+        ($key:literal) => {
+            serde_json::from_value(args[$key].clone())
+                .map_err(|_| concat!("Invalid ", $key, "."))?
+        };
+    }
+    match cmd {
+        "latest_release" => {
+            // One fixed public endpoint, no redirects, account or browser data.
+            let response = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(std::time::Duration::from_secs(15))
+                .build()
+                .map_err(|_| "Network unavailable.")?
+                .get("https://api.github.com/repos/iazaran/orchevia/releases/latest")
+                .header("User-Agent", "Orchevia")
+                .send()
+                .await
+                .map_err(|_| "Could not reach GitHub.")?;
+            if !response.status().is_success() {
+                return Err("No published release found.".into());
+            }
+            super::read_json(response).await
+        }
+        "browse_folder" => {
+            let home = app
+                .path()
+                .home_dir()
+                .map_err(|_| "Home folder unavailable.")?;
+            let requested: String = arg!("path");
+            let root = orchevia_core::workspace::root(&state.db);
+            tauri::async_runtime::spawn_blocking(move || browse(&home, root.as_deref(), &requested))
+                .await
+                .map_err(|_| "Cannot read folder.")?
+        }
+        "encode_workflow_document" => {
+            encode(commands::encode_workflow_document(state, arg!("workflow"))?)
+        }
+        "decode_workflow_document" => encode(commands::decode_workflow_document(
+            state,
+            arg!("json"),
+            arg!("base"),
+            arg!("nodeIds"),
+        )?),
+        "list_workflows" => encode(commands::list_workflows(state)?),
+        "get_workflow" => encode(commands::get_workflow(state, arg!("id"))?),
+        "save_workflow" => encode(
+            commands::save_workflow(state, arg!("workflow"), arg!("expectedUpdatedAt")).await?,
+        ),
+        "delete_workflow" => encode(commands::delete_workflow(state, arg!("id")).await?),
+        "validate_workflow_cmd" => encode(commands::validate_workflow_cmd(arg!("workflow"))?),
+        "detect_tools" => encode(commands::detect_tools().await?),
+        "inspect_agent_executable" => {
+            encode(commands::inspect_agent_executable(arg!("adapter"), arg!("executable")).await?)
+        }
+        "preview_recovery" => encode(commands::preview_recovery(state, arg!("runId"))?),
+        "recover_run" => encode(
+            commands::recover_run(
+                state,
+                arg!("runId"),
+                arg!("choices"),
+                arg!("fingerprint"),
+                arg!("requestId"),
+            )
+            .await?,
+        ),
+        "continue_spend_run" => encode(
+            commands::continue_spend_run(
+                state,
+                arg!("runId"),
+                arg!("expectedPauseId"),
+                arg!("limit"),
+            )
+            .await?,
+        ),
+        "continue_usage_run" => encode(
+            commands::continue_usage_run(
+                state,
+                arg!("runId"),
+                arg!("expectedPauseId"),
+                arg!("extension"),
+            )
+            .await?,
+        ),
+        "continue_feedback_run" => encode(
+            commands::continue_feedback_run(state, arg!("runId"), arg!("expectedPauseId")).await?,
+        ),
+        "answer_step_questions" => encode(
+            commands::answer_step_questions(
+                state,
+                arg!("runId"),
+                arg!("resultId"),
+                arg!("answers"),
+            )
+            .await?,
+        ),
+        "submit_step_feedback" => encode(commands::submit_step_feedback(
+            state,
+            arg!("runId"),
+            arg!("nodeId"),
+            arg!("resultId"),
+            arg!("text"),
+        )?),
+        "list_run_feedback" => encode(commands::list_run_feedback(state, arg!("runId"))?),
+        "usage_summary" => encode(commands::usage_summary(state, arg!("filter"))?),
+        "run_stamps" => encode(commands::run_stamps(state, arg!("since"))?),
+        "adapter_capabilities" => encode(commands::adapter_capabilities(state)?),
+        "cancel_run" => encode(commands::cancel_run(state, arg!("runId"))?),
+        "approve_run" => encode(
+            commands::approve_run(
+                state,
+                arg!("runId"),
+                arg!("approved"),
+                arg!("note"),
+                arg!("expectedApprovalId"),
+            )
+            .await?,
+        ),
+        "list_known_folders" => encode(commands::list_known_folders(state, arg!("limit"))?),
+        "git_branches" => encode(commands::git_branches(arg!("workingDir"))?),
+        "git_current_branch" => encode(commands::git_current_branch(arg!("workingDir"))?),
+        "github_state" => encode(commands::github_state()?),
+        "list_mcp_servers" => encode(commands::list_mcp_servers(state)?),
+        "save_mcp_server" => encode(commands::save_mcp_server(state, arg!("server"))?),
+        "delete_mcp_server" => encode(commands::delete_mcp_server(state, arg!("id"))?),
+        "mcp_list_tools" => encode(commands::mcp_list_tools(state, arg!("serverId")).await?),
+        "mcp_check_server" => encode(commands::mcp_check_server(state, arg!("serverId")).await?),
+        "cancel_mcp_check" => encode(commands::cancel_mcp_check(state, arg!("serverId"))),
+        "mcp_env_present" => encode(commands::mcp_env_present(arg!("names"))),
+        "list_schedules" => encode(commands::list_schedules(state)?),
+        "save_schedule" => encode(commands::save_schedule(state, arg!("schedule"))?),
+        "delete_schedule" => encode(commands::delete_schedule(state, arg!("id"))?),
+        "fire_schedule_now" => encode(commands::fire_schedule_now(state, arg!("id")).await?),
+        "desktop_info" => encode(commands::desktop_info(app.clone(), state)),
+        "record_update_notice" => encode(commands::record_update_notice(state, arg!("version"))?),
+        "schedule_preview" => encode(commands::schedule_preview(
+            arg!("kind"),
+            arg!("timezone"),
+            arg!("count"),
+        )?),
+        "list_watchers" => encode(commands::list_watchers(state)?),
+        "save_watcher" => encode(commands::save_watcher(state, arg!("watcher"))?),
+        "watcher_scope_issues" => {
+            encode(commands::watcher_scope_issues(state, arg!("watcher")).await?)
+        }
+        "delete_watcher" => encode(commands::delete_watcher(state, arg!("id"))?),
+        "workflow_risks" => encode(commands::workflow_risks(state, arg!("workflow"))?),
+        "get_run_findings" => encode(commands::get_run_findings(state, arg!("runId"))?),
+        "list_notifications" => encode(commands::list_notifications(
+            state,
+            arg!("limit"),
+            arg!("unreadOnly"),
+        )?),
+        "mark_notification_read" => encode(commands::mark_notification_read(state, arg!("id"))?),
+        "mark_all_notifications_read" => encode(commands::mark_all_notifications_read(state)?),
+        "get_notification_prefs" => encode(commands::get_notification_prefs(state)?),
+        "set_notification_prefs" => encode(commands::set_notification_prefs(state, arg!("prefs"))?),
+        "list_custom_models" => encode(commands::list_custom_models(state, arg!("adapter"))?),
+        "save_custom_models" => encode(commands::save_custom_models(
+            state,
+            arg!("adapter"),
+            arg!("models"),
+        )?),
+        "get_setting" => encode(commands::get_setting(state, arg!("key"))?),
+        "set_setting" => encode(commands::set_setting(state, arg!("key"), arg!("value"))?),
+        "list_runs" => encode(commands::list_runs(state, arg!("limit"))?),
+        "list_active_runs" => encode(commands::list_active_runs(state)?),
+        "get_run" => encode(commands::get_run(state, arg!("runId"))?),
+        "get_run_workflow" => encode(commands::get_run_workflow(state, arg!("runId"))?),
+        "get_run_results" => encode(commands::get_run_results(state, arg!("runId"))?),
+        "workspace_root" => encode(commands::workspace_root(state)?),
+        "list_run_files" => encode(commands::list_run_files(state, arg!("runId")).await?),
+        "read_run_file" if args["download"] == true => {
+            let run: String = arg!("runId");
+            let path: String = arg!("path");
+            let db = std::sync::Arc::clone(&state.db);
+            encode(
+                tauri::async_runtime::spawn_blocking(move || {
+                    orchevia_core::outputs::download_run_file(&db, &run, &path)
+                })
+                .await
+                .map_err(|e| e.to_string())??,
+            )
+        }
+        "read_run_file" => {
+            encode(commands::read_run_file(state, arg!("runId"), arg!("path")).await?)
+        }
+        "open_run_file" => encode(
+            commands::open_run_file(state, arg!("runId"), arg!("path"), arg!("reveal")).await?,
+        ),
+        "delete_run" => encode(commands::delete_run(state, arg!("runId"))?),
+        "clear_finished_runs" => encode(commands::clear_finished_runs(state)?),
+        "preview_command" => encode(commands::preview_command(arg!("executable"), arg!("args"))?),
+        "list_adapters" => encode(commands::list_adapters()?),
+        "list_agent_profiles" => encode(commands::list_agent_profiles(state)?),
+        "list_agent_skills" => encode(commands::list_agent_skills(
+            arg!("adapter"),
+            arg!("workingDir"),
+        )?),
+        "verify_agent_speed" => {
+            encode(commands::verify_agent_speed(arg!("adapter"), arg!("model")).await?)
+        }
+        "save_agent_profile" => encode(commands::save_agent_profile(state, arg!("profile")).await?),
+        "delete_agent_profile" => encode(commands::delete_agent_profile(state, arg!("id"))?),
+        "preview_agent_command" => encode(commands::preview_agent_command(
+            state,
+            arg!("profileId"),
+            arg!("promptTemplate"),
+            arg!("workingDir"),
+        )?),
+        "check_agent_setup" => encode(commands::check_agent_setup(state, arg!("profileId")).await?),
+        "detect_agent_abilities" => {
+            encode(commands::detect_agent_abilities(state, arg!("adapter")).await?)
+        }
+        "scan_work_signals" => encode(commands::scan_work_signals(arg!("options")).await?),
+        "role_map_default" => encode(commands::role_map_default(state)?),
+        "list_templates" => encode(commands::list_templates(state)?),
+        "save_user_template" => encode(commands::save_user_template(state, arg!("template"))?),
+        "save_workflow_as_template" => encode(commands::save_workflow_as_template(
+            state,
+            arg!("workflowId"),
+            arg!("name"),
+            arg!("category"),
+        )?),
+        "delete_user_template" => encode(commands::delete_user_template(state, arg!("id"))?),
+        "export_template" => encode(commands::export_template(
+            state,
+            arg!("id"),
+            arg!("builtin"),
+        )?),
+        "import_template" => encode(commands::import_template(state, arg!("json"))?),
+        "instantiate_template" => encode(commands::instantiate_template(
+            state,
+            arg!("id"),
+            arg!("builtin"),
+            arg!("roleMap"),
+        )?),
+        "check_draft_resources" => {
+            encode(commands::check_draft_resources(arg!("repoDir"), arg!("resources")).await?)
+        }
+        "cancel_generation" => encode(commands::cancel_generation(state, arg!("requestId"))),
+        "generate_workflow" => {
+            encode(commands::generate_workflow(state, arg!("request"), progress).await?)
+        }
+        "mark_generation_status" => encode(commands::mark_generation_status(
+            state,
+            arg!("id"),
+            arg!("status"),
+        )?),
+        "list_generations" => encode(commands::list_generations(state, arg!("limit"))?),
+        "get_project_memory_context" => encode(commands::get_project_memory_context(
+            state,
+            arg!("repoDir"),
+        )?),
+        "detect_project_commands" => encode(commands::detect_project_commands(arg!("repoDir"))?),
+        "save_project_preference" => encode(commands::save_project_preference(
+            state,
+            arg!("repoDir"),
+            arg!("field"),
+            arg!("value"),
+            arg!("note"),
+        )?),
+        "list_preferences" => encode(commands::list_preferences(state)?),
+        "save_preference" => encode(commands::save_preference(state, arg!("preference"))?),
+        "delete_preference" => encode(commands::delete_preference(state, arg!("key"))?),
+        "reset_memory" => encode(commands::reset_memory(state)?),
+        "export_memory" => encode(commands::export_memory(state)?),
+        "import_memory" => encode(commands::import_memory(state, arg!("json"))?),
+        "observe_edits" => encode(commands::observe_edits(state, arg!("observations"))?),
+        "diagnostics_bundle" => encode(commands::diagnostics_bundle(state)?),
+        "list_memories" => encode(commands::list_memories(state)?),
+        "get_memory" => encode(commands::get_memory(state, arg!("id"))?),
+        "save_memory" => encode(commands::save_memory(state, arg!("memory"))?),
+        "delete_memory" => encode(commands::delete_memory(state, arg!("id"))?),
+        "delete_memory_entry" => encode(commands::delete_memory_entry(
+            state,
+            arg!("memoryId"),
+            arg!("entryId"),
+        )?),
+        "remember_run" => encode(commands::remember_run(
+            state,
+            arg!("runId"),
+            arg!("memoryName"),
+        )?),
+        "summarize_memory" => {
+            encode(commands::summarize_memory(state, arg!("id"), arg!("profileId")).await?)
+        }
+        _ => Err("Update Orchevia on the selected computer to use this action.".into()),
+    }
+}
+
+// A remote picker must not open a dialog on the unattended computer. Return
+// names only, never contents. Keep hidden data and symlinks out of the list.
+fn browse(
+    home: &std::path::Path,
+    workspace: Option<&std::path::Path>,
+    requested: &str,
+) -> Result<Value> {
+    let denied = "Choose a visible folder inside your home or workspace.";
+    let home = home.canonicalize().map_err(|_| denied)?;
+    let directory = if requested.is_empty() {
+        home.clone()
+    } else {
+        std::path::Path::new(requested)
+            .canonicalize()
+            .map_err(|_| denied)?
+    };
+    let workspace = workspace.and_then(|path| path.canonicalize().ok());
+    let root = if directory.starts_with(&home) {
+        &home
+    } else {
+        workspace
+            .as_ref()
+            .filter(|root| root.parent().is_some() && directory.starts_with(root))
+            .ok_or(denied)?
+    };
+    let hidden = |name: &str| name.starts_with('.') || matches!(name, "Library" | "AppData");
+    if directory
+        .strip_prefix(root)
+        .map_err(|_| denied)?
+        .iter()
+        .any(|name| hidden(&name.to_string_lossy()))
+    {
+        return Err(denied.into());
+    }
+    let mut items = Vec::new();
+    for entry in directory.read_dir().map_err(|_| denied)?.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if hidden(&name) || (!kind.is_file() && !kind.is_dir()) {
+            continue;
+        }
+        items.push(json!({"name":name,"path":entry.path(),"folder":kind.is_dir()}));
+        if items.len() > 500 {
+            break;
+        }
+    }
+    items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    let more = items.len() > 500;
+    items.truncate(500);
+    let parent = directory.parent().filter(|dir| dir.starts_with(root));
+    Ok(json!({"items":items,"path":directory,"parent":parent,"more":more}))
+}

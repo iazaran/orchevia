@@ -1,0 +1,968 @@
+//! A paired browser uses the same commands as the desktop renderer. Only
+//! explicit local grants reach this channel. Neither device credentials nor
+//! limited outline sharing confer workspace access.
+mod live;
+use super::{browser, connected, dispatch, members, origin, post, Result, Scope, Session, Value};
+use crate::commands::{self, AppState};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
+use chrono::Utc;
+use orchevia_core::connected::{digest, State};
+use ring::{
+    aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
+    rand::{SecureRandom, SystemRandom},
+};
+use serde::Deserialize;
+use serde_json::json;
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
+use tauri::{Emitter, Manager};
+use tokio::sync::{mpsc, Mutex};
+
+const LOCKED: &str = "Browser access changed. Check Connected devices.";
+const INVALID: &str = "Could not verify the paired message.";
+const CONFLICT: &str =
+    "Conflict: this item changed on the computer. Review both versions before saving.";
+const DAY: i64 = 86_400_000;
+
+pub(super) fn grant(data: &State) -> Option<(&str, bool)> {
+    if data.paused || data.allowed.is_some_and(|s| !s.workflows || !s.runs) {
+        return None;
+    }
+    if let Some(id) = data
+        .account_access
+        .as_deref()
+        .or(data.workspace_access.as_deref())
+        .filter(|_| data.allowed == Some(Scope::ALL))
+    {
+        return Some((id, true));
+    }
+    data.input_access.as_deref().map(|id| (id, false))
+}
+
+#[derive(Clone, PartialEq)]
+struct Access {
+    device: String,
+    browser: String,
+    grant: String,
+    full: bool,
+    multi: bool,
+    answer: Option<String>,
+    secret: Arc<String>,
+    token: Arc<String>,
+}
+impl Access {
+    fn current(session: &Session) -> Option<Self> {
+        if !session.controls_available {
+            return None;
+        }
+        let data = session.data.as_ref()?;
+        let (grant, full) = grant(data)?;
+        let multi = data.account_access.as_deref() == Some(grant);
+        if multi && (!session.account_browsers || session.roster.as_ref()?.grant != grant) {
+            return None;
+        }
+        Some(Self {
+            multi,
+            answer: None,
+            device: data.device_id.clone(),
+            browser: data.browser_id.clone()?,
+            grant: grant.into(),
+            full,
+            secret: session.browser.clone()?,
+            token: session.active.clone()?,
+        })
+    }
+    fn channel(&self, session: &Session, recipient: Option<&str>) -> Option<Self> {
+        if !self.multi {
+            return recipient.is_none().then(|| self.clone());
+        }
+        let id = recipient?;
+        let roster = session.roster.as_ref()?;
+        if roster.grant != self.grant {
+            return None;
+        }
+        let (key, answer) = roster.key(id)?;
+        Some(Self {
+            browser: id.into(),
+            secret: Arc::new(key.into()),
+            answer: Some(answer.into()),
+            ..self.clone()
+        })
+    }
+    fn receipt(&self, id: &str) -> Result<String> {
+        if self.multi {
+            digest(&(&self.grant, &self.browser, id))
+        } else {
+            digest(&(&self.grant, id))
+        }
+    }
+    fn check(&self, session: &Session) -> Result<()> {
+        let root = Self::current(session).ok_or(LOCKED)?;
+        let expected = if self.answer.is_some() {
+            root.channel(session, Some(&self.browser))
+        } else {
+            Some(root)
+        };
+        if expected.as_ref() != Some(self) {
+            return Err(LOCKED.into());
+        }
+        Ok(())
+    }
+    fn cipher(&self, direction: &str, id: &str) -> Result<(LessSafeKey, Aad<String>)> {
+        self.cipher_at(
+            origin()
+                .filter(|s| s.starts_with("https:"))
+                .unwrap_or("loopback"),
+            direction,
+            id,
+        )
+    }
+    fn cipher_at(
+        &self,
+        host: &str,
+        direction: &str,
+        id: &str,
+    ) -> Result<(LessSafeKey, Aad<String>)> {
+        let context = if self.multi {
+            format!(
+                "workspace-v2.{}.{}.{}.{direction}",
+                self.grant,
+                self.browser,
+                self.answer.as_deref().ok_or(LOCKED)?
+            )
+        } else {
+            format!("workspace-v1.{}.{direction}", self.grant)
+        };
+        let bytes = browser::derive(&self.secret, &self.device, &context)?;
+        let key = UnboundKey::new(&AES_256_GCM, &bytes).map_err(|_| INVALID)?;
+        Ok((
+            LessSafeKey::new(key),
+            Aad::from(format!(
+                "{host}.{context}.{}.{}.{id}",
+                self.device, self.browser
+            )),
+        ))
+    }
+    fn open(&self, message: &Message) -> Result<Request> {
+        self.open_at(message, "request")
+    }
+    fn open_at(&self, message: &Message, direction: &str) -> Result<Request> {
+        if !connected::identifier(&message.id) {
+            return Err(INVALID.into());
+        }
+        let (key, aad) = self.cipher(direction, &message.id)?;
+        let mut data = B64.decode(&message.ciphertext).map_err(|_| INVALID)?;
+        if data.len() < 28 {
+            return Err(INVALID.into());
+        }
+        let (nonce, body) = data.split_at_mut(12);
+        let clear = key
+            .open_in_place(
+                Nonce::try_assume_unique_for_key(nonce).map_err(|_| INVALID)?,
+                aad,
+                body,
+            )
+            .map_err(|_| INVALID)?;
+        serde_json::from_slice(clear).map_err(|_| INVALID.into())
+    }
+    fn seal(&self, id: &str, value: &Value, progress: bool) -> Result<Value> {
+        self.seal_at(
+            id,
+            value,
+            if progress { "progress" } else { "reply" },
+            progress,
+        )
+    }
+    fn seal_at(&self, id: &str, value: &Value, direction: &str, progress: bool) -> Result<Value> {
+        let (key, aad) = self.cipher(direction, id)?;
+        let mut data = serde_json::to_vec(value).map_err(|_| INVALID)?;
+        if data.len() > 29_900_000 {
+            data = br#"{"error":"Response exceeds the paired transfer limit."}"#.to_vec();
+        }
+        let mut nonce = [0; 12];
+        SystemRandom::new().fill(&mut nonce).map_err(|_| INVALID)?;
+        key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), aad, &mut data)
+            .map_err(|_| INVALID)?;
+        let mut out = nonce.to_vec();
+        out.extend(data);
+        let mut reply = json!({"id":id,"box":B64.encode(out),"progress":progress});
+        if self.multi {
+            reply["recipient"] = json!(self.browser)
+        }
+        Ok(reply)
+    }
+}
+#[derive(Deserialize)]
+struct Message {
+    id: String,
+    recipient: Option<String>,
+    #[serde(rename = "box")]
+    ciphertext: String,
+}
+#[derive(Deserialize)]
+struct Mail {
+    messages: Vec<Message>,
+    #[serde(default)]
+    requests: Vec<members::Request>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Request {
+    cmd: String,
+    args: Value,
+    expires: i64,
+    base: Option<Value>,
+    after: Option<String>,
+}
+
+fn class(cmd: &str) -> Result<&'static str> {
+    static MANIFEST: OnceLock<HashMap<String, String>> = OnceLock::new();
+    MANIFEST
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../../../src/lib/paired-commands.json"))
+                .unwrap_or_default()
+        })
+        .get(cmd)
+        .map(String::as_str)
+        .filter(|s| *s != "local")
+        .ok_or_else(|| "This action requires the desktop app.".into())
+}
+fn authorize(access: &Access, request: &Request, now: i64) -> Result<&'static str> {
+    let kind = class(&request.cmd)?;
+    if !request.args.is_object() {
+        return Err(INVALID.into());
+    }
+    if !access.full && kind != "limited" {
+        return Err(LOCKED.into());
+    }
+    let ttl = match kind {
+        "read" | "live" | "limited" => 90_000,
+        _ => 7 * DAY,
+    };
+    if request.expires <= now || request.expires > now + ttl + 30_000 {
+        return Err("Expired. Refresh before trying again.".into());
+    }
+    Ok(kind)
+}
+
+// Compare only the edited record. Two pending edits to unrelated workflows
+// (or a scheduler tick while editing a schedule) must not invalidate each other.
+fn revision(kind: &str, value: &Value) -> Result<Value> {
+    let list = match kind {
+        "list_templates" => value["user"].as_array(),
+        "list_workflows"
+        | "list_agent_profiles"
+        | "list_mcp_servers"
+        | "list_watchers"
+        | "list_schedules"
+        | "list_memories"
+        | "list_preferences" => value.as_array(),
+        _ => None,
+    };
+    let Some(list) = list else {
+        return Ok(json!(digest(value)?));
+    };
+    let mut items = serde_json::Map::new();
+    for item in list {
+        let Some(id) = item["id"].as_str().or_else(|| item["key"].as_str()) else {
+            continue;
+        };
+        let mut entry = item.clone();
+        if matches!(kind, "list_schedules" | "list_watchers") {
+            if let Some(row) = entry.as_object_mut() {
+                for key in [
+                    "lastRunAt",
+                    "nextRunAt",
+                    "lastStatus",
+                    "deferredSlot",
+                    "lastHeadSha",
+                    "lastCheckedAt",
+                    "lastResult",
+                ] {
+                    row.remove(key);
+                }
+            }
+        }
+        items.insert(id.to_owned(), json!(digest(&entry)?));
+    }
+    Ok(Value::Object(items))
+}
+fn target(args: &Value) -> Option<&str> {
+    [
+        "workflow",
+        "profile",
+        "server",
+        "watcher",
+        "schedule",
+        "memory",
+        "preference",
+        "template",
+    ]
+    .iter()
+    .find_map(|field| {
+        let item = &args[*field];
+        item["id"].as_str().or_else(|| item["key"].as_str())
+    })
+    .or_else(|| args["id"].as_str())
+    .or_else(|| args["key"].as_str())
+    .or_else(|| args["memoryId"].as_str())
+}
+
+fn edit_stamp(kind: &str, args: &Value, revision: &Value) -> Result<String> {
+    let id = target(args);
+    let record = if revision.is_object() {
+        id.map_or(revision, |k| &revision[k])
+    } else {
+        revision
+    };
+    digest(&(kind, id, &args["adapter"], record))
+}
+
+fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>) -> Result<bool> {
+    let current = revision(kind, current)?;
+    let Some(base) = base else { return Ok(false) };
+    if !current.is_object() || !base.is_object() {
+        return Ok(base == &current);
+    }
+    Ok(match target(args) {
+        Some(id) => current.get(id) == base.get(id),
+        None => base == &current,
+    })
+}
+fn empty_channel() -> tauri::ipc::Channel<&'static str> {
+    tauri::ipc::Channel::new(|_| Ok(()))
+}
+
+async fn execute(
+    app: &tauri::AppHandle,
+    access: &Access,
+    message: &Message,
+    writes: &Mutex<()>,
+    progress: tauri::ipc::Channel<&'static str>,
+) -> Result<Value> {
+    access.check(&*app.state::<AppState>().connector.inner.lock().await)?;
+    let mut request = access.open(message)?;
+    let kind = authorize(access, &request, Utc::now().timestamp_millis())?;
+    let state = app.state::<AppState>();
+    let cmd = request.cmd.as_str();
+    let edited = !matches!(kind, "read" | "live" | "limited");
+    let _writer = if edited {
+        Some(writes.lock().await)
+    } else {
+        None
+    };
+    let read = cmd == "run_form" || kind == "read";
+    if cmd == "run_workflow" {
+        let workflow = request.args["workflowId"].as_str().ok_or(INVALID)?;
+        state.connector.before_start(&state.db, workflow).await?;
+    } else if cmd == "start_form" {
+        let workflow = {
+            let session = state.connector.inner.lock().await;
+            access.check(&session)?;
+            session.controls.as_ref().ok_or(LOCKED)?.form(
+                &state.db,
+                session.data.as_ref().ok_or(LOCKED)?,
+                &request.args,
+                Utc::now().timestamp_millis(),
+            )?
+        };
+        state
+            .connector
+            .before_start(&state.db, &workflow.id)
+            .await?;
+    }
+    let mut session = state.connector.inner.lock().await;
+    let now = Utc::now().timestamp_millis();
+    access.check(&session)?;
+    authorize(access, &request, now)?;
+    let args = &mut request.args;
+    let receipt = access.receipt(&message.id)?;
+    if !read
+        && !state
+            .db
+            .claim_browser_request(
+                &receipt,
+                if edited {
+                    request.expires.max(now + 8 * DAY)
+                } else {
+                    request.expires
+                },
+                now,
+            )
+            .map_err(|_| "Cannot record browser request.")?
+    {
+        return Err("Outcome unknown. Check the computer before trying again.".into());
+    }
+    if cmd == "start_form" || cmd == "run_form" || cmd == "run_workflow" {
+        let w = if cmd == "run_workflow" {
+            let id = args["workflowId"].as_str().ok_or(INVALID)?;
+            let stored = state
+                .db
+                .get_workflow(id)
+                .map_err(|_| CONFLICT)?
+                .ok_or(CONFLICT)?;
+            if args["updatedAt"] != json!(stored.updated_at) {
+                return Err(CONFLICT.into());
+            }
+            stored.definition
+        } else {
+            let data = session.data.clone().ok_or(LOCKED)?;
+            let controls = session.controls.as_mut().ok_or(LOCKED)?;
+            controls.form(&state.db, &data, args, now)?
+        };
+        if cmd == "run_form" {
+            // The limited grant shares the form, never prompts or commands.
+            let nodes: Vec<_> = w
+                .nodes
+                .iter()
+                .map(|n| json!({"id":n.id,"type":n.kind,"config":{}}))
+                .collect();
+            return Ok(
+                json!({"value":{"name":w.name,"id":args["target"],"schemaVersion":w.schema_version,"inputs":w.inputs,"limits":w.limits,"defaults":{"memory":w.defaults.and_then(|d|d.memory)},"nodes":nodes,"edges":[]}}),
+            );
+        }
+        let inputs =
+            serde_json::from_value::<Option<HashMap<String, String>>>(args["inputs"].clone())
+                .map_err(|_| INVALID)?
+                .unwrap_or_default();
+        if inputs
+            .keys()
+            .any(|key| !w.inputs.iter().any(|i| &i.name == key))
+        {
+            return Err("Unknown workflow input.".into());
+        }
+        let options = serde_json::from_value::<Option<orchevia_core::run_controls::RunOptions>>(
+            args["options"].clone(),
+        )
+        .map_err(|_| "Invalid run options.")?
+        .unwrap_or_default();
+        let started = commands::start_saved(&state, w, inputs, options)?;
+        if cmd == "start_form" {
+            if let Some(c) = session.controls.as_mut() {
+                c.invalidate(now)
+            }
+        }
+        return Ok(json!({"value":started}));
+    }
+    drop(session);
+    if edited {
+        let current = dispatch::dispatch(app, kind, args, empty_channel()).await?;
+        if let Some(after) = &request.after {
+            let previous = access.receipt(after)?;
+            let stamp = edit_stamp(kind, args, &revision(kind, &current)?)?;
+            if !state
+                .db
+                .browser_edit_matches(&previous, &stamp)
+                .map_err(|_| CONFLICT)?
+            {
+                return Err(CONFLICT.into());
+            }
+            if cmd == "save_workflow" {
+                let saved = current.as_array().and_then(|list| {
+                    list.iter()
+                        .find(|item| item["id"] == args["workflow"]["id"])
+                });
+                args["expectedUpdatedAt"] =
+                    saved.map_or(Value::Null, |item| item["updatedAt"].clone());
+            }
+        } else if !matches_base(kind, &current, args, request.base.as_ref())? {
+            return Err(CONFLICT.into());
+        }
+    }
+    access.check(&*state.connector.inner.lock().await)?;
+    let result = dispatch::dispatch(app, cmd, args, progress).await?;
+    let revision = if edited {
+        let _ = app.emit("orchevia://workspace-changed", cmd);
+        let saved = "Saved, but could not read the new version. Refresh before editing again.";
+        let updated = dispatch::dispatch(app, kind, args, empty_channel())
+            .await
+            .map_err(|_| saved)?;
+        let stamp = revision(kind, &updated).map_err(|_| saved)?;
+        state
+            .db
+            .record_browser_edit(&receipt, &edit_stamp(kind, args, &stamp)?)
+            .map_err(|_| {
+                "Saved, but could not record the new version. Refresh before editing again."
+            })?;
+        Some(stamp)
+    } else if read {
+        Some(revision(cmd, &result)?)
+    } else {
+        None
+    };
+    Ok(json!({"value":result,"revision":revision}))
+}
+
+async fn enroll(state: &AppState, access: &Access, requests: Vec<members::Request>) -> Result<()> {
+    if !access.multi || requests.is_empty() {
+        return Ok(());
+    }
+    let _lock = state.connector.enrollment.lock().await;
+    let mut roster = {
+        let session = state.connector.inner.lock().await;
+        access.check(&session)?;
+        session.roster.as_deref().ok_or(LOCKED)?.clone()
+    };
+    let mut added = false;
+    for request in requests {
+        added |= roster
+            .admit(&access.device, &access.secret, request)
+            .unwrap_or(false);
+    }
+    if added {
+        roster.save(&access.device).await?;
+        let mut session = state.connector.inner.lock().await;
+        access.check(&session)?;
+        session.roster = Some(Arc::new(roster));
+        drop(session);
+        let title = "New browser with Full workspace";
+        let body = "Review the browser list in Settings → General → Connected devices.";
+        let _ = state.db.push_notification("workspace", title, body, None);
+        if state
+            .db
+            .get_setting("notifications.os")
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1")
+        {
+            tauri::async_runtime::spawn_blocking(move || {
+                orchevia_core::notify::dispatch_os(title, body)
+            });
+        }
+    }
+    Ok(())
+}
+
+// Use a separate poll from outline sync. A run's before_start may itself
+// need to refresh the outline. Long generations cannot hold up cancellation.
+pub(crate) async fn serve(app: tauri::AppHandle) {
+    if origin().is_none() {
+        return;
+    }
+    let state = app.state::<AppState>();
+    let writes = Arc::new(Mutex::new(()));
+    let (signal, mut wake) = mpsc::channel(1);
+    tokio::spawn(live::listen(app.clone(), signal.clone()));
+    let (tx, mut rx) = mpsc::channel::<(String, Value)>(48);
+    let mut current = None;
+    let mut active: HashMap<String, String> = HashMap::new();
+    let mut replies = vec![];
+    let mut warm = 0;
+    let mut single_reply = false;
+    let mut enrollment: Option<tokio::task::JoinHandle<()>> = None;
+    let mut sent_roster: Option<Arc<members::Roster>> = None;
+    loop {
+        let access = Access::current(&*state.connector.inner.lock().await);
+        if current != access {
+            current = access.clone();
+            active.clear();
+            sent_roster = None;
+            replies.clear();
+            warm = 0;
+        }
+        let Some(access) = access else {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
+        };
+        while let Ok((grant, item)) = rx.try_recv() {
+            if grant == access.grant {
+                replies.push(item)
+            }
+        }
+        let roster = state.connector.inner.lock().await.roster.clone();
+        let changed = roster
+            .as_ref()
+            .is_some_and(|r| !sent_roster.as_ref().is_some_and(|s| Arc::ptr_eq(s, r)));
+        if access.multi {
+            active.retain(|_, id| roster.as_ref().and_then(|r| r.key(id)).is_some());
+            replies.retain(|reply| {
+                let valid = reply["recipient"]
+                    .as_str()
+                    .is_some_and(|id| roster.as_ref().and_then(|r| r.key(id)).is_some());
+                if !valid {
+                    if let Some(id) = reply["id"].as_str() {
+                        active.remove(id);
+                    }
+                }
+                valid
+            });
+        }
+        let packet = |items: Value| {
+            let mut body = json!({"v":1,"device":access.device,"browser":access.browser,"grant":access.grant,"send":items});
+            if access.multi {
+                body["version"] = json!(2);
+                if changed {
+                    body["accepting"] = json!(roster.as_ref().is_some_and(|r| r.accepting));
+                }
+                body["members"] = if changed {
+                    json!(roster.as_ref().map(|r| r.answers()))
+                } else {
+                    json!([])
+                };
+            }
+            body
+        };
+        // Send the trailing slices first. Only the final head write makes
+        // a complete reply visible. Retrying any slice is idempotent.
+        let mut part_error = None;
+        if let Some(first) = replies.first_mut() {
+            if let (Some(id), Some(text)) = (first["id"].as_str(), first["box"].as_str()) {
+                if text.len() > 900_000 {
+                    let recipient = first.get("recipient").cloned();
+                    let mut parts = 0;
+                    for start in (900_000..text.len()).step_by(900_000) {
+                        if access.check(&*state.connector.inner.lock().await).is_err() {
+                            part_error = Some(LOCKED.to_owned());
+                            break;
+                        }
+                        parts += 1;
+                        let chunk = &text[start..text.len().min(start + 900_000)];
+                        let item = json!({"id":id,"part":parts,"box":chunk,"recipient":recipient});
+                        let body = packet(json!([item]));
+                        if let Err(error) = post::<Mail>(&access.token, "mail", body).await {
+                            part_error = Some(error);
+                            break;
+                        }
+                    }
+                    if part_error.is_none() {
+                        *first = json!({"id":id,"parts":parts,"box":&text[..900_000],"recipient":recipient});
+                    }
+                }
+            }
+        }
+        let mut bytes = 0;
+        let count = replies
+            .iter()
+            .take_while(|v| {
+                bytes += v["box"].as_str().map_or(0, str::len);
+                bytes < 1400000 && v["box"].as_str().is_some_and(|s| s.len() <= 900_000)
+            })
+            .count()
+            .min(if single_reply { 1 } else { 40 });
+        let body = packet(json!(replies[..count]));
+        let result = if let Some(error) = part_error {
+            Err(error)
+        } else {
+            post::<Mail>(&access.token, "mail", body).await
+        };
+        if let Ok(mail) = result {
+            // An interrupted relay update may have lost a public answer.
+            // Republish known answers and tombstones without re-keying.
+            sent_roster = roster.filter(|r| !mail.requests.iter().any(|req| r.knows(req)));
+            single_reply = false;
+            for reply in replies.drain(..count) {
+                if reply["progress"] == true {
+                    continue;
+                }
+                if let Some(id) = reply["id"].as_str() {
+                    active.remove(id);
+                }
+            }
+            if !mail.messages.is_empty() {
+                warm = 60
+            }
+            for message in mail.messages {
+                let Some(access) = access.channel(
+                    &*state.connector.inner.lock().await,
+                    message.recipient.as_deref(),
+                ) else {
+                    continue;
+                };
+                if active.len() >= 40 || active.contains_key(&message.id) {
+                    continue;
+                }
+                active.insert(message.id.clone(), access.browser.clone());
+                let (access, app, tx, writes) =
+                    (access.clone(), app.clone(), tx.clone(), writes.clone());
+                tokio::spawn(async move {
+                    let updates = tx.clone();
+                    let scope = access.clone();
+                    let id = message.id.clone();
+                    let progress = tauri::ipc::Channel::new(move |event| {
+                        if let tauri::ipc::InvokeResponseBody::Json(text) = event {
+                            if let Ok(stage) = serde_json::from_str::<String>(&text) {
+                                if let Ok(item) = scope.seal(&id, &json!(stage), true) {
+                                    let _ = updates.try_send((scope.grant.clone(), item));
+                                }
+                            }
+                        }
+                        Ok(())
+                    });
+                    let result = execute(&app, &access, &message, &writes, progress)
+                        .await
+                        .unwrap_or_else(|error| json!({"error":error}));
+                    if access
+                        .check(&*app.state::<AppState>().connector.inner.lock().await)
+                        .is_err()
+                    {
+                        return;
+                    }
+                    if let Ok(reply) = access.seal(&message.id, &result, false) {
+                        let _ = tx.send((access.grant, reply)).await;
+                    }
+                });
+            }
+            // A prompt while saving a new key must not block the other
+            // browsers' replies or make their live commands miss a deadline.
+            if !mail.requests.is_empty()
+                && enrollment
+                    .as_ref()
+                    .map_or(true, tokio::task::JoinHandle::is_finished)
+            {
+                let app = app.clone();
+                let access = access.clone();
+                let signal = signal.clone();
+                enrollment = Some(tokio::spawn(async move {
+                    let state = app.state::<AppState>();
+                    if enroll(&state, &access, mail.requests).await.is_err() {
+                        {
+                            let mut session = state.connector.inner.lock().await;
+                            if access.check(&session).is_err() {
+                                return;
+                            }
+                            session.issue = Some("Cannot add a browser. Unlock your credential store. Retrying in 30 seconds.".into());
+                        }
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                    }
+                    let _ = signal.try_send(());
+                }));
+            }
+        } else {
+            warm = 0;
+            // Split an over-quota batch before replacing the rejected file
+            // with a small encrypted receipt. Network outages keep replies.
+            if result.as_ref().is_err_and(|e| e == super::TOO_LARGE) {
+                single_reply = true;
+                if count <= 1 {
+                    if let Some(first) = replies.first_mut() {
+                        if let Some(id) = first["id"].as_str() {
+                            let issue = json!({"error":"Transfer limit reached. Check the computer before retrying."});
+                            let channel = access.channel(
+                                &*state.connector.inner.lock().await,
+                                first["recipient"].as_str(),
+                            );
+                            if let Some(small) =
+                                channel.and_then(|c| c.seal(id, &issue, false).ok())
+                            {
+                                *first = small;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let streaming =
+            access.multi && state.connector.inner.lock().await.live.as_ref() == Some(&access.grant);
+        let delay = if streaming && active.is_empty() && replies.is_empty() {
+            warm = 0;
+            18000 + u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 10
+        } else if warm > 0 {
+            warm -= 1;
+            250
+        } else {
+            2000
+        };
+        tokio::select! {
+            Some(())=wake.recv()=>{},
+            Some((grant,item))=rx.recv()=>if grant==access.grant{replies.push(item);tokio::time::sleep(Duration::from_millis(25)).await;},
+            _=tokio::time::sleep(Duration::from_millis(delay))=>{},
+            // A pause or a desktop revocation must also interrupt the idle poll.
+            _=async {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    let session=state.connector.inner.lock().await;
+                    if Access::current(&session)!=current || session.roster.as_ref().is_some_and(|r|
+                        !sent_roster.as_ref().is_some_and(|s|Arc::ptr_eq(s,r))) {break;}
+                }
+            },if streaming=>{}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture(full: bool) -> Access {
+        Access {
+            device: "pc".into(),
+            browser: "verified".into(),
+            multi: false,
+            answer: None,
+            grant: "epoch".into(),
+            full,
+            token: Arc::new(String::new()),
+            secret: Arc::new(B64.encode([9u8; 32])),
+        }
+    }
+    #[test]
+    fn authority_is_never_inferred_from_pairing_or_limited_grants() {
+        let mut data = State {
+            browser_id: Some("verified".into()),
+            allowed: Some(Scope::ALL),
+            ..Default::default()
+        };
+        assert_eq!(grant(&data), None);
+        data.input_access = Some("inputs".into());
+        assert_eq!(grant(&data), Some(("inputs", false)));
+        data.workspace_access = Some("workspace".into());
+        assert_eq!(grant(&data), Some(("workspace", true)));
+        data.allowed = Some(Scope::NONE);
+        assert_eq!(grant(&data), None);
+        data.allowed = Some(Scope::ALL);
+        data.paused = true;
+        assert_eq!(grant(&data), None);
+        let mut request = Request {
+            cmd: "run_form".into(),
+            args: json!({}),
+            expires: 100,
+            base: None,
+            after: None,
+        };
+        assert!(authorize(&fixture(false), &request, 90).is_ok());
+        for name in [
+            "list_workflows",
+            "run_workflow",
+            "save_agent_profile",
+            "get_setting",
+            "approve_run",
+            "list_runs",
+            "save_schedule",
+        ] {
+            request.cmd = name.into();
+            assert!(authorize(&fixture(false), &request, 90).is_err());
+            assert!(authorize(&fixture(true), &request, 90).is_ok());
+        }
+        for name in ["workspace_action", "install_update", "quit_app", "unknown"] {
+            request.cmd = name.into();
+            assert!(authorize(&fixture(true), &request, 90).is_err());
+        }
+        request.cmd = "approve_run".into();
+        assert!(authorize(&fixture(true), &request, 101).is_err());
+        request.expires = DAY;
+        assert!(authorize(&fixture(true), &request, 90).is_err());
+    }
+    #[test]
+    fn binds_message_direction_computer_browser_and_grant() {
+        let mut access = fixture(true);
+        let (key, aad) = access.cipher("request", "id").unwrap();
+        let nonce = [1; 12];
+        let mut bytes = br#"{"cmd":"run_form","args":{},"expires":110}"#.to_vec();
+        key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), aad, &mut bytes)
+            .unwrap();
+        let mut message = Message {
+            id: "id".into(),
+            recipient: None,
+            ciphertext: B64.encode([nonce.to_vec(), bytes].concat()),
+        };
+        assert_eq!(access.open(&message).unwrap().cmd, "run_form");
+        assert!(access.open_at(&message, "peek.nonce.route").is_err());
+        let transient = access
+            .seal_at(
+                "id",
+                &json!({"cmd":"list_runs","args":{},"expires":110}),
+                "peek.nonce.route",
+                false,
+            )
+            .unwrap();
+        let query = Message {
+            id: "id".into(),
+            recipient: None,
+            ciphertext: transient["box"].as_str().unwrap().into(),
+        };
+        assert_eq!(
+            access.open_at(&query, "peek.nonce.route").unwrap().cmd,
+            "list_runs"
+        );
+        assert!(access.open(&query).is_err());
+        assert!(access.open_at(&query, "view.nonce.route").is_err());
+        assert!(access.open_at(&query, "peek.other.route").is_err());
+        access.browser = "wrong".into();
+        assert!(access.open(&message).is_err());
+        access = fixture(true);
+        access.device = "other".into();
+        assert!(access.open(&message).is_err());
+        access = fixture(true);
+        access.grant = "later".into();
+        assert!(access.open(&message).is_err());
+        access = fixture(true);
+        let reply = access
+            .seal(
+                "id",
+                &json!({"cmd":"run_form","args":{},"expires":110}),
+                false,
+            )
+            .unwrap();
+        message.ciphertext = reply["box"].as_str().unwrap().into();
+        assert!(access.open(&message).is_err());
+    }
+
+    #[test]
+    fn verifies_https_messages_from_web_crypto() {
+        let access = fixture(true);
+        let (key, aad) = access
+            .cipher_at("https://example.test", "request", "id")
+            .unwrap();
+        let mut body=B64.decode("BwcHBwcHBwcHBwcHsHlL8oAke_EobLWjjctHj_aLqzT7BXy9rDYR-B_SPmUpIoOymWMnfpV5CU-l2Hwmkm3Bv5zgNZqs9g").unwrap();
+        let (iv, body) = body.split_at_mut(12);
+        let bytes = key
+            .open_in_place(Nonce::try_assume_unique_for_key(iv).unwrap(), aad, body)
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Request>(bytes).unwrap().cmd,
+            "run_form"
+        );
+    }
+    #[test]
+    fn separate_offline_edits_only_conflict_on_the_edited_record() {
+        let first = json!([{"id":"a","name":"A"},{"id":"b","name":"B"}]);
+        let second = json!([{"id":"a","name":"A2"},{"id":"b","name":"B"}]);
+        let base = revision("list_workflows", &first).unwrap();
+        for (id, allowed) in [("a", false), ("b", true), ("new", true)] {
+            assert_eq!(
+                matches_base(
+                    "list_workflows",
+                    &second,
+                    &json!({"workflow":{"id":id}}),
+                    Some(&base)
+                )
+                .unwrap(),
+                allowed
+            );
+        }
+        let before = revision("list_schedules", &json!([{"id":"a","lastRunAt":1}])).unwrap();
+        assert!(matches_base(
+            "list_schedules",
+            &json!([{"id":"a","lastRunAt":2}]),
+            &json!({"id":"a"}),
+            Some(&before)
+        )
+        .unwrap());
+    }
+    #[test]
+    fn repeated_requests_are_not_dispatched_after_a_lost_receipt() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        assert!(db.claim_browser_request("id", 1000, 100).unwrap());
+        assert!(!db.claim_browser_request("id", 1000, 900).unwrap());
+        assert!(db.claim_browser_request("other", 1000, 900).unwrap());
+        let args = json!({"schedule":{"id":"a"}});
+        let stamp = edit_stamp("list_schedules", &args, &json!({"a":"new","b":"other"})).unwrap();
+        db.record_browser_edit("id", &stamp).unwrap();
+        for (key, version, ok) in [
+            ("a", "new", true),
+            ("b", "new", false),
+            ("a", "changed", false),
+        ] {
+            let current =
+                edit_stamp("list_schedules", &json!({"id":key}), &json!({key:version})).unwrap();
+            assert_eq!(db.browser_edit_matches("id", &current).unwrap(), ok);
+            assert!(!db.browser_edit_matches("other", &current).unwrap());
+        }
+        db.claim_browser_request("later", 2 * DAY, DAY + 2000)
+            .unwrap();
+        assert!(!db.browser_edit_matches("id", &stamp).unwrap());
+    }
+}

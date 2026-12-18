@@ -90,6 +90,13 @@ impl RunStatus {
     }
 }
 
+pub(crate) struct StepStamp {
+    pub node_id: String,
+    pub status: String,
+    pub duration: u64,
+    pub start: Option<DateTime<Utc>>,
+}
+
 /// A run's outcome and times, without its inputs or execution settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -807,21 +814,58 @@ impl SqliteDb {
     // -- Workflows ----------------------------------------------------------
 
     pub fn upsert_workflow(&self, workflow: &Workflow) -> DbResult<StoredWorkflow> {
+        self.save_workflow_version(workflow, None)
+    }
+
+    pub fn save_workflow_version(
+        &self,
+        workflow: &Workflow,
+        expected: Option<DateTime<Utc>>,
+    ) -> DbResult<StoredWorkflow> {
         let now = Utc::now();
         let definition = serde_json::to_string(workflow)?;
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let existing_created: Option<String> = conn
+        let tx = conn.transaction()?;
+        let existing: Option<(String, String)> = tx
             .query_row(
-                "SELECT created_at FROM workflows WHERE id = ?1",
+                "SELECT created_at,updated_at FROM workflows WHERE id = ?1",
                 params![workflow.id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let created_at = existing_created.unwrap_or_else(|| now.to_rfc3339());
-        conn.execute(
+        if let Some(stamp) = expected {
+            if existing
+                .as_ref()
+                .and_then(|(_, value)| value.parse::<DateTime<Utc>>().ok())
+                != Some(stamp)
+            {
+                return Err(DbError::Io(
+                    "A newer workflow was saved. Reload it or keep your edits as a separate copy."
+                        .into(),
+                ));
+            }
+        }
+        if let Some((created, updated)) = &existing {
+            let same: bool = tx.query_row(
+                "SELECT definition=? FROM workflows WHERE id=?",
+                params![definition, workflow.id],
+                |r| r.get(0),
+            )?;
+            if same {
+                return Ok(StoredWorkflow {
+                    id: workflow.id.clone(),
+                    name: workflow.name.clone(),
+                    definition: workflow.clone(),
+                    created_at: created.parse().unwrap_or(now),
+                    updated_at: updated.parse().unwrap_or(now),
+                });
+            }
+        }
+        let created_at = existing.map(|r| r.0).unwrap_or_else(|| now.to_rfc3339());
+        tx.execute(
             "INSERT INTO workflows (id, name, definition, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, definition = excluded.definition, updated_at = excluded.updated_at",
@@ -833,9 +877,14 @@ impl SqliteDb {
                 now.to_rfc3339()
             ],
         )?;
-        drop(conn);
-        self.get_workflow(&workflow.id)?
-            .ok_or(DbError::NotFound(workflow.id.clone()))
+        tx.commit()?;
+        Ok(StoredWorkflow {
+            id: workflow.id.clone(),
+            name: workflow.name.clone(),
+            definition: workflow.clone(),
+            created_at: created_at.parse().unwrap_or(now),
+            updated_at: now,
+        })
     }
 
     pub fn get_workflow(&self, id: &str) -> DbResult<Option<StoredWorkflow>> {
@@ -1055,6 +1104,11 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// Identify the exact approval without reading or exporting any step output.
+    pub fn pending_approval_id(&self, id: &str) -> DbResult<Option<i64>> {
+        self.connection()?.query_row("SELECT n.id FROM node_results n JOIN runs r ON r.id=n.run_id WHERE n.run_id=?1 AND n.status='paused' AND r.status='paused' AND json_extract(r.execution_json,'$.spendPause') IS NULL AND json_extract(r.execution_json,'$.usagePause') IS NULL AND json_extract(r.execution_json,'$.feedback.pause') IS NULL AND json_extract(r.execution_json,'$.questionsPause') IS NULL ORDER BY n.id DESC LIMIT 1",[id],|r|r.get(0)).optional().map_err(DbError::from)
+    }
+
     /// Claim a paused run and record its decision in one transaction. A second
     /// request cannot resume the same gate or alter a terminal run.
     pub fn decide_paused_run(
@@ -1212,6 +1266,62 @@ impl SqliteDb {
 
     pub fn list_active_runs(&self) -> DbResult<Vec<StoredRun>> {
         self.list_run_rows(i64::MAX, true, None)
+    }
+
+    /// Poll only watched workflows. A long run's final update must survive
+    /// newer starts, including bursts of unrelated local work. Keep active
+    /// runs first and the same bounded window of recent history.
+    pub(crate) fn workspace_run_stamps(
+        &self,
+        workflows: &[&str],
+    ) -> DbResult<Vec<(String, String, RunStamp)>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "WITH watched AS (SELECT value FROM json_each(?1))
+             SELECT id, workflow_id, status, started_at, finished_at
+             FROM runs WHERE workflow_id IN watched
+               AND status IN ('running', 'paused', 'succeeded', 'failed', 'cancelled')
+             ORDER BY status IN ('running', 'paused') DESC,
+                      COALESCE(finished_at, started_at) DESC, rowid DESC
+             LIMIT 32 + (SELECT COUNT(*) FROM runs WHERE workflow_id IN watched
+                         AND status IN ('running', 'paused'))",
+        )?;
+        let mut rows = stmt.query([serde_json::to_string(workflows)?])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            // Never infer that a run started after consent if its time is unreadable.
+            let Ok(started_at) = row.get::<_, String>(3)?.parse() else {
+                continue;
+            };
+            let stamp = RunStamp {
+                status: RunStatus::parse_status(&row.get::<_, String>(2)?),
+                started_at,
+                finished_at: row
+                    .get::<_, Option<String>>(4)?
+                    .and_then(|s| s.parse().ok()),
+            };
+            out.push((row.get(0)?, row.get(1)?, stamp));
+        }
+        Ok(out)
+    }
+
+    /// The workspace needs only the latest step states, never captured streams.
+    pub(crate) fn workspace_step_stamps(&self, run: &str) -> DbResult<Vec<StepStamp>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT node_id, status, duration_ms, started_at
+             FROM node_results WHERE run_id=?1 ORDER BY id DESC LIMIT 64",
+        )?;
+        let rows = stmt.query_map([run], |r| {
+            let duration = r.get::<_, Option<i64>>(2)?.unwrap_or(0).max(0) as u64;
+            Ok(StepStamp {
+                node_id: r.get(0)?,
+                status: r.get(1)?,
+                duration,
+                start: r.get::<_, String>(3)?.parse().ok(),
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Only successful reports advance the cursor. A cancelled or failed
@@ -2713,6 +2823,54 @@ impl SqliteDb {
     }
 
     // -- Settings ---------------------------------------------------------------
+
+    /// Claim before dispatch, including for non-transactional tool calls.
+    /// A crash between claim and receipt is an unknown outcome, never a retry.
+    pub fn claim_browser_request(&self, id: &str, expires: i64, now: i64) -> DbResult<bool> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        let tx = conn.transaction()?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS browser_requests (id TEXT PRIMARY KEY, expires INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS browser_expiry ON browser_requests(expires);
+            CREATE TABLE IF NOT EXISTS browser_edits (id TEXT PRIMARY KEY REFERENCES browser_requests(id) ON DELETE CASCADE, stamp TEXT NOT NULL);")?;
+        tx.execute(
+            "DELETE FROM browser_requests WHERE expires < ?1",
+            params![now - 86400000],
+        )?;
+        let claimed = tx.execute(
+            "INSERT OR IGNORE INTO browser_requests VALUES (?1,?2)",
+            params![id, expires],
+        )?;
+        tx.commit()?;
+        Ok(claimed == 1)
+    }
+
+    /// A later queued edit may use only the exact record left by its
+    /// predecessor. The receipt contains a fingerprint, never the content.
+    pub fn record_browser_edit(&self, id: &str, stamp: &str) -> DbResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        conn.execute(
+            "INSERT INTO browser_edits (id, stamp) VALUES (?1, ?2)",
+            params![id, stamp],
+        )?;
+        Ok(())
+    }
+
+    pub fn browser_edit_matches(&self, id: &str, stamp: &str) -> DbResult<bool> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM browser_edits WHERE id=?1 AND stamp=?2)",
+            params![id, stamp],
+            |row| row.get(0),
+        )?)
+    }
 
     pub fn get_setting(&self, key: &str) -> DbResult<Option<String>> {
         let conn = self

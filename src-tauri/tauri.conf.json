@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Orchevia",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "identifier": "dev.orchevia.app",
   "build": {
     "frontendDist": "../dist",
@@ -20,7 +20,8 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; script-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:",
+      "devCsp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420 ws://localhost:1421; script-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:"
     }
   },
   "bundle": {
@@ -28,7 +29,7 @@
     "targets": "all",
     "category": "DeveloperTool",
     "shortDescription": "Local-first visual workflow orchestrator for developer AI agents.",
-    "longDescription": "Orchevia orchestrates locally installed developer tools and AI CLIs through visual workflows. Local-first: no accounts, no telemetry, no model API keys.",
+    "longDescription": "Orchevia runs visual workflows with your local tools and AI assistants. Use the desktop without an Orchevia account or model API key. No telemetry.",
     "linux": {
       "deb": {
         "depends": []

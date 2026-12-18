@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAppStore, type View } from '../store';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
   PERSONAL_SETTING,
@@ -14,6 +14,8 @@ import { GUIDE_URL, ISSUES_URL } from '../lib/updates';
 import { BrandMark, Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 import { UpdatesSection } from './Updates';
+import { WorkspaceLoader } from './WorkspaceLoader';
+import { ConnectedWorkspace } from './ConnectedWorkspace';
 import { Notice, useNoticeMessage } from './Notice';
 import { ThemeToggle } from './ThemeToggle';
 import type { ThemeChoice } from '../lib/theme';
@@ -96,13 +98,16 @@ export function SettingsHeader({
   const pending = useAppStore((s) => s.pendingSettingsSection);
   const section = SETTINGS_SECTIONS.find((item) => item.id === current);
   useEffect(() => {
+    const tab = document.querySelector<HTMLElement>('.settings-tab[aria-current="page"]');
+    if (tab && tab.offsetWidth > 0)
+      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (pending === null) return;
     const target = document.getElementById(pending);
     if (target === null) return;
     useAppStore.getState().setPendingSettingsSection(null);
     if (pending !== 'settings-section-title') target.scrollIntoView({ block: 'start' });
     target.focus({ preventScroll: true });
-  }, [pending]);
+  }, [pending, current]);
   return (
     <>
       <div className="topbar settings-topbar">
@@ -173,20 +178,26 @@ export function GeneralSettings({
 
   useEffect(() => {
     if (wizardOpen) return;
-    let alive = true;
-    getBackend()
-      .getSetting(PERSONAL_SETTING)
-      .then((raw) => {
-        if (alive) setProfile(parsePersonalProfile(raw));
-      })
-      .catch((err: unknown) => {
-        if (alive) {
-          setProfile(null);
-          setMessage(errorMessage(err), 'error');
-        }
-      });
+    let current = 0;
+    const refresh = (): void => {
+      const version = ++current;
+      void getBackend()
+        .getSetting(PERSONAL_SETTING)
+        .then((raw) => {
+          if (version === current) setProfile(parsePersonalProfile(raw));
+        })
+        .catch((err: unknown) => {
+          if (version === current) {
+            setProfile(null);
+            setMessage(errorMessage(err), 'error');
+          }
+        });
+    };
+    refresh();
+    window.addEventListener('orchevia-refresh-view', refresh);
     return () => {
-      alive = false;
+      current++;
+      window.removeEventListener('orchevia-refresh-view', refresh);
     };
   }, [wizardOpen, setMessage]);
 
@@ -233,9 +244,10 @@ export function GeneralSettings({
               </span>
             </div>
             <p className="field-hint">
-              Orchevia stores workflows and run history on this computer. No Orchevia
-              account or telemetry. Your CLIs and connected apps may send data to their
-              providers.
+              {pairedBrowser()
+                ? 'Workflows and run history stay on the selected computer. This browser uses an encrypted connection and can save pending edits locally.'
+                : 'Orchevia stores workflows and run history on this computer. No Orchevia account or telemetry.'}{' '}
+              Your CLIs and connected apps may send data to their providers.
             </p>
             <div className="settings-row">
               <button
@@ -279,6 +291,7 @@ export function GeneralSettings({
           <UpdatesSection />
         </div>
 
+        <ConnectedWorkspace />
         <section className="settings-card" aria-labelledby="settings-work-title">
           <div className="settings-card-head">
             <h2 id="settings-work-title" className="section-title">
@@ -294,7 +307,7 @@ export function GeneralSettings({
             </button>
           </div>
           {profile === undefined ? (
-            <p className="field-hint">Reading…</p>
+            <WorkspaceLoader>Reading your profile…</WorkspaceLoader>
           ) : profile === null || kinds.length + profile.tasks.length === 0 ? (
             <p className="field-hint">
               Not set yet. Tell setup what you do to get AI helpers, ready-made workflows
