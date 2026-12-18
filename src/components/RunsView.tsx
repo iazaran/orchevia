@@ -1260,8 +1260,7 @@ export function RunsView(): React.JSX.Element {
       <div className="view runs-view">
         {slowUpdates && (
           <p className="field-hint" role="status">
-            Live updates are unavailable. Automatic checks are slower. Choose Refresh for
-            the latest steps.
+            Automatic updates are slower. Choose Refresh for the latest steps.
           </p>
         )}
         {memoryMessage && (
