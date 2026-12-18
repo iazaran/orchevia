@@ -1,5 +1,6 @@
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { RunTimeline } from './RunTimeline';
+import { unfinished } from '../lib/dashboard';
 import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
@@ -676,7 +677,11 @@ export function RunsView(): React.JSX.Element {
   );
   const refreshRuns = useAppStore((s) => s.refreshRuns);
   const pending = useRef(new Set<string>());
-  const refreshBusy = useRef(false);
+  // Only coalesce reads for the same desktop connection. A previous
+  // session can still be draining its last cached read during reconnect.
+  const refreshBusy = useRef<
+    ReturnType<typeof useAppStore.getState>['pairedConnection'] | undefined
+  >(undefined);
   const mounted = useRef(false);
   const [pendingRuns, setPendingRuns] = useState<string[]>([]);
   const [snapshot, setSnapshot] = useState<{
@@ -704,6 +709,11 @@ export function RunsView(): React.JSX.Element {
   const [now, setNow] = useState(() => Date.now());
   const workflows = useAppStore((s) => s.workflows);
 
+  const connection = useAppStore((s) => s.pairedConnection);
+  const offline = connection?.online === false;
+  const runsCurrent = useAppStore((s) => s.runsCurrent);
+  const confirmedRunId = useAppStore((s) => s.confirmedRunId);
+  const stale = (run: StoredRun): boolean => !runsCurrent && unfinished(run);
   const activeRun = runs.find((r) => r.id === activeRunId) ?? null;
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const openDetails = async (id: string): Promise<void> => {
@@ -729,6 +739,19 @@ export function RunsView(): React.JSX.Element {
       activeRun.status === 'failed' ||
       activeRun.status === 'cancelled');
   const updatingFinalSteps = finished && resultStatus !== activeRun.status;
+  // A new run list cannot confirm the steps or approval of an older session.
+  const unconfirmed =
+    connection !== null &&
+    activeRun !== null &&
+    (unfinished(activeRun)
+      ? !runsCurrent || confirmedRunId !== activeRun.id
+      : (offline && (!detailsReady || updatingFinalSteps)) ||
+        (updatingFinalSteps &&
+          resultStatus !== undefined &&
+          confirmedRunId !== activeRun.id));
+  const waitingForSteps =
+    connection !== null && activeRun !== null && resultStatus !== activeRun.status;
+  const holdActions = unconfirmed || waitingForSteps;
   const pendingApproval = [...results].reverse().find((r) => r.status === 'paused');
   // AI steps waiting for the person's answers (v0.5.3).
   const waitingQuestions =
@@ -784,7 +807,7 @@ export function RunsView(): React.JSX.Element {
   };
 
   useEffect(() => {
-    if (!activeRunId) return;
+    if (!activeRunId || offline) return;
     let cancelled = false;
     void getBackend()
       .getRunWorkflow(activeRunId)
@@ -800,7 +823,7 @@ export function RunsView(): React.JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [activeRunId, setActionError]);
+  }, [activeRunId, offline, setActionError]);
   const promoteCommand = (
     runId: string,
     nodeId: string,
@@ -852,11 +875,17 @@ export function RunsView(): React.JSX.Element {
    * the final results once (the cached status no longer matches). */
   const refreshRunData = useCallback(
     async (options?: { poll?: boolean }): Promise<void> => {
-      if (refreshBusy.current) return;
-      refreshBusy.current = true;
+      const initial = useAppStore.getState().pairedConnection;
+      if (refreshBusy.current === initial) return;
+      refreshBusy.current = initial;
       try {
         await refreshRuns();
-        if (!mounted.current) return;
+        if (
+          !mounted.current ||
+          initial !== useAppStore.getState().pairedConnection ||
+          initial?.online === false
+        )
+          return;
         const state = useAppStore.getState();
         const selected = state.activeRunId;
         if (selected === null) return;
@@ -870,12 +899,16 @@ export function RunsView(): React.JSX.Element {
         if (options?.poll === true && settled) return;
         await selectRun(selected);
       } catch (error: unknown) {
-        if (mounted.current) {
+        if (
+          mounted.current &&
+          initial === useAppStore.getState().pairedConnection &&
+          initial?.online !== false
+        ) {
           setUnavailable(useAppStore.getState().activeRunId);
           setActionError(errorMessage(error));
         }
       } finally {
-        refreshBusy.current = false;
+        if (refreshBusy.current === initial) refreshBusy.current = undefined;
       }
     },
     [refreshRuns, selectRun, setActionError],
@@ -888,7 +921,7 @@ export function RunsView(): React.JSX.Element {
     return () => {
       mounted.current = false;
     };
-  }, [refreshRunData]);
+  }, [refreshRunData, offline]);
 
   // Keep one timer, independent of changes to result/list object identities.
   // While nothing runs it still checks now and then, so a run a schedule or
@@ -898,6 +931,7 @@ export function RunsView(): React.JSX.Element {
     (updatingFinalSteps && (resultStatus === 'running' || resultStatus === 'paused')) ||
     runs.some((r) => r.status === 'running' || r.status === 'paused');
   useEffect(() => {
+    if (offline) return;
     let refreshed = 0;
     const timer = setInterval(
       () => {
@@ -922,13 +956,22 @@ export function RunsView(): React.JSX.Element {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [pollFrequently, refreshRunData]);
+  }, [offline, pollFrequently, refreshRunData]);
 
   const actOnRun = async (
     runId: string,
     kind: 'decision' | 'cancel',
     action: () => Promise<unknown>,
   ): Promise<void> => {
+    const state = useAppStore.getState();
+    if (
+      state.pairedConnection &&
+      (!state.runsCurrent ||
+        state.confirmedRunId !== runId ||
+        state.runResultStatus[runId] !==
+          state.runs.find((run) => run.id === runId)?.status)
+    )
+      return;
     const key = `${kind}:${runId}`;
     if (pending.current.has(key)) return;
     pending.current.add(key);
@@ -1203,19 +1246,26 @@ export function RunsView(): React.JSX.Element {
           }}
         />
       )}
-      {spendDecision !== null && (
-        <SpendContinueDialog
-          key={`${spendDecision.runId}-${String(spendDecision.pause.id)}`}
-          runId={spendDecision.runId}
-          pause={spendDecision.pause}
-          onClose={() => setSpendDecision(null)}
-          onContinued={() => refreshRunData()}
-        />
-      )}
+      {spendDecision !== null &&
+        (connection === null ||
+          (activeRun?.status === 'paused' &&
+            activeRun.id === spendDecision.runId &&
+            activeRun.execution?.spendPause?.id === spendDecision.pause.id)) && (
+          <SpendContinueDialog
+            waiting={offline || holdActions}
+            key={`${spendDecision.runId}-${String(spendDecision.pause.id)}`}
+            runId={spendDecision.runId}
+            pause={spendDecision.pause}
+            onClose={() => setSpendDecision(null)}
+            onContinued={() => refreshRunData()}
+          />
+        )}
       {feedbackPauseOpen &&
         activeRun !== null &&
+        (connection === null || activeRun.status === 'paused') &&
         activeRun.execution?.feedback?.pause !== undefined && (
           <FeedbackPauseDialog
+            waiting={offline || holdActions}
             key={`${activeRun.id}-${String(activeRun.execution.feedback.pause.id)}`}
             runId={activeRun.id}
             pause={activeRun.execution.feedback.pause}
@@ -1224,22 +1274,27 @@ export function RunsView(): React.JSX.Element {
             onContinued={() => refreshRunData()}
           />
         )}
-      {usageDecision !== null && (
-        <UsageContinueDialog
-          key={`${usageDecision.runId}-${String(usageDecision.pause.id)}`}
-          runId={usageDecision.runId}
-          pause={usageDecision.pause}
-          onClose={() => setUsageDecision(null)}
-          onContinued={() => refreshRunData()}
-        />
-      )}
+      {usageDecision !== null &&
+        (connection === null ||
+          (activeRun?.status === 'paused' &&
+            activeRun.id === usageDecision.runId &&
+            activeRun.execution?.usagePause?.id === usageDecision.pause.id)) && (
+          <UsageContinueDialog
+            waiting={offline || holdActions}
+            key={`${usageDecision.runId}-${String(usageDecision.pause.id)}`}
+            runId={usageDecision.runId}
+            pause={usageDecision.pause}
+            onClose={() => setUsageDecision(null)}
+            onContinued={() => refreshRunData()}
+          />
+        )}
       <div className="topbar">
         <h1>Runs</h1>
         <span className="topbar-sub">History of explicit workflow executions.</span>
         <div className="topbar-actions">
           <button
             className="btn btn-ghost danger-hover"
-            disabled={runs.length === 0}
+            disabled={offline || runs.length === 0}
             title="Delete every finished run (running or paused runs are kept)"
             onClick={clearFinished}
           >
@@ -1258,10 +1313,18 @@ export function RunsView(): React.JSX.Element {
         </div>
       </div>
       <div className="view runs-view">
-        {slowUpdates && (
+        {!runsCurrent ? (
           <p className="field-hint" role="status">
-            Automatic updates are slower. Choose Refresh for the latest steps.
+            {offline
+              ? 'Computer offline. Unfinished runs show their last known status.'
+              : 'Waiting for the computer to confirm current runs.'}
           </p>
+        ) : (
+          slowUpdates && (
+            <p className="field-hint" role="status">
+              Automatic updates are slower. Choose Refresh for the latest steps.
+            </p>
+          )
         )}
         {memoryMessage && (
           <Notice eventId={memoryMessageEvent} onDismiss={() => setMemoryMessage(null)}>
@@ -1311,38 +1374,48 @@ export function RunsView(): React.JSX.Element {
                   <span className="run-row-body">
                     <span className="run-row-title">{runWorkflowName(run)}</span>
                     <span className="run-row-badges">
-                      <span className={`status-pill status-${run.status}`}>
-                        {run.status}
-                      </span>
+                      {stale(run) ? (
+                        <span className="status-pill">Last known · {run.status}</span>
+                      ) : (
+                        <span className={`status-pill status-${run.status}`}>
+                          {run.status}
+                        </span>
+                      )}
                       {run.execution?.options.dryRun && (
                         <span className="status-pill status-paused">DRY RUN</span>
                       )}
-                      {run.status === 'paused' &&
+                      {runsCurrent &&
+                        run.status === 'paused' &&
                         run.execution?.questionsPause !== undefined && (
                           <span className="status-pill status-asking">Questions</span>
                         )}
-                      {(run.status === 'running' || run.status === 'paused') && (
-                        <LiveBadge />
-                      )}
+                      {runsCurrent &&
+                        (run.status === 'running' || run.status === 'paused') && (
+                          <LiveBadge />
+                        )}
                     </span>
                     <span
                       className="wf-card-meta run-row-meta"
                       title={
                         // A paused run has a finishedAt (when it paused) but has
                         // not finished.
-                        run.status !== 'running' &&
-                        run.status !== 'paused' &&
-                        run.finishedAt !== undefined
-                          ? `${formatTime(run.startedAt)} → ${formatTime(run.finishedAt)}`
-                          : `${formatTime(run.startedAt)} · ${elapsedSince(run.startedAt)} so far`
+                        stale(run)
+                          ? formatTime(run.startedAt)
+                          : run.status !== 'running' &&
+                              run.status !== 'paused' &&
+                              run.finishedAt !== undefined
+                            ? `${formatTime(run.startedAt)} → ${formatTime(run.finishedAt)}`
+                            : `${formatTime(run.startedAt)} · ${elapsedSince(run.startedAt)} so far`
                       }
                     >
                       {formatTime(run.startedAt)}
-                      {run.status === 'running' || run.status === 'paused'
-                        ? ` · ${elapsedSince(run.startedAt)} so far`
-                        : runElapsed(run, now) === ''
-                          ? ''
-                          : ` · took ${runElapsed(run, now)}`}
+                      {stale(run)
+                        ? ''
+                        : run.status === 'running' || run.status === 'paused'
+                          ? ` · ${elapsedSince(run.startedAt)} so far`
+                          : runElapsed(run, now) === ''
+                            ? ''
+                            : ` · took ${runElapsed(run, now)}`}
                     </span>
                   </span>
                 </button>
@@ -1350,11 +1423,15 @@ export function RunsView(): React.JSX.Element {
                   variant="card"
                   label={`Delete run '${run.id}'`}
                   title={
-                    run.status === 'running' || run.status === 'paused'
-                      ? `Cannot delete while ${run.status} — cancel first`
-                      : `Delete run '${run.id}'`
+                    offline
+                      ? 'Reconnect before deleting a run'
+                      : run.status === 'running' || run.status === 'paused'
+                        ? `Cannot delete while ${run.status} — cancel first`
+                        : `Delete run '${run.id}'`
                   }
-                  disabled={run.status === 'running' || run.status === 'paused'}
+                  disabled={
+                    offline || run.status === 'running' || run.status === 'paused'
+                  }
                   onClose={() => removeRun(run.id)}
                 />
               </div>
@@ -1388,25 +1465,48 @@ export function RunsView(): React.JSX.Element {
                 </button>
               </div>
             )}
+            {activeRun !== null && unconfirmed && (offline || detailsReady) && (
+              <div className="run-details-empty" role="status">
+                <h2>{workflowName}</h2>
+                <span className="status-pill">Last known · {activeRun.status}</span>
+                <p className="field-hint">
+                  {offline
+                    ? 'Reconnect the computer to check the latest steps.'
+                    : 'Waiting for updated steps from the computer.'}
+                </p>
+                {!offline && (
+                  <button className="btn" onClick={() => void refreshRunData()}>
+                    Retry loading steps
+                  </button>
+                )}
+              </div>
+            )}
             {activeRun !== null &&
+              !offline &&
               !detailsReady &&
               (unavailable === activeRun.id && runResults[activeRun.id] === undefined ? (
-                <button className="btn" onClick={() => void openDetails(activeRun.id)}>
+                <button
+                  className="btn"
+                  onClick={() =>
+                    unconfirmed ? void refreshRunData() : void openDetails(activeRun.id)
+                  }
+                >
                   Retry loading steps
                 </button>
               ) : (
                 <WorkspaceLoader>Loading run details…</WorkspaceLoader>
               ))}
             {activeRun !== null && detailsReady && (
-              <section className="run-detail">
+              <section className="run-detail" hidden={unconfirmed} inert={holdActions}>
                 <header className="run-header">
                   <div className="run-header-title">
                     <h2>{workflowName}</h2>
                     <span className={`status-pill status-${activeRun.status}`}>
                       {activeRun.status}
                     </span>
-                    {(activeRun.status === 'running' ||
-                      activeRun.status === 'paused') && <LiveBadge />}
+                    {!unconfirmed &&
+                      (activeRun.status === 'running' ||
+                        activeRun.status === 'paused') && <LiveBadge />}
                     {activeRun.execution?.options.dryRun && (
                       <span className="status-pill status-paused">DRY RUN</span>
                     )}

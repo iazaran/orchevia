@@ -6,6 +6,10 @@
 - Confirm that only encrypted read requests use the live channel. Check
   concurrent browsers, revoked sessions, locks, reattachment, large results,
   delayed replies, relay outages and durable offline edits.
+- In a paired browser, test loss of the computer mid-run and at approval.
+  Reopen the offline workspace. Confirm history remains, live badges and
+  next slots disappear, and account controls stay reachable. Reconnect and
+  check the run list, selected steps and schedules recover independently.
 - Show running and paused work by name, keep the selected run stable as it
   finishes, and use previews to distinguish recently edited workflows.
 - Compare node colors on the canvas, run cards, Activity and Timing in both

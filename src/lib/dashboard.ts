@@ -203,6 +203,11 @@ export function mergeActiveRuns(runs: StoredRun[], activeRuns: StoredRun[]): Sto
   return older.length === 0 ? runs : [...runs, ...older];
 }
 
+/** A cached terminal outcome remains meaningful when the computer is away. */
+export function unfinished(run: StoredRun): boolean {
+  return run.status === 'running' || run.status === 'paused' || run.status === 'pending';
+}
+
 export function runPriority(run: StoredRun | undefined): number {
   return run?.status === 'running' ? 2 : run?.status === 'paused' ? 1 : 0;
 }

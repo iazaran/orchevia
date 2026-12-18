@@ -538,6 +538,7 @@ function isTauri(): boolean {
 }
 
 export interface PairedBrowser {
+  email: string;
   invoke: (
     cmd: string,
     args: Record<string, unknown>,

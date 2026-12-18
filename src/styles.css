@@ -348,6 +348,23 @@ body:has(.app-shell.sidebar-collapsed) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.home-workspace > .browser-account {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.browser-account bdi {
+  color: var(--text-2);
+  font-size: 13px;
+  min-width: 0;
+}
+.browser-account .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
 .home-workspace .field-hint {
   display: block;
   margin: 3px 0 0;
@@ -8995,6 +9012,12 @@ textarea.textarea,
 }
 .device-manager > * {
   flex-shrink: 0;
+}
+.device-manager .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .device-manager label {
   display: flex;

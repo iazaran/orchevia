@@ -226,9 +226,10 @@ export function WorkflowsView(): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
+  const runsCurrent = useAppStore((s) => s.runsCurrent);
   const highlights = useMemo(
-    () => workflowHighlights(mergeActiveRuns(runs, activeRuns)),
-    [runs, activeRuns],
+    () => workflowHighlights(runsCurrent ? mergeActiveRuns(runs, activeRuns) : []),
+    [runs, activeRuns, runsCurrent],
   );
   const active = useAppStore(selectActiveWorkflow);
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
