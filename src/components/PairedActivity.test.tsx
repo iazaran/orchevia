@@ -117,22 +117,25 @@ it('keeps the account reachable and suppresses stale badges and spent schedules 
   document.body.append(modal);
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
   try {
-    await act(() => {
+    await act(async () => {
       state().setPairedConnection(true, Date.now());
       window.dispatchEvent(new Event('orchevia-workspace-changed'));
+      await Promise.resolve();
     });
     expect(state().runsCurrent).toBe(false);
     hidden.mockReturnValue(false);
-    await act(() => {
+    await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
     });
     expect(state().runsCurrent).toBe(true);
     expect(state().automationsCurrent).toBe(true);
     expect(state().activeRuns).toHaveLength(2);
-    await act(() => {
+    await act(async () => {
       state().setPairedConnection(false, seen);
       state().setPairedConnection(true, Date.now());
       window.dispatchEvent(new Event('orchevia-workspace-changed'));
+      await Promise.resolve();
     });
     expect(state().runsCurrent).toBe(true);
     expect(state().automationsCurrent).toBe(true);
@@ -175,6 +178,19 @@ it('keeps snapshots unconfirmed until each resource is refreshed and ignores lat
     await expect(state().refreshRuns()).rejects.toThrow('timeout');
   });
   expect(screen.queryByText('1 running')).toBeNull();
+});
+it('accepts cached history across offline heartbeats without treating it as live', async () => {
+  const mock = seed();
+  state().setPairedConnection(false, seen);
+  const read = delayed<StoredRun[]>();
+  vi.spyOn(mock, 'listRuns').mockReturnValueOnce(read.promise);
+  const pending = state().refreshRuns();
+  state().setPairedConnection(false, seen + 10000);
+  read.resolve([finished]);
+  await pending;
+  expect(state().pairedLastSeen).toBe(seen + 10000);
+  expect(state().runs).toEqual([finished]);
+  expect(state().runsCurrent).toBe(false);
 });
 it('hides cached live details and approvals through reconnect until fresh results arrive', async () => {
   const mock = seed();
@@ -225,7 +241,7 @@ it('keeps a loaded final report visible offline without persisting new step data
   const details = screen.getByRole('region', { name: 'Run details' });
   await within(details).findByText('succeeded');
   results.mockClear();
-  await act(() => state().setPairedConnection(false, seen));
+  act(() => state().setPairedConnection(false, seen));
   expect(within(details).getByText('succeeded')).toBeVisible();
   expect(results).not.toHaveBeenCalled();
   cleanup();
@@ -262,12 +278,15 @@ it('keeps the spend limit draft but blocks submission during failed polls and di
   });
   expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
   expect(screen.getByRole('button', { name: 'Continue run' })).toBeEnabled();
-  await act(() => state().setPairedConnection(false, seen));
+  act(() => state().setPairedConnection(false, seen));
   expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
   expect(screen.getByRole('button', { name: 'Checking run…' })).toBeDisabled();
   const reconnect = delayed<StoredNodeResult[]>();
   vi.spyOn(mock, 'getRunResults').mockReturnValue(reconnect.promise);
-  await act(() => state().setPairedConnection(true, Date.now()));
+  await act(async () => {
+    state().setPairedConnection(true, Date.now());
+    await Promise.resolve();
+  });
   expect(screen.getByRole('button', { name: 'Checking run…' })).toBeDisabled();
   await act(async () => {
     reconnect.resolve([]);

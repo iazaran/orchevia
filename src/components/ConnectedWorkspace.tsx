@@ -135,10 +135,8 @@ function BrowserStatus({
   const [status, setStatus] = useState(browser.status);
   const connection = useAppStore((s) => s.pairedConnection);
   const offline = connection?.online === false;
-  const lastSeen =
-    offline && connection.lastSeen > 0
-      ? new Date(connection.lastSeen).toISOString()
-      : null;
+  const heartbeat = useAppStore((s) => s.pairedLastSeen);
+  const lastSeen = offline && heartbeat > 0 ? new Date(heartbeat).toISOString() : null;
   useEffect(() => browser.subscribe(() => setStatus(browser.status())), [browser]);
   const failed = status.includes('Failed') || status.includes('unsaved changes');
   if (settings)

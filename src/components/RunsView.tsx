@@ -1247,9 +1247,10 @@ export function RunsView(): React.JSX.Element {
         />
       )}
       {spendDecision !== null &&
-        activeRun?.status === 'paused' &&
-        activeRun.id === spendDecision.runId &&
-        activeRun.execution?.spendPause?.id === spendDecision.pause.id && (
+        (connection === null ||
+          (activeRun?.status === 'paused' &&
+            activeRun.id === spendDecision.runId &&
+            activeRun.execution?.spendPause?.id === spendDecision.pause.id)) && (
           <SpendContinueDialog
             waiting={offline || holdActions}
             key={`${spendDecision.runId}-${String(spendDecision.pause.id)}`}
@@ -1260,7 +1261,8 @@ export function RunsView(): React.JSX.Element {
           />
         )}
       {feedbackPauseOpen &&
-        activeRun?.status === 'paused' &&
+        activeRun !== null &&
+        (connection === null || activeRun.status === 'paused') &&
         activeRun.execution?.feedback?.pause !== undefined && (
           <FeedbackPauseDialog
             waiting={offline || holdActions}
@@ -1273,9 +1275,10 @@ export function RunsView(): React.JSX.Element {
           />
         )}
       {usageDecision !== null &&
-        activeRun?.status === 'paused' &&
-        activeRun.id === usageDecision.runId &&
-        activeRun.execution?.usagePause?.id === usageDecision.pause.id && (
+        (connection === null ||
+          (activeRun?.status === 'paused' &&
+            activeRun.id === usageDecision.runId &&
+            activeRun.execution?.usagePause?.id === usageDecision.pause.id)) && (
           <UsageContinueDialog
             waiting={offline || holdActions}
             key={`${usageDecision.runId}-${String(usageDecision.pause.id)}`}

@@ -94,7 +94,8 @@ interface AppState {
   workflowSaveStates: Record<string, WorkflowSaveState>;
   // Null on native desktop. Each change of connection invalidates outstanding
   // reads without changing any saved run, schedule or offline edit.
-  pairedConnection: { online: boolean; lastSeen: number } | null;
+  pairedConnection: { online: boolean } | null;
+  pairedLastSeen: number;
   setPairedConnection: (online: boolean, lastSeen: number) => void;
   runsCurrent: boolean;
   automationsCurrent: boolean;
@@ -272,14 +273,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
   validation: [],
   workflowSaveStates: {},
   pairedConnection: null,
+  pairedLastSeen: 0,
   runsCurrent: true,
   automationsCurrent: true,
   confirmedRunId: null,
   setPairedConnection: (online, lastSeen) => {
-    const prior = get().pairedConnection;
-    if (prior?.online === online && (online || prior.lastSeen === lastSeen)) return;
+    if (get().pairedConnection?.online === online) {
+      // Locked computers can still send heartbeats. A new timestamp should
+      // not invalidate a cached read that began while already offline.
+      if (!online && get().pairedLastSeen !== lastSeen) set({ pairedLastSeen: lastSeen });
+      return;
+    }
     set({
-      pairedConnection: { online, lastSeen },
+      pairedConnection: { online },
+      pairedLastSeen: lastSeen,
       runsCurrent: false,
       automationsCurrent: false,
       confirmedRunId: null,
