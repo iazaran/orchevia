@@ -543,7 +543,7 @@ export interface PairedBrowser {
     args: Record<string, unknown>,
     progress?: GenerationControl['onProgress'],
   ) => Promise<unknown>;
-  slowRefresh?: () => boolean;
+  refreshDelayMs?: () => number;
   devices: () => void;
   recover: () => Promise<void>;
   dismiss: () => Promise<void>;

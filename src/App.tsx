@@ -270,7 +270,7 @@ export function App(): React.JSX.Element {
       if (
         pairedBrowser() &&
         (document.hidden ||
-          (pairedBrowser()?.slowRefresh?.() && Date.now() - refreshed < 20000))
+          (pairedBrowser()?.refreshDelayMs?.() && Date.now() - refreshed < 20000))
       )
         return;
       refreshed = Date.now();

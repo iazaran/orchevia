@@ -575,13 +575,11 @@ it('separates new browser admission from current access and report sharing', asy
       { id: 'phone1234567890', paired: false, kind: 'mobile', created: Date.now() },
     ],
   };
-  const action = vi
-    .spyOn(backend, 'workspaceAction')
-    .mockImplementation(async (change) => {
-      if (change.type === 'acceptBrowsers' && view.members)
-        view.members.accepting = change.enabled;
-      return { ...view };
-    });
+  const action = vi.spyOn(backend, 'workspaceAction').mockImplementation((change) => {
+    if (change.type === 'acceptBrowsers' && view.members)
+      view.members.accepting = change.enabled;
+    return Promise.resolve({ ...view });
+  });
   render(<ConnectedWorkspace />);
   expect(await screen.findByRole('heading', { name: 'Browser access' })).toBeVisible();
   expect(screen.getByText('Authorized browsers (1)')).toBeVisible();

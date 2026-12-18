@@ -903,7 +903,7 @@ export function RunsView(): React.JSX.Element {
         const browser = pairedBrowser();
         if (
           browser &&
-          (document.hidden || (browser.slowRefresh?.() && Date.now() - refreshed < 10000))
+          (document.hidden || Date.now() - refreshed < (browser.refreshDelayMs?.() ?? 0))
         )
           return;
         refreshed = Date.now();
@@ -912,7 +912,7 @@ export function RunsView(): React.JSX.Element {
       },
       pollFrequently ? 1500 : 10_000,
     );
-    const resume = () => {
+    const resume = (): void => {
       if (document.hidden || !pairedBrowser()) return;
       refreshed = Date.now();
       setNow(refreshed);
