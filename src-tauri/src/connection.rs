@@ -273,6 +273,15 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         }
         400 | 404 | 413 | 415 | 422 if path == "drafts" => return Err(DRAFT_REFUSED.into()),
         409 if path == "backup" => return Err(FULL_BACKUP.into()),
+        429 if path == "mail" => {
+            if read_json::<Value>(response)
+                .await
+                .is_ok_and(|v| v["code"] == "transfer_limit")
+            {
+                return Err(TOO_LARGE.into());
+            }
+            return Err("Too many requests. Try again later.".into());
+        }
         429 => return Err("Too many requests. Try again later.".into()),
         500..=599 if path == "backup" => return Err(UNCONFIRMED.into()),
         _ => return Err("The service declined this request.".into()),

@@ -165,6 +165,9 @@ fn class(cmd: &str) -> Result<&'static str> {
 }
 fn authorize(access: &Access, request: &Request, now: i64) -> Result<&'static str> {
     let kind = class(&request.cmd)?;
+    if !request.args.is_object() {
+        return Err(INVALID.into());
+    }
     if !access.full && kind != "limited" {
         return Err(LOCKED.into());
     }
@@ -312,7 +315,15 @@ async fn execute(
     if !read
         && !state
             .db
-            .claim_browser_request(&receipt, request.expires, now)
+            .claim_browser_request(
+                &receipt,
+                if edited {
+                    request.expires.max(now + 8 * DAY)
+                } else {
+                    request.expires
+                },
+                now,
+            )
             .map_err(|_| "Cannot record browser request.")?
     {
         return Err("Outcome unknown. Check the computer before trying again.".into());
@@ -397,8 +408,11 @@ async fn execute(
     let result = dispatch::dispatch(app, cmd, args, progress).await?;
     let revision = if edited {
         let _ = app.emit("orchevia://workspace-changed", cmd);
-        let updated = dispatch::dispatch(app, kind, args, empty_channel()).await?;
-        let stamp = revision(kind, &updated)?;
+        let saved = "Saved, but could not read the new version. Refresh before editing again.";
+        let updated = dispatch::dispatch(app, kind, args, empty_channel())
+            .await
+            .map_err(|_| saved)?;
+        let stamp = revision(kind, &updated).map_err(|_| saved)?;
         state
             .db
             .record_browser_edit(&receipt, &edit_stamp(kind, args, &stamp)?)
@@ -427,7 +441,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
     let mut active = HashSet::new();
     let mut replies = vec![];
     let mut warm = 0;
-    let mut failures = 0;
+    let mut single_reply = false;
     loop {
         let access = Access::current(&*state.connector.inner.lock().await);
         if current != access {
@@ -447,22 +461,26 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
         }
         // Send the trailing slices first. Only the final head write makes
         // a complete reply visible. Retrying any slice is idempotent.
-        let mut part_failed = false;
+        let mut part_error = None;
         if let Some(first) = replies.first_mut() {
             if let (Some(id), Some(text)) = (first["id"].as_str(), first["box"].as_str()) {
                 if text.len() > 900_000 {
                     let mut parts = 0;
                     for start in (900_000..text.len()).step_by(900_000) {
                         if access.check(&*state.connector.inner.lock().await).is_err() {
-                            part_failed = true;
+                            part_error = Some(LOCKED.to_owned());
                             break;
                         }
                         parts += 1;
                         let chunk = &text[start..text.len().min(start + 900_000)];
                         let item = json!({"id":id,"part":parts,"box":chunk});
-                        if post::<Mail>(&access.token,"mail",json!({"v":1,"device":access.device,"browser":access.browser,"grant":access.grant,"send":[item]})).await.is_err(){part_failed=true;break}
+                        let body = json!({"v":1,"device":access.device,"browser":access.browser,"grant":access.grant,"send":[item]});
+                        if let Err(error) = post::<Mail>(&access.token, "mail", body).await {
+                            part_error = Some(error);
+                            break;
+                        }
                     }
-                    if !part_failed {
+                    if part_error.is_none() {
                         *first = json!({"id":id,"parts":parts,"box":&text[..900_000]});
                     }
                 }
@@ -476,15 +494,15 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 bytes < 1400000 && v["box"].as_str().is_some_and(|s| s.len() <= 900_000)
             })
             .count()
-            .min(40);
+            .min(if single_reply { 1 } else { 40 });
         let body = json!({"v":1,"device":access.device,"browser":access.browser,"grant":access.grant,"send":replies[..count]});
-        let result = if part_failed {
-            Err("Transfer interrupted.".into())
+        let result = if let Some(error) = part_error {
+            Err(error)
         } else {
             post::<Mail>(&access.token, "mail", body).await
         };
         if let Ok(mail) = result {
-            failures = 0;
+            single_reply = false;
             for reply in replies.drain(..count) {
                 if reply["progress"] == true {
                     continue;
@@ -526,17 +544,20 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             }
         } else {
             warm = 0;
-            failures += 1;
-            if failures >= 3 {
-                if let Some(first) = replies.first_mut() {
-                    if let Some(id) = first["id"]
-                        .as_str()
-                        .filter(|_| first["box"].as_str().is_some_and(|s| s.len() > 100_000))
-                    {
-                        if let Ok(small)=access.seal(id,&json!({"error":"Transfer interrupted. Open the result on the computer."}),false){*first=small;}
+            // Split an over-quota batch before replacing the rejected file
+            // with a small encrypted receipt. Network outages keep replies.
+            if result.as_ref().is_err_and(|e| e == super::TOO_LARGE) {
+                single_reply = true;
+                if count <= 1 {
+                    if let Some(first) = replies.first_mut() {
+                        if let Some(id) = first["id"].as_str() {
+                            let issue = json!({"error":"Transfer limit reached. Check the computer before retrying."});
+                            if let Ok(small) = access.seal(id, &issue, false) {
+                                *first = small;
+                            }
+                        }
                     }
                 }
-                failures = 0;
             }
         }
         let delay = if warm > 0 {
