@@ -18,8 +18,9 @@ Cancel if either differs. Only confirm a request you started.
 For an existing connection, choose **Pair browser** on desktop and enter
 the code on the website. This keeps your current connection and permissions.
 Use **Change paired browser** if you clear site data or switch browsers.
-Each computer trusts one browser profile for reports and remote actions.
-Pairing another replaces that access. Regular sync is independent.
+One browser holds the original key for limited controls and shared reports.
+Replacing that key ends Full workspace. Use the signed-in browser option
+below to keep existing browsers connected.
 
 Before confirming, choose **Sync everything** or **Custom**. Preview the
 names, labels and fixed choices. The service can read those fields. Check
@@ -38,12 +39,36 @@ Pairing alone never gives a browser control of the workspace.
   definitions and defaults. It can pass arguments to local commands, choose a
   memory and override limits. Only grant this for workflows you trust with
   those choices. Inputs and options travel encrypted.
-- **Full workspace** gives the browser the same authority as the desktop
+- **Full workspace** gives signed-in browsers the same authority as the desktop
   operator, including all local workflows and history, logs, file previews,
   profiles, tools, approvals, schedules and watchers. That includes workflows
   outside limited sharing. Code can run with your local permissions and incur
   costs. Enable this only on a trusted browser and service. It requires all
   four online permission categories and a build that supports paired controls.
+
+### Sign in on another phone or computer
+
+Choose **Allow full workspace** on the computer. Existing grants for one
+browser stay that way until you choose **Include signed-in browsers**.
+Save pending edits before upgrading. Sign in on the other device with your
+invited account. The desktop must be online for the first connection. The
+website opens automatically. Finish any unsaved outline before switching.
+If a session is too old to register a new browser, sign out and sign back in.
+
+Anyone able to sign in, including through your email, or controlling the
+workspace service, can run code on this computer without you present.
+In **Connected devices**, match the short ID under **Manage sync**.
+**Pause new browsers** keeps current ones working. **Revoke browser** ends
+that browser’s Full access and drops its queued changes. It does not block a
+person who can sign in with a new browser. If you suspect compromise, revoke
+Full workspace, secure your account and review this computer and its credentials.
+Up to 32 registrations, including revoked ones, fit in a grant. To start
+over, revoke Full workspace and enable it again.
+
+Full workspace hides the limited controls. Revoking it restores the original
+browser's still-valid workflow and input permissions. Temporary access ends
+when switching modes. Encrypted report sharing remains independent. Browsers
+with Full access already have live access to local run history and results.
 
 Open **Manage sync** to select the computer. The browser keeps using that
 computer until you change it. Use **Run** to start a workflow without inputs

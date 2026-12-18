@@ -199,6 +199,10 @@ pub struct State {
     /// A separate, desktop-only grant. Public rotation IDs, never credentials.
     #[serde(default)]
     pub workspace_access: Option<String>,
+    /// V2 grants are opt-in. Older clients reject this field rather than
+    /// interpreting the account grant as an original-browser grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_access: Option<String>,
     #[serde(default)]
     pub input_access: Option<String>,
     #[serde(default)]

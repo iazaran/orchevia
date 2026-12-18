@@ -255,3 +255,26 @@ can read the configuration, including any embedded secrets.
 ## Reporting
 
 See [SECURITY.md](../SECURITY.md). Private advisories preferred; 72 h acknowledgment goal.
+
+## Full workspace on multiple browsers
+
+Only a new grant made on the computer authorizes enrollment through account
+sign-in. The desktop trusts the service for the identity and freshness of
+additional sign-ins. An attacker who controls the service or the account
+(including its email) can enroll a browser while enrollment is open and run
+commands as the desktop user. End-to-end encryption protects stored messages
+but cannot prevent that attack. The primary browser additionally authenticates
+both public points using the original pairing. Treat a compromised Full
+browser as a possible compromise of the computer. Secure the account, revoke
+the grant and audit access to local files, secrets and processes.
+
+Each browser gets an independent ephemeral P-256 exchange. Only the derived
+secret, the desktop answer and a grant-scoped hash of the browser point are
+needed after admission. The allowlist, keys and revoked entries live together
+in the OS vault under the origin, device and grant. Missing credentials fail
+closed. New browsers trigger an Inbox notice. The desktop checks the channel
+before opening an envelope and again before dispatch, binds receipts to
+the browser and serializes edits across browsers. Revocation stops new work
+and delivery of queued commands. Already started operations can finish.
+Previously decrypted data, downloaded files and offline copies cannot be
+recalled. The direct permission and installer commands remain desktop-only.

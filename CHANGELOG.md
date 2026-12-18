@@ -10,6 +10,12 @@ All notable changes are recorded here, following
 
 ### Added
 
+- Allow signed-in browsers to use Full workspace with independent keys.
+  Review and revoke browsers individually or pause new ones. Existing
+  single-browser grants stay limited until you include other browsers.
+- Keep run details in place while their saved workflow and steps load.
+  Refresh Your work when another device saves the profile.
+
 - Use the desktop editor, runs, automations, AI agents, apps, tools, playbooks,
   memory and usage views in a paired browser with **Full workspace**.
   A separate permission lets selected workflows accept run inputs and options.

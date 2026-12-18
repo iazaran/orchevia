@@ -2,6 +2,7 @@
    Dark mode first; light theme via [data-theme="light"]. */
 
 @import './brand.css';
+@import './workspace-loader.css';
 
 :root {
   color-scheme: dark;
@@ -5400,6 +5401,7 @@ details[open] > .gen-summary::after {
 }
 .agent-entry-top {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 14px;
 }
@@ -8821,4 +8823,186 @@ textarea.textarea,
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: left;
+}
+
+.device-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.device-manager > * {
+  flex-shrink: 0;
+}
+.device-manager label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 8px;
+}
+.device-manager summary {
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .app-shell {
+    height: 100dvh;
+    flex-direction: column;
+    --page-gutter: 12px;
+  }
+  .app-shell .sidebar,
+  .app-shell.sidebar-collapsed .sidebar {
+    width: 100%;
+    padding: 5px 6px;
+    flex-direction: row;
+    gap: 2px;
+    overflow: auto;
+    border: 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  /* Keep the logo's SVG definitions available to the General view. */
+  .app-shell .sidebar .sidebar-header {
+    position: absolute;
+    width: 0;
+    height: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .sidebar :is(.sidebar-toggle, .sidebar-foot, .nav-search, .nav-live, .nav-badge),
+  .sidebar .nav-btn .nav-btn-label {
+    display: none;
+  }
+  .sidebar .nav-btn,
+  .app-shell.sidebar-collapsed .sidebar .nav-btn {
+    flex: 1 0 36px;
+    padding: 9px 4px;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    justify-content: center;
+    min-height: 40px;
+  }
+  .sidebar .nav-btn.active::before {
+    display: none;
+  }
+  .app-shell .main {
+    min-height: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+  .app-shell .topbar,
+  .settings-section-head {
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    height: auto;
+    gap: 8px;
+    padding: 9px 12px;
+  }
+  .topbar :is(.subtitle, .topbar-sub),
+  .settings-section-copy .field-hint {
+    display: none;
+  }
+  .settings-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    flex-shrink: 0;
+    scroll-padding: 10px;
+  }
+  .settings-tab {
+    flex-shrink: 0;
+    min-height: 38px;
+  }
+  .app-shell :is(.settings-view, .view) {
+    padding: 12px;
+  }
+  .app-shell
+    :is(
+      .settings-card,
+      .settings-about,
+      .tool-card,
+      .settings-updates,
+      .home-workspace,
+      .settings-card-head,
+      .settings-row,
+      .row,
+      .topbar-actions,
+      .settings-section-copy
+    ) {
+    min-width: 0;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .app-shell
+    :is(
+      .tool-grid,
+      .usage-cards,
+      .memory-layout,
+      .playbook-intro,
+      .settings-about,
+      .agents-grid,
+      .home-grid
+    ) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell :is(.settings-card, .settings-about, .tool-card, .settings-updates) {
+    padding: 12px;
+  }
+  .app-shell :is(input, select, textarea),
+  .modal-body :is(input, select, textarea) {
+    max-width: 100%;
+    min-width: 0;
+    font-size: 16px;
+  }
+  .app-shell .btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .modal-body {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell .workflows-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(310px, 1fr) auto;
+    overflow: auto;
+    padding: 0;
+  }
+  .workflows-layout .wf-list {
+    flex-direction: row;
+    padding: 8px;
+    border-bottom: 1px solid var(--border-soft);
+    overflow-x: auto;
+  }
+  .workflows-layout .wf-card {
+    flex: 0 0 min(75%, 240px);
+    min-width: 0;
+  }
+  .workflows-layout .inspector {
+    display: block;
+    max-height: 40dvh;
+    border-top: 1px solid var(--border-soft);
+  }
+  .canvas-wrap .canvas-toolbar {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 6px;
+  }
+  .canvas-toolbar > * {
+    flex-shrink: 0;
+  }
+  .canvas-toolbar > .field-hint,
+  .canvas-wrap .react-flow__minimap {
+    display: none;
+  }
+  .setup-check-item {
+    overflow-wrap: anywhere;
+  }
+  .settings-facts dd {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
 }

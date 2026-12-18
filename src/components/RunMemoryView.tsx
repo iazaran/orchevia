@@ -12,6 +12,7 @@ import {
   type MemoryEntry,
 } from '../lib/run-memory';
 import { formatRelative, formatTime } from '../lib/time';
+import { WorkspaceLoader } from './WorkspaceLoader';
 import { SettingsHeader } from './SettingsView';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
@@ -76,6 +77,7 @@ export function RunMemoryView(): React.JSX.Element {
     selectedRef.current = selectedId;
   }, [selectedId]);
   const [detail, setDetail] = useState<MemoryDetail | null>(null);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   // What the draft was compared with last, for reloads that keep edits.
   const detailRef = useRef<MemoryDetail | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -194,6 +196,9 @@ export function RunMemoryView(): React.JSX.Element {
       })
       .catch((err: unknown) => {
         if (alive) setMessage(errorMessage(err), 'error');
+      })
+      .finally(() => {
+        if (alive) setLoadedId(selectedId);
       });
     return () => {
       alive = false;
@@ -458,7 +463,7 @@ export function RunMemoryView(): React.JSX.Element {
         </section>
 
         {memories === null ? (
-          <p className="field-hint">Loading memories…</p>
+          <WorkspaceLoader>Loading memories…</WorkspaceLoader>
         ) : memories.length === 0 ? (
           <div className="empty-state">
             <h2>No memories yet</h2>
@@ -505,7 +510,9 @@ export function RunMemoryView(): React.JSX.Element {
               ))}
             </nav>
 
-            {memory === undefined || draft === null ? (
+            {selectedId !== null && !memory && loadedId !== selectedId ? (
+              <WorkspaceLoader>Loading memory…</WorkspaceLoader>
+            ) : memory === undefined || draft === null ? (
               <div className="run-details-empty">
                 <h2>Pick a memory</h2>
                 <p>See what its runs did and what the next run will read.</p>

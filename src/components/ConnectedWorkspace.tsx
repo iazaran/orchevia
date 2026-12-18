@@ -145,7 +145,10 @@ function BrowserStatus({
         <button className="btn" onClick={browser.devices}>
           Manage computers and account
         </button>
-        <p className="field-hint">Change browser access on the computer itself.</p>
+        <p className="field-hint">
+          Full workspace · Run workflows with inputs, decide approvals, cancel runs and
+          manage schedules. Change access and encrypted report sharing on the computer.
+        </p>
         {failed && (
           <div className="row">
             <button className="btn" onClick={() => void browser.recover()}>
@@ -187,6 +190,7 @@ function BrowserStatus({
   return (
     <button
       className="nav-btn nav-workspace"
+      aria-label={'Manage sync · ' + browser.device}
       title={browser.device + ' · ' + status}
       onClick={browser.devices}
     >
@@ -946,6 +950,31 @@ function LocalWorkspace(): React.JSX.Element {
       (options.only === null || options.only.includes(w.id)),
   );
   const approved = Object.keys(data?.starts ?? {});
+  const fullAccess = data?.accountAccess ?? data?.workspaceAccess;
+  const grant = data?.accountAccess;
+  const fullWarning =
+    'Anyone who can sign in to ' +
+    (data?.account ?? 'your account') +
+    ' (including by email), or who controls the workspace service, can run commands with your permissions even when you are away. They can read and change private workflows, history, files, settings and automations. Offline edits can apply later. Revoking a browser cannot stop someone who can sign in again from a new one.';
+  const allowFull = async (): Promise<void> => {
+    if (
+      !data?.browserId ||
+      !(await confirmDialog({
+        title: 'Allow full workspace?',
+        message: fullWarning,
+        confirmLabel: 'Allow access',
+        danger: true,
+      }))
+    )
+      return;
+    await changeAccess({
+      type: 'browserAccess',
+      device: data.deviceId,
+      browser: data.browserId,
+      full: true,
+      enabled: true,
+    });
+  };
   const changeAccess = async (action: WorkspaceAction): Promise<void> => {
     const updated = await run(action);
     if (updated?.connected) await run({ type: 'sync' });
@@ -1307,10 +1336,8 @@ function LocalWorkspace(): React.JSX.Element {
                 <>
                   <div className="browser-grants">
                     <strong>Paired browser · {data.browserId}</strong>
-                    {([true, false] as const).map((full) => {
-                      const enabled = Boolean(
-                        full ? data.workspaceAccess : data.inputAccess,
-                      );
+                    {(fullAccess ? [true] : [true, false]).map((full) => {
+                      const enabled = Boolean(full ? fullAccess : data.inputAccess);
                       const label = full ? 'Full workspace' : 'Run inputs and options';
                       const restricted =
                         full &&
@@ -1323,7 +1350,9 @@ function LocalWorkspace(): React.JSX.Element {
                             </b>
                             <p className="field-hint">
                               {full
-                                ? 'Use this computer’s entire workspace in your browser. This includes private workflows, run files, logs, memory, settings and running commands. It is separate from limited sharing below.'
+                                ? enabled
+                                  ? 'Authorized browsers can run workflows with inputs, decide approvals, cancel runs and manage schedules. Revoking Full workspace leaves only still-valid limited permissions for the paired browser. Temporary actions stay off.'
+                                  : 'Use this entire workspace from browsers signed in to your account. Only enable this if you trust the service and your sign-in methods.'
                                 : 'Let the browser enter inputs and override limits for workflows you allow under Remote controls.'}
                             </p>
                             {restricted && (
@@ -1343,6 +1372,19 @@ function LocalWorkspace(): React.JSX.Element {
                             }
                             onClick={() => {
                               void (async () => {
+                                if (full && !enabled) return allowFull();
+                                if (
+                                  full &&
+                                  enabled &&
+                                  !(await confirmDialog({
+                                    title: 'Revoke full workspace?',
+                                    message:
+                                      'This stops Full workspace on all browsers and discards queued changes. Started runs continue. Valid limited permissions and encrypted report sharing stay as configured.',
+                                    confirmLabel: 'Revoke access',
+                                    danger: true,
+                                  }))
+                                )
+                                  return;
                                 if (
                                   !enabled &&
                                   !(await confirmDialog({
@@ -1353,9 +1395,7 @@ function LocalWorkspace(): React.JSX.Element {
                                       ' on ' +
                                       data.account +
                                       '. ' +
-                                      (full
-                                        ? 'This browser will be able to read and change all workflows and settings, view private history and files, manage automations, approve requests and run code with your computer’s permissions. This includes workflows outside your shared list. Pending changes can apply when you reconnect.'
-                                        : 'The paired browser will see input fields and defaults for workflows allowed to run. It can supply arbitrary input, choose run memory and override limits. Inputs can affect local commands.'),
+                                      'The paired browser will see input fields and defaults for workflows allowed to run. It can supply arbitrary input, choose run memory and override limits. Inputs can affect local commands.',
                                     confirmLabel: 'Allow access',
                                     danger: true,
                                   }))
@@ -1378,164 +1418,261 @@ function LocalWorkspace(): React.JSX.Element {
                       );
                     })}
                   </div>
-                  <details>
-                    <summary>
-                      Remote controls ·{' '}
-                      {approved.length ? String(approved.length) + ' allowed' : 'Off'}
-                    </summary>
-                    <p className="field-hint">
-                      Run selected workflows from the paired browser{' '}
-                      {data.inputAccess
-                        ? 'with inputs and options'
-                        : 'with saved defaults'}
-                      . Runs use local tools and may incur costs. Changes to executable
-                      steps require your permission again.
-                    </p>
-                    {!view.controlsAvailable && (
-                      <p className="field-hint">
-                        Remote runs are paused. The service must allow them, with outlines
-                        and progress enabled.
+                  {fullAccess && !grant && (
+                    <div className="settings-row">
+                      <p>
+                        Only the originally paired browser has Full workspace. To include
+                        other signed-in browsers, save pending changes before replacing
+                        this grant.
                       </p>
-                    )}
-                    {!eligibleLinks.length && (
-                      <p className="field-hint">
-                        Share a workflow’s outline and progress to allow web runs.
-                      </p>
-                    )}
-                    <div className="sync-workflows">
-                      {data.links
-                        .filter(
-                          (l) =>
-                            eligibleLinks.includes(l) || approved.includes(l.localId),
-                        )
-                        .map((l) => {
-                          const allowed = approved.includes(l.localId);
-                          const workflow = workflows.find((w) => w.id === l.localId);
-                          return (
-                            <label className="workspace-choice" key={l.localId}>
-                              <input
-                                type="checkbox"
-                                checked={allowed}
-                                disabled={
-                                  busy ||
-                                  !workflow ||
-                                  (!allowed &&
-                                    (!view.controlsAvailable || !view.connected))
-                                }
-                                onChange={(e) => {
-                                  if (workflow)
-                                    void changeAccess({
-                                      type: 'startAccess',
-                                      device: data.deviceId,
-                                      choice: {
-                                        workflowId: l.localId,
-                                        updatedAt: workflow.updatedAt,
-                                      },
-                                      enabled: e.target.checked,
-                                    });
-                                }}
-                              />
-                              <bdi>{l.graph.name}</bdi>
-                              {!eligibleLinks.includes(l) && ' · Paused'}
-                            </label>
-                          );
-                        })}
+                      <button
+                        className="btn"
+                        disabled={busy || !view.connected || !view.controlsAvailable}
+                        onClick={() => void allowFull()}
+                      >
+                        Include signed-in browsers
+                      </button>
                     </div>
-                    {view.controlsAvailable && (
+                  )}
+                  {grant && view.members && (
+                    <>
+                      <div className="settings-row">
+                        <div>
+                          <b>
+                            New browsers · {view.members.accepting ? 'Allowed' : 'Paused'}
+                          </b>
+                          <p className="field-hint">
+                            Pause sign-ins from new browsers without interrupting existing
+                            access. Match the browser ID in Manage sync.
+                          </p>
+                        </div>
+                        <button
+                          className="btn"
+                          disabled={busy}
+                          onClick={() =>
+                            void changeAccess({
+                              type: 'acceptBrowsers',
+                              grant,
+                              enabled: !view.members?.accepting,
+                            })
+                          }
+                        >
+                          {view.members.accepting
+                            ? 'Pause new browsers'
+                            : 'Allow new browsers'}
+                        </button>
+                      </div>
+                      {view.members.browsers.map((b) => (
+                        <div className="settings-row" key={b.id}>
+                          <div>
+                            <b>
+                              {b.paired ? 'Paired browser' : b.kind} · {b.id.slice(0, 12)}
+                            </b>
+                            <p className="field-hint">
+                              Added {formatTime(new Date(b.created).toISOString())}
+                            </p>
+                          </div>
+                          <button
+                            className="btn btn-ghost danger-hover"
+                            disabled={busy}
+                            onClick={() =>
+                              void confirmDialog({
+                                title: 'Revoke this browser?',
+                                message:
+                                  'Remove Full workspace for ' +
+                                  b.id.slice(0, 12) +
+                                  ' and discard its pending changes. Other browsers and limited permissions stay connected. If your account is at risk, revoke Full workspace everywhere.',
+                                confirmLabel: 'Revoke browser',
+                                danger: true,
+                              }).then((ok) =>
+                                ok
+                                  ? changeAccess({
+                                      type: 'revokeBrowser',
+                                      id: b.id,
+                                      grant,
+                                    })
+                                  : undefined,
+                              )
+                            }
+                          >
+                            Revoke browser
+                          </button>
+                        </div>
+                      ))}
+                      {!view.members.browsers.length && (
+                        <p className="field-hint">
+                          Open the website to connect a browser. New browsers need a fresh
+                          sign-in.
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {!fullAccess && (
+                    <>
                       <details>
                         <summary>
-                          Temporary actions · {view.controlUntil ? 'On' : 'Off'}
+                          Remote controls ·{' '}
+                          {approved.length ? String(approved.length) + ' allowed' : 'Off'}
                         </summary>
-                        {view.controlUntil ? (
-                          <div className="settings-row">
-                            <p>
-                              Until{' '}
-                              {formatTime(new Date(view.controlUntil).toISOString())} or
-                              restart.
-                            </p>
-                            <button
-                              className="btn"
-                              disabled={busy}
-                              onClick={() => void changeAccess({ type: 'disarm' })}
-                            >
-                              End temporary access
-                            </button>
-                          </div>
-                        ) : (
-                          <>
-                            <p className="field-hint">
-                              Separately allow decisions on approvals, cancellations and
-                              schedule actions for up to 12 hours.
-                            </p>
-                            {eligibleLinks.map((l) => (
-                              <label className="workspace-choice" key={l.grant.id}>
-                                <input
-                                  type="checkbox"
-                                  checked={remote.includes(
-                                    l.grant.id + '.' + String(l.grant.revision),
-                                  )}
-                                  onChange={(e) =>
-                                    setRemote(
-                                      e.target.checked
-                                        ? [
-                                            ...remote,
-                                            l.grant.id + '.' + String(l.grant.revision),
-                                          ]
-                                        : remote.filter(
-                                            (id) =>
-                                              id !==
-                                              l.grant.id + '.' + String(l.grant.revision),
-                                          ),
-                                    )
-                                  }
-                                />
-                                {l.graph.name} · v{l.grant.revision}
-                              </label>
-                            ))}
-                            <button
-                              className="btn"
-                              disabled={busy || !selectedGrants.length}
-                              onClick={() =>
-                                void (async () => {
-                                  if (
-                                    await confirmDialog({
-                                      title: 'Allow remote actions for 12 hours?',
-                                      message:
-                                        'The paired browser can cancel runs, decide approvals and manage schedules for these workflows. This includes running schedules with saved inputs.',
-                                      confirmLabel: 'Allow temporary actions',
-                                      danger: true,
-                                    })
-                                  ) {
-                                    const granted = await run({
-                                      type: 'arm',
-                                      grants: selectedGrants,
-                                    });
-                                    if (granted?.connected) await run({ type: 'sync' });
-                                  }
-                                })()
-                              }
-                            >
-                              Allow temporary actions
-                            </button>
-                          </>
+                        <p className="field-hint">
+                          Run selected workflows from the paired browser{' '}
+                          {data.inputAccess
+                            ? 'with inputs and options'
+                            : 'with saved defaults'}
+                          . Runs use local tools and may incur costs. Changes to
+                          executable steps require your permission again.
+                        </p>
+                        {!view.controlsAvailable && (
+                          <p className="field-hint">
+                            Remote runs are paused. The service must allow them, with
+                            outlines and progress enabled.
+                          </p>
                         )}
+                        {!eligibleLinks.length && (
+                          <p className="field-hint">
+                            Share a workflow’s outline and progress to allow web runs.
+                          </p>
+                        )}
+                        <div className="sync-workflows">
+                          {data.links
+                            .filter(
+                              (l) =>
+                                eligibleLinks.includes(l) || approved.includes(l.localId),
+                            )
+                            .map((l) => {
+                              const allowed = approved.includes(l.localId);
+                              const workflow = workflows.find((w) => w.id === l.localId);
+                              return (
+                                <label className="workspace-choice" key={l.localId}>
+                                  <input
+                                    type="checkbox"
+                                    checked={allowed}
+                                    disabled={
+                                      busy ||
+                                      !workflow ||
+                                      (!allowed &&
+                                        (!view.controlsAvailable || !view.connected))
+                                    }
+                                    onChange={(e) => {
+                                      if (workflow)
+                                        void changeAccess({
+                                          type: 'startAccess',
+                                          device: data.deviceId,
+                                          choice: {
+                                            workflowId: l.localId,
+                                            updatedAt: workflow.updatedAt,
+                                          },
+                                          enabled: e.target.checked,
+                                        });
+                                    }}
+                                  />
+                                  <bdi>{l.graph.name}</bdi>
+                                  {!eligibleLinks.includes(l) && ' · Paused'}
+                                </label>
+                              );
+                            })}
+                        </div>
+                        <details>
+                          <summary>
+                            Temporary actions · {view.controlUntil ? 'On' : 'Off'}
+                          </summary>
+                          {view.controlUntil ? (
+                            <div className="settings-row">
+                              <p>
+                                Until{' '}
+                                {formatTime(new Date(view.controlUntil).toISOString())} or
+                                restart.
+                              </p>
+                              <button
+                                className="btn"
+                                disabled={busy}
+                                onClick={() => void changeAccess({ type: 'disarm' })}
+                              >
+                                End temporary access
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <p className="field-hint">
+                                Separately allow decisions on approvals, cancellations and
+                                schedule actions for up to 12 hours.
+                              </p>
+                              {eligibleLinks.map((l) => (
+                                <label className="workspace-choice" key={l.grant.id}>
+                                  <input
+                                    type="checkbox"
+                                    checked={remote.includes(
+                                      l.grant.id + '.' + String(l.grant.revision),
+                                    )}
+                                    onChange={(e) =>
+                                      setRemote(
+                                        e.target.checked
+                                          ? [
+                                              ...remote,
+                                              l.grant.id + '.' + String(l.grant.revision),
+                                            ]
+                                          : remote.filter(
+                                              (id) =>
+                                                id !==
+                                                l.grant.id +
+                                                  '.' +
+                                                  String(l.grant.revision),
+                                            ),
+                                      )
+                                    }
+                                  />
+                                  {l.graph.name} · v{l.grant.revision}
+                                </label>
+                              ))}
+                              <button
+                                className="btn"
+                                disabled={
+                                  busy ||
+                                  !view.controlsAvailable ||
+                                  !selectedGrants.length
+                                }
+                                onClick={() =>
+                                  void (async () => {
+                                    if (
+                                      await confirmDialog({
+                                        title: 'Allow remote actions for 12 hours?',
+                                        message:
+                                          'The paired browser can cancel runs, decide approvals and manage schedules for these workflows. This includes running schedules with saved inputs.',
+                                        confirmLabel: 'Allow temporary actions',
+                                        danger: true,
+                                      })
+                                    ) {
+                                      const granted = await run({
+                                        type: 'arm',
+                                        grants: selectedGrants,
+                                      });
+                                      if (granted?.connected) await run({ type: 'sync' });
+                                    }
+                                  })()
+                                }
+                              >
+                                Allow temporary actions
+                              </button>
+                            </>
+                          )}
+                        </details>
                       </details>
-                    )}
-                  </details>
-                  <details>
-                    <summary>Change paired browser</summary>
-                    <p className="field-hint">
-                      Pair another browser if you switched devices or cleared site data.
-                      The previous browser loses access to new reports and runs.
-                    </p>
-                    <button
-                      className="btn"
-                      disabled={busy || !view.connected}
-                      onClick={send({ type: 'pairBrowser' })}
-                    >
-                      Pair browser
-                    </button>
-                  </details>
+                      <details>
+                        <summary>Change paired browser</summary>
+                        <p className="field-hint">
+                          Pair another browser if you switched devices or cleared site
+                          data. The previous browser loses access to new reports and runs.
+                        </p>
+                        <button
+                          className="btn"
+                          disabled={busy || !view.connected}
+                          onClick={send({ type: 'pairBrowser' })}
+                        >
+                          Pair browser
+                        </button>
+                      </details>
+                    </>
+                  )}
                 </>
               )}
             </div>

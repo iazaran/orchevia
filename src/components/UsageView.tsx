@@ -37,6 +37,7 @@ import {
   type UsageSummary,
   validateUsageSetting,
 } from '../lib/usage';
+import { WorkspaceLoader } from './WorkspaceLoader';
 import { SettingsHeader } from './SettingsView';
 import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
@@ -805,9 +806,7 @@ export function UsageView(): React.JSX.Element {
           </Notice>
         )}
         {loading ? (
-          <p className="field-hint" role="status">
-            Loading usage…
-          </p>
+          <WorkspaceLoader>Loading usage…</WorkspaceLoader>
         ) : summary.runsScanned === 0 ? (
           <Notice inline>
             No runs in this range. Runs appear here after explicit workflow executions —

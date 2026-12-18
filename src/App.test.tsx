@@ -209,7 +209,7 @@ it('opens pairing from Home and keeps the account and sync state in the sidebar'
   useAppStore.setState({ view: 'home', shortcutsOpen: false });
   const user = userEvent.setup();
   render(<App />);
-  const sidebar = within(screen.getByRole('navigation', { name: 'Primary' }));
+  const sidebar = within(await screen.findByRole('navigation', { name: 'Primary' }));
   const home = within(screen.getByRole('main'));
   await user.click(await home.findByRole('button', { name: 'Sign in & sync' }));
   expect(actions.mock.calls.every(([a]) => a.type === 'status')).toBe(true);

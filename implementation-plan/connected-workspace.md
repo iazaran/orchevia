@@ -53,3 +53,15 @@ open a run by ID using the existing navigation action. Verify one run, two
 simultaneous runs of the same workflow, an older run outside recent history,
 and the transition to a completed state. No additional polling or sharing
 permissions are required.
+
+## Full workspace across browsers
+
+- Keep v1 pairing for limited permissions and existing single-browser grants.
+  New Full grants use a separate accountAccess identifier and vault roster.
+  A missing roster cannot fall back to a v1 command channel.
+- Keep the same manifest, command dispatch, expiry, conflict checks and
+  encrypted queues. Exercise a second browser and mobile viewport alongside
+  the original. Verify the correct desktop handles setup probes and results.
+- Compare all seven Settings tabs after opening device management. Check
+  incoming profile changes, narrow layouts, early run selection, delayed
+  snapshots, empty results, reconnect and individual and whole-grant revoke.

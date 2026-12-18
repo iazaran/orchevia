@@ -8,6 +8,7 @@ import { InboxView } from './components/InboxView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { useTheme } from './components/ThemeToggle';
 import { GeneralSettings, isSettingsView } from './components/SettingsView';
+import { WorkspaceLoader } from './components/WorkspaceLoader';
 import { WorkspaceShortcut } from './components/ConnectedWorkspace';
 import { AutomationsView } from './components/AutomationsView';
 import { AppsView, ToolsView } from './components/EnvironmentView';
@@ -44,6 +45,7 @@ export function App(): React.JSX.Element {
   const setView = useAppStore((s) => s.setView);
   const refreshAll = useAppStore((s) => s.refreshAll);
   const loading = useAppStore((s) => s.loading);
+  const [opening, setOpening] = useState(true);
   const error = useAppStore((s) => s.error);
   const setError = useAppStore((s) => s.setError);
   const notifications = useAppStore((s) => s.notifications);
@@ -244,13 +246,21 @@ export function App(): React.JSX.Element {
   );
 
   useEffect(() => {
-    void refreshAll().catch((err: unknown) => {
-      setError(errorMessage(err));
-    });
+    let alive = true;
+    void refreshAll()
+      .catch((err: unknown) => {
+        setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (alive) setOpening(false);
+      });
     void useAppStore
       .getState()
       .refreshActiveRuns()
       .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -268,6 +278,7 @@ export function App(): React.JSX.Element {
     return () => clearInterval(timer);
   }, []);
 
+  if (opening) return <WorkspaceLoader opening />;
   return (
     <div className={`app-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
       <a className="skip-link" href="#main-content">

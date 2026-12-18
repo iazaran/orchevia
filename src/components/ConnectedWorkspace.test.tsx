@@ -563,3 +563,43 @@ it('keeps selected web starts and reports after reopening without enabling manag
   expect(off.workspace.starts).toEqual({});
   expect(off.workspace.reportSalt).toBeNull();
 });
+
+it('keeps reports independent and restores limited choices without rearming temporary actions', async () => {
+  const backend = await pairedWorkspace();
+  const view = await backend.workspaceAction({ type: 'status' });
+  const { workspace } = view;
+  workspace.inputAccess = 'previous';
+  workspace.workspaceAccess = 'legacy';
+  workspace.reports = true;
+  workspace.starts = { flow: ['outline', 'hash'] };
+  const original = backend.workspaceAction.bind(backend);
+  vi.spyOn(backend, 'workspaceAction').mockImplementation(async (action) => {
+    if (action.type === 'browserAccess' && action.full && !action.enabled)
+      workspace.workspaceAccess = null;
+    if (
+      action.type === 'status' ||
+      action.type === 'sync' ||
+      action.type === 'browserAccess'
+    )
+      return { ...view, controlsAvailable: true };
+    return original(action);
+  });
+  render(
+    <>
+      <ConnectedWorkspace />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  const revoke = await screen.findByRole('button', { name: 'Revoke full workspace' });
+  expect(screen.getByText('Encrypted reports · On')).toBeVisible();
+  expect(screen.queryByText(/Remote controls ·/)).toBeNull();
+  expect(screen.queryByText(/Temporary actions ·/)).toBeNull();
+  expect(screen.queryByText(/Run inputs and options ·/)).toBeNull();
+  await user.click(revoke);
+  await user.click(await screen.findByRole('button', { name: 'Revoke access' }));
+  expect(await screen.findByText('Run inputs and options · On')).toBeVisible();
+  expect(screen.getByText(/Remote controls ·/)).toHaveTextContent('1 allowed');
+  expect(screen.getByText('Temporary actions · Off')).toBeInTheDocument();
+  expect(screen.getByText('Encrypted reports · On')).toBeVisible();
+});

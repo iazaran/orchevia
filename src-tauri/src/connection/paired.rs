@@ -1,7 +1,7 @@
 //! A paired browser uses the same commands as the desktop renderer. Only
 //! explicit local grants reach this channel. Neither device credentials nor
 //! limited outline sharing confer workspace access.
-use super::{browser, connected, dispatch, origin, post, Result, Scope, Session, Value};
+use super::{browser, connected, dispatch, members, origin, post, Result, Scope, Session, Value};
 use crate::commands::{self, AppState};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use chrono::Utc;
@@ -13,7 +13,7 @@ use ring::{
 use serde::Deserialize;
 use serde_json::json;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, OnceLock},
     time::Duration,
 };
@@ -31,8 +31,9 @@ pub(super) fn grant(data: &State) -> Option<(&str, bool)> {
         return None;
     }
     if let Some(id) = data
-        .workspace_access
+        .account_access
         .as_deref()
+        .or(data.workspace_access.as_deref())
         .filter(|_| data.allowed == Some(Scope::ALL))
     {
         return Some((id, true));
@@ -46,6 +47,8 @@ struct Access {
     browser: String,
     grant: String,
     full: bool,
+    multi: bool,
+    answer: Option<String>,
     secret: Arc<String>,
     token: Arc<String>,
 }
@@ -56,7 +59,13 @@ impl Access {
         }
         let data = session.data.as_ref()?;
         let (grant, full) = grant(data)?;
+        let multi = data.account_access.as_deref() == Some(grant);
+        if multi && session.roster.as_ref()?.grant != grant {
+            return None;
+        }
         Some(Self {
+            multi,
+            answer: None,
             device: data.device_id.clone(),
             browser: data.browser_id.clone()?,
             grant: grant.into(),
@@ -65,8 +74,38 @@ impl Access {
             token: session.active.clone()?,
         })
     }
+    fn channel(&self, session: &Session, recipient: Option<&str>) -> Option<Self> {
+        if !self.multi {
+            return recipient.is_none().then(|| self.clone());
+        }
+        let id = recipient?;
+        let roster = session.roster.as_ref()?;
+        if roster.grant != self.grant {
+            return None;
+        }
+        let (key, answer) = roster.key(id)?;
+        Some(Self {
+            browser: id.into(),
+            secret: Arc::new(key.into()),
+            answer: Some(answer.into()),
+            ..self.clone()
+        })
+    }
+    fn receipt(&self, id: &str) -> Result<String> {
+        if self.multi {
+            digest(&(&self.grant, &self.browser, id))
+        } else {
+            digest(&(&self.grant, id))
+        }
+    }
     fn check(&self, session: &Session) -> Result<()> {
-        if Self::current(session).as_ref() != Some(self) {
+        let root = Self::current(session).ok_or(LOCKED)?;
+        let expected = if self.answer.is_some() {
+            root.channel(session, Some(&self.browser))
+        } else {
+            Some(root)
+        };
+        if expected.as_ref() != Some(self) {
             return Err(LOCKED.into());
         }
         Ok(())
@@ -86,7 +125,16 @@ impl Access {
         direction: &str,
         id: &str,
     ) -> Result<(LessSafeKey, Aad<String>)> {
-        let context = format!("workspace-v1.{}.{direction}", self.grant);
+        let context = if self.multi {
+            format!(
+                "workspace-v2.{}.{}.{}.{direction}",
+                self.grant,
+                self.browser,
+                self.answer.as_deref().ok_or(LOCKED)?
+            )
+        } else {
+            format!("workspace-v1.{}.{direction}", self.grant)
+        };
         let bytes = browser::derive(&self.secret, &self.device, &context)?;
         let key = UnboundKey::new(&AES_256_GCM, &bytes).map_err(|_| INVALID)?;
         Ok((
@@ -128,18 +176,25 @@ impl Access {
             .map_err(|_| INVALID)?;
         let mut out = nonce.to_vec();
         out.extend(data);
-        Ok(json!({"id":id,"box":B64.encode(out),"progress":progress}))
+        let mut reply = json!({"id":id,"box":B64.encode(out),"progress":progress});
+        if self.multi {
+            reply["recipient"] = json!(self.browser)
+        }
+        Ok(reply)
     }
 }
 #[derive(Deserialize)]
 struct Message {
     id: String,
+    recipient: Option<String>,
     #[serde(rename = "box")]
     ciphertext: String,
 }
 #[derive(Deserialize)]
 struct Mail {
     messages: Vec<Message>,
+    #[serde(default)]
+    requests: Vec<members::Request>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -276,6 +331,7 @@ async fn execute(
     writes: &Mutex<()>,
     progress: tauri::ipc::Channel<&'static str>,
 ) -> Result<Value> {
+    access.check(&*app.state::<AppState>().connector.inner.lock().await)?;
     let mut request = access.open(message)?;
     let kind = authorize(access, &request, Utc::now().timestamp_millis())?;
     let state = app.state::<AppState>();
@@ -311,7 +367,7 @@ async fn execute(
     access.check(&session)?;
     authorize(access, &request, now)?;
     let args = &mut request.args;
-    let receipt = digest(&(&access.grant, &message.id))?;
+    let receipt = access.receipt(&message.id)?;
     if !read
         && !state
             .db
@@ -383,7 +439,7 @@ async fn execute(
     if edited {
         let current = dispatch::dispatch(app, kind, args, empty_channel()).await?;
         if let Some(after) = &request.after {
-            let previous = digest(&(&access.grant, after))?;
+            let previous = access.receipt(after)?;
             let stamp = edit_stamp(kind, args, &revision(kind, &current)?)?;
             if !state
                 .db
@@ -403,8 +459,8 @@ async fn execute(
         } else if !matches_base(kind, &current, args, request.base.as_ref())? {
             return Err(CONFLICT.into());
         }
-        access.check(&*state.connector.inner.lock().await)?;
     }
+    access.check(&*state.connector.inner.lock().await)?;
     let result = dispatch::dispatch(app, cmd, args, progress).await?;
     let revision = if edited {
         let _ = app.emit("orchevia://workspace-changed", cmd);
@@ -428,6 +484,47 @@ async fn execute(
     Ok(json!({"value":result,"revision":revision}))
 }
 
+async fn enroll(state: &AppState, access: &Access, requests: Vec<members::Request>) -> Result<()> {
+    if !access.multi || requests.is_empty() {
+        return Ok(());
+    }
+    let _lock = state.connector.enrollment.lock().await;
+    let mut roster = {
+        let session = state.connector.inner.lock().await;
+        access.check(&session)?;
+        session.roster.as_deref().ok_or(LOCKED)?.clone()
+    };
+    let mut added = false;
+    for request in requests {
+        added |= roster
+            .admit(&access.device, &access.secret, request)
+            .unwrap_or(false);
+    }
+    if added {
+        roster.save(&access.device).await?;
+        let mut session = state.connector.inner.lock().await;
+        access.check(&session)?;
+        session.roster = Some(Arc::new(roster));
+        drop(session);
+        let title = "New browser with Full workspace";
+        let body = "Review the browser list in Settings → General → Connected devices.";
+        let _ = state.db.push_notification("workspace", title, body, None);
+        if state
+            .db
+            .get_setting("notifications.os")
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1")
+        {
+            tauri::async_runtime::spawn_blocking(move || {
+                orchevia_core::notify::dispatch_os(title, body)
+            });
+        }
+    }
+    Ok(())
+}
+
 // Use a separate poll from outline sync. A run's before_start may itself
 // need to refresh the outline. Long generations cannot hold up cancellation.
 pub(crate) async fn serve(app: tauri::AppHandle) {
@@ -438,15 +535,17 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
     let writes = Arc::new(Mutex::new(()));
     let (tx, mut rx) = mpsc::channel::<(String, Value)>(48);
     let mut current = None;
-    let mut active = HashSet::new();
+    let mut active: HashMap<String, String> = HashMap::new();
     let mut replies = vec![];
     let mut warm = 0;
     let mut single_reply = false;
+    let mut sent_roster: Option<Arc<members::Roster>> = None;
     loop {
         let access = Access::current(&*state.connector.inner.lock().await);
         if current != access {
             current = access.clone();
             active.clear();
+            sent_roster = None;
             replies.clear();
             warm = 0;
         }
@@ -459,12 +558,43 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 replies.push(item)
             }
         }
+        let roster = state.connector.inner.lock().await.roster.clone();
+        let changed = roster
+            .as_ref()
+            .is_some_and(|r| !sent_roster.as_ref().is_some_and(|s| Arc::ptr_eq(s, r)));
+        if access.multi {
+            active.retain(|_, id| roster.as_ref().and_then(|r| r.key(id)).is_some());
+            replies.retain(|reply| {
+                let valid = reply["recipient"]
+                    .as_str()
+                    .is_some_and(|id| roster.as_ref().and_then(|r| r.key(id)).is_some());
+                if !valid {
+                    if let Some(id) = reply["id"].as_str() {
+                        active.remove(id);
+                    }
+                }
+                valid
+            });
+        }
+        let packet = |items: Value| {
+            let mut body = json!({"v":1,"device":access.device,"browser":access.browser,"grant":access.grant,"send":items});
+            if access.multi {
+                body["version"] = json!(2);
+                body["members"] = if changed {
+                    json!(roster.as_ref().map(|r| r.answers()))
+                } else {
+                    json!([])
+                };
+            }
+            body
+        };
         // Send the trailing slices first. Only the final head write makes
         // a complete reply visible. Retrying any slice is idempotent.
         let mut part_error = None;
         if let Some(first) = replies.first_mut() {
             if let (Some(id), Some(text)) = (first["id"].as_str(), first["box"].as_str()) {
                 if text.len() > 900_000 {
+                    let recipient = first.get("recipient").cloned();
                     let mut parts = 0;
                     for start in (900_000..text.len()).step_by(900_000) {
                         if access.check(&*state.connector.inner.lock().await).is_err() {
@@ -473,15 +603,15 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                         }
                         parts += 1;
                         let chunk = &text[start..text.len().min(start + 900_000)];
-                        let item = json!({"id":id,"part":parts,"box":chunk});
-                        let body = json!({"v":1,"device":access.device,"browser":access.browser,"grant":access.grant,"send":[item]});
+                        let item = json!({"id":id,"part":parts,"box":chunk,"recipient":recipient});
+                        let body = packet(json!([item]));
                         if let Err(error) = post::<Mail>(&access.token, "mail", body).await {
                             part_error = Some(error);
                             break;
                         }
                     }
                     if part_error.is_none() {
-                        *first = json!({"id":id,"parts":parts,"box":&text[..900_000]});
+                        *first = json!({"id":id,"parts":parts,"box":&text[..900_000],"recipient":recipient});
                     }
                 }
             }
@@ -495,13 +625,21 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             })
             .count()
             .min(if single_reply { 1 } else { 40 });
-        let body = json!({"v":1,"device":access.device,"browser":access.browser,"grant":access.grant,"send":replies[..count]});
+        let body = packet(json!(replies[..count]));
         let result = if let Some(error) = part_error {
             Err(error)
         } else {
             post::<Mail>(&access.token, "mail", body).await
         };
         if let Ok(mail) = result {
+            sent_roster = roster;
+            if enroll(&state, &access, mail.requests).await.is_err() {
+                let mut session = state.connector.inner.lock().await;
+                if access.check(&session).is_ok() {
+                    session.issue =
+                        Some("Cannot add a browser. Unlock the credential store and retry.".into())
+                }
+            }
             single_reply = false;
             for reply in replies.drain(..count) {
                 if reply["progress"] == true {
@@ -515,9 +653,16 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 warm = 60
             }
             for message in mail.messages {
-                if active.len() >= 40 || !active.insert(message.id.clone()) {
+                let Some(access) = access.channel(
+                    &*state.connector.inner.lock().await,
+                    message.recipient.as_deref(),
+                ) else {
+                    continue;
+                };
+                if active.len() >= 40 || active.contains_key(&message.id) {
                     continue;
                 }
+                active.insert(message.id.clone(), access.browser.clone());
                 let (access, app, tx, writes) =
                     (access.clone(), app.clone(), tx.clone(), writes.clone());
                 tokio::spawn(async move {
@@ -537,6 +682,12 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                     let result = execute(&app, &access, &message, &writes, progress)
                         .await
                         .unwrap_or_else(|error| json!({"error":error}));
+                    if access
+                        .check(&*app.state::<AppState>().connector.inner.lock().await)
+                        .is_err()
+                    {
+                        return;
+                    }
                     if let Ok(reply) = access.seal(&message.id, &result, false) {
                         let _ = tx.send((access.grant, reply)).await;
                     }
@@ -552,7 +703,13 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                     if let Some(first) = replies.first_mut() {
                         if let Some(id) = first["id"].as_str() {
                             let issue = json!({"error":"Transfer limit reached. Check the computer before retrying."});
-                            if let Ok(small) = access.seal(id, &issue, false) {
+                            let channel = access.channel(
+                                &*state.connector.inner.lock().await,
+                                first["recipient"].as_str(),
+                            );
+                            if let Some(small) =
+                                channel.and_then(|c| c.seal(id, &issue, false).ok())
+                            {
                                 *first = small;
                             }
                         }
@@ -580,6 +737,8 @@ mod tests {
         Access {
             device: "pc".into(),
             browser: "verified".into(),
+            multi: false,
+            answer: None,
             grant: "epoch".into(),
             full,
             token: Arc::new(String::new()),
@@ -643,6 +802,7 @@ mod tests {
             .unwrap();
         let mut message = Message {
             id: "id".into(),
+            recipient: None,
             ciphertext: B64.encode([nonce.to_vec(), bytes].concat()),
         };
         assert_eq!(access.open(&message).unwrap().cmd, "run_form");

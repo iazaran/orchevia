@@ -3,6 +3,7 @@
 mod browser;
 mod controls;
 mod dispatch;
+mod members;
 pub(crate) mod paired;
 mod reports;
 mod setup;
@@ -51,6 +52,14 @@ pub enum Action {
         device: String,
         browser: String,
         full: bool,
+        enabled: bool,
+    },
+    RevokeBrowser {
+        grant: String,
+        id: String,
+    },
+    AcceptBrowsers {
+        grant: String,
         enabled: bool,
     },
     StartAccess {
@@ -115,6 +124,7 @@ pub struct View {
     backup_unconfirmed: bool,
     control_until: Option<i64>,
     controls_available: bool,
+    members: Option<Value>,
 }
 #[derive(Default)]
 pub struct Connector {
@@ -122,10 +132,12 @@ pub struct Connector {
     inner: Mutex<Session>,
     poll: Mutex<()>,
     pairing: Mutex<()>,
+    enrollment: Mutex<()>,
 }
 #[derive(Default)]
 struct Session {
     browser: Option<Arc<String>>,
+    roster: Option<Arc<members::Roster>>,
     browser_load: Option<tokio::sync::oneshot::Receiver<Result<Arc<String>>>>,
     reports: reports::Reports,
     controls: Option<Controls>,
@@ -220,6 +232,12 @@ async fn store(id: String, key: Option<Arc<String>>) -> Result<()> {
     })
     .await
     .map_err(|_| "Credential store unavailable.")?
+}
+fn forget_full(device: &str, grant: &str) {
+    let id = format!("full:{device}:{grant}");
+    tauri::async_runtime::spawn(async move {
+        let _ = store(id, None).await;
+    });
 }
 async fn load(id: String) -> Result<Arc<String>> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -351,6 +369,16 @@ impl Session {
     fn save_state(&mut self, db: &SqliteDb, data: connected::State) -> Result<()> {
         // Report sharing is independent of remote execution authority.
         data.save(db)?;
+        if let Some(previous) = &self.data {
+            if let Some(old) = &previous.account_access {
+                if Some(old) != data.account_access.as_ref() {
+                    forget_full(&previous.device_id, old);
+                }
+            }
+        }
+        if data.account_access.is_none() {
+            self.roster = None;
+        }
         self.data = Some(data);
         self.generation = self.generation.wrapping_add(1);
         self.challenge = None;
@@ -378,6 +406,7 @@ impl Session {
             state = current;
         }
         state.workspace_access = None;
+        state.account_access = None;
         state.input_access = None;
         state.browser_id = Some(tag);
         state.report_salt = state.reports.then(new_id);
@@ -409,6 +438,7 @@ impl Session {
     fn stop(&mut self) {
         self.browser_load = None;
         self.browser = None;
+        self.roster = None;
         self.reports = Default::default();
         self.controls = None;
         self.controls_available = false;
@@ -456,6 +486,11 @@ impl Connector {
             code: offer.map(|p| p.offer.code.clone()),
             expires: offer.map(|p| p.offer.expires),
             claim: offer.and_then(|p| p.claim.clone()),
+            members: local
+                .roster
+                .as_deref()
+                .filter(|r| Some(&r.grant) == workspace.account_access.as_ref())
+                .map(members::Roster::view),
             workspace,
             issue: local.issue.clone(),
             imported,
@@ -474,6 +509,16 @@ impl Connector {
         let mut imported = None;
         let _pairing = if matches!(action, Action::Confirm { .. }) {
             Some(self.pairing.lock().await)
+        } else {
+            None
+        };
+        let _roster = if matches!(
+            action,
+            Action::RevokeBrowser { .. }
+                | Action::AcceptBrowsers { .. }
+                | Action::BrowserAccess { full: true, .. }
+        ) {
+            Some(self.enrollment.lock().await)
         } else {
             None
         };
@@ -544,6 +589,39 @@ impl Connector {
                     l.challenge = None;
                     l.generation = l.generation.wrapping_add(1);
                 }
+                Action::RevokeBrowser { ref grant, .. }
+                | Action::AcceptBrowsers { ref grant, .. } => {
+                    let mut roster = local
+                        .roster
+                        .as_deref()
+                        .filter(|r| {
+                            &r.grant == grant && workspace.account_access.as_ref() == Some(grant)
+                        })
+                        .ok_or("Full workspace access changed.")?
+                        .clone();
+                    match &action {
+                        Action::RevokeBrowser { id, .. } => roster.revoke(id)?,
+                        Action::AcceptBrowsers { enabled, .. } => roster.accepting = *enabled,
+                        _ => return Err(INVALID_BODY.into()),
+                    }
+                    // Serialize the vault write with admission. Invalidate the
+                    // old in-memory authority before any more work can start.
+                    let roster = Arc::new(roster);
+                    local.roster = Some(roster.clone());
+                    drop(local);
+                    if roster.save(&workspace.device_id).await.is_err() {
+                        let mut session = self.inner.lock().await;
+                        let mut current = session.read(db)?;
+                        if current.account_access.as_ref() == Some(grant) {
+                            current.account_access = None;
+                            session.update(db, current)?;
+                        }
+                        return Err(
+                            "Could not save browser permissions. Full workspace was turned off."
+                                .into(),
+                        );
+                    }
+                }
                 Action::BrowserAccess {
                     device,
                     browser,
@@ -563,12 +641,34 @@ impl Connector {
                             "Connect the paired browser and check sync permissions first.".into(),
                         );
                     }
-                    if full {
-                        workspace.workspace_access = enabled.then(new_id);
+                    if full && enabled {
+                        let roster = members::Roster::new(new_id());
+                        let generation = local.generation;
+                        drop(local);
+                        roster.save(&device).await?;
+                        let mut session = self.inner.lock().await;
+                        if session.generation != generation || !session.controls_available {
+                            forget_full(&device, &roster.grant);
+                            return Err("Connection changed. Review access again.".into());
+                        }
+                        let mut current = session.read(db)?;
+                        if current.allowed != Some(Scope::ALL) || current.account_access.is_some() {
+                            forget_full(&device, &roster.grant);
+                            return Err("Full workspace access changed.".into());
+                        }
+                        current.workspace_access = None;
+                        current.account_access = Some(roster.grant.clone());
+                        session.update(db, current)?;
+                        session.roster = Some(Arc::new(roster));
                     } else {
-                        workspace.input_access = enabled.then(new_id);
+                        if full {
+                            workspace.workspace_access = None;
+                            workspace.account_access = None;
+                        } else {
+                            workspace.input_access = enabled.then(new_id);
+                        }
+                        local.update(db, workspace)?;
                     }
-                    local.update(db, workspace)?;
                 }
                 Action::StartAccess {
                     device,
@@ -809,12 +909,21 @@ impl Connector {
                     });
                 }
                 Action::Pause => {
+                    let key = local.active.clone();
+                    let previous = paired::grant(&workspace).map(|(id, _)| id.to_owned());
                     local.stop();
                     workspace.pause_checks();
                     workspace.workspace_access = None;
+                    workspace.account_access = None;
                     workspace.input_access = None;
                     workspace.paused = true;
                     local.update(db, workspace)?;
+                    drop(local);
+                    if let (Some(key), Some(grant)) = (key, previous) {
+                        // Pause stops heartbeats. Explicitly withdraw this
+                        // epoch so other browsers can lock immediately.
+                        let _ = post::<Value>(&key, "withdraw", json!({"v":1,"grant":grant})).await;
+                    }
                 }
                 Action::Configure {
                     automatic,
@@ -874,9 +983,18 @@ impl Connector {
                             _ => (),
                         }
                     }
+                    let roster = if let Some(grant) = &workspace.account_access {
+                        members::Roster::read(&workspace.device_id, grant)
+                            .await
+                            .ok()
+                            .map(Arc::new)
+                    } else {
+                        None
+                    };
                     let mut l = self.inner.lock().await;
                     if generation == l.generation {
                         l.stop();
+                        l.roster = roster;
                         l.browser = browser;
                         l.browser_load = pending;
                         workspace.pause_checks();
@@ -1137,6 +1255,7 @@ impl Connector {
             }
             if policy.allowed != Scope::ALL {
                 data.workspace_access = None;
+                data.account_access = None;
             }
             if !policy.allowed.runs || !policy.allowed.workflows {
                 data.input_access = None;
@@ -1201,7 +1320,9 @@ impl Connector {
             session.finish_browser_load(&data);
             if let Some(id) = &data.browser_id {
                 payload["browserId"] = json!(id);
-                if session.browser.is_none() {
+                if session.browser.is_none()
+                    || (data.account_access.is_some() && session.roster.is_none())
+                {
                     payload["browserLocked"] = json!(true);
                     issue = Some(if session.browser_load.is_some() {
                         "Waiting for the OS credential store to unlock browser access.".into()
@@ -1210,14 +1331,13 @@ impl Connector {
                     });
                 }
             }
-            if let Some(secret) = session
-                .browser
-                .clone()
-                .filter(|_| data.browser_id.is_some())
-            {
+            if let Some(secret) = session.browser.clone().filter(|_| {
+                data.browser_id.is_some()
+                    && !(data.account_access.is_some() && session.roster.is_none())
+            }) {
                 if session.controls_available && self.runtime.is_some() {
                     if let Some((grant, full)) = paired::grant(&data) {
-                        payload["access"] = json!({"version":1,"grant":grant,"full":full});
+                        payload["access"] = json!({"version":if data.account_access.is_some(){2}else{1},"grant":grant,"full":full});
                     }
                     if session.controls.is_none() && !data.starts.is_empty() {
                         session.controls = Some(Controls::paired(&data, &secret, now)?);
@@ -1267,6 +1387,12 @@ impl Connector {
         }
         if let (Some(c), Some(order), Some(runtime)) = (&mut l.controls, order, &self.runtime) {
             c.apply(runtime, &data, &payload, order, end);
+        }
+        if data.account_access.is_none() {
+            if let Some(old) = l.data.as_ref().and_then(|d| d.account_access.as_ref()) {
+                forget_full(&data.device_id, old);
+            }
+            l.roster = None;
         }
         l.data = Some(data);
         l.challenge = Some((nonce, now));

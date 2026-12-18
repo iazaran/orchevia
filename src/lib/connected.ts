@@ -56,6 +56,8 @@ export type WorkspaceAction =
   | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'sync' | 'disconnect' }
   | { type: 'start'; name: string }
   | { type: 'pairBrowser' | 'cancelBrowser' }
+  | { type: 'revokeBrowser'; grant: string; id: string }
+  | { type: 'acceptBrowsers'; grant: string; enabled: boolean }
   | {
       type: 'confirm';
       account: string;
@@ -113,6 +115,10 @@ export interface WorkspaceView {
   verification?: string | null;
   recoveryKey?: string | null;
   backupUnconfirmed?: boolean;
+  members?: {
+    accepting: boolean;
+    browsers: { id: string; kind: string; created: number; paired: boolean }[];
+  } | null;
   controlUntil?: number | null;
   controlsAvailable?: boolean;
   endpoint: string | null;
@@ -125,6 +131,7 @@ export interface WorkspaceView {
     history?: SharedDraft[];
     reports?: boolean;
     browserId?: string | null;
+    accountAccess?: string | null;
     workspaceAccess?: string | null;
     inputAccess?: string | null;
     reportSalt?: string | null;
@@ -579,6 +586,13 @@ export class MockWorkspace {
           throw new Error('Select a synced workflow with its outline and progress.');
         s.controlUntil = Date.now() + 12 * 3600000;
         break;
+      case 'revokeBrowser':
+      case 'acceptBrowsers':
+        if (!s.members || data.accountAccess !== a.grant)
+          throw new Error('Full workspace access changed.');
+        if (a.type === 'acceptBrowsers') s.members.accepting = a.enabled;
+        else s.members.browsers = s.members.browsers.filter((item) => item.id !== a.id);
+        break;
       case 'browserAccess':
         if (
           data.deviceId !== a.device ||
@@ -589,9 +603,12 @@ export class MockWorkspace {
               (a.full && (!data.allowed || !Object.values(data.allowed).every(Boolean)))))
         )
           throw new Error('Connect the paired browser and check sync permissions first.');
-        data[a.full ? 'workspaceAccess' : 'inputAccess'] = a.enabled
-          ? crypto.randomUUID()
-          : null;
+        if (a.full) {
+          data.workspaceAccess = null;
+          data.accountAccess = a.enabled ? crypto.randomUUID() : null;
+          s.members = a.enabled ? { accepting: true, browsers: [] } : null;
+        } else data.inputAccess = a.enabled ? crypto.randomUUID() : null;
+        s.controlUntil = null;
         break;
       case 'startAccess':
         if (
@@ -639,6 +656,12 @@ export class MockWorkspace {
         )
           throw new Error('Check the pairing code again.');
         data.account = a.account;
+        data.allowed ??= {
+          workflows: true,
+          runs: true,
+          schedules: true,
+          preferences: true,
+        };
         if (!data.deviceId) {
           data.deviceId = crypto.randomUUID();
           if (a.automatic) {
@@ -648,6 +671,8 @@ export class MockWorkspace {
           for (const choice of a.starts ?? []) await approve(choice);
           data.reports = a.reports ?? false;
         }
+        data.accountAccess = null;
+        s.members = null;
         data.workspaceAccess = null;
         data.inputAccess = null;
         data.browserId = a.browserId;
@@ -665,6 +690,8 @@ export class MockWorkspace {
         await refresh();
         break;
       case 'pause':
+        data.accountAccess = null;
+        s.members = null;
         data.workspaceAccess = null;
         data.inputAccess = null;
         data.paused = true;
