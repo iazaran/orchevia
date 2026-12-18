@@ -68,10 +68,24 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    const refresh = (): void => {
+    // A reconnect can arrive only once in fallback mode. Refresh activity
+    // behind a dialog without replacing the data being edited in that dialog.
+    const resumeActivity = (): void => {
       if (disposed || document.hidden) return;
       const state = useAppStore.getState();
-      if (document.querySelector('[aria-modal="true"]')) return;
+      if (!state.pairedConnection?.online) return;
+      const reads: Promise<void>[] = [];
+      if (!state.runsCurrent) reads.push(state.refreshRuns(), state.refreshActiveRuns());
+      if (!state.automationsCurrent) reads.push(state.refreshAutomations());
+      void Promise.all(reads).catch(() => undefined);
+    };
+    const refresh = (): void => {
+      if (disposed || document.hidden) return;
+      if (document.querySelector('[aria-modal="true"]')) {
+        if (browser) resumeActivity();
+        return;
+      }
+      const state = useAppStore.getState();
       window.dispatchEvent(new Event('orchevia-refresh-view'));
       void Promise.all([
         state.refreshWorkflows(),
@@ -87,6 +101,7 @@ export function App(): React.JSX.Element {
     const browser = pairedBrowser();
     if (browser) {
       window.addEventListener('orchevia-workspace-changed', refresh);
+      document.addEventListener('visibilitychange', resumeActivity);
     } else if ('__TAURI_INTERNALS__' in window) {
       void import('@tauri-apps/api/event')
         .then(({ listen }) => listen('orchevia://workspace-changed', refresh))
@@ -99,6 +114,7 @@ export function App(): React.JSX.Element {
       disposed = true;
       unlisten?.();
       window.removeEventListener('orchevia-workspace-changed', refresh);
+      document.removeEventListener('visibilitychange', resumeActivity);
     };
   }, []);
   useEffect(() => {

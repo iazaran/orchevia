@@ -663,11 +663,13 @@ export function UsageLimitsDialog({
 }
 
 export function UsageContinueDialog({
+  waiting = false,
   runId,
   pause,
   onContinued,
   onClose,
 }: {
+  waiting?: boolean;
   runId: string;
   pause: UsagePause;
   onContinued: () => Promise<void>;
@@ -680,7 +682,7 @@ export function UsageContinueDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = (): void => {
-    if (busy) return;
+    if (busy || waiting) return;
     setBusy(true);
     setError(null);
     void getBackend()
@@ -741,8 +743,8 @@ export function UsageContinueDialog({
         <button className="btn" onClick={onClose} disabled={busy}>
           Back
         </button>
-        <button className="btn btn-primary" onClick={submit} disabled={busy}>
-          {busy ? 'Continuing…' : 'Continue run'}
+        <button className="btn btn-primary" onClick={submit} disabled={busy || waiting}>
+          {waiting ? 'Checking run…' : busy ? 'Continuing…' : 'Continue run'}
         </button>
       </div>
     </Modal>
@@ -868,11 +870,13 @@ export function RecoveryDialog({
 }
 
 export function SpendContinueDialog({
+  waiting = false,
   runId,
   pause,
   onContinued,
   onClose,
 }: {
+  waiting?: boolean;
   runId: string;
   pause: SpendPause;
   onContinued: () => Promise<void>;
@@ -883,7 +887,7 @@ export function SpendContinueDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = (): void => {
-    if (busy) return;
+    if (busy || waiting) return;
     setBusy(true);
     setError(null);
     void getBackend()
@@ -941,8 +945,8 @@ export function SpendContinueDialog({
         <button className="btn" onClick={onClose} disabled={busy}>
           Back
         </button>
-        <button className="btn btn-primary" onClick={submit} disabled={busy}>
-          {busy ? 'Continuing…' : 'Continue run'}
+        <button className="btn btn-primary" onClick={submit} disabled={busy || waiting}>
+          {waiting ? 'Checking run…' : busy ? 'Continuing…' : 'Continue run'}
         </button>
       </div>
     </Modal>

@@ -110,6 +110,35 @@ it('keeps the account reachable and suppresses stale badges and spent schedules 
   fireEvent.click(entry);
   fireEvent.click(screen.getByRole('button', { name: /Account & sync · Studio/ }));
   expect(devices).toHaveBeenCalledTimes(2);
+
+  // Recover behind the account dialog even if fallback only signals once.
+  const modal = document.createElement('div');
+  modal.setAttribute('aria-modal', 'true');
+  document.body.append(modal);
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    await act(async () => {
+      state().setPairedConnection(true, Date.now());
+      window.dispatchEvent(new Event('orchevia-workspace-changed'));
+    });
+    expect(state().runsCurrent).toBe(false);
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(state().runsCurrent).toBe(true);
+    expect(state().automationsCurrent).toBe(true);
+    expect(state().activeRuns).toHaveLength(2);
+    await act(async () => {
+      state().setPairedConnection(false, seen);
+      state().setPairedConnection(true, Date.now());
+      window.dispatchEvent(new Event('orchevia-workspace-changed'));
+    });
+    expect(state().runsCurrent).toBe(true);
+    expect(state().automationsCurrent).toBe(true);
+  } finally {
+    modal.remove();
+  }
 });
 it('keeps snapshots unconfirmed until each resource is refreshed and ignores late reads from a previous connection', async () => {
   const mock = seed();
@@ -183,4 +212,54 @@ it('hides cached live details and approvals through reconnect until fresh result
     await next.promise;
   });
   expect(await screen.findByRole('button', { name: 'Approve & continue' })).toBeEnabled();
+});
+
+it('keeps a loaded final report visible offline without persisting new step data', async () => {
+  const mock = seed();
+  vi.spyOn(mock, 'getRunWorkflow').mockResolvedValue(null);
+  const results = vi.spyOn(mock, 'getRunResults').mockResolvedValue([]);
+  state().setPairedConnection(true, seen);
+  await state().refreshRuns();
+  await state().selectRun(finished.id);
+  render(<RunsView />);
+  const details = screen.getByRole('region', { name: 'Run details' });
+  await within(details).findByText('succeeded');
+  results.mockClear();
+  await act(async () => state().setPairedConnection(false, seen));
+  expect(within(details).getByText('succeeded')).toBeVisible();
+  expect(results).not.toHaveBeenCalled();
+  cleanup();
+  render(<RunsView />);
+  expect(await screen.findByText(/Reconnect the computer to check/)).toBeVisible();
+  expect(results).not.toHaveBeenCalled();
+});
+
+it('keeps the spend limit draft but blocks submission during an online refresh failure', async () => {
+  const mock = seed();
+  const spendRun = {
+    ...paused,
+    execution: { options: {}, spendPause: { id: 3, reportedUsd: 2 } },
+  };
+  vi.spyOn(mock, 'listRuns').mockResolvedValue([spendRun]);
+  vi.spyOn(mock, 'getRunWorkflow').mockResolvedValue(null);
+  vi.spyOn(mock, 'getRunResults').mockResolvedValue([]);
+  state().setPairedConnection(true, seen);
+  await state().refreshRuns();
+  await state().selectRun(spendRun.id);
+  render(<RunsView />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review spend pause' }));
+  const input = screen.getByLabelText('New spend limit USD');
+  fireEvent.change(input, { target: { value: '13' } });
+  vi.spyOn(mock, 'listRuns').mockRejectedValueOnce(new Error('timeout'));
+  await act(async () => {
+    await expect(state().refreshRuns()).rejects.toThrow('timeout');
+  });
+  expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
+  expect(screen.getByRole('button', { name: 'Checking run…' })).toBeDisabled();
+  await act(async () => {
+    await state().refreshRuns();
+    await state().selectRun(spendRun.id);
+  });
+  expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
+  expect(screen.getByRole('button', { name: 'Continue run' })).toBeEnabled();
 });

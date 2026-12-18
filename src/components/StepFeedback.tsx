@@ -198,12 +198,14 @@ export function FeedbackSummary({
 
 /** Continue a run paused for feedback as it is, or leave it paused. */
 export function FeedbackPauseDialog({
+  waiting = false,
   runId,
   pause,
   items,
   onContinued,
   onClose,
 }: {
+  waiting?: boolean;
   runId: string;
   pause: FeedbackPause;
   items: RunFeedback[];
@@ -216,7 +218,7 @@ export function FeedbackPauseDialog({
     (i) => i.status === 'needs-attention' && !i.acknowledged,
   );
   const submit = (): void => {
-    if (busy) return;
+    if (busy || waiting) return;
     setBusy(true);
     setError(null);
     void getBackend()
@@ -261,8 +263,8 @@ export function FeedbackPauseDialog({
         <button className="btn" onClick={onClose} disabled={busy}>
           Back
         </button>
-        <button className="btn btn-primary" onClick={submit} disabled={busy}>
-          {busy ? 'Continuing…' : 'Continue as it is'}
+        <button className="btn btn-primary" onClick={submit} disabled={busy || waiting}>
+          {waiting ? 'Checking run…' : busy ? 'Continuing…' : 'Continue as it is'}
         </button>
       </div>
     </Modal>

@@ -744,11 +744,14 @@ export function RunsView(): React.JSX.Element {
     connection !== null &&
     activeRun !== null &&
     (unfinished(activeRun)
-      ? !runsCurrent ||
-        confirmedRunId !== activeRun.id ||
-        resultStatus !== activeRun.status
+      ? !runsCurrent || confirmedRunId !== activeRun.id
       : (offline && (!detailsReady || updatingFinalSteps)) ||
-        (updatingFinalSteps && resultStatus !== undefined));
+        (updatingFinalSteps &&
+          resultStatus !== undefined &&
+          confirmedRunId !== activeRun.id));
+  const waitingForSteps =
+    connection !== null && activeRun !== null && resultStatus !== activeRun.status;
+  const holdActions = unconfirmed || waitingForSteps;
   const pendingApproval = [...results].reverse().find((r) => r.status === 'paused');
   // AI steps waiting for the person's answers (v0.5.3).
   const waitingQuestions =
@@ -961,7 +964,13 @@ export function RunsView(): React.JSX.Element {
     action: () => Promise<unknown>,
   ): Promise<void> => {
     const state = useAppStore.getState();
-    if (state.pairedConnection && (!state.runsCurrent || state.confirmedRunId !== runId))
+    if (
+      state.pairedConnection &&
+      (!state.runsCurrent ||
+        state.confirmedRunId !== runId ||
+        state.runResultStatus[runId] !==
+          state.runs.find((run) => run.id === runId)?.status)
+    )
       return;
     const key = `${kind}:${runId}`;
     if (pending.current.has(key)) return;
@@ -1237,20 +1246,25 @@ export function RunsView(): React.JSX.Element {
           }}
         />
       )}
-      {!unconfirmed && spendDecision !== null && (
-        <SpendContinueDialog
-          key={`${spendDecision.runId}-${String(spendDecision.pause.id)}`}
-          runId={spendDecision.runId}
-          pause={spendDecision.pause}
-          onClose={() => setSpendDecision(null)}
-          onContinued={() => refreshRunData()}
-        />
-      )}
-      {!unconfirmed &&
+      {!offline &&
+        spendDecision !== null &&
+        activeRun?.id === spendDecision.runId &&
+        activeRun.execution?.spendPause?.id === spendDecision.pause.id && (
+          <SpendContinueDialog
+            waiting={holdActions}
+            key={`${spendDecision.runId}-${String(spendDecision.pause.id)}`}
+            runId={spendDecision.runId}
+            pause={spendDecision.pause}
+            onClose={() => setSpendDecision(null)}
+            onContinued={() => refreshRunData()}
+          />
+        )}
+      {!offline &&
         feedbackPauseOpen &&
         activeRun !== null &&
         activeRun.execution?.feedback?.pause !== undefined && (
           <FeedbackPauseDialog
+            waiting={holdActions}
             key={`${activeRun.id}-${String(activeRun.execution.feedback.pause.id)}`}
             runId={activeRun.id}
             pause={activeRun.execution.feedback.pause}
@@ -1259,15 +1273,19 @@ export function RunsView(): React.JSX.Element {
             onContinued={() => refreshRunData()}
           />
         )}
-      {!unconfirmed && usageDecision !== null && (
-        <UsageContinueDialog
-          key={`${usageDecision.runId}-${String(usageDecision.pause.id)}`}
-          runId={usageDecision.runId}
-          pause={usageDecision.pause}
-          onClose={() => setUsageDecision(null)}
-          onContinued={() => refreshRunData()}
-        />
-      )}
+      {!offline &&
+        usageDecision !== null &&
+        activeRun?.id === usageDecision.runId &&
+        activeRun.execution?.usagePause?.id === usageDecision.pause.id && (
+          <UsageContinueDialog
+            waiting={holdActions}
+            key={`${usageDecision.runId}-${String(usageDecision.pause.id)}`}
+            runId={usageDecision.runId}
+            pause={usageDecision.pause}
+            onClose={() => setUsageDecision(null)}
+            onContinued={() => refreshRunData()}
+          />
+        )}
       <div className="topbar">
         <h1>Runs</h1>
         <span className="topbar-sub">History of explicit workflow executions.</span>
@@ -1445,7 +1463,7 @@ export function RunsView(): React.JSX.Element {
                 </button>
               </div>
             )}
-            {activeRun !== null && unconfirmed && (
+            {activeRun !== null && unconfirmed && (offline || detailsReady) && (
               <div className="run-details-empty" role="status">
                 <h2>{workflowName}</h2>
                 <span className="status-pill">Last known · {activeRun.status}</span>
@@ -1454,20 +1472,30 @@ export function RunsView(): React.JSX.Element {
                     ? 'Reconnect the computer to check the latest steps.'
                     : 'Waiting for updated steps from the computer.'}
                 </p>
+                {!offline && (
+                  <button className="btn" onClick={() => void refreshRunData()}>
+                    Retry loading steps
+                  </button>
+                )}
               </div>
             )}
             {activeRun !== null &&
-              !unconfirmed &&
+              !offline &&
               !detailsReady &&
               (unavailable === activeRun.id && runResults[activeRun.id] === undefined ? (
-                <button className="btn" onClick={() => void openDetails(activeRun.id)}>
+                <button
+                  className="btn"
+                  onClick={() =>
+                    unconfirmed ? void refreshRunData() : void openDetails(activeRun.id)
+                  }
+                >
                   Retry loading steps
                 </button>
               ) : (
                 <WorkspaceLoader>Loading run details…</WorkspaceLoader>
               ))}
-            {activeRun !== null && !unconfirmed && detailsReady && (
-              <section className="run-detail">
+            {activeRun !== null && (!offline || !unconfirmed) && detailsReady && (
+              <section className="run-detail" hidden={unconfirmed} inert={holdActions}>
                 <header className="run-header">
                   <div className="run-header-title">
                     <h2>{workflowName}</h2>
