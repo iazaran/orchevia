@@ -19,7 +19,7 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.0.1',
+  version: '1.0.2',
   items: [
     {
       id: 'compact-workflows',
