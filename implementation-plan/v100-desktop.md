@@ -1,6 +1,6 @@
 # Orchevia desktop 1.0.x
 
-- For 1.0.1, check a 40+ step workflow at phone, tablet and desktop widths.
+- For 1.0.2, check a 40+ step workflow at phone, tablet and desktop widths.
   Jump to a late step, edit its details, return to the graph, fit the full
   workflow and refocus. Check that read-only snapshots stay read-only and
   the saved wide viewport survives resizing. Check both themes.

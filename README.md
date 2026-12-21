@@ -130,7 +130,7 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.0.1** makes long workflows easier to read in narrow windows
+**Version 1.0.2** makes long workflows easier to read in narrow windows
 and paired browsers. [Jump to any step](./docs/getting-started.md#workflows-on-small-screens)
 and open its details without losing your place on the graph.
 
