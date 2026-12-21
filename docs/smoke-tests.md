@@ -158,9 +158,11 @@ repository, turn on background mode and close the window. Both start a run on
 time. On
 GNOME without the AppIndicator extension, confirm the documented no-tray behaviour.
 
-**Restart recovery.** Start a long Command step (`sleep 120`), quit from the tray
-menu, and relaunch. The run is marked failed with "Application restarted while this
-run was in progress"; a run paused at an approval is still waiting.
+**Restart recovery.** Start a long Command step (`sleep 120`), request Quit
+from the tray and cancel the confirmation. Check that the run continues.
+Request Quit again, confirm and relaunch. The run is marked failed with
+"Application restarted while this run was in progress". A run paused at an
+approval is still waiting.
 
 **MCP and process cleanup.** Run an Agent node whose CLI starts an MCP server (for
 example through `npx`) and cancel it; then let a node time out; then quit the app

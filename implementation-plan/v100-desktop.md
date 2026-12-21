@@ -19,6 +19,8 @@
   finishes, and use previews to distinguish recently edited workflows.
 - Check that the Runs divider stays between history and details as they
   scroll, both side by side and stacked on a phone.
+- Check that prompts opened immediately on startup appear above setup and
+  still require a choice. Cancelling must leave the original dialog open.
 - Compare node colors on the canvas, run cards, Activity and Timing in both
   themes. Check retries and unknown steps. Keep status text independent of
   the node color and the LIVE indicator still when reduced motion is on.

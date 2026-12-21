@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -198,6 +199,29 @@ describe('dismissing and confirming', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus();
+  });
+
+  it('handles a confirmation from the first effect of the opening view', async () => {
+    const user = userEvent.setup();
+    const answer = vi.fn();
+    function OpeningView(): null {
+      useEffect(() => {
+        void confirmDialog({ title: 'Apply changes?', message: 'Review first.' }).then(
+          answer,
+        );
+      }, []);
+      return null;
+    }
+    render(
+      <>
+        <OpeningView />
+        <ConfirmHost />
+      </>,
+    );
+    expect(screen.getByRole('alertdialog', { name: 'Apply changes?' })).toBeVisible();
+    expect(answer).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(answer).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it('cancels an open confirmation that a newer one replaces', async () => {
