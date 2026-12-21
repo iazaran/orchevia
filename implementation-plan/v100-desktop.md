@@ -1,4 +1,9 @@
-# Orchevia desktop 1.0.0
+# Orchevia desktop 1.0.x
+
+- For 1.0.1, check a 40+ step workflow at phone, tablet and desktop widths.
+  Jump to a late step, edit its details, return to the graph, fit the full
+  workflow and refocus. Check that read-only snapshots stay read-only and
+  the saved wide viewport survives resizing. Check both themes.
 
 - Keep local use account-free. Tag builds use https://orchevia.dev. Pairing
   requires consent and a working OS credential store. Check Connected devices

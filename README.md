@@ -130,10 +130,9 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.0.0** brings your workspace to the browser. Manage trusted browsers,
-encrypted reports and sync permissions together in Connected devices.
-Jump to the [active run](./docs/execution.md) from any page, find previous
-runs by start time and recognize your recent workflows by their previews.
+**Version 1.0.1** makes long workflows easier to read in narrow windows
+and paired browsers. [Jump to any step](./docs/getting-started.md#workflows-on-small-screens)
+and open its details without losing your place on the graph.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.

@@ -283,6 +283,18 @@ leaves loops, approvals and unresolved dependencies for manual review. Scripts
 and AI responses may have other effects. You can accept a draft to edit it
 even when it needs work before unattended use.
 
+## Workflows on small screens
+
+In a narrow window or a paired browser with Full workspace, tap the workflow
+name to switch workflows. Open **Steps** and choose a step to find it on the
+graph. Tap its box to open **Details**. Return to **Graph** to keep exploring.
+
+Use **Fit View** to see the whole workflow and **Focus step** to return to the
+selected step or Start. **Tools** holds the step types, Duplicate and Arrange.
+Open the menu beside **Run** for Dry run, New workflow, Generate and Refine.
+
+![The Steps list for a 41-step workflow on a phone](./images/workflow-steps-phone.jpg)
+
 ## Reuse the parts that work
 
 - Choose **Templates → Use template** to see the tools, profiles and inputs a

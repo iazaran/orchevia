@@ -12,9 +12,11 @@ import { useAppStore } from '../store';
 export function SetupStatus({
   workflow,
   issues,
+  onShowNode,
 }: {
   workflow: Workflow;
   issues: ValidationIssue[];
+  onShowNode?: () => void;
 }): React.JSX.Element | null {
   const selectNode = useAppStore((s) => s.selectNode);
   const details = useRef<HTMLDetailsElement>(null);
@@ -79,6 +81,7 @@ export function SetupStatus({
                   title="Select this step"
                   onClick={() => {
                     selectNode(issue.nodeId ?? null);
+                    onShowNode?.();
                     if (details.current) details.current.open = false;
                   }}
                 >

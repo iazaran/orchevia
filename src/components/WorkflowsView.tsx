@@ -74,7 +74,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
 import { NodeInspector } from './NodeInspector';
-import { WorkflowCanvas } from './WorkflowCanvas';
+import { WorkflowCanvas, type WorkflowPanel } from './WorkflowCanvas';
 import { Notice, useNoticeMessage } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
 import { Modal } from './Modal';
@@ -83,7 +83,7 @@ import { errorMessage } from '../lib/errors';
 import { Segmented } from './Segmented';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { WorkflowTransfer } from './WorkflowTransfer';
-import { MenuButton } from './Menu';
+import { MenuButton, type MenuItem } from './Menu';
 import { offerMissingHelpers } from './MissingHelpers';
 
 function explainGenerationError(raw: string): string {
@@ -1418,10 +1418,170 @@ export function WorkflowsView(): React.JSX.Element {
     );
   };
 
+  const [media] = useState(() =>
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 1100px)')
+      : null,
+  );
+  const [compact, setCompact] = useState(media?.matches ?? false);
+  const [picking, setPicking] = useState(false);
+  const workflowKey = overlayRunId ?? active?.id;
+  const [panel, setPanel] = useState<WorkflowPanel>('graph');
+  const [panelKey, setPanelKey] = useState(workflowKey);
+  if (panelKey !== workflowKey) {
+    setPanelKey(workflowKey);
+    setPanel('graph');
+  }
+  const panelSwitch = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!media) return;
+    const change = (): void => {
+      setCompact(media.matches);
+      setPicking(false);
+      setPanel('graph');
+    };
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, [media]);
+  const current = overlayWorkflow ?? active?.definition;
+  const showPanel = (next: WorkflowPanel): void => {
+    setPanel(next);
+    requestAnimationFrame(() =>
+      panelSwitch.current
+        ?.querySelector<HTMLElement>('[aria-checked="true"]')
+        ?.focus({ preventScroll: true }),
+    );
+  };
+  const canvasProps = compact ? { compact: { panel, show: showPanel } } : {};
+  const closePicker = (): void => setPicking(false);
+  const workflowList = (
+    <div className="wf-list" aria-label="Workflow list">
+      {online?.length ? (
+        <details open={!workflows.length}>
+          <summary>Online drafts ({online.length})</summary>
+          {online.map((d) => (
+            <button
+              key={d.id}
+              className="wf-card"
+              onClick={() => {
+                useAppStore.setState({ pendingOnlineDraft: d.id });
+                useAppStore.getState().setPendingSettingsSection('settings-connected');
+                setView('settings');
+              }}
+            >
+              <div className="wf-card-name">
+                <bdi>{d.name}</bdi>
+              </div>
+              <div className="wf-card-meta">Online version {d.revision}</div>
+            </button>
+          ))}
+        </details>
+      ) : null}
+      {workflows.length === 0 && (
+        <p className="field-hint">No local workflows yet — create one to begin.</p>
+      )}
+      {workflows.map((w) => {
+        const highlight = highlights.get(w.id);
+        return (
+          <button
+            key={w.id}
+            className={`wf-card${w.id === active?.id ? ' selected' : ''}`}
+            aria-current={w.id === active?.id ? 'true' : undefined}
+            onClick={() => {
+              selectWorkflow(w.id);
+              setPicking(false);
+              setPanel('graph');
+            }}
+          >
+            <div className="wf-card-name">{w.name}</div>
+            {highlight && highlight.activeCount > 0 && (
+              <span className={'wf-activity status-' + highlight.run.status}>
+                <span
+                  className={'home-dot status-' + highlight.run.status}
+                  aria-hidden="true"
+                />
+                {highlight.run.status === 'running' ? 'Running' : 'Paused'}
+                {highlight.activeCount > 1 && ` +${String(highlight.activeCount - 1)}`}
+              </span>
+            )}
+            <div className="wf-card-meta">
+              {w.definition.nodes.length}{' '}
+              {w.definition.nodes.length === 1 ? 'node' : 'nodes'} ·{' '}
+              {w.definition.edges.length}{' '}
+              {w.definition.edges.length === 1 ? 'edge' : 'edges'}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+  const generate = (): void => {
+    setAssistanceBase(null);
+    setPreview(null);
+    setDrafterPick(null);
+    setShowGenerator(true);
+  };
+  const refine = (): void => {
+    if (active === null) return;
+    setAssistanceBase(structuredClone(active.definition));
+    setAssistanceMode('optimize');
+    resetRequest(
+      '',
+      assistanceRepoDir(active.definition),
+      active.definition.defaults?.branch ?? '',
+    );
+    setPreview(null);
+    setDrafterPick(null);
+    setShowGenerator(true);
+  };
+  const compactActions: MenuItem[] = compact
+    ? [
+        {
+          id: 'dry',
+          label: 'Dry run',
+          icon: 'flask',
+          disabled: active === null || starting,
+          onSelect: () => openStartForm('dry'),
+        },
+        { id: 'new', label: 'New workflow', icon: 'plus', onSelect: createWorkflow },
+        { id: 'generate', label: 'Generate', icon: 'sparkle', onSelect: generate },
+        {
+          id: 'refine',
+          label: 'Refine',
+          icon: 'wand',
+          disabled: active === null,
+          onSelect: refine,
+        },
+      ]
+    : [];
+
   return (
     <>
       <div className="topbar workflow-topbar">
-        <h1>Workflows</h1>
+        <h1 className={compact ? 'sr-only' : undefined}>Workflows</h1>
+        {compact && (
+          <button
+            className="workflow-choice"
+            aria-haspopup="dialog"
+            aria-label={'Choose workflow · ' + (current?.name ?? 'Workflows')}
+            onClick={() => setPicking(true)}
+          >
+            <span>
+              <strong>{current?.name ?? 'Choose workflow'}</strong>
+              <small>
+                {current ? (
+                  <>
+                    {current.nodes.length} {current.nodes.length === 1 ? 'step' : 'steps'}{' '}
+                    · {current.edges.length}{' '}
+                    {current.edges.length === 1 ? 'connection' : 'connections'}
+                  </>
+                ) : (
+                  'Workflows'
+                )}
+              </small>
+            </span>
+          </button>
+        )}
         <span className="topbar-sub">
           Design, then run — execution is always explicit.
         </span>
@@ -1431,9 +1591,11 @@ export function WorkflowsView(): React.JSX.Element {
           disabled={overlayRunId !== null}
         >
           <div className="btn-group" role="group" aria-label="Create">
-            <button className="btn" onClick={createWorkflow}>
-              + New
-            </button>
+            {!compact && (
+              <button className="btn" onClick={createWorkflow}>
+                + New
+              </button>
+            )}
             {active !== null &&
               overlayRunId === null &&
               activeSaveState?.status === 'error' && (
@@ -1448,49 +1610,38 @@ export function WorkflowsView(): React.JSX.Element {
                   Retry save
                 </button>
               )}
-            <button
-              className="btn"
-              title="Draft a workflow from a goal using your own local AI CLI"
-              onClick={() => {
-                setAssistanceBase(null);
-                setPreview(null);
-                setDrafterPick(null);
-                setShowGenerator(true);
-              }}
-            >
-              ✦ Generate
-            </button>
+            {!compact && (
+              <button
+                className="btn"
+                title="Draft a workflow from a goal using your own local AI CLI"
+                onClick={generate}
+              >
+                ✦ Generate
+              </button>
+            )}
           </div>
-          <div className="btn-group" role="group" aria-label="Edit">
-            <button
-              className="btn"
-              disabled={active === null}
-              title="Preview changes to this workflow using your local AI"
-              onClick={() => {
-                if (active === null) return;
-                setAssistanceBase(structuredClone(active.definition));
-                setAssistanceMode('optimize');
-                resetRequest(
-                  '',
-                  assistanceRepoDir(active.definition),
-                  active.definition.defaults?.branch ?? '',
-                );
-                setPreview(null);
-                setDrafterPick(null);
-                setShowGenerator(true);
-              }}
-            >
-              ✦ Refine
-            </button>
-          </div>
+          {!compact && (
+            <div className="btn-group" role="group" aria-label="Edit">
+              <button
+                className="btn"
+                disabled={active === null}
+                title="Preview changes to this workflow using your local AI"
+                onClick={refine}
+              >
+                ✦ Refine
+              </button>
+            </div>
+          )}
           <div className="btn-group" role="group" aria-label="Run">
-            <button
-              className="btn"
-              disabled={active === null || starting}
-              onClick={() => openStartForm('dry')}
-            >
-              Dry run
-            </button>
+            {!compact && (
+              <button
+                className="btn"
+                disabled={active === null || starting}
+                onClick={() => openStartForm('dry')}
+              >
+                Dry run
+              </button>
+            )}
             <button
               className="btn btn-primary"
               onClick={() => {
@@ -1511,6 +1662,7 @@ export function WorkflowsView(): React.JSX.Element {
             label="More workflow actions"
             className="btn btn-ghost btn-icon"
             items={[
+              ...compactActions,
               {
                 id: 'run-options',
                 label: 'Run options…',
@@ -1593,6 +1745,7 @@ export function WorkflowsView(): React.JSX.Element {
           onShowNode={(nodeId) => {
             setStartMode(null);
             selectNode(nodeId);
+            if (compact) showPanel('details');
           }}
         />
       )}
@@ -1622,7 +1775,7 @@ export function WorkflowsView(): React.JSX.Element {
         </Notice>
       )}
       {active !== null && overlayRunId === null && grantNoticeHiddenFor !== active.id && (
-        <div style={{ padding: '12px 20px 0' }}>
+        <div className="workflow-grants">
           <ToolGrantNotice
             workflow={active.definition}
             onDismiss={() => {
@@ -2388,71 +2541,48 @@ export function WorkflowsView(): React.JSX.Element {
           </div>
         </Modal>
       )}
-      <div className="view workflows-layout" style={{ padding: 0 }}>
-        <div className="wf-list" aria-label="Workflow list">
-          {online?.length ? (
-            <details open={!workflows.length}>
-              <summary>Online drafts ({online.length})</summary>
-              {online.map((d) => (
-                <button
-                  key={d.id}
-                  className="wf-card"
-                  onClick={() => {
-                    useAppStore.setState({ pendingOnlineDraft: d.id });
-                    useAppStore
-                      .getState()
-                      .setPendingSettingsSection('settings-connected');
-                    setView('settings');
-                  }}
-                >
-                  <div className="wf-card-name">
-                    <bdi>{d.name}</bdi>
-                  </div>
-                  <div className="wf-card-meta">Online version {d.revision}</div>
-                </button>
-              ))}
-            </details>
-          ) : null}
-          {workflows.length === 0 && (
-            <p className="field-hint">No local workflows yet — create one to begin.</p>
-          )}
-          {workflows.map((w) => {
-            const highlight = highlights.get(w.id);
-            return (
-              <button
-                key={w.id}
-                className={`wf-card${w.id === active?.id ? ' selected' : ''}`}
-                aria-current={w.id === active?.id ? 'true' : undefined}
-                onClick={() => {
-                  selectWorkflow(w.id);
-                }}
-              >
-                <div className="wf-card-name">{w.name}</div>
-                {highlight && highlight.activeCount > 0 && (
-                  <span className={'wf-activity status-' + highlight.run.status}>
-                    <span
-                      className={'home-dot status-' + highlight.run.status}
-                      aria-hidden="true"
-                    />
-                    {highlight.run.status === 'running' ? 'Running' : 'Paused'}
-                    {highlight.activeCount > 1 &&
-                      ` +${String(highlight.activeCount - 1)}`}
-                  </span>
-                )}
-                <div className="wf-card-meta">
-                  {w.definition.nodes.length}{' '}
-                  {w.definition.nodes.length === 1 ? 'node' : 'nodes'} ·{' '}
-                  {w.definition.edges.length}{' '}
-                  {w.definition.edges.length === 1 ? 'edge' : 'edges'}
-                </div>
-              </button>
-            );
-          })}
+      {compact && current && (
+        <div className="workflow-panels" ref={panelSwitch}>
+          <Segmented<WorkflowPanel>
+            label="Workflow view"
+            className="segmented-fill"
+            value={panel}
+            onChange={setPanel}
+            options={[
+              { value: 'graph', label: 'Graph' },
+              { value: 'steps', label: 'Steps (' + String(current.nodes.length) + ')' },
+              { value: 'details', label: 'Details' },
+            ]}
+          />
         </div>
+      )}
+      <div
+        className="view workflows-layout"
+        style={{ padding: 0 }}
+        data-panel={compact ? panel : undefined}
+      >
+        {!compact
+          ? workflowList
+          : picking && (
+              <Modal
+                label="Choose workflow"
+                onClose={closePicker}
+                onBackdrop={closePicker}
+                maxWidth={460}
+              >
+                <h2 className="modal-title">Choose workflow</h2>
+                <div className="modal-body workflow-picker">{workflowList}</div>
+              </Modal>
+            )}
         {overlayWorkflow !== null ? (
-          <WorkflowCanvas key={overlayRunId} workflow={overlayWorkflow} readOnly />
+          <WorkflowCanvas
+            key={overlayRunId}
+            workflow={overlayWorkflow}
+            readOnly
+            {...canvasProps}
+          />
         ) : active !== null ? (
-          <WorkflowCanvas key={active.id} workflow={active.definition} />
+          <WorkflowCanvas key={active.id} workflow={active.definition} {...canvasProps} />
         ) : (
           <div className="canvas-wrap">
             <div className="empty-state">

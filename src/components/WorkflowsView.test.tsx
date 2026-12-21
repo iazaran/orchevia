@@ -1672,3 +1672,55 @@ it('starts an input-free workflow once with one click and keeps options in More'
   await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
   expect(screen.getByRole('menuitem', { name: 'Run options…' })).toBeVisible();
 });
+
+it('keeps the workflow picker, run controls and inspector accessible on narrow screens', async () => {
+  const media = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal('matchMedia', () => media);
+  try {
+    const backend = __setMockBackendForTests();
+    const first = await backend.saveWorkflow(createEmptyWorkflow('Release checks'));
+    const second = await backend.saveWorkflow(createEmptyWorkflow('Documentation'));
+    useAppStore.setState({
+      workflows: [first, second],
+      activeWorkflowId: first.id,
+      overlayRunId: null,
+      overlayWorkflow: null,
+      profiles: [],
+      validation: [],
+    });
+    const user = userEvent.setup();
+    render(<WorkflowsView />);
+    expect(screen.getByRole('button', { name: /▶ Run/ })).toBeEnabled();
+    await user.click(
+      screen.getByRole('button', { name: /Choose workflow.*Release checks/ }),
+    );
+    const picker = screen.getByRole('dialog', { name: 'Choose workflow' });
+    await user.click(within(picker).getByRole('button', { name: /Documentation/ }));
+    expect(useAppStore.getState().activeWorkflowId).toBe(second.id);
+    expect(screen.queryByRole('dialog', { name: 'Choose workflow' })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Details' }));
+    expect(screen.getByRole('radio', { name: 'Details' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+    for (const name of [
+      'New workflow',
+      'Generate',
+      'Refine',
+      'Dry run',
+      'Run options…',
+    ]) {
+      expect(screen.getByRole('menuitem', { name })).toBeEnabled();
+    }
+    await user.keyboard('{Escape}');
+    act(() => useAppStore.getState().selectWorkflow(first.id));
+    expect(screen.getByRole('radio', { name: 'Graph' })).toBeChecked();
+    act(() => {
+      media.matches = false;
+      media.dispatchEvent(new Event('change'));
+    });
+    expect(screen.queryByRole('radio', { name: 'Details' })).toBeNull();
+    expect(screen.getByRole('button', { name: '✦ Refine' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Release checks/ })).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -15,6 +15,7 @@ import {
   useEdgesState,
   useNodesState,
   type Connection,
+  type FitViewOptions,
   type Edge,
   type Node,
   type ReactFlowInstance,
@@ -39,6 +40,7 @@ import {
 } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
+import { Modal } from './Modal';
 import { SetupStatus } from './SetupStatus';
 import { OrcheviaFlowNode, type CanvasNodeData } from './FlowNode';
 
@@ -245,12 +247,16 @@ const ADDABLE: NodeKind[] = [
   'approval',
 ];
 
+export type WorkflowPanel = 'graph' | 'steps' | 'details';
+
 export function WorkflowCanvas({
   workflow,
   readOnly = false,
+  compact,
 }: {
   workflow: Workflow;
   readOnly?: boolean;
+  compact?: { panel: WorkflowPanel; show: (panel: WorkflowPanel) => void };
 }): React.JSX.Element {
   const [layoutDirection, setLayoutDirection] = useState<'vertical' | 'horizontal'>(
     'vertical',
@@ -258,6 +264,10 @@ export function WorkflowCanvas({
   const [appliedDirection, setAppliedDirection] = useState<'vertical' | 'horizontal'>(
     'vertical',
   );
+  const narrow = compact !== undefined;
+  const [toolsOpen, setToolsOpen] = useState(false);
+  if (!narrow && toolsOpen) setToolsOpen(false);
+  const closeTools = (): void => setToolsOpen(false);
   const needsFit = useRef(false);
   const toolbarRef = useRef<HTMLFieldSetElement | null>(null);
   const [toolbarHeight, setToolbarHeight] = useState(0);
@@ -298,11 +308,27 @@ export function WorkflowCanvas({
   const flowInstance = useRef<ReactFlowInstance<Node<CanvasNodeData>> | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    const toolbar = toolbarRef.current;
     const wrapper = wrapRef.current;
+    const toolbar = narrow ? null : toolbarRef.current;
+    let width = wrapper?.clientWidth;
+    let height = wrapper?.clientHeight;
     const measure = (): void => {
       if (toolbar) setToolbarHeight(toolbar.getBoundingClientRect().height);
-      if (wrapper) setCompactMap(wrapper.clientWidth < 720 || wrapper.clientHeight < 610);
+      if (!wrapper) return;
+      setCompactMap(wrapper.clientWidth < 720 || wrapper.clientHeight < 610);
+      // Keep the same point in view on rotation without fitting the whole
+      // graph again when the browser chrome or keyboard changes height.
+      const flow = flowInstance.current;
+      if (narrow && flow && width && height && width !== wrapper.clientWidth) {
+        const view = flow.getViewport();
+        void flow.setViewport({
+          ...view,
+          x: view.x + (wrapper.clientWidth - width) / 2,
+          y: view.y + (wrapper.clientHeight - height) / 2,
+        });
+      }
+      width = wrapper.clientWidth;
+      height = wrapper.clientHeight;
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -310,27 +336,46 @@ export function WorkflowCanvas({
     if (toolbar) observer.observe(toolbar);
     if (wrapper) observer.observe(wrapper);
     return () => observer.disconnect();
-  }, []);
+  }, [narrow]);
   const fitPadding = useMemo(
     () =>
-      toolbarHeight > 0
-        ? {
-            top: `${String(toolbarHeight + 32)}px` as `${number}px`,
-            right: '32px' as const,
-            bottom: '32px' as const,
-            left: '32px' as const,
-          }
-        : 0.15,
-    [toolbarHeight],
+      narrow
+        ? { top: '12px' as const, x: '16px' as const, bottom: '68px' as const }
+        : toolbarHeight > 0
+          ? {
+              top: `${String(toolbarHeight + 32)}px` as `${number}px`,
+              right: '32px' as const,
+              bottom: '32px' as const,
+              left: '32px' as const,
+            }
+          : 0.15,
+    [narrow, toolbarHeight],
   );
 
   // Restored viewport for this editable workflow, read synchronously so the
   // first paint already sits where the user left it. Snapshots (readOnly run
   // overlays) never restore or overwrite the editor viewport.
   const savedViewport = useMemo(
-    () => (readOnly ? null : readWorkflowViewport(workflow.id)),
-    [readOnly, workflow.id],
+    () => (readOnly || narrow ? null : readWorkflowViewport(workflow.id)),
+    [narrow, readOnly, workflow.id],
   );
+
+  // A phone needs one readable step even when the complete graph is very tall.
+  // Keep the separate Fit View button and Arrange scoped to the whole graph.
+  const focusStep =
+    workflow.nodes.find((n) => n.id === selectedNodeId) ??
+    workflow.nodes.find((n) => n.type === 'start') ??
+    workflow.nodes[0];
+  const focusOptions = (id: string): FitViewOptions<Node<CanvasNodeData>> => ({
+    nodes: [{ id }],
+    padding:
+      workflow.nodes.find((n) => n.id === id)?.type === 'start' &&
+      window.innerHeight > 500
+        ? { bottom: '65%', x: '12px' }
+        : 0.06,
+    maxZoom: 1,
+    duration: 0,
+  });
 
   const overlay: Record<string, string> = {};
   for (const r of overlayResults) {
@@ -507,13 +552,15 @@ export function WorkflowCanvas({
       // New boxes appear in the center of the current view (pan/zoom aware),
       // with a small cascade so rapid adds don't stack exactly.
       const rect = wrapRef.current?.getBoundingClientRect();
-      const cascade = (nodes.length % 5) * 24;
+      const cascade = (nodes.length % 5) * (narrow ? 10 : 24);
       const center = (() => {
         if (flowInstance.current !== null && rect !== undefined) {
-          return flowInstance.current.screenToFlowPosition({
-            x: rect.width / 2 + cascade,
-            y: rect.height / 2 + cascade,
+          const point = flowInstance.current.screenToFlowPosition({
+            x: rect.left + rect.width / 2 + cascade,
+            y: rect.top + rect.height / 2 + cascade,
           });
+          // React Flow positions the top left, not the middle of the step.
+          return { x: point.x - 110, y: point.y - 45 };
         }
         return { x: 260 + cascade, y: 120 + cascade };
       })();
@@ -584,6 +631,7 @@ export function WorkflowCanvas({
     },
     [
       nodes.length,
+      narrow,
       workflow,
       updateActiveWorkflow,
       setNodes,
@@ -621,10 +669,7 @@ export function WorkflowCanvas({
     });
     // Positions don't affect validation, but re-fit so the result is visible.
   }, [workflow, nodes, layoutDirection, setNodes, updateActiveWorkflow]);
-  // Centered-fit fallback: fit the whole graph into the available view once
-  // nodes are measured. This replaces the old first-six-nodes opening
-  // heuristic and applies to large graphs too; the user's explicit
-  // Arrange/Fit controls and toolbar clearance are unchanged.
+  // Arrange always fits the full graph after the final node synchronization.
   useEffect(() => {
     if (!needsFit.current) return;
     if (fitFrame.current !== null) cancelAnimationFrame(fitFrame.current);
@@ -680,6 +725,71 @@ export function WorkflowCanvas({
     revalidate(updated);
   }, [workflow, selectedNodeId, setNodes, updateActiveWorkflow, selectNode, revalidate]);
 
+  const tools = (
+    <fieldset
+      disabled={readOnly}
+      className={narrow ? 'workflow-tools-grid' : 'canvas-toolbar'}
+      ref={toolbarRef}
+      style={{ border: 0, margin: 0 }}
+      aria-label="Add nodes"
+    >
+      {ADDABLE.map((kind) => (
+        <button
+          key={kind}
+          className="tool-chip"
+          onClick={() => {
+            addNode(kind);
+            closeTools();
+          }}
+        >
+          + {NODE_KIND_META[kind].label}
+        </button>
+      ))}
+      <button
+        className="tool-chip"
+        onClick={() => {
+          duplicateSelected();
+          closeTools();
+        }}
+        disabled={selectedNodeId === null}
+        title="Duplicate the selected node"
+      >
+        ⧉ Duplicate
+      </button>
+      <select
+        aria-label="Arrange direction"
+        className="select"
+        style={{ width: 'auto' }}
+        value={layoutDirection}
+        onChange={(e) =>
+          setLayoutDirection(e.target.value === 'horizontal' ? 'horizontal' : 'vertical')
+        }
+      >
+        <option value="vertical">Top to bottom</option>
+        <option value="horizontal">Left to right</option>
+      </select>
+      <button
+        className="tool-chip"
+        onClick={() => {
+          arrangeNodes();
+          closeTools();
+        }}
+        disabled={workflow.nodes.length === 0}
+        title="Auto-arrange: layered layout following the connections"
+      >
+        ⤢ Arrange
+      </button>
+      {!narrow && !readOnly && <SetupStatus workflow={workflow} issues={validation} />}
+      {!narrow && (
+        <span className="field-hint" style={{ alignSelf: 'center' }}>
+          {nodes.length > 12 && <>Pan or zoom to follow later steps. </>}
+          Drag from the output dot to connect · condition branches auto-label true/false ·
+          click an edge to relabel · Del removes selection
+        </span>
+      )}
+    </fieldset>
+  );
+
   return (
     <div
       className="canvas-wrap"
@@ -698,56 +808,73 @@ export function WorkflowCanvas({
         setFocusedNodeId(node?.dataset.id ?? null);
       }}
     >
-      <fieldset
-        disabled={readOnly}
-        className="canvas-toolbar"
-        ref={toolbarRef}
-        style={{ border: 0, margin: 0 }}
-        aria-label="Add nodes"
-      >
-        {ADDABLE.map((kind) => (
-          <button key={kind} className="tool-chip" onClick={() => void addNode(kind)}>
-            + {NODE_KIND_META[kind].label}
-          </button>
-        ))}
-        <button
-          className="tool-chip"
-          onClick={duplicateSelected}
-          disabled={selectedNodeId === null}
-          title="Duplicate the selected node"
-        >
-          ⧉ Duplicate
-        </button>
-        <select
-          aria-label="Arrange direction"
-          className="select"
-          style={{ width: 'auto' }}
-          value={layoutDirection}
-          onChange={(e) =>
-            setLayoutDirection(
-              e.target.value === 'horizontal' ? 'horizontal' : 'vertical',
-            )
-          }
-        >
-          <option value="vertical">Top to bottom</option>
-          <option value="horizontal">Left to right</option>
-        </select>
-        <button
-          className="tool-chip"
-          onClick={arrangeNodes}
-          disabled={workflow.nodes.length === 0}
-          title="Auto-arrange: layered layout following the connections"
-        >
-          ⤢ Arrange
-        </button>
-        {!readOnly && <SetupStatus workflow={workflow} issues={validation} />}
-        <span className="field-hint" style={{ alignSelf: 'center' }}>
-          {nodes.length > 12 && <>Pan or zoom to follow later steps. </>}
-          Drag from the output dot to connect · condition branches auto-label true/false ·
-          click an edge to relabel · Del removes selection
-        </span>
-      </fieldset>
+      {compact?.panel === 'steps' && (
+        <div className="workflow-steps" role="group" aria-label="Workflow steps">
+          {workflow.nodes.length === 0 && (
+            <p className="field-hint">Add a step from Graph to get started.</p>
+          )}
+          {workflow.nodes
+            .slice()
+            .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)
+            .map((node) => {
+              const meta = NODE_KIND_META[node.type];
+              const status = overlay[node.id];
+              return (
+                <button
+                  key={node.id}
+                  className="wf-card"
+                  aria-current={selectedNodeId === node.id ? 'true' : undefined}
+                  style={{ borderLeftColor: meta.accent }}
+                  onClick={() => {
+                    selectNode(node.id);
+                    void flowInstance.current?.fitView(focusOptions(node.id));
+                    compact.show('graph');
+                  }}
+                >
+                  <span className="wf-card-meta">
+                    {meta.label}
+                    {status && ' · ' + status}
+                  </span>
+                  <strong>{node.label || meta.label}</strong>
+                  <Icon name="target" size={18} />
+                </button>
+              );
+            })}
+        </div>
+      )}
+      {!narrow
+        ? tools
+        : !readOnly && (
+            <div className="compact-tools">
+              <button
+                className="btn"
+                aria-label="Workflow tools"
+                aria-haspopup="dialog"
+                onClick={() => setToolsOpen(true)}
+              >
+                <Icon name="plus" size={16} /> Tools
+              </button>
+              <SetupStatus
+                workflow={workflow}
+                issues={validation}
+                onShowNode={() => compact.show('details')}
+              />
+              {toolsOpen && (
+                <Modal
+                  label="Workflow tools"
+                  maxWidth={460}
+                  onClose={closeTools}
+                  onBackdrop={closeTools}
+                >
+                  <h2 className="modal-title">Workflow tools</h2>
+                  <div className="modal-body">{tools}</div>
+                </Modal>
+              )}
+            </div>
+          )}
       <ReactFlow
+        key={narrow ? 'compact' : 'wide'}
+        inert={compact !== undefined && compact.panel !== 'graph'}
         nodes={nodes}
         edges={edges}
         onInit={(instance) => {
@@ -757,7 +884,7 @@ export function WorkflowCanvas({
           // Remember this editable workflow's pan/zoom under its own stable
           // id. Snapshots never persist, and the closure id can never leak
           // one workflow's viewport into another.
-          if (!readOnly) writeWorkflowViewport(workflow.id, { ...viewport });
+          if (!readOnly && !narrow) writeWorkflowViewport(workflow.id, { ...viewport });
         }}
         onNodeMouseEnter={(_, node) => {
           setHoveredNodeId(node.id);
@@ -776,13 +903,18 @@ export function WorkflowCanvas({
           onEdgesChange(readOnly ? changes.filter((c) => c.type === 'select') : changes)
         }
         onConnect={onConnect}
-        onNodeClick={(_, node) => {
+        onNodeClick={(event, node) => {
           canvasSelection.current = node.id;
           selectNode(node.id);
+          if (!(
+            event.target instanceof Element && event.target.closest('.react-flow__handle')
+          ))
+            compact?.show('details');
         }}
         onSelectionChange={onSelectionChange}
         onEdgeClick={(_, edge) => {
           selectEdge(edge.id);
+          if (!readOnly) compact?.show('details');
         }}
         onPaneClick={() => {
           selectNode(null);
@@ -790,6 +922,9 @@ export function WorkflowCanvas({
         // Selecting every End (or Start) at once keeps one, with its edges
         // unless they were selected too.
         onBeforeDelete={({ nodes: doomed, edges: doomedEdges }) => {
+          // React Flow listens on the document, including inside our dialogs.
+          if (readOnly || document.querySelector('[aria-modal="true"]'))
+            return Promise.resolve(false);
           const spared = sparedAnchors(workflow, new Set(doomed.map((n) => n.id)));
           if (spared.size === 0) return Promise.resolve(true);
           return Promise.resolve({
@@ -841,34 +976,61 @@ export function WorkflowCanvas({
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
         edgesReconnectable={!readOnly}
-        deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']}
+        deleteKeyCode={
+          readOnly || toolsOpen || (compact && compact.panel !== 'graph')
+            ? null
+            : ['Backspace', 'Delete']
+        }
         defaultEdgeOptions={{ interactionWidth: 32 }}
         connectionRadius={32}
         // Restored viewports arrive synchronously; otherwise the graph opens
         // with a measurement-aware centered fit (empty graphs stay put).
         fitView={savedViewport === null && workflow.nodes.length > 0}
         {...(savedViewport === null ? {} : { defaultViewport: savedViewport })}
-        fitViewOptions={{ padding: fitPadding, maxZoom: 1, duration: 0 }}
+        fitViewOptions={
+          narrow && focusStep
+            ? focusOptions(focusStep.id)
+            : { padding: fitPadding, maxZoom: 1, duration: 0 }
+        }
         minZoom={VIEWPORT_MIN_ZOOM}
         colorMode="system"
         attributionPosition="bottom-right"
       >
         <Background />
-        <Controls fitViewOptions={{ padding: fitPadding, maxZoom: 1 }}>
-          <ControlButton
-            className="minimap-toggle"
-            aria-label="Minimap"
-            aria-pressed={showMap}
-            title={showMap ? 'Hide minimap' : 'Show minimap'}
-            onClick={() => {
-              writeLocal('orchevia.canvas.minimap', showMap ? 'hidden' : 'visible');
-              setShowMap(!showMap);
-            }}
-          >
-            <Icon name="workflows" size={16} />
-          </ControlButton>
+        <Controls
+          orientation={narrow ? 'horizontal' : 'vertical'}
+          showInteractive={!readOnly}
+          fitViewOptions={{ padding: fitPadding, maxZoom: 1 }}
+        >
+          {narrow ? (
+            focusStep && (
+              <ControlButton
+                className="focus-step"
+                aria-label="Focus step"
+                title="Focus selected step or Start"
+                onClick={() =>
+                  void flowInstance.current?.fitView(focusOptions(focusStep.id))
+                }
+              >
+                <Icon name="target" size={17} />
+              </ControlButton>
+            )
+          ) : (
+            <ControlButton
+              className="minimap-toggle"
+              aria-label="Minimap"
+              aria-pressed={showMap}
+              title={showMap ? 'Hide minimap' : 'Show minimap'}
+              onClick={() => {
+                writeLocal('orchevia.canvas.minimap', showMap ? 'hidden' : 'visible');
+                setShowMap(!showMap);
+              }}
+            >
+              <Icon name="workflows" size={16} />
+            </ControlButton>
+          )}
         </Controls>
-        {showMap && (
+        {!narrow && showMap && (
           <MiniMap pannable zoomable style={compactMap ? COMPACT_MAP_SIZE : MAP_SIZE} />
         )}
       </ReactFlow>

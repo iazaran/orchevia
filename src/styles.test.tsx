@@ -296,3 +296,10 @@ it('matches collapsed card heights across groups and can shrink after reflow', a
   alignCards(container);
   expect(cards[1]?.style.minHeight).toBe('92px');
 });
+
+it('keeps graph backgrounds and focus controls legible with an explicit app theme', () => {
+  const canvas = rule('.canvas-wrap');
+  expect(canvas).toContain('--xy-background-color: var(--bg-0)');
+  expect(canvas).toContain('--xy-controls-button-color: var(--text-1)');
+  expect(rule('.workflows-layout[data-panel] .inspector')).toContain('z-index: 1');
+});

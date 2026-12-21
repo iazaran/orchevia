@@ -211,6 +211,21 @@ it('keeps the only Start and End and deletes a step with an edge in one update',
   expect(review?.config.contextMaxChars).toBeUndefined();
 });
 
+it('ignores canvas deletion shortcuts behind a modal workflow picker', async () => {
+  render(
+    <>
+      <WorkflowCanvas
+        workflow={hoverWorkflow()}
+        compact={{ panel: 'graph', show: vi.fn() }}
+      />
+      <div role="dialog" aria-modal="true" aria-label="Choose workflow" />
+    </>,
+  );
+  expect(
+    await flow.current?.onBeforeDelete?.({ nodes: [{ id: 'middle' }], edges: [] }),
+  ).toBe(false);
+});
+
 it('keeps one End when both Ends are selected for deletion', async () => {
   useAppStore.setState({
     selectedNodeId: null,
