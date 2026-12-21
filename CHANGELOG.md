@@ -17,6 +17,7 @@ The v1.0.1 release stopped at version validation before building installers.
 - Keep workflow controls accessible on narrow screens, match the canvas to
   the selected theme and place new steps in the visible area after panning.
 - Separate run history from the selected run with a divider that follows the layout.
+- Show confirmation prompts even when you act as soon as the workspace opens.
 
 ## [1.0.0] - 2026-12-18
 

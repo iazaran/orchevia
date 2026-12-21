@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Modal } from './Modal';
 
 export interface ConfirmOptions {
@@ -35,7 +35,8 @@ export function ConfirmHost(): React.JSX.Element | null {
   const [pending, setPending] = useState<Pending | null>(null);
   const current = useRef<Pending | null>(null);
 
-  useEffect(() => {
+  // The first visible view can request confirmation before passive effects run.
+  useLayoutEffect(() => {
     requestHandler = (opts, resolve) => {
       // A newer question replaces an open one, which counts as cancelled so
       // its caller does not wait forever.
