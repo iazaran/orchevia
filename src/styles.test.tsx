@@ -112,6 +112,30 @@ function rule(selector: string): string {
   return match[1];
 }
 
+it('separates run history from details along the current split direction', () => {
+  const selector = '.runs-layout > .run-details:not(:empty)';
+  expect(rule(selector)).toContain('border-inline-start: 1px solid var(--border)');
+  const media = Array.from(sheet.sheet?.cssRules ?? []).filter(
+    (item): item is CSSMediaRule => item instanceof CSSMediaRule,
+  );
+  const stacked = media.find(
+    (item) =>
+      item.conditionText === '(max-width: 900px)' &&
+      item.cssText.includes('.runs-layout'),
+  );
+  expect(stacked?.cssText).toContain(selector);
+  expect(stacked?.cssText).toContain('border-inline-start: 0');
+  expect(stacked?.cssText).toContain('border-block-start: 1px solid var(--border)');
+  // At 901px the list moves beside the timeline, leaving the latter just 300px.
+  expect(
+    media.some(
+      (item) =>
+        item.conditionText === '(max-width: 1000px)' &&
+        item.cssText.includes('.timeline-row'),
+    ),
+  ).toBe(true);
+});
+
 it('scrolls only the padded dialog body and contains scroll at its edges', () => {
   expect(rule('.modal-card')).toContain('overflow: hidden');
   expect(rule('.modal-body')).toContain('overflow: auto');

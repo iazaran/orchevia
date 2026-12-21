@@ -17,6 +17,8 @@
   check the run list, selected steps and schedules recover independently.
 - Show running and paused work by name, keep the selected run stable as it
   finishes, and use previews to distinguish recently edited workflows.
+- Check that the Runs divider stays between history and details as they
+  scroll, both side by side and stacked on a phone.
 - Compare node colors on the canvas, run cards, Activity and Timing in both
   themes. Check retries and unknown steps. Keep status text independent of
   the node color and the LIVE indicator still when reduced motion is on.

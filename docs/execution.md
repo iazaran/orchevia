@@ -349,8 +349,9 @@ and retried (v0.5.0).
 
 ## Reading a run (v0.2.0)
 
-The run history and selected run details have independent scroll regions. Use
-Tab to focus either region. For a run with repeated reviews, **Review rounds**
+The divider separates run history from the selected run’s details. In a narrow
+window, the details appear below the line. Each region scrolls independently.
+Use Tab to focus either region. For a run with repeated reviews, **Review rounds**
 compares the completed visits and links back to the original results.
 [Review findings guide](./pr-review.md#review-rounds)
 

@@ -3988,7 +3988,7 @@ details[open] > .gen-summary::after {
   display: grid;
   grid-template-columns: minmax(245px, 29%) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  gap: 12px;
+  gap: 8px;
 }
 .runs-layout > .run-list,
 .run-details {
@@ -4000,6 +4000,11 @@ details[open] > .gen-summary::after {
   scrollbar-gutter: stable;
   padding: 4px;
   padding-inline-end: 10px;
+}
+.runs-layout > .run-details:not(:empty) {
+  align-self: stretch;
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 8px;
 }
 /* No run picked yet: a centred invitation instead of a lone line of text. */
 .run-details-empty {
@@ -4042,6 +4047,12 @@ details[open] > .gen-summary::after {
   }
   .runs-layout > .run-list {
     max-height: min(26vh, 220px);
+  }
+  .runs-layout > .run-details:not(:empty) {
+    border-inline-start: 0;
+    padding-inline-start: 4px;
+    border-block-start: 1px solid var(--border);
+    padding-block-start: 8px;
   }
 }
 
@@ -8465,7 +8476,8 @@ details[open] > .gen-summary::after {
   outline-offset: -2px;
   scroll-margin: 12px;
 }
-@media (max-width: 900px) {
+/* Keep timings compact just above the breakpoint where history moves beside them. */
+@media (max-width: 1000px) {
   .activity-facts {
     flex-direction: column;
     align-items: flex-end;
