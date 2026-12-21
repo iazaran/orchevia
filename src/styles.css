@@ -694,6 +694,10 @@ body:has(.app-shell.sidebar-collapsed) {
   --xy-background-color: var(--bg-0);
   --xy-background-pattern-color: var(--border);
   --xy-edge-stroke: var(--text-2);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-selection-border: 1px dotted var(--accent);
+  --xy-selection-background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+  --xy-attribution-background-color: transparent;
   --xy-edge-label-background-color: var(--bg-2);
   --xy-edge-label-color: var(--text-0);
   --xy-controls-button-background-color: var(--bg-1);
@@ -9300,7 +9304,7 @@ textarea.textarea,
   margin: 0 0 15px 10px;
 }
 .workflows-layout[data-panel] .react-flow__controls-button {
-  min-width: clamp(38px, 13vw, 44px);
+  min-width: clamp(38px, 12.1vw, 44px);
   background: var(--bg-1);
   fill: var(--text-1);
 }
@@ -9311,6 +9315,15 @@ textarea.textarea,
 .workflows-layout[data-panel] .focus-step svg {
   color: var(--text-1);
   fill: none;
+}
+.workflows-layout[data-panel] .move-steps {
+  min-width: 52px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.workflows-layout[data-panel] .move-steps[aria-pressed='true'] {
+  background: var(--text-0);
+  color: var(--bg-0);
 }
 .workflows-layout[data-panel] .orchevia-node {
   max-width: min(270px, 80vw);

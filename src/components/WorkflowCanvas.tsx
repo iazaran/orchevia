@@ -267,6 +267,10 @@ export function WorkflowCanvas({
   const narrow = compact !== undefined;
   const [toolsOpen, setToolsOpen] = useState(false);
   if (!narrow && toolsOpen) setToolsOpen(false);
+  // A swipe starting on a phone-sized step should pan without saving a move.
+  const [moving, setMoving] = useState(false);
+  if (moving && (readOnly || compact?.panel !== 'graph')) setMoving(false);
+  const canMove = !readOnly && (!narrow || moving);
   const closeTools = (): void => setToolsOpen(false);
   const needsFit = useRef(false);
   const toolbarRef = useRef<HTMLFieldSetElement | null>(null);
@@ -957,7 +961,7 @@ export function WorkflowCanvas({
           );
         }}
         onNodeDragStop={(_, node, movedNodes) => {
-          if (readOnly) return;
+          if (!canMove) return;
           const positions = new Map(
             (movedNodes.length ? movedNodes : [node]).map((moved) => [
               moved.id,
@@ -973,7 +977,7 @@ export function WorkflowCanvas({
           });
         }}
         nodeTypes={nodeTypes}
-        nodesDraggable={!readOnly}
+        nodesDraggable={canMove}
         nodesConnectable={!readOnly}
         edgesReconnectable={!readOnly}
         deleteKeyCode={
@@ -999,7 +1003,7 @@ export function WorkflowCanvas({
         <Background />
         <Controls
           orientation={narrow ? 'horizontal' : 'vertical'}
-          showInteractive={!readOnly}
+          showInteractive={!readOnly && !narrow}
           fitViewOptions={{ padding: fitPadding, maxZoom: 1 }}
         >
           {narrow ? (
@@ -1027,6 +1031,17 @@ export function WorkflowCanvas({
               }}
             >
               <Icon name="workflows" size={16} />
+            </ControlButton>
+          )}
+          {narrow && !readOnly && (
+            <ControlButton
+              className="move-steps"
+              aria-label="Move steps"
+              aria-pressed={moving}
+              title={moving ? 'Finish moving steps' : 'Drag steps to reposition them'}
+              onClick={() => setMoving(!moving)}
+            >
+              {moving ? 'Done' : 'Move'}
             </ControlButton>
           )}
         </Controls>

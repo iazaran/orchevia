@@ -42,6 +42,36 @@ it('changes arrangement only after Arrange and preserves connections/config', as
   expect(changed.nodes[1]?.position.x).toBeGreaterThan(changed.nodes[0]?.position.x ?? 0);
 });
 
+it('pans over compact steps until Move is enabled and keeps snapshots locked', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const workflow = createEmptyWorkflow('Phone');
+  const compact = { panel: 'graph' as const, show: vi.fn() };
+  const update = vi.fn();
+  useAppStore.setState({ updateActiveWorkflow: update });
+  const view = render(<WorkflowCanvas workflow={workflow} compact={compact} />);
+  const node = (): Element | null => view.container.querySelector('.react-flow__node');
+  expect(node()).toBeInTheDocument();
+  expect(node()).not.toHaveClass('draggable');
+  const user = userEvent.setup();
+  const move = screen.getByRole('button', { name: 'Move steps' });
+  await user.click(move);
+  expect(node()).toHaveClass('draggable');
+  expect(move).toHaveAttribute('aria-pressed', 'true');
+  await user.click(move);
+  expect(node()).not.toHaveClass('draggable');
+  expect(update).not.toHaveBeenCalled();
+  view.rerender(<WorkflowCanvas workflow={workflow} compact={compact} readOnly />);
+  expect(screen.queryByRole('button', { name: 'Move steps' })).toBeNull();
+  expect(node()).not.toHaveClass('draggable');
+});
+
 it('disables graph mutations while inspecting a run snapshot', () => {
   vi.stubGlobal(
     'ResizeObserver',

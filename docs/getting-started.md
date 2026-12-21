@@ -288,6 +288,8 @@ even when it needs work before unattended use.
 In a narrow window or a paired browser with Full workspace, tap the workflow
 name to switch workflows. Open **Steps** and choose a step to find it on the
 graph. Tap its box to open **Details**. Return to **Graph** to keep exploring.
+Swipe across a step to pan. To reposition steps, tap **Move**, drag a step
+and tap **Done**.
 
 Use **Fit View** to see the whole workflow and **Focus step** to return to the
 selected step or Start. **Tools** holds the step types, Duplicate and Arrange.
