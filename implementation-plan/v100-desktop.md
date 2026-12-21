@@ -1,4 +1,9 @@
-# Orchevia desktop 1.0.0
+# Orchevia desktop 1.0.x
+
+- For 1.0.1, check a 40+ step workflow at phone, tablet and desktop widths.
+  Jump to a late step, edit its details, return to the graph, fit the full
+  workflow and refocus. Check that read-only snapshots stay read-only and
+  the saved wide viewport survives resizing. Check both themes.
 
 - Keep local use account-free. Tag builds use https://orchevia.dev. Pairing
   requires consent and a working OS credential store. Check Connected devices
@@ -12,6 +17,8 @@
   check the run list, selected steps and schedules recover independently.
 - Show running and paused work by name, keep the selected run stable as it
   finishes, and use previews to distinguish recently edited workflows.
+- Check that the Runs divider stays between history and details as they
+  scroll, both side by side and stacked on a phone.
 - Compare node colors on the canvas, run cards, Activity and Timing in both
   themes. Check retries and unknown steps. Keep status text independent of
   the node color and the LIVE indicator still when reduced motion is on.

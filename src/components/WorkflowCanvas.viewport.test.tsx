@@ -7,7 +7,8 @@ import { useAppStore } from '../store';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import type { Node, NodeChange } from '@xyflow/react';
 import { getViewportForBounds } from '@xyflow/react';
-const { fit, viewport, flow } = vi.hoisted(() => ({
+const { fit, viewport, screenPoint, flow } = vi.hoisted(() => ({
+  screenPoint: vi.fn((point: { x: number; y: number }) => point),
   fit: vi.fn().mockResolvedValue(true),
   viewport: vi.fn().mockResolvedValue(true),
   flow: {
@@ -24,13 +25,25 @@ vi.mock('@xyflow/react', async (importOriginal) => {
     onInit,
     ...props
   }: {
-    onInit: (instance: { fitView: typeof fit; setViewport: typeof viewport }) => void;
+    onInit: (instance: {
+      fitView: typeof fit;
+      setViewport: typeof viewport;
+      screenToFlowPosition: typeof screenPoint;
+    }) => void;
     nodes: Node[];
     onNodesChange: (changes: NodeChange[]) => void;
     onNodeDragStop: (event: unknown, node: Node, nodes: Node[]) => void;
   }): React.JSX.Element {
     flow.current = props;
-    useEffect(() => onInit({ fitView: fit, setViewport: viewport }), [onInit]);
+    useEffect(
+      () =>
+        onInit({
+          fitView: fit,
+          setViewport: viewport,
+          screenToFlowPosition: screenPoint,
+        }),
+      [onInit],
+    );
     return <div />;
   }
   return { ...actual, ReactFlow: Flow };
@@ -329,4 +342,73 @@ it('replaces corrupt viewport storage when the user moves the canvas', () => {
   const restored = flow.current as unknown as { defaultViewport?: unknown };
   expect(restored.defaultViewport).toEqual({ x: 12, y: 34, zoom: 0.8 });
   localStorage.removeItem(key);
+});
+
+it('opens a compact canvas on Start and jumps to any step without changing the wide viewport', async () => {
+  const workflow = createEmptyWorkflow('Long workflow');
+  const start = workflow.nodes[0]!;
+  workflow.nodes.unshift(
+    ...Array.from({ length: 39 }, (_, i) => ({
+      id: 'step-' + String(i),
+      type: 'command' as const,
+      label: 'Check ' + String(i),
+      position: { x: 80, y: 500 + i * 160 },
+      config: { executable: 'echo' },
+    })),
+  );
+  const key = 'orchevia.canvasViewport.v1';
+  const stored = JSON.stringify({ [workflow.id]: { x: 900, y: -18, zoom: 0.02 } });
+  localStorage.setItem(key, stored);
+  useAppStore.setState({ selectedNodeId: null, updateActiveWorkflow: vi.fn() });
+  const show = vi.fn();
+  const view = render(
+    <WorkflowCanvas workflow={workflow} compact={{ panel: 'graph', show }} />,
+  );
+  const props = flow.current as unknown as {
+    fitViewOptions: { nodes: { id: string }[] };
+    defaultViewport?: unknown;
+    onMoveEnd: (event: unknown, viewport: { x: number; y: number; zoom: number }) => void;
+  };
+  expect(props.defaultViewport).toBeUndefined();
+  expect(props.fitViewOptions.nodes).toEqual([{ id: start.id }]);
+  act(() => props.onMoveEnd(null, { x: 32, y: 10, zoom: 1 }));
+  expect(localStorage.getItem(key)).toBe(stored);
+  view.rerender(
+    <WorkflowCanvas workflow={workflow} compact={{ panel: 'steps', show }} />,
+  );
+  await userEvent.setup().click(screen.getByRole('button', { name: /Check 38/ }));
+  expect(useAppStore.getState().selectedNodeId).toBe('step-38');
+  expect(fit).toHaveBeenCalledWith(
+    expect.objectContaining({ nodes: [{ id: 'step-38' }] }),
+  );
+  expect(show).toHaveBeenCalledWith('graph');
+  expect(useAppStore.getState().updateActiveWorkflow).not.toHaveBeenCalled();
+  localStorage.removeItem(key);
+});
+
+it('offers compact tools only on editable workflows', async () => {
+  const workflow = createEmptyWorkflow('Snapshot');
+  const compact = { panel: 'graph' as const, show: vi.fn() };
+  const view = render(<WorkflowCanvas workflow={workflow} compact={compact} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Workflow tools' }));
+  expect(screen.getByRole('button', { name: '+ AI Agent' })).toBeEnabled();
+  expect(screen.getByLabelText('Arrange direction')).toBeEnabled();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  view.rerender(<WorkflowCanvas workflow={workflow} compact={compact} readOnly />);
+  expect(screen.queryByRole('button', { name: 'Workflow tools' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '+ AI Agent' })).toBeNull();
+});
+
+it('uses screen coordinates when adding a step to an offset canvas', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(470, 160, 800, 600),
+  );
+  useAppStore.setState({ updateActiveWorkflow: vi.fn() });
+  render(<WorkflowCanvas workflow={createEmptyWorkflow('Position')} />);
+  await userEvent.setup().click(screen.getByRole('button', { name: '+ CLI / Command' }));
+  const point = screenPoint.mock.calls[0]![0];
+  expect(point.x).toBeGreaterThanOrEqual(470 + 400);
+  expect(point.y).toBeGreaterThanOrEqual(160 + 300);
 });

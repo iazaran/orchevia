@@ -19,28 +19,14 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.0.0',
+  version: '1.0.1',
   items: [
     {
-      id: 'running-workflows',
-      icon: 'runs',
-      title: 'Find the workflow that’s running',
-      text: 'Open an active run from any page. Search shows start times so you can tell repeated runs apart.',
-      action: { label: 'Open Runs', view: 'runs' },
-    },
-    {
-      id: 'workflow-previews',
+      id: 'compact-workflows',
       icon: 'workflows',
-      title: 'Pick up your last workflow',
-      text: 'Home shows a preview of each recent workflow. Look for running and paused badges in the workflow list.',
+      title: 'Find a step in a long workflow',
+      text: 'In a narrow window or on your phone, open Steps to jump to any part of the graph. Select a step on the graph to see its details.',
       action: { label: 'Open Workflows', view: 'workflows' },
-    },
-    {
-      id: 'template-start',
-      icon: 'templates',
-      title: 'Choose how to start',
-      text: 'Try a pull request review or bug investigation, or choose Start from scratch for a blank canvas.',
-      action: { label: 'Open Templates', view: 'templates' },
     },
   ],
 };

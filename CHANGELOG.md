@@ -6,6 +6,16 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [1.0.1] - Unreleased
+
+### Fixed
+
+- Open long workflows at a readable size on small screens. Switch between
+  Graph, Steps and Details without changing the saved desktop zoom.
+- Keep workflow controls accessible on narrow screens, match the canvas to
+  the selected theme and place new steps in the visible area after panning.
+- Separate run history from the selected run with a divider that follows the layout.
+
 ## [1.0.0] - 2026-12-18
 
 ### Added

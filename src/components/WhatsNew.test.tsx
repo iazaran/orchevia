@@ -34,10 +34,8 @@ describe('WhatsNew', () => {
     expect(
       await screen.findByRole('heading', { name: `New in Orchevia ${version}` }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Open Runs' }));
-    expect(useAppStore.getState().view).toBe('runs');
-    await user.click(screen.getByRole('button', { name: 'Open Templates' }));
-    expect(useAppStore.getState().view).toBe('templates');
+    await user.click(screen.getByRole('button', { name: 'Open Workflows' }));
+    expect(useAppStore.getState().view).toBe('workflows');
     await user.click(screen.getByRole('button', { name: "Close what's new" }));
     expect(screen.queryByRole('heading', { name: /New in Orchevia/ })).toBeNull();
     await waitFor(async () => {

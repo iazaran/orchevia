@@ -112,6 +112,30 @@ function rule(selector: string): string {
   return match[1];
 }
 
+it('separates run history from details along the current split direction', () => {
+  const selector = '.runs-layout > .run-details:not(:empty)';
+  expect(rule(selector)).toContain('border-inline-start: 1px solid var(--border)');
+  const media = Array.from(sheet.sheet?.cssRules ?? []).filter(
+    (item): item is CSSMediaRule => item instanceof CSSMediaRule,
+  );
+  const stacked = media.find(
+    (item) =>
+      item.conditionText === '(max-width: 900px)' &&
+      item.cssText.includes('.runs-layout'),
+  );
+  expect(stacked?.cssText).toContain(selector);
+  expect(stacked?.cssText).toContain('border-inline-start: 0');
+  expect(stacked?.cssText).toContain('border-block-start: 1px solid var(--border)');
+  // At 901px the list moves beside the timeline, leaving the latter just 300px.
+  expect(
+    media.some(
+      (item) =>
+        item.conditionText === '(max-width: 1000px)' &&
+        item.cssText.includes('.timeline-row'),
+    ),
+  ).toBe(true);
+});
+
 it('scrolls only the padded dialog body and contains scroll at its edges', () => {
   expect(rule('.modal-card')).toContain('overflow: hidden');
   expect(rule('.modal-body')).toContain('overflow: auto');
@@ -295,4 +319,11 @@ it('matches collapsed card heights across groups and can shrink after reflow', a
   tall = 64;
   alignCards(container);
   expect(cards[1]?.style.minHeight).toBe('92px');
+});
+
+it('keeps graph backgrounds and focus controls legible with an explicit app theme', () => {
+  const canvas = rule('.canvas-wrap');
+  expect(canvas).toContain('--xy-background-color: var(--bg-0)');
+  expect(canvas).toContain('--xy-controls-button-color: var(--text-1)');
+  expect(rule('.workflows-layout[data-panel] .inspector')).toContain('z-index: 1');
 });
