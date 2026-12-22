@@ -14,6 +14,9 @@ All notable changes are recorded here, following
 - Contact the workspace service far less often while nothing changes. Changes
   and requests from the web still arrive within seconds. When the service or
   the network is down, the desktop retries less often and reuses its connection.
+- Do not reopen the credential store's password prompt after you close it. The
+  desktop works locally and asks again when you choose **Reconnect** or
+  **Sync now**.
 - Stop asking repeatedly about a new browser that this computer cannot add.
 
 ## [1.0.2] - 2026-12-21

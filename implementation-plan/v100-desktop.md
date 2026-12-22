@@ -12,6 +12,10 @@
   it unchanged for 15 minutes, expect **Connected**, then rename a workflow on
   each side and start a run from the browser. Turn off the network and expect
   the browser to show the computer as offline within about a minute.
+- Lock the login keyring, start the app and close the password prompt. It must
+  not come back by itself. Choose Reconnect and unlock it. On macOS, also try
+  Deny. A dismissed prompt was checked on Linux with a fake Secret Service;
+  the macOS status codes (-128 and -25293) still need a real Mac.
 - For 1.0.2, check a 40+ step workflow at phone, tablet and desktop widths.
   Jump to a late step, edit its details, return to the graph, fit the full
   workflow and refocus. Check that read-only snapshots stay read-only and

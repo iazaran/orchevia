@@ -183,6 +183,35 @@ it('flags stale browser progress and clears the warning after a successful sync'
   expect(progress).toHaveTextContent('about every 5 seconds');
 });
 
+it('waits for Reconnect after the credential prompt was closed', async () => {
+  const backend = await pairedWorkspace();
+  const act = backend.workspaceAction.bind(backend);
+  const view = {
+    ...(await act({ type: 'status' })),
+    endpoint: 'https://workspace.example.test',
+  };
+  let current: typeof view = {
+    ...view,
+    connected: false,
+    credentialsDeclined: true,
+    issue: 'Your OS credential store stayed locked because its prompt was closed.',
+  };
+  const action = vi.spyOn(backend, 'workspaceAction').mockImplementation((request) => {
+    if (request.type === 'resume') current = view;
+    return Promise.resolve(current);
+  });
+  const user = userEvent.setup();
+  render(<ConnectedWorkspace />);
+  const progress = await screen.findByRole('status', { name: 'Run progress' });
+  expect(progress).toHaveTextContent('Choose Reconnect');
+  expect(progress).not.toHaveTextContent('Reconnecting automatically');
+  expect(screen.getByText(/its prompt was closed/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Reconnect' }));
+  expect(action).toHaveBeenCalledWith({ type: 'resume' });
+  expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Sync now' })).toBeVisible();
+});
+
 it('only offers review for a changed online version of the same shared draft', async () => {
   const backend = await pairedWorkspace();
   await backend.workspaceAction({

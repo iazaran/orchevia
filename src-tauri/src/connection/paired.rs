@@ -730,6 +730,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             // A prompt while saving a new key must not block the other
             // browsers' replies or make their live commands miss a deadline.
             if !mail.requests.is_empty()
+                && !state.connector.inner.lock().await.declined
                 && enrollment
                     .as_ref()
                     .map_or(true, tokio::task::JoinHandle::is_finished)
@@ -745,15 +746,29 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                     if added == Ok(false) {
                         return;
                     }
-                    if added.is_err() {
+                    if let Err(error) = added {
+                        let declined = error == super::DECLINED;
                         {
                             let mut session = state.connector.inner.lock().await;
                             if access.check(&session).is_err() {
                                 return;
                             }
-                            session.issue = Some("Cannot add a browser. Unlock your credential store. Retrying in 30 seconds.".into());
+                            session.declined |= declined;
+                            session.issue = Some(if declined {
+                                error
+                            } else {
+                                "Cannot add a browser. Unlock your credential store. Retrying in 30 seconds.".into()
+                            });
                         }
-                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        if declined {
+                            // Each retry would open the prompt again. Wait for
+                            // Sync now or Reconnect.
+                            while state.connector.inner.lock().await.declined {
+                                tokio::time::sleep(Duration::from_secs(1)).await;
+                            }
+                        } else {
+                            tokio::time::sleep(Duration::from_secs(30)).await;
+                        }
                     }
                     let _ = signal.try_send(());
                 }));

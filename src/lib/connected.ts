@@ -124,6 +124,8 @@ export interface WorkspaceView {
   accountBrowsers?: boolean;
   /** Later than `lastSync` while nothing changed since that sync. */
   upToDateAt?: number | null;
+  /** The credential store's prompt was closed. Only the user reopens it. */
+  credentialsDeclined?: boolean;
   endpoint: string | null;
   connected: boolean;
   code: string | null;

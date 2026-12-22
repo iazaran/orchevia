@@ -450,6 +450,8 @@ function progressHint(view: WorkspaceView, delayed: boolean): string {
   );
   if (view.workspace.allowed?.runs === false)
     return 'Run updates paused. Resume in Connected devices on the web.';
+  if (!view.connected && !view.workspace.paused && view.credentialsDeclined)
+    return 'Not connected. Choose Reconnect and unlock the credential store. Local work continues.';
   if (!watched)
     return 'Run progress is off. Choose Share progress for a workflow before starting a run.';
   if (!view.connected && !view.workspace.paused)
@@ -1308,6 +1310,15 @@ function LocalWorkspace(): React.JSX.Element {
               {view.connected && (
                 <button className="btn" disabled={busy} onClick={send({ type: 'sync' })}>
                   Sync now
+                </button>
+              )}
+              {!view.connected && !data.paused && view.credentialsDeclined && (
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={send({ type: 'resume' })}
+                >
+                  Reconnect
                 </button>
               )}
               <button

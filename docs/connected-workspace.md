@@ -62,7 +62,9 @@ In **Connected devices**, match the short ID under **Account & sync**.
 **Pause new browsers** keeps current ones working. Pending requests expire
 after five minutes and are dropped during a pause. New browsers must sign
 in after access resumes. If the OS key store is locked, unlock it and let
-the desktop reconnect automatically. **Revoke browser** ends
+the desktop reconnect automatically. If you close its prompt, the desktop does
+not open it again by itself. Choose **Reconnect** or **Sync now** when you are
+ready. Local work continues in the meantime. **Revoke browser** ends
 that browser’s Full access and drops its queued changes. It does not block a
 person who can sign in with a new browser. If you suspect compromise, revoke
 Full workspace, secure your account and review this computer and its credentials.

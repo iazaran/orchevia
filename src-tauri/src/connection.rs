@@ -131,6 +131,8 @@ pub struct View {
     /// The relay has everything as of this moment. Later than the last sync
     /// when nothing changed since.
     up_to_date_at: Option<i64>,
+    /// The credential store's prompt was closed, so nothing retries by itself.
+    credentials_declined: bool,
 }
 #[derive(Default)]
 pub struct Connector {
@@ -160,6 +162,9 @@ struct Session {
     up_to_date_at: Option<i64>,
     failures: u32,
     limited: bool,
+    /// The person closed the credential store's prompt. Do not open it again
+    /// until they ask to reconnect or sync.
+    declined: bool,
     browser: Option<Arc<String>>,
     roster: Option<Arc<members::Roster>>,
     roster_load: Option<tokio::sync::oneshot::Receiver<Result<members::Roster>>>,
@@ -244,6 +249,10 @@ fn keychain(id: &str) -> Result<keyring::Entry> {
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
+        #[cfg(test)]
+        if std::env::var("ORCHEVIA_TEST_VAULT").as_deref() != Ok("isolated") {
+            return Err("Tests never open the credential store of this computer.".into());
+        }
         // A test or alternate build must never send a credential issued for
         // another service, even if both use this installation's SQLite file.
         let host = origin().ok_or("This build has no workspace service configured.")?;
@@ -254,6 +263,33 @@ fn keychain(id: &str) -> Result<keyring::Entry> {
         .map_err(|_| "Secure storage is unavailable.".to_string())
     }
 }
+/// Whether the person closed or refused the credential store's prompt. Asking
+/// again without them would only reopen it. A store that is not ready yet, for
+/// example right after sign-in, is a different error and worth a retry.
+fn declined(error: &keyring::Error) -> bool {
+    use keyring::Error::{NoStorageAccess, PlatformFailure};
+    let (NoStorageAccess(cause) | PlatformFailure(cause)) = error else {
+        return false;
+    };
+    declined_cause(&format!("{cause:?}"))
+}
+/// `keyring` hides the platform error, so read its debug form: the name of a
+/// Secret Service error on Linux, or a Security framework status on macOS.
+fn declined_cause(cause: &str) -> bool {
+    const CANCELLED: &str = "-128";
+    const REFUSED: &str = "-25293";
+    let status = cause
+        .strip_prefix("Error { code: ")
+        .and_then(|rest| rest.split([',', ' ']).next());
+    matches!(cause, "Prompt" | "Locked") || status == Some(CANCELLED) || status == Some(REFUSED)
+}
+/// A closed prompt during something the person just asked for.
+fn try_again(error: String) -> String {
+    if error == DECLINED {
+        return "Your OS credential store stayed locked because its prompt was closed. Try again and unlock it.".into();
+    }
+    error
+}
 async fn store(id: String, key: Option<Arc<String>>) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let entry = keychain(&id)?;
@@ -261,7 +297,10 @@ async fn store(id: String, key: Option<Arc<String>>) -> Result<()> {
             Some(k) => entry.set_password(&k),
             None => entry.delete_credential(),
         };
-        r.map_err(|_| "Could not update the OS credential store.".to_owned())
+        r.map_err(|error| {
+            let text = "Could not update the OS credential store.";
+            if declined(&error) { DECLINED } else { text }.to_owned()
+        })
     })
     .await
     .map_err(|_| "Credential store unavailable.")?
@@ -274,9 +313,14 @@ fn forget_full(device: &str, grant: &str) {
 }
 async fn load(id: String) -> Result<Arc<String>> {
     tauri::async_runtime::spawn_blocking(move || {
-        let key = keychain(&id)?
-            .get_password()
-            .map_err(|_| "Unlock your OS credential store or pair again.")?;
+        let key = keychain(&id)?.get_password().map_err(|error| {
+            let text = "Unlock your OS credential store or pair again.";
+            if declined(&error) {
+                DECLINED
+            } else {
+                text
+            }
+        })?;
         Ok(Arc::new(key))
     })
     .await
@@ -287,6 +331,7 @@ const MISSING: &str = "The remembered draft no longer exists.";
 const UNCONFIRMED: &str = "The service did not confirm the setup copy.";
 const DRAFT_REFUSED: &str = "The service declined this draft. Review it and share again.";
 const REVOKED: &str = "Pairing expired or access revoked. Connect again.";
+const DECLINED: &str = "Your OS credential store stayed locked because its prompt was closed. Local work continues. Choose Reconnect or Sync now to unlock it.";
 const LIMITED: &str = "Too many requests. Try again later.";
 /// Hints that arrive close together become one more sync.
 const HINT_GAP: Duration = Duration::from_secs(2);
@@ -381,6 +426,7 @@ impl Session {
     fn should_resume(&mut self, db: &SqliteDb) -> bool {
         self.pending.is_none()
             && self.active.is_none()
+            && !self.declined
             && self.issue.as_deref() != Some(REVOKED)
             && self
                 .read(db)
@@ -561,6 +607,7 @@ impl Session {
             {
                 self.browser = Some(secret)
             }
+            Ok(Err(error)) => self.declined |= error == DECLINED,
             _ => (),
         }
         self.browser_load = None;
@@ -574,17 +621,21 @@ impl Session {
                 Err(tokio::sync::oneshot::error::TryRecvError::Empty) => (),
                 result => {
                     self.roster_load = None;
-                    if let Ok(Ok(roster)) = result {
-                        if Some(&roster.grant) == data.account_access.as_ref()
-                            && self.active.is_some()
+                    match result {
+                        Ok(Ok(roster))
+                            if Some(&roster.grant) == data.account_access.as_ref()
+                                && self.active.is_some() =>
                         {
                             self.roster = Some(Arc::new(roster));
                         }
+                        Ok(Err(error)) => self.declined |= error == DECLINED,
+                        _ => (),
                     }
                 }
             }
         }
         if self.active.is_none()
+            || self.declined
             || self
                 .retry_keys
                 .is_some_and(|t| t > std::time::Instant::now())
@@ -690,6 +741,7 @@ impl Connector {
             controls_available: offer.map_or(local.controls_available, |p| p.controls),
             account_browsers: local.account_browsers,
             up_to_date_at: local.up_to_date_at,
+            credentials_declined: local.declined,
         })
     }
     pub async fn act(&self, db: &SqliteDb, action: Action) -> Result<View> {
@@ -838,7 +890,7 @@ impl Connector {
                         let roster = members::Roster::new(new_id());
                         let generation = local.generation;
                         drop(local);
-                        roster.save(&device).await?;
+                        roster.save(&device).await.map_err(try_again)?;
                         let mut session = self.inner.lock().await;
                         if session.generation != generation
                             || !session.controls_available
@@ -1058,6 +1110,7 @@ impl Connector {
                         }
                         l.trust_browser(db, workspace, replacing, browser_id, secret)?;
                         l.active = Some(key.clone());
+                        l.declined = false;
                         Ok(())
                     }
                     .await;
@@ -1067,7 +1120,7 @@ impl Connector {
                             let _ = store(id, None).await;
                             let _ = post::<Value>(&key, "disconnect", json!({"v":1})).await;
                         }
-                        return Err(error);
+                        return Err(try_again(error));
                     }
                     if replacing {
                         let old = previous.map_or_else(
@@ -1137,6 +1190,8 @@ impl Connector {
                 Action::AutoResume(expected)
                     if expected != local.generation || !local.should_resume(db) => {}
                 Action::AutoResume(_) | Action::Resume => {
+                    // This is an explicit request, or nothing was declined.
+                    local.declined = false;
                     if workspace.device_id.is_empty() {
                         return Err("Connect this computer first.".into());
                     }
@@ -1148,7 +1203,13 @@ impl Connector {
                     }
                     let generation = local.generation;
                     drop(local);
-                    let key = load(workspace.device_id.clone()).await?;
+                    let key = match load(workspace.device_id.clone()).await {
+                        Ok(key) => key,
+                        Err(error) => {
+                            self.vault_failed(generation, &error).await;
+                            return Err(error);
+                        }
+                    };
                     let status: Status = post(&key, "status", json!({"v":1})).await?;
                     if !status.confirmed
                         || status.id != workspace.device_id
@@ -1166,6 +1227,7 @@ impl Connector {
                     });
                     let mut pending = None;
                     let mut browser = None;
+                    let mut declined = false;
                     if let Some(tag) = &workspace.browser_id {
                         let vault = format!("browser:{}:{tag}", workspace.device_id);
                         let (tx, mut rx) = tokio::sync::oneshot::channel();
@@ -1181,13 +1243,18 @@ impl Connector {
                             {
                                 browser = Some(secret)
                             }
+                            Ok(Ok(Err(error))) => declined |= error == DECLINED,
                             _ => (),
                         }
                     }
                     let mut roster = None;
                     if let Some(rx) = roster_load.as_mut() {
                         if let Ok(result) = tokio::time::timeout(Duration::from_secs(3), rx).await {
-                            roster = result.ok().and_then(Result::ok).map(Arc::new);
+                            match result {
+                                Ok(Ok(saved)) => roster = Some(Arc::new(saved)),
+                                Ok(Err(error)) => declined |= error == DECLINED,
+                                Err(_) => (),
+                            }
                             roster_load = None;
                         }
                     }
@@ -1202,6 +1269,7 @@ impl Connector {
                         workspace.paused = false;
                         l.update(db, workspace)?;
                         l.active = Some(key);
+                        l.declined = declined;
                         l.issue = None;
                     }
                 }
@@ -1257,6 +1325,10 @@ impl Connector {
                     imported = Some(id);
                 }
                 Action::Sync => {
+                    // Ask for a key that was declined before.
+                    if std::mem::take(&mut local.declined) {
+                        local.retry_keys = None;
+                    }
                     drop(local);
                     self.tick(db).await;
                 }
@@ -1266,6 +1338,14 @@ impl Connector {
         view.recovery_key = recovery_key;
         view.backup_unconfirmed = backup_unconfirmed;
         Ok(view)
+    }
+    /// Remember a closed credential prompt for this session.
+    async fn vault_failed(&self, generation: u64, error: &str) {
+        let mut session = self.inner.lock().await;
+        if error == DECLINED && session.generation == generation {
+            session.declined = true;
+            session.issue = Some(DECLINED.into());
+        }
     }
     pub async fn after_save(&self, db: &SqliteDb) {
         let mut session = self.inner.lock().await;
@@ -1540,7 +1620,9 @@ impl Connector {
                 payload["browserId"] = json!(id);
                 if session.browser.is_none() {
                     payload["browserLocked"] = json!(true);
-                    issue = Some("Unlock your OS credential store. Browser access retries automatically without changing your permissions.".into());
+                    issue = Some(if session.declined { DECLINED } else {
+                        "Unlock your OS credential store. Browser access retries automatically without changing your permissions."
+                    }.into());
                 }
             }
             if let Some(secret) = session
@@ -1557,7 +1639,9 @@ impl Connector {
                             json!({"version": if multi {2} else {1},"grant":grant,"full":full});
                         if multi && session.roster.is_none() {
                             payload["workspaceLocked"] = json!(true);
-                            issue = Some("Unlock the OS credential store for Full workspace. Browser permissions retry automatically.".into());
+                            issue = Some(if session.declined { DECLINED } else {
+                                "Unlock the OS credential store for Full workspace. Browser permissions retry automatically."
+                            }.into());
                         }
                     }
                     if session.controls.is_none() && !data.starts.is_empty() {
@@ -1837,6 +1921,91 @@ mod tests {
         local.stop();
         local.data.as_mut().unwrap().paused = true;
         assert!(!local.should_resume(&db));
+    }
+
+    #[test]
+    fn a_closed_credential_prompt_differs_from_a_store_that_is_not_ready() {
+        // The debug forms of dbus-secret-service 4 and security-framework 3.
+        for cause in [
+            "Prompt",
+            "Locked",
+            "Error { code: -128, message: \"User canceled the operation.\" }",
+            "Error { code: -25293 }",
+        ] {
+            assert!(declined_cause(cause), "{cause}");
+        }
+        for cause in [
+            "Unavailable",
+            "NoResult",
+            "Dbus(D-Bus error: The name org.freedesktop.secrets was not provided by any .service files (org.freedesktop.DBus.Error.ServiceUnknown))",
+            "Error { code: -25291, message: \"No keychain is available.\" }",
+            "Error { code: -25308, message: \"User interaction is not allowed.\" }",
+            "Error { code: -1280 }",
+        ] {
+            assert!(!declined_cause(cause), "{cause}");
+        }
+        assert!(!declined(&keyring::Error::NoEntry));
+        assert!(!declined(&keyring::Error::PlatformFailure(
+            "Prompt service failed".into()
+        )));
+    }
+
+    #[tokio::test]
+    async fn a_closed_credential_prompt_waits_for_the_user() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let connector = Connector::default();
+        let secret = reports::generate().unwrap();
+        let state = connected::State {
+            device_id: "pc".into(),
+            browser_id: Some(browser::verification(&secret, "pc").unwrap()),
+            account_access: Some("grant".into()),
+            ..Default::default()
+        };
+        state.save(&db).unwrap();
+        let mut session = connector.inner.lock().await;
+        assert!(session.should_resume(&db));
+        let generation = session.generation;
+        drop(session);
+
+        // A store that is not ready yet is tried again without asking.
+        connector.vault_failed(generation, "Not ready.").await;
+        assert!(connector.inner.lock().await.should_resume(&db));
+        connector.vault_failed(generation, DECLINED).await;
+        assert!(!connector.inner.lock().await.should_resume(&db));
+        connector
+            .act(&db, Action::AutoResume(generation))
+            .await
+            .unwrap();
+        let view = connector.act(&db, Action::Status).await.unwrap();
+        assert!(view.credentials_declined && !view.connected);
+        assert_eq!(view.issue.as_deref(), Some(DECLINED));
+        // Reconnect asks once more. No service is configured in this test.
+        assert!(connector.act(&db, Action::Resume).await.is_err());
+        assert!(connector.inner.lock().await.should_resume(&db));
+
+        // The same holds for the browser and Full workspace keys of a
+        // connected computer.
+        let mut session = connector.inner.lock().await;
+        session.active = Some(Arc::new("token".into()));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        session.browser_load = Some(rx);
+        tx.send(Err(DECLINED.into())).unwrap();
+        session.refresh_keys(&state);
+        assert!(session.declined);
+        assert!(session.browser_load.is_none() && session.roster_load.is_none());
+        session.declined = false;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        session.roster_load = Some(rx);
+        assert!(tx.send(Err(DECLINED.into())).is_ok());
+        session.refresh_keys(&state);
+        assert!(session.declined);
+        assert!(session.browser_load.is_none() && session.roster_load.is_none());
+        drop(session);
+        connector.act(&db, Action::Sync).await.unwrap();
+        let mut session = connector.inner.lock().await;
+        assert!(!session.declined);
+        session.refresh_keys(&state);
+        assert!(session.browser_load.is_some() && session.roster_load.is_some());
     }
 
     #[tokio::test]
