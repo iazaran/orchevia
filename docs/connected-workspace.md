@@ -7,7 +7,12 @@ Orchevia. You can still use the desktop offline without an account.
 
 ## Pair a computer
 
-Choose **Sign in & sync** on Home or in the sidebar to open
+The quickest way is a phone. On the computer, open **Settings → General →
+Connected devices** and scan the QR code with the camera of the phone. Sign in
+with the same Google account, compare the numbers on both screens, choose what the
+phone may do and select **Confirm pairing**.
+
+Without a camera, choose **Sign in & sync** on Home or in the sidebar to open
 **Settings → General → Connected devices**. Choose **Sign in with browser**
 and sign in with Google. Back on the computer, enter a
 name you are willing to share and select **Connect this computer**. In the
@@ -40,37 +45,67 @@ Pairing alone never gives a browser control of the workspace.
   definitions and defaults. It can pass arguments to local commands, choose a
   memory and override limits. Only grant this for workflows you trust with
   those choices. Inputs and options travel encrypted.
-- **Full workspace** gives signed-in browsers the same authority as the desktop
-  operator, including all local workflows with their earlier versions, run
-  history, logs, file previews,
+- **Full workspace** opens your real workspace in the browser: all local
+  workflows with their earlier versions, run history, logs, file previews,
   profiles, tools, approvals, schedules and watchers. That includes workflows
-  outside limited sharing. Code can run with your local permissions and incur
-  costs. Enable this only on a trusted browser and service. It requires all
-  four online permission categories and a build that supports paired controls.
+  outside limited sharing. You choose for each browser what it may do. Enable
+  this only on a trusted browser and service. It requires all four online
+  permission categories and a build that supports paired controls.
+
+### Choose what a browser may do
+
+| Level               | What it includes                                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| **View only**       | Read workflows, runs, results and files that runs made. Change and start nothing.                        |
+| **Run and approve** | Also start and cancel runs, approve steps and answer questions. Good for a phone.                        |
+| **Full control**    | Also change workflows, agents, automations and settings. This can run any command with your permissions. |
+
+You choose a level when you pair or approve a browser. Change it later next to
+the browser under **Connected devices**. The open page follows at once, and the
+computer refuses anything above the level. **What browsers did here** lists the
+changes, runs and approvals of each browser for up to 90 days. It is kept only on
+this computer.
+
+### Get alerts on a phone
+
+Open the workspace on the phone and choose **Turn on alerts** on Home, or later in
+**Settings**. You then get an alert when a run waits for you or fails, also while the
+page is closed. Tap it to open that run. **Send a sample approval** shows how it
+works and runs nothing. On an iPhone or iPad, add Orchevia Web to the Home Screen
+first and open it from there.
+
+Your computer sends the alerts and encrypts them for that browser, so it must be
+awake with Orchevia open. The choices under **Automations → Notifications** decide
+which events send one. Alerts wait up to 12 hours for a phone that is offline. They
+stop when you turn them off, revoke the browser or pause web access.
 
 ### Sign in on another phone or computer
 
 Choose **Allow full workspace** on the computer. Existing grants for one
 browser stay that way until you choose **Include signed-in browsers**.
-Save pending edits before upgrading. Sign in on the other device with your
-same Google account. The desktop must be online for the first connection. The
-website opens automatically. Finish any unsaved outline before switching.
+Then sign in on the other device with the same Google account. The page shows a
+code and waits. On the computer, open **Connected devices**, compare the code,
+choose a level and select **The codes match, approve**. The page then continues by
+itself. Orchevia also puts a note in the Inbox when a browser asks.
+
+Approve only a browser that you just opened yourself. If you do not know it,
+**Decline** it and check who can sign in to your account, including through your
+email. A request that nobody answers disappears after seven days. Browsers that you
+used before 1.2.0 keep full control until you change it.
 If a session is too old to register a new browser, sign out and sign back in.
 
-Anyone able to sign in, including through your email, or controlling the
-workspace service, can run code on this computer without you present.
-In **Connected devices**, match the short ID under **Account & sync**.
-**Pause new browsers** keeps current ones working. Pending requests expire
-after five minutes and are dropped during a pause. New browsers must sign
-in after access resumes. If the OS key store is locked, unlock it and let
-the desktop reconnect automatically. If you close its prompt, the desktop does
-not open it again by itself. Choose **Reconnect** or **Sync now** when you are
-ready, or grant new access. Local work continues in the meantime. **Revoke browser** ends
-that browser’s Full access and drops its queued changes. It does not block a
-person who can sign in with a new browser. If you suspect compromise, revoke
+**Pause new browsers** keeps current ones working and stops new requests. New
+browsers must sign in after access resumes. If the OS key store is locked, unlock it
+and let the desktop reconnect automatically. If you close its prompt, the desktop
+does not open it again by itself. Choose **Reconnect** or **Sync now** when you are
+ready, or grant new access. Local work continues in the meantime. **Revoke browser**
+ends that browser’s access and alerts and drops its queued changes. It can ask again
+after a new sign-in. If you suspect compromise, revoke
 Full workspace, secure your account and review this computer and its credentials.
-Up to 32 registrations, including revoked ones, fit in a grant. To start
-over, revoke Full workspace and enable it again.
+**Sign out everywhere** in the web app ends every web session of your account, but
+approved browsers stay approved.
+Up to 32 browsers fit in a grant. To start over, revoke Full workspace and enable
+it again.
 
 Full workspace hides the limited controls. Revoking it restores the original
 browser's still-valid workflow and input permissions. Temporary access ends

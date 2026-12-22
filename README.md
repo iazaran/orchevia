@@ -40,11 +40,12 @@ Start a workflow before you leave your desk. On your phone, follow each step,
 check the result and approve the next action. You can also open your workspace
 from another computer.
 
-1. Install **Orchevia Desktop 1.0.0** or newer. Open **Settings → General →
-   Connected devices**, sign in with Google and compare the pairing codes.
-2. Choose what to share. Enable **Full workspace** only if you trust the service
-   and every device that can sign in. It lets your account run commands on
-   this computer. You can pause sharing or revoke access on the desktop.
+1. Install **Orchevia Desktop 1.2.0** or newer. Open **Settings → General →
+   Connected devices**, sign in with Google, scan the QR code with your phone and
+   compare the numbers.
+2. Choose what each device may do: **View only**, **Run and approve** or
+   **Full control**. A new device waits until you approve it on the computer. Turn on
+   alerts on the phone to know when a run needs you.
 3. Keep the computer **awake and online with Orchevia running**. Open
    [orchevia.dev](https://orchevia.dev/) on your phone or another PC and sign
    in with the same Google account. Your computer runs each workflow.
@@ -130,11 +131,10 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.1.0** gives you more control over your work. Undo any change to a
-workflow and go back to earlier versions, get approvals and failures on your phone
-or in Slack, set a monthly budget for AI steps, and save everything to one backup
-file. Schedules know weekdays and time zones, and workflows can start when checks
-fail, an issue is opened or a file arrives in a folder.
+**Version 1.2.0** makes your phone a safe remote control. Pair it with a QR code,
+choose what it may do, and get an alert when a run needs you. New browsers wait for
+your approval on the computer. You can also share a run report with a link, run
+workflows from the terminal, and keep a team's workflows in a project folder.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.

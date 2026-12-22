@@ -73,9 +73,11 @@ permitted outcome. Treat every incoming label and choice as untrusted. Check
 what you accepted before binding a local action. No service response can grant
 itself permission to start the workflow engine.
 
-**Full workspace** is an independent, high-trust permission. The browser
-can read and edit the entire workspace and execute commands as the signed-in
-computer user. Those commands can access anything available to that user.
+**Full workspace** is an independent, high-trust permission. A browser with
+**Full control** can read and edit the entire workspace and execute commands as
+the signed-in computer user. Those commands can access anything available to
+that user. **View only** and **Run and approve** include less, see
+[access levels](#full-workspace-on-multiple-browsers).
 A compromised site or browser could exercise this authority. Pairing,
 outline sync and the per-workflow start list alone do not enable it.
 The browser cannot issue pairing, grant or installer commands through the
@@ -298,15 +300,37 @@ See [SECURITY.md](../SECURITY.md). Private advisories preferred; 72 h acknowledg
 
 ## Full workspace on multiple browsers
 
-Only a new grant made on the computer authorizes enrollment through account
-sign-in. The desktop trusts the service for the identity and freshness of
-additional sign-ins. An attacker who controls the service or the account
-(including its email) can enroll a browser while enrollment is open and run
-commands as the desktop user. End-to-end encryption protects stored messages
-but cannot prevent that attack. The primary browser additionally authenticates
-both public points using the original pairing. Treat a compromised Full
-browser as a possible compromise of the computer. Secure the account, revoke
-the grant and audit access to local files, secrets and processes.
+Only a new grant made on the computer lets other browsers of the account ask
+for access. A sign-in is not enough: a new browser gets a key, and nothing else,
+until the person approves it on the computer. Both screens show a code made from
+both public keys, so a service that replaced a key would show another code. A
+person who approves without comparing the codes gives up that protection. Requests
+nobody answered are dropped after seven days.
+
+Each browser has one level: **View only**, **Run and approve** or **Full control**.
+The desktop checks the level of every request (`src/lib/access-levels.json`), so
+hiding a button in the browser is only for clarity. A command that is not in that
+list needs full control. A lower level applies to the next request, and the open
+page follows. **View only** still reads everything here, including results and logs.
+**Run and approve** starts the workflows that exist, with inputs that the browser
+chooses. Browsers and grants from before 1.2.0 keep full control until you change it.
+
+End-to-end encryption protects stored messages, but the page in the browser comes
+from the service. A compromised service or browser can use the level that the
+browser has. Treat a compromised browser with full control as a possible compromise
+of the computer. Secure the account, revoke the grant and audit access to local
+files, secrets and processes.
+
+**What browsers did here** lists changes, runs, approvals and access changes, with
+the name of the item and never its content. It stays on the computer for up to 90
+days and is not part of a backup.
+
+Alerts go straight from the computer to the push service of the browser's maker
+(Google, Mozilla, Apple or Microsoft). Each one is encrypted for that one browser (RFC 8291),
+so that service sees the time, the size and the address, but not the text. The
+address lives in the credential store. The desktop sends alerts only to addresses of
+known push services, checks that the browser still has access before each alert, and
+forgets the address when access ends.
 
 Each browser gets an independent ephemeral P-256 exchange. Only the derived
 secret, the desktop answer and a grant-scoped hash of the browser point are

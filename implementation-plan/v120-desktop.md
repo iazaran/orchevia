@@ -27,3 +27,13 @@ Checks by hand. Use a separate home folder, never your own data.
   window, in light and dark, and print it. Change one character after `#`: one clear
   sentence. Delete the link and reload: the report is gone. Create another link and
   disconnect the computer: that link stops working too.
+- Scan the QR code in **Connected devices** with a real phone, compare the numbers,
+  choose **Run and approve** and confirm. The phone opens the workspace at once.
+- Sign in with a second browser: both screens show the same code. Approve it as
+  **View only**. It has no Run or Approve buttons. Change its level while its page is
+  open. Decline another one. The Inbox entry is gone after an answer.
+- On Android, and on an iPhone from the Home Screen: turn on alerts, send the sample,
+  close the page, start a workflow with an approval and tap the alert. Approve it there.
+  Revoke the phone: no more alerts.
+- **Sign out everywhere** on the web ends the session of every browser. After a new
+  sign-in, an approved browser with the same storage works without a new approval.
