@@ -11,6 +11,7 @@ import {
 import { createDefaultProfile } from './agents';
 import { checkNested } from './nested';
 import { fileBeside, isProjectFileName } from './project-file-name';
+import { RISK_LABELS } from './scheduler';
 import { newId, type Workflow } from './workflow';
 
 const FOLDER = '/work/app';
@@ -309,9 +310,9 @@ it('shows what the workflows that a file runs can do', async () => {
     const { files } = await backend.listProjectFiles(FOLDER);
     return projectFileRisks(files.find((f) => f.file === name)!);
   };
-  const reads = ['Read repository'];
+  const reads = [RISK_LABELS.readOnly];
   const missing = [...reads, expect.stringContaining('was not found')];
-  const publishes = [...reads, 'Modify local files', 'Push / create or comment on PRs'];
+  const publishes = [...reads, RISK_LABELS.localWrite, RISK_LABELS.remoteWrite];
   write('all.json', runs('All', './middle.json'));
   // Nobody can tell what a workflow that is not there does.
   expect(await of('all.json')).toEqual(missing);
