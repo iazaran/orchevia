@@ -19,6 +19,7 @@ export function DraftChecks({
   const tools = useAppStore((s) => s.tools);
   const permissions = useAppStore((s) => s.agentPermissionDefault);
   const abilities = useAppStore((s) => s.agentAbilities);
+  const workflows = useAppStore((s) => s.workflows);
   const review = useMemo(
     () =>
       reviewDraft(
@@ -29,8 +30,18 @@ export function DraftChecks({
         permissions,
         abilities,
         checkedExecutables,
+        (id) => workflows.find((w) => w.id === id)?.definition,
       ),
-    [preview, profiles, tools, servers, permissions, abilities, checkedExecutables],
+    [
+      preview,
+      profiles,
+      tools,
+      servers,
+      permissions,
+      abilities,
+      checkedExecutables,
+      workflows,
+    ],
   );
   const [result, setResult] = useState<{
     review: DraftReview;

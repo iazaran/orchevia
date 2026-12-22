@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { createDefaultProfile } from './agents';
 import { NO_ABILITIES } from './abilities';
-import { createEmptyWorkflow, type WorkflowNode } from './workflow';
+import type { ConditionClause } from './conditions';
+import { createEmptyWorkflow, type Workflow, type WorkflowNode } from './workflow';
 import { reviewAssignments, type GenerationPreview } from './generation';
 import { reviewDraft } from './draft-review';
 import { codexTool, claudeTool } from '../test/cli-models';
@@ -234,5 +235,66 @@ it('says that a step running a workflow still needs one, and what is not checked
   p.workflow.edges.push(edge('publish', 'each'), edge('each', 'end'));
   expect(review(p).risks).toContain('each runs a workflow you choose on the canvas.');
   nested.config.workflowId = 'leaf';
-  expect(review(p).risks.join(' ')).toContain('What that one needs is not checked here.');
+  expect(review(p).risks).toContain('each runs a workflow that is not saved here.');
+
+  // What the other workflow does counts, also one level further down.
+  const flow = (id: string, nodes: WorkflowNode[]): Workflow => ({
+    ...createEmptyWorkflow(id),
+    id,
+    nodes,
+  });
+  const saved = [
+    flow('leaf', [step('deep', 'workflow', { workflowId: 'deep' })]),
+    flow('deep', [step('look', 'command', { executable: 'ls' })]),
+  ];
+  const check = (): ReturnType<typeof reviewDraft> =>
+    reviewDraft(p, profiles, [codexTool, claudeTool], [], null, NO_ABILITIES, [], (id) =>
+      saved.find((w) => w.id === id),
+    );
+  expect(check().risks).toContain(
+    'each runs “leaf”. The files and tools it needs are not checked here.',
+  );
+  expect(check().publishes).toEqual(['publish']);
+  saved[1] = flow('deep', [
+    step('gate', 'approval'),
+    step('send', 'command', { executable: 'git', args: ['push'] }),
+    // Never saved like this, but a file could say so.
+    step('round', 'workflow', { workflowId: 'leaf' }),
+  ]);
+  const found = check();
+  expect(found.publishes).toEqual(['publish', 'each']);
+  expect(found.risks).toContain('each runs “leaf”, which needs a person to respond.');
+  expect(found.routes.find((r) => r.kind === 'works')?.published).toEqual([
+    'publish',
+    'each',
+  ]);
+});
+
+it('reads PASS or FAIL from one run of another workflow, not from a list', () => {
+  const p = fixture();
+  const nested = step('review', 'workflow', { workflowId: 'leaf' });
+  const clause: ConditionClause = {
+    left: 'node.review.output',
+    op: 'equals',
+    right: 'PASS',
+  };
+  p.workflow.nodes.push(
+    nested,
+    step('gate', 'condition', { condition: { logic: 'and', clauses: [clause] } }),
+  );
+  p.workflow.edges = [
+    edge('start', 'review'),
+    edge('review', 'gate'),
+    edge('gate', 'publish', 'true'),
+    edge('gate', 'end', 'false'),
+    edge('publish', 'end'),
+  ];
+  const free = 'gate looks for PASS in free text.';
+  const list = 'gate expects PASS or FAIL, but review gives a list of results.';
+  expect(review(p).risks.join(' ')).toContain(free);
+  clause.strict = true;
+  expect(review(p).risks.join(' ')).not.toMatch(/free text|list of results/);
+  expect(review(p).routes.map((r) => r.kind)).toEqual(['works', 'fails', 'unclear']);
+  nested.config.forEach = 'a';
+  expect(review(p).risks.join(' ')).toContain(list);
 });
