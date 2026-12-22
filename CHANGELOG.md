@@ -26,7 +26,7 @@ All notable changes are recorded here, following
 
 - Drafting a workflow now starts from what you already have: your apps and their tools, your
   other workflows, the programs on this computer and the kind of project in your folder. The
-  AI gets names and short descriptions, never keys, addresses or file contents.
+  AI gets names and short descriptions. Keys, addresses and file contents are left out.
 - When one app, workflow or helper clearly fits a step of a draft, the preview has already
   chosen it and says so. You can still change it.
 - A draft can use your other workflows with the step **Run a workflow**.
@@ -46,7 +46,7 @@ All notable changes are recorded here, following
 - Drafts are ready sooner. Orchevia remembers the tools of your apps for a day, or for 30
   days when your goal is not about the app, and starts at most four apps for one draft.
 - When a draft has a mistake that Orchevia can describe, it asks the same AI once to correct
-  it before you see the preview.
+  it before you see the preview. A correction that drops a step or an approval is not used.
 - Cursor CLI is now found under its new name `cursor-agent` first.
 - The install command for Grok and OpenCode follows their new addresses, and model lists
   work with OpenCode 2.
@@ -61,7 +61,10 @@ All notable changes are recorded here, following
 ### Fixed
 
 - Grok also installs a program with the name `agent`. Orchevia no longer shows Cursor CLI as
-  installed because of it.
+  installed because of it, and a Cursor profile that uses the old name `agent` stops with a
+  clear message when that name is a link to Grok.
+- A browser with **Run and approve** can no longer use a relative file name to reach a
+  hidden file, or a place outside the folder of the step through a link.
 - On a phone, long inputs no longer push the template cards off the side of the screen.
 
 ## [1.3.0] - 2026-12-22

@@ -1,12 +1,23 @@
+import { workflowsNamed } from '../lib/generation';
 import { checkNested } from '../lib/nested';
-import type { Workflow, WorkflowNode } from '../lib/workflow';
+import type { StoredWorkflow, Workflow, WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
+
+/** What tells two workflows with one name apart. */
+function detail(workflow: StoredWorkflow): string {
+  const folder = workflow.definition.defaults?.repoDir?.trim();
+  const steps = workflow.definition.nodes.length;
+  return [folder, `${String(steps)} steps`, workflow.id.slice(-6)]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 /** Which saved workflow a drafted step runs, and what it still needs. */
 export function StepWorkflowPicker({
   node,
   draft,
   wanted,
+  suggested = false,
   busy,
   onChange,
 }: {
@@ -14,6 +25,8 @@ export function StepWorkflowPicker({
   draft: Workflow;
   /** The workflow the draft asks for, by name. */
   wanted?: string | undefined;
+  /** The draft chose it, not the person. */
+  suggested?: boolean;
   busy: boolean;
   onChange: (value: string) => void;
 }): React.JSX.Element {
@@ -44,18 +57,22 @@ export function StepWorkflowPicker({
         </option>
         {choices.map((w) => (
           <option key={w.id} value={w.id}>
-            {w.name}
+            {workflowsNamed(w.name, saved).length > 1
+              ? `${w.name} · ${detail(w)}`
+              : w.name}
           </option>
         ))}
       </select>
       {chosen === '' ? (
         <small>
-          {wanted === undefined || saved.some((w) => w.name === wanted)
+          {wanted === undefined || workflowsNamed(wanted, choices).length > 0
             ? 'Choose the workflow it runs here or on the canvas before running.'
             : `The draft asks for “${wanted}”, which is not saved here. Choose another workflow before running.`}
         </small>
+      ) : problem ? (
+        <small className="draft-warning">{problem.message}</small>
       ) : (
-        problem && <small className="draft-warning">{problem.message}</small>
+        suggested && <small>Chosen by the draft, by its name.</small>
       )}
     </div>
   );

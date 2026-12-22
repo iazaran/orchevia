@@ -3002,18 +3002,25 @@ impl SqliteDb {
     }
 
     /// Remember the tools an app just listed with this setup. An app that is
-    /// no longer saved is skipped.
+    /// no longer saved is skipped, and one that now lists nothing is forgotten.
     pub fn remember_mcp_tools(
         &self,
         server: &McpServerConfig,
         tools: &[crate::draft_context::KnownTool],
         at: DateTime<Utc>,
     ) -> DbResult<()> {
-        let tools = serde_json::to_string(tools)?;
         let conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        if tools.is_empty() {
+            conn.execute(
+                "DELETE FROM mcp_tools WHERE server_id = ?1",
+                params![server.id],
+            )?;
+            return Ok(());
+        }
+        let tools = serde_json::to_string(tools)?;
         conn.execute(
             "INSERT INTO mcp_tools (server_id, setup, tools, checked_at)
              SELECT id, ?2, ?3, ?4 FROM mcp_servers WHERE id = ?1
@@ -5020,7 +5027,11 @@ mod feedback_tests {
         // Another name is the same app, other arguments are not.
         server.name = "My notes".into();
         db.upsert_mcp_server(&server).unwrap();
-        assert_eq!(known(&server), Some(expected));
+        assert_eq!(known(&server), Some(expected.clone()));
+        // It answered, and offers nothing any more.
+        db.remember_mcp_tools(&server, &[], at).unwrap();
+        assert_eq!(known(&server), None);
+        db.remember_mcp_tools(&server, &expected.tools, at).unwrap();
         server.args.push("--space=work".into());
         db.upsert_mcp_server(&server).unwrap();
         assert_eq!(known(&server), None);

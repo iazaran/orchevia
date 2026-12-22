@@ -825,9 +825,6 @@ fn remember_tools(
     tools: &[orchevia_core::mcp::McpToolInfo],
 ) {
     let known = orchevia_core::draft_context::known_tools(tools);
-    if known.is_empty() {
-        return;
-    }
     if let Err(e) = db.remember_mcp_tools(server, &known, chrono::Utc::now()) {
         eprintln!("[orchevia] could not remember the tools of an app: {e}");
     }
@@ -867,7 +864,10 @@ pub async fn mcp_check_server(
             std::time::Duration::from_secs(45),
             &cancel,
         );
-        remember_tools(&db, &server, &report.tools);
+        // A check that failed says nothing about the tools it had before.
+        if !report.tools.is_empty() {
+            remember_tools(&db, &server, &report.tools);
+        }
         report
     })
     .await
@@ -2458,7 +2458,7 @@ pub async fn generate_workflow(
     let preferences = state.db.list_preferences().map_err(|e| e.to_string())?;
     let role_map =
         orchevia_core::memory::resolve_role_defaults_with(&profiles, &preferences, |p| {
-            cli_available(&p.effective_executable())
+            orchevia_core::tools::profile_program_found(&p.effective_executable())
         });
     let memory_context =
         orchevia_core::memory::project_context(&preferences, memory_scope.as_deref());
@@ -2521,7 +2521,7 @@ pub async fn generate_workflow(
             let cancel = guard.flag.clone();
             let db = state.db.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                let tools = orchevia_core::mcp::list_tools(
+                let (tools, _) = orchevia_core::mcp::read_tools(
                     &server,
                     std::time::Duration::from_secs(12),
                     &cancel,
@@ -2545,12 +2545,56 @@ pub async fn generate_workflow(
         }
     }
     let apps = draft_context::order_apps(goal.trim(), apps);
-    profile_context.push_str(&draft_context::describe_apps(
-        goal.trim(),
-        &apps,
-        // Help with an existing workflow already carries that workflow.
-        if base.is_some() { 12_000 } else { 24_000 },
-    ));
+    let saved: Vec<Workflow> = if arrange {
+        Vec::new()
+    } else {
+        let stored = state.db.list_workflows().map_err(|e| e.to_string())?;
+        stored.into_iter().map(|stored| stored.definition).collect()
+    };
+    let compose = |max_chars: usize| {
+        let mut context = profile_context.clone();
+        if max_chars > 0 {
+            context.push_str(&draft_context::describe_apps(goal.trim(), &apps, max_chars));
+        }
+        if !arrange && max_chars > 0 {
+            context.push_str(&draft_context::describe_workflows(
+                goal.trim(),
+                &saved,
+                base.as_ref().map(|w| w.id.as_str()),
+                max_chars / 2,
+            ));
+            context.push_str(&draft_context::describe_programs(cli_available));
+        }
+        orchevia_core::generation::build_generator_prompt(
+            goal.trim(),
+            &roles,
+            &[
+                "start",
+                "command",
+                "approval",
+                "agent",
+                "condition",
+                "git",
+                "github",
+                "ticket",
+                "mcp",
+                "workflow",
+                "end",
+            ],
+            repo.as_ref(),
+            &context,
+        )
+    };
+    // Help with an existing workflow already carries that workflow.
+    let mut prompt = compose(if base.is_some() { 12_000 } else { 24_000 });
+    // What the person has is a help. It must never be the reason that a goal
+    // does not fit.
+    for max_chars in [6_000, 1_000, 0] {
+        if prompt.len() <= orchevia_core::generation::MAX_PROMPT_BYTES {
+            break;
+        }
+        prompt = compose(max_chars);
+    }
     let (mut mcp_tools, mut mcp_sources) = (std::collections::BTreeMap::new(), Vec::new());
     for app in apps.into_iter().filter(|app| app.checked) {
         mcp_tools.insert(
@@ -2559,40 +2603,6 @@ pub async fn generate_workflow(
         );
         mcp_sources.push(app.server);
     }
-    if !arrange {
-        let saved: Vec<Workflow> = state
-            .db
-            .list_workflows()
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|stored| stored.definition)
-            .collect();
-        profile_context.push_str(&draft_context::describe_workflows(
-            goal.trim(),
-            &saved,
-            base.as_ref().map(|w| w.id.as_str()),
-        ));
-        profile_context.push_str(&draft_context::describe_programs(cli_available));
-    }
-    let prompt = orchevia_core::generation::build_generator_prompt(
-        goal.trim(),
-        &roles,
-        &[
-            "start",
-            "command",
-            "approval",
-            "agent",
-            "condition",
-            "git",
-            "github",
-            "ticket",
-            "mcp",
-            "workflow",
-            "end",
-        ],
-        repo.as_ref(),
-        &profile_context,
-    );
     let generation_id = format!("gen-{}", uuid::Uuid::new_v4().simple());
     let workflow_id = format!("wf-gen-{}", uuid::Uuid::new_v4().simple());
     let defaults = repo.map(|r| orchevia_core::workflow::WorkflowDefaults {
@@ -2677,7 +2687,7 @@ pub async fn generate_workflow(
                 &generation_id,
                 goal.trim(),
                 &profile_id,
-                &truncate_for_history(&output),
+                &unreadable_for_history(&output),
                 "failed",
             );
             return Err(format!(
@@ -2773,11 +2783,30 @@ fn better_draft(corrected: &Drafted, first: &Drafted) -> bool {
         Ok((_, Err(_))) => (1, 0),
         Ok((_, Ok(preview))) => (0, preview.draft_errors().len()),
     };
-    rank(corrected) < rank(first)
+    // Fewer mistakes because a step is gone is no better draft, and an
+    // approval must stay that approval.
+    let complete = match (corrected, first) {
+        (Ok((new, _)), Ok((old, _))) => {
+            old.approvals().is_subset(&new.approvals())
+                && new.step_keys().len() >= old.step_keys().len()
+        }
+        _ => true,
+    };
+    complete && rank(corrected) < rank(first)
 }
 
-fn truncate_for_history(text: &str) -> String {
-    text.chars().take(20_000).collect()
+/// What the history keeps of an answer that is no proposal. Only an attempt
+/// at one is worth reading again. Anything else can be a message of the CLI
+/// about this computer.
+fn unreadable_for_history(output: &str) -> String {
+    use orchevia_core::run_memory::{scrub_secrets, strip_url_credentials};
+    match orchevia_core::generation::proposal_attempt(output) {
+        Some(json) => {
+            let start: String = json.chars().take(20_000).collect();
+            scrub_secrets(&strip_url_credentials(&start))
+        }
+        None => r#"{"note":"The answer was not a workflow, so it was not kept."}"#.into(),
+    }
 }
 
 /// PATH/file check (exec bit included) shared by generator + test flows (no spawning).
@@ -3510,9 +3539,51 @@ mod draft_tests {
         assert_eq!(draft_problem(&good), None);
         assert!(draft_problem(&incomplete).is_some());
         assert!(draft_problem(&unreadable).is_some());
-        assert!(better_draft(&good, &incomplete));
+        // The correction only dropped the step.
+        assert!(!better_draft(&good, &incomplete));
+        let corrected = drafted(
+            r#"{"name":"A","nodes":[{"key":"start","type":"start"},{"key":"run","type":"command","config":{"executable":"ls"}},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"run"},{"from":"run","to":"end"}]}"#,
+        );
+        assert!(better_draft(&corrected, &incomplete));
+        // An approval turned into something else.
+        let asks = drafted(
+            r#"{"name":"A","nodes":[{"key":"start","type":"start"},{"key":"ok","type":"approval"},{"key":"run","type":"command","config":{}},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"ok"},{"from":"ok","to":"run"},{"from":"run","to":"end"}]}"#,
+        );
+        let asks_no_more = drafted(
+            r#"{"name":"A","nodes":[{"key":"start","type":"start"},{"key":"ok","type":"command","config":{"executable":"ls"}},{"key":"run","type":"command","config":{"executable":"ls"}},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"ok"},{"from":"ok","to":"run"},{"from":"run","to":"end"}]}"#,
+        );
+        assert!(draft_problem(&asks).is_some());
+        assert_eq!(draft_problem(&asks_no_more), None);
+        assert!(!better_draft(&asks_no_more, &asks));
+        // Two steps with one key cannot both stay.
+        let twice = drafted(
+            r#"{"name":"A","nodes":[{"key":"start","type":"start"},{"key":"end","type":"end"},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"end"}]}"#,
+        );
+        assert!(matches!(twice, Ok((_, Err(_)))));
+        assert!(better_draft(&good, &twice));
+        // Another word for an approval is an approval too.
+        let pause = drafted(
+            r#"{"name":"A","nodes":[{"key":"start","type":"start"},{"key":"ok","type":"Pause"},{"key":"run","type":"command","config":{}},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"ok"},{"from":"ok","to":"run"},{"from":"run","to":"end"}]}"#,
+        );
+        assert!(draft_problem(&pause).is_some());
+        assert!(!better_draft(&asks_no_more, &pause));
         assert!(better_draft(&incomplete, &unreadable));
         assert!(!better_draft(&unreadable, &incomplete));
         assert!(!better_draft(&incomplete, &incomplete));
+    }
+
+    #[test]
+    fn the_history_keeps_only_an_attempt_at_a_draft() {
+        let kept = unreadable_for_history(
+            r#"{"nodes":[{"key":1}],"x":"https://me:pw@example.com ghp_abcdefghijklmnopqrstuvwx1234"}"#,
+        );
+        assert!(
+            kept.contains("example.com") && kept.contains("nodes"),
+            "{kept}"
+        );
+        assert!(!kept.contains("pw@") && !kept.contains("ghp_"), "{kept}");
+        for other in ["Failed: password=abc", r#"{"error":"no","token":"abc"}"#] {
+            assert!(!unreadable_for_history(other).contains("abc"));
+        }
     }
 }

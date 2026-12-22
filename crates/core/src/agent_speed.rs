@@ -212,7 +212,19 @@ async fn listed_models(adapter: AdapterKind, program: &str) -> ModelCatalog {
         })
         .await;
         let Ok(Ok(result)) = output else { break };
-        if result.timed_out {
+        // Another failure says nothing about the option, so the person's
+        // plugins stay off.
+        let refused = args.contains(&"--pure")
+            && result.exit_code != Some(0)
+            && [&result.stdout, &result.stderr].iter().any(|text| {
+                text.lines().map(str::to_lowercase).any(|line| {
+                    line.contains("pure")
+                        && ["unknown", "unrecognized", "unexpected"]
+                            .iter()
+                            .any(|word| line.contains(word))
+                })
+            });
+        if result.timed_out || (result.exit_code != Some(0) && !refused) {
             break;
         }
         if result.exit_code == Some(0) {
@@ -564,16 +576,24 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("opencode");
-        for refuses in ["--pure", "nothing"] {
-            std::fs::write(
-                &program,
-                format!("#!/bin/sh\n[ \"$2\" = \"{refuses}\" ] && exit 1\necho anthropic/one\necho Done\n"),
-            )
-            .unwrap();
+        let listed = "echo anthropic/one\necho Done\n";
+        for (body, expected) in [
+            (listed.to_string(), &["anthropic/one"][..]),
+            (
+                format!("if [ \"$2\" = --pure ]; then echo 'Unknown flag: --pure' >&2; exit 1; fi\n{listed}"),
+                &["anthropic/one"][..],
+            ),
+            // Another problem is no reason to start the person's plugins.
+            (
+                format!("if [ \"$2\" = --pure ]; then echo 'Bad config' >&2; exit 1; fi\n{listed}"),
+                &[][..],
+            ),
+        ] {
+            std::fs::write(&program, format!("#!/bin/sh\n{body}")).unwrap();
             std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
             let catalog = listed_models(AdapterKind::OpenCode, program.to_str().unwrap()).await;
             let ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
-            assert_eq!(ids, ["anthropic/one"], "refuses {refuses}");
+            assert_eq!(ids, expected, "{body}");
         }
     }
 }

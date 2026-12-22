@@ -12,13 +12,17 @@ What changed, and what to check by hand on a real computer.
   app and read its tools once more.
 - Private data: put a key into the arguments of an app and an address with a password into
   a Git remote. Generate, then look at the history of the CLI you used: neither may be
-  there, and `mcp_tools` in the database must hold a fingerprint only.
+  there, and `mcp_tools` in the database must hold only a fingerprint of the setup, with the
+  names and short descriptions of the tools.
 - Correction: ask for something an app does not offer. The footer must show the correction
   at most once, and the preview then names what is still missing.
 - Already there: type "Turn my meeting notes into a list of actions" on Home. A template
   must show under **Already there** and open in Templates.
 - Shared program name: install Grok without Cursor. **Settings → AI agents** must show Grok
-  as installed and Cursor CLI as not installed. Install Cursor CLI too: both must show.
+  as installed and Cursor CLI as not installed. Install Cursor CLI too: both must show. A
+  profile with the executable `agent` must refuse to run and name both programs.
+- Changed workflow: draft something that runs a saved workflow, edit that workflow from a
+  paired phone, then accept. The preview must ask for another look.
 - OpenCode 2: install `@opencode/cli` and open the model list of an OpenCode profile.
 - App setups with your own app (Asana, Box, HubSpot): register the redirect address from
   the guide and check the server. The browser must open the sign-in once.

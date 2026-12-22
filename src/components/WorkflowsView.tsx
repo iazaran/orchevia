@@ -62,6 +62,7 @@ import {
   parseInputDeclarations,
   generationRequest,
   changedReviewedHelpers,
+  changedReviewedWorkflows,
   resolveGeneratorProfile,
   summarizeGenerationExplanation,
   type GenerationPreview,
@@ -143,7 +144,10 @@ function DraftStepChoice({
   busy,
   drafter,
   previous,
+  suggested,
 }: {
+  /** The draft made this choice, and the person did not change it. */
+  suggested: boolean;
   previous?: WorkflowNode | undefined;
   node: WorkflowNode;
   preview: GenerationPreview;
@@ -239,6 +243,7 @@ function DraftStepChoice({
             ? preview.stepWorkflows[node.id]
             : undefined
         }
+        suggested={suggested}
         busy={busy}
         onChange={(value) => choose(node.id, value)}
       />
@@ -1300,6 +1305,35 @@ export function WorkflowsView(): React.JSX.Element {
                 `A selected app changed for “${node.label ?? node.id}”. Check it again or set it up later.`,
               );
             }
+          }
+        }
+        if (workflow.nodes.some((n) => n.type === 'workflow' && n.config.workflowId)) {
+          // The list here may hold edits that are not saved, but a run uses the
+          // saved workflow.
+          const states = useAppStore.getState().workflowSaveStates;
+          const unsaved = workflows.find(
+            (w) =>
+              ['saving', 'error'].includes(states[w.id]?.status ?? '') &&
+              workflow.nodes.some(
+                (n) => n.type === 'workflow' && n.config.workflowId === w.id,
+              ),
+          );
+          if (unsaved)
+            throw new Error(
+              `“${unsaved.name}” has changes that are not saved yet. Save it first, then accept this draft.`,
+            );
+          const changed = changedReviewedWorkflows(
+            workflow,
+            workflows,
+            await backend.listWorkflows(),
+            assistanceBase,
+          );
+          if (changed.length > 0) {
+            for (const { id, gone } of changed) if (gone) choose(id, '');
+            await refreshWorkflows();
+            throw new Error(
+              `The workflow to run changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Review your choices again.`,
+            );
           }
         }
         const fresh = applySupportedSessions(
@@ -2731,6 +2765,7 @@ export function WorkflowsView(): React.JSX.Element {
                                 choose={choose}
                                 busy={acceptingPreview}
                                 drafter={draftedBy}
+                                suggested={suggested.has(n.id) && !picks.has(n.id)}
                               />
                               {picks.has(n.id) && (
                                 <button

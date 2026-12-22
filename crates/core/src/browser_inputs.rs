@@ -334,14 +334,24 @@ pub fn visible(
             .ok_or(PLACES)?
     };
     let inside = path.strip_prefix(&root).map_err(|_| PLACES)?;
-    let hidden_on_the_way = path
-        .ancestors()
-        .take_while(|path| *path != root)
-        .any(crate::paths::is_hidden_by_system);
-    if hidden_on_the_way || inside.iter().any(|name| hidden(&name.to_string_lossy())) {
+    if hidden_below(&root, &path) || inside.iter().any(|name| hidden(&name.to_string_lossy())) {
         return Err(PLACES.into());
     }
     Ok((path, root))
+}
+
+/// Whether Windows hides something on the way from `root` to `path`, which are
+/// real paths: a browser may write `AppData` as `appdata` there.
+fn hidden_below(root: &Path, path: &Path) -> bool {
+    let by_name = |path: &Path| {
+        path.file_name()
+            .is_some_and(|name| hidden(&name.to_string_lossy()))
+    };
+    cfg!(windows)
+        && path
+            .ancestors()
+            .take_while(|path| *path != root)
+            .any(|path| by_name(path) || crate::paths::is_hidden_by_system(path))
 }
 
 pub fn hidden(name: &str) -> bool {
@@ -371,6 +381,50 @@ fn visible_or_new(home: &Path, workspace: Option<&Path>, path: &Path) -> bool {
     false
 }
 
+/// The folders in which the command steps of these workflows look for a
+/// relative path.
+fn folders(workflow: &Workflow, tree: &Tree, root: Option<&Path>) -> BTreeSet<PathBuf> {
+    let mut found = BTreeSet::new();
+    for workflow in tree.values().chain([workflow]) {
+        let filled = |dir: Option<&str>| {
+            let dir = dir.map(str::trim).filter(|dir| !dir.is_empty());
+            dir.map(PathBuf::from)
+        };
+        let project = workflow.defaults.as_ref();
+        let project = filled(project.and_then(|defaults| defaults.repo_dir.as_deref()));
+        let own =
+            || root.map(|root| workspace::workflow_folder(root, &workflow.name, &workflow.id));
+        let commands = workflow.nodes.iter();
+        for node in commands.filter(|node| node.kind == NodeKind::Command) {
+            let folder = filled(node.config.working_dir.as_deref());
+            found.extend(folder.or_else(|| project.clone()).or_else(own));
+        }
+    }
+    found
+}
+
+/// A relative path that stays in the folder of its step, also through a link,
+/// and names nothing hidden there.
+fn stays_inside(folder: &Path, path: &Path) -> bool {
+    let plain = path.components().all(|part| match part {
+        Component::CurDir => true,
+        Component::Normal(name) => !hidden(&name.to_string_lossy()),
+        _ => false,
+    });
+    // A folder that is not there has no links yet.
+    let Ok(real) = crate::paths::real(folder) else {
+        return plain;
+    };
+    let target = folder.join(path);
+    let there = target
+        .ancestors()
+        .find(|above| std::fs::symlink_metadata(above).is_ok());
+    plain
+        && there
+            .and_then(|above| crate::paths::real(above).ok())
+            .is_some_and(|above| above.starts_with(&real) && !hidden_below(&real, &above))
+}
+
 /// Refuse values that need full control. What the workflow itself saved as the
 /// default is always fine: the person chose it on this computer. `tree` has the
 /// workflows that its steps run.
@@ -382,6 +436,7 @@ pub fn check(
     root: Option<&Path>,
 ) -> Result<(), String> {
     let uses = uses_below(workflow, tree);
+    let folders = folders(workflow, tree, root);
     for input in &workflow.inputs {
         let Some(value) = inputs.get(&input.name) else {
             continue;
@@ -423,8 +478,10 @@ pub fn check(
             if path.is_absolute() {
                 visible_or_new(home, root, &path)
             } else {
+                // Without any folder the path itself still has to be plain.
                 crate::paths::is_relative(&path)
-                    && !path.components().any(|part| part == Component::ParentDir)
+                    && stays_inside(Path::new(""), &path)
+                    && folders.iter().all(|folder| stays_inside(folder, &path))
             }
         };
         if uses.paths.contains(&input.name) && !parts.iter().all(allowed) {
@@ -678,10 +735,21 @@ mod tests {
         assert!(!check(&at(&home, ".key")));
         assert!(!check(&at(&away, "b.md")));
         assert!(!check("../../secret"));
+        assert!(!check(".env"));
+        assert!(!check("docs/.key"));
         #[cfg(any(unix, windows))]
         {
             crate::process::test_support::symlink(away.path(), home.path().join("link"))
                 .expect("link");
+            // The same through a link in the folder of the step.
+            let mut inside = w.clone();
+            inside.nodes[0].config.working_dir = Some(home.path().display().to_string());
+            let relative = |value: &str| {
+                let values = fill(&[("doc", value)]);
+                super::check(&inside, &Tree::new(), &values, home.path(), None).is_ok()
+            };
+            assert!(relative("a.md") && relative("./new/out.md"));
+            assert!(!relative("link/b.md") && !relative("link/new.md"));
             assert!(!check(&at(&home, "link/b.md")));
             assert!(!check(&at(&home, "link/new.md")));
         }
@@ -737,6 +805,25 @@ mod tests {
             format!("{root}\\hidden\\x.md"),
         ] {
             assert!(check(&bad).is_err(), "{bad}");
+        }
+        // Relative names, in the folder of the step.
+        let mut inside = w.clone();
+        inside.nodes[0].config.working_dir = Some(root.to_string());
+        let relative = |value: &str| {
+            let values = fill(&[("doc", value)]);
+            super::check(&inside, &Tree::new(), &values, home.path(), None).is_ok()
+        };
+        for good in ["work\\a.md", ".\\new/a.md"] {
+            assert!(relative(good), "{good}");
+        }
+        for bad in [
+            "hidden\\a.md",
+            "appdata\\a.md",
+            "\\a.md",
+            "C:a.md",
+            "..\\a.md",
+        ] {
+            assert!(!relative(bad), "{bad}");
         }
     }
 

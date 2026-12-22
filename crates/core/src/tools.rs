@@ -95,7 +95,7 @@ const CLI_PRESETS_JSON: &str = include_str!("../../../src/lib/cli-presets.json")
 /// Detected-tool ids of the presets start with this (`cli-copilot`).
 pub const CLI_PRESET_PREFIX: &str = "cli-";
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct CliPresetEntry {
     id: String,
     name: String,
@@ -212,8 +212,9 @@ pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
         .into_iter()
         .zip(definitions)
         .map(|(tool, def)| {
-            let borrowed =
-                shares(&tool, def) && real_path(&tool).is_some_and(|path| own.contains(&path));
+            let borrowed = shares(&tool, def)
+                && real_path(&tool)
+                    .is_some_and(|path| own.iter().any(|other| same_program(other, &path)));
             if borrowed {
                 missing_tool(def)
             } else {
@@ -221,6 +222,106 @@ pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
             }
         })
         .collect()
+}
+
+/// The program is here, and it is the one the profile means.
+pub fn profile_program_found(exe: &str) -> bool {
+    find_executable(exe).is_some() && wrong_program(exe).is_none()
+}
+
+/// Why a profile must not start this program: it asks for a preset CLI by one
+/// of its other names, and here that name is the program of another CLI. An
+/// AI step would send its work to a tool that nobody chose.
+pub(crate) fn wrong_program(exe: &str) -> Option<String> {
+    wrong_program_with(exe, find_executable)
+}
+
+fn wrong_program_with(exe: &str, find: impl Fn(&str) -> Option<PathBuf>) -> Option<String> {
+    let exe = exe.trim();
+    let presets = cli_presets();
+    let preset = presets
+        .iter()
+        .find(|preset| !preset.alternatives.is_empty() && preset.matches(exe))?;
+    let own = CliPresetEntry {
+        alternatives: Vec::new(),
+        ..preset.clone()
+    };
+    if own.matches(exe) {
+        return None;
+    }
+    let real = |name: &str| find(name)?.canonicalize().ok();
+    let path = real(exe)?;
+    let other = presets.iter().find(|other| {
+        other.id != preset.id
+            && other.alternatives.is_empty()
+            && real(&other.executable).is_some_and(|other| same_program(&other, &path))
+    })?;
+    Some(format!(
+        "'{exe}' starts {} on this computer, not {}. Write '{}' or '{}' as the executable of this profile in Settings → AI agents, for the one you want.",
+        other.name, preset.name, other.executable, preset.executable
+    ))
+}
+
+/// Version managers link every tool to one starter, which goes by the name it
+/// was started with.
+const SHARED_STARTERS: [&str; 6] = ["mise", "rtx", "asdf", "volta-shim", "proto-shim", "shim"];
+
+const STARTER: u64 = 64 * 1024;
+
+/// Two real paths of one program: the same file, or two small starters with the
+/// same text. That is also what npm writes on Windows for two names of one file:
+/// its `.cmd` files name only that file. A Windows program can be a whole copy,
+/// as Grok's installer makes `agent.exe`.
+fn same_program(one: &Path, two: &Path) -> bool {
+    if one == two {
+        let name = one.file_stem().map(|name| name.to_string_lossy());
+        return !name.is_some_and(|name| SHARED_STARTERS.contains(&name.as_ref()));
+    }
+    let size = |path: &Path| path.metadata().map(|m| m.len()).ok();
+    let (Some(a), Some(b)) = (size(one), size(two)) else {
+        return false;
+    };
+    let programs = [one, two].map(|path| {
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+    });
+    if a != b || a == 0 || (a > STARTER && programs != [true, true]) {
+        return false;
+    }
+    if programs[0] && (copies_starters(one) || copies_starters(two)) {
+        return false;
+    }
+    let (Ok(one), Ok(two)) = (both_ends(one, a), both_ends(two, b)) else {
+        return false;
+    };
+    // The same text can still go by its own name.
+    let text = String::from_utf8_lossy(&one);
+    one == two
+        && !["basename \"$0\"", "${0##", "%~n0"]
+            .iter()
+            .any(|own| text.contains(own))
+}
+
+/// The folders where Scoop, mise, proto and Volta copy one starter for each tool.
+fn copies_starters(program: &Path) -> bool {
+    program.components().any(|part| {
+        let name = part.as_os_str();
+        name.eq_ignore_ascii_case("shims") || name.eq_ignore_ascii_case("volta")
+    })
+}
+
+/// A small file, or the start and the end of a program. The end of a signed one
+/// has its signature, so this tells two programs of one length apart.
+fn both_ends(path: &Path, length: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.by_ref().take(STARTER).read_to_end(&mut bytes)?;
+    if length > STARTER {
+        file.seek(SeekFrom::Start(length - STARTER))?;
+        file.take(STARTER).read_to_end(&mut bytes)?;
+    }
+    Ok(bytes)
 }
 
 fn real_path(tool: &ToolStatus) -> Option<PathBuf> {
@@ -1281,7 +1382,7 @@ mod tests {
         };
         assert_eq!(installed(), [false, true]);
         // Cursor's own program is here too.
-        write_executable(&at("cursor-agent"), "#!/bin/sh\n");
+        write_executable(&at("cursor-agent"), "#!/bin/sh\nexec cursor\n");
         assert_eq!(installed(), [true, true]);
         // An older install of Cursor alone, under the name `agent`.
         std::fs::remove_file(at("grok")).expect("remove");
@@ -1289,6 +1390,59 @@ mod tests {
         std::fs::remove_file(at("cursor-agent")).expect("remove");
         write_executable(&at("agent"), "#!/bin/sh\n");
         assert_eq!(installed(), [true, false]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_profile_never_starts_the_program_of_another_cli() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let at = |name: &str| dir.path().join(name);
+        let find = |name: &str| Some(at(name)).filter(|path| path.exists());
+        write_executable(&at("grok"), "#!/bin/sh\nexec grok-build\n");
+        // Cursor's own older program.
+        write_executable(&at("agent"), "#!/bin/sh\nexec cursor\n");
+        assert_eq!(wrong_program_with("agent", find), None);
+        // A copy of the script that starts Grok, and spaces in the profile.
+        write_executable(&at("agent"), "#!/bin/sh\nexec grok-build\n");
+        assert!(wrong_program_with(" agent ", find).is_some());
+        std::fs::remove_file(at("agent")).expect("remove");
+        std::os::unix::fs::symlink(at("grok"), at("agent")).expect("link");
+        let problem = wrong_program_with("agent", find).expect("found");
+        assert!(
+            problem.contains("starts Grok") && problem.contains("'cursor-agent'"),
+            "{problem}"
+        );
+        for own in ["grok", "cursor-agent", "claude"] {
+            assert_eq!(wrong_program_with(own, find), None);
+        }
+        // A version manager starts the right one by its name.
+        write_executable(&at("mise"), "#!/bin/sh\n");
+        for name in ["grok", "agent"] {
+            std::fs::remove_file(at(name)).expect("remove");
+            std::os::unix::fs::symlink(at("mise"), at(name)).expect("link");
+        }
+        assert_eq!(wrong_program_with("agent", find), None);
+    }
+
+    /// Grok's installer for Windows makes `agent.exe` a copy of `grok.exe`.
+    #[test]
+    fn a_copy_of_a_windows_program_is_the_same_program() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let programs = |folder: &str, agent: &[u8]| {
+            let folder = dir.path().join(folder);
+            std::fs::create_dir_all(&folder).expect("folder");
+            std::fs::write(folder.join("grok.exe"), [7; 200_000]).expect("grok");
+            std::fs::write(folder.join("agent.exe"), agent).expect("agent");
+            wrong_program_with("agent", |name| {
+                Some(folder.join(format!("{name}.exe"))).filter(|path| path.exists())
+            })
+        };
+        assert!(programs("bin", &[7; 200_000]).is_some());
+        let mut other = [7; 200_000];
+        other[199_999] = 8;
+        assert_eq!(programs("bin", &other), None);
+        // Scoop and others copy one starter, which goes by its own name.
+        assert_eq!(programs("shims", &[7; 200_000]), None);
     }
 
     #[cfg(any(unix, windows))]

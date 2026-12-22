@@ -11,8 +11,9 @@ import {
 } from './agents';
 import type { Backend } from './backend';
 import { READER_ROLE } from './first-result';
-import { TICKET_TOOLS, type McpServerConfig } from './integrations';
-import { nestedSaveProblem } from './nested';
+import { TICKET_TOOLS, mayBeSameService, type McpServerConfig } from './integrations';
+import { nestedBelow, nestedSaveProblem } from './nested';
+import { trimLikeRust } from './trim';
 import {
   commandArgv,
   comparisonJson,
@@ -142,21 +143,25 @@ export function draftSources(
     : `${uses} Apps you connect in Settings → Apps (MCP) are used too.`;
 }
 
-/** The saved workflow with this name, when no other one shares it. */
-function workflowNamed(
+/** The saved workflows with this name. Same comparison as in `draft_context.rs`. */
+export function workflowsNamed(
   name: string,
   workflows: readonly StoredWorkflow[],
-): StoredWorkflow | undefined {
-  const key = name.trim().toLowerCase();
-  const found = workflows.filter((w) => w.name.trim().toLowerCase() === key);
-  return found.length === 1 ? found[0] : undefined;
+): StoredWorkflow[] {
+  const key = (text: string): string =>
+    trimLikeRust(text)
+      .replace(/\p{White_Space}+/gu, ' ')
+      .replace(/\p{Cc}/gu, '')
+      .toLowerCase();
+  return workflows.filter((w) => key(w.name) === key(name));
 }
 
 /**
  * What a draft can already connect by itself: the only checked app that offers
  * the tool of a step, and the saved workflow a step names. The review shows
  * each one, and the person can change it. Two matching apps are never decided
- * here, as they may be two accounts.
+ * here, as they may be two accounts. The same goes for an app that did not
+ * answer and may be another account of the found one.
  */
 export function suggestedPicks(
   preview: GenerationPreview,
@@ -171,8 +176,9 @@ export function suggestedPicks(
     if (node.type === 'workflow') {
       const names = preview.stepWorkflows ?? {};
       const name = Object.hasOwn(names, node.id) ? names[node.id] : undefined;
-      const found = name === undefined ? undefined : workflowNamed(name, workflows);
-      if (found === undefined) continue;
+      const named = name === undefined ? [] : workflowsNamed(name, workflows);
+      const [found] = named;
+      if (found === undefined || named.length > 1) continue;
       const step = { ...node, config: { ...node.config, workflowId: found.id } };
       const problem = nestedSaveProblem(
         { ...preview.workflow, nodes: [...(base?.nodes ?? []), step] },
@@ -181,8 +187,12 @@ export function suggestedPicks(
       if (problem === null) picks.set(node.id, found.id);
       continue;
     }
-    const apps = matchingApps(node, preview, servers);
-    if (apps.length === 1 && apps[0]) picks.set(node.id, apps[0].id);
+    const [app, ...more] = matchingApps(node, preview, servers);
+    if (app === undefined || more.length > 0) continue;
+    const other = servers.some(
+      (s) => s.enabled && !checkedApp(preview, s) && mayBeSameService(app, s),
+    );
+    if (!other) picks.set(node.id, app.id);
   }
   return picks;
 }
@@ -610,6 +620,39 @@ export function changedReviewedHelpers(
     checked.add(id);
   }
   return changed;
+}
+
+/**
+ * The new steps whose saved workflow is not the reviewed one any more, or is
+ * gone. The review warns about what that workflow does and needs.
+ */
+export function changedReviewedWorkflows(
+  workflow: Workflow,
+  reviewed: readonly StoredWorkflow[],
+  current: readonly StoredWorkflow[],
+  base: Workflow | null = null,
+): { id: string; step: string; gone: boolean }[] {
+  const content = (
+    saved: readonly StoredWorkflow[],
+    id: string,
+  ): string | null | undefined => {
+    const find = (wanted: string): Workflow | undefined =>
+      saved.find((w) => w.id === wanted)?.definition;
+    const found = find(id);
+    if (found === undefined) return null;
+    // Also what runs below it.
+    const below = [...nestedBelow(found, find)].sort(([a], [b]) => (a < b ? -1 : 1));
+    return comparisonJson([found, below]);
+  };
+  const before = new Set(base?.nodes.map((n) => n.id));
+  return workflow.nodes.flatMap((node) => {
+    const id = node.config.workflowId;
+    if (node.type !== 'workflow' || !id || before.has(node.id)) return [];
+    const now = content(current, id);
+    return now !== null && now === content(reviewed, id)
+      ? []
+      : [{ id: node.id, step: node.label ?? node.id, gone: now === null }];
+  });
 }
 
 /** Keep the review grounded in the proposed workflow, including its exact settings. */

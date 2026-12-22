@@ -146,6 +146,11 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
         skipped_after(&mut items, &later, "Needs the CLI first.");
         return items;
     };
+    if let Some(problem) = crate::tools::wrong_program(&exe) {
+        items.push(item("installed", INSTALLED, CheckStatus::Failed, problem));
+        skipped_after(&mut items, &later, "Needs the CLI first.");
+        return items;
+    }
     let version = crate::tools::probe_version(&path, &["--version".to_string()]);
     items.push(item(
         "installed",

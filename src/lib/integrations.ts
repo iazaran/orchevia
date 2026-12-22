@@ -2398,11 +2398,12 @@ export const MCP_PRESETS: McpPreset[] = [
     ],
     env: [],
     auth: 'login',
-    readOnly: true,
+    // Only the person's own file decides it.
+    readOnly: false,
     needs: 'Node.js, and a working kubeconfig',
     steps: [
-      'Create the TOML file with the line read_only = true and put its path in the arguments.',
-      'Read-only still shows Secrets your account can read: use an account with limited rights.',
+      'Create the TOML file with the line read_only = true and put its path in the arguments. Without that line, the app can change your cluster.',
+      'With it, the app still shows Secrets your account can read: use an account with limited rights.',
     ],
     tools: [
       { name: 'pods_list', args: '' },
@@ -2445,8 +2446,7 @@ export const MCP_PRESETS: McpPreset[] = [
     args: [
       '-y',
       'mcp-remote',
-      'http://YOUR_HOME_ASSISTANT:8123/api/mcp',
-      '--allow-http',
+      'https://YOUR_HOME_ASSISTANT/api/mcp',
       '--header',
       'Authorization:Bearer ${HOME_ASSISTANT_TOKEN}',
     ],
@@ -2459,6 +2459,7 @@ export const MCP_PRESETS: McpPreset[] = [
       'Add the Model Context Protocol Server integration and expose only the devices you want.',
       'In your profile, create a long-lived access token and export HOME_ASSISTANT_TOKEN.',
       'Replace YOUR_HOME_ASSISTANT with your server’s address. Older versions name the tool GetLiveContext.',
+      'Without https at home, write http:// and the port 8123, and add the argument --allow-http. Then anyone on your network could read the token.',
     ],
     tools: [{ name: 'homeassistant__GetLiveContext', args: '' }],
     placeholder: 'YOUR_HOME_ASSISTANT',
@@ -2529,6 +2530,41 @@ export function matchMcpPreset(
       legacySetup(preset, server) !== undefined
     );
   });
+}
+
+/** What an app runs: its package, image, host or key variable. Options and folders say nothing. */
+function serviceOf(server: Pick<McpServerConfig, 'args'>): string[] {
+  return server.args
+    .map((arg) => {
+      const host = /^https?:\/\/([^/?#]+)/i.exec(arg)?.[1];
+      return (host ?? withoutVersion(arg.trim())).toLowerCase();
+    })
+    .filter(
+      (arg) =>
+        arg !== '' &&
+        !/^(-|\/|~|\.|[a-z]:[\\/])/.test(arg) &&
+        !['run', 'mcp', 'mcp-remote', 'stdio', 'fastmcp'].includes(arg),
+    );
+}
+
+/**
+ * Whether two apps may be two accounts of one service: they run the same
+ * thing, or share a word in their names.
+ */
+export function mayBeSameService(a: McpServerConfig, b: McpServerConfig): boolean {
+  const [one, two] = [serviceOf(a), serviceOf(b)];
+  if (one.some((arg) => two.includes(arg))) return true;
+  if (one.length === 0 && two.length === 0 && a.command.trim() === b.command.trim())
+    return true;
+  const words = (name: string): string[] =>
+    name
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(
+        (word) => word.length >= 3 && !['mcp', 'server', 'the', 'app'].includes(word),
+      );
+  const names = words(b.name);
+  return words(a.name).some((word) => names.includes(word));
 }
 
 /** Each preset already set up, with the names of the saved servers made from it. */

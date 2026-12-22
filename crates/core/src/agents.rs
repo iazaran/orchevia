@@ -1075,6 +1075,9 @@ fn prepare(
     if profile.effective_executable().trim().is_empty() {
         return Err("Custom CLI profiles need an explicit executable path.".to_string());
     }
+    if let Some(problem) = crate::tools::wrong_program(&profile.effective_executable()) {
+        return Err(problem);
+    }
     let working_dir = match profile.working_dir_mode {
         WorkingDirMode::Node => node_working_dir.map(str::to_string),
         WorkingDirMode::Profile => profile.working_dir.clone(),
