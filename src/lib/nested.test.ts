@@ -507,7 +507,7 @@ describe('a step that runs a workflow, in the browser preview', () => {
       nodes: leaf.nodes.map((n) => (n.id === 'say' ? { ...n, config: push } : n)),
     });
     await expect(backend.fireScheduleNow('nightly')).rejects.toThrow(
-      /can now also do this: Push/,
+      /can now also do this: Publish, push/,
     );
   });
 

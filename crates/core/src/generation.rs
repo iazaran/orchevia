@@ -2674,7 +2674,7 @@ Good luck!"#;
         assert!(preview
             .risk_labels
             .iter()
-            .any(|label| label == "Push / create or comment on PRs"));
+            .any(|label| label == "Publish, push or write to pull requests"));
         // Marked as publishing, so feedback is handled before the push.
         assert_eq!(preview.workflow.nodes[1].config.publishes, Some(true));
         assert!(preview
@@ -3451,7 +3451,7 @@ Good luck!"#;
         assert!(preview
             .risk_labels
             .iter()
-            .any(|label| label == "Push / create or comment on PRs"));
+            .any(|label| label == "Publish, push or write to pull requests"));
     }
 
     #[test]

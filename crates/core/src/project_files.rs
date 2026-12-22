@@ -956,8 +956,18 @@ impl FileRun {
             if run.below.len() == MAX_BELOW {
                 return Err(format!("The steps run more than {MAX_BELOW} other files."));
             }
+            let named = path;
             let (path, text) =
-                open_to_run(&path).map_err(|e| format!("The step “{step}” runs a file. {e}"))?;
+                open_to_run(&named).map_err(|e| format!("The step “{step}” runs a file. {e}"))?;
+            if path != named {
+                // Some file systems find it in another spelling too.
+                let name = |path: &Path| path.file_name().map(|n| n.to_string_lossy().into_owned());
+                return Err(format!(
+                    "The step “{step}” runs “{}”, but the name of the file is “{}”. Write it the same way in the step.",
+                    name(&named).unwrap_or_default(),
+                    name(&path).unwrap_or_default()
+                ));
+            }
             let next = Self::one(path, text, helpers)
                 .map_err(|e| format!("The step “{step}” runs a file that has a problem: {e}"))?;
             open.extend(next.beside());
@@ -975,6 +985,16 @@ impl FileRun {
         // version of it that was imported here.
         let beside = |file: &str| file_id(&path.with_file_name(file));
         let workflow = decode(&text, project_of(&path), helpers, &id, beside)?;
+        // A workflow of this computer has no text that could be reviewed, and
+        // whoever wrote the file cannot know what it is here.
+        let elsewhere = crate::nested::steps(&workflow)
+            .find(|(_, target)| !target.is_empty() && !target.starts_with(FILE_ID));
+        if let Some((node, _)) = elsewhere {
+            return Err(format!(
+                "The step “{}” runs a workflow that is not in a file beside this one. Open both in Orchevia, save the other workflow to the same project folder, then save this one again.",
+                crate::terminal::summary::step_name(&workflow, &node.id)
+            ));
+        }
         Ok(Self {
             path,
             text,

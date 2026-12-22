@@ -1116,7 +1116,7 @@ async fn an_approved_automation_never_does_more_through_a_workflow_below() {
         .engine()
         .start_run(&top, "top", &inputs)
         .expect_err("pinned");
-    assert!(error.to_string().contains("Push / create"), "{error}");
+    assert!(error.to_string().contains("Publish, push"), "{error}");
     approved.next_run_at = Some(now - chrono::Duration::seconds(1));
     bench.db.upsert_schedule(&approved).expect("due");
     let starter: Arc<dyn RunStarter> = Arc::new(Refuses);
@@ -1159,10 +1159,10 @@ async fn an_approved_automation_never_does_more_through_a_workflow_below() {
     };
     let old = vec![RiskCategory::LocalWrite];
     let error = validate_watcher_workflow(&bench.db, &watcher(old)).expect_err("widened");
-    assert!(error.contains("Push / create"), "{error}");
+    assert!(error.contains("Publish, push"), "{error}");
     let both = vec![RiskCategory::LocalWrite, RiskCategory::RemoteWrite];
     if let Err(error) = validate_watcher_workflow(&bench.db, &watcher(both)) {
-        assert!(!error.contains("Push / create"), "{error}");
+        assert!(!error.contains("Publish, push"), "{error}");
     }
 }
 

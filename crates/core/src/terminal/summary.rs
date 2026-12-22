@@ -271,7 +271,7 @@ fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<Str
                 let id = config.workflow_id.as_deref().unwrap_or("");
                 match first.all().find(|file| file.workflow.id == id) {
                     Some(file) => format!("runs {}", file.path.display()),
-                    None => "runs another workflow of this computer".into(),
+                    None => "runs another workflow, which is not chosen yet".into(),
                 }
             }
             NodeKind::Mcp => format!(

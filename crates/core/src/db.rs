@@ -225,9 +225,11 @@ impl<'a> NewNodeResult<'a> {
 }
 
 /// Files that were run without importing them exist only for their runs, and
-/// for those that a step of these runs may still start.
+/// for those that a step of these runs may still start. A new one may get its
+/// run in a moment.
 const FORGET_FILES_WITHOUT_RUNS: &str = "DELETE FROM workflows
      WHERE file_path IS NOT NULL AND id NOT IN (SELECT workflow_id FROM runs)
+       AND updated_at < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 minute')
        AND id NOT IN (SELECT entry.key
          FROM runs, json_each(runs.nested_definitions) AS entry)";
 

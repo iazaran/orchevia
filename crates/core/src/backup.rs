@@ -684,6 +684,7 @@ mod tests {
             target: RunTarget::File {
                 path: "/x.json".into(),
                 text: "{}".into(),
+                code: String::new(),
             },
             inputs: Default::default(),
         };

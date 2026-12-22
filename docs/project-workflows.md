@@ -86,7 +86,8 @@ saving it from the app counts as trust too, because you saw it there.
   do this for pull requests from people you do not know.
 - When a step runs another file, such as `./triage.json`, the command shows that one
   too, and your trust is for all of them together. A change of any of them asks again.
-  The files come from the folder itself, also when you imported them before.
+  The files come from the folder itself, also when you imported them before. A step that
+  runs a workflow which is only in Orchevia is refused: its content is not in the files.
 - Trust is for the workflow file. Orchevia does not look into scripts that the
   workflow starts, such as `make check`. Those can change without a question.
 - `.` means the project folder. For a file that is not in `.orchevia/workflows`, it means

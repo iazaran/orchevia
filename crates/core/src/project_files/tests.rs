@@ -441,6 +441,13 @@ fn a_file_that_is_only_run_is_not_one_of_the_workflows() {
         .unwrap();
     assert!(setup.db.workflow_file_path(&id).unwrap().is_some());
     setup.db.delete_run("r").unwrap();
+    // Another command may just have read this file and start it now.
+    assert!(setup.db.workflow_file_path(&id).unwrap().is_some());
+    let long_ago = "UPDATE workflows SET updated_at = '2026-01-01T00:00:00+00:00'";
+    let conn = setup.db.connection().unwrap();
+    conn.execute(long_ago, []).unwrap();
+    drop(conn);
+    setup.db.clear_finished_runs().unwrap();
     assert!(setup.db.workflow_file_path(&id).unwrap().is_none());
 }
 
@@ -595,6 +602,13 @@ fn a_file_brings_those_that_it_runs_and_trust_is_for_all() {
     round.register(&setup.db).unwrap();
     let (_, issues) = crate::nested::check_saved(&setup.db, &round.workflow);
     assert_eq!(issues[0].code, "nested-workflow-loop");
+    // Never a workflow of this computer: its content is not in the review.
+    setup.write("notes.json", &runs("Local", "my-saved-one"));
+    let local = open().unwrap_err();
+    assert!(
+        local.contains("“Look closer” runs a workflow that is not in a file beside"),
+        "{local}"
+    );
     // Only a plain name beside the file, never a path.
     for name in [
         "./../notes.json",

@@ -390,6 +390,7 @@ impl Terminal<'_> {
         let target = RunTarget::File {
             path: run.path.display().to_string(),
             text: run.text,
+            code,
         };
         Ok((target, run.workflow))
     }
