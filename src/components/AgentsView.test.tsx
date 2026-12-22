@@ -596,6 +596,21 @@ describe('CLI setup help', () => {
     );
   });
 
+  it('says in words when an AI has no install command for Windows', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    __setMockBackendForTests();
+    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    render(<AgentsView />);
+    await userEvent
+      .setup()
+      .type(screen.getByRole('searchbox', { name: 'Search AI agents' }), 'muse code');
+    const card = screen.getByRole('article', { name: 'Muse Code' });
+    const text = within(card).getByText(/does not work with Orchevia on Windows yet/);
+    expect(text.tagName).toBe('P');
+    expect(within(card).queryByRole('button', { name: /copy/i })).toBeNull();
+    platform.mockRestore();
+  });
+
   it('keeps a missing profile visible and connects it to its plan after refreshing', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();

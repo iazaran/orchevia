@@ -6,6 +6,7 @@ import {
   ADAPTERS,
   ADAPTER_KINDS,
   agentInstall,
+  installIsCommand,
   presetInstall,
   AGENT_SETUP_GUIDE,
   AGENT_SIGN_IN,
@@ -792,12 +793,19 @@ export function AgentsView(): React.JSX.Element {
               {agent.notes !== undefined && (
                 <p className="field-hint agent-entry-note">{agent.notes}</p>
               )}
-              {missing && agent.install !== undefined && (
-                <div className="install-line">
-                  <code title={agent.install}>{agent.install}</code>
-                  <CopyButton className="btn btn-ghost btn-inline" text={agent.install} />
-                </div>
-              )}
+              {missing &&
+                agent.install !== undefined &&
+                (installIsCommand(agent.install) ? (
+                  <div className="install-line">
+                    <code title={agent.install}>{agent.install}</code>
+                    <CopyButton
+                      className="btn btn-ghost btn-inline"
+                      text={agent.install}
+                    />
+                  </div>
+                ) : (
+                  <p className="field-hint agent-entry-note">{agent.install}</p>
+                ))}
               {agent.signIn !== undefined && (
                 <p className="field-hint agent-entry-note">{agent.signIn}</p>
               )}
