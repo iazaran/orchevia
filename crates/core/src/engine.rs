@@ -958,32 +958,17 @@ impl Engine {
         }
         // A file or folder input is stored as a clean path: no quotes, no
         // `file://`, and `~/` spelled out, so every step reads the same path.
-        let home = crate::workspace::home_dir();
         for input in declared.clone() {
             if input.path_kind().is_none() {
                 continue;
             }
             if let Some(value) = merged.get_mut(&input.name) {
-                // A full path that is there is kept exactly (the system
-                // picker's choice, even a name ending in a space). Dry runs
-                // never look at the disk.
-                if !dry_run
-                    && std::path::Path::new(value.as_str()).is_absolute()
-                    && std::path::Path::new(value.as_str()).exists()
-                {
-                    continue;
-                }
-                let mut path = crate::workflow::normalize_path_input(value);
-                if let Some(home) = home.as_ref() {
-                    if path == "~" {
-                        path = home.to_string_lossy().into_owned();
-                    } else if let Some(rest) = path.strip_prefix("~/") {
-                        // `~//a` is `~/a`: an absolute rest would replace home.
-                        let rest = rest.trim_start_matches('/');
-                        path = home.join(rest).to_string_lossy().into_owned();
-                    }
-                }
-                *value = path;
+                // Dry runs never look at the disk.
+                *value = if dry_run {
+                    crate::workspace::plain_path_input(value)
+                } else {
+                    crate::workspace::clean_path_input(value)
+                };
             }
         }
         let mut issues = Vec::new();

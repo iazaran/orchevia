@@ -13,7 +13,7 @@ All notable changes are recorded here, following
 - Pair a phone by scanning a QR code in **Connected devices**, then compare the
   numbers on both screens. No code to type.
 - Choose what each phone or browser may do: **View only**, **Run and approve** or
-  **Full control**. Change it at any time, and the open page follows at once.
+  **Full control**. Change it at any time. The computer checks every request.
 - Get an alert on a paired phone or browser when a run needs you or fails, also
   while the page is closed. Your computer encrypts each alert for that browser. No
   extra app or account is needed. Try it with **Send a sample approval**.
@@ -50,6 +50,8 @@ topic=releases`, with `orchevia list` and `orchevia status`. When Orchevia is
 
 - The access you chose while pairing is used at once. A check in the background
   could hide it until you opened the settings again.
+- Disconnecting a computer while the service does not answer is finished later, so
+  that nothing of it stays online.
 
 ## [1.1.0] - 2026-12-22
 

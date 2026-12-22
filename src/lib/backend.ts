@@ -671,6 +671,8 @@ export interface DeviceAlertState {
   blocked?: string;
   /** Alerts work here after the person adds the app to the Home Screen. */
   needsApp?: boolean;
+  /** Another computer that sends its alerts to this browser now. */
+  elsewhere?: string;
 }
 export interface DeviceAlerts {
   read: () => Promise<DeviceAlertState>;
@@ -730,7 +732,9 @@ class TauriBackend implements Backend {
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     if (paired) {
       const level = accessLevel();
-      if (!levelAllows(level, cmd))
+      // A copy goes to the device of the browser. For a file the page asks the
+      // computer to read it, and the computer checks that.
+      if (!['save_text_as', 'save_run_file'].includes(cmd) && !levelAllows(level, cmd))
         throw new Error(
           `This browser is set to “${accessLabel(level)}”, which does not include this. Change it in Connected devices on the computer.`,
         );

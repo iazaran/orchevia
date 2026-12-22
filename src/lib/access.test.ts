@@ -41,6 +41,9 @@ it('describes every action of a browser in words', () => {
   for (const [command, kind] of Object.entries(kinds))
     if (kind !== 'read' && kind !== 'local')
       expect(activityLabel(command), command).toMatch(/^[A-Z][^_]+$/);
+  // The name of a command can come from anywhere.
+  for (const odd of ['__proto__', 'constructor', 'save___proto__'])
+    expect(typeof activityLabel(odd)).toBe('string');
   expect(groupedCode('0123456789abcdef')).toBe('0123 4567 89ab cdef');
 });
 
@@ -64,4 +67,8 @@ it('does not ask the computer for what this browser may not do', async () => {
   expect(invoke).not.toHaveBeenCalled();
   await backend.getBackend().listWorkflows();
   expect(invoke).toHaveBeenCalledOnce();
+  // A copy stays in this browser, so it is no change on the computer.
+  await backend.getBackend().saveRunFile('run', '/work/report.md');
+  await backend.getBackend().saveTextAs('report.md', '# Report');
+  expect(invoke).toHaveBeenCalledTimes(3);
 });

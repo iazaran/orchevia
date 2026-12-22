@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { confirmDialog } from './ConfirmDialog';
 import { errorMessage } from '../lib/errors';
 import { MarkdownText } from './Markdown';
@@ -174,8 +174,9 @@ export function RunFilesPanel({
   const count = listing.files.length;
   const missing = listing.missing ?? [];
   const folders = listing.folders;
+  // What else changed there can be somebody's own file: not for View only.
   const changes =
-    folders.length > 0 ? (
+    folders.length > 0 && mayRun() ? (
       <ChangedFiles
         runId={run.id}
         refreshKey={`${run.status}:${refreshKey}:${String(reload)}`}
@@ -483,7 +484,7 @@ function RunFileDialog({
         >
           {saving ? 'Saving…' : 'Save a copy'}
         </button>
-        {canOpenFile(file.path) && (
+        {mayEdit() && canOpenFile(file.path) && (
           <button
             className="btn"
             onClick={() => {
@@ -493,15 +494,17 @@ function RunFileDialog({
             {remote ? 'Open on computer' : 'Open'}
           </button>
         )}
-        <button
-          className="btn"
-          onClick={() => {
-            void open(true);
-          }}
-        >
-          <Icon name="folder" size={15} />{' '}
-          {remote ? 'Show folder on computer' : 'Show in folder'}
-        </button>
+        {mayEdit() && (
+          <button
+            className="btn"
+            onClick={() => {
+              void open(true);
+            }}
+          >
+            <Icon name="folder" size={15} />{' '}
+            {remote ? 'Show folder on computer' : 'Show in folder'}
+          </button>
+        )}
         <CopyButton text={file.path} label="Copy path" className="btn btn-ghost" />
         {preview?.text !== undefined && (
           <CopyButton text={preview.text} label="Copy text" className="btn btn-ghost" />

@@ -92,7 +92,11 @@ pub fn list_browser_activity(
 ) -> Result<Vec<orchevia_core::browser_activity::BrowserActivity>, String> {
     state
         .db
-        .list_browser_activity(browser.as_deref(), limit)
+        .list_browser_activity(
+            chrono::Utc::now().timestamp_millis(),
+            browser.as_deref(),
+            limit,
+        )
         .map_err(|e| e.to_string())
 }
 #[tauri::command]

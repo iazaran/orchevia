@@ -54,15 +54,15 @@ Pairing alone never gives a browser control of the workspace.
 
 ### Choose what a browser may do
 
-| Level               | What it includes                                                                                         |
-| ------------------- | -------------------------------------------------------------------------------------------------------- |
-| **View only**       | Read workflows, runs, results and files that runs made. Change and start nothing.                        |
-| **Run and approve** | Also start and cancel runs, approve steps and answer questions. Good for a phone.                        |
-| **Full control**    | Also change workflows, agents, automations and settings. This can run any command with your permissions. |
+| Level               | What it includes                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **View only**       | Read workflows, runs, results and the files that steps name as a result. Change and start nothing.         |
+| **Run and approve** | Also start and cancel runs, approve steps, answer questions and see which files changed. Good for a phone. |
+| **Full control**    | Also change workflows, agents, automations and settings. This can run any command with your permissions.   |
 
 You choose a level when you pair or approve a browser. Change it later next to
-the browser under **Connected devices**. The open page follows at once, and the
-computer refuses anything above the level. **What browsers did here** lists the
+the browser under **Connected devices**. The computer checks each request, and the
+open page follows with the next one or when you come back to it. **What browsers did here** lists the
 changes, runs and approvals of each browser for up to 90 days. It is kept only on
 this computer.
 
@@ -284,7 +284,8 @@ will be shared. Check it for private details, choose 1, 7 or 30 days and select
   characters, less with many accents or emoji. Save a longer one as a file.
 - The link stays the same report. Create another link after a new run.
 - The computer has to be connected to create or delete a link. It can be off while
-  others read. Disconnecting the computer deletes its links.
+  others read. Disconnecting the computer deletes its links. When the service does
+  not answer then, Orchevia tells it again later and an Inbox entry says so.
 
 ### Transfer your setup
 
@@ -335,7 +336,8 @@ started during the pause. **Stop sharing** removes one workflow's
 permissions. **Disconnect** forgets the pairing and cached drafts locally.
 The computer keeps opaque draft identifiers and revision numbers to prevent
 duplicates when sharing again with the same account and service. These carry no access.
-When offline, also revoke the computer in the browser. A disconnected
+When offline, Orchevia tells the service later while the app is open. To end it
+at once, also remove the computer on the website. A disconnected
 computer needs a new pairing. Previously shared drafts remain online until
 you remove them or delete your account. Saved local workflows remain yours.
 

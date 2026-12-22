@@ -473,7 +473,12 @@ async fn work_that_needs_fresh_syncs_keeps_the_usual_pace() {
     let mut data = session.data.clone().unwrap();
     let id = data.links[0].local_id.clone();
     data.starts.insert(id, (String::new(), String::new()));
-    let quiet = session.data.replace(data);
+    // Not next to full access: there the level of the browser decides.
+    let quiet = session.data.replace(data.clone());
+    assert!(!session.due(&db, now, clock));
+    data.account_access = None;
+    data.workspace_access = None;
+    session.data = Some(data);
     assert!(session.due(&db, now, clock));
     session.data = quiet;
     assert!(!session.due(&db, now, clock));

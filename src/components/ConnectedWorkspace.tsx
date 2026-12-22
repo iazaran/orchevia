@@ -1165,14 +1165,16 @@ function LocalWorkspace(): React.JSX.Element {
             account: view.claim,
             automatic: next,
             browserId: view.verification ?? '',
-            reports: shareReports && next.scope.runs,
-            starts: view.controlsAvailable
-              ? starts.filter((c) =>
-                  selectable.some(
-                    (w) => w.id === c.workflowId && c.updatedAt === w.updatedAt,
-                  ),
-                )
-              : [],
+            // A level covers both. These choices are for limited sharing only.
+            reports: chosen === null && shareReports && next.scope.runs,
+            starts:
+              chosen === null && view.controlsAvailable
+                ? starts.filter((c) =>
+                    selectable.some(
+                      (w) => w.id === c.workflowId && c.updatedAt === w.updatedAt,
+                    ),
+                  )
+                : [],
           }
         : { type: 'configure', automatic: next, expectedDevice: data?.deviceId ?? '' },
     );
