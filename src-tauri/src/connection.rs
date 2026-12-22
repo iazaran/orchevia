@@ -1,9 +1,11 @@
 //! Outbound-only transport for the optional paired workspace. Device keys
 //! stay in the native process and OS vault. No endpoint comes from the UI.
 mod browser;
+mod clock;
 mod controls;
 mod dispatch;
 mod members;
+mod pace;
 pub(crate) mod paired;
 mod reports;
 mod setup;
@@ -13,6 +15,7 @@ use orchevia_core::{
     connected::{self, Appearance, Automatic, Draft, Incoming, Result, Scope, Selection},
     db::SqliteDb,
 };
+use pace::Channel;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -86,7 +89,12 @@ pub enum Action {
     Resume,
     #[serde(skip)]
     AutoResume(u64),
-    Sync,
+    Sync {
+        /// The person asked for this sync or for access that needs a key, so
+        /// a declined credential prompt may open again.
+        #[serde(default)]
+        unlock: bool,
+    },
     Share {
         selection: Selection,
         #[serde(default)]
@@ -126,6 +134,11 @@ pub struct View {
     controls_available: bool,
     account_browsers: bool,
     members: Option<Value>,
+    /// The relay has everything as of this moment. Later than the last sync
+    /// when nothing changed since.
+    up_to_date_at: Option<i64>,
+    /// The credential store's prompt was closed, so nothing retries by itself.
+    credentials_declined: bool,
 }
 #[derive(Default)]
 pub struct Connector {
@@ -134,10 +147,64 @@ pub struct Connector {
     poll: Mutex<()>,
     pairing: Mutex<()>,
     enrollment: Mutex<()>,
+    /// Wakes the sync loop early: the relay sent a hint or the socket closed.
+    nudge: tokio::sync::Notify,
+}
+/// What is known about a workflow right before it runs.
+enum Version {
+    /// Not editable on the web, or sharing is paused.
+    Private,
+    /// The relay just answered, and any newer version arrived with it.
+    Confirmed(connected::State),
+    /// The relay could not be asked. This is the last known state.
+    Unconfirmed(connected::State),
+}
+/// Remove the browser access that this policy no longer allows. Tells whether
+/// there was any.
+fn restrict(data: &mut connected::State, allowed: Scope) -> bool {
+    let mut lost = false;
+    if allowed != Scope::ALL {
+        lost |= data.workspace_access.take().is_some();
+        lost |= data.account_access.take().is_some();
+    }
+    if !allowed.runs || !allowed.workflows {
+        lost |= data.input_access.take().is_some();
+    }
+    lost
+}
+fn settled(state: &connected::State, id: &str) -> Result<()> {
+    if state.needs_comparison(id) {
+        return Err(
+            "Resolve the conflicting workflow versions in Connected devices before running.".into(),
+        );
+    }
+    Ok(())
+}
+/// What the relay last accepted, to tell whether anything new needs sending.
+struct Accepted {
+    basis: String,
+    at: std::time::Instant,
+    /// The time of day at the same moment, in Unix milliseconds.
+    clock: i64,
+    random: f64,
 }
 #[derive(Default)]
 struct Session {
+    /// The grant of the open live socket, and the idle period it announced.
     live: Option<String>,
+    idle: Option<Duration>,
+    /// The relay said something changed since the last sync started.
+    changed: bool,
+    accepted: Option<Accepted>,
+    /// When a local check last found nothing to send, in Unix milliseconds.
+    up_to_date_at: Option<i64>,
+    failures: u32,
+    limited: bool,
+    /// The relay refuses requests for now. Hints do not shorten this break.
+    paused_until: Option<std::time::Instant>,
+    /// The person closed the credential store's prompt. Do not open it again
+    /// until they ask to reconnect or sync.
+    declined: bool,
     browser: Option<Arc<String>>,
     roster: Option<Arc<members::Roster>>,
     roster_load: Option<tokio::sync::oneshot::Receiver<Result<members::Roster>>>,
@@ -201,6 +268,10 @@ fn allowed_origin(origin: &str, dev: bool) -> bool {
         || (dev && origin == "http://127.0.0.1:8787")
 }
 fn origin() -> Option<&'static str> {
+    #[cfg(test)]
+    if let Some(url) = tests::relay::origin() {
+        return Some(url);
+    }
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
         return None;
     }
@@ -218,6 +289,10 @@ fn keychain(id: &str) -> Result<keyring::Entry> {
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
+        #[cfg(test)]
+        if std::env::var("ORCHEVIA_TEST_VAULT").as_deref() != Ok("isolated") {
+            return Err("Tests never open the credential store of this computer.".into());
+        }
         // A test or alternate build must never send a credential issued for
         // another service, even if both use this installation's SQLite file.
         let host = origin().ok_or("This build has no workspace service configured.")?;
@@ -228,6 +303,33 @@ fn keychain(id: &str) -> Result<keyring::Entry> {
         .map_err(|_| "Secure storage is unavailable.".to_string())
     }
 }
+/// Whether the person closed or refused the credential store's prompt. Asking
+/// again without them would only reopen it. A store that is not ready yet, for
+/// example right after sign-in, is a different error and worth a retry.
+fn declined(error: &keyring::Error) -> bool {
+    use keyring::Error::{NoStorageAccess, PlatformFailure};
+    let (NoStorageAccess(cause) | PlatformFailure(cause)) = error else {
+        return false;
+    };
+    declined_cause(&format!("{cause:?}"))
+}
+/// `keyring` hides the platform error, so read its debug form: the name of a
+/// Secret Service error on Linux, or a Security framework status on macOS.
+fn declined_cause(cause: &str) -> bool {
+    const CANCELLED: &str = "-128";
+    const REFUSED: &str = "-25293";
+    let status = cause
+        .strip_prefix("Error { code: ")
+        .and_then(|rest| rest.split([',', ' ']).next());
+    matches!(cause, "Prompt" | "Locked") || status == Some(CANCELLED) || status == Some(REFUSED)
+}
+/// A closed prompt during something the person just asked for.
+fn try_again(error: String) -> String {
+    if error == DECLINED {
+        return "Your OS credential store stayed locked because its prompt was closed. Try again and unlock it.".into();
+    }
+    error
+}
 async fn store(id: String, key: Option<Arc<String>>) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let entry = keychain(&id)?;
@@ -235,7 +337,10 @@ async fn store(id: String, key: Option<Arc<String>>) -> Result<()> {
             Some(k) => entry.set_password(&k),
             None => entry.delete_credential(),
         };
-        r.map_err(|_| "Could not update the OS credential store.".to_owned())
+        r.map_err(|error| {
+            let text = "Could not update the OS credential store.";
+            if declined(&error) { DECLINED } else { text }.to_owned()
+        })
     })
     .await
     .map_err(|_| "Credential store unavailable.")?
@@ -248,9 +353,14 @@ fn forget_full(device: &str, grant: &str) {
 }
 async fn load(id: String) -> Result<Arc<String>> {
     tauri::async_runtime::spawn_blocking(move || {
-        let key = keychain(&id)?
-            .get_password()
-            .map_err(|_| "Unlock your OS credential store or pair again.")?;
+        let key = keychain(&id)?.get_password().map_err(|error| {
+            let text = "Unlock your OS credential store or pair again.";
+            if declined(&error) {
+                DECLINED
+            } else {
+                text
+            }
+        })?;
         Ok(Arc::new(key))
     })
     .await
@@ -261,27 +371,46 @@ const MISSING: &str = "The remembered draft no longer exists.";
 const UNCONFIRMED: &str = "The service did not confirm the setup copy.";
 const DRAFT_REFUSED: &str = "The service declined this draft. Review it and share again.";
 const REVOKED: &str = "Pairing expired or access revoked. Connect again.";
-async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value) -> Result<T> {
-    let base = origin().ok_or("This build has no workspace service configured.")?;
+const DECLINED: &str = "Your OS credential store stayed locked because its prompt was closed. Local work continues. Choose Reconnect or Sync now to unlock it.";
+const LIMITED: &str = "Too many requests. Try again later.";
+/// Hints that arrive close together become one more sync.
+const HINT_GAP: Duration = Duration::from_secs(2);
+/// One client for every relay request, so check-ins reuse an open connection
+/// instead of repeating the TLS handshake.
+fn client() -> Result<reqwest::Client> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
+        // Drop a quiet connection before routers and sleeping computers do.
+        .pool_idle_timeout(Duration::from_secs(30))
         .build()
         .map_err(|_| "Network unavailable.")?;
-    let response = client
+    Ok(CLIENT.get_or_init(|| client).clone())
+}
+async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value) -> Result<T> {
+    let base = origin().ok_or("This build has no workspace service configured.")?;
+    let sent = Utc::now().timestamp_millis();
+    let response = client()?
         .post(format!("{base}/api/device/{path}"))
         .bearer_auth(key)
         .header("content-type", "application/json")
         .body(serde_json::to_vec(&body).map_err(|_| "Could not prepare request.")?)
         .send()
         .await
-        .map_err(|_| {
-            if path == "backup" {
+        .map_err(|error| {
+            if clock::broke_connection(&error) {
+                "Cannot connect securely with the date and time of this computer. Turn on automatic date and time. Local work is saved."
+            } else if path == "backup" {
                 UNCONFIRMED
             } else {
                 "Cannot reach the service. Local work is saved."
             }
         })?;
+    clock::observe(sent, &response);
     match response.status().as_u16() {
         200 => (),
         401 => return Err(REVOKED.into()),
@@ -305,9 +434,9 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
             {
                 return Err(TOO_LARGE.into());
             }
-            return Err("Too many requests. Try again later.".into());
+            return Err(LIMITED.into());
         }
-        429 => return Err("Too many requests. Try again later.".into()),
+        429 => return Err(LIMITED.into()),
         500..=599 if path == "backup" => return Err(UNCONFIRMED.into()),
         _ => return Err("The service declined this request.".into()),
     }
@@ -341,20 +470,30 @@ impl Session {
     fn should_resume(&mut self, db: &SqliteDb) -> bool {
         self.pending.is_none()
             && self.active.is_none()
+            && !self.declined
             && self.issue.as_deref() != Some(REVOKED)
             && self
                 .read(db)
                 .is_ok_and(|s| !s.device_id.is_empty() && !s.paused)
     }
-    fn poll_delay(&self) -> Duration {
-        let seconds = if self.pending.is_some() || self.active.is_none() {
-            3
-        } else if self.live.is_some()
+    fn channel(&self) -> Channel {
+        let open = self.live.is_some()
             && self
                 .data
                 .as_ref()
-                .is_some_and(|d| d.account_access == self.live)
-        {
+                .is_some_and(|d| d.account_access == self.live);
+        match self.idle {
+            _ if !open => Channel::Closed,
+            None => Channel::Open,
+            Some(period) => Channel::Idle(period),
+        }
+    }
+    /// How often to check for something to send. While the relay sends hints,
+    /// `due` keeps most of these checks on this computer.
+    fn poll_delay(&self) -> Duration {
+        let seconds = if self.pending.is_some() || self.active.is_none() {
+            return Duration::from_secs(3);
+        } else if self.channel() != Channel::Closed {
             // Active Full workspace readers get immediate encrypted responses.
             // Keep a slower heartbeat for outlines, policy and offline recovery.
             15
@@ -368,7 +507,76 @@ impl Session {
         } else {
             20
         };
-        Duration::from_secs(seconds)
+        pace::retry(
+            Duration::from_secs(seconds),
+            self.failures,
+            self.limited,
+            Duration::from_secs(60),
+        )
+    }
+    /// Whether to contact the relay now. Without an announced idle period
+    /// every check does, like 1.0.2.
+    fn due(&mut self, db: &SqliteDb, now: std::time::Instant, clock: i64) -> bool {
+        if self.paused_until.is_some_and(|until| now < until) {
+            return false;
+        }
+        let Channel::Idle(period) = self.channel() else {
+            return true;
+        };
+        if self.pending.is_some() || self.active.is_none() || self.changed || self.failures > 0 {
+            return true;
+        }
+        let Ok((basis, fresh)) = self.next_sync(db) else {
+            return true;
+        };
+        let unchanged = !fresh
+            && self.accepted.as_ref().is_some_and(|last| {
+                let passed = now.saturating_duration_since(last.at);
+                // They differ after sleep, or when someone corrects the clock.
+                let drift = clock - last.clock - passed.as_millis() as i64;
+                last.basis == basis
+                    && drift.abs() < 5_000
+                    && passed < pace::spread(period, last.random)
+            });
+        if unchanged {
+            self.up_to_date_at = Some(Utc::now().timestamp_millis());
+        }
+        !unchanged
+    }
+    /// Prepare the next sync without sending or saving anything. Returns its
+    /// basis and whether it relies on a fresh challenge or upload.
+    fn next_sync(&mut self, db: &SqliteDb) -> Result<(String, bool)> {
+        let mut data = self.read(db)?;
+        let payload = data.outgoing(db, Utc::now().timestamp_millis(), "")?;
+        self.refresh_keys(&data);
+        let fresh = data.pending().is_some()
+            || data.links.iter().any(|l| l.grant.can_check)
+            || self
+                .controls
+                .as_ref()
+                .map_or(self.controls_available && !data.starts.is_empty(), |c| {
+                    c.offers(db, &data, &payload)
+                });
+        Ok((self.basis(db, &data, &payload)?, fresh))
+    }
+    /// Identifies what a sync tells the relay. It leaves out what changes on
+    /// its own: the nonce, the controls challenge and a sealed report's bytes.
+    fn basis(&self, db: &SqliteDb, data: &connected::State, payload: &Value) -> Result<String> {
+        let mut payload = payload.clone();
+        payload["nonce"] = Value::Null;
+        let appearance = data
+            .sync_scope()
+            .is_some_and(|s| s.preferences)
+            .then(|| Appearance::from_local(db, 0))
+            .transpose()?;
+        connected::digest(&(
+            payload,
+            appearance,
+            (&data.browser_id, self.browser.is_some()),
+            (paired::grant(data), self.roster.is_some()),
+            (data.reports, &data.report_salt),
+            self.controls.as_ref().and_then(|c| c.receipt.as_ref()),
+        ))
     }
     fn read(&mut self, db: &SqliteDb) -> Result<connected::State> {
         if self.data.is_none() {
@@ -450,6 +658,7 @@ impl Session {
             {
                 self.browser = Some(secret)
             }
+            Ok(Err(error)) => self.declined |= error == DECLINED,
             _ => (),
         }
         self.browser_load = None;
@@ -463,17 +672,21 @@ impl Session {
                 Err(tokio::sync::oneshot::error::TryRecvError::Empty) => (),
                 result => {
                     self.roster_load = None;
-                    if let Ok(Ok(roster)) = result {
-                        if Some(&roster.grant) == data.account_access.as_ref()
-                            && self.active.is_some()
+                    match result {
+                        Ok(Ok(roster))
+                            if Some(&roster.grant) == data.account_access.as_ref()
+                                && self.active.is_some() =>
                         {
                             self.roster = Some(Arc::new(roster));
                         }
+                        Ok(Err(error)) => self.declined |= error == DECLINED,
+                        _ => (),
                     }
                 }
             }
         }
         if self.active.is_none()
+            || self.declined
             || self
                 .retry_keys
                 .is_some_and(|t| t > std::time::Instant::now())
@@ -502,6 +715,12 @@ impl Session {
         self.retry_keys = Some(std::time::Instant::now() + Duration::from_secs(30));
     }
     fn stop(&mut self) {
+        self.changed = false;
+        self.accepted = None;
+        self.up_to_date_at = None;
+        self.failures = 0;
+        self.limited = false;
+        self.paused_until = None;
         self.roster_load = None;
         self.retry_keys = None;
         self.account_browsers = false;
@@ -573,6 +792,8 @@ impl Connector {
                 .filter(|v| *v > Utc::now().timestamp_millis()),
             controls_available: offer.map_or(local.controls_available, |p| p.controls),
             account_browsers: local.account_browsers,
+            up_to_date_at: local.up_to_date_at,
+            credentials_declined: local.declined,
         })
     }
     pub async fn act(&self, db: &SqliteDb, action: Action) -> Result<View> {
@@ -721,7 +942,7 @@ impl Connector {
                         let roster = members::Roster::new(new_id());
                         let generation = local.generation;
                         drop(local);
-                        roster.save(&device).await?;
+                        roster.save(&device).await.map_err(try_again)?;
                         let mut session = self.inner.lock().await;
                         if session.generation != generation
                             || !session.controls_available
@@ -868,7 +1089,14 @@ impl Connector {
                         || offer.expires <= now
                         || offer.expires > now + 310_000
                     {
-                        return Err("Invalid pairing code.".into());
+                        // The code itself lasts five minutes on the relay's clock.
+                        let ahead = clock::ahead();
+                        let wrong = !(-9_000..285_000).contains(&ahead);
+                        return Err(if wrong {
+                            format!("The clock on this computer is {}, so the pairing code cannot be used. Turn on automatic date and time, then try again.", clock::describe(ahead))
+                        } else {
+                            "Invalid pairing code.".into()
+                        });
                     }
                     let mut l = self.inner.lock().await;
                     if l.generation == generation {
@@ -941,6 +1169,7 @@ impl Connector {
                         }
                         l.trust_browser(db, workspace, replacing, browser_id, secret)?;
                         l.active = Some(key.clone());
+                        l.declined = false;
                         Ok(())
                     }
                     .await;
@@ -950,7 +1179,7 @@ impl Connector {
                             let _ = store(id, None).await;
                             let _ = post::<Value>(&key, "disconnect", json!({"v":1})).await;
                         }
-                        return Err(error);
+                        return Err(try_again(error));
                     }
                     if replacing {
                         let old = previous.map_or_else(
@@ -1020,6 +1249,8 @@ impl Connector {
                 Action::AutoResume(expected)
                     if expected != local.generation || !local.should_resume(db) => {}
                 Action::AutoResume(_) | Action::Resume => {
+                    // This is an explicit request, or nothing was declined.
+                    local.declined = false;
                     if workspace.device_id.is_empty() {
                         return Err("Connect this computer first.".into());
                     }
@@ -1031,7 +1262,13 @@ impl Connector {
                     }
                     let generation = local.generation;
                     drop(local);
-                    let key = load(workspace.device_id.clone()).await?;
+                    let key = match load(workspace.device_id.clone()).await {
+                        Ok(key) => key,
+                        Err(error) => {
+                            self.vault_failed(generation, &error).await;
+                            return Err(error);
+                        }
+                    };
                     let status: Status = post(&key, "status", json!({"v":1})).await?;
                     if !status.confirmed
                         || status.id != workspace.device_id
@@ -1049,6 +1286,7 @@ impl Connector {
                     });
                     let mut pending = None;
                     let mut browser = None;
+                    let mut declined = false;
                     if let Some(tag) = &workspace.browser_id {
                         let vault = format!("browser:{}:{tag}", workspace.device_id);
                         let (tx, mut rx) = tokio::sync::oneshot::channel();
@@ -1064,13 +1302,18 @@ impl Connector {
                             {
                                 browser = Some(secret)
                             }
+                            Ok(Ok(Err(error))) => declined |= error == DECLINED,
                             _ => (),
                         }
                     }
                     let mut roster = None;
                     if let Some(rx) = roster_load.as_mut() {
                         if let Ok(result) = tokio::time::timeout(Duration::from_secs(3), rx).await {
-                            roster = result.ok().and_then(Result::ok).map(Arc::new);
+                            match result {
+                                Ok(Ok(saved)) => roster = Some(Arc::new(saved)),
+                                Ok(Err(error)) => declined |= error == DECLINED,
+                                Err(_) => (),
+                            }
                             roster_load = None;
                         }
                     }
@@ -1085,6 +1328,7 @@ impl Connector {
                         workspace.paused = false;
                         l.update(db, workspace)?;
                         l.active = Some(key);
+                        l.declined = declined;
                         l.issue = None;
                     }
                 }
@@ -1139,7 +1383,10 @@ impl Connector {
                     local.update(db, workspace)?;
                     imported = Some(id);
                 }
-                Action::Sync => {
+                Action::Sync { unlock } => {
+                    if unlock && std::mem::take(&mut local.declined) {
+                        local.retry_keys = None;
+                    }
                     drop(local);
                     self.tick(db).await;
                 }
@@ -1149,6 +1396,14 @@ impl Connector {
         view.recovery_key = recovery_key;
         view.backup_unconfirmed = backup_unconfirmed;
         Ok(view)
+    }
+    /// Remember a closed credential prompt for this session.
+    async fn vault_failed(&self, generation: u64, error: &str) {
+        let mut session = self.inner.lock().await;
+        if error == DECLINED && session.generation == generation {
+            session.declined = true;
+            session.issue = Some(DECLINED.into());
+        }
     }
     pub async fn after_save(&self, db: &SqliteDb) {
         let mut session = self.inner.lock().await;
@@ -1166,48 +1421,73 @@ impl Connector {
             }
         }
     }
+    /// Before a run started on this computer. Local work never waits for the
+    /// relay: when it cannot confirm the latest version, the saved version
+    /// runs. Only a conflict that is already known stops the run.
     pub async fn before_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
+        match self.shared_version(db, id).await? {
+            Version::Private => Ok(()),
+            Version::Confirmed(state) | Version::Unconfirmed(state) => settled(&state, id),
+        }
+    }
+    /// Before a run started from a browser. Its user may be looking at a newer
+    /// version than this computer has, so the relay must confirm it first.
+    async fn before_remote_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
+        match self.shared_version(db, id).await? {
+            Version::Private => Ok(()),
+            Version::Confirmed(state) => settled(&state, id),
+            Version::Unconfirmed(_) => Err("Cannot confirm the latest version. Retry or pause sharing to run the saved local version.".into()),
+        }
+    }
+    /// Sync once if this workflow can also be edited on the web.
+    async fn shared_version(&self, db: &SqliteDb, id: &str) -> Result<Version> {
         if origin().is_none() {
-            return Ok(());
+            return Ok(Version::Private);
         }
-        let unavailable="Cannot confirm the latest version. Retry or pause sharing to run the saved local version.";
+        // Another action may hold the session while it waits for something.
+        let session = tokio::time::timeout(Duration::from_secs(1), self.inner.lock()).await;
+        let (state, reachable, failing) = match session {
+            Ok(mut s) => (s.read(db)?, s.active.is_some(), s.failures > 0),
+            Err(_) => (connected::State::load(db)?, false, false),
+        };
+        if state.paused
+            || state.allowed.is_some_and(|a| !a.workflows)
+            || !state
+                .links
+                .iter()
+                .any(|l| l.local_id == id && l.grant.can_edit && !l.suspended)
         {
-            let mut s = tokio::time::timeout(Duration::from_secs(1), self.inner.lock())
-                .await
-                .map_err(|_| unavailable)?;
-            let state = s.read(db)?;
-            if state.paused
-                || state.allowed.is_some_and(|a| !a.workflows)
-                || !state
-                    .links
-                    .iter()
-                    .any(|l| l.local_id == id && l.grant.can_edit && !l.suspended)
-            {
-                return Ok(());
-            }
-            if s.active.is_none() {
-                return Err(unavailable.into());
-            }
+            return Ok(Version::Private);
         }
-        let state = tokio::time::timeout(Duration::from_secs(5), async {
+        if !reachable {
+            return Ok(Version::Unconfirmed(state));
+        }
+        // Do not hold up every run while the relay is known to be away.
+        let limit = Duration::from_secs(if failing { 1 } else { 5 });
+        let synced = tokio::time::timeout(limit, async {
             let _poll = self.poll.lock().await;
             let previous = self.inner.lock().await.read(db)?.last_sync;
             self.poll_once(db).await;
             let state = self.inner.lock().await.read(db)?;
-            if previous == state.last_sync {
-                return Err(unavailable.to_string());
-            }
-            Ok(state)
+            Ok::<_, String>((previous != state.last_sync, state))
         })
-        .await
-        .map_err(|_| unavailable)??;
-        if state.needs_comparison(id) {
-            return Err(
-                "Resolve the conflicting workflow versions in Connected devices before running."
-                    .into(),
-            );
+        .await;
+        match synced {
+            Ok(Ok((true, state))) => Ok(Version::Confirmed(state)),
+            Ok(Ok((false, state))) => Ok(Version::Unconfirmed(state)),
+            Ok(Err(error)) => Err(error),
+            Err(_) => {
+                // The sync stopped halfway. It may have used up a hint, or
+                // have recorded a conflict before it stopped.
+                Ok(Version::Unconfirmed(match self.inner.try_lock() {
+                    Ok(mut session) => {
+                        session.changed = true;
+                        session.read(db)?
+                    }
+                    Err(_) => connected::State::load(db)?,
+                }))
+            }
         }
-        Ok(())
     }
     pub async fn tick(&self, db: &SqliteDb) {
         let Ok(_poll) = self.poll.try_lock() else {
@@ -1286,9 +1566,19 @@ impl Connector {
         let mut local = self.inner.lock().await;
         if local.generation == generation {
             match result {
-                Ok(issue) => local.issue = issue,
+                Ok(issue) => {
+                    local.failures = 0;
+                    local.limited = false;
+                    local.paused_until = None;
+                    local.issue = issue
+                }
                 Err(e) => {
                     local.challenge = None;
+                    local.failures = local.failures.saturating_add(1);
+                    local.limited = e == LIMITED;
+                    local.paused_until = local
+                        .limited
+                        .then(|| std::time::Instant::now() + local.poll_delay());
                     if e == REVOKED {
                         local.stop()
                     }
@@ -1310,9 +1600,12 @@ impl Connector {
             if generation != l.generation {
                 return Ok(None);
             }
+            // A hint that arrives from here on asks for another sync.
+            l.changed = false;
             (l.read(db)?, l.challenge.take())
         };
         let mut issue = None;
+        let mut complete = true;
         if let Some(scope) = data
             .sync_scope()
             .or_else(|| data.browser_id.as_ref().map(|_| Scope::NONE))
@@ -1335,6 +1628,25 @@ impl Connector {
                 if !session.controls_available {
                     session.controls = None;
                 }
+                // Withdrawn access ends now, also when the rest of this sync
+                // fails. The next check continues with what is left.
+                let mut left = session.read(db)?;
+                if restrict(&mut left, policy.allowed) {
+                    left.allowed = Some(policy.allowed);
+                    if !policy.allowed.workflows {
+                        left.pause_checks();
+                    }
+                    if session.update(db, left).is_err() {
+                        session.stop();
+                        return Err(
+                            "Cannot save permission changes. Reconnect after checking storage."
+                                .into(),
+                        );
+                    }
+                    session.changed = true;
+                    self.nudge.notify_one();
+                    return Ok(None);
+                }
             }
             if data.allowed.is_some_and(|prior| !prior.runs) && policy.allowed.runs {
                 for link in &mut data.links {
@@ -1342,13 +1654,7 @@ impl Connector {
                 }
                 data.since = now;
             }
-            if policy.allowed != Scope::ALL {
-                data.workspace_access = None;
-                data.account_access = None;
-            }
-            if !policy.allowed.runs || !policy.allowed.workflows {
-                data.input_access = None;
-            }
+            restrict(&mut data, policy.allowed);
             data.allowed = Some(policy.allowed);
             if !policy.allowed.workflows {
                 data.pause_checks();
@@ -1362,6 +1668,7 @@ impl Connector {
                         return Err(error);
                     }
                     issue = Some(format!("Appearance sync delayed. {error}"));
+                    complete = false;
                 }
             }
         }
@@ -1397,6 +1704,7 @@ impl Connector {
             l.data = Some(data.clone());
             payload = data.outgoing(db, Utc::now().timestamp_millis(), &nonce)?;
         }
+        let basis;
         {
             let mut session = self.inner.lock().await;
             if session.generation != generation {
@@ -1407,11 +1715,14 @@ impl Connector {
                 session.controls = None;
             }
             session.refresh_keys(&data);
+            basis = session.basis(db, &data, &payload)?;
             if let Some(id) = &data.browser_id {
                 payload["browserId"] = json!(id);
                 if session.browser.is_none() {
                     payload["browserLocked"] = json!(true);
-                    issue = Some("Unlock your OS credential store. Browser access retries automatically without changing your permissions.".into());
+                    issue = Some(if session.declined { DECLINED } else {
+                        "Unlock your OS credential store. Browser access retries automatically without changing your permissions."
+                    }.into());
                 }
             }
             if let Some(secret) = session
@@ -1428,7 +1739,9 @@ impl Connector {
                             json!({"version": if multi {2} else {1},"grant":grant,"full":full});
                         if multi && session.roster.is_none() {
                             payload["workspaceLocked"] = json!(true);
-                            issue = Some("Unlock the OS credential store for Full workspace. Browser permissions retry automatically.".into());
+                            issue = Some(if session.declined { DECLINED } else {
+                                "Unlock the OS credential store for Full workspace. Browser permissions retry automatically."
+                            }.into());
                         }
                     }
                     if session.controls.is_none() && !data.starts.is_empty() {
@@ -1453,6 +1766,7 @@ impl Connector {
                     }
                     if let Err(error) = session.reports.attach(db, &data, &mut payload) {
                         issue = Some(error);
+                        complete = false;
                     }
                 }
             }
@@ -1489,9 +1803,15 @@ impl Connector {
         }
         l.data = Some(data);
         l.challenge = Some((nonce, now));
+        l.accepted = complete.then(|| Accepted {
+            basis,
+            at: std::time::Instant::now(),
+            clock: end,
+            random: pace::random(),
+        });
         // A refused outline is a local warning. The sync itself succeeded,
         // so unrelated checks must retain their fresh challenge.
-        Ok(issue)
+        Ok(issue.or_else(|| clock::warning(clock::ahead())))
     }
     async fn sync_appearance(
         &self,
@@ -1559,15 +1879,62 @@ impl Connector {
                 }
             }
             retry = Duration::from_secs(3);
-            self.tick(&db).await;
+            let started = std::time::Instant::now();
+            let clock = Utc::now().timestamp_millis();
+            if self.inner.lock().await.due(&db, started, clock) {
+                self.tick(&db).await;
+            }
             let delay = self.inner.lock().await.poll_delay();
-            tokio::time::sleep(delay).await;
+            tokio::select! {
+                () = tokio::time::sleep(delay) => (),
+                () = self.nudge.notified() => {
+                    tokio::time::sleep(HINT_GAP.saturating_sub(started.elapsed())).await;
+                }
+            }
         }
+    }
+    /// The live socket is open. It has not announced an idle period yet.
+    async fn live_opened(&self, root: &paired::Access) -> Result<()> {
+        let mut session = self.inner.lock().await;
+        root.check(&session)?;
+        session.live = Some(root.grant.clone());
+        session.idle = None;
+        // The relay answers again, so do not wait for the next slow retry.
+        if std::mem::take(&mut session.failures) > 0 {
+            self.nudge.notify_one();
+        }
+        Ok(())
+    }
+    /// The relay sent `sync` or `idle:<seconds>` on the open socket.
+    async fn live_hint(&self, hint: pace::Hint) {
+        let mut session = self.inner.lock().await;
+        match hint {
+            pace::Hint::Sync => session.changed = true,
+            pace::Hint::Idle(period) => {
+                // A hint may have been lost while the socket was closed.
+                session.changed |= session.idle.replace(period).is_none();
+            }
+            pace::Hint::Wake => return,
+        }
+        drop(session);
+        self.nudge.notify_one();
+    }
+    /// Return to the pace without a socket at once. Tells whether it was open.
+    async fn live_closed(&self) -> bool {
+        let mut session = self.inner.lock().await;
+        session.idle = None;
+        let was_open = session.live.take().is_some();
+        drop(session);
+        if was_open {
+            self.nudge.notify_one();
+        }
+        was_open
     }
 }
 
 #[cfg(test)]
 mod tests {
+    pub(super) mod relay;
     use super::*;
     use orchevia_core::db::{NewNodeResult, RunStatus};
 
@@ -1656,6 +2023,94 @@ mod tests {
         local.stop();
         local.data.as_mut().unwrap().paused = true;
         assert!(!local.should_resume(&db));
+    }
+
+    #[test]
+    fn a_closed_credential_prompt_differs_from_a_store_that_is_not_ready() {
+        // The debug forms of dbus-secret-service 4 and security-framework 3.
+        for cause in [
+            "Prompt",
+            "Locked",
+            "Error { code: -128, message: \"User canceled the operation.\" }",
+            "Error { code: -25293 }",
+        ] {
+            assert!(declined_cause(cause), "{cause}");
+        }
+        for cause in [
+            "Unavailable",
+            "NoResult",
+            "Dbus(D-Bus error: The name org.freedesktop.secrets was not provided by any .service files (org.freedesktop.DBus.Error.ServiceUnknown))",
+            "Error { code: -25291, message: \"No keychain is available.\" }",
+            "Error { code: -25308, message: \"User interaction is not allowed.\" }",
+            "Error { code: -1280 }",
+        ] {
+            assert!(!declined_cause(cause), "{cause}");
+        }
+        assert!(!declined(&keyring::Error::NoEntry));
+        assert!(!declined(&keyring::Error::PlatformFailure(
+            "Prompt service failed".into()
+        )));
+    }
+
+    #[tokio::test]
+    async fn a_closed_credential_prompt_waits_for_the_user() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let connector = Connector::default();
+        let secret = reports::generate().unwrap();
+        let state = connected::State {
+            device_id: "pc".into(),
+            browser_id: Some(browser::verification(&secret, "pc").unwrap()),
+            account_access: Some("grant".into()),
+            ..Default::default()
+        };
+        state.save(&db).unwrap();
+        let mut session = connector.inner.lock().await;
+        assert!(session.should_resume(&db));
+        let generation = session.generation;
+        drop(session);
+
+        // A store that is not ready yet is tried again without asking.
+        connector.vault_failed(generation, "Not ready.").await;
+        assert!(connector.inner.lock().await.should_resume(&db));
+        connector.vault_failed(generation, DECLINED).await;
+        assert!(!connector.inner.lock().await.should_resume(&db));
+        connector
+            .act(&db, Action::AutoResume(generation))
+            .await
+            .unwrap();
+        let view = connector.act(&db, Action::Status).await.unwrap();
+        assert!(view.credentials_declined && !view.connected);
+        assert_eq!(view.issue.as_deref(), Some(DECLINED));
+        // Reconnect asks once more. No service is configured in this test.
+        assert!(connector.act(&db, Action::Resume).await.is_err());
+        assert!(connector.inner.lock().await.should_resume(&db));
+
+        // The same holds for the browser and Full workspace keys of a
+        // connected computer.
+        let mut session = connector.inner.lock().await;
+        session.active = Some(Arc::new("token".into()));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        session.browser_load = Some(rx);
+        tx.send(Err(DECLINED.into())).unwrap();
+        session.refresh_keys(&state);
+        assert!(session.declined);
+        assert!(session.browser_load.is_none() && session.roster_load.is_none());
+        session.declined = false;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        session.roster_load = Some(rx);
+        assert!(tx.send(Err(DECLINED.into())).is_ok());
+        session.refresh_keys(&state);
+        assert!(session.declined);
+        assert!(session.browser_load.is_none() && session.roster_load.is_none());
+        drop(session);
+        connector
+            .act(&db, Action::Sync { unlock: true })
+            .await
+            .unwrap();
+        let mut session = connector.inner.lock().await;
+        assert!(!session.declined);
+        session.refresh_keys(&state);
+        assert!(session.browser_load.is_some() && session.roster_load.is_some());
     }
 
     #[tokio::test]
@@ -2167,7 +2622,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let sync = local.act(&db, Action::Sync).await.unwrap();
+        let sync = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
         assert!(sync.issue.is_none(), "{:?}", sync.issue);
         let id = &sync.workspace.links[0].grant.id;
         browser(
@@ -2296,7 +2751,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let paused = local.act(&db, Action::Sync).await.unwrap();
+        let paused = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
         assert!(!paused.workspace.allowed.unwrap().workflows);
         permissions(restricted, original)
             .send()
@@ -2304,7 +2759,7 @@ mod tests {
             .unwrap()
             .error_for_status()
             .unwrap();
-        let resumed = local.act(&db, Action::Sync).await.unwrap();
+        let resumed = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
         assert!(resumed.workspace.allowed.unwrap().workflows);
         let after: Value = read_json(browser("workspace", None).send().await.unwrap())
             .await
@@ -2326,7 +2781,7 @@ mod tests {
         .unwrap();
         assert!(!local.view(&db, None).await.unwrap().connected);
         local.inner.lock().await.active = Some(key.clone());
-        let view = local.act(&db, Action::Sync).await.unwrap();
+        let view = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
         let _: Value = post(&key, "disconnect", json!({"v":1})).await.unwrap();
         assert!(view.workspace.links[0].conflict);
         let draft = view

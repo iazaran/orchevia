@@ -48,6 +48,35 @@ it('keeps the generator heading, close and submit controls outside the request s
   expect(input).toHaveFocus();
 });
 
+it('waits for the first look at the installed tools before generating', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const generate = vi.spyOn(backend, 'generateWorkflow');
+  const create = vi.spyOn(backend, 'saveAgentProfile');
+  const before = useAppStore.getState();
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [],
+    tools: [],
+    toolsChecked: false,
+    overlayRunId: null,
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
+  expect(dialog.getByText('Checking which AI tools are installed…')).toBeVisible();
+  expect(dialog.queryByText('AI tool not found.')).toBeNull();
+  expect(dialog.getByRole('button', { name: '✦ Generate' })).toBeDisabled();
+  // Finding none ends the wait and explains what is missing.
+  act(() => useAppStore.setState({ toolsChecked: true }));
+  expect(dialog.queryByText('Checking which AI tools are installed…')).toBeNull();
+  expect(generate).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  act(() => useAppStore.setState({ tools: before.tools }));
+});
+
 it('binds newly created role profiles before accepting a generated workflow', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
@@ -693,6 +722,46 @@ it('offers both versions when a workflow was also saved somewhere else', async (
   const names = (await backend.listWorkflows()).map((w) => w.name);
   expect(names).toContain('Edited here (copy)');
   expect(names).toContain('Saved elsewhere');
+});
+
+it('asks what to do when the workflow changed while its JSON was open', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Opened'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    workflowSaveStates: {},
+    uiNotices: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
+  const editor = screen.getByLabelText<HTMLTextAreaElement>('Workflow JSON');
+  await waitFor(() => expect(editor.value).toContain('Opened'));
+  const newer = await backend.saveWorkflow({
+    ...stored.definition,
+    name: 'Saved elsewhere',
+  });
+  act(() => useAppStore.setState({ workflows: [newer] }));
+  const text = editor.value.replace('Opened', 'Edited as JSON');
+  await user.clear(editor);
+  await user.paste(text);
+  await user.click(screen.getByRole('button', { name: 'Save JSON' }));
+  const copy = await screen.findByRole('button', { name: 'Keep mine as a copy' });
+  expect(screen.queryByLabelText('Workflow JSON')).toBeNull();
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Saved elsewhere');
+  await user.click(copy);
+  await waitFor(async () =>
+    expect((await backend.listWorkflows()).map((w) => w.name)).toContain(
+      'Edited as JSON (copy)',
+    ),
+  );
 });
 
 it('flushes an editor draft before saving it as a template', async () => {

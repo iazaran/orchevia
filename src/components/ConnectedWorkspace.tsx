@@ -31,8 +31,14 @@ function connectionLabel(view: WorkspaceView, delayed: boolean): string {
   return view.issue ? 'Check sync' : 'Connected';
 }
 
+/** An unchanged computer stays in sync without sending anything. */
+function inSyncAt(view: WorkspaceView): number | null {
+  const { lastSync } = view.workspace;
+  return lastSync === null ? null : Math.max(lastSync, view.upToDateAt ?? 0);
+}
+
 function syncDelayed(view: WorkspaceView | null, now: number): boolean {
-  const last = view?.workspace.lastSync;
+  const last = view && inSyncAt(view);
   return (
     !!view?.connected &&
     view.endpoint !== 'simulation' &&
@@ -42,7 +48,7 @@ function syncDelayed(view: WorkspaceView | null, now: number): boolean {
 }
 
 function showConnection(view: WorkspaceView): void {
-  const { deviceId, account, lastSync, applied } = view.workspace;
+  const { deviceId, account, applied } = view.workspace;
   const store = useAppStore.getState();
   if (applied && store.workspaceSummary?.applied !== applied) {
     void store
@@ -82,7 +88,7 @@ function showConnection(view: WorkspaceView): void {
                 : status === 'Paused'
                   ? 'Sync paused'
                   : status,
-            lastSync: deviceId ? lastSync : null,
+            lastSync: deviceId ? inSyncAt(view) : null,
             appearance:
               view.connected &&
               view.workspace.allowed?.preferences &&
@@ -444,6 +450,8 @@ function progressHint(view: WorkspaceView, delayed: boolean): string {
   );
   if (view.workspace.allowed?.runs === false)
     return 'Run updates paused. Resume in Connected devices on the web.';
+  if (!view.connected && !view.workspace.paused && view.credentialsDeclined)
+    return 'Not connected. Choose Reconnect and unlock the credential store. Local work continues.';
   if (!watched)
     return 'Run progress is off. Choose Share progress for a workflow before starting a run.';
   if (!view.connected && !view.workspace.paused)
@@ -860,6 +868,7 @@ function LocalWorkspace(): React.JSX.Element {
     </button>
   );
   const delayed = syncDelayed(view, checkedAt);
+  const lastSync = view && inSyncAt(view);
   const warning = linked && (!view?.connected || !!view.issue || delayed);
   const prior = data?.links.find((l) => l.localId === workflowId);
   const eligibleLinks =
@@ -1003,7 +1012,9 @@ function LocalWorkspace(): React.JSX.Element {
   };
   const changeAccess = async (action: WorkspaceAction): Promise<void> => {
     const updated = await run(action);
-    if (updated?.connected) await run({ type: 'sync' });
+    // Granting access needs its key. Other changes do not ask for one again.
+    const unlock = 'enabled' in action && action.enabled;
+    if (updated?.connected) await run({ type: 'sync', unlock });
   };
   const configure = async (): Promise<void> => {
     const next = choices ?? (linked ? (data.automatic ?? manual) : everything);
@@ -1254,7 +1265,11 @@ function LocalWorkspace(): React.JSX.Element {
                 Confirm pairing
               </button>
             ) : (
-              <button className="btn" disabled={busy} onClick={send({ type: 'sync' })}>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={send({ type: 'sync', unlock: true })}
+              >
                 {simulation ? 'Simulate entering code' : 'Check pairing'}
               </button>
             )}
@@ -1275,10 +1290,10 @@ function LocalWorkspace(): React.JSX.Element {
             <div className="workspace-identity">
               <p className="workspace-account">
                 <bdi>{data.account}</bdi>
-                {data.lastSync !== null ? (
-                  <span title={new Date(data.lastSync).toISOString()}>
+                {lastSync !== null ? (
+                  <span title={new Date(lastSync).toISOString()}>
                     {' '}
-                    · Last sync {formatTime(new Date(data.lastSync).toISOString())}
+                    · Last sync {formatTime(new Date(lastSync).toISOString())}
                   </span>
                 ) : (
                   ' · No sync yet'
@@ -1299,8 +1314,21 @@ function LocalWorkspace(): React.JSX.Element {
                 </button>
               )}
               {view.connected && (
-                <button className="btn" disabled={busy} onClick={send({ type: 'sync' })}>
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={send({ type: 'sync', unlock: true })}
+                >
                   Sync now
+                </button>
+              )}
+              {!view.connected && !data.paused && view.credentialsDeclined && (
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={send({ type: 'resume' })}
+                >
+                  Reconnect
                 </button>
               )}
               <button

@@ -477,6 +477,18 @@ export function previewDataUrl(preview: RunFilePreview): string | null {
   return `data:${preview.mime};base64,${preview.base64}`;
 }
 
+/**
+ * A PDF's bytes for a `blob:` URL. The content policy refuses `data:` documents,
+ * because any markup could carry one. Only the app's own code can make a blob,
+ * and the fixed type keeps the bytes from being read as a web page.
+ */
+export function pdfBlob(base64: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
 const FOLDER_NAME_MAX = 80;
 const ID_SUFFIX_CHARS = 6;
 

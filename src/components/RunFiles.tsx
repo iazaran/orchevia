@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import { confirmDialog } from './ConfirmDialog';
 import { errorMessage } from '../lib/errors';
@@ -11,6 +11,7 @@ import { formatTime } from '../lib/time';
 import {
   canOpenFile,
   formatBytes,
+  pdfBlob,
   previewDataUrl,
   type RunFile,
   type RunFileKind,
@@ -513,6 +514,27 @@ function RunFileDialog({
   );
 }
 
+function PdfPreview({ base64 }: { base64: string }): React.JSX.Element {
+  // The blob lives as long as the element that shows it.
+  const show = useCallback(
+    (element: HTMLObjectElement) => {
+      const url = URL.createObjectURL(pdfBlob(base64));
+      // In this order: a type without data makes WebKit request the page itself.
+      element.data = url;
+      element.type = 'application/pdf';
+      return () => {
+        URL.revokeObjectURL(url);
+      };
+    },
+    [base64],
+  );
+  return (
+    <object ref={show} className="run-file-pdf">
+      <p className="field-hint">This PDF cannot show here. Open it instead.</p>
+    </object>
+  );
+}
+
 function PreviewBody({
   preview,
   url,
@@ -537,12 +559,8 @@ function PreviewBody({
         </video>
       );
     if (preview.kind === 'audio') return <audio src={url} controls preload="metadata" />;
-    if (preview.kind === 'pdf')
-      return (
-        <object className="run-file-pdf" data={url} type="application/pdf">
-          <p className="field-hint">This PDF cannot show here. Open it instead.</p>
-        </object>
-      );
+    if (preview.kind === 'pdf' && preview.base64 !== undefined)
+      return <PdfPreview base64={preview.base64} />;
   }
   if (preview.text !== undefined) {
     return (

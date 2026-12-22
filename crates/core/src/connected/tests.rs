@@ -1469,6 +1469,18 @@ fn live_names_survive_layout_changes_but_never_relabel_an_older_run() {
 }
 
 #[test]
+fn a_copy_keeps_the_mark_of_labels_from_the_web() {
+    let (db, state, _, _) = ready();
+    let online = state.import(&db, &state.drafts[0]).unwrap();
+    let marked = |id: &str| db.get_setting(&display_key(id)).unwrap();
+    copy_display(&db, &online, "copy").unwrap();
+    assert!(marked("copy").is_some());
+    assert_eq!(marked("copy"), marked(&online));
+    copy_display(&db, "local only", "other").unwrap();
+    assert_eq!(marked("other"), None);
+}
+
+#[test]
 fn synced_labels_cannot_become_instructions_in_a_later_runs_memory() {
     let (db, mut state, w) = synced_flow();
     let mut next = state.drafts[0].clone();

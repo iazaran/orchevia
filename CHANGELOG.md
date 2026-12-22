@@ -18,18 +18,44 @@ All notable changes are recorded here, following
   clocks change, a time that does not exist that day runs at the first valid
   moment after it, and a time that exists twice runs once.
 
+## [1.0.3] - 2026-12-22
+
 ### Fixed
 
 - Check for updates again from the installed app. Versions 1.0.0 to 1.0.2
   could not reach GitHub, so they never offered a newer version. Install this
   release by hand or with apt once; later ones are offered in the app.
+- Show PDF previews in a run's Files panel. The app's content policy blocked
+  every one of them.
+- Run a synced workflow from the desktop when the workspace service cannot be
+  reached or access was revoked. A known conflict between versions still has to
+  be resolved first.
+- Contact the workspace service far less often with **Full workspace** while
+  nothing changes. Changes and requests from the web still arrive within
+  seconds. Workflows that allow remote checks or starts keep the usual pace.
+  When the service or the network is down, the desktop retries less often and
+  reuses its connection. A single browser without a live connection may wait up
+  to 15 seconds for its first answer after a quiet period.
+- End browser access that you withdraw on the web at once, also when the rest of
+  that sync fails.
+- Confirm the latest version before a browser starts a schedule with **Run now**,
+  as for other starts from a browser.
+- Do not reopen the credential store's password prompt after you close it. The
+  desktop works locally and asks again when you choose **Reconnect** or
+  **Sync now**.
+- Say when a wrong clock on this computer or in the browser is the reason that
+  pairing, a secure connection or a request from the browser fails.
+- Stop asking repeatedly about a new browser that this computer cannot add.
 - Open the workspace without waiting for the tool and GitHub sign-in checks.
   They finish in the background.
 - Offer **Use newer version** and **Keep mine as a copy** when a workflow was
-  also saved somewhere else. Retry save could never succeed there.
+  also saved somewhere else. Retry save could never succeed there. This includes
+  a workflow that changed while you edited its JSON.
 - Codex steps that lose the connection and recover no longer count as failed. A
   failed Codex turn now follows the step's failure route instead of stopping
   the run.
+- Wait for the first look at the installed AI tools before generating a workflow,
+  instead of reporting them as missing.
 - Keep the question settings of generated workflows. Settings that a draft
   asks for and Orchevia does not support are listed in the preview.
 - Refine keeps a step's memory and publishing settings, and no longer reports a
@@ -2082,7 +2108,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/iazaran/orchevia/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/iazaran/orchevia/compare/v1.0.0...v1.0.2
 [1.0.0]: https://github.com/iazaran/orchevia/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/iazaran/orchevia/compare/v0.7.6...v0.8.0

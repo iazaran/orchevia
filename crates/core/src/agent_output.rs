@@ -510,13 +510,12 @@ impl AgentOutput {
         }
         self.flush_counts();
         // An error that ends the output without a turn is Codex's own
-        // answer. Only its reconnect notice can mean a cut-off stream.
-        if self.codex_notice
-            && !self
-                .error
-                .as_deref()
-                .is_some_and(|e| e.starts_with("Reconnecting"))
-        {
+        // answer. Only a notice that it tries again can mean a cut-off stream.
+        let trying_again = self.error.as_deref().is_some_and(|error| {
+            let error = error.to_ascii_lowercase();
+            error.contains("reconnecting") || error.contains("retrying")
+        });
+        if self.codex_notice && !trying_again {
             self.complete = true;
         }
         if !self.complete {
@@ -1080,8 +1079,12 @@ impl AgentOutput {
                 // failed result, which a failure route may handle. A stream
                 // that just stops stays incomplete.
                 if self.adapter == AdapterKind::Codex {
-                    self.complete |= kind == "turn.failed";
-                    self.codex_notice |= self.error.is_none();
+                    if kind == "turn.failed" {
+                        self.complete = true;
+                        self.codex_notice = false;
+                    } else {
+                        self.codex_notice |= self.error.is_none();
+                    }
                 }
                 self.error = Some(
                     value
@@ -1467,9 +1470,18 @@ mod tests {
         let refused = read(&[r#"{"type":"error","message":"unknown model"}"#]);
         assert!(!refused.success() && !refused.incomplete);
 
+        // Nothing after a failed turn makes it look finished or cut off.
+        let late = read(&[retry, failed, retry]);
+        assert!(!late.success() && !late.incomplete);
+        let again = read(&[failed, answer, finished]);
+        assert!(!again.success() && !again.incomplete);
+
         // The stream stopped while Codex was still trying.
-        let cut = read(&[answer, retry]);
-        assert!(!cut.success() && cut.incomplete);
+        let stream = r#"{"type":"error","message":"stream error: timed out; retrying 1/5"}"#;
+        for notice in [retry, stream] {
+            let cut = read(&[answer, notice]);
+            assert!(!cut.success() && cut.incomplete);
+        }
 
         // A finished turn does not hide damaged output.
         let damaged = read(&["{not json", answer, finished]);

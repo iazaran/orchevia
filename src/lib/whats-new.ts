@@ -19,13 +19,20 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.0.2',
+  version: '1.0.3',
   items: [
     {
-      id: 'compact-workflows',
+      id: 'updates-again',
+      icon: 'sparkle',
+      title: 'Updates arrive in the app again',
+      text: 'Versions 1.0.0 to 1.0.2 could not check for updates. From this version on, new releases are offered here.',
+      action: { label: 'Open Settings', view: 'settings' },
+    },
+    {
+      id: 'save-conflicts',
       icon: 'workflows',
-      title: 'Find a step in a long workflow',
-      text: 'In a narrow window or on your phone, open Steps to jump to any part of the graph. Select a step on the graph to see its details.',
+      title: 'Keep both versions of a workflow',
+      text: 'When a workflow was also saved in a browser or another window, use the newer version or keep yours as a copy.',
       action: { label: 'Open Workflows', view: 'workflows' },
     },
   ],

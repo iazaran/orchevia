@@ -47,7 +47,13 @@ pub(super) async fn dispatch(
         "list_workflows" => encode(commands::list_workflows(state)?),
         "get_workflow" => encode(commands::get_workflow(state, arg!("id"))?),
         "save_workflow" => encode(
-            commands::save_workflow(state, arg!("workflow"), arg!("expectedUpdatedAt")).await?,
+            commands::save_workflow(
+                state,
+                arg!("workflow"),
+                arg!("expectedUpdatedAt"),
+                arg!("copyOf"),
+            )
+            .await?,
         ),
         "delete_workflow" => encode(commands::delete_workflow(state, arg!("id")).await?),
         "validate_workflow_cmd" => encode(commands::validate_workflow_cmd(arg!("workflow"))?),
