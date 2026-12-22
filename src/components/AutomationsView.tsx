@@ -13,9 +13,14 @@ import {
   oneTimeCompleted,
   oneTimeSpent,
   newScheduleId,
+  normalizeKind,
   toLocalInputValue,
   validateWatcher,
+  minWatcherInterval,
+  recordsFirst,
+  WATCHER_KINDS,
   watcherNextCheck,
+  workflowConsumesInput,
   workflowConsumesPrNumber,
   type NotificationPrefs,
   type RiskCategory,
@@ -24,8 +29,11 @@ import {
   type Watcher,
   type WeekdayDto,
 } from '../lib/scheduler';
+import { validTimezone, weekDays } from '../lib/schedule-times';
 import { formatTime } from '../lib/time';
+import { timeZoneLabel } from '../lib/time-zones';
 import { DirPicker } from './DirPicker';
+import { TimeZoneField } from './TimeZoneField';
 import { confirmDialog } from './ConfirmDialog';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
@@ -61,7 +69,7 @@ function emptySchedule(workflowId: string): Schedule {
 function emptyWatcher(workflowId: string): Watcher {
   return {
     id: newScheduleId('watch'),
-    name: 'Review requests',
+    name: WATCHER_NAMES.reviewRequested,
     workflowId,
     kind: 'reviewRequested',
     repoDir: '',
@@ -204,7 +212,9 @@ export function AutomationsView(): React.JSX.Element {
         setEditingWatcher(null);
         setMessage(
           watcher.enabled
-            ? `Saved watcher '${watcher.name}'. An eligible check is queued now; unchanged revisions stay quiet.`
+            ? recordsFirst(watcher.kind)
+              ? `Saved watcher '${watcher.name}'. A new watcher first records what is already there.`
+              : `Saved watcher '${watcher.name}'. An eligible check is queued now; unchanged revisions stay quiet.`
             : `Saved watcher '${watcher.name}' (disabled).`,
         );
         reload();
@@ -270,8 +280,10 @@ export function AutomationsView(): React.JSX.Element {
       .then(() => {
         setMessage(
           enabled
-            ? `Resumed watcher '${watcher.name}'. An eligible check is queued now.`
-            : `Paused watcher '${watcher.name}'. It won't check GitHub until you resume it.`,
+            ? recordsFirst(watcher.kind)
+              ? `Resumed watcher '${watcher.name}'. What changed while it was paused does not start a run.`
+              : `Resumed watcher '${watcher.name}'. An eligible check is queued now.`
+            : `Paused watcher '${watcher.name}'. It won't check anything until you resume it.`,
         );
         reload();
       })
@@ -527,10 +539,7 @@ export function AutomationsView(): React.JSX.Element {
         {watchers.length === 0 && (
           <div className="empty-state">
             <h2>No watchers yet</h2>
-            <p>
-              Watchers poll GitHub for review requests, PR updates, or feedback — and run
-              a workflow only for new revisions (SHA-tracked, own comments ignored).
-            </p>
+            <p>{WATCHERS_HINT}</p>
             <button
               className="btn btn-primary"
               disabled={defaultWorkflow === ''}
@@ -548,10 +557,7 @@ export function AutomationsView(): React.JSX.Element {
           </div>
         )}
         {watchers.length > 0 && (
-          <p className="field-hint section-hint">
-            Watchers poll GitHub for review requests, PR updates, or feedback — and run a
-            workflow only for new revisions (SHA-tracked, own comments ignored).
-          </p>
+          <p className="field-hint section-hint">{WATCHERS_HINT}</p>
         )}
         <div className="tool-grid">
           {watchers.map((w) => (
@@ -605,19 +611,41 @@ export function AutomationsView(): React.JSX.Element {
               <dl className="profile-facts">
                 <div>
                   <dt>Kind</dt>
-                  <dd>{w.kind}</dd>
+                  <dd title={WATCHER_KINDS[w.kind]}>{WATCHER_NAMES[w.kind]}</dd>
                 </div>
                 <div>
-                  <dt>Poll every</dt>
-                  <dd>{Math.round(w.checkIntervalSecs / 60)} min</dd>
+                  <dt>Check every</dt>
+                  <dd>
+                    {w.checkIntervalSecs % 60 !== 0 && w.checkIntervalSecs < 600
+                      ? `${String(w.checkIntervalSecs)} s`
+                      : `${String(Math.round(w.checkIntervalSecs / 60))} min`}
+                  </dd>
                 </div>
                 <div>
-                  <dt>Repo</dt>
+                  <dt>{w.kind === 'folderChanged' ? 'Folder' : 'Repo'}</dt>
                   <dd title={w.repoDir}>
                     {w.repoDir}
                     {w.prNumber !== undefined ? ` #${String(w.prNumber)}` : ''}
                   </dd>
                 </div>
+                {w.kind === 'checksFailed' && (
+                  <div>
+                    <dt>Checks of</dt>
+                    <dd title={w.branch}>{w.branch ?? 'Your open PRs'}</dd>
+                  </div>
+                )}
+                {w.label !== undefined && (
+                  <div>
+                    <dt>Label</dt>
+                    <dd title={w.label}>{w.label}</dd>
+                  </div>
+                )}
+                {w.pattern !== undefined && (
+                  <div>
+                    <dt>File names</dt>
+                    <dd title={w.pattern}>{w.pattern}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>Next check</dt>
                   <dd title={current ? watcherNextCheck(w) : undefined}>
@@ -783,6 +811,8 @@ function ScheduleCard({
   const toggleId = useId();
   const detailsId = useId();
   const current = useAppStore((state) => state.automationsCurrent);
+  const zone = s.timezone.trim().toLowerCase();
+  const when = `${describeScheduleKind(s.kind)} (${zone === 'local' ? zone : timeZoneLabel(zone === 'utc' ? zone : s.timezone)})`;
   return (
     <div className="automation-pair">
       <div
@@ -832,9 +862,7 @@ function ScheduleCard({
         <dl className="profile-facts">
           <div>
             <dt>Schedule</dt>
-            <dd title={`${describeScheduleKind(s.kind)} (${s.timezone})`}>
-              {describeScheduleKind(s.kind)} ({s.timezone})
-            </dd>
+            <dd title={when}>{when}</dd>
           </div>
           <div>
             <dt>Next run</dt>
@@ -897,13 +925,6 @@ function ScheduleCard({
       )}
     </div>
   );
-}
-
-const TIMEZONES = ['local', 'utc', '+01:00', '+02:00', '+04:00', '-05:00', '-08:00'];
-
-/** Offered zones, plus a stored offset that is not in the short list. */
-function timezoneOptions(current: string): string[] {
-  return TIMEZONES.includes(current) ? TIMEZONES : [...TIMEZONES, current];
 }
 
 function AutomationInputs({
@@ -996,7 +1017,12 @@ function ScheduleEditor({
       .then((slots) => {
         // In local time, as the schedule card shows it (the core answers in UTC).
         setPreview(
-          slots.length === 0 ? 'No upcoming slots.' : slots.map(formatTime).join('\n'),
+          slots.length === 0
+            ? 'No upcoming slots.'
+            : [
+                ...slots.map(formatTime),
+                ...(form.timezone === 'local' ? [] : ['Shown in your own time.']),
+              ].join('\n'),
         );
       })
       .catch((err: unknown) => {
@@ -1050,27 +1076,15 @@ function ScheduleEditor({
       )}
       <KindEditor kind={form.kind} onChange={updateKind} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-        <div className="field">
-          <label className="field-label" htmlFor="sched-tz">
-            Timezone
-          </label>
-          <select
-            id="sched-tz"
-            className="input"
-            value={form.timezone}
-            onChange={(e) => {
-              // Slots shown for the old timezone no longer apply.
-              set({ timezone: e.target.value });
-              setPreview(null);
-            }}
-          >
-            {timezoneOptions(form.timezone).map((zone) => (
-              <option key={zone} value={zone}>
-                {zone === 'local' ? 'local (system time)' : zone}
-              </option>
-            ))}
-          </select>
-        </div>
+        <TimeZoneField
+          id="sched-tz"
+          value={form.timezone}
+          onChange={(timezone) => {
+            // Slots shown for the old time zone no longer apply.
+            set({ timezone });
+            setPreview(null);
+          }}
+        />
         <div className="field">
           <label className="field-label" htmlFor="sched-missed">
             If a run is missed
@@ -1222,32 +1236,16 @@ function KindEditor({
       )}
       {kind.kind === 'weekly' && (
         <>
-          <select
-            className="input"
-            value={kind.weekday}
-            aria-label="Weekday"
-            onChange={(e) => {
-              onChange({
-                kind: 'weekly',
-                weekday: e.target.value as WeekdayDto,
-                hour: kind.hour,
-                minute: kind.minute,
-              });
+          <WeekdayPicker
+            days={weekDays(kind)}
+            onChange={(weekdays) => {
+              onChange(normalizeKind({ ...kind, weekdays }));
             }}
-            style={{ marginBottom: 8 }}
-          >
-            {WEEKDAYS.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
+          />
           <TimeFields
             hour={kind.hour}
             minute={kind.minute}
-            onChange={(hour, minute) =>
-              onChange({ kind: 'weekly', weekday: kind.weekday, hour, minute })
-            }
+            onChange={(hour, minute) => onChange({ ...kind, hour, minute })}
           />
         </>
       )}
@@ -1262,6 +1260,51 @@ function KindEditor({
           />
         </label>
       )}
+    </div>
+  );
+}
+
+const DAY_NAMES: Record<WeekdayDto, string> = {
+  mon: 'Monday',
+  tue: 'Tuesday',
+  wed: 'Wednesday',
+  thu: 'Thursday',
+  fri: 'Friday',
+  sat: 'Saturday',
+  sun: 'Sunday',
+};
+
+/** Any set of weekdays, one at least: the last chosen day stays on. */
+function WeekdayPicker({
+  days,
+  onChange,
+}: {
+  days: WeekdayDto[];
+  onChange: (days: WeekdayDto[]) => void;
+}): React.JSX.Element {
+  return (
+    <div className="chip-toggles weekday-picker" role="group" aria-label="Days">
+      {WEEKDAYS.map((day) => {
+        const chosen = days.includes(day);
+        const last = chosen && days.length === 1;
+        return (
+          <button
+            key={day}
+            type="button"
+            className="chip-toggle"
+            aria-label={DAY_NAMES[day]}
+            aria-pressed={chosen}
+            aria-disabled={last}
+            title={last ? 'Pick another day first. One day is needed.' : DAY_NAMES[day]}
+            onClick={() => {
+              if (last) return;
+              onChange(chosen ? days.filter((d) => d !== day) : [...days, day]);
+            }}
+          >
+            {DAY_NAMES[day].slice(0, 3)}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1303,6 +1346,111 @@ function TimeFields({
   );
 }
 
+const WATCHERS_HINT =
+  'Watchers look at GitHub or at a folder on this computer from time to time and run a workflow when something is new: a review request, a PR update, feedback, failed checks, an issue, or files.';
+
+/** Suggested names for a new watcher; the card shows them as its kind. */
+const WATCHER_NAMES: Record<Watcher['kind'], string> = {
+  reviewRequested: 'Review requests',
+  prUpdated: 'PR updates',
+  feedback: 'PR feedback',
+  checksFailed: 'Failed checks',
+  newIssue: 'New issues',
+  folderChanged: 'New files',
+};
+
+/** The optional detail of the newer kinds, next to the trigger. */
+const WATCHER_DETAILS: Partial<
+  Record<
+    Watcher['kind'],
+    { field: 'branch' | 'label' | 'pattern'; label: string; placeholder: string }
+  >
+> = {
+  checksFailed: {
+    field: 'branch',
+    label: 'Branch (optional)',
+    placeholder: 'blank = your open PRs',
+  },
+  newIssue: {
+    field: 'label',
+    label: 'Label (optional)',
+    placeholder: 'blank = every new issue',
+  },
+  folderChanged: {
+    field: 'pattern',
+    label: 'File names (optional)',
+    placeholder: 'e.g. *.pdf, *.docx',
+  },
+};
+
+/** When this watcher starts a run and what the run gets. */
+function WatcherHint({
+  form,
+  workflow,
+}: {
+  form: Watcher;
+  workflow: Workflow | undefined;
+}): React.JSX.Element {
+  if (!recordsFirst(form.kind))
+    return (
+      <p className="field-hint">
+        {form.kind !== 'reviewRequested' ||
+        (workflow !== undefined && workflowConsumesPrNumber(workflow))
+          ? 'Each eligible PR revision starts a distinct run, within the shared two-run limit.'
+          : 'This workflow does not consume prNumber: requested reviews start one repository scan for the batch.'}{' '}
+        Enabling queues a check immediately. Later checks use the interval after the last
+        check, including quiet checks; they do not align to wall-clock quarter-hours.
+      </p>
+    );
+  const what =
+    form.kind === 'checksFailed' ? (
+      <>
+        Starts one run for each commit whose checks fail, once the other checks are done.
+        After three runs without passing checks it waits until they pass. The run gets{' '}
+        <code>branch</code>, <code>headSha</code> and <code>failedCount</code>
+        {(form.branch ?? '').trim() === '' && (
+          <>
+            , and <code>prNumber</code> of your PR
+          </>
+        )}
+        .
+      </>
+    ) : form.kind === 'newIssue' ? (
+      <>
+        Starts one run for each new issue, one after the other. The run gets{' '}
+        <code>issueNumber</code> and <code>issueUrl</code>.
+      </>
+    ) : workflow !== undefined && workflowConsumesInput(workflow, 'filePath') ? (
+      <>
+        Starts one run for each file, one after the other, with its path in{' '}
+        <code>filePath</code>.
+      </>
+    ) : (
+      <>
+        Starts one run for all files found together, with their paths in{' '}
+        <code>filePaths</code>. For one run for each file, use{' '}
+        <code>{'{{input.filePath}}'}</code> in a step.
+      </>
+    );
+  return (
+    <>
+      <p className="field-hint">
+        {what} To use these details, give the workflow inputs with the same names.
+      </p>
+      {form.kind === 'folderChanged' && (
+        <p className="field-hint">
+          A file counts when it stays the same for one check. Hidden files, unfinished
+          downloads and tool folders such as node_modules are left out. Files that change
+          while the workflow is working do not start another run.
+        </p>
+      )}
+      <p className="field-hint">
+        The first check comes right after enabling and only records what is already there.
+      </p>
+    </>
+  );
+}
+
 function WatcherEditor({
   initial,
   onCancel,
@@ -1317,6 +1465,20 @@ function WatcherEditor({
   const set = (patch: Partial<Watcher>): void => {
     setForm((f) => ({ ...f, ...patch }));
   };
+  const changeKind = (kind: Watcher['kind']): void => {
+    // A folder can be checked far more often than GitHub.
+    const checkIntervalSecs =
+      kind === 'folderChanged'
+        ? Math.min(form.checkIntervalSecs, 60)
+        : form.checkIntervalSecs < minWatcherInterval(kind)
+          ? 900
+          : form.checkIntervalSecs;
+    // A name the person did not change follows the trigger.
+    const untouched = Object.values(WATCHER_NAMES).includes(form.name);
+    const name = untouched ? WATCHER_NAMES[kind] : form.name;
+    set({ kind, checkIntervalSecs, name });
+  };
+  const detail = WATCHER_DETAILS[form.kind];
   const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
   const errors = validateWatcherForm(form, workflow !== undefined);
   const scopeKey =
@@ -1394,47 +1556,69 @@ function WatcherEditor({
             id="watch-kind"
             className="input"
             value={form.kind}
-            onChange={(e) => set({ kind: e.target.value as Watcher['kind'] })}
+            onChange={(e) => changeKind(e.target.value as Watcher['kind'])}
           >
-            <option value="reviewRequested">GitHub review requested</option>
-            <option value="prUpdated">GitHub PR updated</option>
-            <option value="feedback">Check / review feedback</option>
+            {Object.entries(WATCHER_KINDS).map(([kind, label]) => (
+              <option key={kind} value={kind}>
+                {label}
+              </option>
+            ))}
           </select>
         </div>
-        <div className="field">
-          <label className="field-label" htmlFor="watch-pr">
-            PR number (for PR scopes)
-          </label>
-          <input
-            id="watch-pr"
-            className="input"
-            type="number"
-            placeholder="blank = all requested reviews"
-            value={form.prNumber ?? ''}
-            onChange={(e) => {
-              set({
-                prNumber: e.target.value === '' ? undefined : Number(e.target.value),
-              });
-            }}
-          />
-        </div>
+        {detail === undefined ? (
+          <div className="field">
+            <label className="field-label" htmlFor="watch-pr">
+              PR number (for PR scopes)
+            </label>
+            <input
+              id="watch-pr"
+              className="input"
+              type="number"
+              placeholder="blank = all requested reviews"
+              value={form.prNumber ?? ''}
+              onChange={(e) => {
+                set({
+                  prNumber: e.target.value === '' ? undefined : Number(e.target.value),
+                });
+              }}
+            />
+          </div>
+        ) : (
+          <div className="field">
+            <label className="field-label" htmlFor="watch-detail">
+              {detail.label}
+            </label>
+            <input
+              id="watch-detail"
+              className="input"
+              placeholder={detail.placeholder}
+              value={form[detail.field] ?? ''}
+              onChange={(e) => set({ [detail.field]: e.target.value })}
+            />
+          </div>
+        )}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <DirPicker
           id="watch-dir"
-          label="Repository directory"
+          label={
+            form.kind === 'folderChanged' ? 'Folder to watch' : 'Repository directory'
+          }
+          placeholder={
+            form.kind === 'folderChanged' ? '/path/to/folder' : '/path/to/repo'
+          }
           value={form.repoDir}
           onChange={(repoDir) => set({ repoDir })}
         />
         <div className="field">
           <label className="field-label" htmlFor="watch-interval">
-            Check every (seconds, ≥300)
+            Check every (seconds, ≥{minWatcherInterval(form.kind)})
           </label>
           <input
             id="watch-interval"
             className="input"
             type="number"
-            min={300}
+            min={minWatcherInterval(form.kind)}
             max={2592000}
             value={form.checkIntervalSecs}
             onChange={(e) => set({ checkIntervalSecs: Number(e.target.value) })}
@@ -1459,17 +1643,11 @@ function WatcherEditor({
           checked={form.enabled}
           onChange={(e) => set({ enabled: e.target.checked })}
         />
-        Enabled (enabling runs the workflow for new revisions — review write actions
-        first)
+        {recordsFirst(form.kind)
+          ? 'Enabled (the workflow then runs on its own — review write actions first)'
+          : 'Enabled (enabling runs the workflow for new revisions — review write actions first)'}
       </label>
-      <p className="field-hint">
-        {form.kind !== 'reviewRequested' ||
-        (workflow !== undefined && workflowConsumesPrNumber(workflow))
-          ? 'Each eligible PR revision starts a distinct run, within the shared two-run limit.'
-          : 'This workflow does not consume prNumber: requested reviews start one repository scan for the batch.'}{' '}
-        Enabling queues a check immediately. Later checks use the interval after the last
-        check, including quiet checks; they do not align to wall-clock quarter-hours.
-      </p>
+      <WatcherHint form={form} workflow={workflow} />
     </div>
   );
   return (
@@ -1498,7 +1676,9 @@ function validateWatcherForm(form: Watcher, hasWorkflows: boolean): string[] {
   if (!hasWorkflows || form.workflowId.trim() === '')
     return ['Pick the workflow this watcher runs.'];
   if (form.repoDir.trim() === '')
-    return ['Repository directory is required (Browse… or type it).'];
+    return [
+      `${form.kind === 'folderChanged' ? 'A folder to watch' : 'Repository directory'} is required (Browse… or type it).`,
+    ];
   return validateWatcher(form);
 }
 
@@ -1506,6 +1686,8 @@ function validateScheduleForm(form: Schedule, workflow: Workflow | undefined): s
   if (form.name.trim() === '') return ['Schedule name must not be empty.'];
   if (workflow === undefined || form.workflowId.trim() === '')
     return ['Pick the workflow this schedule runs.'];
+  if (!validTimezone(form.timezone))
+    return ['Pick a time zone from the list, or type a city such as Brussels.'];
   const kind = form.kind;
   if (kind.kind === 'oneTime') {
     if (Number.isNaN(Date.parse(kind.at)))

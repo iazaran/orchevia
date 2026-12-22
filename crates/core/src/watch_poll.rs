@@ -1,0 +1,527 @@
+//! One check of the newer watcher kinds: failed checks, new issues, folder
+//! changes (v1.1.0). Reads GitHub or the disk, compares with the state in
+//! SQLite (`watch.rs`) and starts runs.
+
+use crate::github::GhRunner;
+use crate::schedule::Watcher;
+use crate::scheduler::{
+    watcher_setting_key, workflow_consumes_input, RunStarter, Scheduler, WatcherAction,
+};
+use crate::watch::{
+    branch_problem, full_path, opened_during, safe_value, scan_folder, shown_name, CheckState,
+    FolderState, IssueState, StartedRun, WorkSpan, MAX_CHECK_RUNS, MAX_WAITING, MAX_WATCHED,
+};
+use chrono::{DateTime, Utc};
+use serde::{de::DeserializeOwned, Serialize};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+type Outcome = Result<(WatcherAction, String), String>;
+
+fn quiet(detail: impl Into<String>) -> Outcome {
+    Ok((WatcherAction::Quiet, format!("quiet: {}", detail.into())))
+}
+
+fn count(number: usize, one: &str, many: &str) -> String {
+    format!("{number} {}", if number == 1 { one } else { many })
+}
+
+/// What a check did, in the words of the watcher card.
+fn summary(watcher: &Watcher, runs: &[String], waiting: usize, reason: &str) -> Outcome {
+    let later = if waiting == 0 {
+        String::new()
+    } else {
+        format!(" ({waiting} more waiting)")
+    };
+    if runs.is_empty() {
+        return Ok((
+            WatcherAction::Quiet,
+            format!("deferred: {waiting} waiting for a free place or for the open run to finish"),
+        ));
+    }
+    Ok((
+        WatcherAction::Trigger {
+            pr_numbers: Vec::new(),
+            head_shas: HashMap::new(),
+            reason: reason.into(),
+        },
+        format!(
+            "watcher '{}' triggered {}{later}",
+            watcher.name,
+            runs.join(", ")
+        ),
+    ))
+}
+
+impl Scheduler {
+    // -- State --------------------------------------------------------------
+
+    /// `None` before the first check, and when the state cannot be read: the
+    /// next check then records what is there instead of guessing.
+    fn watch_state<T: DeserializeOwned>(&self, watcher: &Watcher) -> Result<Option<T>, String> {
+        Ok(self
+            .db
+            .get_setting(&watcher_setting_key(watcher, "state"))
+            .map_err(|e| e.to_string())?
+            .and_then(|raw| serde_json::from_str(&raw).ok()))
+    }
+
+    fn save_watch_state<T: Serialize>(&self, watcher: &Watcher, state: &T) -> Result<(), String> {
+        let raw = serde_json::to_string(state).map_err(|e| e.to_string())?;
+        self.db
+            .set_setting(&watcher_setting_key(watcher, "state"), &raw)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Start over: the next check only records what is there.
+    pub(crate) fn forget_watch_state(&self, watcher: &Watcher) -> Result<(), String> {
+        self.db
+            .delete_settings(&watcher_setting_key(watcher, "state"))
+            .map_err(|e| e.to_string())
+    }
+
+    /// When a check last looked at everything. `last_checked_at` also moves
+    /// when a check fails, so it cannot say which runs were accounted for.
+    fn looked_at(&self, watcher: &Watcher) -> Result<Option<DateTime<Utc>>, String> {
+        Ok(self
+            .db
+            .get_setting(&watcher_setting_key(watcher, "lookedAt"))
+            .map_err(|e| e.to_string())?
+            .and_then(|raw| raw.parse().ok()))
+    }
+
+    fn save_looked_at(&self, watcher: &Watcher, now: DateTime<Utc>) -> Result<(), String> {
+        self.db
+            .set_setting(&watcher_setting_key(watcher, "lookedAt"), &now.to_rfc3339())
+            .map_err(|e| e.to_string())
+    }
+
+    /// When runs of the watcher's workflow were working since the last full
+    /// look, whoever started them. What changed then may be their own work.
+    fn work_spans(
+        &self,
+        watcher: &Watcher,
+        started: Option<&StartedRun>,
+    ) -> Result<Vec<WorkSpan>, String> {
+        use crate::db::RunStatus;
+        let since = self
+            .looked_at(watcher)?
+            .map(|at| at - chrono::Duration::minutes(1));
+        let runs = self
+            .db
+            .list_workflow_runs(&watcher.workflow_id, 200)
+            .map_err(|e| e.to_string())?;
+        let mut spans: Vec<WorkSpan> = runs
+            .iter()
+            .map(|run| {
+                // A paused run has an end time, but it is still open.
+                let open = matches!(
+                    run.status,
+                    RunStatus::Pending | RunStatus::Running | RunStatus::Paused
+                );
+                (run.started_at, run.finished_at.filter(|_| !open))
+            })
+            .filter(|(_, end)| match (end, since) {
+                (Some(end), Some(since)) => *end >= since,
+                _ => true,
+            })
+            .collect();
+        // Its record was deleted before this check: only its start is known.
+        if let Some(started) = started {
+            if !runs.iter().any(|run| run.id == started.id) {
+                spans.push((started.at, None));
+            }
+        }
+        Ok(spans)
+    }
+
+    // -- Starting -----------------------------------------------------------
+
+    fn may_start(
+        &self,
+        watcher: &Watcher,
+        pr_number: Option<u64>,
+        budget: &mut usize,
+    ) -> Result<bool, String> {
+        Ok(*budget > 0
+            && self.watcher_current(watcher)?
+            && !self.overlaps(&watcher.workflow_id, pr_number)?
+            && self.refresh_budget(budget)?)
+    }
+
+    /// Start one run for an event. `claimed` (the state in which the event is
+    /// handled) is saved first: a crash right after the start then loses
+    /// nothing but the note, and never starts the event again. A refused start
+    /// puts `before` back, so the event is tried again at the next check.
+    fn start_claimed<T: Serialize>(
+        &self,
+        starter: &Arc<dyn RunStarter>,
+        watcher: &Watcher,
+        before: &T,
+        claimed: &T,
+        event: HashMap<String, String>,
+        budget: &mut usize,
+    ) -> Result<String, String> {
+        self.save_watch_state(watcher, claimed)?;
+        match self.start_watcher(starter, watcher, event) {
+            Ok(run) => {
+                *budget = budget.saturating_sub(1);
+                Ok(run)
+            }
+            Err(error) => {
+                self.save_watch_state(watcher, before)?;
+                Err(error)
+            }
+        }
+    }
+
+    // -- Failed checks ------------------------------------------------------
+
+    pub(crate) fn poll_checks(
+        &self,
+        starter: &Arc<dyn RunStarter>,
+        watcher: &Watcher,
+        runner: &GhRunner,
+        budget: &mut usize,
+    ) -> Outcome {
+        struct Target {
+            key: String,
+            branch: String,
+            sha: String,
+            pr: Option<u64>,
+        }
+        let targets = match &watcher.branch {
+            Some(branch) => vec![Target {
+                key: branch.clone(),
+                branch: branch.clone(),
+                sha: crate::github::branch_head(runner, &watcher.repo_dir, branch)?,
+                pr: None,
+            }],
+            None => crate::github::list_own_prs(runner, &watcher.repo_dir)?
+                .into_iter()
+                .map(|pr| Target {
+                    key: format!("#{}", pr.number),
+                    branch: pr.head_branch,
+                    sha: pr.head_sha,
+                    pr: Some(pr.number),
+                })
+                .collect(),
+        };
+        let stored = self.watch_state::<CheckState>(watcher)?;
+        let first = stored.is_none();
+        let mut state = stored.unwrap_or_default();
+        // A PR that was closed or merged leaves nothing to wait for.
+        state
+            .early
+            .retain(|key, _| targets.iter().any(|target| &target.key == key));
+        let mut failing = Vec::new();
+        for target in targets {
+            // By commit, so a push during this check is never mixed up.
+            let checks = crate::github::commit_ci_checks(runner, &watcher.repo_dir, &target.sha)?;
+            let failed = checks.iter().filter(|c| c.bucket == "fail").count();
+            let pending = checks.iter().any(|c| c.bucket == "pending");
+            if failed == 0 {
+                if !pending && !checks.is_empty() {
+                    state.passed(&target.key);
+                }
+            } else if first {
+                state.handle(&target.key, &target.sha);
+            } else if state.handled.get(&target.key) != Some(&target.sha)
+                && state.settled(&target.key, &target.sha, pending)
+            {
+                failing.push((target, failed));
+            }
+        }
+        state.trim();
+        if first {
+            self.save_watch_state(watcher, &state)?;
+            return quiet(format!(
+                "first check done, {} known. The next failure starts a run",
+                count(state.handled.len(), "failure already", "failures already")
+            ));
+        }
+        // Some events are recorded without a run, each with an Inbox entry.
+        let mut ready = Vec::new();
+        for (target, failed) in failing {
+            let runs = state.runs.get(&target.key).copied().unwrap_or(0);
+            if runs >= MAX_CHECK_RUNS {
+                state.handle(&target.key, &target.sha);
+                if runs == MAX_CHECK_RUNS {
+                    state.runs.insert(target.key.clone(), runs + 1);
+                    self.notify(
+                        "watcher-error",
+                        "Watcher paused for one branch",
+                        &format!(
+                            "Watcher '{}': the checks of {} still fail after {MAX_CHECK_RUNS} runs. It starts no more runs there until the checks pass once.",
+                            watcher.name,
+                            shown_name(&target.key)
+                        ),
+                        None,
+                    );
+                }
+            } else if branch_problem(&target.branch).is_some() {
+                state.handle(&target.key, &target.sha);
+                self.notify(
+                    "watcher-error",
+                    "Watcher skipped a PR",
+                    &format!(
+                        "Watcher '{}': the branch name of PR {} has characters that are not safe in a workflow ({}).",
+                        watcher.name,
+                        target.key,
+                        shown_name(&target.branch)
+                    ),
+                    None,
+                );
+            } else {
+                ready.push((target, failed));
+            }
+        }
+        self.save_watch_state(watcher, &state)?;
+        if ready.is_empty() {
+            return quiet(if state.early.is_empty() {
+                "no new failed checks"
+            } else {
+                "a check failed, waiting for the other checks to finish"
+            });
+        }
+        let mut started = Vec::new();
+        let mut waiting = 0;
+        for (target, failed) in ready {
+            if !self.may_start(watcher, target.pr, budget)? {
+                waiting += 1;
+                continue;
+            }
+            let mut event = HashMap::from([
+                ("branch".to_string(), target.branch),
+                ("headSha".to_string(), target.sha.clone()),
+                ("failedCount".to_string(), failed.to_string()),
+            ]);
+            if let Some(number) = target.pr {
+                event.insert("prNumber".into(), number.to_string());
+                event.insert("prHeadSha".into(), target.sha.clone());
+            }
+            let before = state.clone();
+            state.handle(&target.key, &target.sha);
+            *state.runs.entry(target.key.clone()).or_default() += 1;
+            let run = self.start_claimed(starter, watcher, &before, &state, event, budget)?;
+            started.push(format!("{} → {run}", target.key));
+        }
+        summary(watcher, &started, waiting, "checks failed")
+    }
+
+    // -- New issues ---------------------------------------------------------
+
+    pub(crate) fn poll_issues(
+        &self,
+        starter: &Arc<dyn RunStarter>,
+        watcher: &Watcher,
+        runner: &GhRunner,
+        own_login: Option<&str>,
+        now: DateTime<Utc>,
+        budget: &mut usize,
+    ) -> Outcome {
+        let Some(mut state) = self.watch_state::<IssueState>(watcher)? else {
+            let state = IssueState {
+                after: crate::github::newest_issue(runner, &watcher.repo_dir)?,
+                ..IssueState::default()
+            };
+            self.save_looked_at(watcher, now)?;
+            self.save_watch_state(watcher, &state)?;
+            return quiet("first check done. The next new issue starts a run");
+        };
+        // Issues first, then the runs that may have opened them.
+        let issues =
+            crate::github::open_issues(runner, &watcher.repo_dir, watcher.label.as_deref())?;
+        let spans = self.work_spans(watcher, None)?;
+        let mut own = Vec::new();
+        let mut ready = Vec::new();
+        for issue in issues {
+            if !state.is_new(issue.number) {
+                continue;
+            }
+            // An issue the run itself opened must not start the next run.
+            if own_login.is_none_or(|login| issue.author.eq_ignore_ascii_case(login))
+                && opened_during(&issue.created_at, &spans)
+            {
+                state.handled.insert(issue.number);
+                own.push(format!("#{}", issue.number));
+                continue;
+            }
+            if !issue.url.starts_with("https://")
+                || !issue.url.ends_with(&format!("/{}", issue.number))
+                || !safe_value(&issue.url)
+            {
+                return Err(format!(
+                    "GitHub gave no usable address for issue #{}.",
+                    issue.number
+                ));
+            }
+            ready.push(issue);
+        }
+        state.trim();
+        self.save_watch_state(watcher, &state)?;
+        self.save_looked_at(watcher, now)?;
+        if ready.is_empty() {
+            return quiet(if own.is_empty() {
+                "no new issues".to_string()
+            } else {
+                format!(
+                    "{} opened from your account while the workflow was working, so no run started",
+                    own.join(", ")
+                )
+            });
+        }
+        let mut started = Vec::new();
+        let mut waiting = 0;
+        for issue in ready {
+            if !self.may_start(watcher, None, budget)? {
+                waiting += 1;
+                continue;
+            }
+            let event = HashMap::from([
+                ("issueNumber".to_string(), issue.number.to_string()),
+                ("issueUrl".to_string(), issue.url),
+            ]);
+            let before = state.clone();
+            state.handled.insert(issue.number);
+            let run = self.start_claimed(starter, watcher, &before, &state, event, budget)?;
+            started.push(format!("issue #{} → {run}", issue.number));
+        }
+        summary(watcher, &started, waiting, "new issue")
+    }
+
+    // -- Folder changes -----------------------------------------------------
+
+    pub(crate) fn poll_folder(
+        &self,
+        starter: &Arc<dyn RunStarter>,
+        watcher: &Watcher,
+        now: DateTime<Utc>,
+        budget: &mut usize,
+    ) -> Outcome {
+        let folder = watcher.repo_dir.as_str();
+        let pattern = watcher.pattern.as_deref();
+        let Some(stored) = self.watch_state::<FolderState>(watcher)? else {
+            let files = scan_folder(folder, pattern)?;
+            self.save_looked_at(watcher, now)?;
+            self.save_watch_state(watcher, &FolderState::first(&files))?;
+            return quiet(format!(
+                "first check done, {} known. New or changed files start a run",
+                count(files.len(), "file already", "files already")
+            ));
+        };
+        let workflow = self
+            .db
+            .get_workflow(&watcher.workflow_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("Unknown workflow '{}'.", watcher.workflow_id))?
+            .definition;
+        let one_by_one = workflow_consumes_input(&workflow, "filePath");
+        // Look at the files first: a run that wrote one of them has started by
+        // then, so it is among the runs.
+        let files = scan_folder(folder, pattern)?;
+        let spans = self.work_spans(watcher, stored.run.as_ref())?;
+        let mut state = stored.clone();
+        let limit = if one_by_one { MAX_WAITING } else { MAX_WATCHED };
+        let notes = state.review(folder, &files, &spans, limit);
+        // The run is over (or gone) and its files are recorded now.
+        if spans.iter().all(|(_, end)| end.is_some())
+            || state
+                .run
+                .as_ref()
+                .is_some_and(|run| self.db.get_run(&run.id).is_ok_and(|found| found.is_none()))
+        {
+            state.run = None;
+        }
+        // The state can be large and most checks find nothing.
+        if state != stored {
+            self.save_watch_state(watcher, &state)?;
+        }
+        self.save_looked_at(watcher, now)?;
+        if !notes.refused.is_empty() {
+            let shown: Vec<&str> = notes.refused.iter().take(3).map(String::as_str).collect();
+            self.notify(
+                "watcher-error",
+                "Watcher skipped files",
+                &format!(
+                    "Watcher '{}': {} characters that are not safe in a workflow, such as quotes or $. Rename to use: {}{}",
+                    watcher.name,
+                    count(notes.refused.len(), "file name has", "file names have"),
+                    shown.join(", "),
+                    if notes.refused.len() > shown.len() { ", …" } else { "" }
+                ),
+                None,
+            );
+        }
+        if notes.overflow > 0 {
+            self.notify(
+                "watcher-error",
+                "Watcher skipped files",
+                &format!(
+                    "Watcher '{}': too many files arrived at once. {MAX_WAITING} wait for a run and {} left out. Save a file again to use it.",
+                    watcher.name,
+                    count(notes.overflow, "was", "were")
+                ),
+                None,
+            );
+        }
+        let mut ready = state.settled();
+        if ready.is_empty() {
+            return quiet(if !state.waiting.is_empty() {
+                format!(
+                    "{} to stay the same for one check",
+                    count(state.waiting.len(), "file has", "files have")
+                )
+            } else if state.left_out_count > 0 {
+                format!(
+                    "{} while the workflow was working, so no run started: {}{}",
+                    count(state.left_out_count, "file changed", "files changed"),
+                    state.left_out.join(", "),
+                    if state.left_out_count > state.left_out.len() {
+                        ", …"
+                    } else {
+                        ""
+                    }
+                )
+            } else {
+                "no new files".to_string()
+            });
+        }
+        if !self.may_start(watcher, None, budget)? {
+            return summary(watcher, &[], ready.len(), "");
+        }
+        let total = ready.len();
+        ready.truncate(if one_by_one { 1 } else { MAX_WAITING });
+        let paths: Vec<String> = ready.iter().map(|path| full_path(folder, path)).collect();
+        let event = if one_by_one {
+            HashMap::from([("filePath".to_string(), paths.concat())])
+        } else {
+            HashMap::from([(
+                "filePaths".to_string(),
+                serde_json::to_string(&paths).map_err(|e| e.to_string())?,
+            )])
+        };
+        let before = state.clone();
+        state.claim(&ready);
+        let run = self.start_claimed(starter, watcher, &before, &state, event, budget)?;
+        state.run = Some(StartedRun {
+            id: run.clone(),
+            at: now,
+        });
+        self.save_watch_state(watcher, &state)?;
+        let what = match ready.as_slice() {
+            [path] => shown_name(path),
+            many => format!("{} files", many.len()),
+        };
+        summary(
+            watcher,
+            &[format!("{what} → {run}")],
+            total - ready.len(),
+            "folder changed",
+        )
+    }
+}
+
+#[cfg(test)]
+#[path = "watch_tests.rs"]
+mod tests;

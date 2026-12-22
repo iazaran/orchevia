@@ -155,7 +155,7 @@ operation to verify the contents and permissions of each service you connect.
 
 **Automation.** Enable a schedule due in two minutes and a watcher on the
 repository, turn on background mode and close the window. Both start a run on
-time. On
+time. Watch a folder, copy a file into it and expect one run after two checks. On
 GNOME without the AppIndicator extension, confirm the documented no-tray behaviour.
 
 **Restart recovery.** Start a long Command step (`sleep 120`), request Quit

@@ -1169,15 +1169,15 @@ pub fn save_watcher(
     state: State<AppState>,
     mut watcher: orchevia_core::schedule::Watcher,
 ) -> Result<orchevia_core::schedule::Watcher, String> {
-    // Enabling is the trust opt-in; declared repository bindings must agree.
-    if watcher.enabled {
-        orchevia_core::scheduler::validate_watcher_workflow(&state.db, &watcher)?;
-    }
     let previous = state
         .db
         .get_watcher(&watcher.id)
         .map_err(|e| e.to_string())?;
     watcher.prepare_save(previous.as_ref());
+    // Enabling is the trust opt-in; declared repository bindings must agree.
+    if watcher.enabled {
+        orchevia_core::scheduler::validate_watcher_workflow(&state.db, &watcher)?;
+    }
     state
         .db
         .upsert_watcher(&watcher)
@@ -1193,8 +1193,9 @@ pub fn save_watcher(
 #[tauri::command]
 pub async fn watcher_scope_issues(
     state: State<'_, AppState>,
-    watcher: orchevia_core::schedule::Watcher,
+    mut watcher: orchevia_core::schedule::Watcher,
 ) -> Result<Vec<String>, String> {
+    watcher.normalize();
     let db = Arc::clone(&state.db);
     tokio::task::spawn_blocking(move || {
         match orchevia_core::scheduler::validate_watcher_workflow(&db, &watcher) {

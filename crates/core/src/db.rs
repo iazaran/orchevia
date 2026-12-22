@@ -1015,7 +1015,15 @@ impl SqliteDb {
         }
         let changed = tx.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
         if changed > 0 {
-            // Its schedules and watchers can only fail from now on (v0.5.0).
+            // Its schedules and watchers can only fail from now on (v0.5.0),
+            // and what its watchers remember is of no use.
+            tx.execute(
+                "DELETE FROM settings WHERE key LIKE 'watcher.%' AND EXISTS (
+                    SELECT 1 FROM watchers
+                    WHERE CASE WHEN json_valid(definition) THEN json_extract(definition, '$.workflowId') END = ?1
+                    AND substr(settings.key, 1, length(watchers.id) + 9) = 'watcher.' || watchers.id || '.')",
+                params![id],
+            )?;
             for table in ["schedules", "watchers"] {
                 tx.execute(
                     &format!(
@@ -2743,8 +2751,11 @@ impl SqliteDb {
         self.list_definitions("watchers")
     }
 
+    /// Remove a watcher and what it remembers (file names, revisions).
     pub fn delete_watcher(&self, id: &str) -> DbResult<bool> {
-        self.delete_definition("watchers", id)
+        let removed = self.delete_definition("watchers", id)?;
+        self.delete_settings(&format!("watcher.{id}."))?;
+        Ok(removed)
     }
 
     fn upsert_definition<T: serde::Serialize>(
@@ -3007,6 +3018,34 @@ impl SqliteDb {
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![key, value],
+        )?;
+        Ok(())
+    }
+
+    /// Tests: a run that started and ended earlier than now.
+    #[cfg(test)]
+    pub(crate) fn move_run_back(&self, id: &str, by: chrono::Duration) {
+        let run = self.get_run(id).expect("read").expect("run");
+        let back = |at: DateTime<Utc>| (at - by).to_rfc3339();
+        self.conn
+            .lock()
+            .expect("lock")
+            .execute(
+                "UPDATE runs SET started_at = ?1, finished_at = ?2 WHERE id = ?3",
+                params![back(run.started_at), run.finished_at.map(back), id],
+            )
+            .expect("move");
+    }
+
+    /// Remove every setting whose name starts with `prefix`.
+    pub fn delete_settings(&self, prefix: &str) -> DbResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        conn.execute(
+            "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",
+            params![prefix],
         )?;
         Ok(())
     }
@@ -4029,6 +4068,9 @@ mod automation_tests {
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp".into(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: false,
             check_interval_secs: 900,
             last_head_sha: None,

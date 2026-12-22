@@ -1177,7 +1177,7 @@ export function HomeView(): React.JSX.Element {
                         ? 'Start a workflow below, or schedule one to run on its own.'
                         : next.kind === 'schedule'
                           ? `${next.name} starts ${formatRelative(next.at, now)}.`
-                          : `${next.name} checks GitHub ${formatRelative(next.at, now)}.`}
+                          : `${next.name} checks again ${formatRelative(next.at, now)}.`}
                     </p>
                   </div>
                 </div>

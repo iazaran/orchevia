@@ -151,7 +151,7 @@ export interface UpcomingItem {
   id: string;
   name: string;
   workflowName: string;
-  /** When it next starts (schedule) or checks GitHub (watcher). */
+  /** When it next starts (schedule) or looks for something new (watcher). */
   at: string;
 }
 

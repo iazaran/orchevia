@@ -13,6 +13,13 @@ All notable changes are recorded here, following
 - Open **Other changed files** below a run's results to see what else changed in
   its folders while it worked. In a Git repository, files that match the last
   commit and ignored caches stay out.
+- Run a weekly schedule on any set of days.
+- Set the time zone of a schedule by city, such as Brussels or New York. When the
+  clocks change, a time that does not exist that day runs at the first valid
+  moment after it, and a time that exists twice runs once.
+- Start a workflow when checks fail on a branch or on your own pull requests, when
+  someone opens an issue, or when files arrive or change in a folder. A folder
+  watcher needs no GitHub sign-in and can look every 30 seconds.
 - Undo and redo changes to a workflow with two toolbar buttons,
   **Ctrl/⌘ + Z** and **Ctrl/⌘ + Shift + Z** (or **Ctrl + Y**). Typing in one field
   and dragging one step count as one change each. Text fields keep their own undo.

@@ -55,10 +55,24 @@ local run history. Clearing history also clears those records.
 
 ## Schedules
 
-Kinds: one-time, fixed interval (60 s – 30 days), daily, weekly, cron
-(5-field: minute hour day month weekday, with lists/ranges/steps). Timezones:
-`local` (system), `utc`, or fixed `±HH:MM` — IANA names are unsupported by
-design (no tz database); the UI offers concrete offsets instead.
+Kinds: one-time, fixed interval (60 s – 30 days), daily, weekly on any set of
+days, cron (5-field: minute hour day month weekday, with lists/ranges/steps).
+
+A weekly schedule keeps its first day in `weekday` and, when there are several,
+all of them in `weekdays`. Schedules saved by older versions load unchanged. A
+version before 1.1 still reads a schedule with one day. It runs one with several
+days on the first day only.
+
+Time zones:
+
+- `local`: the zone of the computer that runs the schedule, also after that
+  computer moves to another zone. This is the default.
+- An IANA name such as `Europe/Brussels`. Type a city in **Time zone** to find
+  it. Letter case does not matter. Short names such as `EST` are refused because
+  they do not mean the same everywhere.
+- `utc`, or a fixed offset such as `+02:00`, which never shifts.
+
+**Preview next runs** and the cards show times in your own zone.
 
 Interval schedules use `everySecs` in JSON, matching the desktop and browser
 interfaces. Existing saved `every_secs` values are still accepted and are
@@ -68,7 +82,7 @@ written back with the current field name.
 - Enabling anything above read-only needs the **Trusted** opt-in; the risk
   summary lists what the workflow may do (see Security).
 - Pause and resume a schedule or watcher with the switch on its card. Pausing
-  clears the next run; resuming, or changing the cadence or timezone, computes a
+  clears the next run; resuming, or changing the cadence or time zone, computes a
   fresh one. Renaming keeps a pending slot.
 - A slot that comes due while Orchevia runs always runs, even when the check that
   notices it is late. The missed-run policy covers only slots that passed while
@@ -102,17 +116,24 @@ written back with the current field name.
   does not undo changes or remote writes already performed.
 
 Intervals are exactly N seconds apart, on a grid aligned to midnight in the
-schedule's timezone (standard time for `local`): a 15-minute schedule has
+schedule's time zone (standard time where clocks change): a 15-minute schedule has
 quarter-hour slots and an hourly one runs on the hour, also in half-hour zones.
 A daily interval runs at midnight, or at 01:00 while daylight saving time is on;
-use a Daily schedule for a fixed wall-clock time. Daily, weekly and cron
-schedules in `local` follow the system zone's daylight-saving rules for every
-slot: a time skipped by the spring-forward jump runs an hour later (cron skips
-it), and a time repeated by the fall-back hour runs once, at its first
-occurrence. A cron with `*` in the hour field keeps running through the repeated
-hour, as standard cron does. Fixed offsets never shift. In cron, when both the day of month
-and the day of week are restricted, a date matching either one runs (standard
-cron); expressions that can never match, such as 31 February, are rejected.
+use a Daily schedule for a fixed wall-clock time.
+
+When the clocks change, daily, weekly and cron schedules follow the rules of
+their zone:
+
+- A time that does not exist that day runs at the first valid moment after it. In
+  Brussels, 02:30 on 29 March 2026 runs at 03:00. Two times in the skipped hour
+  run once, together.
+- A time that exists twice runs once, the first time.
+- A cron with `*` in the hour field runs in every real hour instead, as standard
+  cron does: nothing in the skipped hour, and again in the repeated one.
+
+In cron, when both the day of month and the day of week are restricted, a date
+matching either one runs (standard cron); expressions that can never match, such
+as 31 February, are rejected.
 
 ## Background mode
 
@@ -172,7 +193,7 @@ Events are `approval`, `failure`, `findings`, `feedback`, `schedule-blocked`,
 
 ## Watchers (triggers)
 
-Three trigger kinds, evaluated separately from execution:
+Six trigger kinds, evaluated separately from execution:
 
 - **Review requested** — open PRs in the watched repository whose review is
   requested from the authenticated GitHub user (`review-requested:@me -author:@me`, including GitHub team request scope). Drafts and your own PRs
@@ -182,8 +203,14 @@ Three trigger kinds, evaluated separately from execution:
 - **Feedback** — review/comments newer than the last handled state: ignores
   your own comments, Orchevia's own comments (marker footer), and already
   handled items (dedupe store, capped at 500).
+- **Checks failed** — checks that fail on one branch, or on your own open PRs
+  when **Branch** is empty. See [below](#failed-checks-issues-and-folders).
+- **New issue** — an issue opened in the repository, optionally with a label.
+- **Folder** — new or changed files in a folder on this computer, optionally
+  only names such as `*.pdf, *.docx`. It needs no GitHub sign-in.
 
-Watcher intervals range from 300 s to 30 days (default 900 s). Enabling a new
+Watcher intervals range from 300 s to 30 days (default 900 s). A folder can be
+checked every 30 s. For the first three kinds, enabling a new
 watcher, re-enabling one, or changing its repository/workflow/PR scope queues
 an immediate eligible check. Already open requested PRs are eligible on that
 first check; enabling does not establish a baseline that silently skips them.
@@ -224,6 +251,66 @@ unhandled comments. The next eligible poll can retry them; handled events remain
 deduplicated. PR-scoped watchers pass
 `prNumber`/`prHeadSha`/`feedbackCount` as workflow inputs; use `number: 0` in
 GitHub nodes to consume `prNumber` at runtime.
+
+### Failed checks, issues and folders
+
+These kinds share a few rules:
+
+- The first check only records what is already there. The same goes for the first
+  check after you resume the watcher or change what it watches or which workflow
+  it runs. What happened while it was paused does not start a run.
+- What happened while Orchevia was closed is found at the next check.
+- Each event starts at most one run, also after a restart. It is written down
+  before the run starts. If the start is refused, for example because an input is
+  missing, the next check tries again.
+- Runs of the same workflow follow one another. Only failed checks on different
+  PRs may run side by side, within the shared two-run limit.
+
+The run gets these inputs. Give the workflow inputs with the same names to use
+them. They win over defaults and saved values.
+
+| Trigger       | Inputs                                                                          |
+| ------------- | ------------------------------------------------------------------------------- |
+| Checks failed | `branch`, `headSha`, `failedCount`, and for a PR `prNumber` and `prHeadSha`     |
+| New issue     | `issueNumber`, `issueUrl`                                                       |
+| Folder        | `filePath` when a step uses it, otherwise `filePaths`, a JSON list of all paths |
+
+`repoDir` holds the repository or the watched folder.
+
+**Checks failed.** One run for each commit. The watcher waits until the other
+checks of that commit are done, but at most one more check, so a check that never
+reports hides nothing. After three runs in a row without passing checks it starts
+no more runs for that branch or PR until the checks pass once, and the Inbox says
+so. Your 50 newest open PRs are followed.
+
+**New issue.** An issue is new when it was opened after the first check, so
+adding the label to an older issue starts nothing. Adding it later to a new issue
+does. The title and text are not passed on: read them in the workflow with an
+issue step and number 0. An issue opened from your account while the workflow was
+working does not start another run, because the run may have opened it.
+
+**Folder.** A file counts when two checks in a row find it with the same size and
+time, so a half-written download does not start a run. Hidden files, lock files,
+unfinished downloads, links, and Git, dependency, build and cache folders are left out,
+as are folders more than eight levels deep. A folder with more than 5,000
+matching files, or 50,000 files and folders in all, is an error: watch a smaller one.
+
+- With `{{input.filePath}}` in a step, each file starts its own run. When more
+  than 100 files wait, the rest is left out and the Inbox says so. Without it, one
+  run gets up to 100 files together and the next run gets the rest.
+- Files that change while the workflow is working do not start another run,
+  because the run may have written them. The card names them. This includes files
+  you add yourself in that time, also while the run waits for an approval or an
+  answer: save them again when the run is over. Files that were already waiting are
+  not affected.
+- Orchevia cannot see that a second workflow writes into the folder. Do not let
+  two watchers write into each other's folders.
+- File names with characters that a shell or a template could read as a command
+  (quotes, `$`, `;`, `{{` and similar) are refused, and the Inbox names them.
+- In an AI step the path is marked as data, because whoever sent the file chose
+  its name.
+
+A version before 1.1 ignores watchers of these three kinds.
 
 ## Review workflow
 
