@@ -6,7 +6,7 @@
 //! has one owner (see [`crate::ownership`]).
 
 pub mod args;
-mod summary;
+pub(crate) mod summary;
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -377,7 +377,7 @@ impl Terminal<'_> {
                 .then_some("You have not trusted this version of the file yet."),
         };
         if let Some(problem) = problem {
-            for line in summary::review(&run, &project_files::risks(&run.workflow, &helpers)) {
+            for line in summary::review(&run, |w| project_files::risks(w, &helpers)) {
                 self.say(&line);
             }
             return Err(Failure::from(format!(

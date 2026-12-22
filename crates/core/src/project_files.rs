@@ -121,6 +121,8 @@ pub struct Helpers {
     /// With the app-wide permissions, to tell what a step may do.
     effective: Vec<AgentProfile>,
     roles: HashMap<String, String>,
+    /// The workflows here that belong to a file: folder, file, id.
+    files: Vec<(String, String, String)>,
 }
 
 impl Helpers {
@@ -129,7 +131,22 @@ impl Helpers {
             profiles: db.list_agent_profiles()?,
             effective: db.list_effective_agent_profiles()?,
             roles: crate::memory::role_map_for_db(db),
+            files: db.all_file_links()?,
         })
+    }
+
+    fn id_of(&self, project: &Path, name: &str) -> Option<String> {
+        let mut files = self.files.iter();
+        files
+            .find(|(folder, file, _)| Path::new(folder) == project && file == name)
+            .map(|(_, _, id)| id.clone())
+    }
+
+    fn file_of(&self, project: &Path, workflow: &str) -> Option<String> {
+        let mut files = self.files.iter();
+        files
+            .find(|(folder, _, id)| Path::new(folder) == project && id == workflow)
+            .map(|(_, file, _)| file.clone())
     }
 }
 
@@ -317,6 +334,25 @@ fn change_folders(document: &mut Value, change: impl Fn(&str) -> Option<String>)
     }
 }
 
+/// Change the workflows that steps run.
+fn change_workflows(document: &mut Value, mut change: impl FnMut(&str) -> Option<String>) {
+    let nodes = document.get_mut("nodes").and_then(Value::as_array_mut);
+    for node in nodes.into_iter().flatten() {
+        if let Some(value) = node.pointer_mut("/config/workflowId") {
+            if let Some(new) = value.as_str().and_then(&mut change) {
+                *value = Value::String(new);
+            }
+        }
+    }
+}
+
+/// The file next to it that a workflow file names in a step: `./triage.json`.
+/// An id means something only on one computer.
+pub fn file_beside(workflow: &str) -> Option<&str> {
+    let file = workflow.trim().strip_prefix("./")?;
+    check_name(file).is_ok().then_some(file)
+}
+
 /// `.` and `./docs` in a file mean the project folder and a folder in it.
 fn to_this_computer(document: &mut Value, project: &Path) {
     change_folders(document, |path| {
@@ -375,11 +411,17 @@ fn parse(text: &str) -> Result<Value, String> {
     }
 }
 
-/// A file in the words of this computer, as an import reads it.
-fn localized(text: &str, project: &Path) -> Result<String, String> {
+/// A file in the words of this computer, as an import reads it. `id_of` knows
+/// the workflow of a file beside it. Without one, the step keeps the file.
+fn localized(
+    text: &str,
+    project: &Path,
+    id_of: impl Fn(&str) -> Option<String>,
+) -> Result<String, String> {
     let before = parse(text)?;
     let mut document = before.clone();
     to_this_computer(&mut document, project);
+    change_workflows(&mut document, |id| id_of(file_beside(id)?));
     if document == before {
         return Ok(text.into());
     }
@@ -396,9 +438,10 @@ fn decode(
     project: &Path,
     helpers: &Helpers,
     workflow_id: &str,
+    id_of: impl Fn(&str) -> Option<String>,
 ) -> Result<Workflow, String> {
     let mut workflow = import_document(
-        &localized(text, project)?,
+        &localized(text, project, id_of)?,
         None,
         &HashMap::new(),
         &helpers.profiles,
@@ -421,6 +464,9 @@ fn encode(
         serde_json::from_str(&export_document(workflow, &helpers.profiles)?.json)
             .map_err(|e| e.to_string())?;
     to_any_computer(&mut value, project);
+    change_workflows(&mut value, |id| {
+        Some(format!("./{}", helpers.file_of(project, id.trim())?))
+    });
     let mut document: DeveloperWorkflow =
         serde_json::from_value(value).map_err(|e| e.to_string())?;
     if let Some(base) = base {
@@ -459,6 +505,19 @@ fn keep_helper_names(document: &mut DeveloperWorkflow, workflow: &Workflow, base
             node.profile_name.clone_from(&named.profile_name);
         }
     }
+}
+
+/// Whether a file names a workflow by its id here, although that one has a file
+/// of its own by now.
+fn names_only_here(text: &str, project: &Path, helpers: &Helpers) -> bool {
+    let mut found = false;
+    if let Ok(mut document) = serde_json::from_str(text) {
+        change_workflows(&mut document, |id| {
+            found |= helpers.file_of(project, id.trim()).is_some();
+            None
+        });
+    }
+    found
 }
 
 /// Whether two files say the same, however they are laid out.
@@ -521,7 +580,8 @@ pub fn list(db: &SqliteDb, folder: &str) -> Result<ProjectFolder, String> {
     for file in names {
         let read = read_file(&project, &file).and_then(|text| {
             let text = text.ok_or("The file is gone.")?;
-            let workflow = decode(&text, &project, &helpers, "file")?;
+            let here = |file: &str| helpers.id_of(&project, file);
+            let workflow = decode(&text, &project, &helpers, "file", here)?;
             Ok((text, workflow))
         });
         let (text, workflow) = match read {
@@ -550,7 +610,8 @@ pub fn list(db: &SqliteDb, folder: &str) -> Result<ProjectFolder, String> {
             Some((stored, link)) => {
                 let state = match (
                     !same_file(&text, &link.base_file),
-                    changed_here(&stored.definition, &link),
+                    changed_here(&stored.definition, &link)
+                        || names_only_here(&link.base_file, &project, &helpers),
                 ) {
                     (false, false) => FileState::Same,
                     (true, false) => FileState::FileChanged,
@@ -608,11 +669,12 @@ pub fn risks(workflow: &Workflow, helpers: &Helpers) -> Vec<RiskCategory> {
 }
 
 /// One file, to review before it is imported.
-pub fn read(folder: &str, file: &str) -> Result<ProjectFileContent, String> {
+pub fn read(db: &SqliteDb, folder: &str, file: &str) -> Result<ProjectFileContent, String> {
     let project = project(folder)?;
     let text = read_file(&project, file)?.ok_or("The file is gone. Open the folder again.")?;
+    let helpers = Helpers::of(db).map_err(|e| e.to_string())?;
     Ok(ProjectFileContent {
-        text: localized(&text, &project)?,
+        text: localized(&text, &project, |file| helpers.id_of(&project, file))?,
         stamp: hash(&text),
     })
 }
@@ -762,6 +824,16 @@ fn prepare_save(
         notes
             .push("The file names folders of this computer. Other people do not have them.".into());
     }
+    for (node, id) in crate::nested::steps(&workflow) {
+        if !id.is_empty() && file_beside(id).is_none() && helpers.file_of(&project, id).is_none() {
+            let name = db.get_workflow(id).map_err(|e| e.to_string())?;
+            notes.push(format!(
+                "The step “{}” runs {}, which is not in this folder. Save that one here first, so that other people get both.",
+                crate::terminal::summary::step_name(&workflow, &node.id),
+                name.map_or("a workflow".into(), |stored| format!("“{}”", stored.name)),
+            ));
+        }
+    }
     if there.as_ref().is_some_and(|there| {
         serde_json::from_str::<Value>(there).is_ok_and(|file| file.get("schemaVersion").is_some())
     }) {
@@ -832,6 +904,11 @@ pub fn save(
 
 // -- Trust and runs of a file ------------------------------------------------
 
+/// The workflows of files that are only run start with this.
+const FILE_ID: &str = "file-";
+/// Files that one file may bring along through its steps.
+const MAX_BELOW: usize = 50;
+
 /// A workflow file that is run without importing it.
 #[derive(Debug, Clone)]
 pub struct FileRun {
@@ -839,6 +916,19 @@ pub struct FileRun {
     pub path: PathBuf,
     pub text: String,
     pub workflow: Workflow,
+    /// The files beside it that its steps run, directly or through others.
+    /// Trust is for all of them together.
+    pub below: Vec<FileRun>,
+}
+
+/// The same file has the same id, so its runs belong together.
+fn file_id(path: &Path) -> Option<String> {
+    Some(format!("{FILE_ID}{}", &hash(path.to_str()?)[..24]))
+}
+
+/// Whether this workflow is from a file that is only run.
+pub(crate) fn is_from_file(workflow: &Workflow) -> bool {
+    workflow.id.starts_with(FILE_ID)
 }
 
 /// Read and check a file as the command line names it.
@@ -857,59 +947,119 @@ pub fn open_to_run(path: &Path) -> Result<(PathBuf, String), String> {
 
 impl FileRun {
     pub fn new(path: PathBuf, text: String, helpers: &Helpers) -> Result<Self, String> {
-        let name = path
-            .to_str()
-            .ok_or("The file's path has characters that Orchevia cannot store.")?;
-        // The same file has the same id, so its runs belong together.
-        let id = format!("file-{}", &hash(name)[..24]);
-        let workflow = decode(&text, project_of(&path), helpers, &id)?;
+        let mut run = Self::one(path, text, helpers)?;
+        let mut open = run.beside();
+        while let Some((path, step)) = open.pop() {
+            if path == run.path || run.below.iter().any(|known| known.path == path) {
+                continue;
+            }
+            if run.below.len() == MAX_BELOW {
+                return Err(format!("The steps run more than {MAX_BELOW} other files."));
+            }
+            let (path, text) =
+                open_to_run(&path).map_err(|e| format!("The step “{step}” runs a file. {e}"))?;
+            let next = Self::one(path, text, helpers)
+                .map_err(|e| format!("The step “{step}” runs a file that has a problem: {e}"))?;
+            open.extend(next.beside());
+            run.below.push(next);
+        }
+        // Together with the content, their order must not depend on the steps.
+        run.below.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(run)
+    }
+
+    fn one(path: PathBuf, text: String, helpers: &Helpers) -> Result<Self, String> {
+        let id =
+            file_id(&path).ok_or("The file's path has characters that Orchevia cannot store.")?;
+        // What is reviewed is what runs: a file beside this one, never the
+        // version of it that was imported here.
+        let beside = |file: &str| file_id(&path.with_file_name(file));
+        let workflow = decode(&text, project_of(&path), helpers, &id, beside)?;
         Ok(Self {
             path,
             text,
             workflow,
+            below: Vec::new(),
         })
+    }
+
+    /// The files that steps of this one run, with the step.
+    fn beside(&self) -> Vec<(PathBuf, String)> {
+        // In the order of the steps, as the text has them.
+        let mut files = Vec::new();
+        if let Ok(mut document) = parse(&self.text) {
+            change_workflows(&mut document, |id| {
+                files.push(self.path.with_file_name(file_beside(id)?));
+                None
+            });
+        }
+        files
+            .into_iter()
+            .map(|path| {
+                let id = file_id(&path).unwrap_or_default();
+                let step = crate::nested::steps(&self.workflow)
+                    .find(|(_, target)| *target == id)
+                    .map(|(node, _)| crate::terminal::summary::step_name(&self.workflow, &node.id));
+                (path, step.unwrap_or_default())
+            })
+            .collect()
+    }
+
+    /// This file and those below it.
+    pub fn all(&self) -> impl Iterator<Item = &FileRun> {
+        std::iter::once(self).chain(&self.below)
     }
 
     /// Names exactly this content. Long enough that nobody can make two files
     /// with one code.
     pub fn code(&self) -> String {
-        hash(&self.text)[..32].to_string()
+        let mut content = self.text.clone();
+        for run in &self.below {
+            let name = run.path.file_name().unwrap_or_default().to_string_lossy();
+            content.push_str(&format!("\n{}\n{}", name, hash(&run.text)));
+        }
+        hash(&content)[..32].to_string()
     }
 
     pub fn is_approved(&self, db: &SqliteDb) -> DbResult<bool> {
-        let found: Option<i64> = db
-            .connection()?
-            .query_row(
-                "SELECT 1 FROM approved_files WHERE key = ?1",
-                [approval_key(&self.path, &self.text)],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(found.is_some())
+        let conn = db.connection()?;
+        let mut find = conn.prepare("SELECT 1 FROM approved_files WHERE key = ?1")?;
+        for run in self.all() {
+            if !find.exists([approval_key(&run.path, &run.text)])? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub fn approve(&self, db: &SqliteDb) -> DbResult<()> {
-        approve(&*db.connection()?, &self.path, &self.text)
+        let conn = db.connection()?;
+        self.all()
+            .try_for_each(|run| approve(&conn, &run.path, &run.text))
     }
 
     /// Make the workflow known, so that runs can refer to it. It is not one of
     /// the person's workflows and does not show in their lists.
     pub fn register(&self, db: &SqliteDb) -> DbResult<()> {
         let now = Utc::now().to_rfc3339();
-        db.connection()?.execute(
-            "INSERT INTO workflows (id, name, definition, created_at, updated_at, file_path)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?5)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name,
-               definition = excluded.definition, updated_at = excluded.updated_at",
-            params![
-                self.workflow.id,
-                self.workflow.name,
-                serde_json::to_string(&self.workflow)?,
-                now,
-                self.path.display().to_string(),
-            ],
-        )?;
-        Ok(())
+        let mut conn = db.connection()?;
+        let tx = conn.transaction()?;
+        for run in self.all() {
+            tx.execute(
+                "INSERT INTO workflows (id, name, definition, created_at, updated_at, file_path)
+                 VALUES (?1, ?2, ?3, ?4, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+                   definition = excluded.definition, updated_at = excluded.updated_at",
+                params![
+                    run.workflow.id,
+                    run.workflow.name,
+                    serde_json::to_string(&run.workflow)?,
+                    now,
+                    run.path.display().to_string(),
+                ],
+            )?;
+        }
+        Ok(tx.commit()?)
     }
 }
 
@@ -956,10 +1106,72 @@ fn set_link(tx: &Connection, workflow_id: &str, link: &Link) -> DbResult<()> {
             link.base_workflow
         ],
     )?;
+    connect(tx, workflow_id, link)
+}
+
+/// Workflows of the same folder that were opened first may have a step that
+/// waits for this file. They run its workflow from now on.
+fn connect(tx: &Connection, workflow_id: &str, link: &Link) -> DbResult<()> {
+    let waiting: Vec<(String, String, String)> = tx
+        .prepare(
+            "SELECT w.id, w.definition, f.base_workflow
+             FROM workflow_files f JOIN workflows w ON w.id = f.workflow_id
+             WHERE f.folder = ?1 AND w.id != ?2",
+        )?
+        .query_map([&link.folder, workflow_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let connected = |text: &str| -> DbResult<Option<String>> {
+        let mut document: Value = serde_json::from_str(text)?;
+        let mut found = false;
+        change_workflows(&mut document, |id| {
+            let this = file_beside(id)? == link.file;
+            found |= this;
+            this.then(|| workflow_id.to_string())
+        });
+        Ok(found.then(|| document.to_string()))
+    };
+    for (id, definition, base) in waiting {
+        if let Some(definition) = connected(&definition)? {
+            tx.execute(
+                "UPDATE workflows SET definition = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, definition, Utc::now().to_rfc3339()],
+            )?;
+        }
+        if let Some(base) = connected(&base)? {
+            tx.execute(
+                "UPDATE workflow_files SET base_workflow = ?2 WHERE workflow_id = ?1",
+                params![id, base],
+            )?;
+        }
+    }
     Ok(())
 }
 
 impl SqliteDb {
+    fn all_file_links(&self) -> DbResult<Vec<(String, String, String)>> {
+        let conn = self.connection()?;
+        let mut links = conn.prepare("SELECT folder, file, workflow_id FROM workflow_files")?;
+        let rows = links.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// A workflow of a file that is only run, by its id.
+    pub(crate) fn file_workflow(&self, id: &str) -> DbResult<Option<Workflow>> {
+        let definition: Option<String> = self
+            .connection()?
+            .query_row(
+                "SELECT definition FROM workflows WHERE id = ?1 AND file_path IS NOT NULL",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        definition
+            .map(|json| Workflow::from_json(&json).map_err(Into::into))
+            .transpose()
+    }
+
     fn file_link(&self, folder: &str, file: &str) -> DbResult<Option<(String, Link)>> {
         Ok(self
             .connection()?

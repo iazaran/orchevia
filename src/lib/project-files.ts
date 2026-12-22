@@ -1,7 +1,9 @@
 import type { AgentProfile } from './agents';
+import { nestedSteps } from './nested';
+import { fileBeside, isProjectFileName } from './project-file-name';
 import { scrubSecrets } from './run-memory';
 import { workflowRisks, type RiskCategory } from './scheduler';
-import type { StoredWorkflow, Workflow } from './workflow';
+import { NODE_KIND_META, type StoredWorkflow, type Workflow } from './workflow';
 import {
   decodeDocument,
   encodeDocument,
@@ -87,18 +89,6 @@ export function projectFileName(name: string): string {
   return `${slug === '' ? 'workflow' : slug}.json`;
 }
 
-/** Mirrors `check_name`: a plain name, never a path. */
-export function isProjectFileName(file: string): boolean {
-  return (
-    file.length > '.json'.length &&
-    new TextEncoder().encode(file).length <= 120 &&
-    file.endsWith('.json') &&
-    !file.startsWith('.') &&
-    // eslint-disable-next-line no-control-regex
-    !/[\u0000-\u001f\u007f-\u009f/\\:]/.test(file)
-  );
-}
-
 type Folders = {
   defaults?: { repoDir?: unknown };
   nodes?: { config?: { workingDir?: unknown } }[];
@@ -112,6 +102,14 @@ function changeFolders(document: unknown, change: (path: string) => string | nul
   for (const { config } of nodes ?? [])
     if (typeof config?.workingDir === 'string')
       config.workingDir = change(config.workingDir) ?? config.workingDir;
+}
+
+/** Change the workflows that steps run. */
+function changeWorkflows(document: unknown, change: (id: string) => string | null): void {
+  const { nodes } = document as { nodes?: { config?: { workflowId?: unknown } }[] };
+  for (const { config } of nodes ?? [])
+    if (typeof config?.workflowId === 'string')
+      config.workflowId = change(config.workflowId) ?? config.workflowId;
 }
 
 const staysInside = (relative: string): boolean =>
@@ -221,15 +219,38 @@ export class MockProjectFiles {
   private localized(text: string, project: string): string {
     const document = parse(text);
     toThisComputer(document, project);
+    changeWorkflows(document, (id) => this.idOf(project, fileBeside(id)));
     return sameContent(document, JSON.parse(text))
       ? text
       : JSON.stringify(document, null, 2);
+  }
+  private idOf(project: string, file: string | null): string | null {
+    const links = [...this.links];
+    const found = links.find(([, l]) => l.folder === project && l.file === file);
+    return found?.[0] ?? null;
+  }
+  private fileOf(project: string, workflowId: string): string | null {
+    const link = this.links.get(workflowId.trim());
+    return link?.folder === project ? link.file : null;
+  }
+  /** Whether a file names a workflow by its id, although that one has a file. */
+  private namesOnlyHere(text: string, project: string): boolean {
+    let found = false;
+    changeWorkflows(JSON.parse(text), (id) => {
+      found ||= this.fileOf(project, id) !== null;
+      return null;
+    });
+    return found;
   }
   private encode(workflow: Workflow, project: string, base?: Base): string {
     const document = JSON.parse(
       encodeDocument(workflow, this.computer.profiles()).json,
     ) as DeveloperWorkflow;
     toAnyComputer(document, project);
+    changeWorkflows(document, (id) => {
+      const file = this.fileOf(project, id);
+      return file === null ? null : `./${file}`;
+    });
     if (base !== undefined) keepHelperNames(document, workflow, base);
     for (const node of document.nodes)
       node.config = sorted(node.config) as typeof node.config;
@@ -279,10 +300,9 @@ export class MockProjectFiles {
       let state: ProjectFileState = twin === undefined ? 'new' : 'same';
       if (link !== undefined && mine !== undefined) {
         const fileChanged = !sameContent(JSON.parse(text), JSON.parse(link[1].baseFile));
-        const hereChanged = !sameContent(
-          essence(mine.stored.definition),
-          essence(link[1].baseWorkflow),
-        );
+        const hereChanged =
+          !sameContent(essence(mine.stored.definition), essence(link[1].baseWorkflow)) ||
+          this.namesOnlyHere(link[1].baseFile, project);
         if (fileChanged && hereChanged) {
           state = same !== null && mine.text === same ? 'same' : 'bothChanged';
           // Compare with this from now on.
@@ -328,6 +348,16 @@ export class MockProjectFiles {
     for (const [id, base] of this.links)
       if (base.folder === folder && base.file === file) this.links.delete(id);
     this.links.set(workflowId, { folder, file, baseFile: text, baseWorkflow });
+    // Workflows that were opened first may have a step that waits for this file.
+    for (const [id, base] of this.links) {
+      if (base.folder !== folder || id === workflowId) continue;
+      const stored = this.computer.workflows().find((w) => w.id === id);
+      for (const waiting of [stored?.definition, base.baseWorkflow])
+        if (waiting !== undefined)
+          changeWorkflows(waiting, (step) =>
+            fileBeside(step) === file ? workflowId : null,
+          );
+    }
     this.computer.changed();
   }
 
@@ -360,6 +390,16 @@ export class MockProjectFiles {
       notes.push(
         'The file names folders of this computer. Other people do not have them.',
       );
+    const { definition } = this.stored(workflowId);
+    for (const { node, id } of nestedSteps(definition)) {
+      if (id === '' || fileBeside(id) !== null || this.fileOf(project, id) !== null)
+        continue;
+      const other = this.computer.workflows().find((w) => w.id === id);
+      const step = node.label?.trim() || NODE_KIND_META[node.type].label;
+      notes.push(
+        `The step “${step}” runs ${other ? `“${other.name}”` : 'a workflow'}, which is not in this folder. Save that one here first, so that other people get both.`,
+      );
+    }
     if (there !== undefined && 'schemaVersion' in (JSON.parse(there) as object))
       notes.push(
         'The file becomes Orchevia Simple JSON, so its first difference in Git is large.',

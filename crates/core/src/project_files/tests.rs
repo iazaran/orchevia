@@ -56,7 +56,7 @@ impl Setup {
     }
     /// What the app does with a reviewed file.
     fn import(&self, file: &str) -> Workflow {
-        let content = read(&self.folder, file).expect("read");
+        let content = read(&self.db, &self.folder, file).expect("read");
         let helpers = Helpers::of(&self.db).expect("helpers");
         let workflow = import_document(
             &content.text,
@@ -182,7 +182,7 @@ fn a_save_never_replaces_what_somebody_else_wrote() {
         (setup.folder.clone(), "mine.json".into())
     );
     // A stamp names one content only.
-    let old = read(&setup.folder, "mine.json").unwrap().stamp;
+    let old = read(&setup.db, &setup.folder, "mine.json").unwrap().stamp;
     setup.write("mine.json", &theirs);
     assert!(super::link(&setup.db, "wf-1", &setup.folder, "mine.json", &old).is_err());
 }
@@ -232,7 +232,7 @@ fn the_newer_version_is_taken_completely_or_not_at_all() {
     setup.rename("Mine");
     let mine = setup.db.get_workflow("wf-1").unwrap().unwrap();
     setup.write("notes.json", &SIMPLE.replace("Weekly notes", "Theirs"));
-    let seen = read(&setup.folder, "notes.json").unwrap().stamp;
+    let seen = read(&setup.db, &setup.folder, "notes.json").unwrap().stamp;
     let named = |id: &str, name: &str| Workflow {
         id: id.into(),
         name: name.into(),
@@ -262,7 +262,7 @@ fn the_newer_version_is_taken_completely_or_not_at_all() {
     assert_eq!(take(mine.updated_at, &seen).unwrap_err(), FILE_CHANGED);
     assert_eq!(names(), ["Mine"]);
     // The workflow changed: the copy that was saved first goes away again.
-    let seen = read(&setup.folder, "notes.json").unwrap().stamp;
+    let seen = read(&setup.db, &setup.folder, "notes.json").unwrap().stamp;
     let refused = take(mine.created_at - chrono::Duration::days(1), &seen);
     assert!(refused.unwrap_err().contains("A newer workflow was saved"));
     assert_eq!(names(), ["Mine"]);
@@ -330,7 +330,7 @@ fn nothing_outside_the_folder_is_read_or_written() {
         "a\\b.json",
         "",
     ] {
-        assert!(read(&setup.folder, name).is_err(), "{name}");
+        assert!(read(&setup.db, &setup.folder, name).is_err(), "{name}");
         assert!(setup.save(name).is_err(), "{name}");
     }
     // The folder itself may not lead away either.
@@ -442,4 +442,166 @@ fn a_file_that_is_only_run_is_not_one_of_the_workflows() {
     assert!(setup.db.workflow_file_path(&id).unwrap().is_some());
     setup.db.delete_run("r").unwrap();
     assert!(setup.db.workflow_file_path(&id).unwrap().is_none());
+}
+
+fn runs(name: &str, file: &str) -> String {
+    json!({"version": 1, "name": name,
+        "nodes": [
+            {"key": "start", "type": "start", "config": {}},
+            {"key": "below", "type": "workflow", "label": "Look closer", "config": {"workflowId": file}},
+            {"key": "end", "type": "end", "config": {}}
+        ],
+        "edges": [{"from": "start", "to": "below"}, {"from": "below", "to": "end"}]
+    })
+    .to_string()
+}
+
+impl Setup {
+    fn import_as(&self, file: &str, id: &str) {
+        let content = read(&self.db, &self.folder, file).expect("read");
+        let helpers = Helpers::of(&self.db).expect("helpers");
+        let mut workflow = import_document(
+            &content.text,
+            None,
+            &HashMap::new(),
+            &helpers.profiles,
+            &helpers.roles,
+            id,
+        )
+        .expect("decode");
+        workflow.id = id.into();
+        self.db.upsert_workflow(&workflow).expect("save");
+        link(&self.db, id, &self.folder, file, &content.stamp).expect("link");
+    }
+    fn target(&self, id: &str) -> String {
+        let workflow = self.db.get_workflow(id).unwrap().unwrap().definition;
+        let target = crate::nested::steps(&workflow)
+            .next()
+            .unwrap()
+            .1
+            .to_string();
+        target
+    }
+    fn states(&self) -> Vec<FileState> {
+        let files = list(&self.db, &self.folder).unwrap().files;
+        files.iter().map(|file| file.state).collect()
+    }
+}
+
+#[test]
+fn files_name_each_other_and_find_each_other_in_any_order() {
+    let setup = setup();
+    setup.write("notes.json", SIMPLE);
+    setup.write("all.json", &runs("All", "./notes.json"));
+    setup.import_as("all.json", "all");
+    // The other one is not here yet: the step says which file to open.
+    assert_eq!(setup.target("all"), "./notes.json");
+    let all = setup.db.get_workflow("all").unwrap().unwrap().definition;
+    let (_, issues) = crate::nested::check_saved(&setup.db, &all);
+    assert_eq!(issues[0].code, "nested-workflow-missing");
+    assert!(issues[0].message.contains("notes.json"), "{issues:?}");
+    assert_eq!(setup.states(), [FileState::Same, FileState::New]);
+    setup.import_as("notes.json", "notes");
+    assert_eq!(setup.target("all"), "notes");
+    assert_eq!(setup.states(), [FileState::Same, FileState::Same]);
+    // Another computer opens them the other way round.
+    let other = Setup {
+        db: SqliteDb::open_in_memory().unwrap(),
+        folder: setup.folder.clone(),
+        _dir: tempfile::tempdir().unwrap(),
+    };
+    other.import_as("notes.json", "n2");
+    other.import_as("all.json", "a2");
+    assert_eq!(other.target("a2"), "n2");
+    assert_eq!(other.states(), [FileState::Same, FileState::Same]);
+}
+
+#[test]
+fn a_save_says_when_the_other_workflow_has_no_file() {
+    let setup = setup();
+    setup.write("notes.json", SIMPLE);
+    setup.import_as("notes.json", "notes");
+    std::fs::remove_file(setup.path("notes.json")).unwrap();
+    setup
+        .db
+        .connection()
+        .unwrap()
+        .execute_batch("DELETE FROM workflow_files")
+        .unwrap();
+    let text = runs("All", "notes");
+    let mut all =
+        import_document(&text, None, &HashMap::new(), &[], &HashMap::new(), "all").unwrap();
+    all.id = "all".into();
+    setup.db.upsert_workflow(&all).unwrap();
+    let shown = preview_save(&setup.db, "all", &setup.folder, "all.json").unwrap();
+    let note = "“Look closer” runs “Weekly notes”, which is not in this folder";
+    assert!(
+        shown.notes.iter().any(|n| n.contains(note)),
+        "{:?}",
+        shown.notes
+    );
+    save(&setup.db, "all", &setup.folder, "all.json", &shown.stamp).unwrap();
+    // Once that one has a file, the first file is out of date.
+    let notes = preview_save(&setup.db, "notes", &setup.folder, "notes.json").unwrap();
+    save(
+        &setup.db,
+        "notes",
+        &setup.folder,
+        "notes.json",
+        &notes.stamp,
+    )
+    .unwrap();
+    assert_eq!(setup.states(), [FileState::HereChanged, FileState::Same]);
+    let shown = preview_save(&setup.db, "all", &setup.folder, "all.json").unwrap();
+    assert!(shown.notes.is_empty() && shown.text.contains("\"./notes.json\""));
+    save(&setup.db, "all", &setup.folder, "all.json", &shown.stamp).unwrap();
+    assert_eq!(setup.states(), [FileState::Same, FileState::Same]);
+}
+
+#[test]
+fn a_file_brings_those_that_it_runs_and_trust_is_for_all() {
+    let setup = setup();
+    let open = || {
+        let helpers = Helpers::of(&setup.db).unwrap();
+        let (path, text) = open_to_run(&setup.path("all.json")).unwrap();
+        FileRun::new(path, text, &helpers)
+    };
+    setup.write("all.json", &runs("All", "./more.json"));
+    let missing = open().unwrap_err();
+    assert!(missing.contains("“Look closer” runs a file"), "{missing}");
+    setup.write("more.json", &runs("More", "./notes.json"));
+    setup.write("notes.json", SIMPLE);
+    let run = open().unwrap();
+    let names: Vec<_> = run.all().map(|r| r.workflow.name.as_str()).collect();
+    assert_eq!(names, ["All", "More", "Weekly notes"]);
+    run.approve(&setup.db).unwrap();
+    run.register(&setup.db).unwrap();
+    assert!(open().unwrap().is_approved(&setup.db).unwrap());
+    let (tree, issues) = crate::nested::check_saved(&setup.db, &run.workflow);
+    assert_eq!((tree.len(), issues.len()), (2, 0), "{issues:?}");
+    // They are of no use to a workflow of the person.
+    let mut mine = run.workflow.clone();
+    mine.id = "mine".into();
+    assert_eq!(crate::nested::check_saved(&setup.db, &mine).0.len(), 0);
+    // A change of any of them asks again, with another code.
+    setup.write("notes.json", &SIMPLE.replace("make", "make2"));
+    let changed = open().unwrap();
+    assert!(!changed.is_approved(&setup.db).unwrap());
+    assert_ne!(changed.code(), run.code());
+    // A loop ends, and the check before the run names it.
+    setup.write("notes.json", &runs("Round", "./all.json"));
+    let round = open().unwrap();
+    assert_eq!(round.below.len(), 2);
+    round.register(&setup.db).unwrap();
+    let (_, issues) = crate::nested::check_saved(&setup.db, &round.workflow);
+    assert_eq!(issues[0].code, "nested-workflow-loop");
+    // Only a plain name beside the file, never a path.
+    for name in [
+        "./../notes.json",
+        "./.orchevia/x.json",
+        "/etc/passwd",
+        "../x.json",
+    ] {
+        assert_eq!(file_beside(name), None, "{name}");
+    }
 }

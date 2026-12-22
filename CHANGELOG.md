@@ -29,6 +29,9 @@ All notable changes are recorded here, following
 - In Runs, the step lists the runs it started, with their state and a button to
   open each one. When one of them needs an approval or an answer, the first run
   waits for it and then goes on by itself.
+- In a project folder, the step names the file of the other workflow, so your team gets
+  both. `orchevia run --file` runs the files beside it too, and asks you to trust all of
+  them together.
 - Limits, cancelling and dry runs include the runs that a step starts. Recovering
   a failed run keeps the items that are already done, and continues the failed item
   where it stopped.

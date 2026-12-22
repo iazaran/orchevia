@@ -182,10 +182,11 @@ pub fn list_project_files(
 
 #[tauri::command(async)]
 pub fn read_project_file(
+    state: State<AppState>,
     folder: String,
     file: String,
 ) -> Result<project_files::ProjectFileContent, String> {
-    project_files::read(&folder, &file)
+    project_files::read(&state.db, &folder, &file)
 }
 
 #[tauri::command(async)]

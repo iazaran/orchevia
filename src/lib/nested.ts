@@ -3,6 +3,7 @@
  * `crates/core/src/nested.rs`; `src/test/nested-parity.json` pins both to the
  * same answers.
  */
+import { fileBeside } from './project-file-name';
 import { clauseOp } from './conditions';
 import { validateWorkflowLocal } from './workflow';
 import type {
@@ -231,9 +232,12 @@ export function checkNested(
     };
     const target = tree.get(id);
     if (target === undefined) {
+      const file = fileBeside(id);
       error(
         'nested-workflow-missing',
-        'The workflow this step runs is not there any more. Choose another one.',
+        file === null
+          ? 'The workflow this step runs is not there any more. Choose another one.'
+          : `This step runs ${file}. Open that file from the project folder too, or choose another workflow.`,
       );
       continue;
     }

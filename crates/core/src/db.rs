@@ -224,9 +224,12 @@ impl<'a> NewNodeResult<'a> {
     }
 }
 
-/// Files that were run without importing them exist only for their runs.
+/// Files that were run without importing them exist only for their runs, and
+/// for those that a step of these runs may still start.
 const FORGET_FILES_WITHOUT_RUNS: &str = "DELETE FROM workflows
-     WHERE file_path IS NOT NULL AND id NOT IN (SELECT workflow_id FROM runs)";
+     WHERE file_path IS NOT NULL AND id NOT IN (SELECT workflow_id FROM runs)
+       AND id NOT IN (SELECT entry.key
+         FROM runs, json_each(runs.nested_definitions) AS entry)";
 
 /// Thread-safe SQLite wrapper. Tauri commands share one instance.
 pub struct SqliteDb {

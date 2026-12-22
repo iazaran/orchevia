@@ -686,6 +686,80 @@ async fn a_file_runs_only_after_the_person_trusts_it() {
 }
 
 #[tokio::test]
+async fn a_file_can_run_the_files_beside_it() {
+    let home = Home::new();
+    let file = team_file(&home);
+    let all = std::path::Path::new(&file).with_file_name("all.json");
+    let text = json!({
+        "version": 1, "name": "All checks",
+        "nodes": [
+            {"key": "start", "type": "start", "config": {}},
+            {"key": "team", "type": "workflow", "label": "Team",
+             "config": {"workflowId": "./team.json", "workflowInputs": {"who": "all"}}},
+            {"key": "end", "type": "end", "config": {}}
+        ],
+        "edges": [{"from": "start", "to": "team"}, {"from": "team", "to": "end"}]
+    });
+    std::fs::write(&all, text.to_string()).unwrap();
+    let all = all.display().to_string();
+    let refused = home.call(&["run", "--file", &all]).await;
+    assert_eq!(refused.code, NOT_STARTED);
+    // Both files are shown before the person decides.
+    for part in ["Team: runs ", "team.json", "Where: runs sh -c basename"] {
+        assert!(refused.err.contains(part), "{part}: {}", refused.err);
+    }
+    let (_, code) = refused.err.trim_end().rsplit_once(' ').unwrap();
+    let done = home.call(&["run", "--file", &all, code]).await;
+    assert_eq!((done.code, done.out.as_str()), (SUCCEEDED, "repo\nall\n"));
+    let db = home.db();
+    assert!(db.list_workflows().unwrap().is_empty());
+    // A run that failed early may still be continued, with a file that has no
+    // run yet. It stays known as long as that run.
+    let before = db.list_runs(1).unwrap().remove(0);
+    let beside = |name: &str| std::path::Path::new(&file).with_file_name(name);
+    std::fs::copy(&file, beside("other.json")).unwrap();
+    let mut early = text;
+    early["nodes"][1]["config"]["workflowId"] = json!("./other.json");
+    let first = json!({"key": "first", "type": "command",
+        "config": {"executable": "sh", "args": ["-c", "exit 1"]}});
+    early["nodes"].as_array_mut().unwrap().push(first);
+    early["edges"] = json!([{"from": "start", "to": "first"},
+        {"from": "first", "to": "team"}, {"from": "team", "to": "end"}]);
+    std::fs::write(beside("early.json"), early.to_string()).unwrap();
+    let early = beside("early.json").display().to_string();
+    let done = home.call(&["run", "--file", &early, "--trust"]).await;
+    assert_eq!(done.code, FAILED, "{}", done.err);
+    let known = || {
+        let count = "SELECT COUNT(*) FROM workflows WHERE file_path LIKE '%other.json'";
+        let conn = db.connection().unwrap();
+        conn.query_row(count, [], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    db.delete_run(&before.id).unwrap();
+    assert_eq!(known(), 1);
+    db.delete_run(&db.list_runs(1).unwrap()[0].id).unwrap();
+    assert_eq!(known(), 0);
+    // A change of the file below asks again. The open app checks it too.
+    let changed = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, changed.replace("basename", "ls")).unwrap();
+    let again = home.call(&["run", "--file", &all]).await;
+    assert_eq!(again.code, NOT_STARTED);
+    assert!(
+        again.err.contains("not trusted this version"),
+        "{}",
+        again.err
+    );
+    std::fs::remove_file(&file).unwrap();
+    let gone = home.call(&["run", "--file", &all, "--trust"]).await;
+    assert_eq!(gone.code, NOT_STARTED);
+    assert!(
+        gone.err.contains("The step “Team” runs a file."),
+        "{}",
+        gone.err
+    );
+}
+
+#[tokio::test]
 async fn the_open_app_checks_the_trust_itself() {
     let home = Home::new();
     let file = team_file(&home);

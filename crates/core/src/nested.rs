@@ -297,8 +297,15 @@ pub fn check(
         let Some(target) = tree.get(id) else {
             issues.push(issue(
                 "nested-workflow-missing",
-                "The workflow this step runs is not there any more. Choose another one."
-                    .to_string(),
+                match crate::project_files::file_beside(id) {
+                    Some(file) => format!(
+                        "This step runs {file}. Open that file from the project folder too, or choose another workflow."
+                    ),
+                    None => {
+                        "The workflow this step runs is not there any more. Choose another one."
+                            .to_string()
+                    }
+                },
                 node,
             ));
             continue;
@@ -342,18 +349,23 @@ pub fn check_saved(db: &SqliteDb, workflow: &Workflow) -> (Tree, Vec<ValidationI
     if steps(workflow).next().is_none() {
         return (Tree::new(), Vec::new());
     }
-    check(workflow, &|id| {
-        let stored = db.get_workflow(id).ok().flatten();
-        stored.map(|stored| stored.definition)
+    check(workflow, &|id| saved(db, workflow, id))
+}
+
+/// A workflow that a step below `first` runs. One from a file that is only run
+/// counts for a run of such a file, and for no other.
+fn saved(db: &SqliteDb, first: &Workflow, id: &str) -> Option<Workflow> {
+    let stored = db.get_workflow(id).ok().flatten();
+    stored.map(|stored| stored.definition).or_else(|| {
+        crate::project_files::is_from_file(first)
+            .then(|| db.file_workflow(id).ok().flatten())
+            .flatten()
     })
 }
 
 /// Every saved workflow below this one.
 pub fn below(db: &SqliteDb, workflow: &Workflow) -> Tree {
-    load(workflow, &|id| {
-        let stored = db.get_workflow(id).ok().flatten();
-        stored.map(|stored| stored.definition)
-    })
+    load(workflow, &|id| saved(db, workflow, id))
 }
 
 /// Why this workflow cannot be saved: it would run itself through others, or
@@ -1218,7 +1230,7 @@ async fn start_item(
     if let Some(run_id) = db.nested_run(open.row.id, index)? {
         return Ok(Started::Run(run_id, target));
     }
-    if db.get_workflow(&target.id)?.is_none() {
+    if db.get_workflow(&target.id)?.is_none() && db.file_workflow(&target.id)?.is_none() {
         return Ok(Started::Failed(format!(
             "'{}' was deleted, so it cannot run.",
             target.name

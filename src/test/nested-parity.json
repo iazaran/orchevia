@@ -374,6 +374,65 @@
       ]
     },
     {
+      "name": "a file that was not opened yet",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "./triage.json"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [],
+      "issues": [
+        {
+          "code": "nested-workflow-missing",
+          "nodeId": "one",
+          "message": "This step runs triage.json. Open that file from the project folder too, or choose another workflow."
+        }
+      ]
+    },
+    {
       "name": "back to the first one",
       "workflow": {
         "schemaVersion": 6,

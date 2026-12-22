@@ -240,7 +240,14 @@ pub fn duration(ms: u64) -> String {
 }
 
 /// What a file does, for the person who decides whether to trust it.
-pub fn review(run: &FileRun, risks: &[RiskCategory]) -> Vec<String> {
+pub fn review(run: &FileRun, risks: impl Fn(&Workflow) -> Vec<RiskCategory>) -> Vec<String> {
+    let files = run
+        .all()
+        .map(|file| review_one(file, run, &risks(&file.workflow)));
+    files.collect::<Vec<_>>().join(&String::new())
+}
+
+fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<String> {
     let mut lines = vec![
         format!("'{}' in {}", run.workflow.name, run.path.display()),
         "Its steps:".to_string(),
@@ -260,7 +267,13 @@ pub fn review(run: &FileRun, risks: &[RiskCategory]) -> Vec<String> {
             NodeKind::Git => "uses Git".into(),
             NodeKind::GitHub => "uses GitHub".into(),
             NodeKind::Ticket => "reads a ticket".into(),
-            NodeKind::Workflow => "runs another workflow of this computer".into(),
+            NodeKind::Workflow => {
+                let id = config.workflow_id.as_deref().unwrap_or("");
+                match first.all().find(|file| file.workflow.id == id) {
+                    Some(file) => format!("runs {}", file.path.display()),
+                    None => "runs another workflow of this computer".into(),
+                }
+            }
             NodeKind::Mcp => format!(
                 "uses the tool {}",
                 config.mcp_tool.as_deref().unwrap_or("of an MCP server")

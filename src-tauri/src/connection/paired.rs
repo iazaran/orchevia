@@ -706,7 +706,8 @@ async fn perform(
                 .home_dir()
                 .map_err(|_| "Home folder unavailable.")?;
             let root = orchevia_core::workspace::root(&state.db);
-            orchevia_core::browser_inputs::check(&w, &inputs, &home, root.as_deref())?;
+            let below = orchevia_core::nested::below(&state.db, &w);
+            orchevia_core::browser_inputs::check(&w, &below, &inputs, &home, root.as_deref())?;
         }
         let started = commands::start_saved(&state, w, inputs, options)?;
         if cmd == "start_form" {

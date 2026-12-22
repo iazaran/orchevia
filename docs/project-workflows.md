@@ -25,6 +25,9 @@ file for the next time.
 - The project folder is saved as `.` and a folder in it as `./docs`, so the file
   works on every computer.
 - Where the steps are on the canvas is not part of the file.
+- A step **Run a workflow** names the file of that workflow, such as `./triage.json`.
+  Save both to the same project. Orchevia tells you when the other one has no file there
+  yet.
 - Orchevia warns you when the file seems to contain a key or names folders of your
   computer. Correct this before you share the file.
 
@@ -49,6 +52,9 @@ version that you replace stays in **History**.
 
 Orchevia looks at the folder only when you open it. A `git pull` changes nothing in
 your workflows, and schedules keep the version that you have.
+
+When a step runs another file of the project, open that file too, in any order. Orchevia
+connects the two. Until then, the step says which file it needs.
 
 Each person has their own AI helpers. A step finds a helper by its name or its role,
 and Orchevia offers to create the missing ones. When you save, the steps that you did
@@ -78,6 +84,9 @@ saving it from the app counts as trust too, because you saw it there.
 - **In CI**, pass `--trust` without a code. It means: trust whatever is in the file
   now. Run only files that were reviewed, for example from a protected branch. Do not
   do this for pull requests from people you do not know.
+- When a step runs another file, such as `./triage.json`, the command shows that one
+  too, and your trust is for all of them together. A change of any of them asks again.
+  The files come from the folder itself, also when you imported them before.
 - Trust is for the workflow file. Orchevia does not look into scripts that the
   workflow starts, such as `make check`. Those can change without a question.
 - `.` means the project folder. For a file that is not in `.orchevia/workflows`, it means

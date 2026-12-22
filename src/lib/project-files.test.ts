@@ -2,13 +2,14 @@ import { beforeEach, expect, it } from 'vitest';
 import { __setMockBackendForTests } from './backend';
 import {
   CHANGED_IN_FOLDER,
-  isProjectFileName,
   projectFileName,
   toAnyComputer,
   toThisComputer,
   type ProjectFile,
 } from './project-files';
 import { createDefaultProfile } from './agents';
+import { checkNested } from './nested';
+import { fileBeside, isProjectFileName } from './project-file-name';
 import { newId, type Workflow } from './workflow';
 
 const FOLDER = '/work/app';
@@ -253,4 +254,72 @@ it('leaves a folder outside the project as it is', () => {
     expect(change(path, toThisComputer)).toBe(path);
     expect(change(path, toAnyComputer)).toBe(path);
   }
+});
+
+/** A file whose only step runs another workflow. */
+const runs = (name: string, workflowId: string): string =>
+  JSON.stringify({
+    version: 1,
+    name,
+    nodes: [
+      { key: 'start', type: 'start', config: {} },
+      { key: 'below', type: 'workflow', label: 'Look closer', config: { workflowId } },
+      { key: 'end', type: 'end', config: {} },
+    ],
+    edges: [
+      { from: 'start', to: 'below' },
+      { from: 'below', to: 'end' },
+    ],
+  });
+const target = async (id: string): Promise<string | undefined> =>
+  (await backend.getWorkflow(id))!.definition.nodes[1]?.config.workflowId;
+const states = async (): Promise<string[]> =>
+  (await backend.listProjectFiles(FOLDER)).files.map((file) => file.state);
+
+it('lets files name each other, opened in any order', async () => {
+  write('notes.json', SIMPLE);
+  write('all.json', runs('All', './notes.json'));
+  const all = await importFile('all.json');
+  // The other one is not here yet: the step says which file to open.
+  expect(await target(all.id)).toBe('./notes.json');
+  const [issue] = checkNested(all, () => undefined);
+  expect(issue?.message).toContain('notes.json');
+  expect(await states()).toEqual(['same', 'new']);
+  const notes = await importFile('notes.json');
+  expect(await target(all.id)).toBe(notes.id);
+  expect(await states()).toEqual(['same', 'same']);
+  // The other way round, the step finds it at once.
+  await backend.deleteWorkflow(all.id);
+  const again = await importFile('all.json');
+  expect(await target(again.id)).toBe(notes.id);
+  expect(await states()).toEqual(['same', 'same']);
+});
+
+it('says when the other workflow has no file', async () => {
+  const notes = { ...(await backend.decodeWorkflowDocument(SIMPLE)), id: 'notes' };
+  await backend.saveWorkflow(notes);
+  const all = {
+    ...(await backend.decodeWorkflowDocument(runs('All', 'notes'))),
+    id: 'all',
+  };
+  await backend.saveWorkflow(all);
+  const before = await backend.previewProjectSave('all', FOLDER, 'all.json');
+  expect(before.notes.join(' ')).toContain(
+    '“Look closer” runs “Weekly notes”, which is not in this folder',
+  );
+  await save('all', 'all.json');
+  await save('notes', 'notes.json');
+  // Now that one has a file, so the first file is out of date.
+  expect(await states()).toEqual(['hereChanged', 'same']);
+  const after = await backend.previewProjectSave('all', FOLDER, 'all.json');
+  expect(after.notes).toEqual([]);
+  expect(after.text).toContain('"./notes.json"');
+  await save('all', 'all.json');
+  expect(await states()).toEqual(['same', 'same']);
+});
+
+it('takes only a plain name beside the file', () => {
+  expect(fileBeside(' ./notes.json ')).toBe('notes.json');
+  for (const name of ['./../notes.json', './.orchevia/x.json', '/etc/passwd', 'wf-1', ''])
+    expect(fileBeside(name)).toBeNull();
 });
