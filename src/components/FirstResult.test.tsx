@@ -102,7 +102,7 @@ it('explains a folder with the signed-in tool and shows the result here', async 
   expect((await backend.listRuns())[0]?.workflowId).toBe(stored?.id);
 
   // The first start is over; every other setup choice stays unset.
-  expect(await backend.getSetting('onboarding.completed')).toBe('1');
+  expect(await backend.getSetting('onboarding.completed')).toBe('later');
   expect(await backend.getSetting(WHATS_NEW_SETTING)).toBe(WHATS_NEW.version);
   for (const key of [PERSONAL_SETTING, PERMISSION_DEFAULT_SETTING, 'notifications.os'])
     expect(await backend.getSetting(key)).toBeNull();
@@ -270,7 +270,7 @@ it('leads to the setup questions, or closes for good', async () => {
   const dialog = screen.getByRole('dialog', { name: 'First result' });
   await user.click(within(dialog).getByRole('button', { name: 'Skip' }));
   await waitFor(() => expect(useAppStore.getState().firstResultOpen).toBe(false));
-  expect(await backend.getSetting('onboarding.completed')).toBe('1');
+  expect(await backend.getSetting('onboarding.completed')).toBe('later');
   expect(await backend.getSetting(PERSONAL_SETTING)).toBeNull();
   expect(await backend.listRuns()).toEqual([]);
 });
