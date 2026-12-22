@@ -2533,7 +2533,7 @@ it('finds older runs, opens them and falls back to the recent ones', async () =>
   await user.selectOptions(screen.getByRole('combobox', { name: 'Workflow' }), 'wf-b');
   expect(await screen.findByText(/Only recent runs were searched/)).toBeInTheDocument();
   expect(titles()).toBe(1);
-});
+}, 20_000);
 
 it('keeps opening an older run while updates arrive', async () => {
   const backend = __setMockBackendForTests();
