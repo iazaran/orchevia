@@ -1,8 +1,8 @@
 import type { AgentProfile } from './agents';
-import { nestedSteps } from './nested';
+import { nestedBelow, nestedSteps } from './nested';
 import { fileBeside, isProjectFileName } from './project-file-name';
 import { scrubSecrets } from './run-memory';
-import { workflowRisks, type RiskCategory } from './scheduler';
+import { RISK_LABELS, workflowRisks, type RiskCategory } from './scheduler';
 import { NODE_KIND_META, type StoredWorkflow, type Workflow } from './workflow';
 import {
   decodeDocument,
@@ -25,7 +25,10 @@ export interface ProjectFile {
   state: ProjectFileState;
   /** How many steps do something, without Start and End. */
   steps: number;
+  /** Together with the workflows that its steps run. */
   risks: RiskCategory[];
+  /** One of those was not found, so nobody can tell yet what it does. */
+  missingWorkflow?: boolean;
   /** The workflow here that belongs to the file. */
   workflowId?: string;
   /** Names the content that was compared. Missing when it cannot be opened. */
@@ -74,6 +77,15 @@ const FILE_CHANGED = 'The file changed while you looked at it. Look at it again.
 /** Same text as in `project_files.rs`. */
 export const CHANGED_IN_FOLDER =
   'This workflow also changed in the project folder. Choose Use newer version or Keep mine as a copy.';
+
+/** Shown with the risks of a file that runs a workflow nobody can check yet. */
+const MISSING_WORKFLOW = 'Run a workflow that was not found, so review that one too';
+
+/** What a file can do, in words. */
+export function projectFileRisks(file: ProjectFile): string[] {
+  const labels = file.risks.map((risk) => RISK_LABELS[risk]);
+  return file.missingWorkflow === true ? [...labels, MISSING_WORKFLOW] : labels;
+}
 
 const MAX_FILES = 200;
 
@@ -281,11 +293,29 @@ export class MockProjectFiles {
     const here = this.computer
       .workflows()
       .map((stored) => ({ stored, text: asFile(stored.definition) }));
+    const open = (file: string): Workflow =>
+      decodeDocument(
+        this.localized(this.files.get(start + file) ?? '', project),
+        profiles,
+        roles,
+      );
+    // What a step runs after an import: a workflow here, or else the file beside
+    // it that is not here yet.
+    const find = (id: string): Workflow | undefined => {
+      const file = fileBeside(id);
+      if (file === null)
+        return this.computer.workflows().find((w) => w.id === id)?.definition;
+      try {
+        return open(file);
+      } catch {
+        return undefined;
+      }
+    };
     const files = names.slice(0, MAX_FILES).map((file): ProjectFile => {
       const text = this.files.get(start + file) ?? '';
       let workflow: Workflow;
       try {
-        workflow = decodeDocument(this.localized(text, project), profiles, roles);
+        workflow = open(file);
       } catch (error) {
         const problem = error instanceof Error ? error.message : String(error);
         return { file, name: file, state: 'new', steps: 0, risks: [], problem };
@@ -310,13 +340,20 @@ export class MockProjectFiles {
         } else state = fileChanged ? 'fileChanged' : hereChanged ? 'hereChanged' : 'same';
       }
       const workflowId = (mine ?? twin)?.stored.id;
+      let missing = false;
+      const below = nestedBelow(workflow, (id) => {
+        const found = find(id);
+        missing ||= found === undefined;
+        return found;
+      });
       return {
         file,
         name: workflow.name,
         state,
         steps: workflow.nodes.filter((n) => n.type !== 'start' && n.type !== 'end')
           .length,
-        risks: workflowRisks(workflow, profiles),
+        risks: workflowRisks(workflow, profiles, below.values()),
+        ...(missing ? { missingWorkflow: true } : {}),
         stamp: text,
         ...(workflowId === undefined ? {} : { workflowId }),
       };

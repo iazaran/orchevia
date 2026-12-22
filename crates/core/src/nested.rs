@@ -172,7 +172,7 @@ fn issue(code: &str, message: String, node: &Node) -> ValidationIssue {
 
 /// Load what `workflow` runs, directly or through others. A workflow that is
 /// not there is left out.
-fn load(workflow: &Workflow, lookup: &dyn Fn(&str) -> Option<Workflow>) -> Tree {
+pub(crate) fn load(workflow: &Workflow, lookup: &dyn Fn(&str) -> Option<Workflow>) -> Tree {
     let mut tree = Tree::new();
     let mut missing = BTreeSet::new();
     let mut open: Vec<String> = steps(workflow).map(|(_, id)| id.to_string()).collect();

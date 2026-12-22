@@ -517,6 +517,46 @@ fn files_name_each_other_and_find_each_other_in_any_order() {
 }
 
 #[test]
+fn a_file_shows_what_the_workflows_it_runs_can_do() {
+    let setup = setup();
+    let push = json!({"version": 1, "name": "Publish",
+        "nodes": [{"key": "push", "type": "command", "config": {"executable": "git", "args": ["push"]}}],
+        "edges": []
+    })
+    .to_string();
+    let of = |file: &str| {
+        let files = list(&setup.db, &setup.folder).unwrap().files;
+        let found = files.into_iter().find(|f| f.file == file).unwrap();
+        (found.risks, found.missing_workflow)
+    };
+    let reads = vec![RiskCategory::ReadOnly];
+    let publishes = vec![
+        RiskCategory::ReadOnly,
+        RiskCategory::LocalWrite,
+        RiskCategory::RemoteWrite,
+    ];
+    setup.write("all.json", &runs("All", "./middle.json"));
+    // Nobody can tell what a workflow that is not there does.
+    assert_eq!(of("all.json"), (reads.clone(), true));
+    setup.write("middle.json", &runs("Middle", "./publish.json"));
+    assert_eq!(of("all.json"), (reads.clone(), true));
+    setup.write("publish.json", "{");
+    assert_eq!(of("all.json"), (reads.clone(), true));
+    // Files beside it count, also through another one.
+    setup.write("publish.json", &push);
+    assert_eq!(of("all.json"), (publishes.clone(), false));
+    // So do the workflows here that the files became.
+    setup.import_as("publish.json", "publish");
+    setup.import_as("middle.json", "middle");
+    assert_eq!(of("all.json"), (publishes, false));
+    // An id of another computer says nothing here, and a file may name itself.
+    setup.write("other.json", &runs("Other", "wf-elsewhere"));
+    assert_eq!(of("other.json"), (reads.clone(), true));
+    setup.write("self.json", &runs("Self", "./self.json"));
+    assert_eq!(of("self.json"), (reads, false));
+}
+
+#[test]
 fn a_save_says_when_the_other_workflow_has_no_file() {
     let setup = setup();
     setup.write("notes.json", SIMPLE);
