@@ -84,6 +84,15 @@ describe('run controls', () => {
         },
       }),
     ).toThrow();
+    // Where a step that runs a workflow keeps the runs it started.
+    expect(() =>
+      validateRunOptions(workflow, {
+        dryRun: true,
+        fixtures: {
+          a: [{ status: 'succeeded', structured: { nested: { results: [null] } } }],
+        },
+      }),
+    ).toThrow(/reserved/);
     expect(() => validateRunOptions(workflow, { spendLimitUsd: 0 })).toThrow();
   });
   it('counts only actual newly executed reported USD and marks unknown attempts', () => {

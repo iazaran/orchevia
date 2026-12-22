@@ -333,13 +333,14 @@ leaves approvals and unresolved dependencies for manual review.
 
 **Example routes** lists the steps a run takes with sample answers: when every step
 works, when a step fails, when a review replies something other than PASS or FAIL, and
-when a loop never ends. Check that the order and the ending are what you expect. An
-input without a default has no sample value, so its branch may differ. Drafts with more
-than 60 steps show no example routes; use a dry run for those. A step that runs another
-workflow is one step here, and the review says whether that workflow publishes or needs
-you. Scripts
-and AI responses may have other effects. You can accept a draft to edit it
-even when it needs work before unattended use.
+when a loop never ends. Check that the order and the ending are what you expect. A
+condition reads what the example did so far, such as a step that failed. When it depends
+on something only a real run has, such as the text of a reply or an input without a
+default, the route stops there and names the steps that may still publish. Drafts with
+more than 60 steps show no example routes; use a dry run for those. A step that runs
+another workflow is one step here, and the review says whether that workflow publishes or
+needs you. Scripts and AI responses may have other effects. You can accept a draft to
+edit it even when it needs work before unattended use.
 
 ## Workflows on small screens
 

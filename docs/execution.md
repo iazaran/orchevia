@@ -143,7 +143,9 @@ result of that run: what its last step before End said.
 
 **Values.** Each input of the chosen workflow has a field that takes the same variables
 as other steps. An empty field uses the input's default. A result that is not there,
-because its step was skipped, fails the step instead of passing an empty text.
+because its step was skipped, fails the step instead of passing an empty text. When you
+choose another workflow, every value stays. The step names the values that the chosen
+workflow has no input for, so you can copy or remove them.
 
 **A list.** With **Run once for each item of a list** the step reads a list from its
 **List** field: a JSON list, alone or in the last code block of a text, or one item for
@@ -247,8 +249,10 @@ When a run succeeds but its last working step printed nothing, or only a test lo
 or FAIL, or data such as JSON, the report is a table with the last result of each step.
 It comes from the recorded results: no AI writes or checks it. Text from an earlier step
 stays below the table, because it cannot confirm what the final step did. **Open full
-report**, **Copy** and **Save as .md…** include the table and the full text. The report
-of a dry run says that its results are simulated.
+report**, **Copy** and **Save as .md…** give the same: the table and the full text. After
+a test command they also have what the test runner wrote to stderr. The report of a dry
+run always says that its results are simulated, also in a shared link. The table is only in
+Runs: `orchevia run` and a shared link give what a step printed.
 
 Open **Raw** for the original text, **Open full report** for the expanded view
 or **Save as .md…** for a Markdown copy. Check links and receipts before treating

@@ -48,17 +48,17 @@ export function WorkflowStepEditor({
   const targetId = config.workflowId ?? '';
   const target = lookup(targetId);
   const values = config.workflowInputs ?? {};
+  // A name such as `constructor` is on every object, so ask for its own value.
+  const valueOf = (name: string): string =>
+    Object.hasOwn(values, name) ? (values[name] ?? '') : '';
   const each = config.forEach !== undefined;
   const offered = variables(workflow, node.id);
 
   const choose = (next: string): void => {
-    const known = new Set((lookup(next)?.inputs ?? []).map((input) => input.name));
-    const kept = Object.entries(values).filter(([name]) => known.has(name));
+    // Every value stays. One that the chosen workflow has no input for, such as
+    // a draft that guessed the name, is shown below until the person moves it.
     const changed: NodeConfig = { ...config, workflowId: next };
     if (next === '') delete changed.workflowId;
-    // A step that lost its workflow keeps its values until another is chosen.
-    else if (kept.length === 0) delete changed.workflowInputs;
-    else changed.workflowInputs = Object.fromEntries(kept);
     onChange(changed);
   };
   const setValue = (name: string, value: string): void => {
@@ -99,7 +99,7 @@ export function WorkflowStepEditor({
     const needed = input.required === true && fallback === '';
     const shared = {
       id: fieldId,
-      value: values[input.name] ?? '',
+      value: valueOf(input.name),
       placeholder:
         fallback === ''
           ? needed
@@ -251,7 +251,9 @@ export function WorkflowStepEditor({
           {extra.map((name) => (
             <div className="field" key={name}>
               <span className="field-hint">
-                “{target.name}” has no input “{name}”.{' '}
+                “{target.name}” has no input “{name}”. Its value is{' '}
+                <code style={{ overflowWrap: 'anywhere' }}>{valueOf(name)}</code>. Copy it
+                to the right input if you need it.{' '}
                 <button
                   type="button"
                   className="btn btn-ghost btn-inline"

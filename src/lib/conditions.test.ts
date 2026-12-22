@@ -86,7 +86,9 @@ it('takes a verdict only from exactly PASS or FAIL', () => {
     evalCondition(pass, { 'node.review.output': output });
   expect(reply('PASS\n')).toBe(true);
   expect(reply('FAIL')).toBe(false);
-  for (const other of ['', 'pass', 'Verdict: PASS', 'BYPASS', 'PASS\nFAIL'])
+  // Rust trims U+0085 and keeps a byte order mark, and so does this side.
+  expect(reply('\u0085PASS\u00a0')).toBe(true);
+  for (const other of ['', 'pass', 'Verdict: PASS', 'BYPASS', 'PASS\nFAIL', '\ufeffPASS'])
     expect(() => reply(other)).toThrow('Expected exactly PASS or FAIL');
 });
 

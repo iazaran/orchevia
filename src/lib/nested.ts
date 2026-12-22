@@ -5,6 +5,7 @@
  */
 import { fileBeside } from './project-file-name';
 import { clauseOp } from './conditions';
+import { trimLikeRust } from './trim';
 import { validateWorkflowLocal } from './workflow';
 import type {
   ItemFailure,
@@ -67,12 +68,39 @@ export interface NestedProgress {
   results: NestedItemResult[];
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): boolean =>
+  value === undefined || typeof value === 'string';
+
+/** Whether stored metadata has the shape that the core reads back. */
+function isProgress(value: unknown): value is NestedProgress {
+  if (!isRecord(value) || typeof value.workflowName !== 'string') return false;
+  const { items, results } = value;
+  return (
+    (items === undefined ||
+      (Array.isArray(items) && items.every((item) => typeof item === 'string'))) &&
+    Array.isArray(results) &&
+    results.every(
+      (result) =>
+        isRecord(result) &&
+        ['running', 'paused', 'succeeded', 'failed'].includes(String(result.status)) &&
+        isText(result.runId) &&
+        isText(result.output) &&
+        isText(result.error),
+    )
+  );
+}
+
+/**
+ * Where a step that runs a workflow is, or null for any other row. Data that
+ * does not fit counts as none: a dry run before 1.3.0 could store anything.
+ */
 export function nestedProgress(row: StoredNodeResult | undefined): NestedProgress | null {
   if (!row?.structuredJson?.includes('"nested"')) return null;
   try {
-    const value = JSON.parse(row.structuredJson) as { nested?: NestedProgress };
-    const nested = value.nested;
-    return nested !== undefined && Array.isArray(nested.results) ? nested : null;
+    const value: unknown = JSON.parse(row.structuredJson);
+    return isRecord(value) && isProgress(value.nested) ? value.nested : null;
   } catch {
     return null;
   }
@@ -96,7 +124,7 @@ export function heldBy(run: StoredRun): string | null {
 export function nestedSteps(workflow: Workflow): { node: WorkflowNode; id: string }[] {
   return workflow.nodes
     .filter((node) => node.type === 'workflow')
-    .map((node) => ({ node, id: (node.config.workflowId ?? '').trim() }));
+    .map((node) => ({ node, id: trimLikeRust(node.config.workflowId ?? '') }));
 }
 
 /** The steps whose reply a strict condition of the workflow reads. */
@@ -105,7 +133,10 @@ export function strictSources(workflow: Workflow): Set<string> {
   return new Set(
     clauses
       .filter((clause) => clauseOp(clause) === 'verdictIs')
-      .map((clause) => /^node\.(.+?)(?:\.output)?$/.exec(clause.left.trim())?.[1] ?? ''),
+      .map(
+        (clause) =>
+          /^node\.(.+?)(?:\.output)?$/.exec(trimLikeRust(clause.left))?.[1] ?? '',
+      ),
   );
 }
 
@@ -162,13 +193,15 @@ function levels(
 /** What the values of a step leave open or name wrongly for `target`. */
 function inputIssues(node: WorkflowNode, target: Workflow): [NestedCode, string][] {
   const values = node.config.workflowInputs ?? {};
-  const value = (name: string): string => (values[name] ?? '').trim();
+  // A name such as `constructor` is on every object, so ask for its own value.
+  const value = (name: string): string =>
+    Object.hasOwn(values, name) ? trimLikeRust(values[name] ?? '') : '';
   const issues: [NestedCode, string][] = [];
   const inputs = target.inputs ?? [];
   for (const input of inputs) {
     if (
       input.required === true &&
-      (input.default ?? '').trim() === '' &&
+      trimLikeRust(input.default ?? '') === '' &&
       value(input.name) === ''
     )
       issues.push([
@@ -297,7 +330,7 @@ function codeBlocks(text: string): string[] {
   const blocks: string[] = [];
   let open: string[] | null = null;
   for (const line of text.split(/\r?\n/)) {
-    if (line.trimStart().startsWith('```')) {
+    if (trimLikeRust(line).startsWith('```')) {
       if (open === null) open = [];
       else {
         blocks.push(open.join('\n'));
@@ -322,14 +355,14 @@ function isJsonObject(text: string): boolean {
  * counts, as AI steps put it at the end), or else one item for each line.
  */
 export function listItems(source: string): { items: string[] } | { error: string } {
-  let text = source.trim();
+  let text = trimLikeRust(source);
   const blocks = codeBlocks(text);
   let items = jsonItems(text);
-  for (const block of [...blocks].reverse()) items ??= jsonItems(block.trim());
+  for (const block of [...blocks].reverse()) items ??= jsonItems(trimLikeRust(block));
   if (items === null) {
     // A text that is one code block is read without its marks.
     if (text.startsWith('```') && text.endsWith('```') && blocks.length === 1)
-      text = (blocks[0] ?? '').trim();
+      text = trimLikeRust(blocks[0] ?? '');
     if (text.startsWith('[') && text.endsWith(']'))
       return { error: 'The list starts like a JSON list but cannot be read as one.' };
     if (isJsonObject(text))
@@ -339,12 +372,7 @@ export function listItems(source: string): { items: string[] } | { error: string
       };
     items = text
       .split('\n')
-      .map((line) =>
-        line
-          .trim()
-          .replace(/^[-*•] /, '')
-          .trim(),
-      )
+      .map((line) => trimLikeRust(trimLikeRust(line).replace(/^[-*•] /, '')))
       .filter((line) => line !== '');
   }
   if (items.length > MAX_NESTED_ITEMS)

@@ -1182,7 +1182,6 @@ fn compile_node_config(
             // are not known to it, and a wrong one would run something else.
             out.workflow_inputs = config.workflow_inputs.clone();
             out.for_each = config.for_each.clone();
-            out.on_item_failure = config.on_item_failure.filter(|_| out.for_each.is_some());
             if !saved {
                 repairs.push(format!(
                     "'{label}': runs another workflow. Choose which one in the step's settings and check its inputs."
@@ -1190,6 +1189,18 @@ fn compile_node_config(
             }
         }
         NodeKind::Start | NodeKind::End => {}
+    }
+    if kind != NodeKind::Workflow {
+        // Kept, never dropped: a step that should go through a list must not
+        // quietly run once. Validation says which step may have them.
+        out.workflow_inputs = config.workflow_inputs.clone().filter(|v| !v.is_empty());
+        out.for_each = config.for_each.clone().filter(|v| !v.trim().is_empty());
+    }
+    match config.on_item_failure {
+        Some(_) if out.for_each.is_none() => repairs.push(format!(
+            "'{label}': has no list, so the setting for items that fail was left out."
+        )),
+        failure => out.on_item_failure = failure,
     }
     if kind != NodeKind::Command {
         if let Some(script) = &config.script_file {
@@ -2016,6 +2027,52 @@ mod tests {
             assert_eq!(config.for_each.as_deref(), Some("{{input.files}}"));
             assert!(config.on_item_failure.is_some());
         }
+    }
+
+    #[test]
+    fn a_list_on_the_wrong_step_is_reported_never_dropped() {
+        let draft = |config: &str| {
+            let proposal = parse_proposal(&proposal_with_command(config)).unwrap();
+            compile_proposal(&proposal, &role_map(), "wf", None).unwrap()
+        };
+        for wrong in [
+            r#"{"executable":"echo","args":["done"],"forEach":"a\nb"}"#,
+            r#"{"executable":"echo","args":["done"],"workflowInputs":{"file":"{{item}}"}}"#,
+        ] {
+            let draft = draft(wrong);
+            assert!(
+                draft
+                    .issues
+                    .iter()
+                    .any(|issue| issue.code == "nested-settings-misplaced"),
+                "{:?}",
+                draft.issues
+            );
+            assert!(!draft.blocking_errors().is_empty());
+        }
+        // Empty ones ask for nothing.
+        let fine = draft(r#"{"executable":"echo","forEach":" ","workflowInputs":{}}"#);
+        assert!(fine.blocking_errors().is_empty(), "{:?}", fine.issues);
+        assert_eq!(fine.workflow.nodes[1].config.for_each, None);
+
+        // What to do with failed items says nothing without items.
+        let said = |draft: &CompiledPreview| {
+            let about = |r: &&String| r.contains("has no list");
+            draft.repairs.iter().filter(about).count()
+        };
+        let no_list = draft(r#"{"executable":"echo","onItemFailure":"continue"}"#);
+        assert_eq!(said(&no_list), 1, "{:?}", no_list.repairs);
+        assert!(no_list.blocking_errors().is_empty());
+        let mut proposal = parse_proposal(&proposal_with_command("{}")).unwrap();
+        proposal.nodes[1].kind = "workflow".into();
+        proposal.nodes[1].config.on_item_failure = Some(crate::workflow::ItemFailure::Continue);
+        let once = compile_proposal(&proposal, &role_map(), "wf", None).unwrap();
+        assert_eq!(said(&once), 1, "{:?}", once.repairs);
+        assert_eq!(once.workflow.nodes[1].config.on_item_failure, None);
+        proposal.nodes[1].config.for_each = Some("a".into());
+        let list = compile_proposal(&proposal, &role_map(), "wf", None).unwrap();
+        assert_eq!(said(&list), 0, "{:?}", list.repairs);
+        assert!(list.workflow.nodes[1].config.on_item_failure.is_some());
     }
 
     #[test]

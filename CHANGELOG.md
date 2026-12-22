@@ -65,9 +65,9 @@ All notable changes are recorded here, following
   never ends. No step runs for this. The review also shows the most AI attempts of a run,
   and warns when a branch looks for PASS or FAIL in free text. For a step that runs a
   workflow, it says whether that one publishes or needs you.
-- A successful run always has a report. When its last step printed nothing, or only a test
-  log, PASS or FAIL, or data, the report lists how each step ended. Orchevia builds this
-  list from the run’s own records, without AI.
+- In **Runs**, a successful run always has a report. When its last step printed nothing,
+  or only a test log, PASS or FAIL, or data, the report lists how each step ended.
+  Orchevia builds this list from the run’s own records, without AI.
 
 ### Changed
 
@@ -88,6 +88,9 @@ All notable changes are recorded here, following
 - **Your plans** suggests the current plan names: Claude Pro, Max, Ultra, Team and
   Enterprise, and also ChatGPT Go. Names you saved stay as they are. The cost guide now
   says how Claude steps are billed when you sign in and when you use an API key.
+- The report of a dry run says that its results are simulated, also when you copy, save
+  or share it. The report of a test command also has what the test runner wrote to
+  stderr, as Jest does.
 
 ## [1.2.0] - 2026-12-22
 

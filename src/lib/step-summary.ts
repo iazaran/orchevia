@@ -319,7 +319,7 @@ function plural(n: number, word: string): string {
 
 function inputsRendered(text: string, inputs: Record<string, string>): string {
   return text.replace(/\{\{\s*input\.([\w-]+)\s*\}\}/g, (whole, name: string) => {
-    const value = inputs[name];
+    const value = Object.hasOwn(inputs, name) ? inputs[name] : undefined;
     return value === undefined || value.trim() === '' ? whole : shorten(value, 60);
   });
 }

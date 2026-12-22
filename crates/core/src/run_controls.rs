@@ -399,6 +399,7 @@ impl RunOptions {
                         "agentDigest",
                         "correction",
                         "feedbackCheck",
+                        "nested",
                     ]
                     .iter()
                     .any(|k| o.contains_key(*k))
@@ -688,6 +689,30 @@ mod tests {
             attempt: 1,
             duration_ms: 0,
             structured_json: metadata.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_fixture_cannot_pose_as_the_records_of_a_step() {
+        let wf = Workflow::from_json(
+            &serde_json::json!({"schemaVersion":6,"id":"wf","name":"W",
+            "nodes":[{"id":"start","type":"start"},
+              {"id":"a","type":"command","config":{"executable":"echo"}},
+              {"id":"end","type":"end"}],
+            "edges":[{"id":"e1","source":"start","target":"a"},{"id":"e2","source":"a","target":"end"}]})
+            .to_string(),
+        )
+        .expect("workflow");
+        let check = |structured: serde_json::Value| {
+            serde_json::from_value::<RunOptions>(serde_json::json!({"dryRun": true,
+                "fixtures": {"a": [{"status": "succeeded", "structured": structured}]}}))
+            .expect("options")
+            .validate(&wf)
+        };
+        assert_eq!(check(serde_json::json!({"score": 1})), Ok(()));
+        for key in ["agentUsage", "nested"] {
+            let reply = check(serde_json::json!({ key: {"results": [null]} }));
+            assert!(reply.is_err_and(|m| m.contains("reserved")), "{key}");
         }
     }
 

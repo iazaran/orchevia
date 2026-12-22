@@ -4,6 +4,7 @@ import { errorMessage } from '../lib/errors';
 import {
   CHANGED_IN_FOLDER,
   projectFileName,
+  projectFileRisks,
   type ProjectFile,
   type ProjectFileContent,
   type ProjectFileState,
@@ -11,7 +12,6 @@ import {
   type ProjectLink,
   type ProjectSave,
 } from '../lib/project-files';
-import { RISK_LABELS } from '../lib/scheduler';
 import type { StoredWorkflow } from '../lib/workflow';
 import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
@@ -151,8 +151,8 @@ export function OpenFromProject({
           <div className="transfer-notes">
             <span className="field-label">What it can do</span>
             <ul>
-              {file.risks.map((risk) => (
-                <li key={risk}>{RISK_LABELS[risk]}</li>
+              {projectFileRisks(file).map((risk) => (
+                <li key={risk}>{risk}</li>
               ))}
             </ul>
           </div>
@@ -261,11 +261,9 @@ export function OpenFromProject({
                   <strong>{file.name}</strong>
                   <span className="field-hint">
                     {file.problem ??
-                      [
-                        file.file,
-                        steps(file.steps),
-                        ...file.risks.map((r) => RISK_LABELS[r]),
-                      ].join(' · ')}
+                      [file.file, steps(file.steps), ...projectFileRisks(file)].join(
+                        ' · ',
+                      )}
                   </span>
                 </div>
                 {file.problem === undefined ? (

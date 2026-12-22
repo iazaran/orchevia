@@ -2,16 +2,20 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../test/final-result.json';
 import {
   answersSentText,
+  DRY_RUN_NOTE,
   FINAL_RESULT_SECTION,
   outcomePlace,
   reportFields,
   reportPreview,
+  reportMarkdown,
   reportResult,
   resultSection,
   resultStepIds,
   runProgress,
   stepCounts,
   stepLabel,
+  runReport,
+  sharedReportText,
   stepOutcomeReport,
   timelineBarStatus,
   waitsBelow,
@@ -88,6 +92,46 @@ describe('step outcomes', () => {
       'succeeded · FAIL',
     );
     expect(stepOutcomeReport(workflow, [row(5, '__spend_guard', '')], false)).toBeNull();
+  });
+
+  it('give one text for the page, Copy and Save, with the log a runner wrote to stderr', () => {
+    const real = { succeeded: true, dryRun: false };
+    const markdown = (rows: StoredNodeResult[], run = real): string => {
+      const report = runReport(workflow, rows, run);
+      return report === null ? '' : reportMarkdown(report);
+    };
+    const log = 'FAIL a.test.js\nTests: 1 failed, 2 passed, 3 total';
+    const jest = { ...row(3, 'summary', '> jest', 'succeeded'), stderr: log };
+    expect(markdown([review, jest])).toMatch(
+      /^\*\*How each .*2 passed, 1 failed.*\n\n## summary\n\n> jest\n\n## summary · stderr\n\nFAIL a\.test/s,
+    );
+    // Also when nothing went to stdout, and when the tests failed the run.
+    const silent = { ...jest, stdout: '', status: 'failed' };
+    expect(runReport(workflow, [review, silent], real)?.row?.id).toBe(3);
+    expect(markdown([review, silent], { ...real, succeeded: false })).toBe(
+      `## summary · stderr\n\n${log}`,
+    );
+    // Other messages of a command are not a report.
+    const warned = { ...quiet, stderr: 'warning: old option' };
+    expect(markdown([review, warned])).not.toContain('old option');
+    expect(markdown([warned], { ...real, succeeded: false })).toBe('');
+  });
+
+  it('mark every report of a dry run once', () => {
+    const published = row(3, 'summary', 'Published. All done.');
+    for (const [rows, succeeded] of [
+      [[review, published], true],
+      [[review, quiet], true],
+      [[published], false],
+    ] as const) {
+      const report = runReport(workflow, [...rows], { succeeded, dryRun: true });
+      const text = report === null ? '' : reportMarkdown(report);
+      expect(text.split(DRY_RUN_NOTE)).toHaveLength(2);
+      expect(text.startsWith(DRY_RUN_NOTE)).toBe(true);
+    }
+    expect(runReport(workflow, [], { succeeded: false, dryRun: true })).toBeNull();
+    expect(sharedReportText('Done.', true)).toBe(`${DRY_RUN_NOTE}\n\nDone.`);
+    expect(sharedReportText('Done.', false)).toBe('Done.');
   });
 
   it('count the items of a step that runs a workflow for each', () => {
@@ -411,6 +455,7 @@ describe('answers sent', () => {
 describe('short results (v0.6.0)', () => {
   it('matches the engine: the instruction and which steps get it', () => {
     expect(FINAL_RESULT_SECTION).toBe(fixture.section);
+    expect(DRY_RUN_NOTE).toBe(fixture.dryRunNote);
     const ids = [...resultStepIds(fixture.workflow as Workflow)].sort();
     expect(ids).toEqual(fixture.resultSteps);
   });
