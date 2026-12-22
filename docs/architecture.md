@@ -86,10 +86,11 @@
 
 ## Automation (Milestone 5)
 
-- `schedule.rs`: schedule/watcher types, minimal 5-field cron, explicit-offset
-  timezones, pure `next_run`/`evaluate` over injected `now` (fake clocks in
-  tests), missed-run Skip/RunOnce, disabled-by-default. Each automation
-  stores explicit overrides. Dispatch resolves current defaults and validates
+- `schedule.rs`: schedule/watcher types, minimal 5-field cron, IANA zones
+  (`chrono-tz`) and fixed offsets, pure `next_run`/`evaluate` over injected `now`
+  (fake clocks in tests). `src/lib/schedule-times.ts` is the TypeScript twin and
+  `src/test/schedule-times.json` the fixture both must match. Missed-run
+  Skip/RunOnce, disabled-by-default. Each automation stores explicit overrides. Dispatch resolves current defaults and validates
   inputs, including values supplied by a trigger. [Motif](scheduling.md#motif-change-reports)
   uses the same workflow engine and scheduler.
 - `scheduler.rs`: thin async driver over a `RunStarter` seam — claims due

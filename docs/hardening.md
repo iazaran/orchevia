@@ -35,7 +35,8 @@ project accepts. Honest limitations beat aspirational claims.
   Only ad-hoc builds may need **Open Anyway** on first launch.
 - Loop-exit reasoning for exotic re-convergent diamonds across loop
   iterations is best-effort (review/fix cycles, also nested ones, are exact).
-- Timezones are fixed offsets (`local`/`utc`/`±HH:MM`); no IANA database.
+- Named time zones use the IANA database compiled into Orchevia, so a rule change
+  a country announces later needs an app update. `local` follows the system.
 - OS notifications depend on `notify-send`/`osascript` presence.
 
 ## Diagnostics

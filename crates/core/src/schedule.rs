@@ -2,17 +2,21 @@
 //!
 //! Schedules persist in SQLite and are evaluated against an injected `now`
 //! (fake clocks in tests — never sleeps). Supported kinds: one-time,
-//! fixed interval, daily, weekly, and 5-field cron. Timezones are explicit:
-//! `utc`, `local` (system zone), or a fixed `±HH:MM` offset. IANA names are
-//! intentionally unsupported (no tz database dependency); the UI explains
-//! this and stores the concrete offset instead.
+//! fixed interval, daily, weekly (any set of weekdays), and 5-field cron.
+//! Timezones are explicit: `utc`, `local` (system zone), a fixed `±HH:MM`
+//! offset, or an IANA name such as `Europe/Brussels` (see [`Zone`]).
+//!
+//! Daylight saving: a wall-clock time that does not exist that day runs at the
+//! first valid moment after it, and one that exists twice runs once, the first
+//! time. `src/lib/schedule-times.ts` computes the same slots for the browser
+//! mock; `src/test/schedule-times.json` pins both to the same answers.
 //!
 //! Missed-run semantics (documented, no catch-up storms): a schedule fires at
 //! most once per evaluation; when the app was offline past a fire time, the
 //! policy decides — `Skip` jumps to the next future slot, `RunOnce` runs a
 //! single catch-up then advances.
 
-use chrono::{DateTime, Datelike, TimeZone, Timelike, Utc, Weekday};
+use chrono::{DateTime, Datelike, NaiveDateTime, Offset, TimeZone, Timelike, Utc, Weekday};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -26,7 +30,7 @@ pub struct Schedule {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub inputs: HashMap<String, String>,
     pub kind: ScheduleKind,
-    /// `utc`, `local`, or `±HH:MM`.
+    /// `utc`, `local`, `±HH:MM`, or an IANA name (`Europe/Brussels`).
     #[serde(default = "default_tz")]
     pub timezone: String,
     #[serde(default = "enabled_default")]
@@ -81,7 +85,12 @@ pub enum ScheduleKind {
         minute: u32,
     },
     Weekly {
+        /// The only day, or the first of `weekdays`. Versions before 1.1 read
+        /// this field alone, so a one-day schedule stays the same for them.
         weekday: WeekdayDto,
+        /// Every day of a schedule with several; empty means `weekday` only.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        weekdays: Vec<WeekdayDto>,
         hour: u32,
         minute: u32,
     },
@@ -90,7 +99,43 @@ pub enum ScheduleKind {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+impl ScheduleKind {
+    /// Store weekdays one way: Monday first, no repeats, and the list only
+    /// when there is more than one. Mirrors `normalizeKind` in
+    /// `src/lib/scheduler.ts`.
+    fn normalized(self) -> Self {
+        match self {
+            ScheduleKind::Weekly {
+                weekday,
+                weekdays,
+                hour,
+                minute,
+            } => {
+                let days = week_days(weekday, &weekdays);
+                ScheduleKind::Weekly {
+                    weekday: days.first().copied().unwrap_or(weekday),
+                    weekdays: if days.len() > 1 { days } else { Vec::new() },
+                    hour,
+                    minute,
+                }
+            }
+            other => other,
+        }
+    }
+}
+
+/// The days a weekly schedule runs on, Monday first, without repeats.
+pub fn week_days(weekday: WeekdayDto, weekdays: &[WeekdayDto]) -> Vec<WeekdayDto> {
+    if weekdays.is_empty() {
+        return vec![weekday];
+    }
+    let mut days = weekdays.to_vec();
+    days.sort_unstable();
+    days.dedup();
+    days
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WeekdayDto {
     Mon,
@@ -128,8 +173,11 @@ impl Schedule {
         if self.workflow_id.trim().is_empty() {
             errors.push("Schedule needs a workflow.".to_string());
         }
-        if parse_tz_offset(&self.timezone, Utc::now()).is_none() {
-            errors.push("Timezone must be 'utc', 'local', or '±HH:MM'.".to_string());
+        if Zone::parse(&self.timezone).is_none() {
+            errors.push(
+                "Timezone must be 'utc', 'local', '±HH:MM', or a name such as 'Europe/Brussels'."
+                    .to_string(),
+            );
         }
         match &self.kind {
             ScheduleKind::OneTime { .. } => {}
@@ -187,7 +235,8 @@ impl Schedule {
     /// Timing is the kind and timezone: name, workflow, trust and policy edits
     /// keep the stored slot.
     pub fn same_timing(&self, other: &Self) -> bool {
-        self.kind == other.kind && self.timezone == other.timezone
+        self.kind.clone().normalized() == other.kind.clone().normalized()
+            && self.timezone == other.timezone
     }
 
     /// Normalize a schedule submitted by the editor or a card toggle. Run
@@ -196,6 +245,7 @@ impl Schedule {
     /// timing, so a pending (deferred) slot survives a rename; changed timing
     /// or re-enabling recomputes it from `now`, and a paused schedule has none.
     pub fn prepare_save(&mut self, previous: Option<&Self>, now: DateTime<Utc>) {
+        self.kind = self.kind.clone().normalized();
         if let Some(previous) = previous {
             self.last_run_at = previous.last_run_at;
             self.last_status = previous.last_status.clone();
@@ -214,201 +264,177 @@ impl Schedule {
     }
 }
 
-/// Resolve a timezone name to a fixed UTC offset in seconds.
-/// `local` uses the system zone at `now`; IANA names are rejected.
-pub fn parse_tz_offset(name: &str, now: DateTime<Utc>) -> Option<i32> {
-    let lower = name.trim().to_ascii_lowercase();
-    if lower == "utc" {
-        return Some(0);
+/// Where a schedule's wall clock is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    /// Seconds east of UTC, the whole year: `utc` and `±HH:MM`.
+    Fixed(i32),
+    /// The computer's own zone, whatever it is when the slot is computed.
+    Local,
+    /// A named zone with its own daylight-saving rules.
+    Named(chrono_tz::Tz),
+}
+
+impl Zone {
+    /// `utc`, `local`, `±HH:MM`, or an IANA name in any letter case. Names
+    /// need a `/`: short ones such as `EST` or `Turkey` are not the same
+    /// everywhere. Mirrors `parseZone` in `src/lib/schedule-times.ts`.
+    pub fn parse(name: &str) -> Option<Self> {
+        let name = name.trim();
+        if name.eq_ignore_ascii_case("utc") {
+            return Some(Self::Fixed(0));
+        }
+        if name.eq_ignore_ascii_case("local") {
+            return Some(Self::Local);
+        }
+        if name.contains('/') {
+            return chrono_tz::TZ_VARIANTS
+                .iter()
+                .find(|zone| zone.name().eq_ignore_ascii_case(name))
+                .map(|zone| Self::Named(*zone));
+        }
+        let (sign, rest) = match name.strip_prefix('-') {
+            Some(rest) => (-1, rest),
+            None => (1, name.strip_prefix('+').unwrap_or(name)),
+        };
+        let (hours, minutes) = rest.split_once(':')?;
+        let digits = |text: &str| -> Option<i32> {
+            (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| text.parse().ok())
+                .flatten()
+        };
+        let (hours, minutes) = (digits(hours)?, digits(minutes)?);
+        (hours <= 23 && minutes <= 59).then_some(Self::Fixed(sign * (hours * 3600 + minutes * 60)))
     }
-    if lower == "local" {
-        return Some(now.with_timezone(&chrono::Local).offset().local_minus_utc());
+
+    /// Seconds east of UTC at an instant. Everything else is derived from
+    /// this, so all zones (and the TypeScript twin) follow the same rules.
+    fn offset_at(self, instant: DateTime<Utc>) -> i32 {
+        let naive = instant.naive_utc();
+        match self {
+            Self::Fixed(seconds) => seconds,
+            Self::Local => chrono::Local
+                .offset_from_utc_datetime(&naive)
+                .fix()
+                .local_minus_utc(),
+            Self::Named(zone) => zone
+                .offset_from_utc_datetime(&naive)
+                .fix()
+                .local_minus_utc(),
+        }
     }
-    let (negative, rest) = match lower.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, lower.strip_prefix('+').unwrap_or(&lower)),
-    };
-    let (hours, minutes) = rest.split_once(':')?;
-    let hours: i32 = hours.parse().ok()?;
-    let minutes: i32 = minutes.parse().ok()?;
-    if !(0..=23).contains(&hours) || !(0..=59).contains(&minutes) {
-        return None;
+
+    /// What the zone's clock shows at an instant.
+    fn wall(self, instant: DateTime<Utc>) -> NaiveDateTime {
+        instant.naive_utc() + chrono::Duration::seconds(i64::from(self.offset_at(instant)))
     }
-    let sign = if negative { -1 } else { 1 };
-    Some(sign * (hours * 3600 + minutes * 60))
+
+    /// The instant a wall-clock time stands for: its first occurrence when the
+    /// clocks go back over it, and the first valid moment after it when the
+    /// clocks jump over it.
+    fn instant(self, wall: NaiveDateTime) -> DateTime<Utc> {
+        let middle = wall.and_utc();
+        // Offsets go from -12 to +14 hours, so a day on each side is enough to
+        // see the zone before and after a change near `wall`.
+        let day = chrono::Duration::hours(26);
+        let (mut before, mut after) = (middle - day, middle + day);
+        let exact = [before, after]
+            .into_iter()
+            .map(|side| middle - chrono::Duration::seconds(i64::from(self.offset_at(side))))
+            .filter(|instant| self.wall(*instant) == wall)
+            .min();
+        if let Some(instant) = exact {
+            return instant;
+        }
+        // Skipped: find the second the clock jumps past `wall`.
+        while after - before > chrono::Duration::seconds(1) {
+            let probe = before + chrono::Duration::seconds((after - before).num_seconds() / 2);
+            if self.wall(probe) < wall {
+                before = probe;
+            } else {
+                after = probe;
+            }
+        }
+        after
+    }
+
+    /// Standard-time offset in `year`: the smaller of the January and July
+    /// offsets (daylight saving time only ever adds).
+    fn standard_offset(self, year: i32) -> i32 {
+        [1, 7]
+            .into_iter()
+            .filter_map(|month| Utc.with_ymd_and_hms(year, month, 1, 12, 0, 0).single())
+            .map(|instant| self.offset_at(instant))
+            .min()
+            .unwrap_or(0)
+    }
 }
 
 /// Next fire time strictly after `now`. Pure function of (schedule, now).
-/// `local` follows the system zone's daylight-saving rules for each daily,
+/// `local` and named zones follow their daylight-saving rules for each daily,
 /// weekly and cron slot; fixed offsets never shift. Interval slots are exactly
 /// N seconds apart on a grid aligned to the zone's (standard-time) midnight:
 /// a 15-minute interval fires on the quarter hours.
 pub fn next_run(kind: &ScheduleKind, timezone: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    let offset = parse_tz_offset(timezone, now)?;
-    let local = timezone.trim().eq_ignore_ascii_case("local");
-    let fixed = chrono::FixedOffset::east_opt(offset)?;
+    let zone = Zone::parse(timezone)?;
     match kind {
         ScheduleKind::OneTime { at } => (*at > now).then_some(*at),
         ScheduleKind::Interval { every_secs } => {
             if *every_secs == 0 {
                 return None;
             }
-            let grid = if local {
-                standard_offset(&chrono::Local, now.year()).unwrap_or(offset)
-            } else {
-                offset
-            };
-            next_interval(*every_secs, grid, now)
+            next_interval(*every_secs, zone.standard_offset(now.year()), now)
         }
-        ScheduleKind::Daily { hour, minute } if local => {
-            next_daily_in(&chrono::Local, *hour, *minute, now)
+        ScheduleKind::Daily { hour, minute } => {
+            next_on(zone, now, 3, &[(*hour, *minute)], |_| true)
         }
-        ScheduleKind::Daily { hour, minute } => next_daily_in(&fixed, *hour, *minute, now),
         ScheduleKind::Weekly {
             weekday,
+            weekdays,
             hour,
             minute,
-        } if local => next_weekly_in(&chrono::Local, weekday.weekday(), *hour, *minute, now),
-        ScheduleKind::Weekly {
-            weekday,
-            hour,
-            minute,
-        } => next_weekly_in(&fixed, weekday.weekday(), *hour, *minute, now),
-        ScheduleKind::Cron { expr } => {
-            let cron = parse_cron(expr).ok()?;
-            if local {
-                next_cron_in(&cron, &chrono::Local, now)
-            } else {
-                next_cron_in(&cron, &fixed, now)
-            }
+        } => {
+            let days: Vec<Weekday> = week_days(*weekday, weekdays)
+                .into_iter()
+                .map(WeekdayDto::weekday)
+                .collect();
+            next_on(zone, now, 15, &[(*hour, *minute)], |date| {
+                days.contains(&date.weekday())
+            })
         }
+        ScheduleKind::Cron { expr } => next_cron(&parse_cron(expr).ok()?, zone, now),
     }
 }
 
-/// A wall-clock time in `tz` as an instant after `after`. A time repeated by
-/// the fall-back hour counts once, at its first occurrence (so the slot that
-/// just ran is never offered again an hour later); a time skipped by a
-/// spring-forward jump has none.
-fn resolve_after<Tz: TimeZone>(
-    tz: &Tz,
-    naive: chrono::NaiveDateTime,
-    after: DateTime<Utc>,
+/// The first of `times` (in clock order) after `now`, on the dates that
+/// `matches` accepts, looking `days` days ahead from today in the zone.
+fn next_on(
+    zone: Zone,
+    now: DateTime<Utc>,
+    days: u64,
+    times: &[(u32, u32)],
+    matches: impl Fn(chrono::NaiveDate) -> bool,
 ) -> Option<DateTime<Utc>> {
-    let instant = tz
-        .from_local_datetime(&naive)
-        .earliest()?
-        .with_timezone(&Utc);
-    (instant > after).then_some(instant)
-}
-
-/// The zone's standard-time offset in `year`: the smaller of its January and
-/// July offsets (daylight saving time only ever adds).
-fn standard_offset<Tz: TimeZone>(tz: &Tz, year: i32) -> Option<i32> {
-    use chrono::Offset;
-    [1, 7]
-        .into_iter()
-        .map(|month| {
-            let instant = Utc.with_ymd_and_hms(year, month, 1, 12, 0, 0).single()?;
-            Some(
-                tz.offset_from_utc_datetime(&instant.naive_utc())
-                    .fix()
-                    .local_minus_utc(),
-            )
+    let today = zone.wall(now).date();
+    (0..days)
+        .filter_map(|ahead| today.checked_add_days(chrono::Days::new(ahead)))
+        .filter(|date| matches(*date))
+        .find_map(|date| {
+            times.iter().find_map(|(hour, minute)| {
+                let slot = zone.instant(date.and_hms_opt(*hour, *minute, 0)?);
+                (slot > now).then_some(slot)
+            })
         })
-        .collect::<Option<Vec<i32>>>()?
-        .into_iter()
-        .min()
 }
 
 /// Interval slots are exactly `secs` apart in real time, on a grid aligned to
-/// midnight at `offset_secs` (standard time for `local`, so a daylight-saving
-/// change never shortens, doubles or drifts the grid).
+/// midnight at `offset_secs` (standard time, so a daylight-saving change never
+/// shortens, doubles or drifts the grid).
 fn next_interval(secs: u64, offset_secs: i32, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let secs = secs.max(60) as i64;
     let offset = i64::from(offset_secs);
     let shifted = now.timestamp() + offset;
     DateTime::from_timestamp(shifted.div_euclid(secs) * secs + secs - offset, 0)
-}
-
-/// A daily or weekly time on `date`; a time inside a spring-forward gap runs
-/// an hour later instead of being skipped.
-fn wall_time_after<Tz: TimeZone>(
-    tz: &Tz,
-    date: chrono::NaiveDate,
-    hour: u32,
-    minute: u32,
-    after: DateTime<Utc>,
-) -> Option<DateTime<Utc>> {
-    let naive = date.and_hms_opt(hour, minute, 0)?;
-    resolve_after(tz, naive, after).or_else(|| {
-        let shifted = naive + chrono::Duration::hours(1);
-        match tz.from_local_datetime(&naive) {
-            chrono::LocalResult::None => resolve_after(tz, shifted, after),
-            _ => None,
-        }
-    })
-}
-
-#[cfg(test)]
-fn next_daily(
-    hour: u32,
-    minute: u32,
-    offset_secs: i32,
-    now: DateTime<Utc>,
-) -> Option<DateTime<Utc>> {
-    next_daily_in(
-        &chrono::FixedOffset::east_opt(offset_secs)?,
-        hour,
-        minute,
-        now,
-    )
-}
-
-fn next_daily_in<Tz: TimeZone>(
-    tz: &Tz,
-    hour: u32,
-    minute: u32,
-    now: DateTime<Utc>,
-) -> Option<DateTime<Utc>> {
-    let today = now.with_timezone(tz).date_naive();
-    (0..3).find_map(|delta| {
-        let date = today.checked_add_days(chrono::Days::new(delta))?;
-        wall_time_after(tz, date, hour, minute, now)
-    })
-}
-
-#[cfg(test)]
-fn next_weekly(
-    weekday: Weekday,
-    hour: u32,
-    minute: u32,
-    offset_secs: i32,
-    now: DateTime<Utc>,
-) -> Option<DateTime<Utc>> {
-    next_weekly_in(
-        &chrono::FixedOffset::east_opt(offset_secs)?,
-        weekday,
-        hour,
-        minute,
-        now,
-    )
-}
-
-fn next_weekly_in<Tz: TimeZone>(
-    tz: &Tz,
-    weekday: Weekday,
-    hour: u32,
-    minute: u32,
-    now: DateTime<Utc>,
-) -> Option<DateTime<Utc>> {
-    let today = now.with_timezone(tz).date_naive();
-    (0..15).find_map(|delta| {
-        let date = today.checked_add_days(chrono::Days::new(delta))?;
-        if date.weekday() != weekday {
-            return None;
-        }
-        wall_time_after(tz, date, hour, minute, now)
-    })
 }
 
 // -- Minimal 5-field cron --------------------------------------------------------
@@ -543,48 +569,37 @@ fn parse_cron(expr: &str) -> Result<CronSpec, String> {
     Ok(spec)
 }
 
-/// Walk real time minute by minute in the zone's wall clock, skipping whole
-/// days and hours that cannot match, for up to five years (enough for 29
-/// February). Wall times skipped by a spring-forward jump do not exist, so
-/// they never run. In the repeated fall-back hour a cron with a `*` hour field
-/// keeps running as in any other hour (standard cron), while one restricted to
-/// certain hours runs a repeated time once, at its first occurrence.
-fn next_cron_in<Tz: TimeZone>(
-    spec: &CronSpec,
-    tz: &Tz,
-    now: DateTime<Utc>,
-) -> Option<DateTime<Utc>> {
+/// How far ahead a cron may fire: enough for 29 February.
+const CRON_DAYS: u64 = 5 * 366;
+
+/// A cron restricted to certain hours follows the same daylight-saving rules
+/// as a daily schedule. One with a `*` hour field runs in every real hour
+/// (standard cron): nothing in a skipped hour, and again in a repeated one.
+fn next_cron(spec: &CronSpec, zone: Zone, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    if spec.hours.len() < 24 {
+        let times: Vec<(u32, u32)> = spec
+            .hours
+            .iter()
+            .flat_map(|hour| spec.minutes.iter().map(|minute| (*hour, *minute)))
+            .collect();
+        return next_on(zone, now, CRON_DAYS, &times, |date| spec.date_matches(date));
+    }
+    // Walk real time minute by minute, skipping whole days that cannot match.
     let mut cursor = (now + chrono::Duration::minutes(1))
         .with_second(0)?
         .with_nanosecond(0)?;
-    let limit = cursor + chrono::Duration::days(5 * 366);
-    let every_hour = spec.hours.len() == 24;
+    let limit = cursor + chrono::Duration::days(CRON_DAYS as i64);
     while cursor < limit {
-        let local = cursor.with_timezone(tz).naive_local();
-        if !spec.date_matches(local.date()) {
-            let midnight = local.date().succ_opt()?.and_hms_opt(0, 0, 0)?;
-            // Midnight may itself fall in a spring-forward gap.
-            let next_day = tz.from_local_datetime(&midnight).earliest().or_else(|| {
-                tz.from_local_datetime(&(midnight + chrono::Duration::hours(1)))
-                    .earliest()
-            })?;
-            cursor = next_day
-                .with_timezone(&Utc)
+        let wall = zone.wall(cursor);
+        if !spec.date_matches(wall.date()) {
+            let midnight = wall.date().succ_opt()?.and_hms_opt(0, 0, 0)?;
+            cursor = zone
+                .instant(midnight)
                 .max(cursor + chrono::Duration::minutes(1));
             continue;
         }
-        if !spec.hours.contains(&local.hour()) {
-            cursor += chrono::Duration::minutes(i64::from(60 - local.minute()));
-            continue;
-        }
-        if spec.minutes.contains(&local.minute()) {
-            let repeated = match tz.from_local_datetime(&local) {
-                chrono::LocalResult::Ambiguous(first, _) => first.with_timezone(&Utc) != cursor,
-                _ => false,
-            };
-            if every_hour || !repeated {
-                return Some(cursor);
-            }
+        if spec.minutes.contains(&wall.minute()) {
+            return Some(cursor);
         }
         cursor += chrono::Duration::minutes(1);
     }
@@ -866,18 +881,34 @@ mod tests {
         assert_eq!(next, utc(2026, 3, 5, 9, 0));
     }
 
-    #[test]
-    fn daily_rejects_out_of_range_offset() {
-        let now = utc(2026, 3, 4, 10, 0);
-        assert_eq!(next_daily(11, 0, 86_400, now), None);
-        assert_eq!(next_daily(11, 0, -86_400, now), None);
+    fn daily(hour: u32, minute: u32) -> ScheduleKind {
+        ScheduleKind::Daily { hour, minute }
+    }
+
+    fn weekly(days: &[WeekdayDto], hour: u32, minute: u32) -> ScheduleKind {
+        ScheduleKind::Weekly {
+            weekday: days[0],
+            weekdays: days.to_vec(),
+            hour,
+            minute,
+        }
+    }
+
+    fn cron(expr: &str) -> ScheduleKind {
+        ScheduleKind::Cron { expr: expr.into() }
     }
 
     #[test]
-    fn weekly_rejects_out_of_range_offset() {
+    fn slots_reject_an_out_of_range_offset() {
         let now = utc(2026, 3, 4, 10, 0);
-        assert_eq!(next_weekly(Weekday::Fri, 11, 0, 86_400, now), None);
-        assert_eq!(next_weekly(Weekday::Fri, 11, 0, -86_400, now), None);
+        for zone in ["+24:00", "-24:00", "+01:60", "1", "+:30", "+1:", "++1:00"] {
+            assert_eq!(next_run(&daily(11, 0), zone, now), None, "{zone}");
+            assert_eq!(
+                next_run(&weekly(&[WeekdayDto::Fri], 11, 0), zone, now),
+                None,
+                "{zone}"
+            );
+        }
     }
 
     #[test]
@@ -888,6 +919,7 @@ mod tests {
         let next = next_run(
             &ScheduleKind::Weekly {
                 weekday: WeekdayDto::Fri,
+                weekdays: Vec::new(),
                 hour: 9,
                 minute: 0,
             },
@@ -896,6 +928,71 @@ mod tests {
         )
         .expect("next");
         assert_eq!(next, utc(2026, 3, 6, 9, 0));
+    }
+
+    #[test]
+    fn weekly_runs_on_every_chosen_day() {
+        let kind = weekly(&[WeekdayDto::Fri, WeekdayDto::Mon, WeekdayDto::Wed], 9, 0);
+        // Wednesday after 09:00: Friday, Monday, then Wednesday again.
+        assert_eq!(
+            upcoming(&kind, "utc", utc(2026, 3, 4, 10, 0), 4),
+            [
+                utc(2026, 3, 6, 9, 0),
+                utc(2026, 3, 9, 9, 0),
+                utc(2026, 3, 11, 9, 0),
+                utc(2026, 3, 13, 9, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn one_weekday_is_saved_as_older_versions_saved_it() {
+        let old = serde_json::json!({ "kind": "weekly", "weekday": "fri", "hour": 9, "minute": 0 });
+        let kind: ScheduleKind = serde_json::from_value(old.clone()).expect("old schedule loads");
+        assert_eq!(serde_json::to_value(kind).expect("json"), old);
+        // The editor may send the one day in the list too.
+        let one = weekly(&[WeekdayDto::Fri], 9, 0).normalized();
+        assert_eq!(serde_json::to_value(one).expect("json"), old);
+        // Several days: the first one stays where an older version looks.
+        let days = [
+            WeekdayDto::Sun,
+            WeekdayDto::Tue,
+            WeekdayDto::Sun,
+            WeekdayDto::Mon,
+        ];
+        assert_eq!(
+            serde_json::to_value(weekly(&days, 9, 0).normalized()).expect("json"),
+            serde_json::json!({
+                "kind": "weekly", "weekday": "mon", "weekdays": ["mon", "tue", "sun"],
+                "hour": 9, "minute": 0
+            })
+        );
+        assert!(serde_json::from_value::<ScheduleKind>(serde_json::json!({
+            "kind": "weekly", "weekday": "mon", "weekdays": ["someday"], "hour": 9, "minute": 0
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn reordered_weekdays_keep_the_stored_slot() {
+        let now = utc(2026, 3, 4, 10, 0);
+        let mut previous = interval(3600, None);
+        previous.timezone = "utc".into();
+        previous.kind = weekly(&[WeekdayDto::Mon, WeekdayDto::Fri], 9, 0);
+        previous.prepare_save(None, now);
+        assert_eq!(previous.next_run_at, Some(utc(2026, 3, 6, 9, 0)));
+        previous.deferred_slot = previous.next_run_at;
+        let mut edited = previous.clone();
+        edited.kind = weekly(&[WeekdayDto::Fri, WeekdayDto::Mon, WeekdayDto::Fri], 9, 0);
+        assert!(edited.same_timing(&previous));
+        edited.prepare_save(Some(&previous), now);
+        assert_eq!(edited.deferred_slot, previous.next_run_at);
+        assert_eq!(edited.kind, previous.kind);
+        // Another day is another timing.
+        edited.kind = weekly(&[WeekdayDto::Thu, WeekdayDto::Fri], 9, 0);
+        edited.prepare_save(Some(&previous), now);
+        assert_eq!(edited.next_run_at, Some(utc(2026, 3, 5, 9, 0)));
+        assert_eq!(edited.deferred_slot, None);
     }
 
     #[test]
@@ -1059,134 +1156,107 @@ mod tests {
         schedule.kind = ScheduleKind::Interval { every_secs: 300 };
         assert!(schedule.validate().is_empty());
         schedule.timezone = "Mars/Olympus".into();
-        assert!(!schedule.validate().is_empty());
-    }
-
-    /// Berlin rules for 2026 without a tz database: CET (+01:00), CEST
-    /// (+02:00) from 29 March 01:00 UTC to 25 October 01:00 UTC.
-    #[derive(Debug, Clone, Copy)]
-    struct Berlin2026;
-
-    #[derive(Debug, Clone, Copy)]
-    struct BerlinOffset(chrono::FixedOffset);
-
-    impl chrono::Offset for BerlinOffset {
-        fn fix(&self) -> chrono::FixedOffset {
-            self.0
-        }
-    }
-
-    impl Berlin2026 {
-        fn hours(hours: i32) -> BerlinOffset {
-            BerlinOffset(chrono::FixedOffset::east_opt(hours * 3600).expect("offset"))
-        }
-    }
-
-    impl TimeZone for Berlin2026 {
-        type Offset = BerlinOffset;
-
-        fn from_offset(_: &BerlinOffset) -> Self {
-            Berlin2026
-        }
-
-        fn offset_from_local_date(
-            &self,
-            local: &chrono::NaiveDate,
-        ) -> chrono::LocalResult<BerlinOffset> {
-            self.offset_from_local_datetime(&local.and_hms_opt(0, 0, 0).expect("midnight"))
-        }
-
-        fn offset_from_local_datetime(
-            &self,
-            local: &chrono::NaiveDateTime,
-        ) -> chrono::LocalResult<BerlinOffset> {
-            let valid: Vec<BerlinOffset> = [2, 1]
-                .into_iter()
-                .map(Self::hours)
-                .filter(|offset| {
-                    let utc = *local - chrono::Duration::seconds(offset.0.local_minus_utc().into());
-                    self.offset_from_utc_datetime(&utc).0 == offset.0
-                })
-                .collect();
-            match valid.as_slice() {
-                [] => chrono::LocalResult::None,
-                [one] => chrono::LocalResult::Single(*one),
-                [earlier, later, ..] => chrono::LocalResult::Ambiguous(*earlier, *later),
-            }
-        }
-
-        fn offset_from_utc_date(&self, utc: &chrono::NaiveDate) -> BerlinOffset {
-            self.offset_from_utc_datetime(&utc.and_hms_opt(0, 0, 0).expect("midnight"))
-        }
-
-        fn offset_from_utc_datetime(&self, instant: &chrono::NaiveDateTime) -> BerlinOffset {
-            let summer = utc(2026, 3, 29, 1, 0).naive_utc()..utc(2026, 10, 25, 1, 0).naive_utc();
-            Self::hours(if summer.contains(instant) { 2 } else { 1 })
-        }
-    }
-
-    #[test]
-    fn daily_local_follows_daylight_saving() {
-        // Computed on Saturday (CEST) for Sunday, after clocks go back.
-        let next = next_daily_in(&Berlin2026, 9, 0, utc(2026, 10, 24, 10, 0));
-        assert_eq!(next, Some(utc(2026, 10, 25, 8, 0)), "09:00 CET");
-        // 02:30 does not exist on 29 March: it runs at 03:30 CEST instead.
-        let next = next_daily_in(&Berlin2026, 2, 30, utc(2026, 3, 28, 12, 0));
-        assert_eq!(next, Some(utc(2026, 3, 29, 1, 30)));
-        let next = next_weekly_in(&Berlin2026, Weekday::Mon, 9, 0, utc(2026, 10, 24, 10, 0));
-        assert_eq!(next, Some(utc(2026, 10, 26, 8, 0)));
-    }
-
-    #[test]
-    fn cron_local_runs_a_repeated_hour_once() {
-        let spec = parse_cron("30 2 * * *").expect("cron");
-        // 02:00 CEST on 25 October: 02:30 comes twice; the first one runs.
-        let first = next_cron_in(&spec, &Berlin2026, utc(2026, 10, 25, 0, 0));
-        assert_eq!(first, Some(utc(2026, 10, 25, 0, 30)));
-        let after = next_cron_in(&spec, &Berlin2026, utc(2026, 10, 25, 0, 30));
         assert_eq!(
-            after,
-            Some(utc(2026, 10, 26, 1, 30)),
-            "next day, not the repeat"
+            schedule.validate(),
+            ["Timezone must be 'utc', 'local', '±HH:MM', or a name such as 'Europe/Brussels'."]
         );
+        schedule.timezone = "Europe/Brussels".into();
+        assert!(schedule.validate().is_empty());
+    }
+
+    /// The slots the TypeScript twin must compute as well: weekdays, zones and
+    /// both daylight-saving changes. Read by `src/lib/schedule-times.test.ts`.
+    #[test]
+    fn slots_match_the_shared_fixture() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Case {
+            name: String,
+            kind: ScheduleKind,
+            timezone: String,
+            now: DateTime<Utc>,
+            next: Vec<DateTime<Utc>>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Fixture {
+            valid_zones: Vec<String>,
+            invalid_zones: Vec<String>,
+            slots: Vec<Case>,
+        }
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("../../../src/test/schedule-times.json"))
+                .expect("fixture parses");
+        for zone in &fixture.valid_zones {
+            assert!(Zone::parse(zone).is_some(), "{zone} is a time zone");
+        }
+        for zone in &fixture.invalid_zones {
+            assert!(Zone::parse(zone).is_none(), "{zone} is not a time zone");
+        }
+        assert!(fixture.slots.len() > 20);
+        for case in fixture.slots {
+            assert_eq!(
+                upcoming(&case.kind, &case.timezone, case.now, case.next.len()),
+                case.next,
+                "{}",
+                case.name
+            );
+        }
     }
 
     #[test]
-    fn daily_local_runs_a_repeated_hour_once() {
-        // 02:30 on 25 October comes twice; after the first run the next
-        // slot is the following day, not the repeat an hour later.
-        let first = next_daily_in(&Berlin2026, 2, 30, utc(2026, 10, 24, 23, 0));
-        assert_eq!(first, Some(utc(2026, 10, 25, 0, 30)));
-        let next = next_daily_in(&Berlin2026, 2, 30, utc(2026, 10, 25, 0, 30));
-        assert_eq!(next, Some(utc(2026, 10, 26, 1, 30)));
-        let weekly = next_weekly_in(&Berlin2026, Weekday::Sun, 2, 30, utc(2026, 10, 25, 0, 30));
-        assert_eq!(weekly, Some(utc(2026, 11, 1, 1, 30)));
+    fn the_computer_zone_follows_the_same_rules() {
+        // Whatever zone this machine uses: each slot shows the wanted time
+        // unless the clocks jumped over it, and never comes twice a day.
+        let mut now = utc(2026, 1, 1, 0, 0);
+        let mut dates = Vec::new();
+        for _ in 0..400 {
+            let slot = next_run(&daily(2, 30), "local", now).expect("slot");
+            assert!(slot > now);
+            let wall = Zone::Local.wall(slot);
+            assert!((wall.hour(), wall.minute()) == (2, 30) || wall.hour() != 2);
+            dates.push(wall.date());
+            now = slot;
+        }
+        let days = dates.len();
+        dates.dedup();
+        assert_eq!(dates.len(), days);
     }
 
     #[test]
-    fn local_intervals_stay_exact_across_daylight_saving() {
-        let grid = standard_offset(&Berlin2026, 2026).expect("offset");
-        assert_eq!(grid, 3600, "CET is the standard time");
+    fn a_skipped_day_runs_at_the_first_moment_after_it() {
+        // Samoa went from 29 to 31 December 2011: the slot of the missing
+        // Friday runs as Saturday starts.
+        let zone = Zone::parse("Pacific/Apia").expect("zone");
+        let friday = chrono::NaiveDate::from_ymd_opt(2011, 12, 30)
+            .and_then(|date| date.and_hms_opt(9, 0, 0))
+            .expect("date");
+        assert_eq!(zone.instant(friday), utc(2011, 12, 30, 10, 0));
+    }
+
+    #[test]
+    fn intervals_stay_exact_across_daylight_saving() {
+        let zone = Zone::parse("Europe/Berlin").expect("zone");
+        assert_eq!(zone.standard_offset(2026), 3600, "CET is the standard time");
         // A daily interval: midnight CET, 01:00 during CEST, always 24 h apart.
+        let kind = ScheduleKind::Interval { every_secs: 86_400 };
         let mut slot = utc(2026, 10, 23, 23, 0);
         for _ in 0..4 {
-            let next = next_interval(86_400, grid, slot).expect("next");
+            let next = next_run(&kind, "Europe/Berlin", slot).expect("next");
             assert_eq!(next - slot, chrono::Duration::hours(24));
             slot = next;
         }
-        let spring = next_interval(86_400, grid, utc(2026, 3, 28, 23, 0)).expect("next");
-        assert_eq!(spring, utc(2026, 3, 29, 23, 0));
     }
 
     #[test]
-    fn frequent_local_cron_keeps_running_through_the_repeated_hour() {
-        let quarter = parse_cron("*/15 * * * *").expect("cron");
+    fn frequent_cron_keeps_running_through_the_repeated_hour() {
         // 02:45 CEST, then the clocks go back to 02:00 CET.
-        let next = next_cron_in(&quarter, &Berlin2026, utc(2026, 10, 25, 0, 45));
+        let next = next_run(
+            &cron("*/15 * * * *"),
+            "Europe/Berlin",
+            utc(2026, 10, 25, 0, 45),
+        );
         assert_eq!(next, Some(utc(2026, 10, 25, 1, 0)), "02:00 CET, no gap");
-        let hourly = parse_cron("0 * * * *").expect("cron");
-        let next = next_cron_in(&hourly, &Berlin2026, utc(2026, 10, 25, 0, 0));
-        assert_eq!(next, Some(utc(2026, 10, 25, 1, 0)));
     }
 
     #[test]

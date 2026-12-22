@@ -13,6 +13,7 @@ import {
   oneTimeCompleted,
   oneTimeSpent,
   newScheduleId,
+  normalizeKind,
   toLocalInputValue,
   validateWatcher,
   watcherNextCheck,
@@ -24,8 +25,11 @@ import {
   type Watcher,
   type WeekdayDto,
 } from '../lib/scheduler';
+import { validTimezone, weekDays } from '../lib/schedule-times';
 import { formatTime } from '../lib/time';
+import { timeZoneLabel } from '../lib/time-zones';
 import { DirPicker } from './DirPicker';
+import { TimeZoneField } from './TimeZoneField';
 import { confirmDialog } from './ConfirmDialog';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
@@ -701,6 +705,8 @@ function ScheduleCard({
   const toggleId = useId();
   const detailsId = useId();
   const current = useAppStore((state) => state.automationsCurrent);
+  const zone = s.timezone.trim().toLowerCase();
+  const when = `${describeScheduleKind(s.kind)} (${zone === 'local' ? zone : timeZoneLabel(zone === 'utc' ? zone : s.timezone)})`;
   return (
     <div className="automation-pair">
       <div
@@ -750,9 +756,7 @@ function ScheduleCard({
         <dl className="profile-facts">
           <div>
             <dt>Schedule</dt>
-            <dd title={`${describeScheduleKind(s.kind)} (${s.timezone})`}>
-              {describeScheduleKind(s.kind)} ({s.timezone})
-            </dd>
+            <dd title={when}>{when}</dd>
           </div>
           <div>
             <dt>Next run</dt>
@@ -815,13 +819,6 @@ function ScheduleCard({
       )}
     </div>
   );
-}
-
-const TIMEZONES = ['local', 'utc', '+01:00', '+02:00', '+04:00', '-05:00', '-08:00'];
-
-/** Offered zones, plus a stored offset that is not in the short list. */
-function timezoneOptions(current: string): string[] {
-  return TIMEZONES.includes(current) ? TIMEZONES : [...TIMEZONES, current];
 }
 
 function AutomationInputs({
@@ -914,7 +911,12 @@ function ScheduleEditor({
       .then((slots) => {
         // In local time, as the schedule card shows it (the core answers in UTC).
         setPreview(
-          slots.length === 0 ? 'No upcoming slots.' : slots.map(formatTime).join('\n'),
+          slots.length === 0
+            ? 'No upcoming slots.'
+            : [
+                ...slots.map(formatTime),
+                ...(form.timezone === 'local' ? [] : ['Shown in your own time.']),
+              ].join('\n'),
         );
       })
       .catch((err: unknown) => {
@@ -968,27 +970,15 @@ function ScheduleEditor({
       )}
       <KindEditor kind={form.kind} onChange={updateKind} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-        <div className="field">
-          <label className="field-label" htmlFor="sched-tz">
-            Timezone
-          </label>
-          <select
-            id="sched-tz"
-            className="input"
-            value={form.timezone}
-            onChange={(e) => {
-              // Slots shown for the old timezone no longer apply.
-              set({ timezone: e.target.value });
-              setPreview(null);
-            }}
-          >
-            {timezoneOptions(form.timezone).map((zone) => (
-              <option key={zone} value={zone}>
-                {zone === 'local' ? 'local (system time)' : zone}
-              </option>
-            ))}
-          </select>
-        </div>
+        <TimeZoneField
+          id="sched-tz"
+          value={form.timezone}
+          onChange={(timezone) => {
+            // Slots shown for the old time zone no longer apply.
+            set({ timezone });
+            setPreview(null);
+          }}
+        />
         <div className="field">
           <label className="field-label" htmlFor="sched-missed">
             If a run is missed
@@ -1140,32 +1130,16 @@ function KindEditor({
       )}
       {kind.kind === 'weekly' && (
         <>
-          <select
-            className="input"
-            value={kind.weekday}
-            aria-label="Weekday"
-            onChange={(e) => {
-              onChange({
-                kind: 'weekly',
-                weekday: e.target.value as WeekdayDto,
-                hour: kind.hour,
-                minute: kind.minute,
-              });
+          <WeekdayPicker
+            days={weekDays(kind)}
+            onChange={(weekdays) => {
+              onChange(normalizeKind({ ...kind, weekdays }));
             }}
-            style={{ marginBottom: 8 }}
-          >
-            {WEEKDAYS.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
+          />
           <TimeFields
             hour={kind.hour}
             minute={kind.minute}
-            onChange={(hour, minute) =>
-              onChange({ kind: 'weekly', weekday: kind.weekday, hour, minute })
-            }
+            onChange={(hour, minute) => onChange({ ...kind, hour, minute })}
           />
         </>
       )}
@@ -1180,6 +1154,51 @@ function KindEditor({
           />
         </label>
       )}
+    </div>
+  );
+}
+
+const DAY_NAMES: Record<WeekdayDto, string> = {
+  mon: 'Monday',
+  tue: 'Tuesday',
+  wed: 'Wednesday',
+  thu: 'Thursday',
+  fri: 'Friday',
+  sat: 'Saturday',
+  sun: 'Sunday',
+};
+
+/** Any set of weekdays, one at least: the last chosen day stays on. */
+function WeekdayPicker({
+  days,
+  onChange,
+}: {
+  days: WeekdayDto[];
+  onChange: (days: WeekdayDto[]) => void;
+}): React.JSX.Element {
+  return (
+    <div className="chip-toggles weekday-picker" role="group" aria-label="Days">
+      {WEEKDAYS.map((day) => {
+        const chosen = days.includes(day);
+        const last = chosen && days.length === 1;
+        return (
+          <button
+            key={day}
+            type="button"
+            className="chip-toggle"
+            aria-label={DAY_NAMES[day]}
+            aria-pressed={chosen}
+            aria-disabled={last}
+            title={last ? 'Pick another day first. One day is needed.' : DAY_NAMES[day]}
+            onClick={() => {
+              if (last) return;
+              onChange(chosen ? days.filter((d) => d !== day) : [...days, day]);
+            }}
+          >
+            {DAY_NAMES[day].slice(0, 3)}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1424,6 +1443,8 @@ function validateScheduleForm(form: Schedule, workflow: Workflow | undefined): s
   if (form.name.trim() === '') return ['Schedule name must not be empty.'];
   if (workflow === undefined || form.workflowId.trim() === '')
     return ['Pick the workflow this schedule runs.'];
+  if (!validTimezone(form.timezone))
+    return ['Pick a time zone from the list, or type a city such as Brussels.'];
   const kind = form.kind;
   if (kind.kind === 'oneTime') {
     if (Number.isNaN(Date.parse(kind.at)))

@@ -3,6 +3,14 @@ import { hasFullAccess, referencedVariables, usesBrowser } from './agents';
 import type { AgentProfile } from './agents';
 import { resolveRunInputs, validateMotif, type Workflow } from './workflow';
 import { errorMessage } from './errors';
+import {
+  checkCron,
+  nextRun,
+  validTimezone,
+  weekDays,
+  WEEKDAYS,
+  type WeekdayDto,
+} from './schedule-times';
 import { formatTime } from './time';
 /**
  * Automation types (TypeScript mirror of `orchevia-core` schedule/notify/trust).
@@ -14,12 +22,18 @@ export type ScheduleKind =
   | { kind: 'oneTime'; at: string }
   | { kind: 'interval'; everySecs: number }
   | { kind: 'daily'; hour: number; minute: number }
-  | { kind: 'weekly'; weekday: WeekdayDto; hour: number; minute: number }
+  /** `weekdays` lists every day of a schedule with several. `weekday` is the
+   * only day, or the first one: older versions read just that field. */
+  | {
+      kind: 'weekly';
+      weekday: WeekdayDto;
+      weekdays?: WeekdayDto[];
+      hour: number;
+      minute: number;
+    }
   | { kind: 'cron'; expr: string };
 
-export type WeekdayDto = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
-
-export const WEEKDAYS: WeekdayDto[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+export { WEEKDAYS, type WeekdayDto };
 
 export interface Schedule {
   id: string;
@@ -294,8 +308,16 @@ export function describeScheduleKind(kind: ScheduleKind): string {
       return `every ${String(kind.everySecs)}s`;
     case 'daily':
       return `daily ${String(kind.hour).padStart(2, '0')}:${String(kind.minute).padStart(2, '0')}`;
-    case 'weekly':
-      return `${kind.weekday} ${String(kind.hour).padStart(2, '0')}:${String(kind.minute).padStart(2, '0')}`;
+    case 'weekly': {
+      const days = weekDays(kind);
+      const names =
+        days.length === 7
+          ? 'every day'
+          : days.join() === 'mon,tue,wed,thu,fri'
+            ? 'weekdays'
+            : days.join(', ');
+      return `${names} ${String(kind.hour).padStart(2, '0')}:${String(kind.minute).padStart(2, '0')}`;
+    }
     case 'cron':
       return `cron ${kind.expr}`;
   }
@@ -314,96 +336,6 @@ export function fromLocalInputValue(value: string): string | null {
   if (value.trim() === '') return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-/** `utc`, `local`, or `±HH:MM` (hours 0–23); mirrors `parse_tz_offset`. */
-export function validTimezone(name: string): boolean {
-  const lower = name.trim().toLowerCase();
-  if (lower === 'utc' || lower === 'local') return true;
-  const match = /^[+-]?(\d+):(\d+)$/.exec(lower);
-  if (match === null) return false;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  return hours <= 23 && minutes <= 59;
-}
-
-interface CronSpec {
-  days: number[];
-  months: number[];
-  daysAny: boolean;
-  weekdaysAny: boolean;
-}
-
-function parseCronField(text: string, min: number, max: number): number[] {
-  const values: number[] = [];
-  for (const raw of text.split(',')) {
-    const part = raw.trim();
-    const slash = part.indexOf('/');
-    const range = slash === -1 ? part : part.slice(0, slash);
-    let step = 1;
-    if (slash !== -1) {
-      const stepText = part.slice(slash + 1);
-      if (!/^\d+$/.test(stepText))
-        throw new Error(`Bad step '${stepText}' in '${text}'.`);
-      step = Number(stepText);
-      if (step === 0) throw new Error(`Step must be >= 1 in '${text}'.`);
-    }
-    let low: number;
-    let high: number;
-    const number = (value: string): number => {
-      if (!/^\d+$/.test(value)) throw new Error(`Bad value '${value}' in '${text}'.`);
-      return Number(value);
-    };
-    if (range === '*' || range === '') {
-      [low, high] = [min, max];
-    } else if (range.includes('-')) {
-      const dash = range.indexOf('-');
-      [low, high] = [number(range.slice(0, dash)), number(range.slice(dash + 1))];
-      if (low > high) throw new Error(`Reversed range '${range}' in '${text}'.`);
-    } else {
-      low = high = number(range);
-    }
-    if (low < min || high > max)
-      throw new Error(`Value out of range ${String(min)}-${String(max)} in '${text}'.`);
-    for (let value = low; value <= high; value += step) values.push(value);
-  }
-  return [...new Set(values)].sort((a, b) => a - b);
-}
-
-function parseCron(expr: string): CronSpec {
-  const fields = expr.split(/\s+/).filter((field) => field !== '');
-  const [minute, hour, day, month, weekday] = fields;
-  if (
-    fields.length !== 5 ||
-    minute === undefined ||
-    hour === undefined ||
-    day === undefined ||
-    month === undefined ||
-    weekday === undefined
-  )
-    throw new Error('Cron needs 5 fields: minute hour day month weekday.');
-  parseCronField(minute, 0, 59);
-  parseCronField(hour, 0, 23);
-  const spec = {
-    days: parseCronField(day, 1, 31),
-    months: parseCronField(month, 1, 12),
-    daysAny: day.startsWith('*'),
-    weekdaysAny: weekday.startsWith('*'),
-  };
-  parseCronField(weekday, 0, 7);
-  return spec;
-}
-
-/** Mirrors `CronSpec::never_matches`: only day-of-month is restricted and no
- * chosen month has any of its days (`0 0 31 2 *`). */
-function cronNeverMatches(spec: CronSpec): boolean {
-  const longest = (month: number): number =>
-    month === 2 ? 29 : [4, 6, 9, 11].includes(month) ? 30 : 31;
-  return (
-    !spec.daysAny &&
-    spec.weekdaysAny &&
-    spec.months.every((month) => spec.days.every((day) => day > longest(month)))
-  );
 }
 
 function validClock(hour: number, minute: number): boolean {
@@ -425,7 +357,9 @@ export function validateSchedule(schedule: Schedule): string[] {
   if (schedule.name.trim() === '') errors.push('Schedule name must not be empty.');
   if (schedule.workflowId.trim() === '') errors.push('Schedule needs a workflow.');
   if (!validTimezone(schedule.timezone))
-    errors.push("Timezone must be 'utc', 'local', or '±HH:MM'.");
+    errors.push(
+      "Timezone must be 'utc', 'local', '±HH:MM', or a name such as 'Europe/Brussels'.",
+    );
   const kind = schedule.kind;
   switch (kind.kind) {
     case 'oneTime':
@@ -448,8 +382,7 @@ export function validateSchedule(schedule: Schedule): string[] {
       break;
     case 'cron':
       try {
-        if (cronNeverMatches(parseCron(kind.expr)))
-          throw new Error('Cron never matches: no chosen month has that day.');
+        checkCron(kind.expr);
       } catch (err) {
         errors.push(`Invalid cron: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -493,7 +426,7 @@ function sameKind(a: ScheduleKind, b: ScheduleKind): boolean {
     case 'weekly':
       return (
         b.kind === 'weekly' &&
-        a.weekday === b.weekday &&
+        weekDays(a).join() === weekDays(b).join() &&
         a.hour === b.hour &&
         a.minute === b.minute
       );
@@ -502,12 +435,28 @@ function sameKind(a: ScheduleKind, b: ScheduleKind): boolean {
   }
 }
 
+/** Mirrors `ScheduleKind::normalized`: Monday first, no repeats, and the list
+ * only when there is more than one day. */
+export function normalizeKind(kind: ScheduleKind): ScheduleKind {
+  if (kind.kind !== 'weekly') return kind;
+  const { weekdays: _, ...rest } = kind;
+  const days = weekDays(kind);
+  return {
+    ...rest,
+    weekday: days[0] ?? kind.weekday,
+    ...(days.length > 1 ? { weekdays: days } : {}),
+  };
+}
+
 /** Mirrors `Schedule::prepare_save`: run bookkeeping comes from the stored
  * copy; the slot is kept only while the schedule stays enabled with the same
- * timing. The desktop app then computes a fresh slot; the browser mock
- * computes none, so it leaves `nextRunAt` empty. */
-export function prepareScheduleSave(schedule: Schedule, previous?: Schedule): Schedule {
-  const next: Schedule = { ...schedule };
+ * timing, and otherwise computed from `now`. */
+export function prepareScheduleSave(
+  schedule: Schedule,
+  previous?: Schedule,
+  now: Date = new Date(),
+): Schedule {
+  const next: Schedule = { ...schedule, kind: normalizeKind(schedule.kind) };
   delete next.nextRunAt;
   delete next.deferredSlot;
   if (previous !== undefined) {
@@ -523,6 +472,10 @@ export function prepareScheduleSave(schedule: Schedule, previous?: Schedule): Sc
     if (keep && previous.nextRunAt !== undefined) next.nextRunAt = previous.nextRunAt;
     if (keep && previous.deferredSlot !== undefined)
       next.deferredSlot = previous.deferredSlot;
+  }
+  if (next.enabled && next.nextRunAt === undefined) {
+    const slot = nextRun(next.kind, next.timezone, now);
+    if (slot !== undefined) next.nextRunAt = slot.toISOString();
   }
   return next;
 }

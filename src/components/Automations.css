@@ -36,3 +36,11 @@
 .automation-risks .notice {
   margin: 0;
 }
+
+.weekday-picker {
+  margin-bottom: 8px;
+}
+
+.weekday-picker .chip-toggle[aria-disabled='true'] {
+  cursor: default;
+}

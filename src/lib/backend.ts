@@ -219,6 +219,7 @@ import {
   validateWatcherScope,
   workflowRisks,
 } from './scheduler';
+import { upcoming } from './schedule-times';
 import {
   allowedExternalUrl,
   webLinkOk,
@@ -4246,8 +4247,24 @@ class MockBackend implements Backend {
     return started;
   }
 
-  async schedulePreview(): Promise<string[]> {
-    this.automationUnsupported();
+  async schedulePreview(
+    kind: ScheduleKind,
+    timezone: string,
+    count = 3,
+  ): Promise<string[]> {
+    // The probe the desktop command validates (`schedule_preview`).
+    const errors = validateSchedule({
+      id: 'preview',
+      name: 'preview',
+      workflowId: 'preview',
+      kind,
+      timezone,
+      enabled: true,
+      trusted: true,
+      missedPolicy: 'skip',
+    });
+    if (errors.length > 0) throw new Error(errors.join('; '));
+    return upcoming(kind, timezone, new Date(), count).map((slot) => slot.toISOString());
   }
 
   async listWatchers(): Promise<Watcher[]> {

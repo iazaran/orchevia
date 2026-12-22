@@ -13,6 +13,10 @@ All notable changes are recorded here, following
 - Open **Other changed files** below a run's results to see what else changed in
   its folders while it worked. In a Git repository, files that match the last
   commit and ignored caches stay out.
+- Run a weekly schedule on any set of days.
+- Set the time zone of a schedule by city, such as Brussels or New York. When the
+  clocks change, a time that does not exist that day runs at the first valid
+  moment after it, and a time that exists twice runs once.
 
 ### Fixed
 

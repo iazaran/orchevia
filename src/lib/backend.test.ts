@@ -1427,7 +1427,8 @@ it('mirrors schedule save bookkeeping and validation', async () => {
   });
   expect(resaved.name).toBe('Renamed');
   expect(resaved.lastStatus).toBeUndefined();
-  expect(resaved.nextRunAt).toBeUndefined();
+  // The slot is computed, never taken from the form.
+  expect(Date.parse(resaved.nextRunAt ?? '')).toBeGreaterThan(Date.now());
   await expect(
     backend.saveSchedule({ ...base, kind: { kind: 'cron', expr: '0 9 * * mon' } }),
   ).rejects.toThrow("Invalid schedule: Invalid cron: Bad value 'mon' in 'mon'.");
@@ -1436,7 +1437,23 @@ it('mirrors schedule save bookkeeping and validation', async () => {
   ).rejects.toThrow('Cron never matches');
   await expect(
     backend.saveSchedule({ ...base, timezone: 'Mars/Olympus' }),
-  ).rejects.toThrow("Timezone must be 'utc', 'local', or '±HH:MM'.");
+  ).rejects.toThrow(
+    "Timezone must be 'utc', 'local', '±HH:MM', or a name such as 'Europe/Brussels'.",
+  );
+});
+
+it('previews schedule slots as the desktop command does', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const slots = await backend.schedulePreview(
+    { kind: 'daily', hour: 9, minute: 0 },
+    'Asia/Kolkata',
+  );
+  expect(slots).toHaveLength(3);
+  for (const slot of slots) expect(slot).toMatch(/T03:30:00\.000Z$/);
+  await expect(
+    backend.schedulePreview({ kind: 'interval', everySecs: 5 }, 'Mars/Olympus'),
+  ).rejects.toThrow(/^Timezone must be .*; Interval must be 60 s – 30 days\.$/);
 });
 
 it('mirrors desktop integration commands', async () => {
