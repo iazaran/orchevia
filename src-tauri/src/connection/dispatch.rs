@@ -138,7 +138,9 @@ pub(super) async fn dispatch(
         "list_schedules" => encode(commands::list_schedules(state)?),
         "save_schedule" => encode(commands::save_schedule(state, arg!("schedule"))?),
         "delete_schedule" => encode(commands::delete_schedule(state, arg!("id"))?),
-        "fire_schedule_now" => encode(commands::fire_schedule_now(state, arg!("id")).await?),
+        "fire_schedule_now" => {
+            encode(commands::fire_schedule_now(state, arg!("id"), arg!("workflowId")).await?)
+        }
         "desktop_info" => encode(commands::desktop_info(app.clone(), state)),
         "record_update_notice" => encode(commands::record_update_notice(state, arg!("version"))?),
         "schedule_preview" => encode(commands::schedule_preview(

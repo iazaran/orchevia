@@ -39,6 +39,8 @@ struct Shared {
     /// What the web lets this computer share, if not everything.
     allowed: Option<Scope>,
     appearance: Value,
+    /// Time before each answer.
+    delay: Duration,
     /// Address and protocols of each live connection.
     handshakes: Vec<(String, String)>,
     socket: Option<UnboundedSender<Message>>,
@@ -130,6 +132,8 @@ impl Relay {
         if status == HANG {
             return std::future::pending().await;
         }
+        let delay = self.0.lock().unwrap().delay;
+        tokio::time::sleep(delay).await;
         let _ = stream
             .write_all(
                 format!(
@@ -709,6 +713,86 @@ async fn withdrawn_access_ends_at_once_even_when_the_sync_fails() {
     assert_eq!(relay.take().last().unwrap(), "sync");
     assert_eq!(stored().allowed, Some(allowed));
     assert_eq!(connector.inner.lock().await.issue, None);
+}
+
+#[tokio::test]
+async fn withdrawn_access_ends_during_another_action_but_not_after_a_new_pairing() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    sample(&db);
+    let connector = connected(&db).await;
+    connector.tick(&db).await;
+    relay.allow(Scope::NONE);
+    relay.0.lock().unwrap().delay = Duration::from_millis(200);
+    let meanwhile = |key: Option<Arc<String>>| {
+        let connector = &connector;
+        async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let mut session = connector.inner.lock().await;
+            session.generation += 1;
+            if key.is_some() {
+                session.active = key;
+            }
+        }
+    };
+    let shares = || async {
+        let mut session = connector.inner.lock().await;
+        session.read(&db).unwrap().account_access.is_some()
+    };
+    // An answer for the previous pairing says nothing about this one.
+    let previous = connector.inner.lock().await.active.clone();
+    tokio::join!(
+        connector.tick(&db),
+        meanwhile(Some(Arc::new("new".repeat(20))))
+    );
+    assert!(shares().await);
+    connector.inner.lock().await.active = previous;
+    tokio::join!(connector.tick(&db), meanwhile(None));
+    assert!(!shares().await);
+    let session = connector.inner.lock().await;
+    assert!(session.controls.is_none() && !session.controls_available);
+    assert!(session.active.is_some(), "still connected");
+}
+
+#[tokio::test]
+async fn a_break_holds_for_waiting_runs_other_failures_and_appearance() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let id = sample(&db).id;
+    let connector = connected(&db).await;
+    connector.tick(&db).await;
+    // A run that waits for the sync which starts the break does not ask again.
+    relay.refuse("policy", 429);
+    relay.0.lock().unwrap().delay = Duration::from_millis(200);
+    relay.take();
+    let (_, started) = tokio::join!(connector.tick(&db), async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        connector.before_start(&db, &id).await
+    });
+    started.unwrap();
+    assert_eq!(relay.take(), ["policy"]);
+    relay.0.lock().unwrap().delay = Duration::ZERO;
+
+    // A run from a browser still asks. Its failure keeps the break.
+    relay.refuse("policy", 500);
+    let until = connector.inner.lock().await.paused_until;
+    assert!(connector.before_remote_start(&db, &id).await.is_err());
+    let session = connector.inner.lock().await;
+    assert_eq!(session.paused_until, until);
+    assert!(session.limited);
+    drop(session);
+
+    // Refusing the appearance counts as well, and ends that sync.
+    relay.recover();
+    connector.inner.lock().await.paused_until = None;
+    connector.tick(&db).await;
+    assert_eq!(connector.inner.lock().await.paused_until, None);
+    db.set_setting("ui.theme", "light").unwrap();
+    relay.refuse("appearance", 429);
+    relay.take();
+    connector.tick(&db).await;
+    assert_eq!(relay.take(), ["policy", "appearance"]);
+    assert!(connector.inner.lock().await.paused_until.is_some());
 }
 
 #[tokio::test]

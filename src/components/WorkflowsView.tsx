@@ -23,6 +23,7 @@ import {
   roleProfileLabel,
   profilesForRole,
   profileInstalled,
+  profileToolId,
   profileOptionLabel,
   roleLabel,
   type AgentProfile,
@@ -344,7 +345,11 @@ export function WorkflowsView(): React.JSX.Element {
   const drafterAdapter =
     drafter.kind === 'new' ? drafter.adapter : drafterProfile?.adapter;
   // Before the first check ends, no tool is known to be installed or missing.
-  const waitingForTools = drafter.kind === 'new' && tools.length === 0 && !toolsChecked;
+  const waitingForTools =
+    tools.length === 0 &&
+    !toolsChecked &&
+    (drafter.kind === 'new' ||
+      (drafterProfile !== undefined && profileToolId(drafterProfile) !== null));
   const missingDrafter =
     drafter.kind === 'new'
       ? tools.some((t) => t.id === drafter.adapter && !t.installed)
@@ -615,6 +620,7 @@ export function WorkflowsView(): React.JSX.Element {
 
   const openJsonEditor = (): void => {
     if (active === null) return;
+    const session = ++jsonSession.current;
     setJsonBase(active.definition);
     setJsonRevision(active.updatedAt);
     setJsonError(null);
@@ -623,17 +629,18 @@ export function WorkflowsView(): React.JSX.Element {
     setJsonBusy(true);
     void (async () => {
       try {
-        const session = await getBackend().encodeWorkflowDocument(active.definition);
-        setJsonText(session.json);
-        setJsonIds(session.nodeIds);
+        const encoded = await getBackend().encodeWorkflowDocument(active.definition);
+        if (jsonSession.current !== session) return;
+        setJsonText(encoded.json);
+        setJsonIds(encoded.nodeIds);
         setJsonMode('simple');
       } catch (err) {
+        if (jsonSession.current !== session) return;
         setJsonMode('raw');
         setJsonText(JSON.stringify(active.definition, null, 2));
         setJsonError(errorMessage(err));
-      } finally {
-        setJsonBusy(false);
       }
+      setJsonBusy(false);
     })();
   };
   /** Close the JSON editor, asking first when it holds edits not saved. */
@@ -652,24 +659,34 @@ export function WorkflowsView(): React.JSX.Element {
     });
   };
   const switchJsonMode = (mode: 'simple' | 'raw'): void => {
+    const session = jsonSession.current;
     setJsonBusy(true);
-    void getBackend()
-      .decodeWorkflowDocument(jsonText, jsonBase ?? undefined, jsonIds)
-      .then(async (wf) => {
+    void (async () => {
+      try {
+        const backend = getBackend();
+        const wf = await backend.decodeWorkflowDocument(
+          jsonText,
+          jsonBase ?? undefined,
+          jsonIds,
+        );
+        const encoded = mode === 'raw' ? null : await backend.encodeWorkflowDocument(wf);
+        if (jsonSession.current !== session) return;
         setJsonBase(wf);
-        if (mode === 'raw') setJsonText(JSON.stringify(wf, null, 2));
-        else {
-          const session = await getBackend().encodeWorkflowDocument(wf);
-          setJsonText(session.json);
-          setJsonIds(session.nodeIds);
-        }
+        setJsonText(encoded?.json ?? JSON.stringify(wf, null, 2));
+        if (encoded) setJsonIds(encoded.nodeIds);
         setJsonMode(mode);
         setJsonError(null);
-      })
-      .catch((err: unknown) => setJsonError(errorMessage(err)))
-      .finally(() => setJsonBusy(false));
+      } catch (err) {
+        if (jsonSession.current !== session) return;
+        setJsonError(errorMessage(err));
+      }
+      setJsonBusy(false);
+    })();
   };
   const saveJsonEditor = (): void => {
+    const session = jsonSession.current;
+    const id = jsonBase?.id;
+    let parsed: Workflow | undefined;
     setJsonBusy(true);
     void (async () => {
       try {
@@ -677,7 +694,7 @@ export function WorkflowsView(): React.JSX.Element {
         // Decode first: a document that cannot save must not leave new
         // helpers behind. Missing helpers fall back to roles, so this works
         // without them; decode again once they exist to use them.
-        let parsed = await backend.decodeWorkflowDocument(
+        parsed = await backend.decodeWorkflowDocument(
           jsonText,
           jsonBase ?? undefined,
           jsonIds,
@@ -707,7 +724,7 @@ export function WorkflowsView(): React.JSX.Element {
         await refreshWorkflows();
         selectWorkflow(stored.id);
         setValidation(issues);
-        setJsonModal(false);
+        if (jsonSession.current === session) setJsonModal(false);
         const made =
           helpers.length === 0
             ? ''
@@ -719,13 +736,16 @@ export function WorkflowsView(): React.JSX.Element {
           issues.length === 0 ? 'info' : 'warn',
         );
       } catch (err) {
-        const { workflowSaveStates } = useAppStore.getState();
-        // The edits are kept as the draft. The page asks what to do with them.
-        if (jsonBase !== null && workflowSaveStates[jsonBase.id]?.conflict)
+        if (jsonSession.current !== session) return;
+        const { workflows, workflowSaveStates } = useAppStore.getState();
+        // Once these edits are the draft, the page asks what to do with them.
+        // Before that, only this editor has them.
+        const kept = workflows.some((w) => w.id === id && w.definition === parsed);
+        if (kept && id !== undefined && workflowSaveStates[id]?.conflict)
           setJsonModal(false);
         else setJsonError(errorMessage(err));
       } finally {
-        setJsonBusy(false);
+        if (jsonSession.current === session) setJsonBusy(false);
       }
     })();
   };
@@ -1293,6 +1313,8 @@ export function WorkflowsView(): React.JSX.Element {
   const [jsonMode, setJsonMode] = useState<'simple' | 'raw'>('simple');
   const [jsonBase, setJsonBase] = useState<Workflow | null>(null);
   const [jsonRevision, setJsonRevision] = useState('');
+  // Counts the openings. An answer for an earlier one changes nothing.
+  const jsonSession = useRef(0);
   const [jsonIds, setJsonIds] = useState<Record<string, string>>({});
   const [jsonBusy, setJsonBusy] = useState(false);
   const [jsonModal, setJsonModal] = useState(false);
