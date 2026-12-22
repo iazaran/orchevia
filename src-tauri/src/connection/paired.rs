@@ -1,9 +1,18 @@
 //! A paired browser uses the same commands as the desktop renderer. Only
 //! explicit local grants reach this channel. Neither device credentials nor
 //! limited outline sharing confer workspace access.
-mod live;
-use super::{browser, connected, dispatch, members, origin, post, Result, Scope, Session, Value};
-use crate::commands::{self, AppState};
+pub(super) mod live;
+use super::{
+    browser, clock, connected, dispatch,
+    members::{self, Level},
+    origin,
+    pace::{self, Channel},
+    post, Connector, Result, Scope, Session, Value,
+};
+use crate::{
+    alerts::{self, Alerts, Standing},
+    commands::{self, AppState},
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use chrono::Utc;
 use orchevia_core::connected::{digest, State};
@@ -16,7 +25,7 @@ use serde_json::json;
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager};
 use tokio::sync::{mpsc, Mutex};
@@ -25,7 +34,12 @@ const LOCKED: &str = "Browser access changed. Check Connected devices.";
 const INVALID: &str = "Could not verify the paired message.";
 const CONFLICT: &str =
     "Conflict: this item changed on the computer. Review both versions before saving.";
+const WAITING: &str = "This browser waits for approval. On the computer, open Settings → General → Connected devices, compare the code and choose what this browser may do.";
 const DAY: i64 = 86_400_000;
+/// How long the computer keeps a question about access open for an answer.
+const PATIENCE: Duration = Duration::from_secs(50);
+/// Requests at once from a browser that waits for approval.
+const STRANGER: usize = 2;
 
 pub(super) fn grant(data: &State) -> Option<(&str, bool)> {
     if data.paused || data.allowed.is_some_and(|s| !s.workflows || !s.runs) {
@@ -43,12 +57,14 @@ pub(super) fn grant(data: &State) -> Option<(&str, bool)> {
 }
 
 #[derive(Clone, PartialEq)]
-struct Access {
+pub(super) struct Access {
     device: String,
     browser: String,
-    grant: String,
+    pub(super) grant: String,
     full: bool,
     multi: bool,
+    /// What this browser may do with a full grant. Nothing while it waits.
+    level: Option<Level>,
     answer: Option<String>,
     secret: Arc<String>,
     token: Arc<String>,
@@ -66,6 +82,8 @@ impl Access {
         }
         Some(Self {
             multi,
+            // One browser and one grant, from before each had a level.
+            level: (full && !multi).then_some(Level::Full),
             answer: None,
             device: data.device_id.clone(),
             browser: data.browser_id.clone()?,
@@ -86,6 +104,7 @@ impl Access {
         }
         let (key, answer) = roster.key(id)?;
         Some(Self {
+            level: roster.level(id),
             browser: id.into(),
             secret: Arc::new(key.into()),
             answer: Some(answer.into()),
@@ -99,7 +118,7 @@ impl Access {
             digest(&(&self.grant, id))
         }
     }
-    fn check(&self, session: &Session) -> Result<()> {
+    pub(super) fn check(&self, session: &Session) -> Result<()> {
         let root = Self::current(session).ok_or(LOCKED)?;
         let expected = if self.answer.is_some() {
             root.channel(session, Some(&self.browser))
@@ -110,6 +129,32 @@ impl Access {
             return Err(LOCKED.into());
         }
         Ok(())
+    }
+    /// Whether this browser still has a channel. Its level may have changed
+    /// since the request.
+    fn reachable(&self, session: &Session) -> bool {
+        let current = Self::current(session)
+            .and_then(|root| root.channel(session, self.multi.then_some(self.browser.as_str())));
+        current.is_some_and(|now| {
+            Self {
+                level: self.level,
+                ..now
+            } == *self
+        })
+    }
+    /// Whether an answer that was prepared for this level may still leave.
+    /// A browser without a level only got its standing or a refusal.
+    fn may_receive(&self, session: &Session) -> bool {
+        self.reachable(session)
+            && (self.level.is_none() || !self.multi || {
+                let roster = session.roster.as_deref();
+                roster.and_then(|r| r.level(&self.browser)) == self.level
+            })
+    }
+    /// How the lists on this computer call the browser.
+    fn title(&self, session: &Session) -> String {
+        let roster = session.roster.as_deref().filter(|_| self.multi);
+        roster.map_or_else(|| "Paired browser".into(), |r| r.title(&self.browser))
     }
     fn cipher(&self, direction: &str, id: &str) -> Result<(LessSafeKey, Aad<String>)> {
         self.cipher_at(
@@ -238,14 +283,31 @@ fn authorize(access: &Access, request: &Request, now: i64) -> Result<&'static st
     if !access.full && kind != "limited" {
         return Err(LOCKED.into());
     }
+    if access.full && request.cmd != "browser_access" {
+        let level = access.level.ok_or(WAITING)?;
+        if !level.allows(&request.cmd) {
+            return Err(format!(
+                "This browser is set to “{}”, which does not include this. Change it in Connected devices on the computer.",
+                level.label()
+            ));
+        }
+    }
     let ttl = match kind {
         "read" | "live" | "limited" => 90_000,
         _ => 7 * DAY,
     };
-    if request.expires <= now || request.expires > now + ttl + 30_000 {
-        return Err("Expired. Refresh before trying again.".into());
+    let valid = |now: i64| request.expires > now && request.expires <= now + ttl + 30_000;
+    if valid(now) {
+        return Ok(kind);
     }
-    Ok(kind)
+    let ahead = clock::ahead();
+    Err(if ahead != 0 && valid(now - ahead) {
+        format!("The clock on the paired computer is {}. Turn on automatic date and time there, then try again.", clock::describe(ahead))
+    } else if request.expires > now - ahead {
+        "The clock on this device is ahead of the paired computer. Turn on automatic date and time here, then try again.".into()
+    } else {
+        "Expired. Refresh before trying again. If this keeps happening, check the date and time on both devices.".into()
+    })
 }
 
 // Compare only the edited record. Two pending edits to unrelated workflows
@@ -332,6 +394,176 @@ fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>)
         None => base == &current,
     })
 }
+/// The workflow that a schedule starts.
+fn scheduled(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<String> {
+    let id = args["id"].as_str().ok_or(INVALID)?;
+    let schedule = db.get_schedule(id).map_err(|_| CONFLICT)?;
+    Ok(schedule.ok_or(CONFLICT)?.workflow_id)
+}
+/// Arguments can hold a key that someone pasted there. Only a browser that
+/// may edit them needs to see them.
+fn trimmed(access: &Access, cmd: &str, mut value: Value) -> Value {
+    let field = match cmd {
+        "list_agent_profiles" => "extraArgs",
+        "list_mcp_servers" => "args",
+        _ => return value,
+    };
+    if access.level != Some(Level::Full) {
+        for item in value.as_array_mut().into_iter().flatten() {
+            item[field] = json!([]);
+        }
+    }
+    value
+}
+/// What a browser may do now. A browser that waits can keep the question open
+/// until the person decided, so that it does not have to ask all the time.
+async fn standing(
+    connector: &Connector,
+    db: &orchevia_core::db::SqliteDb,
+    access: &Access,
+    args: &Value,
+    patience: Duration,
+) -> Result<Value> {
+    if !access.multi {
+        return Ok(json!({"value":{"level":access.level}}));
+    }
+    let until = Instant::now() + patience;
+    let _ = db.note_browser_seen(&access.browser, Utc::now().timestamp_millis());
+    // Someone may be answering a prompt while access changes. The name can wait.
+    if let (Some(name), Ok(_lock)) = (args["name"].as_str(), connector.enrollment.try_lock()) {
+        let mut session = connector.inner.lock().await;
+        if !access.reachable(&session) {
+            return Err(LOCKED.into());
+        }
+        let mut roster = session.roster.as_deref().ok_or(LOCKED)?.clone();
+        if roster.rename(&access.browser, name) {
+            // Not worth a prompt of the credential store: the next change of
+            // access saves it too.
+            session.roster = Some(Arc::new(roster));
+        }
+    }
+    loop {
+        {
+            let session = connector.inner.lock().await;
+            if !access.reachable(&session) {
+                return Err(LOCKED.into());
+            }
+            let roster = session.roster.as_deref().ok_or(LOCKED)?;
+            let level = roster.level(&access.browser);
+            if level.is_some() || args["wait"] != true || Instant::now() >= until {
+                return Ok(json!({"value":{
+                    "level": level,
+                    "code": roster.code(&access.browser, &access.device),
+                }}));
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+/// Commands that only read, also when they fail, or that keep the interface in
+/// step. They are not worth listing.
+fn routine(cmd: &str, args: &Value) -> bool {
+    class(cmd) == Ok("read")
+        || matches!(
+            cmd,
+            "run_form"
+                | "mark_notification_read"
+                | "mark_all_notifications_read"
+                | "record_update_notice"
+                | "observe_edits"
+                | "cancel_mcp_check"
+        )
+        || (cmd == "set_setting" && args["key"].as_str().is_some_and(|k| k.starts_with("ui.")))
+}
+/// The name of the item that a command is about. Never its content. A name in
+/// the request counts only for a command that saves it; for the others it could
+/// be any name, so the stored one is shown.
+fn subject(db: &orchevia_core::db::SqliteDb, cmd: &str, args: &Value) -> String {
+    let named = [
+        "workflow", "profile", "server", "watcher", "schedule", "memory", "template",
+    ];
+    let saves = ["save_", "import_"]
+        .iter()
+        .any(|verb| cmd.starts_with(verb));
+    if let Some(name) = named
+        .iter()
+        .filter(|_| saves)
+        .find_map(|k| args[*k]["name"].as_str())
+    {
+        return name.into();
+    }
+    let workflow = |id: &str| {
+        let found = db.get_workflow(id).ok().flatten();
+        found.map(|w| w.name)
+    };
+    let run = args["runId"].as_str();
+    run.and_then(|id| db.get_run(id).ok().flatten())
+        .and_then(|run| workflow(&run.workflow_id))
+        .or_else(|| args["workflowId"].as_str().and_then(workflow))
+        .or_else(|| args["id"].as_str().and_then(workflow))
+        .or_else(|| {
+            let schedule = db.get_schedule(args["id"].as_str()?).ok().flatten()?;
+            Some(schedule.name)
+        })
+        .or_else(|| args["name"].as_str().filter(|_| saves).map(Into::into))
+        .or_else(|| args["key"].as_str().map(Into::into))
+        .unwrap_or_default()
+}
+/// The files that a step named as a result. A browser that may only look gets
+/// these; what else changed in the folders meanwhile can be somebody's own.
+async fn named_result(app: &tauri::AppHandle, args: &Value) -> Result<()> {
+    let run = args["runId"].as_str().ok_or(INVALID)?.to_owned();
+    let path = args["path"].as_str().ok_or(INVALID)?.to_owned();
+    let db = Arc::clone(&app.state::<AppState>().db);
+    let listed = tokio::task::spawn_blocking(move || {
+        orchevia_core::outputs::list_run_files(&db, &run)
+            .map(|found| found.files.iter().any(|file| file.path == path))
+    });
+    if listed.await.map_err(|e| e.to_string())?? {
+        return Ok(());
+    }
+    Err(
+        "This browser is set to “View only”. It can open the files that a step named as a result."
+            .into(),
+    )
+}
+const UNKNOWN_OUTCOME: &str = "Outcome unknown. Check the computer before trying again.";
+
+/// A refused change stays refused, also when the same message comes again after
+/// the browser got more access. When it came before, it may have been carried
+/// out while the browser had more access, and only its answer was lost.
+fn refuse(
+    db: &orchevia_core::db::SqliteDb,
+    access: &Access,
+    id: &str,
+    request: &Request,
+    why: String,
+) -> String {
+    let now = Utc::now().timestamp_millis();
+    if class(&request.cmd).is_ok_and(|kind| kind != "read") {
+        if let Ok(receipt) = access.receipt(id) {
+            let until = request.expires.clamp(now, now + 8 * DAY);
+            if let Ok(false) = db.claim_browser_request(&receipt, until, now) {
+                return UNKNOWN_OUTCOME.into();
+            }
+        }
+    }
+    why
+}
+/// Take the result of a request. One whose browser got another level in the
+/// meantime has no answer, so its message is free to come again.
+fn take_answer(
+    item: Value,
+    replies: &mut Vec<Value>,
+    active: &mut HashMap<String, (String, Option<Level>)>,
+) {
+    match item["forget"].as_str() {
+        Some(id) => {
+            active.remove(id);
+        }
+        None => replies.push(item),
+    }
+}
 fn empty_channel() -> tauri::ipc::Channel<&'static str> {
     tauri::ipc::Channel::new(|_| Ok(()))
 }
@@ -343,9 +575,53 @@ async fn execute(
     writes: &Mutex<()>,
     progress: tauri::ipc::Channel<&'static str>,
 ) -> Result<Value> {
-    access.check(&*app.state::<AppState>().connector.inner.lock().await)?;
-    let mut request = access.open(message)?;
-    let kind = authorize(access, &request, Utc::now().timestamp_millis())?;
+    let state = app.state::<AppState>();
+    access.check(&*state.connector.inner.lock().await)?;
+    let request = access.open(message)?;
+    let mut kind = authorize(access, &request, Utc::now().timestamp_millis());
+    if request.cmd == "browser_access" {
+        kind?;
+        let (connector, args) = (&state.connector, &request.args);
+        return standing(connector, &state.db, access, args, PATIENCE).await;
+    }
+    if let Err(why) = kind {
+        kind = Err(refuse(&state.db, access, &message.id, &request, why));
+    }
+    // A name that is no command comes from no page of ours.
+    let unknown = kind.is_err() && class(&request.cmd).is_err();
+    if unknown || routine(&request.cmd, &request.args) || access.level.is_none() && access.full {
+        return perform(app, access, message, request, kind?, writes, progress).await;
+    }
+    // Read the name first: the command may delete the item.
+    let (cmd, detail) = (
+        request.cmd.clone(),
+        subject(&state.db, &request.cmd, &request.args),
+    );
+    let result = match kind {
+        Ok(kind) => perform(app, access, message, request, kind, writes, progress).await,
+        Err(error) => Err(error),
+    };
+    let now = Utc::now().timestamp_millis();
+    let name = {
+        let session = state.connector.inner.lock().await;
+        access.title(&session)
+    };
+    let _ =
+        state
+            .db
+            .log_browser_activity(now, (&access.browser, &name), &cmd, &detail, result.is_ok());
+    result
+}
+
+async fn perform(
+    app: &tauri::AppHandle,
+    access: &Access,
+    message: &Message,
+    mut request: Request,
+    kind: &'static str,
+    writes: &Mutex<()>,
+    progress: tauri::ipc::Channel<&'static str>,
+) -> Result<Value> {
     let state = app.state::<AppState>();
     let cmd = request.cmd.as_str();
     let edited = !matches!(kind, "read" | "live" | "limited");
@@ -357,7 +633,18 @@ async fn execute(
     let read = cmd == "run_form" || kind == "read";
     if cmd == "run_workflow" {
         let workflow = request.args["workflowId"].as_str().ok_or(INVALID)?;
-        state.connector.before_start(&state.db, workflow).await?;
+        state
+            .connector
+            .before_remote_start(&state.db, workflow)
+            .await?;
+    } else if cmd == "fire_schedule_now" {
+        let workflow = scheduled(&state.db, &request.args)?;
+        state
+            .connector
+            .before_remote_start(&state.db, &workflow)
+            .await?;
+        // Another device may still change the schedule. Start only this one.
+        request.args["workflowId"] = json!(workflow);
     } else if cmd == "start_form" {
         let workflow = {
             let session = state.connector.inner.lock().await;
@@ -371,7 +658,7 @@ async fn execute(
         };
         state
             .connector
-            .before_start(&state.db, &workflow.id)
+            .before_remote_start(&state.db, &workflow.id)
             .await?;
     }
     let mut session = state.connector.inner.lock().await;
@@ -394,7 +681,7 @@ async fn execute(
             )
             .map_err(|_| "Cannot record browser request.")?
     {
-        return Err("Outcome unknown. Check the computer before trying again.".into());
+        return Err(UNKNOWN_OUTCOME.into());
     }
     if cmd == "start_form" || cmd == "run_form" || cmd == "run_workflow" {
         let w = if cmd == "run_workflow" {
@@ -439,6 +726,17 @@ async fn execute(
         )
         .map_err(|_| "Invalid run options.")?
         .unwrap_or_default();
+        // Limited sharing has no levels: there the person chose the workflows
+        // that take inputs from the browser.
+        if access.level.is_some_and(|level| level != Level::Full) && !options.dry_run {
+            let home = app
+                .path()
+                .home_dir()
+                .map_err(|_| "Home folder unavailable.")?;
+            let root = orchevia_core::workspace::root(&state.db);
+            let below = orchevia_core::nested::below(&state.db, &w);
+            orchevia_core::browser_inputs::check(&w, &below, &inputs, &home, root.as_deref())?;
+        }
         let started = commands::start_saved(&state, w, inputs, options)?;
         if cmd == "start_form" {
             if let Some(c) = session.controls.as_mut() {
@@ -472,8 +770,19 @@ async fn execute(
             return Err(CONFLICT.into());
         }
     }
+    if cmd == "read_run_file" && access.level == Some(Level::View) {
+        named_result(app, args).await?;
+    }
     access.check(&*state.connector.inner.lock().await)?;
-    let result = dispatch::dispatch(app, cmd, args, progress).await?;
+    let result = if cmd.ends_with("browser_alerts") {
+        own_alerts(app, access, cmd, args).await?
+    } else {
+        trimmed(
+            access,
+            cmd,
+            dispatch::dispatch(app, cmd, args, progress).await?,
+        )
+    };
     let revision = if edited {
         let _ = app.emit("orchevia://workspace-changed", cmd);
         let saved = "Saved, but could not read the new version. Refresh before editing again.";
@@ -496,9 +805,157 @@ async fn execute(
     Ok(json!({"value":result,"revision":revision}))
 }
 
-async fn enroll(state: &AppState, access: &Access, requests: Vec<members::Request>) -> Result<()> {
+/// Tells the alerts which browsers still have access.
+pub(crate) struct Browsers {
+    pub connector: Arc<Connector>,
+    pub db: Arc<orchevia_core::db::SqliteDb>,
+}
+impl alerts::Access for Browsers {
+    fn standing<'a>(&'a self, browser: &'a str) -> alerts::Answer<'a> {
+        Box::pin(async move {
+            let mut session = self.connector.inner.lock().await;
+            match session.read(&self.db) {
+                Ok(data) => match may_alert(&data, session.roster.as_deref(), browser) {
+                    // The same conditions as for a request from this browser.
+                    Standing::Allowed(_) if Access::current(&session).is_none() => Standing::Later,
+                    standing => standing,
+                },
+                Err(_) => Standing::Later,
+            }
+        })
+    }
+}
+fn may_alert(data: &State, roster: Option<&members::Roster>, browser: &str) -> Standing {
+    let known = match (&data.account_access, &data.workspace_access) {
+        (Some(grant), _) => match roster.filter(|r| &r.grant == grant) {
+            Some(roster) => roster.level(browser).is_some(),
+            None => return Standing::Later,
+        },
+        (None, Some(_)) => data.browser_id.as_deref() == Some(browser),
+        (None, None) => false,
+    };
+    match (known, grant(data)) {
+        (false, _) => Standing::Gone,
+        (true, Some((_, true))) => Standing::Allowed(data.device_id.clone()),
+        (true, _) => Standing::Later,
+    }
+}
+
+/// A browser manages only its own alerts.
+async fn own_alerts(
+    app: &tauri::AppHandle,
+    access: &Access,
+    cmd: &str,
+    args: &Value,
+) -> Result<Value> {
+    let alerts = Arc::clone(&app.state::<Arc<Alerts>>());
+    let own = alerts.of_browser(&access.browser)?;
+    match cmd {
+        "save_browser_alerts" if args["subscription"].is_null() => {
+            if let Some(channel) = &own {
+                alerts.forget(channel).await?;
+            }
+            Ok(json!({"enabled":false,"lastError":null}))
+        }
+        "save_browser_alerts" => {
+            let subscription =
+                serde_json::from_value(args["subscription"].clone()).map_err(|_| INVALID)?;
+            let name = {
+                let state = app.state::<AppState>();
+                let session = state.connector.inner.lock().await;
+                access.title(&session)
+            };
+            let browser = access.browser.clone();
+            let saved = tokio::task::spawn_blocking(move || {
+                alerts.subscribe(&browser, &name, subscription)
+            });
+            saved.await.map_err(|e| e.to_string())??;
+            Ok(json!({"enabled":true,"lastError":null}))
+        }
+        "test_browser_alerts" => {
+            let channel = own.ok_or("Alerts are off in this browser. Turn them on first.")?;
+            alerts.test(&channel.id).await.map(|()| Value::Null)
+        }
+        _ => {
+            let on = own.as_ref().filter(|c| c.enabled);
+            Ok(json!({
+                "enabled": on.is_some(),
+                "lastError": on.and_then(|c| c.last_error.as_deref()),
+            }))
+        }
+    }
+}
+
+const ASKS: &str = "A new browser asks for access";
+/// The person approved or declined this browser: its Inbox entry is done.
+pub(super) fn answered(db: &orchevia_core::db::SqliteDb, code: &str) {
+    let code = members::grouped(code);
+    for item in db.list_notifications(200, true).unwrap_or_default() {
+        if item.kind == "workspace" && item.title == ASKS && item.body.contains(&code) {
+            let _ = db.mark_notification_read(item.id);
+        }
+    }
+}
+/// A browser asks for access, or got it because its codes were compared.
+fn announce(state: &AppState, added: &members::Added) {
+    let (title, body) = match added.level {
+        None => (
+            ASKS,
+            format!(
+                "{} · code {}. If this is you, compare the code and approve it in Settings → General → Connected devices. If not, decline it and check who can sign in to your account.",
+                added.kind,
+                members::grouped(&added.code)
+            ),
+        ),
+        Some(level) => (
+            "The paired browser is connected",
+            format!(
+                "{} · {}. Change it in Settings → General → Connected devices.",
+                added.kind,
+                level.label()
+            ),
+        ),
+    };
+    let _ = state.db.push_notification("workspace", title, &body, None);
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        orchevia_core::notify::announce(&db, "workspace", title, &body, None);
+    });
+}
+
+/// Drops requests that nobody answered in time, here and at the relay.
+async fn drop_unanswered(app: tauri::AppHandle, access: Access) {
+    let state = app.state::<AppState>();
+    let _lock = state.connector.enrollment.lock().await;
+    let mut session = state.connector.inner.lock().await;
+    let Some(mut roster) = session.roster.as_deref().cloned() else {
+        return;
+    };
+    let now = Utc::now().timestamp_millis();
+    let codes = roster.forget_unanswered(&access.device, now);
+    if access.check(&session).is_err() || codes.is_empty() {
+        return;
+    }
+    let roster = Arc::new(roster);
+    session.roster = Some(Arc::clone(&roster));
+    drop(session);
+    for code in codes {
+        answered(&state.db, &code);
+    }
+    let _ = app.emit("orchevia://workspace-changed", "browser_access");
+    // Not worth a message when it fails: it happens again after a restart.
+    let _ = roster.save(&access.device).await;
+}
+
+/// Returns whether a browser was added.
+async fn enroll(
+    app: &tauri::AppHandle,
+    access: &Access,
+    requests: Vec<members::Request>,
+) -> Result<bool> {
+    let state = app.state::<AppState>();
     if !access.multi || requests.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let _lock = state.connector.enrollment.lock().await;
     let mut roster = {
@@ -506,35 +963,37 @@ async fn enroll(state: &AppState, access: &Access, requests: Vec<members::Reques
         access.check(&session)?;
         session.roster.as_deref().ok_or(LOCKED)?.clone()
     };
-    let mut added = false;
-    for request in requests {
-        added |= roster
-            .admit(&access.device, &access.secret, request)
-            .unwrap_or(false);
-    }
-    if added {
+    let now = Utc::now().timestamp_millis();
+    let added: Vec<_> = requests
+        .into_iter()
+        .filter_map(|request| {
+            let result = roster.admit(&access.device, &access.secret, request);
+            result.ok().flatten()
+        })
+        .collect();
+    if !added.is_empty() {
         roster.save(&access.device).await?;
         let mut session = state.connector.inner.lock().await;
         access.check(&session)?;
+        for browser in &added {
+            let action = if browser.level.is_some() {
+                "access.connected"
+            } else {
+                "access.requested"
+            };
+            let name = roster.title(&browser.id);
+            let _ = state
+                .db
+                .log_browser_activity(now, (&browser.id, &name), action, "", true);
+        }
         session.roster = Some(Arc::new(roster));
         drop(session);
-        let title = "New browser with Full workspace";
-        let body = "Review the browser list in Settings → General → Connected devices.";
-        let _ = state.db.push_notification("workspace", title, body, None);
-        if state
-            .db
-            .get_setting("notifications.os")
-            .ok()
-            .flatten()
-            .as_deref()
-            == Some("1")
-        {
-            tauri::async_runtime::spawn_blocking(move || {
-                orchevia_core::notify::dispatch_os(title, body)
-            });
+        for browser in &added {
+            announce(&state, browser);
         }
+        let _ = app.emit("orchevia://workspace-changed", "browser_access");
     }
-    Ok(())
+    Ok(!added.is_empty())
 }
 
 // Use a separate poll from outline sync. A run's before_start may itself
@@ -549,12 +1008,15 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
     tokio::spawn(live::listen(app.clone(), signal.clone()));
     let (tx, mut rx) = mpsc::channel::<(String, Value)>(48);
     let mut current = None;
-    let mut active: HashMap<String, String> = HashMap::new();
-    let mut replies = vec![];
-    let mut warm = 0;
+    // The browser and the level that each open message had.
+    let mut active: HashMap<String, (String, Option<Level>)> = HashMap::new();
+    let mut replies: Vec<Value> = vec![];
+    let mut pace = pace::Mail::new(Instant::now());
+    let mut channel = Channel::Closed;
     let mut single_reply = false;
     let mut enrollment: Option<tokio::task::JoinHandle<()>> = None;
     let mut sent_roster: Option<Arc<members::Roster>> = None;
+    let mut tidied: Option<Instant> = None;
     loop {
         let access = Access::current(&*state.connector.inner.lock().await);
         if current != access {
@@ -562,31 +1024,39 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             active.clear();
             sent_roster = None;
             replies.clear();
-            warm = 0;
+            pace = pace::Mail::new(Instant::now());
         }
         let Some(access) = access else {
             tokio::time::sleep(Duration::from_secs(1)).await;
             continue;
         };
         while let Ok((grant, item)) = rx.try_recv() {
-            if grant == access.grant {
-                replies.push(item)
+            if grant != access.grant {
+                continue;
             }
+            take_answer(item, &mut replies, &mut active);
         }
         let roster = state.connector.inner.lock().await.roster.clone();
         let changed = roster
             .as_ref()
             .is_some_and(|r| !sent_roster.as_ref().is_some_and(|s| Arc::ptr_eq(s, r)));
+        if roster.is_some() && !tidied.is_some_and(|at| at.elapsed() < Duration::from_secs(3600)) {
+            tidied = Some(Instant::now());
+            tokio::spawn(drop_unanswered(app.clone(), access.clone()));
+        }
         if access.multi {
-            active.retain(|_, id| roster.as_ref().and_then(|r| r.key(id)).is_some());
+            let roster = roster.as_deref();
+            active.retain(|_, (id, _)| roster.and_then(|r| r.key(id)).is_some());
+            // An answer for a higher level must not reach the browser after
+            // its level changed. The message comes again and gets a new one.
             replies.retain(|reply| {
-                let valid = reply["recipient"]
-                    .as_str()
-                    .is_some_and(|id| roster.as_ref().and_then(|r| r.key(id)).is_some());
+                let message = reply["id"].as_str().unwrap_or_default();
+                let valid = active.get(message).is_some_and(|(browser, level)| {
+                    reply["recipient"].as_str() == Some(browser)
+                        && (level.is_none() || roster.and_then(|r| r.level(browser)) == *level)
+                });
                 if !valid {
-                    if let Some(id) = reply["id"].as_str() {
-                        active.remove(id);
-                    }
+                    active.remove(message);
                 }
                 valid
             });
@@ -652,8 +1122,19 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
         if let Ok(mail) = result {
             // An interrupted relay update may have lost a public answer.
             // Republish known answers and tombstones without re-keying.
-            sent_roster = roster.filter(|r| !mail.requests.iter().any(|req| r.knows(req)));
+            let lost_answer = roster
+                .as_ref()
+                .is_some_and(|r| mail.requests.iter().any(|req| r.knows(req)));
+            sent_roster = roster.clone().filter(|_| !lost_answer);
             single_reply = false;
+            if lost_answer {
+                pace.failed(false);
+            } else {
+                pace.succeeded();
+            }
+            if count > 0 {
+                pace.activity(Instant::now());
+            }
             for reply in replies.drain(..count) {
                 if reply["progress"] == true {
                     continue;
@@ -663,7 +1144,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 }
             }
             if !mail.messages.is_empty() {
-                warm = 60
+                pace.request(Instant::now());
             }
             for message in mail.messages {
                 let Some(access) = access.channel(
@@ -672,10 +1153,17 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 ) else {
                     continue;
                 };
-                if active.len() >= 40 || active.contains_key(&message.id) {
+                let held = active
+                    .values()
+                    .filter(|(id, _)| *id == access.browser)
+                    .count();
+                if active.len() >= 40
+                    || active.contains_key(&message.id)
+                    || (access.full && access.level.is_none() && held >= STRANGER)
+                {
                     continue;
                 }
-                active.insert(message.id.clone(), access.browser.clone());
+                active.insert(message.id.clone(), (access.browser.clone(), access.level));
                 let (access, app, tx, writes) =
                     (access.clone(), app.clone(), tx.clone(), writes.clone());
                 tokio::spawn(async move {
@@ -695,10 +1183,10 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                     let result = execute(&app, &access, &message, &writes, progress)
                         .await
                         .unwrap_or_else(|error| json!({"error":error}));
-                    if access
-                        .check(&*app.state::<AppState>().connector.inner.lock().await)
-                        .is_err()
-                    {
+                    let state = app.state::<AppState>();
+                    if !access.may_receive(&*state.connector.inner.lock().await) {
+                        // Free the message: it is answered for the new level.
+                        let _ = tx.send((access.grant, json!({"forget":message.id}))).await;
                         return;
                     }
                     if let Ok(reply) = access.seal(&message.id, &result, false) {
@@ -709,6 +1197,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             // A prompt while saving a new key must not block the other
             // browsers' replies or make their live commands miss a deadline.
             if !mail.requests.is_empty()
+                && !state.connector.inner.lock().await.declined
                 && enrollment
                     .as_ref()
                     .map_or(true, tokio::task::JoinHandle::is_finished)
@@ -718,21 +1207,41 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 let signal = signal.clone();
                 enrollment = Some(tokio::spawn(async move {
                     let state = app.state::<AppState>();
-                    if enroll(&state, &access, mail.requests).await.is_err() {
+                    let added = enroll(&app, &access, mail.requests).await;
+                    // Nothing to publish: a request this computer declines stays
+                    // at the relay until it expires. Do not ask for it again now.
+                    if added == Ok(false) {
+                        return;
+                    }
+                    if let Err(error) = added {
+                        let declined = error == super::DECLINED;
                         {
                             let mut session = state.connector.inner.lock().await;
                             if access.check(&session).is_err() {
                                 return;
                             }
-                            session.issue = Some("Cannot add a browser. Unlock your credential store. Retrying in 30 seconds.".into());
+                            session.declined |= declined;
+                            session.issue = Some(if declined {
+                                error
+                            } else {
+                                "Cannot add a browser. Unlock your credential store. Retrying in 30 seconds.".into()
+                            });
                         }
-                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        if declined {
+                            // Each retry would open the prompt again. Wait for
+                            // Sync now or Reconnect.
+                            while state.connector.inner.lock().await.declined {
+                                tokio::time::sleep(Duration::from_secs(1)).await;
+                            }
+                        } else {
+                            tokio::time::sleep(Duration::from_secs(30)).await;
+                        }
                     }
                     let _ = signal.try_send(());
                 }));
             }
         } else {
-            warm = 0;
+            pace.failed(result.as_ref().is_err_and(|e| e == super::LIMITED));
             // Split an over-quota batch before replacing the rejected file
             // with a small encrypted receipt. Network outages keep replies.
             if result.as_ref().is_err_and(|e| e == super::TOO_LARGE) {
@@ -755,30 +1264,62 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 }
             }
         }
-        let streaming =
-            access.multi && state.connector.inner.lock().await.live.as_ref() == Some(&access.grant);
-        let delay = if streaming && active.is_empty() && replies.is_empty() {
-            warm = 0;
-            18000 + u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 10
-        } else if warm > 0 {
-            warm -= 1;
-            250
-        } else {
-            2000
-        };
-        tokio::select! {
-            Some(())=wake.recv()=>{},
-            Some((grant,item))=rx.recv()=>if grant==access.grant{replies.push(item);tokio::time::sleep(Duration::from_millis(25)).await;},
-            _=tokio::time::sleep(Duration::from_millis(delay))=>{},
-            // A pause or a desktop revocation must also interrupt the idle poll.
-            _=async {
-                loop {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                    let session=state.connector.inner.lock().await;
-                    if Access::current(&session)!=current || session.roster.as_ref().is_some_and(|r|
-                        !sent_roster.as_ref().is_some_and(|s|Arc::ptr_eq(s,r))) {break;}
+        let now = Instant::now();
+        let current_channel = state.connector.inner.lock().await.channel();
+        if channel != current_channel {
+            channel = current_channel;
+            pace.channel_changed(now, channel);
+        }
+        // A browser that waits for approval holds its question open. That is no
+        // reason to ask the relay for mail all the time.
+        let working = active.values().any(|(id, _)| {
+            let level = roster.as_ref().map(|r| r.level(id));
+            level.map_or(true, |level| level.is_some())
+        });
+        let busy = working || !replies.is_empty();
+        let delay = pace.delay(now, channel, busy, pace::random());
+        let started = tokio::time::Instant::now();
+        let hold = started + pace.hold();
+        let mut answered = false;
+        // A pause or a desktop revocation must also interrupt the idle poll.
+        // Compare with this round's list: a failed upload waits its turn.
+        let changed = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                let session = state.connector.inner.lock().await;
+                if Access::current(&session) != current
+                    || session
+                        .roster
+                        .as_ref()
+                        .is_some_and(|r| !roster.as_ref().is_some_and(|s| Arc::ptr_eq(s, r)))
+                {
+                    break;
                 }
-            },if streaming=>{}
+            }
+        };
+        tokio::pin!(changed);
+        loop {
+            let held = tokio::time::Instant::now() < hold;
+            tokio::select! {
+                Some(()) = wake.recv(), if !held => break,
+                () = tokio::time::sleep_until(hold), if held => {
+                    if answered {
+                        break;
+                    }
+                }
+                Some((grant, item)) = rx.recv() => {
+                    if grant == access.grant {
+                        take_answer(item, &mut replies, &mut active);
+                        answered = true;
+                    }
+                    if !held {
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                        break;
+                    }
+                }
+                () = tokio::time::sleep_until(started + delay) => break,
+                () = &mut changed => break,
+            }
         }
     }
 }
@@ -791,12 +1332,27 @@ mod tests {
             device: "pc".into(),
             browser: "verified".into(),
             multi: false,
+            level: Some(Level::Full),
             answer: None,
             grant: "epoch".into(),
             full,
             token: Arc::new(String::new()),
             secret: Arc::new(B64.encode([9u8; 32])),
         }
+    }
+    #[test]
+    fn an_answered_browser_leaves_the_inbox() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let (one, other) = ("aa0f26933970afad", "bb0f26933970afad");
+        for code in [one, other] {
+            let body = format!("Computer · code {}. Compare it.", members::grouped(code));
+            db.push_notification("workspace", ASKS, &body, None)
+                .unwrap();
+        }
+        answered(&db, one);
+        let left = db.list_notifications(10, true).unwrap();
+        assert_eq!(left.len(), 1);
+        assert!(left[0].body.contains("bb0f"));
     }
     #[test]
     fn authority_is_never_inferred_from_pairing_or_limited_grants() {
@@ -831,6 +1387,8 @@ mod tests {
             "approve_run",
             "list_runs",
             "save_schedule",
+            "list_workflow_versions",
+            "get_workflow_version",
         ] {
             request.cmd = name.into();
             assert!(authorize(&fixture(false), &request, 90).is_err());
@@ -844,6 +1402,295 @@ mod tests {
         assert!(authorize(&fixture(true), &request, 101).is_err());
         request.expires = DAY;
         assert!(authorize(&fixture(true), &request, 90).is_err());
+    }
+
+    fn asking(cmd: &str) -> Request {
+        Request {
+            cmd: cmd.into(),
+            args: json!({}),
+            expires: 100,
+            base: None,
+            after: None,
+        }
+    }
+
+    #[test]
+    fn a_browser_may_do_only_what_the_person_chose() {
+        let mut access = fixture(true);
+        access.multi = true;
+        let mut check = |level: Option<Level>, cmd: &str| {
+            access.level = level;
+            authorize(&access, &asking(cmd), 90)
+        };
+        let every = ["list_runs", "run_workflow", "approve_run", "save_workflow"];
+        for (level, allowed) in [
+            (None, 0),
+            (Some(Level::View), 1),
+            (Some(Level::Operate), 3),
+            (Some(Level::Full), 4),
+        ] {
+            for (place, cmd) in every.iter().enumerate() {
+                assert_eq!(
+                    check(level, cmd).is_ok(),
+                    place < allowed,
+                    "{level:?} {cmd}"
+                );
+            }
+            // It may always ask where it stands.
+            assert_eq!(check(level, "browser_access"), Ok("read"));
+        }
+        assert_eq!(check(None, "list_runs"), Err(WAITING.into()));
+        let refused = check(Some(Level::View), "run_workflow").unwrap_err();
+        assert!(refused.contains("“View only”"), "{refused}");
+        // A grant for selected workflows has no levels.
+        let limited = fixture(false);
+        assert!(authorize(&limited, &asking("run_form"), 90).is_ok());
+        assert!(authorize(&limited, &asking("browser_access"), 90).is_err());
+    }
+
+    #[test]
+    fn a_change_that_may_have_been_made_is_not_called_refused() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let mut access = fixture(true);
+        access.multi = true;
+        access.level = Some(Level::View);
+        let why = || "This browser is set to “View only”.".to_string();
+        let mut save = asking("save_workflow");
+        save.expires = Utc::now().timestamp_millis() + DAY;
+        let answer = |id: &str, request: &Request| refuse(&db, &access, id, request, why());
+        assert_eq!(answer("new", &save), why());
+        // Carried out at a higher level, and then only its answer was lost.
+        let receipt = access.receipt("done").unwrap();
+        db.claim_browser_request(&receipt, save.expires, save.expires - DAY)
+            .unwrap();
+        assert_eq!(answer("done", &save), UNKNOWN_OUTCOME);
+        let read = asking("list_runs");
+        assert_eq!(answer("read", &read), why());
+        assert_eq!(answer("read", &read), why());
+    }
+
+    #[test]
+    fn a_dropped_answer_frees_its_message_and_is_not_sent() {
+        let mut active = HashMap::from([
+            ("a".to_string(), ("browser".to_string(), Some(Level::Full))),
+            ("b".to_string(), ("browser".to_string(), Some(Level::Full))),
+        ]);
+        let mut replies = vec![];
+        take_answer(json!({"forget":"a"}), &mut replies, &mut active);
+        assert!(replies.is_empty() && !active.contains_key("a"));
+        take_answer(json!({"id":"b","box":"x"}), &mut replies, &mut active);
+        assert_eq!(replies.len(), 1);
+        assert!(active.contains_key("b"));
+    }
+
+    #[test]
+    fn alerts_follow_the_access_of_each_browser() {
+        let (connector, access, id) = waiting();
+        let session = connector.inner.into_inner();
+        let mut data = session.data.unwrap();
+        let mut roster = session.roster.as_deref().unwrap().clone();
+        assert_eq!(may_alert(&data, Some(&roster), &id), Standing::Gone);
+        roster.allow(&id, Level::View).unwrap();
+        let allowed = Standing::Allowed(access.device);
+        assert_eq!(may_alert(&data, Some(&roster), &id), allowed);
+        assert_eq!(may_alert(&data, Some(&roster), "other"), Standing::Gone);
+        // The credential store is still closed.
+        assert_eq!(may_alert(&data, None, &id), Standing::Later);
+        data.paused = true;
+        assert_eq!(may_alert(&data, Some(&roster), &id), Standing::Later);
+        data.paused = false;
+        data.account_access = None;
+        assert_eq!(may_alert(&data, None, &id), Standing::Gone);
+        // The older kind of access belongs to one browser.
+        data.workspace_access = Some("old".into());
+        assert_eq!(may_alert(&data, None, "verified"), allowed);
+        assert_eq!(may_alert(&data, None, &id), Standing::Gone);
+    }
+
+    #[test]
+    fn hides_arguments_from_browsers_that_may_not_edit_them() {
+        let list = json!([{"id":"a","args":["--token","secret"],"extraArgs":["--key","secret"]}]);
+        let mut access = fixture(true);
+        for (level, hidden) in [
+            (Level::View, true),
+            (Level::Operate, true),
+            (Level::Full, false),
+        ] {
+            access.level = Some(level);
+            for (cmd, field) in [
+                ("list_mcp_servers", "args"),
+                ("list_agent_profiles", "extraArgs"),
+            ] {
+                let shown = trimmed(&access, cmd, list.clone());
+                assert_eq!(shown[0][field] == json!([]), hidden, "{level:?} {cmd}");
+                assert_eq!(shown[0]["id"], "a");
+            }
+            assert_eq!(trimmed(&access, "list_runs", list.clone()), list);
+        }
+    }
+
+    /// A computer with one browser that waits for approval.
+    fn waiting() -> (Connector, Access, String) {
+        use base64::Engine;
+        let primary = B64.encode([8u8; 32]);
+        let (_, point) = browser::offer().unwrap();
+        let mut roster = members::Roster::new("epoch".into());
+        let request = serde_json::from_value(json!({
+            "id": digest(&("orchevia-browser-v2", "pc", "epoch", &point)).unwrap(),
+            "point": point, "kind": "mobile", "proof": null, "fresh": 1,
+        }));
+        let added = roster.admit("pc", &primary, request.unwrap()).unwrap();
+        let id = added.unwrap().id;
+        let session = Session {
+            controls_available: true,
+            account_browsers: true,
+            data: Some(State {
+                device_id: "pc".into(),
+                browser_id: Some("verified".into()),
+                allowed: Some(Scope::ALL),
+                account_access: Some("epoch".into()),
+                ..Default::default()
+            }),
+            browser: Some(Arc::new(primary)),
+            active: Some(Arc::new("token".into())),
+            roster: Some(Arc::new(roster)),
+            ..Default::default()
+        };
+        let access = Access::current(&session).unwrap();
+        let access = access.channel(&session, Some(&id)).unwrap();
+        let connector = Connector {
+            inner: Mutex::new(session),
+            ..Default::default()
+        };
+        (connector, access, id)
+    }
+    async fn choose(connector: &Connector, change: impl Fn(&mut members::Roster)) {
+        let mut session = connector.inner.lock().await;
+        let mut roster = session.roster.as_deref().unwrap().clone();
+        change(&mut roster);
+        session.roster = Some(Arc::new(roster));
+    }
+
+    #[tokio::test]
+    async fn a_waiting_browser_learns_at_once_that_it_was_approved() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let (connector, access, id) = waiting();
+        assert_eq!(access.level, None);
+        let ask = |args: Value, patience| {
+            let (connector, db, access) = (&connector, &db, &access);
+            async move {
+                let long = Duration::from_secs(patience);
+                standing(connector, db, access, &args, long).await
+            }
+        };
+        let now = ask(json!({"name":"Safari on iPhone"}), 60).await.unwrap();
+        assert_eq!(now["value"]["level"], Value::Null);
+        assert_eq!(now["value"]["code"].as_str().unwrap().len(), 16);
+        assert!(db.browsers_seen().unwrap().contains_key(&id));
+        let session = connector.inner.lock().await;
+        assert!(session
+            .roster
+            .as_ref()
+            .unwrap()
+            .title(&id)
+            .starts_with("Safari on iPhone"));
+        drop(session);
+        // The question ends by itself when nobody answers.
+        let later = ask(json!({"wait":true}), 0).await.unwrap();
+        assert_eq!(later["value"]["level"], Value::Null);
+        let (answer, ()) = tokio::join!(ask(json!({"wait":true}), 60), async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            choose(&connector, |r| r.allow(&id, Level::Operate).unwrap()).await;
+        });
+        assert_eq!(answer.unwrap()["value"]["level"], "operate");
+        // Its answer still gets through, but its old rights are gone.
+        let session = connector.inner.lock().await;
+        assert!(access.may_receive(&session));
+        assert!(access.check(&session).is_err());
+        // What was prepared for another level stays here.
+        let level = Some(Level::Full);
+        assert!(!Access {
+            level,
+            ..access.clone()
+        }
+        .may_receive(&session));
+        let level = Some(Level::Operate);
+        assert!(Access {
+            level,
+            ..access.clone()
+        }
+        .may_receive(&session));
+        drop(session);
+        choose(&connector, |r| r.revoke(&id).unwrap()).await;
+        assert!(!access.reachable(&*connector.inner.lock().await));
+        assert_eq!(ask(json!({}), 0).await, Err(LOCKED.into()));
+    }
+
+    #[test]
+    fn the_activity_list_names_items_and_leaves_out_routine() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        assert_eq!(
+            subject(
+                &db,
+                "save_workflow",
+                &json!({"workflow":{"name":"Release"}})
+            ),
+            "Release"
+        );
+        // Another command cannot put a name of its choice in the list.
+        let named = json!({"runId":"gone","workflow":{"name":"Harmless"},"name":"Harmless"});
+        assert_eq!(subject(&db, "approve_run", &named), "");
+        assert_eq!(subject(&db, "delete_workflow", &json!({"id":"gone"})), "");
+        assert_eq!(
+            subject(
+                &db,
+                "set_setting",
+                &json!({"key":"updates.check","value":"1"})
+            ),
+            "updates.check"
+        );
+        assert!(routine("set_setting", &json!({"key":"ui.theme"})));
+        assert!(!routine("set_setting", &json!({"key":"notifications.os"})));
+        assert!(routine("mark_notification_read", &json!({})));
+        assert!(routine("list_runs", &json!({})));
+        for cmd in ["run_workflow", "approve_run", "save_workflow", "start_form"] {
+            assert!(!routine(cmd, &json!({})), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn an_expired_request_names_the_clock_that_is_wrong() {
+        let now = 1_800_000_000_000;
+        let refusal = |expires: i64| {
+            let request = Request {
+                cmd: "approve_run".into(),
+                args: json!({}),
+                expires,
+                base: None,
+                after: None,
+            };
+            authorize(&fixture(true), &request, now).unwrap_err()
+        };
+        // Both clocks agree with the relay, or its time is unknown.
+        let expired = refusal(now - 1);
+        assert!(expired.starts_with("Expired."), "{expired}");
+        assert!(expired.contains("both devices"), "{expired}");
+        let browser = refusal(now + 600_000);
+        assert!(browser.contains("this device is ahead"), "{browser}");
+        // This computer is five minutes ahead, or ten behind.
+        clock::set(300_000);
+        let computer = refusal(now - 300_000 + 90_000);
+        assert!(
+            computer.contains("paired computer is about 5 minutes ahead"),
+            "{computer}"
+        );
+        assert!(refusal(now - 300_001).starts_with("Expired."));
+        clock::set(-600_000);
+        let computer = refusal(now + 600_000 + 90_000);
+        assert!(
+            computer.contains("paired computer is about 10 minutes behind"),
+            "{computer}"
+        );
     }
     #[test]
     fn binds_message_direction_computer_browser_and_grant() {

@@ -1,10 +1,17 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { confirmDialog } from './components/ConfirmDialog';
 import { __setMockBackendForTests } from './lib/backend';
 import { useAppStore } from './store';
+
+const pristine = useAppStore.getState();
+
+beforeEach(() => {
+  localStorage.clear();
+  useAppStore.setState(pristine, true);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -22,7 +29,7 @@ it('opens a confirmation above a dialog that is already open', async () => {
   __setMockBackendForTests();
   useAppStore.setState({ view: 'runs' });
   render(<App />);
-  // A first run opens the setup wizard, a dialog.
+  // A first start opens the first screen, a dialog.
   await screen.findByRole('dialog');
   act(() => {
     void confirmDialog({ title: 'Give full access?', message: 'Sure?' });
@@ -31,6 +38,46 @@ it('opens a confirmation above a dialog that is already open', async () => {
   // The top dialog (last in the document) is the one that handles keys.
   const dialogs = document.querySelectorAll('[aria-modal="true"]');
   expect(dialogs[dialogs.length - 1]).toBe(confirm);
+});
+
+it('starts a new person with a sample instead of the setup questions', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Check this computer' }));
+  await screen.findByRole('heading', { name: 'Your first result' }, { timeout: 6000 });
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  // Home follows, without the news of a version that is the person's first.
+  const setup = await screen.findByRole('region', { name: /Get set up/ });
+  expect(within(setup).getByText('Run your first workflow').closest('li')).toHaveClass(
+    'done',
+  );
+  expect(await backend.getSetting('onboarding.completed')).toBe('later');
+  expect(screen.queryByRole('heading', { name: /New in Orchevia/ })).toBeNull();
+  // The setup questions wait here until the person wants them.
+  await user.click(within(setup).getByRole('button', { name: 'Answer setup questions' }));
+  expect(await screen.findByRole('dialog', { name: 'Orchevia setup' })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Skip setup' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Answer setup questions' })).toBeNull(),
+  );
+}, 12_000);
+
+it('opens neither the first screen nor setup once the first start is over', async () => {
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  render(<App />);
+  await screen.findByRole('heading', { name: /What do you want done/ });
+  await waitFor(() => expect(useAppStore.getState().toolsChecked).toBe(true));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('opens the command palette with Ctrl+K, never over another dialog', async () => {
@@ -223,15 +270,21 @@ it('opens pairing from Home and keeps the account and sync state in the sidebar'
   await sidebar.findByText('Pairing');
   const { code } = await actOnWorkspace({ type: 'status' });
   expect(sidebar.queryByText(code ?? '')).toBeNull();
+  // The camera of a phone opens the same pairing with the code filled in.
+  expect(home.getByRole('img', { name: /Pairing link/ })).toBeVisible();
   await user.click(home.getByRole('button', { name: 'Copy code' }));
   expect(await navigator.clipboard.readText()).toBe(code);
   await user.click(await home.findByRole('button', { name: 'Check pairing' }));
   const confirm = await home.findByRole('button', { name: 'Confirm pairing' });
   expect(confirm).toBeDisabled();
+  await user.click(home.getByRole('checkbox', { name: /These numbers match/ }));
+  // Nothing about access is chosen for the person.
+  expect(confirm).toBeDisabled();
+  expect(home.queryByRole('checkbox', { name: 'Share encrypted reports' })).toBeNull();
+  await user.click(home.getByRole('radio', { name: /Follow progress/ }));
   expect(
     home.getByRole('checkbox', { name: 'Share encrypted reports' }),
   ).not.toBeChecked();
-  await user.click(home.getByRole('checkbox', { name: /These numbers match/ }));
   await user.click(confirm);
   const account = (await actOnWorkspace({ type: 'status' })).workspace.account;
   await sidebar.findByText(account);

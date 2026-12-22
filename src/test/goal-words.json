@@ -1,0 +1,9 @@
+[
+  { "text": "Post my calendars to Slack", "words": ["calendar", "post", "slack"] },
+  { "text": "Run this workflow for each PR", "words": [] },
+  { "text": "gas bus address class", "words": ["address", "bus", "class", "gas"] },
+  { "text": "Résumé: Überprüfen, 3D-Druck!", "words": ["druck", "résumé", "überprüfen"] },
+  { "text": "日本語 テキスト ab", "words": ["テキスト", "日本語"] },
+  { "text": "TESTS tests test's", "words": ["test"] },
+  { "text": "v1.4.0 node_modules web2print", "words": ["module", "node", "web2print"] }
+]

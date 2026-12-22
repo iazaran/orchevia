@@ -35,6 +35,9 @@ moves from manual to automated, or when an installer is added.
   launches the DMG's app; **Verify the Linux packages launch** starts the app from
   the unpacked `.deb` and the AppImage. Each must open its database in an empty home
   folder and keep running.
+- **Windows**: [`windows.yml`](../.github/workflows/windows.yml) installs, starts, uses
+  and removes the [Windows preview](./windows.md) on GitHub's computers. It is not in
+  the matrix: its [manual checks](../implementation-plan/v110-windows.md) are still to do.
 - **Weekly**: [`cli-canary.yml`](../.github/workflows/cli-canary.yml) installs the
   newest Claude Code and Codex and runs, signed out, every command Orchevia builds
   for them (Agent nodes at each permission level and effort, text output, workflow
@@ -58,12 +61,18 @@ Claude Code and Codex. On macOS, check both the arm64 and the Intel DMG (Intel o
 Intel Mac, or under Rosetta).
 
 **Install and first launch.** Install the release file as the README describes
-(`.deb` via `apt` or the file, AppImage made executable, DMG dragged to
-Applications). Orchevia opens setup on Home. **Settings → Tools & folders** lists
+(`.deb` via the file, and via the install script on a fresh Debian or Ubuntu system;
+AppImage made executable; DMG dragged to Applications). Orchevia opens the first screen on Home. **Settings → Tools & folders** lists
 Git and the GitHub CLI. **Settings → AI agents** lists the installed AI CLIs.
 
-**First Workflow without an AI account.** In a fresh profile, skip setup and follow
-[Start without an AI account](./getting-started.md#start-without-an-ai-account).
+**First result.** In a fresh profile, follow
+[See a first result](./getting-started.md#see-a-first-result) once with a signed-in
+Claude Code or Codex and once with **No AI**. Check that nothing runs before the
+click, that the result appears on the same screen and that `git status` in the
+chosen project is unchanged.
+
+**First Workflow without an AI account.** Follow
+[Try a run with an approval](./getting-started.md#try-a-run-with-an-approval).
 Check that the run waits after printing `Hello from Orchevia`, succeeds after
 **Approve & continue**, and shows `Approval received` when you select
 **Open full report** above the Report preview.
@@ -155,13 +164,13 @@ operation to verify the contents and permissions of each service you connect.
 
 **Automation.** Enable a schedule due in two minutes and a watcher on the
 repository, turn on background mode and close the window. Both start a run on
-time. On
+time. Watch a folder, copy a file into it and expect one run after two checks. On
 GNOME without the AppIndicator extension, confirm the documented no-tray behaviour.
 
 **Restart recovery.** Start a long Command step (`sleep 120`), request Quit
 from the tray and cancel the confirmation. Check that the run continues.
 Request Quit again, confirm and relaunch. The run is marked failed with
-"Application restarted while this run was in progress". A run paused at an
+"Orchevia closed while this run was in progress". A run paused at an
 approval is still waiting.
 
 **MCP and process cleanup.** Run an Agent node whose CLI starts an MCP server (for

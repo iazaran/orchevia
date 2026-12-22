@@ -3,6 +3,8 @@
  * `crates/core/src/outputs.rs` and `crates/core/src/workspace.rs`.
  */
 
+import { isFullPath, joinPath } from './paths';
+
 export type RunFileKind =
   'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'text' | 'document' | 'other';
 
@@ -297,25 +299,41 @@ export const MEDIA_TOOLS = [
     id: 'ffmpeg',
     name: 'FFmpeg',
     use: 'Cut, resize, convert and caption video and audio.',
-    install: 'sudo apt install ffmpeg · brew install ffmpeg',
+    install: {
+      linux: 'sudo apt install ffmpeg',
+      macos: 'brew install ffmpeg',
+      windows: 'winget install ffmpeg',
+    },
   },
   {
     id: 'imagemagick',
     name: 'ImageMagick',
     use: 'Resize, crop, convert and watermark images.',
-    install: 'sudo apt install imagemagick · brew install imagemagick',
+    install: {
+      linux: 'sudo apt install imagemagick',
+      macos: 'brew install imagemagick',
+      windows: 'winget install ImageMagick.Q16-HDRI',
+    },
   },
   {
     id: 'pandoc',
     name: 'Pandoc',
     use: 'Turn Markdown into Word, PDF, slides or HTML.',
-    install: 'sudo apt install pandoc · brew install pandoc',
+    install: {
+      linux: 'sudo apt install pandoc',
+      macos: 'brew install pandoc',
+      windows: 'winget install --id JohnMacFarlane.Pandoc',
+    },
   },
   {
     id: 'python',
     name: 'Python',
     use: 'Lets agents analyze spreadsheets and draw charts.',
-    install: 'sudo apt install python3 · brew install python',
+    install: {
+      linux: 'sudo apt install python3',
+      macos: 'brew install python',
+      windows: 'python.org/downloads',
+    },
   },
 ] as const;
 
@@ -336,7 +354,7 @@ export function validateWorkspaceRoot(value: string): string | null {
     /[\0\n\r]/.test(value)
   )
     return 'The workspace folder must be one line of at most 1024 bytes.';
-  if (!trimmed.startsWith('/')) return 'The workspace folder must be an absolute path.';
+  if (!isFullPath(trimmed)) return 'The workspace folder must be an absolute path.';
   return null;
 }
 
@@ -477,6 +495,18 @@ export function previewDataUrl(preview: RunFilePreview): string | null {
   return `data:${preview.mime};base64,${preview.base64}`;
 }
 
+/**
+ * A PDF's bytes for a `blob:` URL. The content policy refuses `data:` documents,
+ * because any markup could carry one. Only the app's own code can make a blob,
+ * and the fixed type keeps the bytes from being read as a web page.
+ */
+export function pdfBlob(base64: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
 const FOLDER_NAME_MAX = 80;
 const ID_SUFFIX_CHARS = 6;
 
@@ -501,5 +531,5 @@ export function workspaceFolderName(name: string, id: string): string {
 
 /** `<root>/<Workflow name>`, the folder folderless steps run in. */
 export function workspaceFolder(root: string, name: string, id: string): string {
-  return `${root.replace(/[/\\]+$/, '')}/${workspaceFolderName(name, id)}`;
+  return joinPath(root, workspaceFolderName(name, id));
 }

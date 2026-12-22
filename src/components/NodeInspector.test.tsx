@@ -72,6 +72,78 @@ it('persists valid advanced condition edits before focus leaves the field', asyn
   expect(text).toBe(screen.getByLabelText('Text form (advanced)'));
 });
 
+it('lets a condition accept only PASS or FAIL', async () => {
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Verdict');
+  workflow.nodes.push({
+    id: 'condition',
+    type: 'condition',
+    position: { x: 0, y: 0 },
+    config: {
+      condition: {
+        logic: 'and',
+        clauses: [{ left: 'input.review', op: 'contains', right: 'P0' }],
+      },
+    },
+  });
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'condition',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  fireEvent.change(screen.getByLabelText('Clause 1 operator'), {
+    target: { value: 'verdictIs' },
+  });
+  const value = screen.getByLabelText('Clause 1 value');
+  expect(value).toHaveValue('PASS');
+  expect(value).toHaveAccessibleDescription(/fails this step/);
+  fireEvent.change(value, { target: { value: 'FAIL' } });
+  const saved = async (): Promise<unknown> =>
+    (await backend.getWorkflow(stored.id))?.definition.nodes.find(
+      (n) => n.id === 'condition',
+    )?.config.condition?.clauses[0];
+  await waitFor(async () => {
+    expect(await saved()).toEqual({
+      left: 'input.review',
+      op: 'equals',
+      right: 'FAIL',
+      strict: true,
+    });
+  });
+});
+
+it('offers a separate worktree once a workflow has a project folder', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Worktrees'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: null,
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  const name = 'Give each run its own Git worktree';
+  expect(screen.queryByRole('checkbox', { name })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Project or repository folder'), {
+    target: { value: '/code/app' },
+  });
+  const box = screen.getByRole('checkbox', { name });
+  expect(box).not.toBeChecked();
+  expect(box).toHaveAccessibleDescription(/your own checkout stays as it is/);
+  fireEvent.click(box);
+  await waitFor(async () =>
+    expect((await backend.getWorkflow(stored.id))?.definition.defaults).toEqual({
+      repoDir: '/code/app',
+      worktree: true,
+    }),
+  );
+});
+
 it('preserves edits made while detecting a workflow branch', async () => {
   const backend = __setMockBackendForTests();
   const workflow = createEmptyWorkflow('Branch detection');
@@ -513,6 +585,18 @@ it('switches a Command step between a command and a script file without losing a
   });
   expect(config()).toEqual({ scriptFile: 'tools/check.sh', args: ['--fast'] });
   expect(await screen.findByText('bash /repo/tools/check.sh --fast')).toBeInTheDocument();
+  // Windows cannot place a path without its drive, and the engine refuses it.
+  expect(screen.queryByText(/not a full path on Windows/)).toBeNull();
+  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+  fireEvent.change(screen.getByLabelText('Script path'), {
+    target: { value: '/repo/tools/check.sh' },
+  });
+  expect(screen.getByText(/not a full path on Windows/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Script path'), {
+    target: { value: 'tools/check.sh' },
+  });
+  expect(screen.queryByText(/not a full path on Windows/)).toBeNull();
+  platform.mockRestore();
   // Back to a command: the same file still runs, as bash's first argument.
   fireEvent.click(screen.getByRole('radio', { name: 'Command' }));
   expect(config()).toEqual({ executable: 'bash', args: ['tools/check.sh', '--fast'] });

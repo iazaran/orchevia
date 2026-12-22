@@ -8,8 +8,11 @@ import type { RunExecution } from './run-controls';
  */
 
 import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
+import { clauseOp, isVerdict } from './conditions';
 import { errorMessage } from './errors';
+import { joinPath } from './paths';
 import { validateToolRules } from './permissions';
+import { trimLikeRust } from './trim';
 
 export const CURRENT_SCHEMA_VERSION = 6;
 
@@ -28,7 +31,11 @@ export type NodeKind =
   | 'github'
   | 'ticket'
   | 'mcp'
+  | 'workflow'
   | 'end';
+
+/** What a step that runs a workflow for each item does when an item fails. */
+export type ItemFailure = 'stop' | 'continue';
 
 export interface Position {
   x: number;
@@ -50,6 +57,8 @@ export interface ConditionClause {
   left: string;
   op: ConditionOp;
   right: string;
+  /** With `equals`: exactly PASS or FAIL, any other text fails the step. */
+  strict?: boolean;
 }
 
 export interface ConditionConfig {
@@ -128,14 +137,6 @@ export interface WorkflowInput {
 /** The kinds an input may name (Rust `INPUT_KINDS`). */
 export const INPUT_KINDS = ['file', 'folder'] as const;
 export type InputPathKind = (typeof INPUT_KINDS)[number];
-
-/**
- * Rust's `str::trim`: Unicode White_Space only. JavaScript's `trim` also
- * removes U+FEFF and keeps U+0085, so paths and kinds use this instead.
- */
-function trimLikeRust(text: string): string {
-  return text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
-}
 
 /** `file` or `folder` when the input names a path (Rust `path_kind`). */
 export function inputPathKind(input: WorkflowInput): InputPathKind | null {
@@ -337,6 +338,20 @@ export interface NodeConfig {
   askQuestions?: boolean;
   /** Question rounds one visit may ask, 1–10 (default 3). Needs `askQuestions`. */
   maxQuestionRounds?: number;
+  /** "Run a workflow" steps only (v1.1.0): the id of the workflow to run. */
+  workflowId?: string;
+  /**
+   * Values for that workflow's inputs, by input name (`{{…}}` templates). An
+   * input left out keeps its default.
+   */
+  workflowInputs?: Record<string, string>;
+  /**
+   * The list to go through (a `{{…}}` template): the workflow runs once for
+   * each item, with `{{item}}` and `{{itemIndex}}` in its inputs.
+   */
+  forEach?: string;
+  /** Only with `forEach`; absent stops at the first item that fails. */
+  onItemFailure?: ItemFailure;
 }
 
 export interface WorkflowNode {
@@ -443,6 +458,11 @@ export interface WorkflowDefaults {
    * May use `{{input.…}}` and `{{workflow.name}}`, e.g. `Epic {{input.epic}}`.
    */
   memory?: string;
+  /**
+   * Each run works in its own Git worktree of the project folder's repository
+   * (v1.1.0). Absent means off.
+   */
+  worktree?: boolean;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -504,6 +524,8 @@ export interface CliModel {
 
 export interface ModelCatalog {
   signedIn: boolean;
+  /** Changes with the signed-in account, without naming it. */
+  accountTag?: string;
   models: CliModel[];
 }
 
@@ -729,7 +751,15 @@ export function setWorkflowDefaults(
     ...(workflow.defaults?.memory === undefined
       ? {}
       : { memory: workflow.defaults.memory }),
+    ...(workflow.defaults?.worktree === true ? { worktree: true } : {}),
   });
+}
+
+/** Turn a separate Git worktree for each run on or off. */
+export function setWorkflowWorktree(workflow: Workflow, worktree: boolean): Workflow {
+  const { worktree: _previous, ...rest } = workflow.defaults ?? {};
+  void _previous;
+  return withDefaults(workflow, { ...rest, ...(worktree ? { worktree } : {}) });
 }
 
 /** Set (or clear, when blank) the memory a workflow's runs continue. */
@@ -783,7 +813,66 @@ export function parseWorkflowJson(text: string): Workflow {
   if (typeof wf['id'] !== 'string' || typeof wf['name'] !== 'string') {
     throw new Error('Workflow JSON needs string id and name.');
   }
+  const unknown = unknownStepType(wf['nodes']);
+  if (unknown !== null) throw new Error(unknown);
   return parsed as Workflow;
+}
+
+/** Every step type; a workflow with another one is refused, never cut down. */
+export const NODE_KINDS: readonly string[] = [
+  'start',
+  'command',
+  'approval',
+  'agent',
+  'condition',
+  'git',
+  'github',
+  'gitHub',
+  'ticket',
+  'mcp',
+  'workflow',
+  'end',
+];
+
+/**
+ * A message for the first step whose type this version does not have. Mirrors
+ * Rust `unknown_step_type`.
+ */
+export function unknownStepType(nodes: readonly unknown[]): string | null {
+  for (const node of nodes) {
+    const kind = (node as { type?: unknown } | null)?.type;
+    if (typeof kind === 'string' && !NODE_KINDS.includes(kind))
+      return `This workflow has a step of a type this version of Orchevia does not know ('${kind}'). Update Orchevia to use it.`;
+  }
+  return null;
+}
+
+/** JSON to compare two values with. The order of their keys does not count. */
+export function comparisonJson(value: unknown): string | undefined {
+  return JSON.stringify(value, (_key, item: unknown) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+    const record = item as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, record[key]]),
+    );
+  });
+}
+
+/** The same settings, whatever the order of their keys. */
+export function sameContent(a: unknown, b: unknown): boolean {
+  return a === b || comparisonJson(a) === comparisonJson(b);
+}
+
+/** "Name (copy)", within the length a shared workflow name may have. */
+export function copyName(name: string): string {
+  return (
+    name
+      .slice(0, 73)
+      .replace(/[\uD800-\uDBFF]$/u, '')
+      .trimEnd() + ' (copy)'
+  );
 }
 
 export function createEmptyWorkflow(name: string): Workflow {
@@ -883,6 +972,8 @@ const ROUTING_KINDS = new Set<NodeKind>(['start', 'end', 'condition', 'approval'
 export function isPublicationStep(node: WorkflowNode): boolean {
   const explicit = node.config.publishes;
   if (explicit !== undefined) return explicit && !ROUTING_KINDS.has(node.type);
+  // Another workflow can publish anything, so feedback is handled first.
+  if (node.type === 'workflow') return true;
   const op = node.config.githubOp?.op;
   return (
     node.type === 'github' &&
@@ -930,6 +1021,15 @@ const WITH_VALUE = ['-c', '-r', '--repo', '--git-dir', '--work-tree'];
 const OPTION_REACH = 6;
 
 /**
+ * The program that a path or a name means: `git` for `/usr/bin/git` and for
+ * `C:\Program Files\Git\cmd\git.exe`. Mirrors `program_name`.
+ */
+export function programName(exe: string): string {
+  const name = exe.trim().split(/[/\\]/).at(-1) ?? '';
+  return name.toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, '');
+}
+
+/**
  * Commands that plainly publish, read from the program and its arguments as
  * written (including `env … git push` and `bash -c "… git push"`), with
  * options allowed between the words. Mirrors `command_publishes`.
@@ -940,7 +1040,7 @@ export function commandPublishes(executable: string, args: string[]): boolean {
     .toLowerCase()
     .split(/[\s;&|()"']+/)
     .filter((word) => word !== '')
-    .map((word) => word.split('/').pop() ?? word);
+    .map(programName);
   const phraseAt = (start: number, parts: string[]): boolean => {
     let at = start;
     for (const [index, part] of parts.entries()) {
@@ -1008,8 +1108,10 @@ export const VALIDATION_CODES = [
   'agent-allowance-misplaced',
   'agent-required-tools-misplaced',
   'prompt-unknown-variable',
+  'approval-unknown-variable',
   'condition-required',
   'condition-unknown-ref',
+  'condition-verdict-invalid',
   'condition-branches-required',
   'git-op-required',
   'motif-invalid',
@@ -1019,6 +1121,7 @@ export const VALIDATION_CODES = [
   'git-paths-required',
   'git-message-required',
   'git-path-required',
+  'git-worktree-managed',
   'github-op-required',
   'github-title-required',
   'github-branches-required',
@@ -1029,6 +1132,11 @@ export const VALIDATION_CODES = [
   'ticket-server-required',
   'mcp-server-required',
   'mcp-tool-required',
+  'nested-workflow-required',
+  'nested-workflow-loop',
+  'nested-list-required',
+  'nested-variable-unknown',
+  'nested-settings-misplaced',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -1058,15 +1166,25 @@ export const SETUP_ISSUE_CODES: readonly string[] = [
   'command-script-dir-required',
   'ticket-server-required',
   'mcp-server-required',
+  'nested-workflow-required',
 ];
 
 /**
- * Whether a script path names its own root (`/…` or `~/…`) instead of
+ * Whether a script path names its own root (`/…`, `~/…` or `C:\…`) instead of
  * resolving against the step's working folder. Mirrors Rust
- * `script_path_is_rooted`: on Linux and macOS `C:\…` is a relative name.
+ * `script_path_is_rooted`, also for a workflow from another system.
  */
 export function scriptPathIsRooted(path: string): boolean {
-  return /^(?:\/|~\/)/.test(path.trim());
+  return /^(?:\/|~\/|\\\\|[A-Za-z]:[/\\])/.test(path.trim());
+}
+
+/**
+ * Whether Windows reads this script path from the drive or the folder that
+ * Orchevia is in (`/opt/x.sh`, `\x.ps1`, `C:x.ps1`). The engine refuses such a
+ * path there.
+ */
+export function scriptPathNeedsDrive(path: string): boolean {
+  return /^(?:[/\\](?![/\\])|[A-Za-z]:(?![/\\]))/.test(path.trim());
 }
 
 /** The folder a Command step runs in: its own folder, else the workflow default. */
@@ -1089,7 +1207,7 @@ export function resolveScriptPath(path: string, workingFolder?: string): string 
   const script = path.trim();
   const folder = (workingFolder ?? '').trim().replace(/[/\\]+$/, '');
   if (script === '' || folder === '' || scriptPathIsRooted(script)) return script;
-  return `${folder}/${script}`;
+  return joinPath(folder, script);
 }
 
 /**
@@ -1106,6 +1224,25 @@ export function scriptPathFromPicked(picked: string, workingFolder?: string): st
   return picked;
 }
 
+/** A Windows batch file, by its name (mirrors Rust `is_batch_file`). */
+function isBatchFile(path: string): boolean {
+  return /\.(cmd|bat)$/i.test(path.trim());
+}
+
+/**
+ * The program and arguments that run a script file, so that the arguments reach
+ * it as they are (mirrors Rust `script_invocation`): PowerShell needs `-File`,
+ * and a batch file starts without `cmd`.
+ */
+function scriptArgv(interpreter: string, script: string, args: string[]): string[] {
+  const program = programName(interpreter);
+  if (program === 'cmd' && isBatchFile(script)) return [script, ...args];
+  const file = POWERSHELL.includes(program) ? ['-File'] : [];
+  return [interpreter, ...file, script, ...args];
+}
+
+const POWERSHELL = ['powershell', 'pwsh'];
+
 /**
  * The program and arguments a Command step runs (mirrors the engine):
  * `executable args…`, or with a script file `<executable, or bash> <script>
@@ -1115,7 +1252,11 @@ export function commandArgv(config: NodeConfig, workingFolder?: string): string[
   const args = config.args ?? [];
   if (config.scriptFile === undefined) return [config.executable ?? '', ...args];
   const interpreter = (config.executable ?? '').trim() || 'bash';
-  return [interpreter, resolveScriptPath(config.scriptFile, workingFolder), ...args];
+  return scriptArgv(
+    interpreter,
+    resolveScriptPath(config.scriptFile, workingFolder),
+    args,
+  );
 }
 
 /** Programs whose first argument is the file they run. Tools that take a
@@ -1145,8 +1286,10 @@ const INTERPRETERS = [
 export function toScriptMode(config: NodeConfig): NodeConfig {
   if (config.scriptFile !== undefined) return config;
   const exe = (config.executable ?? '').trim();
-  const [first, ...rest] = config.args ?? [];
-  const interpreter = exe === '' || INTERPRETERS.includes(exe.split(/[/\\]/).pop() ?? '');
+  const args = config.args ?? [];
+  const file = POWERSHELL.includes(programName(exe)) && /^-file$/i.test(args[0] ?? '');
+  const [first, ...rest] = file ? args.slice(1) : args;
+  const interpreter = exe === '' || INTERPRETERS.includes(programName(exe));
   // Only something that looks like a file (`ci.sh`, `scripts/ci`) becomes
   // the script; a bare word may be a subcommand.
   const fileLike = first !== undefined && /[/\\]|\.[A-Za-z0-9]+$/.test(first.trim());
@@ -1165,12 +1308,20 @@ export function toScriptMode(config: NodeConfig): NodeConfig {
  * Why a script step cannot become a plain command without changing what it
  * runs, or `null`. Command arguments reach the program as they are, with no
  * shell to expand `~`, so `bash ~/bin/check.sh` would look for a folder
- * literally named `~`.
+ * literally named `~`. A batch file becomes the program itself, and the name of a
+ * program without its folder is looked for in the `PATH`.
  */
 export function commandModeBlocker(config: NodeConfig): string | null {
-  return (config.scriptFile ?? '').trim().startsWith('~/')
-    ? 'A script under ~/ cannot become a plain command: command arguments are not expanded like a shell would. Change the path to a full path first.'
-    : null;
+  const script = (config.scriptFile ?? '').trim();
+  if (script.startsWith('~/'))
+    return 'A script under ~/ cannot become a plain command: command arguments are not expanded like a shell would. Change the path to a full path first.';
+  if (
+    programName(config.executable ?? '') === 'cmd' &&
+    isBatchFile(script) &&
+    !scriptPathIsRooted(script)
+  )
+    return 'A batch file cannot become a plain command by its name alone: another program with that name could run. Change the path to a full path first.';
+  return null;
 }
 
 /**
@@ -1183,13 +1334,14 @@ export function toCommandMode(config: NodeConfig): NodeConfig {
   const { scriptFile, ...rest } = config;
   const script = scriptFile.trim();
   if (script === '') return rest;
-  return {
-    ...rest,
-    executable: (config.executable ?? '').trim() || 'bash',
+  const [executable = '', ...args] = scriptArgv(
+    (config.executable ?? '').trim() || 'bash',
     // `bash -check.sh` would read the name as options; `./-check.sh` is the
     // same file, found from the step's working folder.
-    args: [script.startsWith('-') ? `./${script}` : script, ...(config.args ?? [])],
-  };
+    script.startsWith('-') ? `./${script}` : script,
+    config.args ?? [],
+  );
+  return { ...rest, executable, args };
 }
 
 /** Routing meaning of an edge label; unknown labels route like success. */
@@ -1283,6 +1435,7 @@ const KIND_NAMES: Record<NodeKind, string> = {
   github: 'GitHub',
   ticket: 'Ticket',
   mcp: 'Mcp',
+  workflow: 'Workflow',
   end: 'End',
 };
 
@@ -1341,6 +1494,48 @@ function variableRefProblem(
           : `'${name}': no node, input, or workflow field matches.`;
       return `'${name}': must start with workflow., input., or node..`;
   }
+}
+
+/**
+ * A step that runs another workflow, as far as this workflow alone can tell.
+ * Mirrors Rust `validate_workflow_step`; `checkNested` looks at the others.
+ */
+function workflowStepIssues(
+  wf: Workflow,
+  node: WorkflowNode,
+  nodeIds: ReadonlySet<string>,
+): [ValidationCode, string][] {
+  const { config } = node;
+  const issues: [ValidationCode, string][] = [];
+  const target = (config.workflowId ?? '').trim();
+  if (target === '')
+    issues.push(['nested-workflow-required', 'Choose the workflow this step runs.']);
+  else if (target === wf.id)
+    issues.push(['nested-workflow-loop', 'A workflow cannot run itself.']);
+  if (config.forEach !== undefined) {
+    if (config.forEach.trim() === '')
+      issues.push(['nested-list-required', 'Choose the list this step goes through.']);
+    for (const name of referencedVariables(config.forEach)) {
+      const problem = variableRefProblem(wf, name, nodeIds);
+      if (problem !== null)
+        issues.push([
+          'nested-variable-unknown',
+          `The list uses an unknown variable: ${problem}`,
+        ]);
+    }
+  }
+  for (const [input, template] of Object.entries(config.workflowInputs ?? {}))
+    for (const name of referencedVariables(template)) {
+      if (config.forEach !== undefined && (name === 'item' || name === 'itemIndex'))
+        continue;
+      const problem = variableRefProblem(wf, name, nodeIds);
+      if (problem !== null)
+        issues.push([
+          'nested-variable-unknown',
+          `The value for '${input}' uses an unknown variable: ${problem}`,
+        ]);
+    }
+  return issues;
 }
 
 function validTimeout(seconds: number | undefined): boolean {
@@ -1501,32 +1696,73 @@ export function memoryNameProblem(wf: Workflow, template: string): string | null
 const SHELL_RUN_DATA_MESSAGE =
   'This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket\'s text or an agent\'s reply could run as commands. Pass it after the script instead (bash -c \'echo "$1"\' orchevia "{{node.x.output}}") and read it as $1.';
 
+/** The same for PowerShell and `cmd`, which have no safe place for a value
+ * after a command. */
+const WINDOWS_SHELL_RUN_DATA_MESSAGE =
+  "This step puts run data ({{node.…}} or {{ticket.…}}) inside a PowerShell or cmd command, where a ticket's text or an agent's reply could run as commands. Save the commands as a PowerShell script (.ps1), choose Script file, run it with powershell and pass the value as an argument: the script reads it as $args[0].";
+
 /**
- * A shell's `-c` script holds `{{node.…}}` or `{{ticket.…}}` (mirrors
- * `shell_script_with_run_data`): values passed after the script stay one argument.
+ * The arguments that PowerShell reads as a command (mirrors Rust
+ * `powershell_command`): all after `-Command`, which may be shortened to `-c`, or
+ * the one after `-EncodedCommand`.
+ * Without an option in front, a text is a command for the PowerShell of Windows
+ * (`own`) and a file for version 6 and later. What follows a file is only data.
  */
-export function shellScriptWithRunData(node: WorkflowNode): boolean {
-  const baseOf = (exe: string): string => {
-    const trimmed = exe.trim();
-    return trimmed.split(/[/\\]/).at(-1) ?? trimmed;
-  };
-  let base = baseOf(node.config.executable ?? '');
+function powershellCommand(args: string[], own: boolean): string[] {
+  let value = false;
+  for (const [at, arg] of args.entries()) {
+    const name = /^[-/]+([a-z]*)$/i.exec(arg)?.[1]?.toLowerCase();
+    if (name === undefined) {
+      if (!value) return own ? args.slice(at) : [];
+      value = false;
+    } else if (name === '' || 'file'.startsWith(name)) return [];
+    else if ('command'.startsWith(name)) return args.slice(at + 1);
+    else if (
+      name === 'cwa' ||
+      name === 'ec' ||
+      'commandwithargs'.startsWith(name) ||
+      'encodedcommand'.startsWith(name)
+    )
+      return args.slice(at + 1, at + 2);
+    // `-NoProfile` and the like stand alone. Others take a value.
+    else value = !(name.startsWith('no') || name === 'sta' || name === 'mta');
+  }
+  return [];
+}
+
+/**
+ * The warning for a shell's `-c` script that holds `{{node.…}}` or
+ * `{{ticket.…}}` (mirrors `shell_run_data_problem`): values passed after the
+ * script stay one argument. PowerShell and `cmd` read everything that follows
+ * as one command.
+ */
+function shellRunDataProblem(node: WorkflowNode): string | null {
+  let base = programName(node.config.executable ?? '');
   let args = node.config.args ?? [];
   // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
   if (base === 'env') {
     let i = 0;
     for (;;) {
       const arg = args[i];
-      if (arg === undefined) return false;
+      if (arg === undefined) return null;
       if (arg === '-u' || arg === '--unset') i += 2;
       else if (arg.startsWith('-') || arg.includes('=')) i += 1;
       else break;
     }
-    base = baseOf(args[i] ?? '');
+    base = programName(args[i] ?? '');
     args = args.slice(i + 1);
   }
-  if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return false;
-  return args.some((arg, i) => {
+  const holdsRunData = (text: string): boolean => /\{\{\s*(node|ticket)\./.test(text);
+  if (base === 'cmd' || POWERSHELL.includes(base)) {
+    const runs = args.findIndex((arg) => /^\/(?:.*\/)?[ck]/is.test(arg));
+    const command =
+      base !== 'cmd'
+        ? powershellCommand(args, base === 'powershell')
+        : args.slice(runs === -1 ? args.length : runs);
+    return command.some(holdsRunData) ? WINDOWS_SHELL_RUN_DATA_MESSAGE : null;
+  }
+  if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return null;
+  const found = args.some((arg, i) => {
     const flags = arg.startsWith('-') ? arg.slice(1) : '';
     const script = args[i + 1];
     return (
@@ -1535,9 +1771,10 @@ export function shellScriptWithRunData(node: WorkflowNode): boolean {
       /^[A-Za-z]+$/.test(flags) &&
       flags.includes('c') &&
       script !== undefined &&
-      /\{\{\s*(node|ticket)\./.test(script)
+      holdsRunData(script)
     );
   });
+  return found ? SHELL_RUN_DATA_MESSAGE : null;
 }
 
 export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
@@ -1667,8 +1904,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
             `Command timeout must be between 1 second and 12 hours (${String(MAX_TIMEOUT_SECS)}).`,
             at,
           );
-        if (shellScriptWithRunData(node))
-          warning('command-shell-run-data', SHELL_RUN_DATA_MESSAGE, at);
+        const runData = shellRunDataProblem(node);
+        if (runData !== null) warning('command-shell-run-data', runData, at);
         if (script !== undefined && script.trim() === '')
           error('command-script-required', 'Choose the script file this step runs.', at);
         else if (script !== undefined) {
@@ -1855,6 +2092,12 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
               `Condition references unknown variable: ${problem}`,
               at,
             );
+          if (clauseOp(clause) === 'verdictIs' && !isVerdict(clause.right))
+            error(
+              'condition-verdict-invalid',
+              'A strict condition compares with PASS or FAIL.',
+              at,
+            );
         }
         const outs = wf.edges.filter((e) => e.source === node.id);
         const hasTrue = outs.some((e) => classifyEdgeLabel(e.label) === 'true');
@@ -1870,9 +2113,19 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       case 'git':
         if (config.gitOp === undefined)
           error('git-op-required', 'Git node requires an operation.', at);
-        else
+        else {
           for (const [code, message] of gitOpIssues(config.gitOp, defaultBranch))
             error(code, message, at);
+          if (
+            wf.defaults?.worktree === true &&
+            ['worktreeAdd', 'worktreeRemove'].includes(config.gitOp.op)
+          )
+            error(
+              'git-worktree-managed',
+              "Each run already gets its own worktree. Remove this step, or turn off the separate worktree in the workflow's settings.",
+              at,
+            );
+        }
         if (needsDir(node))
           error(
             'git-dir-required',
@@ -1913,11 +2166,38 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if ((config.mcpTool ?? '').trim() === '')
           error('mcp-tool-required', 'MCP node requires a tool name.', at);
         break;
+      case 'workflow':
+        for (const [code, message] of workflowStepIssues(wf, node, nodeIds))
+          error(code, message, at);
+        break;
       case 'start':
       case 'end':
+        break;
+      // An approval never fails, so a wrong name in its text is only a warning.
       case 'approval':
+        for (const name of referencedVariables(config.message ?? '')) {
+          const problem = variableRefProblem(wf, name, nodeIds);
+          if (problem !== null)
+            warning(
+              'approval-unknown-variable',
+              `The approval shows this name as it is: ${problem}`,
+              node.id,
+            );
+        }
         break;
     }
+    if (
+      node.type !== 'workflow' &&
+      (config.workflowId ??
+        config.workflowInputs ??
+        config.forEach ??
+        config.onItemFailure) !== undefined
+    )
+      error(
+        'nested-settings-misplaced',
+        'Only a "Run a workflow" step can choose a workflow, its inputs or a list.',
+        at,
+      );
     // Agent-only settings anywhere else would be silently ignored: refuse them.
     if (
       node.type !== 'agent' &&
@@ -1939,7 +2219,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (config.publishes !== undefined && ROUTING_KINDS.has(node.type))
       error(
         'publish-misplaced',
-        'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP) can publish.',
+        'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, other workflows) can publish.',
         at,
       );
   }
@@ -2213,6 +2493,11 @@ export const NODE_KIND_META: Record<
     label: 'MCP Tool',
     description: 'Invoke one tool on a configured MCP server.',
     accent: '#2dd4bf',
+  },
+  workflow: {
+    label: 'Run a workflow',
+    description: 'Run another workflow, once or for each item of a list.',
+    accent: '#818cf8',
   },
   end: {
     label: 'End',

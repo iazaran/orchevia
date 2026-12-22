@@ -10,6 +10,7 @@
  * result is checked by the normal workflow validation before it is saved.
  */
 import type { AdapterKind, AgentProfile } from './agents';
+import { clauseOp } from './conditions';
 import type { DeveloperNode, DeveloperWorkflow } from './workflow-document';
 import {
   arrangeWorkflowPositions,
@@ -95,6 +96,7 @@ const KIND_LABEL: Record<WorkflowNode['type'], string> = {
   github: 'GitHub',
   ticket: 'Ticket',
   mcp: 'MCP tool',
+  workflow: 'Run a workflow',
   end: 'End',
 };
 
@@ -211,6 +213,11 @@ function inQuotes(path: string): string {
   const quote = '\\u0027';
   return `String(${path} ?? "").replaceAll("${quote}", "${quote}\\\\${quote}${quote}")`;
 }
+
+/** n8n has no strict PASS or FAIL test, so the value itself refuses other text. */
+const VERDICT_START =
+  "={{ ((v) => { if (v !== 'PASS' && v !== 'FAIL') throw new Error('Expected PASS or FAIL'); return v; })(String(";
+const VERDICT_END = ').trim()) }}';
 
 const OP_TO_N8N: Record<ConditionOp, { type: string; operation: string }> = {
   equals: { type: 'string', operation: 'equals' },
@@ -499,7 +506,10 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
                 const p = param();
                 return {
                   id: stableUuid(`${workflow.id}:${node.id}:${String(index)}`),
-                  leftValue: p.done(p.raw(`{{${clause.left}}}`)),
+                  leftValue:
+                    clauseOp(clause) === 'verdictIs'
+                      ? `${VERDICT_START}${pathOf(clause.left) ?? '""'}${VERDICT_END}`
+                      : p.done(p.raw(`{{${clause.left}}}`)),
                   rightValue: clause.right,
                   operator: OP_TO_N8N[clause.op],
                 };
@@ -547,6 +557,27 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
         });
         notes.add(
           'n8n calls MCP tools only from an AI Agent (MCP Client tool), so MCP steps become placeholders with the tool name and arguments in their notes.',
+        );
+        break;
+      case 'workflow':
+        nodes.push({
+          id,
+          name,
+          type: 'n8n-nodes-base.noOp',
+          typeVersion: 1,
+          position: position(node),
+          parameters: {},
+          notes: `Runs another Orchevia workflow${
+            c.forEach === undefined ? '' : ` for each item of ${c.forEach}`
+          }${
+            Object.keys(c.workflowInputs ?? {}).length > 0
+              ? ` with ${JSON.stringify(c.workflowInputs)}`
+              : ''
+          }. Export that workflow too and replace this node with Execute Workflow.`,
+          notesInFlow: true,
+        });
+        notes.add(
+          'Steps that run another workflow become placeholders. Export those workflows too, then replace each placeholder with an Execute Workflow node.',
         );
         break;
     }
@@ -1177,10 +1208,16 @@ function ifCondition(
         );
         continue;
       }
+      const value = stringParam(raw.leftValue);
+      const strict = value.startsWith(VERDICT_START) && value.endsWith(VERDICT_END);
+      const left = strict
+        ? `={{ ${value.slice(VERDICT_START.length, -VERDICT_END.length)} }}`
+        : value;
       clauses.push({
-        left: leftRef(stringParam(raw.leftValue)),
+        left: leftRef(left),
         op,
         right: literal(stringParam(raw.rightValue)),
+        ...(strict ? { strict } : {}),
       });
     }
   } else if (v2 !== undefined) {

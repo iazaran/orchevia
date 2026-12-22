@@ -26,18 +26,19 @@ depends only on nodes + edges.
 
 ## Node types (schema v4)
 
-| `type`      | Config                                                                                                                  | Semantics                                                                                    |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `start`     | —                                                                                                                       | Single entry point; exactly one required                                                     |
-| `command`   | `executable` (required unless `scriptFile`), `args[]`, `workingDir?`, `scriptFile?`                                     | Run a local process, no shell; a script file runs as `<executable or bash> <script> <args…>` |
-| `approval`  | `message?`                                                                                                              | Pause the run until approved/rejected                                                        |
-| `agent`     | `agentProfileId` (required), `prompt` (required), `workingDir?`, `timeoutSecs?`, `inputRefs[]?`, `retry?`, `maxVisits?` | Run a local AI CLI via an Agent Profile; prompt is a `{{variable}}` template                 |
-| `condition` | `condition` (required: `logic` + `clauses[]`), `maxVisits?`                                                             | Branch on a constrained expression; needs `true` + `false` labeled edges                     |
-| `git`       | `gitOp` (required), `workingDir` (required repo dir)                                                                    | Safe repo ops; lossy states refused                                                          |
-| `github`    | `githubOp` (required), `workingDir` (required repo dir)                                                                 | PRs, checks, waiting for CI, Actions runs, issues and comments via local `gh`                |
-| `ticket`    | `ticketKey` (required, templates ok), `mcpServerId` (required)                                                          | Load a Jira issue or Shortcut story via MCP → `ticket.*` vars                                |
-| `mcp`       | `mcpServerId` + `mcpTool` (required), `mcpArgs` (templates ok)                                                          | Call one MCP tool with provenance                                                            |
-| `end`       | —                                                                                                                       | Terminal node; at least one required                                                         |
+| `type`      | Config                                                                                                                  | Semantics                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `start`     | —                                                                                                                       | Single entry point; exactly one required                                                                        |
+| `command`   | `executable` (required unless `scriptFile`), `args[]`, `workingDir?`, `scriptFile?`                                     | Run a local process, no shell; a script file runs as `<executable or bash> <script> <args…>`                    |
+| `approval`  | `message?` (templates ok)                                                                                               | Pause the run until approved/rejected; the person reads the message with the run's values                       |
+| `agent`     | `agentProfileId` (required), `prompt` (required), `workingDir?`, `timeoutSecs?`, `inputRefs[]?`, `retry?`, `maxVisits?` | Run a local AI CLI via an Agent Profile; prompt is a `{{variable}}` template                                    |
+| `condition` | `condition` (required: `logic` + `clauses[]`), `maxVisits?`                                                             | Branch on a constrained expression; needs `true` + `false` labeled edges                                        |
+| `git`       | `gitOp` (required), `workingDir` (required repo dir)                                                                    | Safe repo ops; lossy states refused                                                                             |
+| `github`    | `githubOp` (required), `workingDir` (required repo dir)                                                                 | PRs, checks, waiting for CI, Actions runs, issues and comments via local `gh`                                   |
+| `ticket`    | `ticketKey` (required, templates ok), `mcpServerId` (required)                                                          | Load a Jira issue or Shortcut story via MCP → `ticket.*` vars                                                   |
+| `mcp`       | `mcpServerId` + `mcpTool` (required), `mcpArgs` (templates ok)                                                          | Call one MCP tool with provenance                                                                               |
+| `workflow`  | `workflowId` (required), `workflowInputs?`, `forEach?`, `onItemFailure?` (`stop` or `continue`)                         | Run another workflow, once or for each item of a list ([details](./execution.md#running-another-workflow-v110)) |
+| `end`       | —                                                                                                                       | Terminal node; at least one required                                                                            |
 
 Future milestones extend this enum (`test`, `review`, `schedule`, …) with a
 schema bump + migration. Full integration guide: [integrations.md](./integrations.md).
@@ -103,6 +104,10 @@ A shared `outputs/` folder or a recent change alone does not identify a result.
 A requested screenshot, JSON file, patch or log follows the same rules as any
 other deliverable.
 
+Files that changed without being named are listed under **Other changed files**
+in the run. Orchevia looks for them only when you open that list, because other
+programs can change files in the same folders.
+
 The app checks that a file changed during this run and still resolves inside
 the step folder. It skips links, hidden entries, Git metadata including bare
 repositories, copied inputs in `inputs/`, package locks, caches, build and
@@ -118,6 +123,21 @@ Markdown up to 512 KiB and images, audio, video and PDFs up to 20 MiB.
 files too large to preview. **Open** uses the default app for supported
 documents and media. **Show in folder** reveals the original. Orchevia
 checks the output again for each action.
+
+### Strict PASS or FAIL conditions (v1.1.0)
+
+A clause with `"op": "equals"` and `"strict": true` accepts only `PASS` or `FAIL`
+from its variable. Spaces and line breaks around the word do not count; any other text
+fails the step. `right` must be `PASS` or `FAIL` (`condition-verdict-invalid`).
+
+```json
+{ "left": "node.review.output", "op": "equals", "right": "PASS", "strict": true }
+```
+
+The text form is `node.review.output verdict PASS`. Imports and AI drafts may also
+write `"op": "verdictIs"`. Versions before 1.1.0 ignore `strict` and compare the text.
+Generated workflows use it for new steps that compare a whole AI reply with `PASS` or
+`FAIL`. Conditions you already have do not change.
 
 ### Script files
 
@@ -173,6 +193,20 @@ the selected server and argument names need inspection on the canvas. Generation
 prefers Agent Profiles for AI work but honors a goal that explicitly excludes
 Agent nodes. Such a Command bypasses Agent Profiles and is flagged in preview.
 Accepting a generated workflow saves it for editing; it never runs the graph.
+
+## A worktree for each run (v1.1.0)
+
+- `defaults.worktree` (optional boolean, off when absent): each run works in its own
+  Git worktree of the project folder's repository. The saved workflow and the run's
+  snapshot keep the original folders. The run records its folder in
+  `execution.worktree` (`repo`, `path`, `owner`, then `note`, `kept` or `removed`). A
+  run in the folder of the run that started it has `shared: true` and the `owner` of
+  that run.
+- Validation refuses `worktreeAdd` and `worktreeRemove` steps in such a workflow
+  (`git-worktree-managed`).
+- No schema bump: older versions ignore the field and run in the project folder.
+
+See [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110).
 
 ## Memory (v0.5.0)
 
@@ -251,6 +285,9 @@ Errors block execution; warnings don't. Current rules:
 - prompt/condition/session-group variable refs must resolve (`workflow.*`,
   declared `input.*`, `ticket.*`, existing `node.*`); inputs need valid unique
   names
+- an approval's `message` takes the same variables. A name that is not there is only a
+  warning (`approval-unknown-variable`) and stays in the text, because an approval never
+  fails. The text is cut after 2,000 characters
 - inputs may carry `description` (help text, ≤ 500 characters), `multiline: true`
   (a text area in the start form) and `options` (≤ 50 distinct, non-blank choices of
   ≤ 200 characters; a `default` must be one of them), otherwise
@@ -264,6 +301,15 @@ Errors block execution; warnings don't. Current rules:
   (`input-path-missing`). Relative paths are left to the steps.
 - runs additionally require the referenced profile to exist and its CLI to be on
   `PATH` (checked at start; missing tools fail with `agent-cli-unavailable`)
+- a `workflow` node needs a `workflowId` (`nested-workflow-required`) that is not its
+  own workflow (`nested-workflow-loop`); `forEach` must not be blank when it is set
+  (`nested-list-required`); `{{item}}` and `{{itemIndex}}` exist only in the values of
+  a step with a list (`nested-variable-unknown`); these fields belong to no other
+  node (`nested-settings-misplaced`)
+- with the other workflows at hand, `nested-workflow-missing`, `nested-workflow-loop`,
+  `nested-workflow-depth`, `nested-workflow-invalid`, `nested-input-missing` and
+  `nested-input-unknown` are errors as well; `src/test/nested-parity.json` pins both
+  sides
 - unreachable-from-start nodes → warning; dead-end non-`end` nodes → warning
 - unknown future `schemaVersion` → hard error (“please update Orchevia”)
 
@@ -297,6 +343,10 @@ exemptions.
   [integrations.md](./integrations.md).
 - Cancellation sets a flag checked between nodes and kills an in-flight child.
 
+The `workflow` node (1.1.0) keeps schema version 6: versions before 1.1.0 refuse a
+file with a step type they do not know, and never run a part of it. In a data folder
+that such a version opens, the workflow is left out of the list and is not changed.
+
 ## Migrations
 
 `migrate_workflow` in `crates/core/src/workflow.rs` upgrades older documents
@@ -320,6 +370,10 @@ with no role to fall back to is an error. Saving or importing such a workflow
 in the app first offers to create the missing helpers (v0.6.1). Advanced JSON retains the complete schema-v6
 definition; legacy workflow and template files remain importable. Template
 exports use the simple document while preserving template metadata.
+
+Files in a [project folder](./project-workflows.md) use this document too, with one
+addition: `.` and `./folder` in `defaults.repoDir` and `workingDir` mean the project
+folder and a folder in it.
 
 Arrange defaults to top-to-bottom dependency ranks. Use its direction control
 for left-to-right graphs. Bounded cycles stay grouped, parallel branches get

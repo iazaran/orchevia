@@ -10,7 +10,7 @@
 [![Latest release](https://img.shields.io/github/v/release/iazaran/orchevia?sort=semver&color=6ea8fe)](https://github.com/iazaran/orchevia/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/iazaran/orchevia/total?color=34d399)](https://github.com/iazaran/orchevia/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
-![Platforms: macOS and Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-lightgrey)
+![Platforms: macOS, Linux and a Windows preview](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20preview-lightgrey)
 [![Built with Tauri 2](https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20React-24c8db)](./docs/architecture.md)
 [![GitHub stars](https://img.shields.io/github/stars/iazaran/orchevia?style=flat&color=fbbf24)](https://github.com/iazaran/orchevia/stargazers)
 
@@ -23,7 +23,7 @@
 </div>
 
 Orchevia is a free desktop app that runs the AI you already use (**Claude Code, Codex,
-Gemini CLI, GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama** and 25 more) as a
+Gemini CLI, GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama** and 29 more) as a
 visual workflow on your computer. Tell it what you do (developer, YouTuber, travel
 agent, coach, shop owner) and it sets up your AI and the workflows that fit. A run
 plans the work, pauses for your approval, has a second agent check the first, and
@@ -40,11 +40,12 @@ Start a workflow before you leave your desk. On your phone, follow each step,
 check the result and approve the next action. You can also open your workspace
 from another computer.
 
-1. Install **Orchevia Desktop 1.0.0** or newer. Open **Settings → General →
-   Connected devices**, sign in with Google and compare the pairing codes.
-2. Choose what to share. Enable **Full workspace** only if you trust the service
-   and every device that can sign in. It lets your account run commands on
-   this computer. You can pause sharing or revoke access on the desktop.
+1. Install **Orchevia Desktop 1.1.0** or newer. Open **Settings → General →
+   Connected devices**, sign in with Google, scan the QR code with your phone and
+   compare the numbers.
+2. Choose what each device may do: **View only**, **Run and approve** or
+   **Full control**. A new device waits until you approve it on the computer. Turn on
+   alerts on the phone to know when a run needs you.
 3. Keep the computer **awake and online with Orchevia running**. Open
    [orchevia.dev](https://orchevia.dev/) on your phone or another PC and sign
    in with the same Google account. Your computer runs each workflow.
@@ -55,19 +56,47 @@ and shared reports are encrypted between the computer and browser.
 
 ## Download
 
-Pick the installer for your machine from the **[latest release](https://github.com/iazaran/orchevia/releases/latest)**:
+Every link below is the [latest release](https://github.com/iazaran/orchevia/releases/latest).
 
-| Platform              | Installer                                                                                                                                                                                                |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS · Apple Silicon | [Orchevia-macos-arm64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-arm64.dmg)                                                                                        |
-| macOS · Intel         | [Orchevia-macos-x86_64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-x86_64.dmg)                                                                                      |
-| Linux · x86_64        | [AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage) · [.deb](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.deb) |
+| Your computer                            | Download                                                                                                                      | Then                                       |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Debian, Ubuntu and systems based on them | [Orchevia-linux-x86_64.deb](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.deb)           | Install it with the command below          |
+| Mac with Apple silicon (M1 or newer)     | [Orchevia-macos-arm64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-arm64.dmg)             | Open it and drag Orchevia to Applications  |
+| Mac with an Intel processor              | [Orchevia-macos-x86_64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-x86_64.dmg)           | Open it and drag Orchevia to Applications  |
+| Other Linux                              | [Orchevia-linux-x86_64.AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage) | Allow it to run as a program, then open it |
 
-**Debian and Ubuntu:** install from the signed apt repository instead, and
-`sudo apt upgrade` keeps Orchevia up to date:
+The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubuntu
+24.04, and older systems may not run them.
+
+**Windows 11 is a preview.** Read [how to install it, what differs and what was not
+tested](./docs/windows.md) before you download it.
+
+### Debian and Ubuntu
+
+Open a terminal in the folder with the download and run:
 
 ```bash
-curl -fsSL https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg \
+sudo apt install ./Orchevia-linux-x86_64.deb
+```
+
+To update Orchevia together with your other packages, add its signed package
+repository. A [short script](./scripts/install.sh) does this and installs the app.
+Read it, then run it:
+
+```bash
+wget -O install.sh https://iazaran.github.io/orchevia/install.sh
+less install.sh
+sh install.sh
+```
+
+After that, `sudo apt update && sudo apt upgrade` brings new versions. The first
+lines of the script say what it changes and how to remove it.
+
+<details>
+<summary><strong>Add the repository without the script</strong></summary>
+
+```bash
+wget -qO- https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/orchevia-archive-keyring.gpg > /dev/null
 echo "deb [arch=amd64 signed-by=/usr/share/keyrings/orchevia-archive-keyring.gpg]" \
   "https://iazaran.github.io/orchevia/apt stable main" \
@@ -75,13 +104,28 @@ echo "deb [arch=amd64 signed-by=/usr/share/keyrings/orchevia-archive-keyring.gpg
 sudo apt update && sudo apt install orchevia
 ```
 
-| Checksums | [SHA256SUMS](https://github.com/iazaran/orchevia/releases/latest/download/SHA256SUMS) |
+</details>
+
+### First start on a Mac
+
+macOS may block the first start with a warning that it cannot verify Orchevia,
+because Apple has not checked (notarized) this app. If you trust the download, close
+the warning and choose **Open Anyway** in **System Settings → Privacy & Security**
+(**System Preferences → Security & Privacy** on macOS 12 and earlier). You can also
+run `xattr -dr com.apple.quarantine /Applications/Orchevia.app`.
+
+### Other Linux systems
+
+```bash
+chmod +x Orchevia-linux-x86_64.AppImage
+./Orchevia-linux-x86_64.AppImage
+```
 
 <details>
-<summary><strong>Install steps and checksum verification</strong></summary>
+<summary><strong>Check the download</strong></summary>
 
-Download your installer and `SHA256SUMS` into the same folder, keep the published file
-names, and check for an `OK` line:
+Download [SHA256SUMS](https://github.com/iazaran/orchevia/releases/latest/download/SHA256SUMS) into the same folder, keep the published file
+names, and look for an `OK` line:
 
 ```bash
 # Linux
@@ -90,34 +134,37 @@ sha256sum -c SHA256SUMS --ignore-missing
 shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 
-- **macOS:** open the DMG and drag Orchevia to Applications. For ad-hoc builds,
-  macOS may block the first launch with a warning that it cannot verify Orchevia.
-  Close the warning, then choose **Open Anyway** in **System Settings → Privacy &
-  Security** (**System Preferences → Security & Privacy** on macOS 12 and earlier), or
-  run `xattr -dr com.apple.quarantine /Applications/Orchevia.app`. If an older copy says it
-  "is damaged", that was a signing bug fixed in v0.1.21: install the latest DMG, or run
-  the same command.
-- **Linux (.deb):** `sudo apt install ./Orchevia-linux-x86_64.deb`
-- **Linux (AppImage):** `chmod +x Orchevia-linux-x86_64.AppImage`, then run it.
+</details>
+
+<details>
+<summary><strong>Updates</strong></summary>
 
 Orchevia tells you when a new version is ready (a banner, an Inbox entry and the
 installer link under **Settings → General → Updates**, where you can also turn the check
 off). From v0.1.24, AppImage and macOS copies can choose **Install and restart** there:
-Orchevia downloads the signed update, checks its signature and restarts. With the apt
-repository run `sudo apt update && sudo apt upgrade`; otherwise install the new file
-over the old one. Your workflows and history are kept.
+Orchevia downloads the signed update, checks its signature and restarts. With the
+package repository run `sudo apt update && sudo apt upgrade`; otherwise install the
+new file over the old one. Your workflows and history are kept.
+
+If an older Mac copy says it "is damaged", that was a signing bug fixed in v0.1.21:
+install the latest DMG, or run the `xattr` command above.
 
 </details>
 
 ## Your first workflow
 
-1. Install Orchevia. In the welcome screen, choose **Try a sample without AI**,
-   then **Create and open it**. On Home, the same sample is **Try First Workflow**.
-2. Choose **Run → Start run**. In **Runs**, open **Print a message** to see its output.
-   Choose **Approve & continue** to finish the run.
-3. To try your own AI, open **Settings → General → Run setup again**. On
-   **Your AI**, search for the tool you use, follow its install and sign-in
-   steps and choose **Check again**. Review the helpers under **Your setup**.
+1. Install and open Orchevia. The first screen offers one ready sample and says
+   what will run, with which tool and in which folder. Nothing runs before you
+   choose its button.
+   - Signed in to Claude Code or Codex: it explains a folder you choose and its
+     three next steps. The step can only read files and uses your own plan.
+   - Without AI: it shows what changed in a Git project, or checks this computer.
+2. Read the result there. Choose **Change this workflow** to edit the sample, or
+   **Describe your own work** to draft a new one.
+3. The setup questions are optional. Open them from **Get set up** on Home or
+   **Settings → General → Run setup again**. On **Your AI**, search for the tool
+   you use, follow its install and sign-in steps and choose **Check again**.
+   Review the helpers under **Your setup**.
 4. Choose **Notes to a Follow-up Email** at the top of **Templates**. Review
    the Writer and choose **Create workflow**. Choose **Run**, paste a few notes
    and start the run. Read the draft and checklist in **Runs**. Nothing is sent
@@ -130,9 +177,13 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.0.2** makes long workflows easier to read in narrow windows
-and paired browsers. [Jump to any step](./docs/getting-started.md#workflows-on-small-screens)
-and open its details without losing your place on the graph.
+**Version 1.1.0** is a big step. Pair a phone with a QR code, get an alert when a run needs
+you, and approve it there. Drafts start from the apps, workflows and AI helpers you already
+have. A workflow can run other workflows, and each ticket can have its own Git worktree.
+Undo, history, backups, monthly budgets and `orchevia run` in a terminal are new too, with
+17 more app setups and five more AI CLIs. There is also a first
+[preview for Windows 11](./docs/windows.md). Install it once by hand or with apt: versions
+1.0.0 to 1.0.2 could not check for updates.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.
@@ -144,7 +195,7 @@ Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlie
   adds ready-made workflows for your job and explains what a CLI is when you need one.
 - **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
   no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 76 ready-made MCP setups — Google Workspace, Microsoft 365,
+- **Connect your stack.** 93 ready-made MCP setups — Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Trello, ClickUp, Attio, Square, Strava, flights, weather
   and more. Follow the sign-in steps and check which environment variables
   are present without displaying their values.
@@ -210,7 +261,7 @@ effort levels and permissions. Use **Find a CLI to install** to explore other to
 <tr>
 <td width="50%" valign="top">
 
-**Connect tools in one form.** Pick one of 76 MCP setups: it fills in the command, shows
+**Connect tools in one form.** Pick one of 93 MCP setups: it fills in the command, shows
 how to sign in, writes the `export` lines for your shell and lists the tools to call.
 
 <img src="./docs/images/mcp-setups.webp" alt="The MCP setup picker with search, categories and sign-in requirements for Google Workspace, Slack and other services." />
@@ -218,7 +269,7 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 36 templates for code, content, research, media
+**Start from a template.** Search 39 templates for code, content, research, media
 and data. Choose a helper and check the apps each step needs. If nothing
 matches, **Draft from this search** opens your words in the workflow editor.
 
@@ -274,6 +325,11 @@ The screenshots show the browser build with fictional projects and run data.
 4. **Accept & edit** opens it on the canvas. Run it with **Dry run** fixtures first if you
    want to test the routing without executing anything.
 
+Drafts start from what you already have: your apps and their tools, your other workflows,
+the programs on your computer and the kind of project in your folder. Clear matches are
+chosen for you in the preview, and you can change each one. The AI gets names and short
+descriptions, never keys or file contents.
+
 Generation prefers native Agent, Git, GitHub, Ticket, MCP, Condition and Approval nodes;
 Command nodes cover your own tools. Explicit instructions such as "CLI only" win.
 **✦ Refine** proposes edits or layout changes to an existing workflow.
@@ -283,16 +339,17 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 ## What you get
 
 - **Visual workflow canvas.** Start, Command, Human Approval, AI Agent, Condition, Git,
-  GitHub, Ticket (Jira or Shortcut via MCP), MCP Tool and End nodes; validation badges, run overlays,
+  GitHub, Ticket (Jira or Shortcut via MCP), MCP Tool, Run a workflow and End nodes; validation badges, run overlays,
   dependency-aware layout, and Simple/Advanced JSON.
 - **Real control flow.** Constrained conditions (no scripting), parallel branches with
   joins, failure edges, bounded retries with backoff, guarded review/fix loops, per-node
   timeouts and typed workflow inputs.
 - **Agent profiles.** Model, working directory and setup checks per profile for Claude
   Code, Codex, Gemini CLI, Google Antigravity CLI, OpenCode and Muse Code, plus
-  one-click Custom CLI setups for twenty-six more, including GitHub Copilot CLI, Cursor
+  one-click Custom CLI setups for thirty more, including GitHub Copilot CLI, Cursor
   CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI, Ollama, Auggie, Cline, Junie, Rovo Dev,
-  Qoder, Kilo, Continue, Letta Code, Pi, Hermes, Devin and OpenClaw. + New profile
+  Qoder, Kilo, Letta Code, Pi, Hermes, Devin, OpenClaw, CodeBuddy Code, Command Code,
+  Deep Agents Code, gptme and MiMo Code. + New profile
   offers the CLIs found on this computer. Claude Code
   and Codex also support managed sessions and structured run activity.
   [Supported CLI capabilities](./docs/agents.md#supported-clis)
@@ -315,23 +372,32 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   rerun after it. Feedback that arrives after publishing is recorded, never applied.
 - **Integrations.** Safe Git operations (dirty or lossy states refused), GitHub through
   your own `gh` (draft PRs, waiting for CI, Actions runs with their artifacts, issues as
-  tickets, comments), and 76 ready-made MCP setups for Jira, Shortcut,
+  tickets, comments), and 93 ready-made MCP setups for Jira, Shortcut,
   Slack, Google Workspace, Microsoft 365, Notion, GitHub, Linear, Sentry, Firebase,
   Netlify, Vercel, Lovable, mobile devices, Maestro, Canva, Hugging Face, Replicate,
   MarkItDown, Zapier, Airtable, Miro, Perplexity, PostHog, Grafana, Obsidian, ClickUp,
   Trello, Calendly, Granola, Fireflies, Excel, Attio, Pipedrive, Klaviyo, Google
   Analytics, Square, Xero, Kiwi.com flights, Airbnb search, Open-Meteo, Strava,
-  YouTube transcripts, DuckDuckGo, Apify, Microsoft Learn and OpenAI Docs. Use **Check server**
+  YouTube transcripts, DuckDuckGo, Apify, Microsoft Learn, OpenAI Docs, HubSpot, Asana,
+  Box, n8n, Datadog, BigQuery and Kubernetes. Use **Check server**
   to test one before a workflow depends on it. Steps that push, open pull requests,
   comment, deploy or upload to an app store are marked as publishing.
 - **Import and export.** Move workflows and templates as portable JSON or use
   [n8n workflow JSON](./docs/integrations.md#n8n-import-and-export) with conversion notes.
   Inspect commands and prompts for sensitive data before sharing.
-- **Local automation.** Durable schedules, PR review and feedback watchers with bot-loop
-  guards, a notification inbox and opt-in background mode. [Save inputs per
+- **Local automation.** Durable schedules in any time zone, watchers for PRs, failed
+  checks, new issues and folders with loop guards, a notification inbox and opt-in
+  background mode. Get approvals and failures through ntfy, Slack, Discord, Microsoft
+  Teams, email or a webhook. [Save inputs per
   automation](./docs/scheduling.md#inputs-for-schedules-and-watchers) or follow
   workflow defaults. Write-capable automations require explicit trust.
-- **Templates and Playbooks.** Thirty-six built-in templates for code, business and
+- **Workflows in your repository.** Keep a team's workflows as files in the project,
+  see what changed in Git, and choose which version to use.
+  [Share workflows in a project folder](./docs/project-workflows.md)
+- **Command line.** `orchevia run "Weekly notes"` starts a workflow from a terminal,
+  a script or cron, with clear exit codes and JSON output. It works without a
+  display. [Commands and exit codes](./docs/command-line.md)
+- **Templates and Playbooks.** Thirty-nine built-in templates for code, business and
   daily work, content, research, media and data (three use MCP), searchable by kind, versioned JSON import
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,
@@ -342,7 +408,8 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   profile can compact older runs automatically. Edit or delete any of it on the
   Memory page.
 - **Run controls.** Dry runs with fixtures, agent-attempt budgets, an optional guard on
-  CLI-reported spend, and recovery of failed runs from their original inputs.
+  CLI-reported spend, and recovery of failed runs from their original inputs. A monthly
+  budget for AI steps can hold schedules and watchers until the next month.
 
 ## Workflow recipes
 
@@ -374,9 +441,13 @@ passing test never merges anything unless you add that write step.
 | Read a Jira issue or a Shortcut story             | Ticket                     | Enabled MCP server and ticket key    |
 | Call another integration operation                | MCP Tool                   | Discovered tool and JSON arguments   |
 | Run tests, Docker, or unsupported CLI operations  | Command                    | Executable and separate arguments    |
+| Run another workflow, once or for each list item  | Run a workflow             | Workflow, its inputs, optional list  |
 | Choose a path or pause for a decision             | Condition / Human Approval | Condition or approval message        |
 
-More: [execution semantics](docs/execution.md), [agent profiles and permissions](docs/agents.md),
+More: [the Windows preview](docs/windows.md),
+[running from the terminal](docs/command-line.md),
+[workflows in a project folder](docs/project-workflows.md),
+[execution semantics](docs/execution.md), [agent profiles and permissions](docs/agents.md),
 [memory between runs](docs/run-memory.md), [scheduling](docs/scheduling.md),
 [workflow costs](docs/workflow-costs.md) and the [workflow schema](docs/workflow-schema.md).
 
@@ -392,15 +463,17 @@ More: [execution semantics](docs/execution.md), [agent profiles and permissions]
   output are treated as untrusted. Imports refuse files that contain credential-like
   fields.
 - **Your machine, your permissions.** Steps run with your user permissions and are not
-  sandboxed. Cancel and timeouts stop the step's process group on Linux and macOS.
+  sandboxed. Cancel and timeouts stop a step together with the programs it started.
 
 Details: [security model](./docs/security.md) and [SECURITY.md](./SECURITY.md).
 
 ## Current limits
 
-- **Beta:** Linux x86_64 and macOS (Apple Silicon and Intel). Windows is not supported
-  yet. Check the release notes for [macOS signing](./docs/macOS-signing.md).
-  Ad-hoc builds may need **Open Anyway** on first launch.
+- **Beta:** Linux x86_64 and macOS (Apple Silicon and Intel). Check the release notes for
+  [macOS signing](./docs/macOS-signing.md). Ad-hoc builds may need **Open Anyway** on
+  first launch.
+- **Preview:** Windows 11 x86_64. It is not signed and does not update itself. See its
+  [differences and limits](./docs/windows.md).
 - **Tools and sign-in:** install and authenticate CLIs yourself. Orchevia reads only
   `PATH` from your login shell; Jira and other MCP servers may need credentials in the
   environment the app was started from.

@@ -39,12 +39,40 @@ pub fn validate_root_setting(value: &str) -> Result<(), String> {
 /// Longest folder name derived from a workflow name, in characters.
 const FOLDER_NAME_MAX: usize = 80;
 
+/// The path a file or folder input stands for. A full path that is there is
+/// kept exactly (the system picker's choice, even a name ending in a space).
+/// Windows gets `C:/a/b`: a shell step finds the end of a folder only at `/`,
+/// and other programs take both.
+pub fn clean_path_input(value: &str) -> String {
+    let path = Path::new(value);
+    if path.is_absolute() && path.exists() {
+        return crate::paths::with_slashes(path);
+    }
+    plain_path_input(value)
+}
+
+/// The same without a look at the disk: no quotes, no `file://`, and `~/`
+/// spelled out.
+pub fn plain_path_input(value: &str) -> String {
+    let path = crate::workflow::normalize_path_input(value);
+    let path = crate::paths::with_slashes(Path::new(&path));
+    let Some(home) = home_dir() else {
+        return path;
+    };
+    if path == "~" {
+        return crate::paths::with_slashes(&home);
+    }
+    match path.strip_prefix("~/") {
+        // `~//a` is `~/a`: an absolute rest would replace home.
+        Some(rest) => crate::paths::with_slashes(&home.join(rest.trim_start_matches('/'))),
+        None => path,
+    }
+}
+
 /// The user's home folder, when `HOME` names an absolute path.
 #[cfg(not(test))]
 pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
+    crate::paths::home()
 }
 
 /// Tests never create folders in the real home folder: engine tests run
@@ -185,6 +213,7 @@ pub fn prepare(folder: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process::test_support::full;
     use crate::workflow::NodeConfig;
 
     fn node(kind: NodeKind, dir: Option<&str>) -> Node {
@@ -238,12 +267,12 @@ mod tests {
         let repo = WorkflowDefaults {
             repo_dir: Some("/repo".into()),
             branch: None,
-            memory: None,
+            ..Default::default()
         };
         let blank = WorkflowDefaults {
             repo_dir: Some("  ".into()),
             branch: None,
-            memory: None,
+            ..Default::default()
         };
         assert!(uses_workspace(&node(NodeKind::Agent, None), None));
         assert!(uses_workspace(
@@ -265,8 +294,8 @@ mod tests {
     #[test]
     fn roots_prefer_a_saved_absolute_path_then_documents() {
         assert_eq!(
-            configured_root(Some(" /data/work ")),
-            Some(PathBuf::from("/data/work"))
+            configured_root(Some(&format!(" {} ", full("/data/work")))),
+            Some(PathBuf::from(full("/data/work")))
         );
         assert_eq!(configured_root(Some("relative/path")), None);
         assert_eq!(configured_root(Some("  ")), None);
@@ -280,17 +309,17 @@ mod tests {
         let folder = workflow_folder(&default_root(home.path()), "Launch kit", "wf");
         let made = prepare(&folder).unwrap();
         assert!(Path::new(&made).is_dir());
-        assert!(made.ends_with("Documents/Orchevia/Launch kit (wf)"));
+        assert!(Path::new(&made).ends_with("Documents/Orchevia/Launch kit (wf)"));
     }
 
     #[test]
     fn saved_roots_are_blank_or_absolute() {
         assert!(validate_root_setting("").is_ok());
         assert!(validate_root_setting("  ").is_ok());
-        assert!(validate_root_setting("/data/work").is_ok());
+        assert!(validate_root_setting(&full("/data/work")).is_ok());
         assert!(validate_root_setting("work").is_err());
-        assert!(validate_root_setting("/a\nb").is_err());
-        assert!(validate_root_setting(&format!("/{}", "x".repeat(MAX_ROOT_BYTES))).is_err());
+        assert!(validate_root_setting(&full("/a\nb")).is_err());
+        assert!(validate_root_setting(&full(&format!("/{}", "x".repeat(MAX_ROOT_BYTES)))).is_err());
     }
 
     #[test]
@@ -304,8 +333,8 @@ mod tests {
     #[test]
     fn the_saved_root_is_read_from_settings() {
         let db = SqliteDb::open_in_memory().unwrap();
-        db.set_setting(WORKSPACE_ROOT_SETTING, "/srv/orchevia")
+        db.set_setting(WORKSPACE_ROOT_SETTING, &full("/srv/orchevia"))
             .unwrap();
-        assert_eq!(root(&db), Some(PathBuf::from("/srv/orchevia")));
+        assert_eq!(root(&db), Some(PathBuf::from(full("/srv/orchevia"))));
     }
 }

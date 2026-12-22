@@ -1,19 +1,50 @@
 //! Orchevia desktop entry point.
 
+// No console window beside the app. A development build keeps it for messages.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod alerts;
 mod commands;
 mod connection;
+mod push;
+mod terminal;
 
 use commands::AppState;
 use orchevia_core::db::SqliteDb;
+use orchevia_core::ownership;
 use std::sync::Arc;
 use tauri::Manager;
 
-fn default_db_path(app_handle: &tauri::AppHandle) -> std::path::PathBuf {
+/// A copy that restarts, or a short command, ends well within this.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+pub(crate) fn default_db_path(app_handle: &tauri::AppHandle) -> std::path::PathBuf {
     app_handle
         .path()
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("orchevia"))
         .join("orchevia.db")
+}
+
+/// Hold the lock of the open app. `None` where files cannot be locked: the app
+/// works as before, and commands refuse to run beside it.
+fn this_app(db_path: &std::path::Path) -> Option<Arc<ownership::Process>> {
+    match ownership::Process::app(db_path, LOCK_WAIT) {
+        Ok(process) => Some(Arc::new(process)),
+        // Two apps would start every schedule twice.
+        Err(error @ ownership::LockError::AppOpen) => {
+            eprintln!("{error}");
+            orchevia_core::notify::dispatch_os(
+                "Orchevia is already open",
+                "It runs in another session of this account. Close it there first.",
+            );
+            std::process::exit(1);
+        }
+        Err(error) => {
+            eprintln!("[orchevia] {error}");
+            None
+        }
+    }
 }
 
 /// Generate a small tray icon (accent dot on dark rounded square), so no
@@ -87,6 +118,23 @@ fn request_quit(app: &tauri::AppHandle) {
     }
 }
 
+fn started_at_login(args: &[String]) -> bool {
+    args.iter()
+        .skip(1)
+        .any(|arg| arg == orchevia_core::login_start::BACKGROUND_ARG)
+}
+
+/// Whether to start without a window: at sign-in, with background mode on.
+fn start_hidden(db: &SqliteDb, args: &[String]) -> bool {
+    let show = db
+        .get_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE)
+        .is_ok_and(|value| value.as_deref() == Some("1"));
+    if show {
+        let _ = db.set_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE, "0");
+    }
+    !show && background_mode(db) && started_at_login(args)
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -96,28 +144,58 @@ fn show_main_window(app: &tauri::AppHandle) {
 }
 
 fn main() {
+    use orchevia_core::terminal::{args, USAGE};
+    let given: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    // Before Tauri: a command has to work where there is no display.
+    match args::parse(&given) {
+        Ok(args::Invocation::Open) => open_app(),
+        Ok(invocation) => {
+            #[cfg(windows)]
+            terminal::use_console();
+            std::process::exit(terminal::execute(invocation))
+        }
+        Err(problem) => {
+            #[cfg(windows)]
+            terminal::use_console();
+            let json = given.iter().any(|arg| arg == "--json");
+            terminal::refuse(json, USAGE, &problem);
+            eprintln!("See orchevia --help.");
+            std::process::exit(USAGE);
+        }
+    }
+}
+
+fn open_app() {
     let app = tauri::Builder::default()
         // First: a second launch (app menu, dock, desktop file) shows the
         // running window instead of starting another app and scheduler.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            show_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // The start at sign-in may find a copy that is open already.
+            if !started_at_login(&argv) {
+                show_main_window(app);
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let db_path = default_db_path(app.handle());
-            let db = SqliteDb::open(&db_path).unwrap_or_else(|e| {
+            // Runs left in `running` state by a previous session (crash or
+            // quit mid-run) can never resume safely: the child processes are
+            // gone. They are marked failed here so history stays truthful;
+            // their unhandled feedback waits for a deliberate recovery. A run
+            // that a command in a terminal still works on goes on.
+            let version = orchevia_core::updates::current_version();
+            let opened = ownership::open_for_app(&db_path, this_app(&db_path), version, LOCK_WAIT);
+            let (db, notes) = opened.unwrap_or_else(|e| {
                 eprintln!("Failed to open database at {}: {e}", db_path.display());
                 std::process::exit(1);
             });
-            // Runs left in `running` state by a previous session (crash or
-            // quit mid-run) can never resume safely: the child processes are
-            // gone. Mark them failed so history stays truthful; their
-            // unhandled feedback waits for a deliberate recovery.
-            // Runs a quit or crash stopped are failed now; they still add their
-            // notes to the memory they continued.
-            for run_id in db.close_interrupted_runs().unwrap_or_default() {
-                let _ = orchevia_core::run_memory::record_interrupted_run(&db, &run_id);
+            for note in notes {
+                eprintln!("[backup] {note}");
+                let _ = db.push_notification("update", "Backup", &note, None);
             }
             let db = Arc::new(db);
             // First-run onboarding: seed a safe sample workflow so a fresh
@@ -127,14 +205,31 @@ fn main() {
                     let _ = db.upsert_workflow(&orchevia_core::workflow::sample_workflow());
                 }
             }
+            commands::keep_awake_as_chosen(&db);
+            // A new AppImage has a new file name. A development build must not
+            // take over the entry of the installed app.
+            if !cfg!(debug_assertions) {
+                orchevia_core::login_start::refresh();
+            }
+            // Runs whose end this app did not see to the last step.
+            let worktree_db = Arc::clone(&db);
+            tauri::async_runtime::spawn_blocking(move || {
+                orchevia_core::worktree::release_unfinished(&worktree_db);
+            });
             let state = AppState::new(Arc::clone(&db));
             // Manual controls and automation must address the same active runs.
             let starter: Arc<dyn orchevia_core::scheduler::RunStarter> =
                 Arc::new(state.scheduler_starter());
+            let engine = orchevia_core::engine::Engine::new(Arc::clone(&db), state.cancel.clone());
             let scheduler_wake = Arc::clone(&state.scheduler_wake);
             let tray_available = Arc::clone(&state.tray_available);
             tauri::async_runtime::spawn(Arc::clone(&state.connector).run(Arc::clone(&db)));
+            let browsers = Arc::new(connection::paired::Browsers {
+                connector: Arc::clone(&state.connector),
+                db: Arc::clone(&db),
+            });
             app.manage(state);
+            app.manage(alerts::Alerts::start(Arc::clone(&db), browsers));
             tauri::async_runtime::spawn(connection::paired::serve(app.handle().clone()));
             // The tray probe may wait on the session bus; keep it off the UI
             // thread.
@@ -144,6 +239,7 @@ fn main() {
 
             // Background scheduler: schedules + watchers, conservative poll.
             let scheduler_db = Arc::clone(&db);
+            let commands_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 // Resolve the login shell PATH once, off the main thread, before
                 // automation can start CLIs. Lookups made meanwhile use the
@@ -152,10 +248,14 @@ fn main() {
                     || {orchevia_core::tools::refresh_search_environment();orchevia_core::tools::prefer_installed_agents();},
                 )
                 .await;
+                // Runs that a command in a terminal asks for need the same PATH.
+                tauri::async_runtime::spawn(terminal::serve(commands_app));
                 let scheduler = orchevia_core::scheduler::Scheduler::new(scheduler_db);
                 let mut previous: Option<(chrono::DateTime<chrono::Utc>, std::time::Instant)> =
                     None;
                 loop {
+                    // Runs whose own run got its answer just before a quit.
+                    engine.resume_waiting_parents();
                     // Evaluate persisted due slots before advancing them. This
                     // also checks enabled watchers immediately on launch/save.
                     // Slots that came due since the previous check run even if
@@ -215,6 +315,17 @@ fn main() {
                     _ => {}
                 })
                 .build(app)?;
+            // Last, so that a window never opens on a workspace that failed to
+            // load, and never flashes when Orchevia starts without one.
+            let args: Vec<String> = std::env::args_os()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            let hidden = start_hidden(&db, &args);
+            for config in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+                    .visible(!hidden)
+                    .build()?;
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -252,11 +363,21 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::workspace_action,
             commands::workspace_preview,
+            commands::list_browser_activity,
             commands::encode_workflow_document,
             commands::decode_workflow_document,
+            commands::list_project_files,
+            commands::read_project_file,
+            commands::link_project_file,
+            commands::project_file_link,
+            commands::preview_project_save,
+            commands::save_project_file,
+            commands::take_project_file,
             commands::list_workflows,
             commands::get_workflow,
             commands::save_workflow,
+            commands::list_workflow_versions,
+            commands::get_workflow_version,
             commands::delete_workflow,
             commands::validate_workflow_cmd,
             commands::detect_tools,
@@ -273,20 +394,29 @@ fn main() {
             commands::submit_step_feedback,
             commands::list_run_feedback,
             commands::usage_summary,
+            commands::budget_status,
             commands::run_stamps,
             commands::adapter_capabilities,
             commands::approve_run,
             commands::cancel_run,
             commands::list_runs,
             commands::list_active_runs,
+            commands::search_runs,
             commands::get_run,
             commands::get_run_workflow,
             commands::get_run_results,
+            commands::list_shared_reports,
+            commands::share_run_report,
+            commands::delete_shared_report,
             commands::workspace_root,
             commands::list_run_files,
+            commands::list_changed_files,
             commands::read_run_file,
             commands::open_run_file,
             commands::save_run_file,
+            commands::remove_run_worktree,
+            commands::open_run_worktree,
+            commands::run_worktree_folders,
             commands::delete_run,
             commands::clear_finished_runs,
             commands::preview_command,
@@ -322,6 +452,11 @@ fn main() {
             commands::open_external_url,
             commands::open_link,
             commands::save_text_as,
+            commands::save_backup,
+            commands::choose_backup,
+            commands::discard_backup,
+            commands::restore_backup,
+            commands::latest_release,
             commands::record_update_notice,
             commands::list_watchers,
             commands::save_watcher,
@@ -338,6 +473,11 @@ fn main() {
             commands::save_custom_models,
             commands::get_setting,
             commands::set_setting,
+            commands::set_start_at_login,
+            alerts::list_alert_channels,
+            alerts::save_alert_channel,
+            alerts::delete_alert_channel,
+            alerts::test_alert_channel,
             commands::diagnostics_bundle,
             commands::role_map_default,
             commands::list_templates,

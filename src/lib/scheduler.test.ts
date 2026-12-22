@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { __setMockBackendForTests } from './backend';
 import { createDefaultProfile } from './agents';
+import { weeklyKind } from './schedule-times';
 import {
   RISK_LABELS,
   resolveAutomationInputs,
   fromLocalInputValue,
   oneTimeCompleted,
   oneTimeSpent,
+  describeScheduleKind,
   prepareScheduleSave,
+  WEEKDAYS,
   scheduleTrustError,
   toLocalInputValue,
   validateSchedule,
@@ -15,6 +18,7 @@ import {
   workflowRisks,
   type Schedule,
   type Watcher,
+  type WeekdayDto,
 } from './scheduler';
 import { createEmptyWorkflow } from './workflow';
 
@@ -175,7 +179,9 @@ describe('schedule trust', () => {
     await expect(backend.saveSchedule(schedule)).rejects.toThrow(
       RISK_LABELS.fullAccessAgent,
     );
-    await expect(backend.saveSchedule({ ...schedule, trusted: true })).resolves.toEqual({
+    await expect(
+      backend.saveSchedule({ ...schedule, trusted: true }),
+    ).resolves.toMatchObject({
       ...schedule,
       trusted: true,
     });
@@ -222,20 +228,36 @@ describe('schedule saves (mirror of Schedule::prepare_save)', () => {
   });
 
   it('drops the old slot when the timing changes or the schedule pauses', () => {
+    const now = new Date('2026-10-22T17:01:00Z');
     const edited = prepareScheduleSave(
       { ...stored, kind: { kind: 'interval', everySecs: 300 } },
       stored,
+      now,
     );
-    expect(edited.nextRunAt).toBeUndefined();
+    expect(edited.nextRunAt).toBe('2026-10-22T17:05:00.000Z');
     expect(edited.deferredSlot).toBeUndefined();
-    expect(prepareScheduleSave({ ...stored, timezone: 'utc' }, stored).nextRunAt).toBe(
-      undefined,
-    );
+    expect(
+      prepareScheduleSave({ ...stored, timezone: 'utc' }, stored, now).nextRunAt,
+    ).toBe('2026-10-22T18:00:00.000Z');
     expect(prepareScheduleSave({ ...stored, enabled: false }, stored).nextRunAt).toBe(
       undefined,
     );
     const paused = { ...stored, enabled: false };
-    expect(prepareScheduleSave({ ...stored }, paused).nextRunAt).toBeUndefined();
+    expect(
+      prepareScheduleSave({ ...stored, timezone: 'utc' }, paused, now).nextRunAt,
+    ).toBe('2026-10-22T18:00:00.000Z');
+  });
+
+  it('describes weekdays in a few words', () => {
+    const at = (...weekdays: WeekdayDto[]): string =>
+      describeScheduleKind(weeklyKind({ days: weekdays, hour: 9, minute: 5 }));
+    expect(at('fri')).toBe('fri 09:05');
+    expect(at('wed', 'mon')).toBe('mon, wed 09:05');
+    expect(at('mon', 'tue', 'wed', 'thu', 'fri')).toBe('weekdays 09:05');
+    expect(at(...WEEKDAYS)).toBe('every day 09:05');
+    expect(describeScheduleKind({ kind: 'cron', expr: '0 9 * * 1-5' })).toBe(
+      'cron 0 9 * * 1-5',
+    );
   });
 });
 
@@ -258,7 +280,9 @@ describe('schedule validation (mirror of Schedule::validate)', () => {
     expect(validateSchedule(schedule({ kind: 'interval', everySecs: 300 }))).toEqual([]);
     expect(
       validateSchedule(schedule({ kind: 'interval', everySecs: 300 }, 'Mars/Olympus')),
-    ).toEqual(["Timezone must be 'utc', 'local', or '±HH:MM'."]);
+    ).toEqual([
+      "Timezone must be 'utc', 'local', '±HH:MM', or a name such as 'Europe/Brussels'.",
+    ]);
     expect(
       validateSchedule(schedule({ kind: 'interval', everySecs: 300 }, '+05:30')),
     ).toEqual([]);

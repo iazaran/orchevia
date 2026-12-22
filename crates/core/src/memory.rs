@@ -69,7 +69,7 @@ pub struct ProjectMemoryContext {
 }
 
 pub fn project_scope(repo_dir: &str) -> Result<String, String> {
-    let path = std::fs::canonicalize(repo_dir.trim())
+    let path = crate::paths::real(repo_dir.trim())
         .map_err(|e| format!("Cannot resolve repository directory: {e}"))?;
     if !path.is_dir() {
         return Err("Repository directory must be a directory.".into());
@@ -354,6 +354,16 @@ pub fn resolve_role_defaults(
     resolve_role_defaults_with(profiles, preferences, |_| true)
 }
 
+/// The helper for each role on this computer. Helpers whose CLI is installed
+/// come first (v0.5.3).
+pub fn role_map_for_db(db: &crate::db::SqliteDb) -> std::collections::HashMap<String, String> {
+    resolve_role_defaults_with(
+        &db.list_agent_profiles().unwrap_or_default(),
+        &db.list_preferences().unwrap_or_default(),
+        |profile| crate::tools::profile_program_found(&profile.effective_executable()),
+    )
+}
+
 /// Role defaults that prefer profiles whose CLI is on this computer
 /// (v0.5.3), in tiers: the person's accepted choices; a profile with the
 /// role whose CLI is `available`; that role's fallback among those; then a
@@ -500,7 +510,8 @@ mod tests {
         assert!(project_key("repo:/a", "unknown").is_err());
         assert!(project_scope("/does/not/exist/orchevia").is_err());
         let scope = project_scope(".").unwrap();
-        assert!(scope.starts_with("repo:/"));
+        let folder = scope.strip_prefix("repo:").unwrap();
+        assert!(std::path::Path::new(folder).is_absolute(), "{scope}");
     }
     #[test]
     fn project_suggestions_are_scoped_and_rejections_stay_quiet() {

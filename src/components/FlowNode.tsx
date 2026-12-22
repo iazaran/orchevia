@@ -24,6 +24,7 @@ const KIND_ICONS: Record<NodeKind, string> = {
   github: '⌾',
   ticket: '▤',
   mcp: '⬡',
+  workflow: '⧉',
   end: '■',
 };
 

@@ -78,6 +78,55 @@ async fn recovered_agent_output_does_not_import_sessions_or_cost() {
 }
 
 #[tokio::test]
+async fn a_generated_ai_decision_needs_exactly_pass_or_fail() {
+    let proposal=crate::generation::parse_proposal(r#"{"name":"Review before push","nodes":[
+        {"key":"s","type":"start"},
+        {"key":"review","type":"agent","config":{"role":"deepReview","prompt":"Return exactly PASS or FAIL."}},
+        {"key":"gate","type":"condition","config":{"condition":{"logic":"and","clauses":[{"left":"node.review.output","op":"equals","right":"PASS"}]}}},
+        {"key":"push","type":"command","config":{"executable":"must-never-run","publishes":true}},
+        {"key":"end","type":"end"}],
+        "edges":[{"from":"s","to":"review"},{"from":"review","to":"gate"},{"from":"gate","to":"push","label":"true"},{"from":"gate","to":"end","label":"false"},{"from":"push","to":"end"}]}"#).unwrap();
+    let preview = crate::generation::compile_proposal(
+        &proposal,
+        &HashMap::from([("deepReview".into(), "test".into())]),
+        "gated",
+        None,
+    )
+    .unwrap();
+    assert!(preview.blocking_errors().is_empty());
+    for (output, result, pushed) in [
+        ("PASS", RunStatus::Succeeded, true),
+        ("FAIL", RunStatus::Succeeded, false),
+        ("Verdict: PASS", RunStatus::Failed, false),
+        ("BYPASS", RunStatus::Failed, false),
+        ("", RunStatus::Failed, false),
+    ] {
+        let (db, engine, _) = setup();
+        let wf = preview.workflow.clone();
+        db.upsert_workflow(&wf).unwrap();
+        let dry = options(
+            json!({"dryRun":true,"fixtures":{"review":[{"status":"succeeded","stdout":output}],"push":[{"status":"succeeded"}]}}),
+        );
+        engine
+            .start_run_with_options(&wf, "gate-run", &HashMap::new(), &dry)
+            .unwrap();
+        engine.execute(wf, "gate-run".into()).await;
+        assert_eq!(
+            db.get_run("gate-run").unwrap().unwrap().status,
+            result,
+            "{output}"
+        );
+        assert_eq!(
+            db.list_node_results("gate-run")
+                .unwrap()
+                .iter()
+                .any(|r| r.node_id == "push" && r.status == "succeeded"),
+            pushed
+        );
+    }
+}
+
+#[tokio::test]
 async fn spend_pause_survives_reopen_and_cancellation_prevents_continuation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("spend.sqlite");
@@ -127,12 +176,13 @@ async fn spend_pause_survives_reopen_and_cancellation_prevents_continuation() {
 
 #[tokio::test]
 async fn dry_run_loops_use_each_visit_and_never_write_a_sentinel() {
+    use crate::process::test_support::in_script;
     let (db, engine, mut wf) = setup();
     let dir = tempfile::tempdir().unwrap();
     let sentinel = dir.path().join("sentinel");
     wf.nodes.remove(2);
     wf.nodes[1].config.executable = Some("sh".into());
-    wf.nodes[1].config.args = vec!["-c".into(), format!("touch '{}'", sentinel.display())];
+    wf.nodes[1].config.args = vec!["-c".into(), format!("touch {}", in_script(&sentinel))];
     wf.nodes[1].config.max_visits = Some(3);
     let condition=serde_json::from_value(json!({"id":"c","type":"condition","config":{"maxVisits":3,"condition":{"logic":"and","clauses":[{"left":"node.a.output","op":"equals","right":"again"}]}}})).unwrap();
     wf.nodes.insert(2, condition);
@@ -903,10 +953,11 @@ async fn reuse_finds_a_branch_result_after_an_earlier_pass_skipped_it() {
 #[tokio::test]
 async fn dry_runs_show_the_script_command_they_would_run_without_looking_it_up() {
     let (db, engine, mut wf) = setup();
+    let repo = crate::process::test_support::full("/no/such/repo");
     wf.defaults = Some(crate::workflow::WorkflowDefaults {
-        repo_dir: Some("/no/such/repo".into()),
+        repo_dir: Some(repo.clone()),
         branch: None,
-        memory: None,
+        ..Default::default()
     });
     wf.nodes[1].config.executable = None;
     wf.nodes[1].config.script_file = Some("scripts/ci.sh".into());
@@ -924,7 +975,7 @@ async fn dry_runs_show_the_script_command_they_would_run_without_looking_it_up()
     assert_eq!(meta["simulated"], true);
     assert_eq!(
         meta["command"],
-        "bash /no/such/repo/scripts/ci.sh --name saved"
+        format!("bash {repo}/scripts/ci.sh --name saved")
     );
     // Only the engine writes the command; fixtures cannot fake one.
     let faked = json!({"dryRun":true,"fixtures":{

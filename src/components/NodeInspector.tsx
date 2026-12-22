@@ -8,19 +8,27 @@ import {
   profilesForRole,
   referencedVariables,
 } from '../lib/agents';
-import { parseCondition, renderCondition, type ConditionOp } from '../lib/conditions';
+import {
+  clauseOp,
+  parseCondition,
+  renderCondition,
+  withClauseOp,
+  type ClauseOp,
+} from '../lib/conditions';
 import {
   NODE_KIND_META,
   commandArgv,
   commandWorkingFolder,
   scriptPathFromPicked,
   setWorkflowDefaults,
+  setWorkflowWorktree,
   setWorkflowMemory,
   memoryNameProblem,
   commandModeBlocker,
   inputPathKind,
   inputValueKind,
   isPublicationStep,
+  scriptPathNeedsDrive,
   toCommandMode,
   toScriptMode,
   type NodeConfig,
@@ -31,6 +39,7 @@ import { profileGrants } from '../lib/permissions';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
 import { ToolRulesField } from './ToolRulesField';
+import { WorkflowStepEditor } from './WorkflowStepEditor';
 import { KeyValueTextarea, LinesTextarea } from './DraftText';
 import { Notice, useNoticeMessage } from './Notice';
 import { useAppStore } from '../store';
@@ -41,9 +50,19 @@ import { confirmDialog } from './ConfirmDialog';
 import { workspaceFolder } from '../lib/outputs';
 import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
+import { examplePath } from '../lib/system';
+import { useSystem } from './useSystem';
 
 /** Kinds of step that can publish (the rest only route or wait). */
-const WORKING_KINDS = new Set(['command', 'agent', 'git', 'github', 'ticket', 'mcp']);
+const WORKING_KINDS = new Set([
+  'command',
+  'agent',
+  'git',
+  'github',
+  'ticket',
+  'mcp',
+  'workflow',
+]);
 
 function withoutPublishes(config: NodeConfig): NodeConfig {
   const copy = { ...config };
@@ -51,8 +70,9 @@ function withoutPublishes(config: NodeConfig): NodeConfig {
   return copy;
 }
 
-const CONDITION_OPS: { value: ConditionOp; label: string }[] = [
+const CONDITION_OPS: { value: ClauseOp; label: string }[] = [
   { value: 'equals', label: '== equals' },
+  { value: 'verdictIs', label: 'is exactly PASS or FAIL' },
   { value: 'notEquals', label: '!= not equals' },
   { value: 'contains', label: 'contains' },
   { value: 'notContains', label: 'not contains' },
@@ -790,6 +810,13 @@ export function ConditionEditor({
     });
   };
 
+  const setRight = (index: number, right: string): void => {
+    setCondition({
+      ...condition,
+      clauses: condition.clauses.map((c, i) => (i === index ? { ...c, right } : c)),
+    });
+  };
+
   return (
     <>
       {condition.clauses.map((clause, index) => (
@@ -814,10 +841,10 @@ export function ConditionEditor({
             <select
               className="input"
               aria-label={`Clause ${String(index + 1)} operator`}
-              value={clause.op}
+              value={clauseOp(clause)}
               onChange={(e) => {
                 const clauses = condition.clauses.map((c, i) =>
-                  i === index ? { ...c, op: e.target.value as ConditionOp } : c,
+                  i === index ? withClauseOp(c, e.target.value as ClauseOp) : c,
                 );
                 setCondition({ ...condition, clauses });
               }}
@@ -828,19 +855,41 @@ export function ConditionEditor({
                 </option>
               ))}
             </select>
-            <input
-              className="input"
-              aria-label={`Clause ${String(index + 1)} value`}
-              placeholder="P0"
-              value={clause.right}
-              onChange={(e) => {
-                const clauses = condition.clauses.map((c, i) =>
-                  i === index ? { ...c, right: e.target.value } : c,
-                );
-                setCondition({ ...condition, clauses });
-              }}
-            />
+            {clauseOp(clause) === 'verdictIs' ? (
+              <select
+                className="input"
+                aria-label={`Clause ${String(index + 1)} value`}
+                aria-describedby={`clause-verdict-${String(index)}`}
+                value={clause.right}
+                onChange={(e) => {
+                  setRight(index, e.target.value);
+                }}
+              >
+                {['PASS', 'FAIL', clause.right]
+                  .filter((value, i, all) => all.indexOf(value) === i)
+                  .map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <input
+                className="input"
+                aria-label={`Clause ${String(index + 1)} value`}
+                placeholder="P0"
+                value={clause.right}
+                onChange={(e) => {
+                  setRight(index, e.target.value);
+                }}
+              />
+            )}
           </div>
+          {clauseOp(clause) === 'verdictIs' && (
+            <span className="field-hint" id={`clause-verdict-${String(index)}`}>
+              Any other reply fails this step instead of picking a branch.
+            </span>
+          )}
           <button
             className="btn btn-ghost"
             onClick={() => {
@@ -1054,6 +1103,7 @@ export function NodeInspector(): React.JSX.Element | null {
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const abilities = useAppStore((s) => s.agentAbilities);
   const workspaceRoot = useAppStore((s) => s.workspaceRoot);
+  const system = useSystem();
   // Each preview remembers its workflow and step: no other step shows it.
   const [preview, setPreviewState] = useState<{ key: string; text: string } | null>(null);
   const [agentPreview, setAgentPreviewState] = useState<{
@@ -1205,7 +1255,7 @@ export function NodeInspector(): React.JSX.Element | null {
             id="wf-default-repo"
             label="Project or repository folder"
             value={workflow.defaults?.repoDir ?? ''}
-            placeholder="/path/to/project (optional)"
+            placeholder={`${examplePath('project', system)} (optional)`}
             onChange={(v) => {
               updateActiveWorkflow(
                 setWorkflowDefaults(workflow, v, workflow.defaults?.branch ?? ''),
@@ -1261,6 +1311,28 @@ export function NodeInspector(): React.JSX.Element | null {
             }
           />
         </div>
+        {((workflow.defaults?.repoDir ?? '').trim() !== '' ||
+          workflow.defaults?.worktree === true) && (
+          <div className="field">
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={workflow.defaults?.worktree === true}
+                aria-describedby="wf-worktree-hint"
+                onChange={(e) => {
+                  updateActiveWorkflow(setWorkflowWorktree(workflow, e.target.checked));
+                }}
+              />
+              Give each run its own Git worktree
+            </label>
+            <span className="field-hint" id="wf-worktree-hint">
+              A run works in a separate folder with the last commit, so your own checkout
+              stays as it is. Changes you have not committed and files Git ignores, such
+              as installed packages, are not in that folder. Orchevia removes it after the
+              run once Git has all of the work.
+            </span>
+          </div>
+        )}
         <WorkflowMemoryField workflow={workflow} onChange={updateActiveWorkflow} />
         <div className="field">
           <span className="field-label">Nodes</span>
@@ -1668,6 +1740,13 @@ export function NodeInspector(): React.JSX.Element | null {
                 {commandFolder === undefined ? '' : ` (${commandFolder})`}; ~/ is your
                 home folder. The path is used as written: pass values as arguments.
               </span>
+              {system === 'windows' &&
+                scriptPathNeedsDrive(node.config.scriptFile ?? '') && (
+                  <Notice inline>
+                    This is not a full path on Windows. Start it with the drive, such as
+                    C:\work\ci.sh, or write it from the working folder.
+                  </Notice>
+                )}
               <div className="field">
                 <label className="field-label" htmlFor="node-exe">
                   Run with
@@ -1751,7 +1830,7 @@ export function NodeInspector(): React.JSX.Element | null {
             placeholder={
               workflow.defaults?.repoDir ??
               (workspaceRoot === null
-                ? '/path/to/project'
+                ? examplePath('project', system)
                 : workspaceFolder(workspaceRoot, workflow.name, workflow.id))
             }
             onChange={(v) => {
@@ -2190,7 +2269,7 @@ export function NodeInspector(): React.JSX.Element | null {
               placeholder={
                 workflow.defaults?.repoDir ??
                 (workspaceRoot === null
-                  ? '/path/to/project'
+                  ? examplePath('project', system)
                   : workspaceFolder(workspaceRoot, workflow.name, workflow.id))
               }
               onChange={(v) => {
@@ -2313,6 +2392,14 @@ export function NodeInspector(): React.JSX.Element | null {
       {node.type === 'github' && <GitHubEditor workflow={workflow} nodeId={node.id} />}
       {node.type === 'ticket' && <TicketEditor workflow={workflow} nodeId={node.id} />}
       {node.type === 'mcp' && <McpNodeEditor workflow={workflow} nodeId={node.id} />}
+      {node.type === 'workflow' && (
+        <WorkflowStepEditor
+          key={node.id}
+          workflow={workflow}
+          node={node}
+          onChange={(config) => patch(config, node.label)}
+        />
+      )}
 
       {WORKING_KINDS.has(node.type) && (
         <div className="field">
@@ -2322,7 +2409,8 @@ export function NodeInspector(): React.JSX.Element | null {
               checked={isPublicationStep(node)}
               onChange={(e) => {
                 const config = withoutPublishes(node.config);
-                // GitHub pull requests and comments publish unless turned off.
+                // GitHub pull requests and comments, and steps that run a
+                // workflow, publish unless turned off.
                 const byDefault = isPublicationStep({ ...node, config });
                 if (e.target.checked !== byDefault) config.publishes = e.target.checked;
                 patch(config, node.label);
@@ -2330,8 +2418,9 @@ export function NodeInspector(): React.JSX.Element | null {
             />
             <span>
               <strong>Publishes</strong> — this step pushes, opens a pull request,
-              comments or releases. Feedback you send during a run is handled before the
-              first publishing step starts.
+              comments or releases
+              {node.type === 'workflow' ? ', or the workflow it runs does' : ''}. Feedback
+              you send during a run is handled before the first publishing step starts.
             </span>
           </label>
         </div>
@@ -2377,11 +2466,16 @@ export function NodeInspector(): React.JSX.Element | null {
             className="textarea"
             rows={3}
             placeholder="What should the reviewer confirm?"
+            aria-describedby="node-msg-hint"
             value={node.config.message ?? ''}
             onChange={(e) => {
               patch({ ...node.config, message: e.target.value }, node.label);
             }}
           />
+          <span id="node-msg-hint" className="field-hint">
+            Show what the decision is about with variables, such as{' '}
+            <code>{'{{input.name}}'}</code> or <code>{'{{node.id.output}}'}</code>.
+          </span>
         </div>
       )}
     </aside>

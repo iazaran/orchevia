@@ -58,7 +58,12 @@ behavior; they are distinguished from unexpected missing terminal responses.
 
 Small deterministic formulas: `<variable> <operator> <literal>`, joined by one
 logic (`and` / `or`; mixing is rejected). Operators: `==`, `!=`, `contains`,
-`not contains`, `>`, `<`, `>=`, `<=`. No scripting, no function calls, no eval.
+`not contains`, `verdict`, `>`, `<`, `>=`, `<=`. No scripting, no function calls, no eval.
+
+**is exactly PASS or FAIL** is for an AI review that decides. Ask the reviewer to
+reply with `PASS` or `FAIL` and nothing else. `PASS` and `FAIL` pick a branch. Any
+other reply, such as `Verdict: PASS`, fails the step, so an unclear answer never
+continues as a decision. Connect a failure edge to handle that case.
 
 Conditions can use `workflow.name`, `workflow.id`, `run.id`, `input.<name>` (declared workflow
 inputs), `node.<id>`, `node.<id>.output`, `node.<id>.status`,
@@ -130,6 +135,95 @@ before it.
 - A failure route that leaves both loops ends them: the steps after the loops
   that it does not lead to are skipped.
 
+## Running another workflow (v1.1.0)
+
+A **Run a workflow** step starts another of your workflows as a run of its own, with
+its own steps, folder, approvals and limits. The step waits for it. Its result is the
+result of that run: what its last step before End said.
+
+**Values.** Each input of the chosen workflow has a field that takes the same variables
+as other steps. An empty field uses the input's default. A result that is not there,
+because its step was skipped, fails the step instead of passing an empty text. When you
+choose another workflow, every value stays. The step names the values that the chosen
+workflow has no input for, so you can copy or remove them.
+
+**A list.** With **Run once for each item of a list** the step reads a list from its
+**List** field: a JSON list, alone or in the last code block of a text, or one item for
+each line. `{{item}}` and `{{itemIndex}}` (1, 2, 3…) are then usable in the values. The
+list is read once, when the step starts. Items run one after another. An empty list
+succeeds with an empty result, but not when the step that makes the list was skipped:
+then the step fails and says so. The step's output is a JSON list in the order of the
+items, each `{"item", "status", "output"}` or `{"item", "status", "error"}`.
+
+**When an item fails.** _Stop_ fails the step, and the items after it do not start.
+_Go on_ runs the rest. The step then succeeds and names the failed items, or fails when
+every item failed.
+
+**Limits.** At most 3 levels of workflows below the first, 50 items in a list and 200
+started runs below one run. A workflow can never run itself, also not through others:
+that is refused when you save and again when a run starts. Steps that run a workflow take
+turns: the next one starts when the whole list of the one before is done.
+
+**What runs is fixed at the start.** The first run keeps a copy of every workflow below
+it. A change you make meanwhile counts for the next run.
+
+**Waiting.** When a run below asks for an approval or an answer, or reaches a limit, the
+runs above it wait as soon as nothing else in them can go on. Decide in the run that
+asks (it has an Inbox entry, and the step has a button to open it). The others then
+continue by themselves.
+
+**Folders.** Only one run works in a workspace folder at a time. An item whose folder is
+in use by a run that works waits for it. If that run is paused, the item fails with a
+message, because the wait could last for days.
+
+With [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110), the
+setting of the workflow that runs decides:
+
+| The workflow below                                                         | Where it works                                                                                                                                                                |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Has the setting on                                                         | In a worktree of its own, one for each item. It starts from the last commit of the project folder, so it does not have the files of the run above. It waits for no other run. |
+| Has it off, the run above has a worktree, and both use the same repository | In the worktree of the run above. It sees the files there, and your checkout stays as it is. The run above removes the folder at its end.                                     |
+| Has it off otherwise                                                       | In its project folder, as usual.                                                                                                                                              |
+
+To hand work from one item to the next, commit it on a branch or leave the setting off
+for the workflow below.
+
+**Usage limits and cost.** AI attempts and reported spend of the runs below count for the
+limits of the runs above. A run below gets its own saved limits, but never more than what
+is left above it. When it stops at a limit and you let it go on, the runs above that have
+too little left get as much more. Going on without a limit is possible only when no run
+above has one. In **Usage & costs** and in the monthly budget each step counts once,
+in the run where it ran.
+
+**Cancel, restart, recover.** Cancelling a run cancels the runs below it. Cancelling a run
+below fails that item. After a restart, runs that waited still wait. Runs that worked are
+closed as failed, with those above and below them, also when the step is set to _Go on_.
+No item starts again by itself.
+**Recover failed run** on the first run keeps the items that succeeded with the same
+values. When you choose **Execute again** for the step, the item that failed continues
+where it stopped, in the same folder: it uses the results of the steps that succeeded
+and starts at the one that failed. If its worktree is gone, it starts from its first
+step. The items after it then run. In a loop this counts for the round that failed; rounds
+before it run again. A run below is recovered and deleted only with the run that started
+it. A failed run stays in the history while a run that recovers it is open. When the run of
+an item that succeeded was deleted, a later recovery stops at that item, because doing it
+again could publish something twice.
+
+**Strict conditions.** **is exactly PASS or FAIL** works on the result of the step, when
+the last step of the other workflow gives that reply. When that last step prints nothing,
+the condition fails; an earlier PASS does not count. Orchevia then does not ask that
+step for a short result, which would add text to the reply. A list of results is never PASS or FAIL, so such a condition fails
+after a step with a list.
+
+**Dry run.** The step goes through the other workflow as a dry run: its steps succeed, its
+approvals are given and nothing real starts. A step that a strict condition reads
+replies PASS. A fixture for the step replaces that.
+
+**Import, export and Generate.** The step keeps the id of the workflow. On another
+computer, or after that workflow is deleted, the step asks you to choose one. Generate
+and Refine can add the step but leave the choice to you. An export to n8n gets a
+placeholder with a note.
+
 ## Parallelism
 
 Up to 4 nodes execute concurrently per run (separate processes; SQLite writes
@@ -138,6 +232,8 @@ shared flag that stops in-flight children. On Linux and macOS every child leads
 its own process group: cancel and timeouts send `SIGTERM` to the group, allow 2 s,
 then `SIGKILL` the rest, so descendants (shells, MCP servers, `npx`/`uvx`) stop
 with it and partial output is kept. A normal exit does not signal the group.
+On Windows every child has its own job object, and cancel and timeouts end
+everything in it at once.
 Command and Agent stdout/stderr snapshots are stored in the running node row about
 every 250 ms when output changes. The Runs view polls while a run is running or
 paused (every 1.5 s); a finished selected run is not reloaded unless its results can
@@ -150,6 +246,15 @@ step), falling back to the last agent output. Leading `Key: value` and
 `KEY=value` lines show as a two-column list; the rest is formatted text. A
 failed run's report names the step it stopped at, or the approval that was
 rejected. Condition and approval steps never supply the report themselves.
+
+When a run succeeds but its last working step printed nothing, or only a test log, PASS
+or FAIL, or data such as JSON, the report is a table with the last result of each step.
+It comes from the recorded results: no AI writes or checks it. Text from an earlier step
+stays below the table, because it cannot confirm what the final step did. **Open full
+report**, **Copy** and **Save as .md…** give the same: the table and the full text. After
+a test command they also have what the test runner wrote to stderr. The report of a dry
+run always says that its results are simulated, also in a shared link. The table is only in
+Runs: `orchevia run` and a shared link give what a step printed.
 
 Open **Raw** for the original text, **Open full report** for the expanded view
 or **Save as .md…** for a Markdown copy. Check links and receipts before treating
@@ -197,8 +302,9 @@ that exits without reading it does not delay the node. Children receive the sear
   the current saved definition; their original definition cannot be recovered.
 - Workflow deletion is refused while it has running or paused runs. Deleting
   an inactive workflow also deletes its finished run history and node results.
-- Runs still `running` at startup are marked `failed` ("application restarted…"):
+- Runs whose process has ended are marked `failed` ("Orchevia closed…"):
   their child processes are gone and silently resuming external work is unsafe.
+  A run that a [command in a terminal](command-line.md) still works on goes on.
   Any `running` node result is also marked failed while its captured output is
   preserved.
 - `retrying` rows are intermediate: a restart during a retry delay re-runs the
@@ -284,12 +390,28 @@ The browser follows these routing scenarios but does not prove native concurrenc
 
 ## Backing up workflows and run history
 
-In **More → Import / Export**, choose **Export** and **Orchevia Simple JSON**
-to move a workflow definition between profiles. A desktop backup also needs the
-app-data folder. Quit Orchevia before copying or restoring it so SQLite and its
-journal files stay together.
-On Linux the folder is `dev.orchevia.app` under `$XDG_DATA_HOME`, which defaults
-to `~/.local/share`. On macOS it is `~/Library/Application Support/dev.orchevia.app`.
+**Settings → General → Backup → Save a backup** writes one file with your
+workflows, runs, automations, templates, memories and settings. It contains
+prompts and results, so keep it private. It does not contain keys from the
+computer's keyring or the connection to a web workspace.
+
+**Restore a backup** first checks the file and shows what it holds. After you
+confirm, Orchevia restarts with it. If the restart does not happen within an hour,
+your current data stays. Schedules and watchers start switched off, so that two
+computers never do the same work. Finish running workflows, save open edits
+and disconnect the web workspace before a restore. A file from a newer Orchevia needs that
+version or a later one.
+
+Orchevia also makes a copy before the first start of another version and before
+each restore. It keeps the last two of each in the `backups` folder of its app
+data. On Linux the app data is `dev.orchevia.app` under `$XDG_DATA_HOME`, which
+defaults to `~/.local/share`. On macOS it is
+`~/Library/Application Support/dev.orchevia.app`. If Orchevia cannot start, quit it,
+move `orchevia.db` and the files whose names start with `orchevia.db-` away, and
+copy a backup there as `orchevia.db`.
+
+To move one workflow, use **More → Import / Export**, choose **Export** and
+**Orchevia Simple JSON**.
 
 Copy the workspace folder separately to keep files that runs made there. Its path
 is shown in **Settings → Tools & folders → Workspace**. Restore the folders with

@@ -86,22 +86,38 @@
 
 ## Automation (Milestone 5)
 
-- `schedule.rs`: schedule/watcher types, minimal 5-field cron, explicit-offset
-  timezones, pure `next_run`/`evaluate` over injected `now` (fake clocks in
-  tests), missed-run Skip/RunOnce, disabled-by-default. Each automation
-  stores explicit overrides. Dispatch resolves current defaults and validates
+- `schedule.rs`: schedule/watcher types, minimal 5-field cron, IANA zones
+  (`chrono-tz`) and fixed offsets, pure `next_run`/`evaluate` over injected `now`
+  (fake clocks in tests). `src/lib/schedule-times.ts` is the TypeScript twin and
+  `src/test/schedule-times.json` the fixture both must match. Missed-run
+  Skip/RunOnce, disabled-by-default. Each automation stores explicit overrides. Dispatch resolves current defaults and validates
   inputs, including values supplied by a trigger. [Motif](scheduling.md#motif-change-reports)
   uses the same workflow engine and scheduler.
 - `scheduler.rs`: thin async driver over a `RunStarter` seam — claims due
   schedules (bounded concurrency, fire-time trust re-check), polls watchers
   with SHA/handled-set dedup and bot-loop guards, records notifications.
+- `watch.rs`, `watch_poll.rs`: the failed-checks, new-issue and folder watchers.
+  `watch.rs` holds the state types, the bounded folder walk (same skip rules as
+  `outputs.rs`) and the rules for names from outside; `watch_poll.rs` is one check.
+  The state is a settings row per watcher scope, saved before each start.
+  `src/lib/watch.ts` mirrors the rules and `src/test/watchers.json` is the fixture
+  both must match.
 - `review.rs`: finding model, fenced-block extraction, FNV fingerprints,
   cross-agent dedup, per-run collection.
 - `notify.rs`: preference-gated `emit_event` → Notification Center rows +
   opt-in OS dispatch (no new dependencies).
 - `trust.rs`: risk categories from node mix + enable gates.
+- `nested.rs`: the step that runs another workflow. It starts ordinary runs linked to the
+  step's result row (`runs.parent_run_id`, `parent_result_id`, `item_index`; a unique
+  index allows one run per item), one item per dispatch, and holds or resumes the runs
+  above. The first run stores all definitions below it. `src/lib/nested.ts` mirrors the
+  checks and the list rules.
+- `worktree.rs`: the Git worktree of a run. Its owner cleans it up; a run below without
+  one shares it (`plan_below`). A failed run below keeps its own until the first run can
+  no longer be recovered (`release`).
 - The engine reports failures and actionable findings. Scheduled runs carry the `run-sched-` prefix.
 - Tauri: tray (generated icon, Show/Quit), hide-on-close background mode,
+  start at sign-in (`login_start.rs`), keeping the computer awake (`awake.rs`),
   single-instance guard, due-time scheduler loop (at most 60 s between checks;
   the 30–3600 s setting was removed in v0.1.20), settings allowlist, ~15 new
   commands. Frontend: Automations view (schedules/watchers/notifications/
@@ -175,21 +191,85 @@
    routing continues (durable progress with attempt/duration/structured extras).
 5. `approve_run` records the decision (+ optional note) and resumes by replaying
    history — including after an app restart, since progress lives in the DB.
-6. On startup, runs still marked `running` from a previous session are failed with
-   “application restarted…”, because their child processes are gone and silently
+6. On startup, runs still marked `running` whose process has ended are failed with
+   “Orchevia closed…”, because their child processes are gone and silently
    resuming external work would be unsafe; their open feedback is marked not
    processed. `paused` runs stay resumable.
+
+## The app and commands in a terminal
+
+`main.rs` reads the arguments before Tauri starts, so [`orchevia run`, `list` and
+`status`](command-line.md) need no display. Their logic is in
+`crates/core/src/terminal/`. The app and any number of commands share one
+database, and every run has exactly one owner (`ownership.rs`):
+
+- Each process has a random token and holds an exclusive `flock` on its own file
+  in the `locks` folder beside the database until it ends. The system frees the
+  lock when a process ends in any way, so a lock cannot become stale.
+- `runs.owner` holds the token of the process that executes the run. Every
+  statement that makes a run `running` also sets it. Continuing a paused run makes
+  it the work of the process that continues it.
+- A run is marked failed only when the lock of its owner is free. When that cannot
+  be told, also because this process could not get a lock itself, the run counts as
+  alive. Closing a run is one transaction that starts with a conditional `UPDATE`, so
+  two processes cannot both do it and the next check repeats one that failed.
+- Runs without an owner come from versions before 1.1.0. Only the start of the app
+  closes them, as before: an older app may still be open while a command works.
+- The app also holds `app.lock`. A command that finds it held never runs an engine:
+  it writes a row in `run_requests` (`run_requests.rs`), and the app takes it within
+  a second (`src-tauri/src/terminal.rs`). A request expires after ten seconds, and
+  taking and withdrawing it are atomic, so it cannot start twice or later by
+  surprise. It carries a version number, so an app that cannot read it refuses it, and
+  the `updatedAt` of a saved workflow, so that only the version the command saw runs.
+  Requests and trusted files never come in with a restored backup.
+- To cancel a run of another process, set `runs.cancel_requested`. Its owner looks
+  for that and cancels the run as usual.
+- `turn.lock` is held for a moment while a process opens the database, which may
+  change its tables, and while it starts a run, which checks that no other run
+  works in the same folder. A start that does not get its turn is refused.
+- `memory-<id>.lock` is held while a process summarizes that memory, so that two runs
+  that end together do not pay for the same summary twice.
+- The app replaces the database for a restore only when no command is alive.
+  Commands refuse to start while a restore waits.
+
+Only the app has a scheduler, and `app.lock` allows one app per database.
+
+## Workflow files in a project
+
+`project_files.rs` reads and writes [`.orchevia/workflows/*.json`](project-workflows.md);
+`src/lib/project-files.ts` is its twin for the browser preview. Both use the import and
+export of Simple JSON.
+
+- `workflow_files` links a workflow to one file. It keeps the text of the file and the
+  workflow from when both were last the same, so either side can be compared with it.
+  Layout, key order and canvas positions are not changes.
+- The list, a review and the preview of a save each come with the hash (`stamp`) of the
+  text they show. Linking, taking the newer version and saving send it back, and are
+  refused when that text changed since.
+- `take_project_file` replaces the workflow, saves the copy, links the file and trusts it
+  in one transaction.
+- A save refuses to replace text that nobody here has seen. It writes a temporary file
+  in the same folder, reads the old file once more and renames. A new file is created
+  only when there is none by then.
+- `approved_files` holds a hash of the real path and the text of each trusted file.
+  `RunTarget::workflow` checks it in the process that runs the file.
+- `orchevia run --file` needs a row in `workflows` for its runs. That row has
+  `file_path`, is not listed as a workflow, and goes away with its last run.
 
 ## Persistence
 
 - SQLite (bundled build, WAL mode, foreign keys on). Location: Tauri `app_data_dir`
   (`~/.local/share/dev.orchevia.app/orchevia.db` on Linux).
 - Tables: `workflows(id, name, definition JSON, created_at, updated_at)`,
+  `workflow_files`, `approved_files`, `run_requests`,
   `runs(id, workflow_id, status, started_at, finished_at, inputs JSON)`,
   `node_results(run_id, node_id, status, exit_code, stdout, stderr, error,
 attempt, duration_ms, structured_json, …)`,
   `agent_profiles(id, name, definition, …)`, `known_folders(path, last_used)`,
-  `run_feedback(run_id, node_id, text, status, …)`.
+  `run_feedback(run_id, node_id, text, status, …)`,
+  `workflow_history(workflow_id, reason, definition JSON, saved_at, …)`.
+- `workflow_history.rs` decides which earlier workflow versions stay. Every write
+  that replaces a workflow calls it in the same transaction.
 - Workflow `definition` is the versioned JSON document (see `workflow-schema.md`,
   currently schema v6). Execution semantics: [execution.md](./execution.md).
 

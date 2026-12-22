@@ -53,7 +53,7 @@ pub struct RemoteInfo {
 
 /// Run git with argv in `dir`. Short timeout; errors carry stderr.
 pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String, String> {
-    if !std::path::Path::new(dir).is_dir() {
+    if !crate::paths::is_folder(dir) {
         return Err(format!("Directory does not exist: {dir}"));
     }
     let spec = CommandSpec {
@@ -77,7 +77,7 @@ pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String,
 pub fn inside_repository(dir: &std::path::Path) -> bool {
     // Where the folder really is: a link from inside a repository to a folder
     // outside one starts Codex outside the repository.
-    let resolved = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let resolved = crate::paths::real(dir).unwrap_or_else(|_| dir.to_path_buf());
     resolved
         .ancestors()
         .any(|folder| folder.join(".git").exists())
@@ -141,8 +141,11 @@ pub enum FileState {
 /// learn whether a new file in a folder would be ignored.
 const IGNORE_PROBE: &str = "orchevia-listing-probe";
 /// Path bytes per Git call, well under any argument limit, so the reply
-/// stays far below the captured-output cap.
-const PATHSPEC_BYTES: usize = 32 * 1024;
+/// stays far below the captured-output cap. Windows takes 32 KiB for the whole
+/// command line.
+const PATHSPEC_BYTES: usize = if cfg!(windows) { 20 * 1024 } else { 32 * 1024 };
+/// What a path costs beyond its own bytes: `:(literal)`, a space and quotes.
+const PATHSPEC_EXTRA: usize = if cfg!(windows) { 13 } else { 0 };
 
 /// `/`-separated relative path, or `None` for anything but plain UTF-8 names.
 fn rel_string(path: &std::path::Path) -> Option<String> {
@@ -168,7 +171,7 @@ pub fn file_states(dir: &std::path::Path, files: &[std::path::PathBuf]) -> Optio
     }
     // Only Git's line ending is trimmed: a folder name may end in a space.
     let top = git(dir.to_str()?, &["rev-parse", "--show-toplevel"], 10).ok()?;
-    let root = std::fs::canonicalize(top.strip_suffix('\n').unwrap_or(&top)).ok()?;
+    let root = crate::paths::real(top.strip_suffix('\n').unwrap_or(&top)).ok()?;
     let root_str = root.to_str()?;
     let probe = rel_string(&dir.strip_prefix(&root).ok()?.join(IGNORE_PROBE))?;
     let spec = CommandSpec {
@@ -246,7 +249,7 @@ fn batches<'a>(paths: impl IntoIterator<Item = (usize, &'a str)>) -> Vec<Vec<(us
     let mut bytes = 0usize;
     for (index, path) in paths {
         batch.push((index, path));
-        bytes += path.len();
+        bytes += path.len() + PATHSPEC_EXTRA;
         if bytes >= PATHSPEC_BYTES {
             all.push(std::mem::take(&mut batch));
             bytes = 0;
@@ -600,7 +603,7 @@ pub fn file_diff(root: &str, path: &str, max_lines: usize) -> Result<String, Str
         return Err("File path is too long.".to_string());
     }
     let p = std::path::Path::new(trimmed);
-    if p.is_absolute() || trimmed.contains("..") || trimmed.starts_with('~') {
+    if !crate::paths::is_relative(p) || trimmed.contains("..") || trimmed.starts_with('~') {
         return Err("File path must be repo-relative without '..'.".to_string());
     }
     let out = git(root, &["diff", "HEAD", "--", trimmed], 15)?;
@@ -664,10 +667,12 @@ fn worktree_path(root: &str, path: &str) -> Result<String, String> {
         return Err("Worktree path must not be empty.".to_string());
     }
     let home = || {
-        std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .filter(|home| home.is_absolute())
-            .ok_or_else(|| format!("Cannot expand '~' in '{path}': HOME is not set."))
+        crate::paths::home().ok_or_else(|| {
+            format!(
+                "Cannot expand '~' in '{path}': {} is not set.",
+                crate::paths::HOME
+            )
+        })
     };
     let resolved = if path == "~" {
         home()?
@@ -743,8 +748,7 @@ pub fn worktree_remove(root: &str, path: &str) -> Result<String, String> {
 
 fn same_path(a: &str, b: &str) -> bool {
     let norm = |p: &str| {
-        std::path::Path::new(p)
-            .canonicalize()
+        crate::paths::real(p)
             .map(|c| c.to_string_lossy().into_owned())
             .unwrap_or_else(|_| p.to_string())
     };
@@ -793,7 +797,7 @@ mod tests {
         let Some(dir) = fresh_repo() else {
             return;
         };
-        let root = std::fs::canonicalize(dir.path()).expect("canonical");
+        let root = crate::paths::real(dir.path()).expect("canonical");
         std::fs::write(root.join(".gitignore"), "*.log\n").expect("write");
         std::fs::write(root.join("a.txt"), "hello\n").expect("write");
         let mut files = vec![root.join("a.txt"), root.join("x.log")];
@@ -814,14 +818,18 @@ mod tests {
         assert_eq!(states[1], FileState::Ignored);
         assert!(states[2..402].iter().all(|s| *s == FileState::Changed));
         assert_eq!(states[402], FileState::Unknown);
-        // A folder named like pathspec magic is still asked about.
-        let odd = root.join(":(exclude)new");
-        std::fs::create_dir_all(&odd).expect("mkdir");
-        std::fs::write(odd.join("a.md"), "x").expect("write");
-        assert_eq!(
-            file_states(&odd, &[odd.join("a.md")]),
-            Some(vec![FileState::Changed])
-        );
+        // A folder named like pathspec magic is still asked about. Windows has
+        // no such names.
+        #[cfg(unix)]
+        {
+            let odd = root.join(":(exclude)new");
+            std::fs::create_dir_all(&odd).expect("mkdir");
+            std::fs::write(odd.join("a.md"), "x").expect("write");
+            assert_eq!(
+                file_states(&odd, &[odd.join("a.md")]),
+                Some(vec![FileState::Changed])
+            );
+        }
         // Outside a repository there is nothing to go by.
         let plain = tempfile::tempdir().expect("tempdir");
         assert_eq!(
@@ -929,7 +937,11 @@ mod tests {
         let wt = dir.path().join("wt-feature").to_string_lossy().into_owned();
         worktree_add(&root, &wt, Some("wt-branch")).expect("add");
         let list = worktree_list(&root).expect("list");
-        assert!(list.iter().any(|w| w.path == wt));
+        let is_new = |w: &WorktreeInfo| {
+            crate::paths::real(&w.path).ok() == crate::paths::real(&wt).ok()
+                && (cfg!(windows) || w.path == wt)
+        };
+        assert!(list.iter().any(is_new));
         // Dirty worktree removal is refused (no force flag exists).
         std::fs::write(std::path::Path::new(&wt).join("new.txt"), "x\n").expect("write");
         assert!(worktree_remove(&root, &wt).is_err());
@@ -937,6 +949,7 @@ mod tests {
         worktree_remove(&root, &wt).expect("remove when clean");
         let relisted = worktree_list(&root).expect("relist");
         assert!(!relisted.iter().any(|w| w.path == wt));
+        assert_eq!(relisted.len(), list.len() - 1);
         // Main worktree can never be removed through this path.
         assert!(worktree_remove(&root, &root).is_err());
     }
@@ -959,7 +972,7 @@ mod tests {
 
     #[test]
     fn tilde_worktree_paths_expand_to_home() {
-        let home = std::env::var("HOME").unwrap_or_default();
+        let home = std::env::var(crate::paths::HOME).unwrap_or_default();
         if !std::path::Path::new(&home).is_absolute() {
             return;
         }
@@ -968,7 +981,10 @@ mod tests {
             std::path::Path::new(&home).join("wt/x").to_string_lossy()
         );
         assert_eq!(worktree_path("/repo", "/abs/wt").unwrap(), "/abs/wt");
-        assert_eq!(worktree_path("/repo", "wt").unwrap(), "/repo/wt");
+        assert_eq!(
+            worktree_path("/repo", "wt").unwrap().replace('\\', "/"),
+            "/repo/wt"
+        );
         assert!(worktree_path("/repo", "  ").is_err());
     }
 
@@ -1021,14 +1037,14 @@ mod tests {
         assert!(discover_root(&missing).is_none());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_link_out_of_a_repository_is_outside_it() {
         let repo = tempfile::tempdir().unwrap();
         std::fs::create_dir(repo.path().join(".git")).unwrap();
         let outside = tempfile::tempdir().unwrap();
         let link = repo.path().join("drafts");
-        std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+        crate::process::test_support::symlink(outside.path(), &link).unwrap();
         assert!(inside_repository(repo.path()));
         assert!(!inside_repository(&link));
     }

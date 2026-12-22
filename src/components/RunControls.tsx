@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+import { AttemptEstimate } from './AttemptEstimate';
 import { ToolGrantNotice } from './ToolGrantNotice';
 import { errorMessage } from '../lib/errors';
 import { getBackend } from '../lib/backend';
+import { nestedBelow, nestedSteps } from '../lib/nested';
 import {
   adapterCapabilities,
   isEffectful,
@@ -26,6 +28,7 @@ import {
   type Workflow,
   type WorkflowLimits,
 } from '../lib/workflow';
+import { useAppStore } from '../store';
 import { JsonEditor } from './JsonEditor';
 import { WorkflowInputFields } from './WorkflowInputFields';
 import { memoryNameKey, resolveRunMemoryName, type Memory } from '../lib/run-memory';
@@ -86,18 +89,37 @@ export function StartRunDialog({
     const seeded = Object.fromEntries(
       (workflow.inputs ?? []).map((i) => [i.name, i.default ?? '']),
     );
-    return { ...seeded, ...(initialInputs ?? {}) };
+    // An undo or an earlier version may have removed an input since.
+    const entered = Object.entries(initialInputs ?? {}).filter(([name]) =>
+      Object.hasOwn(seeded, name),
+    );
+    return { ...seeded, ...Object.fromEntries(entered) };
   });
   // Paths the system picker returned, sent exactly as picked.
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [dryRun, setDryRun] = useState(initialDryRun);
+  // The AI steps of the workflows it runs need their tools as well.
+  const workflows = useAppStore((s) => s.workflows);
+  const everyStep = useMemo(() => {
+    const below = nestedBelow(
+      workflow,
+      (id) => workflows.find((w) => w.id === id)?.definition,
+    );
+    if (below.size === 0) return workflow;
+    const nodes = [workflow, ...below.values()].flatMap((w) => w.nodes);
+    return { ...workflow, nodes };
+  }, [workflow, workflows]);
   const workflowName = workflow.name.trim() || 'Untitled workflow';
   const title = `${dryRun ? 'Dry run' : 'Start run'} · ${workflowName}`;
   const [fixtures, setFixtures] = useState(() =>
     JSON.stringify(
       Object.fromEntries(
         workflow.nodes
-          .filter((n) => isEffectful(n.type) || n.type === 'approval')
+          // A step that runs a workflow goes through it as a dry run too.
+          .filter(
+            (n) =>
+              (isEffectful(n.type) && n.type !== 'workflow') || n.type === 'approval',
+          )
           .map((n) => [
             n.id,
             [{ status: n.type === 'approval' ? 'paused' : 'succeeded', stdout: '' }],
@@ -204,13 +226,28 @@ export function StartRunDialog({
         Dry run (simulated fixtures; never measures real usage)
       </label>
       {!limited && !dryRun && (
-        <ToolGrantNotice workflow={workflow} style={{ marginBottom: 12 }} />
+        <>
+          <ToolGrantNotice workflow={everyStep} style={{ marginBottom: 12 }} />
+          <AttemptEstimate
+            workflow={workflow}
+            inputs={inputs}
+            limit={
+              attempts.trim() !== ''
+                ? Number(attempts)
+                : ignoreSaved
+                  ? undefined
+                  : saved.maxAgentAttempts
+            }
+          />
+        </>
       )}
       {dryRun && (
         <p className="field-hint">
           Test conditions, loops, joins and retries with supplied results. No developer
           CLI or integration runs. Every reached effectful attempt needs its own fixture;
           missing fixtures fail. This tests your scenario, not the real tools.
+          {nestedSteps(workflow).length > 0 &&
+            ' A step that runs a workflow goes through that workflow as a dry run, where each step succeeds and each approval is given. Add a result for the step here to use that instead.'}
         </p>
       )}
       {(workflow.inputs ?? []).length > 0 && (
@@ -537,6 +574,10 @@ export function UsageLimitsDialog({
           siblings reserve capacity before dispatch. Exhaustion pauses the run durably;
           extend or cancel explicitly. Reused and simulated results are never charged.
         </p>
+        <AttemptEstimate
+          workflow={workflow}
+          limit={attempts.trim() === '' ? undefined : Number(attempts)}
+        />
       </div>
       <div className="field">
         <label className="field-label" htmlFor="limits-tools">
@@ -662,14 +703,21 @@ export function UsageLimitsDialog({
   );
 }
 
+/** A step of another run started this one, and that run counts what it uses. */
+const ABOVE_GETS_MORE =
+  ' The run that started this one may then use as much more too, when it has a limit.';
+
 export function UsageContinueDialog({
   waiting = false,
+  nested = false,
   runId,
   pause,
   onContinued,
   onClose,
 }: {
   waiting?: boolean;
+  /** A step of another run started this one. */
+  nested?: boolean;
   runId: string;
   pause: UsagePause;
   onContinued: () => Promise<void>;
@@ -710,6 +758,7 @@ export function UsageContinueDialog({
           {String(pause.limitAttempts)} attempts dispatched. Partial output is preserved;
           unfinished scope stays unfinished until the required work actually runs. This is
           an Orchevia attempt count, not a subscription balance.
+          {nested && ABOVE_GETS_MORE}
         </p>
         <div className="field">
           <label className="field-label" htmlFor="usage-extension">
@@ -871,12 +920,15 @@ export function RecoveryDialog({
 
 export function SpendContinueDialog({
   waiting = false,
+  nested = false,
   runId,
   pause,
   onContinued,
   onClose,
 }: {
   waiting?: boolean;
+  /** A step of another run started this one. */
+  nested?: boolean;
   runId: string;
   pause: SpendPause;
   onContinued: () => Promise<void>;
@@ -913,6 +965,7 @@ export function SpendContinueDialog({
           CLI-estimated API value: USD {pause.reportedUsd.toFixed(4)}. This is not your
           subscription bill or remaining quota. Estimates may be incomplete and concurrent
           calls can overshoot the threshold.
+          {nested && ABOVE_GETS_MORE}
         </p>
         <div className="field">
           <label className="field-label" htmlFor="replacement-limit">

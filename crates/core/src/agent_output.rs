@@ -115,7 +115,8 @@ fn shorten_message(text: &str) -> String {
 
 /// The last two path components, enough to recognise a file.
 fn short_path(path: &str) -> String {
-    let parts: Vec<&str> = path.rsplit('/').filter(|p| !p.is_empty()).take(2).collect();
+    let parts = path.rsplit(['/', '\\']).filter(|p| !p.is_empty()).take(2);
+    let parts: Vec<&str> = parts.collect();
     parts.into_iter().rev().collect::<Vec<_>>().join("/")
 }
 
@@ -123,14 +124,22 @@ fn short_path(path: &str) -> String {
 /// show the command itself.
 fn unwrap_shell(command: &str) -> String {
     let trimmed = command.trim();
-    let mut parts = trimmed.splitn(3, ' ');
-    let (Some(shell), Some(flag), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
+    // `"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'ls'`
+    let quoted = trimmed.strip_prefix('"').and_then(|c| c.split_once("\" "));
+    let Some((shell, options)) = quoted.or_else(|| trimmed.split_once(' ')) else {
         return trimmed.to_string();
     };
-    let name = shell.rsplit('/').next().unwrap_or(shell);
-    if !matches!(name, "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish")
-        || !matches!(flag, "-c" | "-lc" | "-lic" | "-ic")
-    {
+    let Some((flag, rest)) = options.split_once(' ') else {
+        return trimmed.to_string();
+    };
+    let wrapper = match crate::workflow::program_name(shell).as_str() {
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish" => {
+            matches!(flag, "-c" | "-lc" | "-lic" | "-ic")
+        }
+        "powershell" | "pwsh" => flag.eq_ignore_ascii_case("-command"),
+        _ => false,
+    };
+    if !wrapper {
         return trimmed.to_string();
     }
     let rest = rest.trim();
@@ -274,11 +283,10 @@ fn command_core(segment: &str) -> String {
             break;
         }
     }
+    let name = crate::workflow::program_name;
     match rest.split_once(char::is_whitespace) {
-        Some((program, tail)) => {
-            format!("{} {tail}", program.rsplit('/').next().unwrap_or(program))
-        }
-        None => rest.rsplit('/').next().unwrap_or(&rest).to_string(),
+        Some((program, tail)) => format!("{} {tail}", name(program)),
+        None => name(&rest),
     }
 }
 
@@ -424,6 +432,8 @@ pub(crate) struct AgentOutput {
     pub session_id: Option<String>,
     pub usage: Value,
     pub error: Option<String>,
+    /// `error` is something Codex reported itself. It may still recover.
+    codex_notice: bool,
     /// A provider cap or missing required structured completion left the task
     /// unfinished. It must never release an ordinary failure route.
     pub incomplete: bool,
@@ -460,6 +470,7 @@ impl AgentOutput {
             session_id: None,
             usage: Value::Null,
             error: None,
+            codex_notice: false,
             incomplete: false,
             limit_exhausted: false,
             permission_denials: Vec::new(),
@@ -492,7 +503,7 @@ impl AgentOutput {
                 if self.pending.len() == MAX_EVENT_BYTES {
                     self.pending.clear();
                     self.discarding = true;
-                    self.error = Some("CLI output event exceeded the 4 MB limit.".into());
+                    self.damaged("CLI output event exceeded the 4 MB limit.");
                 } else {
                     self.pending.push(byte);
                 }
@@ -506,6 +517,15 @@ impl AgentOutput {
             self.pending.clear();
         }
         self.flush_counts();
+        // An error that ends the output without a turn is Codex's own
+        // answer. Only a notice that it tries again can mean a cut-off stream.
+        let trying_again = self.error.as_deref().is_some_and(|error| {
+            let error = error.to_ascii_lowercase();
+            error.contains("reconnecting") || error.contains("retrying")
+        });
+        if self.codex_notice && !trying_again {
+            self.complete = true;
+        }
         if !self.complete {
             self.incomplete = true;
         }
@@ -896,6 +916,12 @@ impl AgentOutput {
         }
     }
 
+    /// Unreadable output, which no later event can make good.
+    fn damaged(&mut self, problem: &str) {
+        self.codex_notice = false;
+        self.error = Some(problem.into());
+    }
+
     fn event(&mut self) {
         if self.pending.iter().all(u8::is_ascii_whitespace) {
             return;
@@ -908,7 +934,7 @@ impl AgentOutput {
                 return;
             }
             Err(_) => {
-                self.error = Some("CLI returned malformed structured output.".into());
+                self.damaged("CLI returned malformed structured output.");
                 return;
             }
         };
@@ -1048,10 +1074,26 @@ impl AgentOutput {
             }
             (AdapterKind::Codex, "turn.completed") => {
                 self.complete = true;
+                // Codex also reports a dropped connection that it recovers
+                // from as an error. The finished turn is the final word.
+                if std::mem::take(&mut self.codex_notice) {
+                    self.error = None;
+                }
                 self.usage = value.get("usage").cloned().unwrap_or(Value::Null);
                 self.flush_counts();
             }
             (_, "error" | "turn.failed") => {
+                // Codex ends a failed turn without turn.completed. That is a
+                // failed result, which a failure route may handle. A stream
+                // that just stops stays incomplete.
+                if self.adapter == AdapterKind::Codex {
+                    if kind == "turn.failed" {
+                        self.complete = true;
+                        self.codex_notice = false;
+                    } else {
+                        self.codex_notice |= self.error.is_none();
+                    }
+                }
                 self.error = Some(
                     value
                         .get("message")
@@ -1272,6 +1314,15 @@ mod tests {
         assert_eq!(unwrap_shell("/usr/bin/zsh -lc 'ls -la'"), "ls -la");
         assert_eq!(unwrap_shell("bash -c \"cargo test\""), "cargo test");
         assert_eq!(unwrap_shell("git status"), "git status");
+        for windows in [
+            r#""C:\Program Files\PowerShell\7\pwsh.exe" -Command 'git status'"#,
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -Command 'git status'",
+            r#""C:\Program Files\Git\bin\bash.exe" -lc "git status""#,
+        ] {
+            assert_eq!(unwrap_shell(windows), "git status");
+        }
+        assert_eq!(unwrap_shell("git commit -m 'x'"), "git commit -m 'x'");
+        assert_eq!(short_path(r"C:\a\b\c.rs"), "b/c.rs");
         assert_eq!(short_path("/a/b/c/d.rs"), "c/d.rs");
     }
 
@@ -1407,5 +1458,50 @@ mod tests {
         assert!(out.success());
         assert_eq!(out.usage["cached_input_tokens"], 20);
         assert!(out.activity.len() < 800000);
+    }
+
+    #[test]
+    fn codex_reconnects_are_not_failures_and_failed_turns_are_complete() {
+        let read = |events: &[&str]| {
+            let mut out = AgentOutput::new(AdapterKind::Codex);
+            for event in events {
+                out.push(event.as_bytes());
+                out.push(b"\n");
+            }
+            out.finish();
+            out
+        };
+        let retry = r#"{"type":"error","message":"Reconnecting... 1/5"}"#;
+        let answer = r#"{"type":"item.completed","item":{"type":"agent_message","text":"done"}}"#;
+        let finished = r#"{"type":"turn.completed","usage":{}}"#;
+        let failed = r#"{"type":"turn.failed","error":{"message":"offline"}}"#;
+
+        let recovered = read(&[retry, answer, finished]);
+        assert!(recovered.success(), "{:?}", recovered.error);
+        assert_eq!(recovered.text.as_deref(), Some("done"));
+
+        let gave_up = read(&[retry, failed]);
+        assert!(!gave_up.success() && !gave_up.incomplete);
+        assert_eq!(gave_up.error.as_deref(), Some("offline"));
+
+        let refused = read(&[r#"{"type":"error","message":"unknown model"}"#]);
+        assert!(!refused.success() && !refused.incomplete);
+
+        // Nothing after a failed turn makes it look finished or cut off.
+        let late = read(&[retry, failed, retry]);
+        assert!(!late.success() && !late.incomplete);
+        let again = read(&[failed, answer, finished]);
+        assert!(!again.success() && !again.incomplete);
+
+        // The stream stopped while Codex was still trying.
+        let stream = r#"{"type":"error","message":"stream error: timed out; retrying 1/5"}"#;
+        for notice in [retry, stream] {
+            let cut = read(&[answer, notice]);
+            assert!(!cut.success() && cut.incomplete);
+        }
+
+        // A finished turn does not hide damaged output.
+        let damaged = read(&["{not json", answer, finished]);
+        assert!(!damaged.success());
     }
 }

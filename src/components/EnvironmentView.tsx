@@ -44,6 +44,8 @@ import {
   validateWorkspaceRoot,
   WORKSPACE_ROOT_SETTING,
 } from '../lib/outputs';
+import { examplePath } from '../lib/system';
+import { useSystem } from './useSystem';
 
 function isMediaTool(id: string): boolean {
   return MEDIA_TOOLS.some((tool) => tool.id === id);
@@ -134,7 +136,8 @@ export function WorkspaceSection({
           id={idPrefix === 'env' ? 'workspace-root' : `${idPrefix}-workspace-root`}
           label="Workspace folder (blank = Documents/Orchevia in your home folder)"
           value={value}
-          placeholder={workspaceRoot ?? '/path/to/folder'}
+          placeholder={workspaceRoot ?? undefined}
+          example="folder"
           onChange={setDraft}
           onPicked={save}
         />
@@ -516,6 +519,7 @@ function LocalToolCard({
 }): React.JSX.Element {
   const agent = BUILTIN_ADAPTERS.find((id) => id === tool.id);
   const media = MEDIA_TOOLS.find((m) => m.id === tool.id);
+  const system = useSystem();
   return (
     <div className="tool-card">
       <div className="tool-card-head">
@@ -562,10 +566,10 @@ function LocalToolCard({
       {media !== undefined && (
         <p className="field-hint" style={{ marginBottom: 0 }}>
           {media.use}
-          {!tool.installed && (
+          {!tool.installed && system !== null && (
             <>
               {' '}
-              Install: <code>{media.install}</code>
+              Install: <code>{media.install[system]}</code>
             </>
           )}
         </p>
@@ -1066,7 +1070,8 @@ function McpPresetPicker({
 }
 
 function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
-  const snippet = mcpEnvSnippet(preset);
+  const system = useSystem();
+  const snippet = system === null ? '' : mcpEnvSnippet(preset, system === 'windows');
   const names = [...preset.env, ...(preset.envOptional ?? [])];
   return (
     <div className="mcp-guide">
@@ -1085,12 +1090,12 @@ function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
           <li key={step}>{step}</li>
         ))}
       </ol>
-      {snippet !== '' && (
+      {names.length > 0 && (
         <div className="mcp-guide-env">
-          <div className="log-block">{snippet}</div>
+          {snippet !== '' && <div className="log-block">{snippet}</div>}
           <McpEnvironmentCheck
             names={names}
-            actions={<CopyButton text={snippet} label="Copy exports" />}
+            actions={snippet !== '' && <CopyButton text={snippet} label="Copy exports" />}
           />
         </div>
       )}
@@ -1135,6 +1140,7 @@ export function McpEditor({
   idPrefix?: string;
 }): React.JSX.Element {
   const [form, setForm] = useState<McpServerConfig>(initial);
+  const system = useSystem();
   const isNew = initial.name.trim() === '' && initial.command.trim() === '';
   const [picking, setPicking] = useState(isNew);
   const [presetId, setPresetId] = useState<string | null>(
@@ -1211,7 +1217,7 @@ export function McpEditor({
             id={`${idPrefix}-cmd`}
             className="input input-mono"
             value={form.command}
-            placeholder="npx / uvx / docker / /path/to/server"
+            placeholder={`npx / uvx / docker / ${examplePath('server', system)}`}
             onChange={(e) => {
               set({ command: e.target.value });
             }}

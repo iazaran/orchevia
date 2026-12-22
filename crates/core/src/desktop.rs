@@ -6,6 +6,9 @@
 
 use serde::Serialize;
 
+#[cfg(windows)]
+mod windows;
+
 /// The only site the app opens in the browser: its own repository pages.
 pub const REPOSITORY_URL: &str = "https://github.com/iazaran/orchevia";
 
@@ -28,11 +31,16 @@ pub struct DesktopInfo {
     /// `x86_64`, `arm64` or the raw architecture name.
     pub arch: String,
     /// `apt` (.deb with the apt repository set up), `deb`, `appimage`, `app`
-    /// (macOS bundle) or `unknown`.
+    /// (macOS bundle), `setup` (the Windows installer) or `unknown`.
     pub install_kind: String,
     /// Whether this copy can download a signed update and replace itself:
     /// AppImage and macOS bundles of a build that carries the update key.
     pub in_place_updates: bool,
+    /// Whether Orchevia starts at sign-in. Absent where it cannot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_at_login: Option<bool>,
+    /// Whether this computer has a way to stay awake while Orchevia works.
+    pub can_keep_awake: bool,
 }
 
 /// Install kinds the updater replaces in place. Debian packages stay with apt
@@ -68,6 +76,12 @@ pub fn arch() -> &'static str {
 pub fn install_kind() -> &'static str {
     if cfg!(target_os = "macos") {
         return "app";
+    }
+    // The Windows installer puts its own uninstaller beside the program.
+    if cfg!(windows) {
+        let uninstaller =
+            std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").is_file());
+        return if uninstaller { "setup" } else { "unknown" };
     }
     if cfg!(target_os = "linux") {
         if std::env::var_os("APPIMAGE").is_some() {
@@ -181,17 +195,29 @@ pub fn allowed_external_url(url: &str) -> bool {
 }
 
 /// The system's "open with the default app" program.
+#[cfg(not(windows))]
 fn opener() -> &'static str {
     if cfg!(target_os = "macos") {
         "open"
-    } else if cfg!(target_os = "windows") {
-        "explorer"
     } else {
         "xdg-open"
     }
 }
 
+/// Open a link, a file or a folder with the app the system has for it.
+fn open(target: &std::ffi::OsStr, what: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::open(target, what)
+    }
+    #[cfg(not(windows))]
+    {
+        launch_opener(&[target], what)
+    }
+}
+
 /// Run the opener with `args` without waiting for it.
+#[cfg(not(windows))]
 fn launch_opener(args: &[&std::ffi::OsStr], what: &str) -> Result<(), String> {
     let program = opener();
     let mut child = std::process::Command::new(program)
@@ -232,7 +258,7 @@ pub fn open_web_link(url: &str) -> Result<(), String> {
     if !web_link_ok(url) {
         return Err("Only web (http, https) and mail links can be opened.".into());
     }
-    launch_opener(&[std::ffi::OsStr::new(url)], "link")
+    open(std::ffi::OsStr::new(url), "link")
 }
 
 /// Open an allowed URL in the default browser without waiting for it.
@@ -240,27 +266,33 @@ pub fn open_external(url: &str) -> Result<(), String> {
     if !allowed_external_url(url) {
         return Err("Only Orchevia's own GitHub pages can be opened.".into());
     }
-    launch_opener(&[std::ffi::OsStr::new(url)], "browser")
+    open(std::ffi::OsStr::new(url), "browser")
 }
 
 /// Open a local file with its default app. Callers decide which files may
 /// be opened (`outputs::open_run_file` allows documents and media only).
 pub fn open_path(path: &std::path::Path) -> Result<(), String> {
-    launch_opener(&[path.as_os_str()], "file")
+    open(path.as_os_str(), "file")
 }
 
-/// Show a file in its folder: selected in Finder on macOS, the folder itself
+/// Show a file in its folder: selected on macOS and Windows, the folder itself
 /// elsewhere (file managers differ in how they select a file).
 pub fn reveal_path(path: &std::path::Path) -> Result<(), String> {
-    if cfg!(target_os = "macos") {
-        return launch_opener(&[std::ffi::OsStr::new("-R"), path.as_os_str()], "folder");
+    #[cfg(windows)]
+    if !path.is_dir() {
+        return windows::select(path);
     }
-    let folder = if path.is_dir() {
-        path
-    } else {
-        path.parent().unwrap_or(path)
-    };
-    launch_opener(&[folder.as_os_str()], "folder")
+    #[cfg(target_os = "macos")]
+    return launch_opener(&[std::ffi::OsStr::new("-R"), path.as_os_str()], "folder");
+    #[cfg(not(target_os = "macos"))]
+    {
+        let folder = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        open(folder.as_os_str(), "folder")
+    }
 }
 
 /// `updater_configured`: the build carries the public key that verifies
@@ -273,6 +305,8 @@ pub fn desktop_info(tray_available: Option<bool>, updater_configured: bool) -> D
         arch: arch().into(),
         install_kind: install_kind.into(),
         in_place_updates: updater_configured && supports_in_place_update(install_kind),
+        start_at_login: crate::login_start::enabled(),
+        can_keep_awake: crate::awake::available(),
     }
 }
 

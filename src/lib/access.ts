@@ -1,0 +1,127 @@
+import commands from './access-levels.json';
+
+/** What a paired browser may do on this computer. Mirrors `members.rs`. */
+export type AccessLevel = 'view' | 'operate' | 'full';
+
+export const ACCESS_LEVELS: readonly {
+  value: AccessLevel;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    value: 'view',
+    label: 'View only',
+    hint: 'Read workflows, runs, results and the files that steps name as a result. Change and start nothing.',
+  },
+  {
+    value: 'operate',
+    label: 'Run and approve',
+    hint: 'Also start and cancel runs, approve steps, answer questions and see which files changed. Good for a phone.',
+  },
+  {
+    value: 'full',
+    label: 'Full control',
+    hint: 'Also change workflows, agents, automations and settings. This can run any command with your permissions.',
+  },
+];
+
+export function accessLabel(level: AccessLevel): string {
+  return ACCESS_LEVELS.find((item) => item.value === level)?.label ?? level;
+}
+
+const view = new Set(commands.view);
+const operate = new Set(commands.operate);
+
+/** The computer decides; this only keeps the page from asking in vain. */
+export function levelAllows(level: AccessLevel, command: string): boolean {
+  return (
+    level === 'full' || view.has(command) || (level === 'operate' && operate.has(command))
+  );
+}
+
+/** Sixteen digits are easier to compare in groups. */
+export function groupedCode(code: string): string {
+  return code.match(/.{1,4}/g)?.join(' ') ?? code;
+}
+
+/** One entry of the list of what paired browsers did. */
+export interface BrowserActivity {
+  id: number;
+  /** Unix milliseconds. */
+  at: number;
+  browser: string;
+  /** What the browser was called then. */
+  name: string;
+  action: string;
+  /** The name of the workflow or item, when there is one. */
+  detail: string;
+  ok: boolean;
+}
+
+const ACTIONS = new Map(
+  Object.entries({
+    'access.requested': 'Asked for access',
+    'access.connected': 'Connected with the pairing code',
+    'access.approved': 'Was approved',
+    'access.changed': 'Got another access level',
+    'access.declined': 'Was declined',
+    'access.revoked': 'Lost its access',
+    'access.paused': 'New browsers were paused',
+    'access.resumed': 'New browsers were allowed again',
+    run_workflow: 'Started a run',
+    start_form: 'Started a run',
+    recover_run: 'Continued a run',
+    continue_spend_run: 'Continued a run past its spending limit',
+    continue_usage_run: 'Continued a run past its usage limit',
+    continue_feedback_run: 'Continued a run with feedback',
+    cancel_run: 'Cancelled a run',
+    approve_run: 'Answered an approval',
+    answer_step_questions: 'Answered a step’s questions',
+    submit_step_feedback: 'Sent feedback on a step',
+    fire_schedule_now: 'Started a schedule now',
+    delete_run: 'Deleted a run',
+    clear_finished_runs: 'Cleared finished runs',
+    open_run_file: 'Opened a file on the computer',
+    generate_workflow: 'Asked AI for a workflow',
+    mcp_list_tools: 'Read the tools of an app',
+    mcp_check_server: 'Checked an app',
+    verify_agent_speed: 'Checked an agent',
+    check_agent_setup: 'Checked an agent',
+    detect_agent_abilities: 'Checked an agent',
+    set_setting: 'Changed a setting',
+    set_notification_prefs: 'Changed notifications',
+    save_browser_alerts: 'Changed its own alerts',
+    test_browser_alerts: 'Sent itself a test alert',
+    save_workflow_as_template: 'Saved a template',
+  }),
+);
+
+const ITEMS = new Map(
+  Object.entries({
+    mcp_server: 'app',
+    agent_profile: 'agent',
+    user_template: 'template',
+    memory_entry: 'memory entry',
+    custom_models: 'custom models',
+    project_preference: 'preference',
+  }),
+);
+
+const DONE = new Map([
+  ['save', 'Saved'],
+  ['delete', 'Deleted'],
+  ['import', 'Imported'],
+  ['reset', 'Reset'],
+]);
+
+/** What an entry of the activity list says, for example "Saved a workflow". */
+export function activityLabel(action: string): string {
+  const known = ACTIONS.get(action);
+  if (known !== undefined) return known;
+  const [verb = '', ...rest] = action.split('_');
+  const item = ITEMS.get(rest.join('_')) ?? rest.join(' ');
+  const done = DONE.get(verb);
+  if (done !== undefined && item !== '') return `${done}: ${item}`;
+  const text = action.replaceAll('_', ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

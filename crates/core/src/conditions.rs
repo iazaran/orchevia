@@ -126,6 +126,16 @@ fn eval_clause(clause: &ConditionClause, vars: &HashMap<String, String>) -> Resu
     let right = &clause.right;
     Ok(match clause.op {
         ConditionOp::Equals => left == right,
+        ConditionOp::VerdictIs => {
+            let verdict = left.trim();
+            if !crate::workflow::is_verdict(verdict) || !crate::workflow::is_verdict(right) {
+                return Err(format!(
+                    "Expected exactly PASS or FAIL from '{}'. Check the reply of that step before you continue.",
+                    clause.left
+                ));
+            }
+            verdict == right
+        }
         ConditionOp::NotEquals => left != right,
         ConditionOp::Contains => left.contains(right.as_str()),
         ConditionOp::NotContains => !left.contains(right.as_str()),
@@ -173,7 +183,7 @@ fn parse_clause(tokens: &[String]) -> Result<ConditionClause, String> {
     }
     let op = ConditionOp::parse(&tokens[1]).ok_or_else(|| {
         format!(
-            "Unknown operator '{}'. Use one of ==, !=, contains, not contains, >, <, >=, <=.",
+            "Unknown operator '{}'. Use one of ==, !=, contains, not contains, verdict, >, <, >=, <=.",
             tokens[1]
         )
     })?;
@@ -296,6 +306,46 @@ mod tests {
         assert_eq!(config.clauses.len(), 1);
         assert!(eval_condition(&config, &vars(&[("review.severity", "P0 found")])).expect("eval"));
         assert!(!eval_condition(&config, &vars(&[("review.severity", "clean")])).expect("eval"));
+    }
+
+    #[test]
+    fn a_verdict_is_exactly_pass_or_fail() {
+        let pass = parse_condition("node.review.output verdict PASS").expect("parse");
+        assert_eq!(pass.clauses[0].op, ConditionOp::VerdictIs);
+        assert_eq!(render_condition(&pass), "node.review.output verdict PASS");
+        let eval = |reply: &str| eval_condition(&pass, &vars(&[("node.review.output", reply)]));
+        assert_eq!(eval("PASS"), Ok(true));
+        assert_eq!(eval("PASS\n"), Ok(true));
+        assert_eq!(eval("FAIL"), Ok(false));
+        // The same edges as in `conditions.test.ts`.
+        assert_eq!(eval("\u{85}PASS\u{a0}"), Ok(true));
+        for reply in [
+            "",
+            "pass",
+            "Verdict: PASS",
+            "BYPASS",
+            "PASS\nFAIL",
+            "\u{feff}PASS",
+        ] {
+            assert!(eval(reply).unwrap_err().contains("PASS or FAIL"), "{reply}");
+        }
+        // One unreadable reply fails the step, whatever the other clause says.
+        let either = parse_condition("a verdict FAIL or b verdict FAIL").expect("parse");
+        assert!(eval_condition(&either, &vars(&[("a", "FAIL"), ("b", "?")])).is_err());
+    }
+
+    #[test]
+    fn older_versions_can_read_a_saved_verdict() {
+        let clause = |json: serde_json::Value| -> ConditionClause {
+            serde_json::from_value(json).expect("clause")
+        };
+        let saved = serde_json::json!({"left":"a","op":"equals","right":"PASS","strict":true});
+        let verdict = clause(serde_json::json!({"left":"a","op":"verdictIs","right":"PASS"}));
+        assert_eq!(verdict.op, ConditionOp::VerdictIs);
+        assert_eq!(serde_json::to_value(&verdict).unwrap(), saved);
+        assert_eq!(clause(saved), verdict);
+        let plain = serde_json::json!({"left":"a","op":"equals","right":"PASS"});
+        assert_eq!(serde_json::to_value(clause(plain.clone())).unwrap(), plain);
     }
 
     #[test]

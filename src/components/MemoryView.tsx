@@ -690,7 +690,7 @@ export function MemoryView(): React.JSX.Element {
               id="playbook-repo"
               label="Playbook repository"
               value={repoDir}
-              placeholder="/path/to/repository"
+              example="repository"
               onChange={(dir) => {
                 changeRepo(dir);
               }}

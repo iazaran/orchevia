@@ -8,8 +8,9 @@ import {
   templateDomain,
   type TemplateDomain,
 } from '../lib/template-domains';
-import { getBackend } from '../lib/backend';
+import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { heldBy, isNestedRun } from '../lib/nested';
 import { runProgress, type RunProgress } from '../lib/run-report';
 import {
   activityByDay,
@@ -39,6 +40,7 @@ import {
 } from '../lib/usage';
 import { NODE_KIND_META, type StoredRun, type Workflow } from '../lib/workflow';
 import { LiveBadge } from './LiveBadge';
+import { SimilarStarts } from './SimilarStarts';
 import {
   PERSONAL_SETTING,
   WORK_ROLES,
@@ -46,6 +48,7 @@ import {
   recommendFor,
   type PersonalProfile,
 } from '../lib/personal';
+import { setupQuestionsLeft } from '../lib/onboarding';
 import { readLocal, writeLocal } from '../lib/storage';
 import { CloseButton } from './CloseButton';
 import { WhatsNew } from './WhatsNew';
@@ -437,9 +440,14 @@ const FOR_YOU_DISMISSED = 'orchevia.forYou.dismissed.v1';
 /**
  * What the person told setup about their work, read again whenever the
  * setup wizard closes: undefined while reading, null when nothing is saved.
+ * `questionsLeft` says that the person did not go through setup yet.
  */
-function usePersonalProfile(): PersonalProfile | null | undefined {
+function usePersonalProfile(): {
+  personal: PersonalProfile | null | undefined;
+  questionsLeft: boolean;
+} {
   const wizardOpen = useAppStore((s) => s.wizardOpen);
+  const [questionsLeft, setQuestionsLeft] = useState(false);
   const [profile, setProfile] = useState<PersonalProfile | null | undefined>(undefined);
   useEffect(() => {
     if (wizardOpen) return;
@@ -452,11 +460,16 @@ function usePersonalProfile(): PersonalProfile | null | undefined {
       .catch(() => {
         if (alive) setProfile(null);
       });
+    setupQuestionsLeft()
+      .then((left) => {
+        if (alive) setQuestionsLeft(left);
+      })
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
   }, [wizardOpen]);
-  return profile;
+  return { personal: profile, questionsLeft };
 }
 
 /**
@@ -465,11 +478,12 @@ function usePersonalProfile(): PersonalProfile | null | undefined {
  * tell it.
  */
 function ForYou({
+  profile,
   onDraft,
 }: {
+  profile: PersonalProfile | null | undefined;
   onDraft: (goal: string) => void;
 }): React.JSX.Element | null {
-  const profile = usePersonalProfile();
   const workflows = useAppStore((s) => s.workflows);
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
   const setView = useAppStore((s) => s.setView);
@@ -605,6 +619,10 @@ export function HomeView(): React.JSX.Element {
   const setTemplateDomain = useAppStore((s) => s.setTemplateDomain);
   const setTemplateQuery = useAppStore((s) => s.setTemplateQuery);
   const setPendingIntent = useAppStore((s) => s.setPendingIntent);
+  const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const firstResultOpen = useAppStore((s) => s.firstResultOpen);
+  const setFirstResultOpen = useAppStore((s) => s.setFirstResultOpen);
+  const { personal, questionsLeft } = usePersonalProfile();
   const goalInput = useRef<HTMLTextAreaElement>(null);
   const [goal, setGoal] = useState('');
   const [now, setNow] = useState(() => Date.now());
@@ -616,7 +634,8 @@ export function HomeView(): React.JSX.Element {
     if (!runsCurrent) return runs.filter((run) => !unfinished(run));
     return mergeActiveRuns(runs, activeRuns);
   }, [runs, activeRuns, runsCurrent]);
-  const running = current.filter((r) => r.status === 'running');
+  // A run counts once, with the runs its steps start.
+  const running = current.filter((r) => r.status === 'running' && !isNestedRun(r));
   const live = running.length > 0;
   // The app refreshes runs every 5 s; this clock decides "today" and "the
   // last 7 days", and ticks every second while something runs so its elapsed
@@ -649,11 +668,12 @@ export function HomeView(): React.JSX.Element {
 
   const nameOf = useMemo(() => {
     const names = new Map(workflows.map((w) => [w.id, w.name]));
-    return (run: StoredRun): string => names.get(run.workflowId) ?? run.workflowId;
+    return (run: StoredRun): string =>
+      names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId;
   }, [workflows]);
   const liveRuns = running.slice(0, LIVE_LIMIT);
   const progress = useLiveProgress(liveRuns.map((r) => r.id));
-  const waiting = current.filter((r) => r.status === 'paused');
+  const waiting = current.filter((r) => r.status === 'paused' && heldBy(r) === null);
   const attention = attentionItems(
     current,
     runsCurrent ? notifications : notifications.filter((n) => !n.runId),
@@ -693,7 +713,16 @@ export function HomeView(): React.JSX.Element {
       (a, b) => priority(b.id) - priority(a.id) || b.updatedAt.localeCompare(a.updatedAt),
     )
     .slice(0, 6);
-  const steps = [
+  // Setup saves its answers even when it is skipped. Nothing saved means that
+  // the person started with a sample, or finished setup before 0.6.0.
+  const neverSetUp = personal === null && questionsLeft;
+  const steps: {
+    done: boolean;
+    label: string;
+    hint: string;
+    actionLabel?: string;
+    action: () => void;
+  }[] = [
     {
       done: profiles.length > 0,
       label: 'Connect an AI agent',
@@ -705,13 +734,23 @@ export function HomeView(): React.JSX.Element {
     {
       done: runs.length > 0,
       label: 'Run your first workflow',
-      hint: 'Try a local command and an approval without signing in.',
-      actionLabel: 'Try First Workflow',
-      action: () => {
-        setTemplateQuery('First Workflow');
-        setTemplateDomain('start');
-        setView('templates');
-      },
+      ...(neverSetUp
+        ? {
+            hint: 'Run a ready sample that only reads, with or without AI.',
+            actionLabel: 'Run a sample',
+            action: () => {
+              setFirstResultOpen(true);
+            },
+          }
+        : {
+            hint: 'Try a local command and an approval without signing in.',
+            actionLabel: 'Try First Workflow',
+            action: () => {
+              setTemplateQuery('First Workflow');
+              setTemplateDomain('start');
+              setView('templates');
+            },
+          }),
     },
     {
       done: schedules.length + watchers.length > 0,
@@ -739,7 +778,7 @@ export function HomeView(): React.JSX.Element {
     void (async () => {
       try {
         const opened = await openRunInRuns(runId);
-        if (opened && notificationId !== undefined) {
+        if (opened && notificationId !== undefined && mayRun()) {
           await getBackend().markNotificationRead(notificationId);
           await useAppStore.getState().refreshNotifications();
         }
@@ -915,7 +954,9 @@ export function HomeView(): React.JSX.Element {
                   day: 'numeric',
                 })}
               </p>
-              <h2 id="home-goal-title">{greeting(today)}. What do you want done?</h2>
+              <h2 id="home-goal-title">
+                {greeting(today)}.{mayEdit() && ' What do you want done?'}
+              </h2>
             </div>
             <ul className="home-pulse" aria-label="Right now">
               {pulse.map((item) => (
@@ -926,73 +967,83 @@ export function HomeView(): React.JSX.Element {
               ))}
             </ul>
           </div>
-          <form
-            className="home-goal"
-            onSubmit={(event) => {
-              event.preventDefault();
-              draft(goal);
-            }}
-          >
-            <label className="sr-only" htmlFor="home-goal">
-              Describe what you want done
-            </label>
-            <textarea
-              id="home-goal"
-              ref={goalInput}
-              className="textarea"
-              rows={2}
-              value={goal}
-              placeholder="Review my branch for regressions and suggest tests, or describe any other goal…"
-              onChange={(e) => {
-                setGoal(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
+          {mayEdit() && (
+            <>
+              <form
+                className="home-goal"
+                onSubmit={(event) => {
+                  event.preventDefault();
                   draft(goal);
-                }
-              }}
-            />
-            <div className="home-goal-actions">
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={goal.trim() === ''}
-              >
-                <Icon name="sparkle" size={15} /> Draft a workflow
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setTemplateQuery('');
-                  setTemplateDomain('all');
-                  setView('templates');
                 }}
               >
-                Browse templates
-              </button>
-              <span className="field-hint home-shortcut">
-                Draft with your own AI CLI (Ctrl/⌘ + Enter). Review before running.
-              </span>
-            </div>
-          </form>
-          <div className="home-examples" role="group" aria-label="Example goals">
-            <span className="field-hint">Try an example or describe your own idea</span>
-            {EXAMPLE_GOALS.map(([label, example]) => (
-              <button
-                key={example}
-                type="button"
-                className="filter-chip"
-                onClick={() => {
-                  setGoal(example);
-                  goalInput.current?.focus();
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+                <label className="sr-only" htmlFor="home-goal">
+                  Describe what you want done
+                </label>
+                <textarea
+                  id="home-goal"
+                  ref={goalInput}
+                  className="textarea"
+                  rows={2}
+                  value={goal}
+                  placeholder="Review my branch for regressions and suggest tests, or describe any other goal…"
+                  onChange={(e) => {
+                    setGoal(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                      e.preventDefault();
+                      draft(goal);
+                    }
+                  }}
+                />
+                <div className="home-goal-actions">
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={goal.trim() === ''}
+                  >
+                    <Icon name="sparkle" size={15} /> Draft a workflow
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setTemplateQuery('');
+                      setTemplateDomain('all');
+                      setView('templates');
+                    }}
+                  >
+                    Browse templates
+                  </button>
+                  <span className="field-hint home-shortcut">
+                    Draft with your own AI CLI (Ctrl/⌘ + Enter). Review before running.
+                  </span>
+                </div>
+                <SimilarStarts
+                  goal={goal}
+                  onOpenWorkflow={(id) => openWorkflow(id, false)}
+                />
+              </form>
+              <div className="home-examples" role="group" aria-label="Example goals">
+                <span className="field-hint">
+                  Try an example or describe your own idea
+                </span>
+                {EXAMPLE_GOALS.map(([label, example]) => (
+                  <button
+                    key={example}
+                    type="button"
+                    className="filter-chip"
+                    onClick={() => {
+                      setGoal(example);
+                      goalInput.current?.focus();
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </section>
 
         {runs.length > 0 && (
@@ -1087,11 +1138,15 @@ export function HomeView(): React.JSX.Element {
           </section>
         )}
 
-        <WhatsNew />
+        {mayEdit() && (
+          <>
+            {/* Read after the first screen closes, which marks it as seen. */}
+            {!firstResultOpen && <WhatsNew />}
+            <ForYou profile={personal} onDraft={draft} />
+          </>
+        )}
 
-        <ForYou onDraft={draft} />
-
-        {setupLeft > 0 && (
+        {mayEdit() && setupLeft > 0 && (
           <section className="home-card home-setup" aria-labelledby="home-setup-title">
             <div className="home-card-head">
               <h2 id="home-setup-title" className="section-title">
@@ -1127,6 +1182,23 @@ export function HomeView(): React.JSX.Element {
                 </li>
               ))}
             </ol>
+            {neverSetUp && (
+              <div className="home-setup-more">
+                <span className="field-hint">
+                  Optional: say what you work on and choose permissions, notifications and
+                  apps.
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setWizardOpen(true);
+                  }}
+                >
+                  Answer setup questions
+                </button>
+              </div>
+            )}
           </section>
         )}
 
@@ -1177,7 +1249,7 @@ export function HomeView(): React.JSX.Element {
                         ? 'Start a workflow below, or schedule one to run on its own.'
                         : next.kind === 'schedule'
                           ? `${next.name} starts ${formatRelative(next.at, now)}.`
-                          : `${next.name} checks GitHub ${formatRelative(next.at, now)}.`}
+                          : `${next.name} checks again ${formatRelative(next.at, now)}.`}
                     </p>
                   </div>
                 </div>
@@ -1469,16 +1541,18 @@ export function HomeView(): React.JSX.Element {
                   All workflows ({workflows.length}) <Icon name="arrowRight" size={14} />
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => {
-                  setPendingIntent({ kind: 'new' });
-                  setView('workflows');
-                }}
-              >
-                <Icon name="plus" size={14} /> New
-              </button>
+              {mayEdit() && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setPendingIntent({ kind: 'new' });
+                    setView('workflows');
+                  }}
+                >
+                  <Icon name="plus" size={14} /> New
+                </button>
+              )}
             </div>
           </div>
           {recentWorkflows.length === 0 ? (
@@ -1545,16 +1619,18 @@ export function HomeView(): React.JSX.Element {
                         <Icon name="arrowRight" size={13} />
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="btn home-workflow-run"
-                      aria-label={`Run ${workflow.name}`}
-                      onClick={() => {
-                        openWorkflow(workflow.id, true);
-                      }}
-                    >
-                      <Icon name="play" size={14} /> Run
-                    </button>
+                    {mayRun() && (
+                      <button
+                        type="button"
+                        className="btn home-workflow-run"
+                        aria-label={`Run ${workflow.name}`}
+                        onClick={() => {
+                          openWorkflow(workflow.id, true);
+                        }}
+                      >
+                        <Icon name="play" size={14} /> Run
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -1562,39 +1638,41 @@ export function HomeView(): React.JSX.Element {
           )}
         </section>
 
-        <section aria-labelledby="home-kinds-title">
-          <h2 id="home-kinds-title" className="section-title">
-            Start from a kind of work
-          </h2>
-          <div className="home-kinds">
-            {TEMPLATE_DOMAINS.filter((d) => d.id !== 'start').map((domain) => {
-              const count = builtinTemplates.filter(
-                (t) => templateDomain(t.category) === domain.id,
-              ).length;
-              return (
-                <button
-                  key={domain.id}
-                  type="button"
-                  className={`home-kind kind-${domain.id}`}
-                  onClick={() => {
-                    setTemplateQuery('');
-                    setTemplateDomain(domain.id);
-                    setView('templates');
-                  }}
-                >
-                  <span className="home-kind-icon" aria-hidden="true">
-                    <Icon name={DOMAIN_ICON[domain.id]} size={20} />
-                  </span>
-                  <span className="home-kind-label">{domain.label}</span>
-                  <span className="home-kind-blurb">{domain.blurb}</span>
-                  <span className="home-kind-count">
-                    {String(count)} template{count === 1 ? '' : 's'} →
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        {mayEdit() && (
+          <section aria-labelledby="home-kinds-title">
+            <h2 id="home-kinds-title" className="section-title">
+              Start from a kind of work
+            </h2>
+            <div className="home-kinds">
+              {TEMPLATE_DOMAINS.filter((d) => d.id !== 'start').map((domain) => {
+                const count = builtinTemplates.filter(
+                  (t) => templateDomain(t.category) === domain.id,
+                ).length;
+                return (
+                  <button
+                    key={domain.id}
+                    type="button"
+                    className={`home-kind kind-${domain.id}`}
+                    onClick={() => {
+                      setTemplateQuery('');
+                      setTemplateDomain(domain.id);
+                      setView('templates');
+                    }}
+                  >
+                    <span className="home-kind-icon" aria-hidden="true">
+                      <Icon name={DOMAIN_ICON[domain.id]} size={20} />
+                    </span>
+                    <span className="home-kind-label">{domain.label}</span>
+                    <span className="home-kind-blurb">{domain.blurb}</span>
+                    <span className="home-kind-count">
+                      {String(count)} template{count === 1 ? '' : 's'} →
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
     </>
   );

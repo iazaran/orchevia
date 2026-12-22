@@ -1,0 +1,153 @@
+import { renderPromptStrict, type AdapterKind, type AgentProfile } from './agents';
+import { listItems, type WorkflowLookup } from './nested';
+import { allowedRounds } from './questions';
+import { estimateRangeUsd } from './run-controls';
+import type { UsageSummary } from './usage';
+import type { NodeConfig, Workflow } from './workflow';
+
+/** Reported costs needed before a range says anything. */
+export const MIN_COST_SAMPLES = 3;
+
+const visitsOf = (config: NodeConfig): number =>
+  Math.min(Math.max(config.maxVisits ?? 1, 1), 100);
+
+/** The most AI attempts one step can make: each visit may retry, and each
+ * round of questions is one more attempt. */
+export function stepAttempts(config: NodeConfig): number {
+  const visits = visitsOf(config);
+  const tries = Math.max(config.retry?.maxAttempts ?? 1, 1);
+  const rounds =
+    config.askQuestions === true ? allowedRounds(config.maxQuestionRounds) : 0;
+  return visits * tries * (1 + rounds);
+}
+
+/** AI steps of one workflow that share a model, so earlier costs of one say
+ * something of all. */
+export interface AttemptGroup {
+  workflowId: string;
+  attempts: number;
+  /** Absent when the step has no named model to compare with. */
+  model?: { adapter: AdapterKind; name: string };
+}
+
+export interface AttemptCount {
+  groups: AttemptGroup[];
+  /** Steps run other workflows, and their AI steps are counted. */
+  below: boolean;
+  /** A list whose items only the run knows: it counts as one item here. */
+  openList: boolean;
+}
+
+/** The items a step goes through, or null when only the run knows. */
+function itemCount(config: NodeConfig, vars: Record<string, string>): number | null {
+  if (config.forEach === undefined) return 1;
+  const text = renderPromptStrict(config.forEach, vars);
+  if ('error' in text || text.rendered.trim() === '') return null;
+  const list = listItems(text.rendered);
+  return 'error' in list ? null : list.items.length;
+}
+
+/**
+ * Every AI attempt a run can make, with those of the workflows that its steps
+ * run. `inputs` are the values the person gave so far: a list that comes from
+ * one of them has a known length. A workflow below also uses the defaults of its
+ * own inputs, as in a run; the ones of `workflow` can still change.
+ */
+export function countAttempts(
+  workflow: Workflow,
+  profiles: readonly AgentProfile[],
+  find: WorkflowLookup,
+  inputs: Readonly<Record<string, string>> = {},
+): AttemptCount {
+  const groups = new Map<string, AttemptGroup>();
+  const count: AttemptCount = { groups: [], below: false, openList: false };
+  const add = (
+    current: Workflow,
+    /** A value that only the run knows is null. */
+    given: ReadonlyMap<string, string | null>,
+    times: number,
+    above: readonly string[],
+  ): void => {
+    const vars: Record<string, string> = { 'workflow.name': current.name };
+    for (const [name, value] of given)
+      if (value !== null && value.trim() !== '') vars[`input.${name}`] = value;
+    for (const { type, config } of current.nodes) {
+      if (type === 'agent') {
+        const profile = profiles.find((p) => p.id === config.agentProfileId);
+        const name = profile?.model?.trim() ?? '';
+        const known =
+          profile !== undefined && profile.adapter !== 'custom' && name !== '';
+        const key = JSON.stringify([current.id, known ? [profile.adapter, name] : null]);
+        const group = groups.get(key) ?? {
+          workflowId: current.id,
+          attempts: 0,
+          ...(known ? { model: { adapter: profile.adapter, name } } : {}),
+        };
+        group.attempts += times * stepAttempts(config);
+        groups.set(key, group);
+      }
+      if (type !== 'workflow') continue;
+      const id = (config.workflowId ?? '').trim();
+      const target = find(id);
+      if (target === undefined || above.includes(id)) continue;
+      const items = itemCount(config, vars);
+      const values = new Map<string, string | null>();
+      for (const input of target.inputs ?? [])
+        if (input.default !== undefined) values.set(input.name, input.default);
+      for (const [name, template] of Object.entries(config.workflowInputs ?? {})) {
+        // An empty field leaves the default, as in a run.
+        if (template.trim() === '') continue;
+        const value = renderPromptStrict(template, vars);
+        values.set(name, 'error' in value ? null : value.rendered);
+      }
+      const before = groups.size;
+      const attempts = [...groups.values()].reduce((sum, g) => sum + g.attempts, 0);
+      add(target, values, times * visitsOf(config) * (items ?? 1), [...above, id]);
+      const added = [...groups.values()].reduce((sum, g) => sum + g.attempts, 0);
+      // A workflow without AI steps changes nothing about the number.
+      if (groups.size === before && added === attempts) continue;
+      count.below = true;
+      if (items === null) count.openList = true;
+    }
+  };
+  add(workflow, new Map(Object.entries(inputs)), 1, [workflow.id]);
+  count.groups = [...groups.values()].filter((group) => group.attempts > 0);
+  return count;
+}
+
+export type CostRange = NonNullable<ReturnType<typeof estimateRangeUsd>>;
+
+/** What earlier attempts of this workflow on one model cost, when enough did. */
+export function rangeOf(
+  summary: UsageSummary,
+  model: NonNullable<AttemptGroup['model']>,
+): CostRange | undefined {
+  const [row] = summary.byModel;
+  return summary.byModel.length === 1 &&
+    row?.model === model.name &&
+    row.adapter === model.adapter
+    ? estimateRangeUsd(summary.recentAttemptUsd, MIN_COST_SAMPLES)
+    : undefined;
+}
+
+/** The cost of `limit` attempts: the cheapest ones for the low end, the most
+ * expensive ones for the high end. */
+export function costOf(
+  groups: readonly { attempts: number; range: CostRange }[],
+  limit: number,
+): { low: number; high: number } {
+  const sum = (end: 'low' | 'high'): number => {
+    let left = limit;
+    let total = 0;
+    const order = [...groups].sort((a, b) =>
+      end === 'low' ? a.range.low - b.range.low : b.range.high - a.range.high,
+    );
+    for (const { attempts, range } of order) {
+      const used = Math.min(attempts, left);
+      total += used * range[end];
+      left -= used;
+    }
+    return total;
+  };
+  return { low: sum('low'), high: sum('high') };
+}

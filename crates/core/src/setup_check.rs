@@ -146,6 +146,11 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
         skipped_after(&mut items, &later, "Needs the CLI first.");
         return items;
     };
+    if let Some(problem) = crate::tools::wrong_program(&exe) {
+        items.push(item("installed", INSTALLED, CheckStatus::Failed, problem));
+        skipped_after(&mut items, &later, "Needs the CLI first.");
+        return items;
+    }
     let version = crate::tools::probe_version(&path, &["--version".to_string()]);
     items.push(item(
         "installed",
@@ -515,10 +520,10 @@ impl Drop for ProbeDir {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use crate::process::test_support::PermissionsExt;
 
     fn stub(dir: &Path, body: &str) -> String {
         let cli = dir.join("stub-cli");
@@ -690,7 +695,7 @@ token=$(cat orchevia-setup-check.txt)
 printf '{{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000002"}}\n'
 printf '{{"type":"item.completed","item":{{"type":"agent_message","text":"%s"}}}}\n' "$token"
 printf '{{"type":"turn.completed","usage":{{"input_tokens":3,"output_tokens":1}}}}\n'"#,
-                args.display()
+                crate::process::test_support::in_script(&args)
             ),
         );
         let report = check_agent_setup(&profile(

@@ -1,6 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { __setMockBackendForTests } from '../lib/backend';
+import { __setMockBackendForTests, getBackend } from '../lib/backend';
+import {
+  EMPTY_PROFILE,
+  PERSONAL_SETTING,
+  serializePersonalProfile,
+} from '../lib/personal';
 import { builtinTemplates } from '../lib/templates';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { localDayStart } from '../lib/dashboard';
@@ -72,16 +77,60 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   expect(useAppStore.getState().view).toBe('templates');
 });
 
-it('takes a new user straight to the account-free First Workflow template', () => {
+it('shows what is already there for a goal before an AI drafts something new', () => {
   seed();
-  useAppStore.setState({ runs: [] });
+  render(<HomeView />);
+  const goal = screen.getByLabelText('Describe what you want done');
+  expect(screen.queryByText('Already there:')).toBeNull();
+  fireEvent.change(goal, {
+    target: { value: 'Turn my meeting notes into a list of actions' },
+  });
+  expect(screen.getByText('Already there:')).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Template: Meeting Notes to Actions' }),
+  );
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'templates',
+    templateDomain: 'all',
+    templateQuery: 'Meeting Notes to Actions',
+  });
+});
+
+it('offers a person who has not opened setup a sample and the setup questions', async () => {
+  seed();
+  useAppStore.setState({ runs: [], firstResultOpen: false, wizardOpen: false });
   render(<HomeView />);
   const setup = screen.getByRole('region', { name: /Get set up/ });
-  fireEvent.click(within(setup).getByRole('button', { name: 'Try First Workflow' }));
-  expect(useAppStore.getState().templateDomain).toBe('start');
-  expect(useAppStore.getState().templateQuery).toBe('First Workflow');
-  expect(useAppStore.getState().view).toBe('templates');
+  fireEvent.click(await within(setup).findByRole('button', { name: 'Run a sample' }));
+  expect(useAppStore.getState().firstResultOpen).toBe(true);
+  fireEvent.click(within(setup).getByRole('button', { name: 'Answer setup questions' }));
+  expect(useAppStore.getState().wizardOpen).toBe(true);
+  useAppStore.setState({ firstResultOpen: false, wizardOpen: false });
 });
+
+it.each([
+  // Skipping setup saves empty answers too.
+  [PERSONAL_SETTING, serializePersonalProfile(EMPTY_PROFILE)],
+  // Versions before 0.6.0 saved only that setup was finished.
+  ['onboarding.completed', '1'],
+])(
+  'takes a person who went through setup to the First Workflow (%s)',
+  async (...saved) => {
+    seed();
+    await getBackend().setSetting(...saved);
+    useAppStore.setState({ runs: [] });
+    render(<HomeView />);
+    await screen.findByRole('region', { name: 'Make Orchevia yours' });
+    const setup = screen.getByRole('region', { name: /Get set up/ });
+    expect(
+      within(setup).queryByRole('button', { name: 'Answer setup questions' }),
+    ).toBeNull();
+    fireEvent.click(within(setup).getByRole('button', { name: 'Try First Workflow' }));
+    expect(useAppStore.getState().templateDomain).toBe('start');
+    expect(useAppStore.getState().templateQuery).toBe('First Workflow');
+    expect(useAppStore.getState().view).toBe('templates');
+  },
+);
 
 it('lists what needs you, the setup left and recent work', () => {
   seed();
@@ -606,4 +655,17 @@ it('finds older active runs and distinguishes repeated runs by start time in the
   const entries = screen.getAllByRole('option', { name: /Weekly report · succeeded/ });
   expect(entries.length).toBeGreaterThan(1);
   expect(entries[0]?.textContent).not.toBe(entries[1]?.textContent);
+});
+
+it('names a run of a workflow file by the workflow in the file', () => {
+  seed();
+  const run = {
+    ...useAppStore.getState().runs[0]!,
+    workflowId: 'file-1',
+    execution: { options: {}, file: { name: 'Team check', path: '/r/team.json' } },
+  };
+  useAppStore.setState({ runs: [run] });
+  render(<HomeView />);
+  expect(screen.getAllByText(/Team check/).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/file-1/)).toBeNull();
 });

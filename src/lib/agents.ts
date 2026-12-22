@@ -14,6 +14,7 @@ import {
   type CliModel,
   type Workflow,
 } from './workflow';
+import type { System } from './system';
 import { uniqueName } from './unique-name';
 import { validateToolRules } from './permissions';
 import { isQuestionRow } from './questions';
@@ -114,8 +115,39 @@ export const AGENT_INSTALL: Record<Exclude<AdapterKind, 'custom'>, string> = {
   muse: 'curl -fsSL https://dev.meta.ai/install.sh | bash',
   antigravity: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
   gemini: 'npm install -g @google/gemini-cli',
-  opencode: 'npm install -g opencode-ai',
+  opencode: 'npm install -g @opencode/cli',
 };
+
+/** The same on Windows, where the vendor documents another way (Dec 2026). */
+const WINDOWS_INSTALL: Partial<typeof AGENT_INSTALL> = {
+  claude: 'irm https://claude.ai/install.ps1 | iex',
+  muse: 'Muse Code does not work with Orchevia on Windows yet: it cannot take a prompt of several lines there.',
+  antigravity: 'irm https://antigravity.google/cli/install.ps1 | iex',
+  opencode:
+    'Download the program for Windows from opencode.ai/docs and add its folder to your PATH.',
+};
+
+/** `system` is the one of the computer that runs the workflows, or `null` while
+ * a paired browser does not know it. */
+export function agentInstall(
+  adapter: Exclude<AdapterKind, 'custom'>,
+  system: System | null,
+): string {
+  const windows = WINDOWS_INSTALL[adapter];
+  if (windows === undefined) return AGENT_INSTALL[adapter];
+  if (system === null)
+    return `Follow the instructions on the site of ${ADAPTERS[adapter].name}.`;
+  return system === 'windows' ? windows : AGENT_INSTALL[adapter];
+}
+
+/** A command for another shell is no help on Windows, and vendors differ. */
+export function presetInstall(preset: CustomCliPreset, system: System | null): string {
+  if (!/^curl /.test(preset.install)) return preset.install;
+  if (system === null) return `Follow the instructions on the site of ${preset.name}.`;
+  return system === 'windows'
+    ? `Follow the Windows instructions on the site of ${preset.name}.`
+    : preset.install;
+}
 
 /**
  * More AI CLIs that run through the Custom CLI contract (extra arguments,
@@ -154,7 +186,7 @@ export function profilePreset(profile: AgentProfile): CustomCliPreset | undefine
 }
 
 export function installIsCommand(install: string): boolean {
-  return /^(?:npm|curl|python|uv) /.test(install);
+  return /^(?:npm|curl|python|uv|irm) /.test(install);
 }
 export const CLI_PRESET_TOOL_PREFIX = 'cli-';
 
@@ -530,8 +562,8 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
     'sonnet',
     'haiku',
     'fable',
-    'claude-opus-5-5',
-    'claude-sonnet-5-5',
+    'claude-opus-5-6',
+    'claude-sonnet-5-6',
     'claude-haiku-5-5',
     'claude-fable-5-2',
   ],
@@ -543,7 +575,7 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
     'gpt-6.1-terra',
     'gpt-6-luna',
   ],
-  muse: [],
+  muse: ['muse-spark-1.3', 'muse-spark-1.2', 'muse-wonder-1.0'],
   antigravity: [
     'gemini-4-neon-xhigh',
     'gemini-4-hydrogen-medium',
@@ -555,13 +587,13 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
     'flash',
     'flash-lite',
     'gemini-3.1-pro-preview',
-    'gemini-3.5-flash',
+    'gemini-3.8-flash',
   ],
   opencode: [
-    'anthropic/claude-sonnet-5-5',
-    'anthropic/claude-opus-5-5',
+    'anthropic/claude-sonnet-5-6',
+    'anthropic/claude-opus-5-6',
     'openai/gpt-6.2-sol',
-    'ollama/gemma3:4b',
+    'ollama/gemma4:e4b',
   ],
   custom: [],
 };

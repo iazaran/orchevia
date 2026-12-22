@@ -7,6 +7,7 @@ import type {
 } from './workflow';
 import type { FeedbackState } from './feedback';
 import type { RunMemory } from './run-memory';
+import type { ChildPause, NestedOrigin } from './nested';
 import { openQuestions } from './questions';
 import {
   classifyEdgeLabel,
@@ -73,10 +74,48 @@ export interface RunExecution {
   feedback?: FeedbackState;
   /** The workspace folder recorded when the run started (v0.4.0). */
   workspace?: string;
+  /** The run's own Git worktree, when the workflow asks for one (v1.1.0). */
+  worktree?: RunWorktree;
   /** The memory this run continues, as it read when the run started. */
   memory?: RunMemory;
   /** Paused because AI steps wait for the person's answers (v0.5.3). */
   questionsPause?: QuestionsPause;
+  /** The step of another run that started this one (v1.1.0). */
+  nested?: NestedOrigin;
+  /** Paused because a run that a step started waits for the person (v1.1.0). */
+  childPause?: ChildPause;
+  /** The file this run was started from, when its workflow is not saved in Orchevia. */
+  file?: RunFile;
+}
+/** Mirrors `RunFile`. */
+export interface RunFile {
+  /** The name of the workflow in it. */
+  name: string;
+  path: string;
+}
+/** Mirrors `RunWorktree` in `crates/core/src/worktree.rs`. */
+export interface RunWorktree {
+  /** The repository the worktree belongs to. */
+  repo?: string;
+  /** The folder the run works in. Absent when it uses the project folder. */
+  path?: string;
+  /** The run it was made for. */
+  owner?: string;
+  created?: boolean;
+  /** It is the folder of the run that started this one, which cleans it up. */
+  shared?: boolean;
+  /** Why this run works in the project folder itself. */
+  note?: string;
+  /** Why the folder stayed after the run. */
+  kept?: string;
+  removed?: { at: string; branch?: string; commit?: string };
+}
+/** Mirrors `WorktreeRemoval`. */
+export interface WorktreeRemoval {
+  removed: boolean;
+  reason?: string;
+  /** Only these ignored files are in the way. */
+  ignored?: string[];
 }
 /** Mirrors `QuestionsPause`. */
 export interface QuestionsPause {
@@ -96,7 +135,7 @@ export interface RecoveryPlan {
   nodes: RecoveryNode[];
 }
 export const isEffectful = (kind: NodeKind): boolean =>
-  ['command', 'agent', 'git', 'github', 'ticket', 'mcp'].includes(kind);
+  ['command', 'agent', 'git', 'github', 'ticket', 'mcp', 'workflow'].includes(kind);
 
 export function validateRunOptions(workflow: Workflow, options: RunOptions): void {
   const raw: unknown = options;
@@ -223,6 +262,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
             'agentDigest',
             'correction',
             'feedbackCheck',
+            'nested',
           ].includes(key),
         )
       )
@@ -272,7 +312,7 @@ export function countAgentAttempts(workflow: Workflow, rows: StoredNodeResult[])
   const agentIds = new Set(
     workflow.nodes.filter((n) => n.type === 'agent').map((n) => n.id),
   );
-  return rows.filter((row) => agentIds.has(row.nodeId) && isNewExecution(row)).length;
+  return rows.filter((row) => agentIds.has(row.nodeId) && isDispatchedRecord(row)).length;
 }
 
 /** Statuses of a row that dispatched a CLI process (`is_dispatched_record`). */
@@ -287,7 +327,7 @@ export const DISPATCHED_STATUSES = [
 ];
 
 /** Mirrors `is_dispatched_record`: guard, skip and preflight rows never count. */
-function isNewExecution(row: StoredNodeResult): boolean {
+export function isDispatchedRecord(row: StoredNodeResult): boolean {
   const data = resultMetadata(row);
   return (
     DISPATCHED_STATUSES.includes(row.status) &&

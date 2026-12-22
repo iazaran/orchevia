@@ -13,6 +13,10 @@ import type { AppAbilities } from './abilities';
 import { profileGrants } from './permissions';
 import { matchingApps, type GenerationPreview } from './generation';
 import type { McpServerConfig } from './integrations';
+import { clauseOp } from './conditions';
+import { exerciseRoutes, type ExampleRoute } from './example-routes';
+import type { WorkflowLookup } from './nested';
+import { isFullPath } from './paths';
 import {
   classifyEdgeLabel,
   commandArgv,
@@ -22,6 +26,7 @@ import {
   isPublicationStep,
   validateWorkflowLocal,
   type ToolStatus,
+  type Workflow,
   type WorkflowNode,
 } from './workflow';
 
@@ -42,6 +47,8 @@ export interface DraftReview {
   details: string[];
   risks: string[];
   publishes: string[];
+  /** Example runs worked out with sample answers. */
+  routes: ExampleRoute[];
 }
 
 const label = (node: WorkflowNode): string => node.label?.trim() || node.id;
@@ -111,6 +118,48 @@ function inspectText(node: WorkflowNode): {
   return { reads, writes, checks, text };
 }
 
+/**
+ * Whether a step publishes, as far as its settings show. One that runs a
+ * workflow does so when a step in there does; an unknown workflow may.
+ */
+function publishes(
+  node: WorkflowNode,
+  find: WorkflowLookup,
+  seen = new Set<string>(),
+): boolean {
+  const c = node.config;
+  if (node.type === 'workflow' && c.publishes === undefined) {
+    const target = find(c.workflowId ?? '');
+    if (target === undefined) return true;
+    if (seen.has(target.id)) return false;
+    seen.add(target.id);
+    return target.nodes.some((below) => publishes(below, find, seen));
+  }
+  return (
+    isPublicationStep(node) ||
+    (node.type === 'command' && commandPublishes(c.executable ?? '', c.args ?? [])) ||
+    (node.type === 'mcp' &&
+      /(?:^|[^a-z0-9])(?:publish|upload|deploy|push|post[._-]?comment|send[._-]?email|create[._-]?pr|send[._-]?message)(?:$|[^a-z0-9])/i.test(
+        c.mcpTool ?? '',
+      ))
+  );
+}
+
+/** Whether a workflow, or one that it runs, waits for a person. */
+function needsPerson(
+  workflow: Workflow,
+  find: WorkflowLookup,
+  seen = new Set<string>(),
+): boolean {
+  if (seen.has(workflow.id)) return false;
+  seen.add(workflow.id);
+  return workflow.nodes.some(({ type, config }) => {
+    if (type === 'approval' || config.askQuestions) return true;
+    const below = type === 'workflow' ? find(config.workflowId ?? '') : undefined;
+    return below !== undefined && needsPerson(below, find, seen);
+  });
+}
+
 /** Advisory analysis of the currently bound proposal. Native validation and
  * run-time checks still apply. A join runs when ANY incoming edge is taken
  * once the rest settle. Explore both possible condition results, bound loops,
@@ -123,6 +172,7 @@ export function reviewDraft(
   permissionDefault: AppPermissionDefault | null,
   abilities: AppAbilities,
   checkedExecutables: ToolStatus[] = [],
+  find: WorkflowLookup = () => undefined,
 ): DraftReview {
   const wf = preview.workflow;
   const risks = new Set<string>();
@@ -183,7 +233,7 @@ export function reviewDraft(
     if (issue.severity === 'error') risks.add(issue.message);
   const fileKey = (r: DraftResource): string =>
     JSON.stringify([
-      r.name.startsWith('/') ? '' : (r.directory ?? ''),
+      isFullPath(r.name) ? '' : (r.directory ?? ''),
       r.name.replace(/^\.\//, ''),
     ]);
   for (const node of wf.nodes) {
@@ -201,22 +251,40 @@ export function reviewDraft(
           ? undefined
           : (c.workingDir ?? wf.defaults?.repoDir);
     const directory = dir ? { directory: dir } : {};
-    if (
-      isPublicationStep(node) ||
-      hint?.publishes ||
-      (node.type === 'command' && commandPublishes(c.executable ?? '', c.args ?? [])) ||
-      (node.type === 'mcp' &&
-        /(?:^|[^a-z0-9])(?:publish|upload|deploy|push|post[._-]?comment|send[._-]?email|create[._-]?pr|send[._-]?message)(?:$|[^a-z0-9])/i.test(
-          c.mcpTool ?? '',
-        ))
-    )
-      publishers.add(node);
+    const below = node.type === 'workflow' ? find(c.workflowId ?? '') : undefined;
+    if (publishes(node, find) || hint?.publishes) publishers.add(node);
     if (
       node.type === 'agent' &&
       profile?.workingDirMode === 'inherit' &&
       (reads.size || hint?.requiresFiles?.length)
     )
       risks.add(step + ' inherits an unknown folder. Verify file locations.');
+    for (const clause of c.condition?.clauses ?? []) {
+      const source = nodes.get(
+        /^node\.([^.]+)(?:\.output)?$/.exec(clause.left)?.[1] ?? '',
+      );
+      const strict = clauseOp(clause) === 'verdictIs';
+      const list = source?.config.forEach !== undefined;
+      if (strict && list)
+        risks.add(
+          step +
+            ' expects PASS or FAIL, but ' +
+            label(source) +
+            ' gives a list of results. This check always fails.',
+        );
+      if (
+        !strict &&
+        !list &&
+        (source?.type === 'agent' || source?.type === 'workflow') &&
+        /^(?:PASS|FAIL)$/i.test(clause.right.trim())
+      )
+        risks.add(
+          step +
+            ' looks for ' +
+            clause.right.trim() +
+            ' in free text. Choose “is exactly PASS or FAIL” so an unclear reply stops the run.',
+        );
+    }
     if (node.type === 'approval' || c.askQuestions)
       risks.add(step + ' needs a person to respond.');
     const commands = new Set(hint?.requiresCommands ?? []);
@@ -231,6 +299,19 @@ export function reviewDraft(
       risks.add(step + ' uses a custom CLI. Verify the required tools and access.');
     if (node.type === 'git') commands.add('git');
     if (node.type === 'github') commands.add('gh');
+    if (node.type === 'workflow')
+      risks.add(
+        c.workflowId === undefined
+          ? step + ' runs a workflow you choose on the canvas.'
+          : below === undefined
+            ? step + ' runs a workflow that is not saved here.'
+            : step +
+              ' runs “' +
+              below.name +
+              '”. The files and tools it needs are not checked here.',
+      );
+    if (below && needsPerson(below, find))
+      risks.add(step + ' runs “' + below.name + '”, which needs a person to respond.');
     if (node.type === 'ticket' || node.type === 'mcp') {
       const app = matchingApps(node, preview, servers).find(
         (s) => s.id === c.mcpServerId,
@@ -430,8 +511,19 @@ export function reviewDraft(
         details.add(label(node) + ' failure blocks ' + label(p) + '.');
     }
   }
+  const routes =
+    start === undefined || preview.blocking.length ? [] : exerciseRoutes(wf, publishers);
+  for (const route of routes) {
+    if (route.kind === 'works' && !route.reachesEnd && !route.cut)
+      risks.add('With every step working, the example run does not reach End.');
+    if (route.kind === 'unclear' && route.reachesEnd)
+      risks.add(
+        'A run can still reach End after a review that is not PASS or FAIL. Check its failure route.',
+      );
+  }
   return {
     resources,
+    routes,
     details: [...details],
     risks: [...risks],
     publishes: [...publishers].map(label),

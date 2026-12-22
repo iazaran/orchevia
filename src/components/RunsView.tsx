@@ -1,13 +1,19 @@
 import { WorkspaceLoader } from './WorkspaceLoader';
+import { NestedRuns, StartedBy } from './NestedRuns';
 import { RunTimeline } from './RunTimeline';
+import { heldBy, isNestedRun, nestedProgress, readableOutput } from '../lib/nested';
 import { unfinished } from '../lib/dashboard';
 import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
+import { runFoldersLeaving } from '../lib/leaving-folders';
+import { RunWorktree } from './RunWorktree';
+import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
 import { resultMetadata, type SpendPause, type UsagePause } from '../lib/run-controls';
 import { playbookField, successfulCommand } from '../lib/memory';
 import { NODE_KIND_META, type Workflow } from '../lib/workflow';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -15,7 +21,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
 import { isMarkdown } from '../lib/markdown';
 import { formatTime } from '../lib/time';
@@ -37,14 +43,17 @@ import {
   isBookkeeping,
   reportFields,
   rawReport,
+  reportMarkdown,
   reportPreview,
-  reportResult,
   resultSection,
   resultStepIds,
   runProgress,
+  runReport,
+  sharedReportText,
   stepCounts,
   stepLabel,
   stepStatusText,
+  waitsBelow,
 } from '../lib/run-report';
 import { digestOf, summarizeStep, type StepSummary } from '../lib/step-summary';
 import type { RunFeedback } from '../lib/feedback';
@@ -62,6 +71,7 @@ import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
 import { Notice, useNoticeMessage } from './Notice';
 import { RememberRunButton, RunMemoryChip } from './RememberRun';
+import { ShareReportDialog } from './SharedReports';
 import { PermissionDenials } from './PermissionDenials';
 import { permissionDeniedFrom } from '../lib/permissions';
 import { errorMessage } from '../lib/errors';
@@ -180,7 +190,9 @@ function RunFacts({
   const planCost = useRunPlanCost(run);
   // The same steps the progress bar counts (no Start or End, each step by its
   // latest result), so the header and the bar never disagree.
-  const progress = countingWorkflow ? runProgress(countingWorkflow, results) : null;
+  const progress = countingWorkflow
+    ? runProgress(countingWorkflow, results, run.status === 'paused')
+    : null;
   const counts =
     progress !== null
       ? {
@@ -224,6 +236,12 @@ function RunFacts({
           {counts.cancelled > 0 && <> · {String(counts.cancelled)} cancelled</>}
         </dd>
       </div>
+      {run.execution?.file !== undefined && (
+        <div>
+          <dt>Workflow file</dt>
+          <dd style={{ overflowWrap: 'anywhere' }}>{run.execution.file.path}</dd>
+        </div>
+      )}
       <div>
         <dt>Agent attempts</dt>
         <dd>
@@ -307,7 +325,7 @@ function RunProgressLine({
   workflow: Workflow;
   results: StoredNodeResult[];
 }): React.JSX.Element | null {
-  const progress = runProgress(workflow, results);
+  const progress = runProgress(workflow, results, run.status === 'paused');
   if (progress.total === 0) return null;
   const live = run.status === 'running' || run.status === 'paused';
   const parts = [
@@ -671,6 +689,7 @@ export function RunsView(): React.JSX.Element {
   const runs = useAppStore((s) => s.runs);
   const activeRunId = useAppStore((s) => s.activeRunId);
   const selectRun = useAppStore((s) => s.selectRun);
+  const openRunInRuns = useAppStore((s) => s.openRunInRuns);
   const runResults = useAppStore((s) => s.runResults);
   const resultStatus = useAppStore((s) =>
     s.activeRunId === null ? undefined : s.runResultStatus[s.activeRunId],
@@ -716,16 +735,66 @@ export function RunsView(): React.JSX.Element {
   const stale = (run: StoredRun): boolean => !runsCurrent && unfinished(run);
   const activeRun = runs.find((r) => r.id === activeRunId) ?? null;
   const [unavailable, setUnavailable] = useState<string | null>(null);
+  // An older run that is still loading: updates must not take its place.
+  const opening = useRef<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const opened = activeRun?.id;
+  useEffect(() => {
+    // A phone replaces the list with the run, and with it the focused row.
+    if (opened !== undefined && document.activeElement === document.body)
+      detailsRef.current?.focus({ preventScroll: true });
+  }, [opened]);
+  // A run below, or the one that started this one, whose link was followed. The
+  // details keep the keyboard then: the button that was pressed is gone there.
+  const followed = useRef<string | null>(null);
+  // Runs that were not there any more when their link was followed.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const openDetails = async (id: string): Promise<void> => {
+    const from = useAppStore.getState().activeRunId;
+    opening.current = id;
     try {
-      await selectRun(id);
+      // An older run from a search is not in the recent list yet.
+      if (runs.some((run) => run.id === id)) await selectRun(id);
+      else await openRunInRuns(id);
     } catch (err: unknown) {
-      if (mounted.current && useAppStore.getState().activeRunId === id) {
+      const active = (): string | null => useAppStore.getState().activeRunId;
+      if (active() === id) {
+        if (!mounted.current) return;
         setUnavailable(id);
         setActionError(errorMessage(err));
+        return;
       }
+      // It never opened, so the run it was opened from has to say why.
+      const missing = await getBackend()
+        .getRun(id)
+        .then(
+          (run) => run === null,
+          () => false,
+        );
+      if (!mounted.current || active() !== from || opening.current !== id) return;
+      setActionError(
+        missing
+          ? 'That run is not there any more. It may have been deleted.'
+          : errorMessage(err),
+      );
+      if (missing) setGone((ids) => new Set(ids).add(id));
+      if (followed.current === id) detailsRef.current?.focus({ preventScroll: true });
+      followed.current = null;
+    } finally {
+      if (opening.current === id) opening.current = null;
     }
   };
+  const openRelated = (id: string): void => {
+    followed.current = id;
+    void openDetails(id);
+  };
+  useEffect(() => {
+    if (followed.current !== null && followed.current === activeRunId)
+      detailsRef.current?.focus();
+    followed.current = null;
+  }, [activeRunId]);
+  const heldByRun = activeRun === null ? null : heldBy(activeRun);
   const detailsReady =
     activeRun !== null &&
     snapshot?.runId === activeRun.id &&
@@ -760,6 +829,13 @@ export function RunsView(): React.JSX.Element {
       ? pendingQuestions(results)
       : [];
   const questionsPaused = activeRun?.execution?.questionsPause !== undefined;
+  const approvalWaits =
+    activeRun?.status === 'paused' &&
+    activeRun.execution?.spendPause === undefined &&
+    activeRun.execution?.usagePause === undefined &&
+    activeRun.execution?.feedback?.pause === undefined &&
+    heldBy(activeRun) === null &&
+    !questionsPaused;
   const stepNumber = new Map(results.map((r, index) => [r.id, index + 1]));
   const runWorkflow = snapshot?.runId === activeRunId ? snapshot.workflow : null;
   const nodesById = useMemo(
@@ -897,6 +973,7 @@ export function RunsView(): React.JSX.Element {
           state.runResultStatus[selected] === status &&
           state.runResults[selected] !== undefined;
         if (options?.poll === true && settled) return;
+        if (opening.current !== null) return;
         await selectRun(selected);
       } catch (error: unknown) {
         if (
@@ -1037,6 +1114,7 @@ export function RunsView(): React.JSX.Element {
     </div>
   );
   const [reportOpen, setReportOpen] = useState(false);
+  const [sharing, setSharing] = useState<number | null>(null);
   // The run whose report was just copied.
   const [copiedReportRun, setCopiedReportRun] = useState<string | null>(null);
   const copiedReport = copiedReportRun !== null && copiedReportRun === activeRunId;
@@ -1170,6 +1248,7 @@ export function RunsView(): React.JSX.Element {
     savedNames[run.id] ??
     (run.id === activeRunId ? runWorkflow?.name : undefined) ??
     run.workflowId;
+  const search = useRunSearch(runs, runWorkflowName, connection);
 
   const elapsedSince = (iso: string): string => {
     const ms = now - new Date(iso).getTime();
@@ -1182,10 +1261,11 @@ export function RunsView(): React.JSX.Element {
     return `${String(h)}h ${String(m % 60)}m`;
   };
 
-  const removeRun = (runId: string): void => {
-    void confirmDialog({
+  const removeRun = async (runId: string): Promise<void> => {
+    const folders = await runFoldersLeaving(runId);
+    await confirmDialog({
       title: 'Delete this run?',
-      message: 'Its history and node results are removed. The workflow is kept.',
+      message: `Its history and node results are removed. The workflow is kept.${folders}`,
       confirmLabel: 'Delete',
       danger: true,
     }).then((ok) => {
@@ -1195,6 +1275,7 @@ export function RunsView(): React.JSX.Element {
         .then(() => {
           setMessage(null);
           if (runId === activeRunId) void selectRun(null);
+          search.refresh();
           return refreshRuns();
         })
         .catch((err: unknown) => {
@@ -1203,13 +1284,13 @@ export function RunsView(): React.JSX.Element {
     });
   };
 
-  const clearFinished = (): void => {
+  const clearFinished = async (): Promise<void> => {
+    const folders = await runFoldersLeaving(null);
     const activeStatus = runs.find((r) => r.id === activeRunId)?.status;
     const activeIsKept = activeStatus === 'running' || activeStatus === 'paused';
-    void confirmDialog({
+    await confirmDialog({
       title: 'Clear finished runs?',
-      message:
-        'Every finished run and its node results are removed. Running or paused runs are kept.',
+      message: `Every finished run and its node results are removed. Running or paused runs are kept.${folders}`,
       confirmLabel: 'Clear finished',
       danger: true,
     }).then((ok) => {
@@ -1225,6 +1306,7 @@ export function RunsView(): React.JSX.Element {
                 }.`,
           );
           if (!activeIsKept && activeRunId !== null) void selectRun(null);
+          search.refresh();
           return refreshRuns();
         })
         .catch((err: unknown) => {
@@ -1254,6 +1336,10 @@ export function RunsView(): React.JSX.Element {
           <SpendContinueDialog
             waiting={offline || holdActions}
             key={`${spendDecision.runId}-${String(spendDecision.pause.id)}`}
+            nested={
+              activeRun?.id === spendDecision.runId &&
+              activeRun.execution?.nested !== undefined
+            }
             runId={spendDecision.runId}
             pause={spendDecision.pause}
             onClose={() => setSpendDecision(null)}
@@ -1282,6 +1368,10 @@ export function RunsView(): React.JSX.Element {
           <UsageContinueDialog
             waiting={offline || holdActions}
             key={`${usageDecision.runId}-${String(usageDecision.pause.id)}`}
+            nested={
+              activeRun?.id === usageDecision.runId &&
+              activeRun.execution?.nested !== undefined
+            }
             runId={usageDecision.runId}
             pause={usageDecision.pause}
             onClose={() => setUsageDecision(null)}
@@ -1292,14 +1382,16 @@ export function RunsView(): React.JSX.Element {
         <h1>Runs</h1>
         <span className="topbar-sub">History of explicit workflow executions.</span>
         <div className="topbar-actions">
-          <button
-            className="btn btn-ghost danger-hover"
-            disabled={offline || runs.length === 0}
-            title="Delete every finished run (running or paused runs are kept)"
-            onClick={clearFinished}
-          >
-            Clear finished
-          </button>
+          {mayEdit() && (
+            <button
+              className="btn btn-ghost danger-hover"
+              disabled={offline || runs.length === 0}
+              title="Delete every finished run (running or paused runs are kept)"
+              onClick={() => void clearFinished()}
+            >
+              Clear finished
+            </button>
+          )}
           <button
             className="btn btn-ghost"
             title="Aggregated usage, your plans and estimated cost"
@@ -1307,12 +1399,18 @@ export function RunsView(): React.JSX.Element {
           >
             Usage & costs <span aria-hidden="true">→</span>
           </button>
-          <button className="btn" onClick={() => void refreshRunData()}>
+          <button
+            className="btn"
+            onClick={() => {
+              search.refresh();
+              void refreshRunData();
+            }}
+          >
             Refresh
           </button>
         </div>
       </div>
-      <div className="view runs-view">
+      <div className={`view runs-view${activeRun === null ? '' : ' one-run'}`}>
         {!runsCurrent ? (
           <p className="field-hint" role="status">
             {offline
@@ -1360,9 +1458,26 @@ export function RunsView(): React.JSX.Element {
             <p>Run a workflow from the Workflows tab to see history here.</p>
           </div>
         )}
+        {runs.length > 0 && <RunFilters search={search} workflows={workflows} />}
+        <button
+          className="btn btn-ghost runs-back"
+          onClick={() => {
+            void selectRun(null);
+            // The list is hidden on a phone until this change is on the page.
+            setTimeout(() => listRef.current?.focus());
+          }}
+        >
+          <span aria-hidden="true">←</span> All runs
+        </button>
         <div className="runs-layout">
-          <div className="run-list" role="region" aria-label="Run history" tabIndex={0}>
-            {runs.map((run) => (
+          <div
+            ref={listRef}
+            className="run-list"
+            role="region"
+            aria-label="Run history"
+            tabIndex={0}
+          >
+            {search.runs.map((run) => (
               <div key={run.id} className="run-row-wrap" style={{ position: 'relative' }}>
                 <button
                   className={`run-row${run.id === activeRunId ? ' selected' : ''}`}
@@ -1419,26 +1534,35 @@ export function RunsView(): React.JSX.Element {
                     </span>
                   </span>
                 </button>
-                <CloseButton
-                  variant="card"
-                  label={`Delete run '${run.id}'`}
-                  title={
-                    offline
-                      ? 'Reconnect before deleting a run'
-                      : run.status === 'running' || run.status === 'paused'
-                        ? `Cannot delete while ${run.status} — cancel first`
-                        : `Delete run '${run.id}'`
-                  }
-                  disabled={
-                    offline || run.status === 'running' || run.status === 'paused'
-                  }
-                  onClose={() => removeRun(run.id)}
-                />
+                {mayEdit() && (
+                  <CloseButton
+                    variant="card"
+                    label={`Delete run '${run.id}'`}
+                    title={
+                      offline
+                        ? 'Reconnect before deleting a run'
+                        : isNestedRun(run)
+                          ? 'It is deleted with the run that started it'
+                          : run.status === 'running' || run.status === 'paused'
+                            ? `Cannot delete while ${run.status} — cancel first`
+                            : `Delete run '${run.id}'`
+                    }
+                    disabled={
+                      offline ||
+                      isNestedRun(run) ||
+                      run.status === 'running' ||
+                      run.status === 'paused'
+                    }
+                    onClose={() => void removeRun(run.id)}
+                  />
+                )}
               </div>
             ))}
+            <RunSearchFooter search={search} />
           </div>
           <div
             key={activeRunId}
+            ref={detailsRef}
             className="run-details"
             role="region"
             aria-label="Run details"
@@ -1537,7 +1661,27 @@ export function RunsView(): React.JSX.Element {
                     state={activeRun.execution?.feedback}
                     live={activeRun.status === 'running' || activeRun.status === 'paused'}
                   />
+                  <RunWorktree
+                    run={activeRun}
+                    onMessage={setMessage}
+                    onChanged={() => {
+                      void refreshRuns();
+                    }}
+                  />
                   <p className="field-hint run-header-id">{activeRun.id}</p>
+                  {activeRun.execution?.nested && (
+                    <StartedBy
+                      key={activeRun.id}
+                      origin={activeRun.execution.nested}
+                      onOpen={openRelated}
+                    />
+                  )}
+                  {heldByRun !== null && (
+                    <p className="field-hint" role="status">
+                      This run waits for a run it started. Decide or answer there, and
+                      this one goes on.
+                    </p>
+                  )}
                   {activeRun.execution?.options.dryRun && (
                     <p className="field-hint">
                       Simulated test — developer CLIs and integrations were not executed.
@@ -1551,7 +1695,7 @@ export function RunsView(): React.JSX.Element {
                   )}
                 </header>
                 <div id="run-questions" tabIndex={-1}>
-                  {waitingQuestions.map((pending) => {
+                  {(mayRun() ? waitingQuestions : []).map((pending) => {
                     const step = nodesById.get(pending.nodeId);
                     return (
                       <QuestionsPanel
@@ -1577,20 +1721,25 @@ export function RunsView(): React.JSX.Element {
                     );
                   })}
                 </div>
+                {/* The question belongs next to its answer, not only in the step below. */}
+                {approvalWaits && !!pendingApproval?.error && (
+                  <p className="approval-question">{pendingApproval.error}</p>
+                )}
                 <div id="run-actions" tabIndex={-1} className="run-actions">
-                  {(activeRun.status === 'running' || activeRun.status === 'paused') && (
-                    <button
-                      className="btn"
-                      disabled={
-                        pendingRuns.includes(`cancel:${activeRun.id}`) ||
-                        (activeRun.status === 'paused' &&
-                          pendingRuns.includes(`decision:${activeRun.id}`))
-                      }
-                      onClick={() => void cancel(activeRun.id)}
-                    >
-                      Cancel run
-                    </button>
-                  )}
+                  {mayRun() &&
+                    (activeRun.status === 'running' || activeRun.status === 'paused') && (
+                      <button
+                        className="btn"
+                        disabled={
+                          pendingRuns.includes(`cancel:${activeRun.id}`) ||
+                          (activeRun.status === 'paused' &&
+                            pendingRuns.includes(`decision:${activeRun.id}`))
+                        }
+                        onClick={() => void cancel(activeRun.id)}
+                      >
+                        Cancel run
+                      </button>
+                    )}
                   <button
                     className="btn btn-ghost"
                     onClick={() => {
@@ -1601,29 +1750,49 @@ export function RunsView(): React.JSX.Element {
                   >
                     Show on canvas
                   </button>
-                  {activeRun.status === 'failed' && (
-                    <button className="btn" onClick={() => setRecoveryId(activeRun.id)}>
-                      Recover failed run
-                    </button>
-                  )}
-                  <RememberRunButton
-                    run={activeRun}
-                    onMessage={(text, variant) => {
-                      setMessage(text, variant);
-                    }}
-                  />
-                  {activeRun.status === 'paused' && activeRun.execution?.spendPause && (
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => {
-                        const pause = activeRun.execution?.spendPause;
-                        if (pause) setSpendDecision({ runId: activeRun.id, pause });
+                  {activeRun.execution?.childPause !== undefined &&
+                    activeRun.status === 'paused' && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const below = activeRun.execution?.childPause?.runId;
+                          if (below !== undefined) openRelated(below);
+                        }}
+                      >
+                        Open the waiting run
+                      </button>
+                    )}
+                  {/* The run that started it is the one to recover. */}
+                  {mayRun() &&
+                    activeRun.status === 'failed' &&
+                    !isNestedRun(activeRun) && (
+                      <button className="btn" onClick={() => setRecoveryId(activeRun.id)}>
+                        Recover failed run
+                      </button>
+                    )}
+                  {mayEdit() && (
+                    <RememberRunButton
+                      run={activeRun}
+                      onMessage={(text, variant) => {
+                        setMessage(text, variant);
                       }}
-                    >
-                      Review spend pause
-                    </button>
+                    />
                   )}
-                  {activeRun.status === 'paused' &&
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
+                    activeRun.execution?.spendPause && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const pause = activeRun.execution?.spendPause;
+                          if (pause) setSpendDecision({ runId: activeRun.id, pause });
+                        }}
+                      >
+                        Review spend pause
+                      </button>
+                    )}
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
                     activeRun.execution?.feedback?.pause && (
                       <button
                         className="btn btn-primary"
@@ -1632,18 +1801,20 @@ export function RunsView(): React.JSX.Element {
                         Review feedback pause
                       </button>
                     )}
-                  {activeRun.status === 'paused' && activeRun.execution?.usagePause && (
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => {
-                        const pause = activeRun.execution?.usagePause;
-                        if (pause) setUsageDecision({ runId: activeRun.id, pause });
-                      }}
-                    >
-                      Review usage pause
-                    </button>
-                  )}
-                  {activeRun.status === 'paused' && questionsPaused && (
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
+                    activeRun.execution?.usagePause && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const pause = activeRun.execution?.usagePause;
+                          if (pause) setUsageDecision({ runId: activeRun.id, pause });
+                        }}
+                      >
+                        Review usage pause
+                      </button>
+                    )}
+                  {mayRun() && activeRun.status === 'paused' && questionsPaused && (
                     <button
                       className="btn btn-primary"
                       disabled={waitingQuestions.length === 0}
@@ -1660,39 +1831,37 @@ export function RunsView(): React.JSX.Element {
                       Answer questions
                     </button>
                   )}
-                  {activeRun.status === 'paused' &&
-                    activeRun.execution?.spendPause === undefined &&
-                    activeRun.execution?.usagePause === undefined &&
-                    activeRun.execution?.feedback?.pause === undefined &&
-                    !questionsPaused && (
-                      <>
-                        <button
-                          className="btn btn-primary"
-                          disabled={
-                            pendingApproval === undefined ||
-                            pendingRuns.includes(`decision:${activeRun.id}`)
-                          }
-                          onClick={() => void approve(activeRun.id, true)}
-                        >
-                          Approve & continue
-                        </button>
-                        <button
-                          className="btn btn-danger"
-                          disabled={
-                            pendingApproval === undefined ||
-                            pendingRuns.includes(`decision:${activeRun.id}`)
-                          }
-                          onClick={() => void approve(activeRun.id, false)}
-                        >
-                          Reject
-                        </button>
-                      </>
-                    )}
+                  {mayRun() && approvalWaits && (
+                    <>
+                      <button
+                        className="btn btn-primary"
+                        disabled={
+                          pendingApproval === undefined ||
+                          pendingRuns.includes(`decision:${activeRun.id}`)
+                        }
+                        onClick={() => void approve(activeRun.id, true)}
+                      >
+                        Approve & continue
+                      </button>
+                      <button
+                        className="btn btn-danger"
+                        disabled={
+                          pendingApproval === undefined ||
+                          pendingRuns.includes(`decision:${activeRun.id}`)
+                        }
+                        onClick={() => void approve(activeRun.id, false)}
+                      >
+                        Reject
+                      </button>
+                    </>
+                  )}
                 </div>
-                {activeRun.status === 'paused' &&
+                {mayRun() &&
+                  activeRun.status === 'paused' &&
                   activeRun.execution?.spendPause === undefined &&
                   activeRun.execution?.usagePause === undefined &&
                   activeRun.execution?.feedback?.pause === undefined &&
+                  heldByRun === null &&
                   !questionsPaused && (
                     <div className="field" style={{ maxWidth: 560 }}>
                       <label className="field-label" htmlFor="approve-note">
@@ -1712,7 +1881,13 @@ export function RunsView(): React.JSX.Element {
                   )}
                 {(() => {
                   if (!finished || updatingFinalSteps) return null;
-                  const report = reportResult(runWorkflow, results);
+                  const dryRun = activeRun.execution?.options.dryRun === true;
+                  const full = runReport(runWorkflow, results, {
+                    succeeded: activeRun.status === 'succeeded',
+                    dryRun,
+                  });
+                  const report = full?.row;
+                  const outcomes = full?.outcomes === true;
                   // A rejected approval stops a run as surely as a failed step.
                   const failedRow =
                     activeRun.status === 'failed'
@@ -1724,24 +1899,43 @@ export function RunsView(): React.JSX.Element {
                   // cannot be told apart from a real report.
                   if (
                     snapshot.failed === true ||
-                    (report === undefined && failedRow === undefined)
+                    (full === null && failedRow === undefined)
                   )
                     return null;
                   const reportNode = report ? nodeFor(report.nodeId) : null;
                   // Only a step that was asked for a short result (v0.6.0)
                   // shows one; any other reply may use the heading itself.
+                  // One run of another workflow gives back such a reply.
                   const shortResult =
                     report !== undefined &&
                     runWorkflow !== null &&
-                    resultStepIds(runWorkflow).has(report.nodeId)
-                      ? resultSection(report.stdout)
+                    (resultStepIds(runWorkflow).has(report.nodeId) ||
+                      runWorkflow.nodes.some(
+                        (n) =>
+                          n.id === report.nodeId &&
+                          n.type === 'workflow' &&
+                          n.config.forEach === undefined,
+                      ))
+                      ? resultSection(readableOutput(report))
                       : null;
+                  const reportName =
+                    outcomes || report === undefined
+                      ? null
+                      : (reportNode?.label ?? report.nodeId);
+                  // What the dialog, Copy and Save as all give.
+                  const fullText = full === null ? '' : reportMarkdown(full);
+                  const own = full?.parts.filter((part) => part.own) ?? [];
+                  const [printed] = full?.parts.filter((part) => !part.own) ?? [];
+                  // A link holds the recorded output of the step alone.
+                  const shared =
+                    report === undefined || report.stdout.trim() === ''
+                      ? ''
+                      : sharedReportText(report.stdout, dryRun);
                   const copyReport = (): void => {
-                    if (report === undefined) return;
                     const runId = activeRun.id;
                     try {
                       void navigator.clipboard
-                        .writeText(report.stdout)
+                        .writeText(fullText)
                         .then(() => {
                           setCopiedReportRun(runId);
                         })
@@ -1753,11 +1947,12 @@ export function RunsView(): React.JSX.Element {
                     }
                   };
                   const downloadReport = (): void => {
-                    if (report === undefined) return;
                     void getBackend()
                       .saveTextAs(
-                        `${workflowName}-${reportNode?.label ?? report.nodeId}-report.md`,
-                        report.stdout,
+                        reportName === null
+                          ? `${workflowName}-report.md`
+                          : `${workflowName}-${reportName}-report.md`,
+                        fullText,
                       )
                       .then((path) => {
                         if (path !== null) setMessage(`Saved the report to ${path}.`);
@@ -1766,6 +1961,15 @@ export function RunsView(): React.JSX.Element {
                         setActionError(errorMessage(err));
                       });
                   };
+                  const reportSource = report !== undefined && (
+                    <a
+                      className="run-report-source"
+                      href={`#run-result-${String(report.id)}`}
+                    >
+                      from step {String(stepNumber.get(report.id) ?? '?')} ·{' '}
+                      {reportNode?.label ?? report.nodeId}
+                    </a>
+                  );
                   return (
                     <>
                       <section aria-label="Run report" className="tool-card run-report">
@@ -1776,18 +1980,16 @@ export function RunsView(): React.JSX.Element {
                             </span>
                             <div>
                               <h3>Report</h3>
-                              {report !== undefined && (
-                                <a
-                                  className="run-report-source"
-                                  href={`#run-result-${String(report.id)}`}
-                                >
-                                  from step {String(stepNumber.get(report.id) ?? '?')} ·{' '}
-                                  {reportNode?.label ?? report.nodeId}
-                                </a>
+                              {outcomes ? (
+                                <span className="run-report-source">
+                                  from the last result of each step
+                                </span>
+                              ) : (
+                                reportSource
                               )}
                             </div>
                           </div>
-                          {report !== undefined && (
+                          {fullText !== '' && (
                             <button
                               className="btn btn-primary"
                               onClick={() => {
@@ -1812,7 +2014,21 @@ export function RunsView(): React.JSX.Element {
                             )}
                           </Notice>
                         )}
-                        {report !== undefined &&
+                        {own.map(({ text }) => (
+                          <div key={text} className="report-preview report-result">
+                            <MarkdownText text={text} allowRaw={false} />
+                          </div>
+                        ))}
+                        {outcomes && report !== undefined && (
+                          <p className="field-hint">
+                            {full.place === 'only'
+                              ? 'The full report has the output '
+                              : 'Last text output, '}
+                            {reportSource}
+                          </p>
+                        )}
+                        {printed !== undefined &&
+                          full?.place !== 'only' &&
                           (shortResult !== null ? (
                             // The short result the step ended with (v0.6.0);
                             // the full reply opens below.
@@ -1821,11 +2037,11 @@ export function RunsView(): React.JSX.Element {
                             </div>
                           ) : (
                             <div className="report-preview">
-                              <ReportBody text={reportPreview(report.stdout)} />
+                              <ReportBody text={reportPreview(printed.text)} />
                             </div>
                           ))}
                         <div className="run-report-actions">
-                          {report !== undefined && (
+                          {fullText !== '' && (
                             <div className="run-report-action-group">
                               <button className="btn btn-ghost" onClick={copyReport}>
                                 {copiedReport ? 'Copied ✓' : 'Copy'}
@@ -1833,11 +2049,32 @@ export function RunsView(): React.JSX.Element {
                               <button className="btn btn-ghost" onClick={downloadReport}>
                                 Save as .md…
                               </button>
+                              {mayEdit() && shared !== '' && (
+                                <button
+                                  className="btn btn-ghost"
+                                  onClick={() => {
+                                    setSharing(report?.id ?? null);
+                                  }}
+                                >
+                                  Share report link
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
                       </section>
-                      {reportOpen && report !== undefined && (
+                      {report !== undefined && sharing === report.id && (
+                        <ShareReportDialog
+                          runId={activeRun.id}
+                          resultId={report.id}
+                          title={workflowName}
+                          text={shared}
+                          onClose={() => {
+                            setSharing(null);
+                          }}
+                        />
+                      )}
+                      {reportOpen && fullText !== '' && (
                         <Modal
                           label="Run report"
                           onClose={() => {
@@ -1849,14 +2086,20 @@ export function RunsView(): React.JSX.Element {
                           }}
                           maxWidth={860}
                         >
-                          <h3
-                            className="modal-title"
-                            title={reportNode?.label ?? report.nodeId}
-                          >
-                            Report — {reportNode?.label ?? report.nodeId}
+                          <h3 className="modal-title" title={reportName ?? workflowName}>
+                            Report — {reportName ?? workflowName}
                           </h3>
                           <div className="modal-body">
-                            <ReportBody text={report.stdout} />
+                            {full?.parts.map(({ heading, text, own: ours }, index) => (
+                              <Fragment key={index}>
+                                {heading !== undefined && <h4>{heading}</h4>}
+                                {ours ? (
+                                  <MarkdownText text={text} allowRaw={false} />
+                                ) : (
+                                  <ReportBody text={text} />
+                                )}
+                              </Fragment>
+                            ))}
                           </div>
                           <div className="modal-footer">
                             <button className="btn btn-primary" onClick={copyReport}>
@@ -1911,6 +2154,7 @@ export function RunsView(): React.JSX.Element {
                     const denied = permissionDeniedFrom(r.structuredJson);
                     const textUsageHints = extractUsageHints(r.stdout, r.stderr);
                     const profile = profileForNode(r.nodeId);
+                    const nested = node?.type === 'workflow' ? nestedProgress(r) : null;
                     // The last step (usually the report) opens expanded; the rest
                     // collapse long logs behind a toggle.
                     const isLast = index === results.length - 1;
@@ -1942,6 +2186,7 @@ export function RunsView(): React.JSX.Element {
                         ? recordedCommand
                         : null;
                     const playbook =
+                      mayEdit() &&
                       activeRun.status === 'succeeded' &&
                       node?.type === 'command' &&
                       suggestedField !== null &&
@@ -1953,7 +2198,12 @@ export function RunsView(): React.JSX.Element {
                     // decision (a later row for the same step).
                     const decided =
                       r.status === 'paused' && lastResult.get(r.nodeId) !== r.id;
-                    const shownStatus = decided ? 'waited' : stepStatusText(r.status);
+                    const held = waitsBelow(r, activeRun.status === 'paused');
+                    const shownStatus = decided
+                      ? 'waited'
+                      : held
+                        ? 'waiting'
+                        : stepStatusText(r.status);
                     // A question round and its answers read as a list, not a log.
                     const askedRound = r.status === ASKING ? roundOf(r) : null;
                     const answeredRound =
@@ -2038,6 +2288,7 @@ export function RunsView(): React.JSX.Element {
                     // run is live, and listed on the result it was written on.
                     const latestForStep = lastWorkingResult.get(r.nodeId) === r.id;
                     const canFeedback =
+                      mayRun() &&
                       (activeRun.status === 'running' || activeRun.status === 'paused') &&
                       latestForStep &&
                       !isBookkeeping(r) &&
@@ -2056,11 +2307,11 @@ export function RunsView(): React.JSX.Element {
                       composer?.runId === activeRun.id && composer.resultId === r.id;
                     const stdoutBlock = (
                       <OutputBlock
-                        text={r.stdout}
+                        text={readableOutput(r)}
                         live={running}
                         label={node?.type === 'agent' && !running ? 'Result' : 'stdout'}
                         step={index + 1}
-                        rich={node?.type === 'agent'}
+                        rich={node?.type === 'agent' || node?.type === 'workflow'}
                         defaultOpen={isLast}
                         expanded={expandedOutputs[`${String(r.id)}:out`]}
                         onToggle={() => {
@@ -2086,7 +2337,7 @@ export function RunsView(): React.JSX.Element {
                             {stepLabel(r.nodeId, node?.label)}
                           </strong>
                           <span
-                            className={`status-pill status-${decided ? 'cancelled' : r.status}`}
+                            className={`status-pill status-${decided ? 'cancelled' : held ? 'paused' : r.status}`}
                             title={
                               decided
                                 ? 'Waited for a decision; the next step shows it.'
@@ -2142,7 +2393,20 @@ export function RunsView(): React.JSX.Element {
                         )}
                         <div className="run-step-body">
                           {!r.nodeId.startsWith('__') && (
-                            <StepSummaryView summary={summary} />
+                            <StepSummaryView
+                              // The list below says which workflow it runs.
+                              summary={
+                                nested === null ? summary : { ...summary, purpose: '' }
+                              }
+                            />
+                          )}
+                          {nested !== null && (
+                            <NestedRuns
+                              progress={nested}
+                              live={running && !finished}
+                              gone={gone}
+                              onOpen={openRelated}
+                            />
                           )}
                           {askedRound !== null && (
                             <AskedQuestions round={askedRound} answers={laterAnswers} />

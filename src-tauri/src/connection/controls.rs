@@ -23,8 +23,22 @@ pub struct Choice {
     pub updated_at: chrono::DateTime<Utc>,
 }
 
-// Profile and MCP configuration can change independently of a saved workflow.
+/// What a grant covers: the workflow and every one that its steps run.
 fn execution(db: &SqliteDb, w: &Workflow) -> Result<String> {
+    let own = execution_of(db, w)?;
+    let below = orchevia_core::nested::below(db, w);
+    if below.is_empty() {
+        return Ok(own);
+    }
+    let nested = below
+        .values()
+        .map(|w| execution_of(db, w))
+        .collect::<Result<Vec<_>>>()?;
+    digest(&(own, nested))
+}
+
+// Profile and MCP configuration can change independently of a saved workflow.
+fn execution_of(db: &SqliteDb, w: &Workflow) -> Result<String> {
     let agents = w
         .nodes
         .iter()
@@ -124,7 +138,7 @@ pub(super) struct Order {
 }
 enum Subject {
     Workflow(Workflow),
-    Schedule(Schedule, Workflow),
+    Schedule(Box<Schedule>, Workflow),
     Run(String, Workflow, Option<i64>),
 }
 struct Target {
@@ -291,7 +305,7 @@ impl Controls {
                     } else {
                         vec![if s.enabled { "pause" } else { "resume" }, "fire"]
                     },
-                    subject: Subject::Schedule(s.clone(), w.clone()),
+                    subject: Subject::Schedule(Box::new(s.clone()), w.clone()),
                 });
             }
             for run in active.iter().filter(|r| r.workflow_id == w.id) {
@@ -327,6 +341,14 @@ impl Controls {
             }
         }
         Ok(targets)
+    }
+    /// Whether the next sync offers a signed challenge or replaces an expired
+    /// one. A challenge rotates, so it needs regular syncs.
+    pub fn offers(&self, db: &SqliteDb, data: &State, payload: &Value) -> bool {
+        self.expired(Utc::now().timestamp_millis())
+            || self
+                .targets(db, data, payload)
+                .map_or(true, |targets| !targets.is_empty())
     }
     pub(super) fn form(
         &self,
@@ -568,6 +590,30 @@ mod tests {
             signature,
         }
     }
+    /// A grant ends when a workflow that a step runs changes, however deep.
+    #[test]
+    fn what_a_grant_covers_includes_the_workflows_that_steps_run() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let flow = |id: &str, step: Value| {
+            let w = json!({"schemaVersion":6,"id":id,"name":id,
+              "nodes":[{"id":"a","type":"start"},step,{"id":"c","type":"end"}],
+              "edges":[{"id":"ab","source":"a","target":"b"},{"id":"bc","source":"b","target":"c"}]});
+            let w = Workflow::from_json(&w.to_string()).unwrap();
+            db.upsert_workflow(&w).unwrap();
+            w
+        };
+        let run = |id: &str| json!({"id":"b","type":"workflow","config":{"workflowId":id}});
+        let command = |arg: &str| json!({"id":"b","type":"command","config":{"executable":"echo","args":[arg]}});
+        let alone = flow("deep", command("one"));
+        // Without such steps a grant stays what it was in earlier versions.
+        assert_eq!(execution(&db, &alone), execution_of(&db, &alone));
+        flow("child", run("deep"));
+        let top = flow("top", run("child"));
+        let before = execution(&db, &top).unwrap();
+        assert_eq!(execution(&db, &top).unwrap(), before);
+        flow("deep", command("two"));
+        assert_ne!(execution(&db, &top).unwrap(), before);
+    }
     #[tokio::test]
     async fn persistent_starts_are_local_and_never_authorize_schedule_or_approval_actions() {
         let db = Arc::new(SqliteDb::open_in_memory().unwrap());
@@ -727,7 +773,7 @@ mod tests {
         db.upsert_workflow(&w).unwrap();
         let schedule:Schedule=serde_json::from_value(json!({"id":"s","workflowId":"write","name":"Test","kind":{"kind":"daily","hour":9,"minute":0}})).unwrap();
         db.upsert_schedule(&schedule).unwrap();
-        let result = execute(&runtime, Subject::Schedule(schedule, w), "resume");
+        let result = execute(&runtime, Subject::Schedule(Box::new(schedule), w), "resume");
         assert!(result.unwrap_err().contains("explicit trust"));
         assert!(!db.get_schedule("s").unwrap().unwrap().enabled);
     }

@@ -925,6 +925,9 @@ pub fn validate_usage_setting(key: &str, value: &str) -> Result<(), String> {
             }
         }
         "usage.plans" => validate_plans(value)?,
+        crate::budget::SETTING => {
+            crate::budget::parse(value)?;
+        }
         _ => {}
     }
     Ok(())

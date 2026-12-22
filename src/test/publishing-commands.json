@@ -5,6 +5,8 @@
     ["env", "GIT_TERMINAL_PROMPT=0", "git", "push", "-u", "origin", "{{input.branch}}"],
     ["git", "-C", "/repo", "push", "origin", "HEAD"],
     ["/usr/bin/git", "push"],
+    ["C:\\Program Files\\Git\\cmd\\git.exe", "push"],
+    ["npm.cmd", "publish"],
     ["gh", "pr", "create", "--fill"],
     ["gh", "-R", "owner/repo", "pr", "comment", "12", "--body", "done"],
     ["bash", "-c", "cargo test && git push origin main"],

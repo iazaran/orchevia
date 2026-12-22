@@ -1,0 +1,3 @@
+# The same bytes on every system. Windows reads batch files with its own line ends.
+* text=auto eol=lf
+*.cmd text eol=crlf

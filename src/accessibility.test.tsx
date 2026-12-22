@@ -7,6 +7,7 @@ import { AgentsView } from './components/AgentsView';
 import { AutomationsView } from './components/AutomationsView';
 import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
 import { AppsView, ToolsView } from './components/EnvironmentView';
+import { FirstResult } from './components/FirstResult';
 import { InboxView } from './components/InboxView';
 import { MemoryView } from './components/MemoryView';
 import { Modal } from './components/Modal';
@@ -356,6 +357,37 @@ describe('shared dialogs', () => {
       expect(opener).toHaveFocus();
     },
   );
+});
+
+describe('First screen', () => {
+  it('is accessible before the run, while it runs and with its result', async () => {
+    const backend = await emptyBackend();
+    useAppStore.setState({
+      toolsChecked: true,
+      tools: [
+        {
+          id: 'claude',
+          displayName: 'Claude Code',
+          installed: true,
+          catalog: { signedIn: true, models: [] },
+        },
+      ],
+      firstResultOpen: true,
+    });
+    const user = await renderView(<FirstResult />);
+    // The choices form one named group, and the folder keeps its visible label.
+    expect(screen.getByRole('group', { name: 'Run it with' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Folder to explain')).toBeInTheDocument();
+    await expectNoAxeViolations();
+    await user.click(screen.getByRole('radio', { name: 'No AI' }));
+    await user.click(screen.getByRole('button', { name: 'Check this computer' }));
+    await screen.findByRole('progressbar', { name: 'Sample progress' });
+    await expectNoAxeViolations();
+    await screen.findByRole('heading', { name: 'Your first result' }, { timeout: 6000 });
+    expect(screen.getByRole('status')).toHaveTextContent('Your first result');
+    await expectNoAxeViolations();
+    expect(await backend.listRuns()).toHaveLength(1);
+  }, 15_000);
 });
 
 describe('Workflows view', () => {

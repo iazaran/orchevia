@@ -87,6 +87,9 @@ pub struct RunExecution {
     /// waiting, and its Files still look in the right place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
+    /// The run's own Git worktree (v1.1.0), when the workflow asks for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::worktree::RunWorktree>,
     /// The memory this run continues, as it read when the run started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<crate::run_memory::RunMemory>,
@@ -94,6 +97,25 @@ pub struct RunExecution {
     /// Answering resumes the run; approving cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub questions_pause: Option<QuestionsPause>,
+    /// The step of another run that started this one (v1.1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nested: Option<crate::nested::Origin>,
+    /// Paused because a run this one started waits for the person. It goes on
+    /// by itself after that; approving or answering here cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_pause: Option<crate::nested::ChildPause>,
+    /// The file this run was started from, when its workflow is not saved in
+    /// Orchevia (v1.1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<RunFile>,
+}
+/// Mirrors `RunFile` in `run-controls.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunFile {
+    /// The name of the workflow in it.
+    pub name: String,
+    pub path: String,
 }
 /// When a run paused for answers (see `RunExecution::questions_pause`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -300,6 +322,7 @@ pub fn effectful(kind: NodeKind) -> bool {
             | NodeKind::GitHub
             | NodeKind::Ticket
             | NodeKind::Mcp
+            | NodeKind::Workflow
     )
 }
 
@@ -376,6 +399,7 @@ impl RunOptions {
                         "agentDigest",
                         "correction",
                         "feedbackCheck",
+                        "nested",
                     ]
                     .iter()
                     .any(|k| o.contains_key(*k))
@@ -617,29 +641,33 @@ pub fn reported_spend(
             .nodes
             .iter()
             .any(|n| n.id == row.node_id && n.kind == NodeKind::Agent)
-            || row.status == "running"
-            || row.status == "paused"
-            || row.status == "skipped"
-            || row.status == crate::questions::ANSWERED
         {
             continue;
         }
-        let metadata: serde_json::Value =
-            serde_json::from_str(&row.structured_json).unwrap_or_default();
-        if metadata.get("reusedFrom").is_some() || metadata["simulated"] == true {
-            continue;
-        }
-        if let Some(cost) = metadata["agentUsage"]["reported_cost_usd"]
-            .as_f64()
-            .filter(|n| n.is_finite() && *n >= 0.0)
-        {
-            result.reported_usd += cost;
-            result.reported_attempts += 1;
-        } else {
-            result.unknown_attempts += 1;
+        match reported_cost(&row.status, &row.structured_json) {
+            Some(Some(cost)) => {
+                result.reported_usd += cost;
+                result.reported_attempts += 1;
+            }
+            Some(None) => result.unknown_attempts += 1,
+            None => {}
         }
     }
     result
+}
+
+/// What an AI step's row reported: `None` when it is no finished attempt of
+/// this run, `Some(None)` when it named no amount.
+pub(crate) fn reported_cost(status: &str, structured_json: &str) -> Option<Option<f64>> {
+    if matches!(status, "running" | "paused" | "skipped") || status == crate::questions::ANSWERED {
+        return None;
+    }
+    let metadata: serde_json::Value = serde_json::from_str(structured_json).unwrap_or_default();
+    if metadata.get("reusedFrom").is_some() || metadata["simulated"] == true {
+        return None;
+    }
+    let cost = metadata["agentUsage"]["reported_cost_usd"].as_f64();
+    Some(cost.filter(|n| n.is_finite() && *n >= 0.0))
 }
 
 #[cfg(test)]
@@ -661,6 +689,30 @@ mod tests {
             attempt: 1,
             duration_ms: 0,
             structured_json: metadata.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_fixture_cannot_pose_as_the_records_of_a_step() {
+        let wf = Workflow::from_json(
+            &serde_json::json!({"schemaVersion":6,"id":"wf","name":"W",
+            "nodes":[{"id":"start","type":"start"},
+              {"id":"a","type":"command","config":{"executable":"echo"}},
+              {"id":"end","type":"end"}],
+            "edges":[{"id":"e1","source":"start","target":"a"},{"id":"e2","source":"a","target":"end"}]})
+            .to_string(),
+        )
+        .expect("workflow");
+        let check = |structured: serde_json::Value| {
+            serde_json::from_value::<RunOptions>(serde_json::json!({"dryRun": true,
+                "fixtures": {"a": [{"status": "succeeded", "structured": structured}]}}))
+            .expect("options")
+            .validate(&wf)
+        };
+        assert_eq!(check(serde_json::json!({"score": 1})), Ok(()));
+        for key in ["agentUsage", "nested"] {
+            let reply = check(serde_json::json!({ key: {"results": [null]} }));
+            assert!(reply.is_err_and(|m| m.contains("reserved")), "{key}");
         }
     }
 

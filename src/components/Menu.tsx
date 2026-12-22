@@ -20,7 +20,8 @@ export interface MenuItem {
  */
 export function MenuButton({
   label,
-  items,
+  items: all,
+  allowed,
   disabled,
   className = 'btn btn-ghost',
   children,
@@ -28,10 +29,13 @@ export function MenuButton({
   /** The button's accessible name, e.g. "More workflow actions". */
   label: string;
   items: MenuItem[];
+  /** Which items to offer; all of them unless the caller says otherwise. */
+  allowed?: (item: MenuItem) => boolean;
   disabled?: boolean;
   className?: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
+  const items = allowed === undefined ? all : all.filter(allowed);
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);

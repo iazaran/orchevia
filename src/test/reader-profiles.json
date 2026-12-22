@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Claude Code — Reader",
+    "adapter": "claude",
+    "speed": "normal",
+    "extraArgs": ["--tools", "Read,Glob,Grep", "--strict-mcp-config"],
+    "skills": [],
+    "workingDirMode": "node",
+    "defaultTimeoutSecs": 3600,
+    "role": "reader",
+    "permissionLevel": "cliSettings",
+    "browser": false,
+    "model": "sonnet"
+  },
+  {
+    "name": "Codex — Reader",
+    "adapter": "codex",
+    "speed": "normal",
+    "extraArgs": ["--sandbox", "read-only"],
+    "skills": [],
+    "workingDirMode": "node",
+    "defaultTimeoutSecs": 3600,
+    "role": "reader",
+    "permissionLevel": "cliSettings"
+  }
+]

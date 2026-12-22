@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
+import { GeneralSettings } from './SettingsView';
 import { UpdateBanner, UpdatesSection } from './Updates';
 import { ConfirmHost } from './ConfirmDialog';
 
@@ -132,6 +133,58 @@ it('offers no in-place install for a release without a signed manifest', async (
   // The copy could update itself, but this release has nothing signed to install.
   expect(await screen.findByText(/Quit Orchevia, open/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull();
+});
+
+it('offers Windows only a release that has its installer', async () => {
+  const backend = __setMockBackendForTests();
+  const setup = 'Orchevia-windows-x86_64-setup.exe';
+  let asked = 0;
+  backend.desktopInfo = () => {
+    asked += 1;
+    return Promise.resolve({
+      platform: 'windows',
+      arch: 'x86_64',
+      installKind: 'setup',
+      inPlaceUpdates: false,
+    });
+  };
+  const announced: string[] = [];
+  backend.recordUpdateNotice = (version) => {
+    announced.push(version);
+    return Promise.resolve(false);
+  };
+  backend.checkForUpdate = () => Promise.resolve(newer);
+  await useAppStore.getState().checkForUpdates(true);
+  expect(announced).toEqual([]);
+  const view = render(
+    <>
+      <UpdateBanner />
+      <GeneralSettings theme="system" setTheme={() => undefined} />
+    </>,
+  );
+  expect(await screen.findByText(/no installer for Windows yet/)).toBeVisible();
+  expect(screen.getByText(/0\.2\.0 is published/)).toBeVisible();
+  expect(screen.queryByText(/is available/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'All releases' })).toBeVisible();
+  expect(screen.queryByText(/is ready/)).toBeNull();
+  expect(screen.queryByText(/Quit Orchevia/)).toBeNull();
+  expect(asked).toBeGreaterThan(1);
+  view.unmount();
+
+  const url = `https://github.com/iazaran/orchevia/releases/download/v0.2.0/${setup}`;
+  const assets = [{ name: setup, url }];
+  backend.checkForUpdate = () =>
+    Promise.resolve({ ...newer, latest: { ...newer.latest, assets } });
+  await useAppStore.getState().checkForUpdates(true);
+  expect(announced).toEqual(['0.2.0']);
+  render(
+    <>
+      <UpdateBanner />
+      <UpdatesSection />
+    </>,
+  );
+  expect(await screen.findByText('Orchevia 0.2.0 is ready.')).toBeVisible();
+  expect(await screen.findByRole('button', { name: `Download ${setup}` })).toBeVisible();
 });
 
 it('opens Settings → General at its Updates section from the banner', async () => {

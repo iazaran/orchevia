@@ -7,10 +7,11 @@
 
 use crate::process::CommandSpec;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-// Linux limits a single argv string to 128 KiB on 4 KiB-page systems.
-const MAX_ARG_PROMPT_BYTES: usize = 120 * 1024;
+// Linux limits a single argv string to 128 KiB on 4 KiB-page systems, Windows a
+// whole command line to 32 KiB.
+const MAX_ARG_PROMPT_KIB: usize = if cfg!(windows) { 28 } else { 120 };
 
 /// Supported AI CLI adapters. Serialized lowercase for stability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,9 +128,7 @@ pub fn discover_agent_skills(
     adapter: AdapterKind,
     working_dir: Option<&Path>,
 ) -> Vec<AgentSkillInfo> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = crate::paths::home().unwrap_or_default();
     discover_agent_skills_in(adapter, &home, working_dir)
 }
 
@@ -1076,13 +1075,16 @@ fn prepare(
     if profile.effective_executable().trim().is_empty() {
         return Err("Custom CLI profiles need an explicit executable path.".to_string());
     }
+    if let Some(problem) = crate::tools::wrong_program(&profile.effective_executable()) {
+        return Err(problem);
+    }
     let working_dir = match profile.working_dir_mode {
         WorkingDirMode::Node => node_working_dir.map(str::to_string),
         WorkingDirMode::Profile => profile.working_dir.clone(),
         WorkingDirMode::Inherit => None,
     };
     if let Some(dir) = working_dir.as_deref() {
-        if !std::path::Path::new(dir).is_dir() {
+        if !crate::paths::is_folder(dir) {
             return Err(format!("Working directory does not exist: {dir}"));
         }
     }
@@ -1238,9 +1240,9 @@ pub fn build_text_agent_command(
             | AdapterKind::Antigravity
             | AdapterKind::Gemini
             | AdapterKind::Custom
-    ) && prompt.len() > MAX_ARG_PROMPT_BYTES
+    ) && prompt.len() > MAX_ARG_PROMPT_KIB * 1024
     {
-        return Err(format!("{} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in 120 KiB.", profile.adapter.display_name()));
+        return Err(format!("{} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in {MAX_ARG_PROMPT_KIB} KiB.", profile.adapter.display_name()));
     }
     let mut args: Vec<String> = Vec::new();
     let stdin = match profile.adapter {
@@ -1487,6 +1489,48 @@ mod tests {
 
     use super::*;
 
+    /// The helpers the first screen makes (`src/lib/first-result.ts`) must
+    /// stay unable to change files, whatever was allowed for every helper.
+    #[test]
+    fn first_sample_helpers_only_read_even_with_full_access_for_the_app() {
+        let mut profiles: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../src/test/reader-profiles.json")).unwrap();
+        let app = AppAgentSettings {
+            permission: PermissionLevel::FullAccess,
+            abilities: crate::abilities::AppAbilities {
+                browser: true,
+                allowed_tools: vec!["WebFetch".into(), "Bash".into()],
+            },
+        };
+        let mut commands = Vec::new();
+        for profile in &mut profiles {
+            profile["id"] = "reader".into();
+            let profile: AgentProfile = serde_json::from_value(profile.clone()).unwrap();
+            assert_eq!(profile.validate(), Vec::<String>::new());
+            assert!(!crate::workflow::well_known_roles().contains(&profile.role.clone().unwrap()));
+            commands.push(
+                build_agent_command(&profile.for_run(&app), "Explain", None)
+                    .unwrap()
+                    .args,
+            );
+        }
+        let has = |args: &[String], want: &[&str]| args.windows(want.len()).any(|w| w == want);
+        assert!(has(&commands[0], &["--tools", "Read,Glob,Grep"]));
+        assert!(has(&commands[0], &["--strict-mcp-config"]));
+        assert!(has(&commands[0], &["--no-chrome"]));
+        assert!(has(&commands[1], &["--sandbox", "read-only"]));
+        for args in &commands {
+            for grant in [
+                "--allowedTools",
+                "--chrome",
+                "--dangerously-skip-permissions",
+                "--dangerously-bypass-approvals-and-sandbox",
+            ] {
+                assert!(!has(args, &[grant]), "{args:?}");
+            }
+        }
+    }
+
     #[test]
     fn new_adapters_use_headless_text_and_keep_cli_permissions() {
         for (kind, executable, expected) in [
@@ -1572,7 +1616,11 @@ mod tests {
             ..claude_profile()
         };
         let error = build_agent_command(&profile, &"💬".repeat(32_000), None).unwrap_err();
-        assert!(error.contains("prompt must fit in 120 KiB"), "{error}");
+        let limit = if cfg!(windows) { 28 } else { 120 };
+        assert!(
+            error.contains(&format!("prompt must fit in {limit} KiB")),
+            "{error}"
+        );
         // A Custom CLI (Ollama, LLM…) gets the prompt as its last argument too.
         let custom = AgentProfile {
             adapter: AdapterKind::Custom,

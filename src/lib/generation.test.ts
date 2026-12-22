@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  changedReviewedWorkflows,
   applyAssistancePreview,
   assistanceChanges,
   defaultDrafter,
+  draftSources,
   matchingApps,
   reviewAssignments,
+  suggestedPicks,
   type GenerationPreview,
   drafterOptions,
   drafterValue,
@@ -17,9 +20,11 @@ import {
   summarizeGenerationExplanation,
 } from './generation';
 import { BUILTIN_ADAPTERS, createDefaultProfile } from './agents';
+import type { McpServerConfig } from './integrations';
 import {
   CURRENT_SCHEMA_VERSION,
   createEmptyWorkflow,
+  type StoredWorkflow,
   type Workflow,
   type WorkflowNode,
 } from './workflow';
@@ -251,6 +256,32 @@ it('applying assistance retains identity and refuses a stale edited base', () =>
   ).toThrow('changed');
 });
 
+it('accepts a proposal when only the order of the saved settings differs', () => {
+  const workflow = createEmptyWorkflow('Tickets');
+  const withArgs = (mcpArgs: Record<string, string>): Workflow => {
+    return {
+      ...workflow,
+      id: 'wf-tickets',
+      nodes: [
+        ...workflow.nodes,
+        {
+          id: 'search',
+          type: 'mcp',
+          position: { x: 0, y: 0 },
+          config: { mcpTool: 'search', mcpArgs },
+        },
+      ],
+    };
+  };
+  const base = withArgs({ query: 'open', limit: '5' });
+  expect(
+    applyAssistancePreview(base, withArgs({ limit: '5', query: 'open' }), base).id,
+  ).toBe('wf-tickets');
+  expect(() =>
+    applyAssistancePreview(base, withArgs({ limit: '6', query: 'open' }), base),
+  ).toThrow('changed');
+});
+
 describe('who drafts a workflow', () => {
   const profiles = [
     { id: 'gen', adapter: 'codex' as const, role: 'workflowGenerator' },
@@ -370,6 +401,15 @@ describe('assistanceChanges', () => {
     expect(
       assistanceChanges(base, { ...base, nodes: [{ ...step, config }] }).summary,
     ).toEqual([{ field: 'work.config', text: 'Change the prompt for “AI Agent”' }]);
+  });
+
+  it('names changed usage limits', () => {
+    const base = createEmptyWorkflow('Limits');
+    const limited: Workflow = { ...base, limits: { maxAgentAttempts: 3 } };
+    expect(assistanceChanges(base, limited).summary).toEqual([
+      { field: 'limits', text: 'Change usage limits' },
+    ]);
+    expect(assistanceChanges(limited, limited).details).toEqual([]);
   });
 
   it.each([
@@ -618,4 +658,169 @@ it('prefers a detected CLI over an unverified custom path when there is no expli
       () => null,
     ),
   ).toEqual({ kind: 'profile', id: 'unknown' });
+});
+
+describe('suggestedPicks', () => {
+  const app = (id: string): McpServerConfig => ({
+    id,
+    name: id,
+    command: 'npx',
+    args: [id],
+    enabled: true,
+  });
+  const step = (
+    id: string,
+    type: WorkflowNode['type'],
+    mcpTool?: string,
+  ): WorkflowNode => ({
+    id,
+    type,
+    label: id,
+    position: { x: 0, y: 0 },
+    config: mcpTool === undefined ? {} : { mcpTool },
+  });
+  const stored = (name: string, id = name, runs?: string): StoredWorkflow => {
+    const definition = createEmptyWorkflow(name);
+    definition.id = id;
+    if (runs !== undefined)
+      definition.nodes.push({
+        ...step('inner', 'workflow'),
+        config: { workflowId: runs },
+      });
+    return {
+      id,
+      name,
+      definition,
+      createdAt: '',
+      updatedAt: '',
+    };
+  };
+  const draftOf = (
+    nodes: WorkflowNode[],
+    more: Partial<GenerationPreview>,
+  ): GenerationPreview => ({
+    generationId: 'gen',
+    proposalName: 'Draft',
+    workflow: { ...createEmptyWorkflow('Draft'), id: 'draft', nodes },
+    explanation: '',
+    riskLabels: [],
+    repairs: [],
+    blocking: [],
+    unmappedRoles: [],
+    unavailable: [],
+    issues: [],
+    setupNeeded: [],
+    riskyNodes: [],
+    ...more,
+  });
+
+  it('takes an app only when it is the only one that offers the tool', () => {
+    const servers = [app('mail'), app('mail-work'), app('notes')];
+    const preview = draftOf(
+      [step('send', 'mcp', 'send_mail'), step('find', 'mcp', 'find_note')],
+      {
+        mcpTools: {
+          mail: ['send_mail'],
+          'mail-work': ['send_mail'],
+          notes: ['find_note'],
+        },
+        mcpSources: servers,
+      },
+    );
+    expect([...suggestedPicks(preview, servers, [], null)]).toEqual([['find', 'notes']]);
+    // Changed since it was checked, or a step that was there before.
+    const changed = servers.map((s) => ({ ...s, args: ['other'] }));
+    expect(suggestedPicks(preview, changed, [], null).size).toBe(0);
+    expect(suggestedPicks(preview, servers, [], preview.workflow).size).toBe(0);
+  });
+
+  it('leaves the app open when another account of it did not answer', () => {
+    const work = { ...app('work'), name: 'Work', args: ['-y', 'notes-mcp@latest'] };
+    const home = { ...app('home'), name: 'Home', args: ['-y', 'notes-mcp@latest'] };
+    const other = { ...app('other'), name: 'Clock', args: ['-y', 'clock-mcp@latest'] };
+    const preview = draftOf([step('find', 'mcp', 'find_note')], {
+      mcpTools: { work: ['find_note'] },
+      mcpSources: [work],
+    });
+    expect(suggestedPicks(preview, [work, home], [], null).size).toBe(0);
+    // Another service, or an account that is switched off.
+    expect(
+      suggestedPicks(preview, [work, other, { ...home, enabled: false }], [], null).get(
+        'find',
+      ),
+    ).toBe('work');
+  });
+
+  it('notices a saved workflow that changed after the review', () => {
+    const run = (id: string, workflowId: string): WorkflowNode => ({
+      ...step(id, 'workflow'),
+      config: { workflowId },
+    });
+    const draft = { ...createEmptyWorkflow('Draft'), nodes: [run('one', 'a')] };
+    const a = stored('A', 'a');
+    const edited = {
+      ...a,
+      definition: { ...a.definition, inputs: [{ name: 'to', required: true }] },
+    };
+    expect(changedReviewedWorkflows(draft, [a], [structuredClone(a)])).toEqual([]);
+    expect(changedReviewedWorkflows(draft, [a], [edited])).toEqual([
+      { id: 'one', step: 'one', gone: false },
+    ]);
+    expect(changedReviewedWorkflows(draft, [a], [])).toEqual([
+      { id: 'one', step: 'one', gone: true },
+    ]);
+    // The same for a workflow that the chosen one runs.
+    const outer = stored('Outer', 'outer', 'a');
+    const runsOuter = { ...draft, nodes: [run('one', 'outer')] };
+    expect(changedReviewedWorkflows(runsOuter, [outer, a], [outer, a])).toEqual([]);
+    expect(changedReviewedWorkflows(runsOuter, [outer, a], [outer, edited])).toHaveLength(
+      1,
+    );
+    // A step that was there before is not part of this review.
+    expect(changedReviewedWorkflows(draft, [a], [edited], draft)).toEqual([]);
+  });
+
+  it('takes a saved workflow by a name that only one has', () => {
+    const steps = ['one', 'two', 'three', 'four'].map((id) => step(id, 'workflow'));
+    const preview = draftOf(steps, {
+      stepWorkflows: { one: 'weekly REPORT', two: 'Twin', three: 'Unknown' },
+    });
+    const all = [
+      stored('Weekly  report ', 'w'),
+      stored('Twin', 'a'),
+      stored('twin', 'b'),
+    ];
+    const picks = suggestedPicks(preview, [], all, null);
+    expect([...picks]).toEqual([['one', 'w']]);
+
+    const reviewed = reviewAssignments(preview, picks, undefined, [], [], null, all);
+    expect(reviewed.workflow.nodes[0]?.config.workflowId).toBe('w');
+    expect(reviewed.blocking).toEqual([]);
+    // Deleted in the meantime.
+    expect(
+      reviewAssignments(preview, picks, undefined, [], [], null, []).blocking,
+    ).toEqual(['Choose a saved workflow for one or leave it for later.']);
+  });
+
+  it('never suggests a workflow that would run itself', () => {
+    const base = { ...createEmptyWorkflow('Base'), id: 'base' };
+    const preview = draftOf([...base.nodes, step('new', 'workflow')], {
+      stepWorkflows: { new: 'Runs the base' },
+    });
+    preview.workflow.id = 'base';
+    const all = [stored('Base', 'base'), stored('Runs the base', 'r', 'base')];
+    expect(suggestedPicks(preview, [], all, base).size).toBe(0);
+    preview.stepWorkflows = { new: 'Base' };
+    expect(suggestedPicks(preview, [], all, base).size).toBe(0);
+  });
+
+  it('says what a draft can use', () => {
+    expect(draftSources([app('a'), { ...app('b'), enabled: false }], [])).toBe(
+      'The draft can use your 1 connected app, and the programs on this computer.',
+    );
+    expect(draftSources([app('a'), app('b')], [stored('One')])).toBe(
+      'The draft can use your 2 connected apps and 1 saved workflow, and the programs on this computer.',
+    );
+    expect(draftSources([], [])).toContain('Settings → Apps (MCP)');
+  });
 });

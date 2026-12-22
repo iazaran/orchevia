@@ -1,7 +1,14 @@
 //! A short-lived path for refreshes only. Each frame is still checked against
 //! desktop grants, then decrypted with keys distinct from durable requests.
+//! The relay also sends plain hints here (`pace::Hint`). They carry no
+//! authority: a hint only makes this computer check in sooner.
+use super::super::{
+    pace::{self, Beat, Hint, Pulse},
+    Connector,
+};
 use super::*;
-use futures_util::{stream::FuturesUnordered, FutureExt, SinkExt, StreamExt};
+use futures_util::{future::BoxFuture, FutureExt, SinkExt, StreamExt};
+use tokio::task::JoinSet;
 use tokio_tungstenite::{
     connect_async_with_config,
     tungstenite::{client::IntoClientRequest, protocol::WebSocketConfig, Message as Frame},
@@ -42,7 +49,11 @@ async fn refresh(app: &tauri::AppHandle, access: &Access, request: Request) -> R
         return Err(INVALID.into());
     }
     access.check(&*app.state::<AppState>().connector.inner.lock().await)?;
-    let value = dispatch::dispatch(app, &request.cmd, &request.args, empty_channel()).await?;
+    let value = trimmed(
+        access,
+        &request.cmd,
+        dispatch::dispatch(app, &request.cmd, &request.args, empty_channel()).await?,
+    );
     let rev = revision(&request.cmd, &value)?;
     // Only the encrypted payload contains the fingerprint. A matched result
     // is scoped to this grant, query and socket by the browser.
@@ -61,11 +72,21 @@ fn prepare_tls() {
     }
 }
 
-async fn stream(app: &tauri::AppHandle, root: &Access, wake: &mpsc::Sender<()>) -> Result<()> {
-    let state = app.state::<AppState>();
+/// Runs one decrypted refresh and returns its plain result.
+type Refresh = Arc<dyn Fn(Access, Request) -> BoxFuture<'static, Result<Value>> + Send + Sync>;
+
+async fn stream(
+    connector: &Connector,
+    root: &Access,
+    wake: &mpsc::Sender<()>,
+    refresh: &Refresh,
+    ping: Duration,
+) -> Result<()> {
     prepare_tls();
     let url = origin().ok_or(LOCKED)?.replacen("http", "ws", 1);
-    let mut request = format!("{url}/api/device/live")
+    // `idle=1` offers to check in rarely while this socket is open. Older
+    // relays ignore it and never announce a period.
+    let mut request = format!("{url}/api/device/live?idle=1")
         .into_client_request()
         .map_err(|_| INVALID)?;
     let nonce = uuid::Uuid::new_v4().to_string();
@@ -99,44 +120,60 @@ async fn stream(app: &tauri::AppHandle, root: &Access, wake: &mpsc::Sender<()>) 
     {
         return Err(INVALID.into());
     }
-    {
-        let mut session = state.connector.inner.lock().await;
-        root.check(&session)?;
-        session.live = Some(root.grant.clone());
-    }
+    connector.live_opened(root).await?;
     let mut seen = HashMap::new();
-    let mut work = FuturesUnordered::new();
+    // Every read is a task of its own. Polled by this loop, a read could get the
+    // session while the loop waits for the session too: neither would continue.
+    let mut work: JoinSet<Option<(Access, Frame)>> = JoinSet::new();
     let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
     let mut check = tokio::time::interval(Duration::from_secs(1));
-    let mut pong = std::time::Instant::now();
+    let mut pong = Instant::now();
+    let mut pulse = Pulse::new(ping, Instant::now(), Utc::now().timestamp_millis());
     loop {
         let frame = tokio::select! {
-            Some(result) = work.next(), if !work.is_empty() => {
-                let Some((access,frame)): Option<(Access,Frame)> = result else {continue};
-                if access.check(&*state.connector.inner.lock().await).is_err() {continue;}
+            Some(result) = work.join_next(), if !work.is_empty() => {
+                let Ok(Some((access,frame))) = result else {continue};
+                if access.check(&*connector.inner.lock().await).is_err() {continue;}
                 Some(frame)
             },
             _ = check.tick() => {
-                root.check(&*state.connector.inner.lock().await)?;
-                if pong.elapsed() > Duration::from_secs(45) {
+                root.check(&*connector.inner.lock().await)?;
+                if !pulse.active() && pong.elapsed() > Duration::from_secs(45) {
                     return Err(INVALID.into());
                 }
-                continue;
+                match pulse.check(Instant::now(), Utc::now().timestamp_millis()) {
+                    Beat::Quiet => continue,
+                    Beat::Ping => Some(Frame::text("ping")),
+                    Beat::Dead => return Err(INVALID.into()),
+                }
             },
-            _ = heartbeat.tick() => None,
+            // An idle socket sends `ping` instead, which the relay answers
+            // without waking up.
+            _ = heartbeat.tick(), if !pulse.active() => None,
             // Backpressure rather than discarding an authenticated refresh
             // during simultaneous tab startup. Each read has a four-second timeout.
             inbound = socket.next(), if work.len() < 32 => {
-                match inbound.ok_or(INVALID)?.map_err(|_|INVALID)? {
+                let inbound = inbound.ok_or(INVALID)?.map_err(|_|INVALID)?;
+                pulse.heard();
+                match inbound {
                     Frame::Text(text) => {
-                        if text == "wake" { let _ = wake.try_send(()); continue; }
-                        let packet:Incoming=serde_json::from_str(&text).map_err(|_|INVALID)?;
+                        match Hint::parse(&text) {
+                            Some(Hint::Wake) => { let _ = wake.try_send(()); continue; }
+                            Some(hint) => {
+                                if matches!(hint, Hint::Idle(_)) { pulse.announced(Instant::now()); }
+                                connector.live_hint(hint).await;
+                                continue;
+                            }
+                            None => {}
+                        }
+                        // Skip `pong` and messages only a newer version knows.
+                        let Ok(packet) = serde_json::from_str::<Incoming>(&text) else {continue};
                         if !connected::identifier(&packet.from) {continue;}
-                        let Some(access) = root.channel(&*state.connector.inner.lock().await,Some(&packet.recipient)) else {continue};
-                        if let Some(job)=query(app,access,packet,&nonce,&mut seen) {work.push(job);}
+                        let Some(access) = root.channel(&*connector.inner.lock().await,Some(&packet.recipient)) else {continue};
+                        if let Some(job)=query(refresh,access,packet,&nonce,&mut seen) {work.spawn(job);}
                         continue;
                     }
-                    Frame::Pong(_) => {pong=std::time::Instant::now();continue;}
+                    Frame::Pong(_) => {pong=Instant::now();continue;}
                     Frame::Ping(data) => Some(Frame::Pong(data)),
                     _=> return Err(INVALID.into()),
                 }
@@ -150,15 +187,15 @@ async fn stream(app: &tauri::AppHandle, root: &Access, wake: &mpsc::Sender<()>) 
     }
 }
 
-// The bounded set is dropped with this particular socket. A slow disk
+// The bounded set ends with this particular socket. A slow disk
 // read cannot block the ping loop or another member's pending refresh.
-fn query<'a>(
-    app: &'a tauri::AppHandle,
+fn query(
+    refresh: &Refresh,
     access: Access,
     packet: Incoming,
     nonce: &str,
     seen: &mut HashMap<(String, String), i64>,
-) -> Option<futures_util::future::BoxFuture<'a, Option<(Access, Frame)>>> {
+) -> Option<BoxFuture<'static, Option<(Access, Frame)>>> {
     let message = Message {
         id: packet.id,
         ciphertext: packet.ciphertext,
@@ -180,16 +217,19 @@ fn query<'a>(
     {
         return None;
     }
+    let refresh = refresh.clone();
     Some(
         async move {
-            let reply =
-                match tokio::time::timeout(Duration::from_secs(4), refresh(app, &access, request))
-                    .await
-                {
-                    Ok(Ok(result)) => result,
-                    Ok(Err(error)) => json!({"error":error}),
-                    Err(_) => json!({"large":true}),
-                };
+            let reply = match tokio::time::timeout(
+                Duration::from_secs(4),
+                refresh(access.clone(), request),
+            )
+            .await
+            {
+                Ok(Ok(result)) => result,
+                Ok(Err(error)) => json!({"error":error}),
+                Err(_) => json!({"large":true}),
+            };
             let direction = format!("view.{channel}");
             let mut sealed = access
                 .seal_at(&message.id, &reply, &direction, false)
@@ -216,10 +256,17 @@ pub(super) async fn listen(app: tauri::AppHandle, wake: mpsc::Sender<()>) {
             tokio::time::sleep(Duration::from_secs(1)).await;
             continue;
         };
-        let started = std::time::Instant::now();
-        let _ = stream(&app, &root, &wake).await;
-        let was_live = state.connector.inner.lock().await.live.take().is_some();
-        let _ = wake.try_send(());
+        let started = Instant::now();
+        let reader = app.clone();
+        let read: Refresh = Arc::new(move |access, request| {
+            let app = reader.clone();
+            async move { refresh(&app, &access, request).await }.boxed()
+        });
+        let _ = stream(&state.connector, &root, &wake, &read, pace::PING).await;
+        let was_live = state.connector.live_closed().await;
+        if was_live {
+            let _ = wake.try_send(());
+        }
         if was_live && started.elapsed() >= Duration::from_secs(60) {
             retry = 2;
         }
@@ -227,6 +274,41 @@ pub(super) async fn listen(app: tauri::AppHandle, wake: mpsc::Sender<()>) {
         tokio::time::sleep(Duration::from_millis(1000 * retry + jitter)).await;
         retry = (retry * 2).min(60);
     }
+}
+
+/// One live connection without the app around it. `answer` replaces what the
+/// commands do.
+#[cfg(test)]
+pub(in crate::connection) async fn connect(
+    connector: &Connector,
+    wake: &mpsc::Sender<()>,
+    ping: Duration,
+    answer: impl Fn() -> BoxFuture<'static, Result<Value>> + Send + Sync + 'static,
+) -> Result<()> {
+    let root = Access::current(&*connector.inner.lock().await).ok_or(LOCKED)?;
+    let refresh: Refresh = Arc::new(move |_, _| answer());
+    let result = stream(connector, &root, wake, &refresh, ping).await;
+    connector.live_closed().await;
+    result
+}
+
+/// What a browser sends to read something over the connection `nonce`.
+#[cfg(test)]
+pub(in crate::connection) async fn question(
+    connector: &Connector,
+    browser: &str,
+    nonce: &str,
+    id: &str,
+) -> String {
+    let session = connector.inner.lock().await;
+    let root = Access::current(&session).unwrap();
+    let access = root.channel(&session, Some(browser)).unwrap();
+    let expires = Utc::now().timestamp_millis() + 40_000;
+    let request = json!({"cmd":"list_runs","args":{},"expires":expires});
+    let sealed = access
+        .seal_at(id, &request, &format!("peek.{nonce}.tab"), false)
+        .unwrap();
+    json!({"from":"tab","recipient":browser,"id":id,"box":sealed["box"]}).to_string()
 }
 
 #[cfg(test)]

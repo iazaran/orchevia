@@ -570,7 +570,7 @@ fn run(
             }
         }
     };
-    let group = ProcessGroup::new(Some(child.id()));
+    let group = ProcessGroup::of(&mut child).expect("process group");
     if let (Some(input), Some(mut pipe)) = (spec.stdin.clone(), child.stdin.take()) {
         std::thread::spawn(move || {
             let _ = pipe.write_all(input.as_bytes());

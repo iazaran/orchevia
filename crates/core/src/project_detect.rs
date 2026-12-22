@@ -79,6 +79,23 @@ pub fn detect_project_commands(dir: &Path) -> Result<Vec<DetectedCommand>, Strin
     Ok(detect_from_files(&files))
 }
 
+/// The names of the scripts in `package.json`, in alphabetical order.
+pub fn package_scripts(dir: &Path) -> Vec<String> {
+    let path = dir.join("package.json");
+    if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE_BYTES) {
+        return Vec::new();
+    }
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|json| {
+            json.get("scripts")
+                .and_then(|s| s.as_object())
+                .map(|scripts| scripts.keys().cloned().collect())
+        })
+        .unwrap_or_default()
+}
+
 /// Detection over file name → contents (empty when only presence matters).
 pub fn detect_from_files(files: &BTreeMap<String, String>) -> Vec<DetectedCommand> {
     let mut found: Vec<DetectedCommand> = Vec::new();

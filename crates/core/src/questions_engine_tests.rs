@@ -31,7 +31,7 @@ fn result_line(text: &str) -> String {
 /// `ask-again` exists), answers DONE once it has answers, DECIDED once it may
 /// not ask any more and PLAIN when it was not offered questions at all.
 fn harness() -> Harness {
-    use std::os::unix::fs::PermissionsExt;
+    use crate::process::test_support::PermissionsExt;
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path();
     std::fs::write(
@@ -75,7 +75,7 @@ case "$input" in
 esac
 sed "s/\"type\":\"result\"/\"type\":\"result\",\"session_id\":\"$sid\"/" "$dir/$reply.jsonl"
 "#
-    .replace("@DIR@", &shell_escape::escape(path.to_string_lossy()));
+    .replace("@DIR@", &shell_escape::unix::escape(path.to_string_lossy()));
     let cli = path.join("fake-claude");
     std::fs::write(&cli, script).expect("script");
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).expect("chmod");

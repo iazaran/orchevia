@@ -191,6 +191,20 @@ describe('latest release', () => {
         'Orchevia-macos-arm64.dmg',
       ),
     ).toContain('Open Anyway in System Settings → Privacy & Security');
+    const windows = {
+      platform: 'windows',
+      arch: 'x86_64',
+      installKind: 'setup',
+      inPlaceUpdates: false,
+    };
+    const setup = { name: 'Orchevia-windows-x86_64-setup.exe', url: 'https://x' };
+    expect(assetFor(parsed, windows)).toBeUndefined();
+    expect(assetFor({ ...parsed, assets: [...parsed.assets, setup] }, windows)).toEqual(
+      setup,
+    );
+    expect(installSteps(windows, setup.name)).toMatch(
+      /open Orchevia-windows-x86_64-setup\.exe.*More info, then Run anyway/,
+    );
     // From the apt repository: no download, apt upgrades it.
     const apt = { ...deb, installKind: 'apt' };
     expect(assetFor(parsed, apt)).toBeUndefined();

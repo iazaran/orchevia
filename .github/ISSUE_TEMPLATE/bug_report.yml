@@ -14,7 +14,7 @@ body:
     id: os
     attributes:
       label: Operating system
-      options: [macOS, Linux]
+      options: [macOS, Linux, Windows 11 (preview)]
     validations:
       required: true
   - type: textarea

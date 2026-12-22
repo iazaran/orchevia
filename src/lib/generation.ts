@@ -10,18 +10,23 @@ import {
   type AgentProfile,
 } from './agents';
 import type { Backend } from './backend';
-import { TICKET_TOOLS, type McpServerConfig } from './integrations';
+import { READER_ROLE } from './first-result';
+import { TICKET_TOOLS, mayBeSameService, type McpServerConfig } from './integrations';
+import { nestedBelow, nestedSaveProblem } from './nested';
+import { trimLikeRust } from './trim';
 import {
   commandArgv,
+  comparisonJson,
   isValidInputName,
   NODE_KIND_META,
   type NodeConfig,
+  type StoredWorkflow,
   type ValidationIssue,
   type Workflow,
   type WorkflowNode,
 } from './workflow';
 
-export type GenerationStage = 'context' | 'tools' | 'model' | 'validating';
+export type GenerationStage = 'context' | 'tools' | 'model' | 'validating' | 'correcting';
 export type GenerationEvent = GenerationStage | 'output';
 export interface GenerationControl {
   requestId: string;
@@ -45,6 +50,8 @@ export interface GenerationPreview {
   mcpTools?: Record<string, string[]>;
   mcpSources?: McpServerConfig[];
   stepRoles?: Record<string, string>;
+  /** The saved workflow a step asks for, by name. */
+  stepWorkflows?: Record<string, string>;
   dependencies?: Record<
     string,
     {
@@ -115,6 +122,81 @@ export function matchingApps(
   });
 }
 
+/** What a draft can use of the person's own setup, in one sentence. */
+export function draftSources(
+  servers: readonly McpServerConfig[],
+  workflows: readonly StoredWorkflow[],
+): string {
+  const count = (n: number, one: string): string =>
+    `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+  const apps = servers.filter((server) => server.enabled).length;
+  const parts = [
+    ...(apps > 0 ? [count(apps, 'connected app')] : []),
+    ...(workflows.length > 0 ? [count(workflows.length, 'saved workflow')] : []),
+  ];
+  const uses =
+    parts.length === 0
+      ? 'The draft can use the programs on this computer.'
+      : `The draft can use your ${parts.join(' and ')}, and the programs on this computer.`;
+  return apps > 0
+    ? uses
+    : `${uses} Apps you connect in Settings → Apps (MCP) are used too.`;
+}
+
+/** The saved workflows with this name. Same comparison as in `draft_context.rs`. */
+export function workflowsNamed(
+  name: string,
+  workflows: readonly StoredWorkflow[],
+): StoredWorkflow[] {
+  const key = (text: string): string =>
+    trimLikeRust(text)
+      .replace(/\p{White_Space}+/gu, ' ')
+      .replace(/\p{Cc}/gu, '')
+      .toLowerCase();
+  return workflows.filter((w) => key(w.name) === key(name));
+}
+
+/**
+ * What a draft can already connect by itself: the only checked app that offers
+ * the tool of a step, and the saved workflow a step names. The review shows
+ * each one, and the person can change it. Two matching apps are never decided
+ * here, as they may be two accounts. The same goes for an app that did not
+ * answer and may be another account of the found one.
+ */
+export function suggestedPicks(
+  preview: GenerationPreview,
+  servers: readonly McpServerConfig[],
+  workflows: readonly StoredWorkflow[],
+  base: Workflow | null,
+): Map<string, string> {
+  const locked = new Set(base?.nodes.map((n) => n.id));
+  const picks = new Map<string, string>();
+  for (const node of preview.workflow.nodes) {
+    if (locked.has(node.id)) continue;
+    if (node.type === 'workflow') {
+      const names = preview.stepWorkflows ?? {};
+      const name = Object.hasOwn(names, node.id) ? names[node.id] : undefined;
+      const named = name === undefined ? [] : workflowsNamed(name, workflows);
+      const [found] = named;
+      if (found === undefined || named.length > 1) continue;
+      const step = { ...node, config: { ...node.config, workflowId: found.id } };
+      const problem = nestedSaveProblem(
+        { ...preview.workflow, nodes: [...(base?.nodes ?? []), step] },
+        (id) => workflows.find((w) => w.id === id)?.definition,
+      );
+      if (problem === null) picks.set(node.id, found.id);
+      continue;
+    }
+    const [app, ...more] = matchingApps(node, preview, servers);
+    if (app === undefined || more.length > 0) continue;
+    const other = servers.some(
+      (s) => s.enabled && !checkedApp(preview, s) && mayBeSameService(app, s),
+    );
+    if (!other) picks.set(node.id, app.id);
+  }
+  return picks;
+}
+
 function roleMappingMessage(role: string): string {
   return `Role '${role}' has no Agent Profile mapping.`;
 }
@@ -128,10 +210,11 @@ export function reviewAssignments(
   profiles: AgentProfile[],
   servers: readonly McpServerConfig[],
   base: Workflow | null,
+  saved: readonly StoredWorkflow[] = [],
 ): GenerationPreview {
   const workflow = structuredClone(original.workflow);
   const locked = new Set(base?.nodes.map((n) => n.id));
-  const changedApps = new Set<string>();
+  const connected = new Set<string>();
   const blocking = original.blocking.filter(
     (message) =>
       !original.unmappedRoles.some((role) => roleMappingMessage(role) === message),
@@ -179,7 +262,16 @@ export function reviewAssignments(
         continue;
       }
       node.config.mcpServerId = pick;
-      changedApps.add(node.id);
+      connected.add(node.id);
+    } else if (pick && node.type === 'workflow') {
+      if (!saved.some((w) => w.id === pick)) {
+        blocking.push(
+          `Choose a saved workflow for ${node.label ?? node.id} or leave it for later.`,
+        );
+        continue;
+      }
+      node.config.workflowId = pick;
+      connected.add(node.id);
     }
   }
   for (const name of applySupportedSessions({ ...workflow, nodes: assigned }, profiles))
@@ -191,13 +283,17 @@ export function reviewAssignments(
       (n) => !locked.has(n.id) && n.type === 'agent' && n.config.agentRole === role,
     ),
   );
-  const serverIssues = original.issues.filter((i) =>
-    ['ticket-server-required', 'mcp-server-required'].includes(i.code),
+  const choiceIssues = original.issues.filter((i) =>
+    [
+      'ticket-server-required',
+      'mcp-server-required',
+      'nested-workflow-required',
+    ].includes(i.code),
   );
   const setupNeeded = original.setupNeeded.filter((message) => {
-    const matching = serverIssues.filter((i) => i.message === message);
+    const matching = choiceIssues.filter((i) => i.message === message);
     return (
-      !matching.length || matching.some((i) => !i.nodeId || !changedApps.has(i.nodeId))
+      !matching.length || matching.some((i) => !i.nodeId || !connected.has(i.nodeId))
     );
   });
   return {
@@ -421,6 +517,23 @@ export function describeGeneratedStep(
       (args.length > 0 ? ' · ' + args.join(' · ') : '')
     );
   }
+  if (node.type === 'workflow') {
+    const values = Object.entries(node.config.workflowInputs ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, value]) => `${name}: ${value}`);
+    return [
+      node.config.workflowId ? 'Runs another workflow' : 'Runs a workflow you choose',
+      ...(node.config.forEach === undefined
+        ? []
+        : [
+            `for each item of ${node.config.forEach}`,
+            node.config.onItemFailure === 'continue'
+              ? 'goes on when an item fails'
+              : 'stops when an item fails',
+          ]),
+      ...values,
+    ].join(' · ');
+  }
   if (node.type === 'command') {
     const [executable, ...args] = commandArgv(node.config);
     return (
@@ -460,7 +573,8 @@ export function applyAssistancePreview(
   current: Workflow,
   proposal: Workflow,
 ): Workflow {
-  if (JSON.stringify(base) !== JSON.stringify(current))
+  // The backend may return the same settings in another order.
+  if (comparisonJson(base) !== comparisonJson(current))
     throw new Error(
       'The workflow changed since this proposal was drafted. Generate a fresh preview before applying.',
     );
@@ -483,18 +597,6 @@ export function assistanceRepoDir(workflow: Workflow): string {
 interface AssistanceChanges {
   summary: { field: string; text: string }[];
   details: { field: string; before: unknown; after: unknown }[];
-}
-
-function comparisonJson(value: unknown): string | undefined {
-  return JSON.stringify(value, (_key, item: unknown) => {
-    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
-    const record = item as Record<string, unknown>;
-    return Object.fromEntries(
-      Object.keys(record)
-        .sort()
-        .map((key) => [key, record[key]]),
-    );
-  });
 }
 
 /** A saved CLI command, model or permission may have changed during review. */
@@ -520,6 +622,39 @@ export function changedReviewedHelpers(
   return changed;
 }
 
+/**
+ * The new steps whose saved workflow is not the reviewed one any more, or is
+ * gone. The review warns about what that workflow does and needs.
+ */
+export function changedReviewedWorkflows(
+  workflow: Workflow,
+  reviewed: readonly StoredWorkflow[],
+  current: readonly StoredWorkflow[],
+  base: Workflow | null = null,
+): { id: string; step: string; gone: boolean }[] {
+  const content = (
+    saved: readonly StoredWorkflow[],
+    id: string,
+  ): string | null | undefined => {
+    const find = (wanted: string): Workflow | undefined =>
+      saved.find((w) => w.id === wanted)?.definition;
+    const found = find(id);
+    if (found === undefined) return null;
+    // Also what runs below it.
+    const below = [...nestedBelow(found, find)].sort(([a], [b]) => (a < b ? -1 : 1));
+    return comparisonJson([found, below]);
+  };
+  const before = new Set(base?.nodes.map((n) => n.id));
+  return workflow.nodes.flatMap((node) => {
+    const id = node.config.workflowId;
+    if (node.type !== 'workflow' || !id || before.has(node.id)) return [];
+    const now = content(current, id);
+    return now !== null && now === content(reviewed, id)
+      ? []
+      : [{ id: node.id, step: node.label ?? node.id, gone: now === null }];
+  });
+}
+
 /** Keep the review grounded in the proposed workflow, including its exact settings. */
 export function assistanceChanges(base: Workflow, proposed: Workflow): AssistanceChanges {
   const result: AssistanceChanges = { summary: [], details: [] };
@@ -537,6 +672,7 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
   add('name', base.name, proposed.name, `Rename the workflow to “${proposed.name}”`);
   add('inputs', base.inputs ?? [], proposed.inputs ?? [], 'Change workflow inputs');
   add('defaults', base.defaults, proposed.defaults, 'Change workflow defaults');
+  add('limits', base.limits, proposed.limits, 'Change usage limits');
   const otherSettings = (
     config: NodeConfig,
     namedFields: readonly string[],
@@ -628,6 +764,16 @@ export type DrafterChoice =
   | { kind: 'profile'; id: string }
   | { kind: 'new'; adapter: Exclude<AdapterKind, 'custom'> };
 
+type DrafterProfile = Pick<AgentProfile, 'id' | 'adapter' | 'role'>;
+
+/**
+ * The helper of the first sample only reads files, on a quick model. It never
+ * drafts, so a CLI that has no other profile gets one made for drafting.
+ */
+function withoutReaders<T extends DrafterProfile>(profiles: readonly T[]): T[] {
+  return profiles.filter((p) => p.role !== READER_ROLE);
+}
+
 export const DRAFTER_STORAGE_KEY = 'orchevia.genDrafter.v1';
 
 export function drafterValue(choice: DrafterChoice): string {
@@ -650,24 +796,24 @@ export function parseDrafter(value: string | null): DrafterChoice | null {
  */
 export function liveDrafter(
   value: string | null,
-  profiles: readonly Pick<AgentProfile, 'id' | 'adapter'>[],
+  profiles: readonly DrafterProfile[],
 ): DrafterChoice | null {
   const choice = parseDrafter(value);
   if (choice === null) return null;
+  const drafters = withoutReaders(profiles);
   const live =
     choice.kind === 'profile'
-      ? profiles.some((p) => p.id === choice.id)
-      : !profiles.some((p) => p.adapter === choice.adapter);
+      ? drafters.some((p) => p.id === choice.id)
+      : !drafters.some((p) => p.adapter === choice.adapter);
   return live ? choice : null;
 }
 
 /** The picker's entries: every profile, then each built-in CLI with none. */
-export function drafterOptions(
-  profiles: readonly Pick<AgentProfile, 'id' | 'adapter'>[],
-): DrafterChoice[] {
+export function drafterOptions(profiles: readonly DrafterProfile[]): DrafterChoice[] {
+  const drafters = withoutReaders(profiles);
   return [
-    ...profiles.map((p): DrafterChoice => ({ kind: 'profile', id: p.id })),
-    ...BUILTIN_ADAPTERS.filter((a) => !profiles.some((p) => p.adapter === a)).map(
+    ...drafters.map((p): DrafterChoice => ({ kind: 'profile', id: p.id })),
+    ...BUILTIN_ADAPTERS.filter((a) => !drafters.some((p) => p.adapter === a)).map(
       (adapter): DrafterChoice => ({ kind: 'new', adapter }),
     ),
   ];
@@ -679,8 +825,8 @@ export function drafterOptions(
  * an installed CLI; then a new profile on the first installed CLI; then any
  * profile; then a new Claude Code profile.
  */
-export function defaultDrafter<T extends Pick<AgentProfile, 'id' | 'adapter' | 'role'>>(
-  profiles: readonly T[],
+export function defaultDrafter<T extends DrafterProfile>(
+  all: readonly T[],
   installed: readonly AdapterKind[],
   mode: 'generate' | 'assist',
   saved: {
@@ -690,6 +836,7 @@ export function defaultDrafter<T extends Pick<AgentProfile, 'id' | 'adapter' | '
   } = {},
   available: (profile: T) => boolean | null = (p) => installed.includes(p.adapter),
 ): DrafterChoice {
+  const profiles = withoutReaders(all);
   if (mode === 'assist' && saved.assistance != null) {
     const choice = liveDrafter(`profile:${saved.assistance}`, profiles);
     if (choice !== null) return choice;

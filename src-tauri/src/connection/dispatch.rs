@@ -2,7 +2,9 @@
 //! Parameter types, application state, validation and execution are shared
 //! with the registered desktop commands.
 use crate::commands::{self, AppState};
+use orchevia_core::browser_inputs::{hidden, visible, PLACES};
 use orchevia_core::connected::Result;
+use orchevia_core::workflow_history::{Change, VersionReason};
 use serde_json::{json, Value};
 use tauri::Manager;
 
@@ -23,23 +25,7 @@ pub(super) async fn dispatch(
         };
     }
     match cmd {
-        "latest_release" => {
-            // One fixed public endpoint, no redirects, account or browser data.
-            let response = reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(std::time::Duration::from_secs(15))
-                .build()
-                .map_err(|_| "Network unavailable.")?
-                .get("https://api.github.com/repos/iazaran/orchevia/releases/latest")
-                .header("User-Agent", "Orchevia")
-                .send()
-                .await
-                .map_err(|_| "Could not reach GitHub.")?;
-            if !response.status().is_success() {
-                return Err("No published release found.".into());
-            }
-            super::read_json(response).await
-        }
+        "latest_release" => commands::latest_release().await,
         "browse_folder" => {
             let home = app
                 .path()
@@ -62,11 +48,36 @@ pub(super) async fn dispatch(
         )?),
         "list_workflows" => encode(commands::list_workflows(state)?),
         "get_workflow" => encode(commands::get_workflow(state, arg!("id"))?),
-        "save_workflow" => encode(
-            commands::save_workflow(state, arg!("workflow"), arg!("expectedUpdatedAt")).await?,
-        ),
+        "save_workflow" => {
+            let reason: Option<VersionReason> = arg!("reason");
+            let change = Change {
+                reason: reason.unwrap_or_default(),
+                remote: true,
+            };
+            encode(
+                commands::save_change(
+                    state,
+                    arg!("workflow"),
+                    arg!("expectedUpdatedAt"),
+                    arg!("copyOf"),
+                    change,
+                )
+                .await?,
+            )
+        }
+        // Whoever may read a workflow in full may read its earlier versions.
+        "list_workflow_versions" => {
+            encode(commands::list_workflow_versions(state, arg!("workflowId"))?)
+        }
+        "get_workflow_version" => encode(commands::get_workflow_version(
+            state,
+            arg!("workflowId"),
+            arg!("versionId"),
+        )?),
         "delete_workflow" => encode(commands::delete_workflow(state, arg!("id")).await?),
-        "validate_workflow_cmd" => encode(commands::validate_workflow_cmd(arg!("workflow"))?),
+        "validate_workflow_cmd" => {
+            encode(commands::validate_workflow_cmd(state, arg!("workflow"))?)
+        }
         "detect_tools" => encode(commands::detect_tools().await?),
         "inspect_agent_executable" => {
             encode(commands::inspect_agent_executable(arg!("adapter"), arg!("executable")).await?)
@@ -120,6 +131,7 @@ pub(super) async fn dispatch(
             arg!("text"),
         )?),
         "list_run_feedback" => encode(commands::list_run_feedback(state, arg!("runId"))?),
+        "budget_status" => encode(commands::budget_status(state)?),
         "usage_summary" => encode(commands::usage_summary(state, arg!("filter"))?),
         "run_stamps" => encode(commands::run_stamps(state, arg!("since"))?),
         "adapter_capabilities" => encode(commands::adapter_capabilities(state)?),
@@ -148,7 +160,9 @@ pub(super) async fn dispatch(
         "list_schedules" => encode(commands::list_schedules(state)?),
         "save_schedule" => encode(commands::save_schedule(state, arg!("schedule"))?),
         "delete_schedule" => encode(commands::delete_schedule(state, arg!("id"))?),
-        "fire_schedule_now" => encode(commands::fire_schedule_now(state, arg!("id")).await?),
+        "fire_schedule_now" => {
+            encode(commands::fire_schedule_now(state, arg!("id"), arg!("workflowId")).await?)
+        }
         "desktop_info" => encode(commands::desktop_info(app.clone(), state)),
         "record_update_notice" => encode(commands::record_update_notice(state, arg!("version"))?),
         "schedule_preview" => encode(commands::schedule_preview(
@@ -183,11 +197,19 @@ pub(super) async fn dispatch(
         "set_setting" => encode(commands::set_setting(state, arg!("key"), arg!("value"))?),
         "list_runs" => encode(commands::list_runs(state, arg!("limit"))?),
         "list_active_runs" => encode(commands::list_active_runs(state)?),
+        "search_runs" => encode(commands::search_runs(state, arg!("filter"))?),
         "get_run" => encode(commands::get_run(state, arg!("runId"))?),
         "get_run_workflow" => encode(commands::get_run_workflow(state, arg!("runId"))?),
+        "list_shared_reports" => encode(commands::list_shared_reports(state).await?),
+        "share_run_report" => encode(
+            commands::share_run_report(state, arg!("runId"), arg!("resultId"), arg!("days"))
+                .await?,
+        ),
+        "delete_shared_report" => encode(commands::delete_shared_report(state, arg!("id")).await?),
         "get_run_results" => encode(commands::get_run_results(state, arg!("runId"))?),
         "workspace_root" => encode(commands::workspace_root(state)?),
         "list_run_files" => encode(commands::list_run_files(state, arg!("runId")).await?),
+        "list_changed_files" => encode(commands::list_changed_files(state, arg!("runId")).await?),
         "read_run_file" if args["download"] == true => {
             let run: String = arg!("runId");
             let path: String = arg!("path");
@@ -206,6 +228,9 @@ pub(super) async fn dispatch(
         "open_run_file" => encode(
             commands::open_run_file(state, arg!("runId"), arg!("path"), arg!("reveal")).await?,
         ),
+        "run_worktree_folders" => {
+            encode(commands::run_worktree_folders(state, arg!("runId"), arg!("workflowId")).await?)
+        }
         "delete_run" => encode(commands::delete_run(state, arg!("runId"))?),
         "clear_finished_runs" => encode(commands::clear_finished_runs(state)?),
         "preview_command" => encode(commands::preview_command(arg!("executable"), arg!("args"))?),
@@ -314,42 +339,24 @@ fn browse(
     workspace: Option<&std::path::Path>,
     requested: &str,
 ) -> Result<Value> {
-    let denied = "Choose a visible folder inside your home or workspace.";
-    let home = home.canonicalize().map_err(|_| denied)?;
-    let directory = if requested.is_empty() {
-        home.clone()
+    let requested = if requested.is_empty() {
+        home
     } else {
         std::path::Path::new(requested)
-            .canonicalize()
-            .map_err(|_| denied)?
     };
-    let workspace = workspace.and_then(|path| path.canonicalize().ok());
-    let root = if directory.starts_with(&home) {
-        &home
-    } else {
-        workspace
-            .as_ref()
-            .filter(|root| root.parent().is_some() && directory.starts_with(root))
-            .ok_or(denied)?
-    };
-    let hidden = |name: &str| name.starts_with('.') || matches!(name, "Library" | "AppData");
-    if directory
-        .strip_prefix(root)
-        .map_err(|_| denied)?
-        .iter()
-        .any(|name| hidden(&name.to_string_lossy()))
-    {
-        return Err(denied.into());
-    }
+    let (directory, root) = visible(home, workspace, requested)?;
     let mut items = Vec::new();
-    for entry in directory.read_dir().map_err(|_| denied)?.flatten() {
+    for entry in directory.read_dir().map_err(|_| PLACES)?.flatten() {
         let Some(name) = entry.file_name().to_str().map(str::to_string) else {
             continue;
         };
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if hidden(&name) || (!kind.is_file() && !kind.is_dir()) {
+        if hidden(&name)
+            || orchevia_core::paths::is_hidden_by_system(&entry.path())
+            || (!kind.is_file() && !kind.is_dir())
+        {
             continue;
         }
         items.push(json!({"name":name,"path":entry.path(),"folder":kind.is_dir()}));
@@ -360,6 +367,6 @@ fn browse(
     items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     let more = items.len() > 500;
     items.truncate(500);
-    let parent = directory.parent().filter(|dir| dir.starts_with(root));
+    let parent = directory.parent().filter(|dir| dir.starts_with(&root));
     Ok(json!({"items":items,"path":directory,"parent":parent,"more":more}))
 }

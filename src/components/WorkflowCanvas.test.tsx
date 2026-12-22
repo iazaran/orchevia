@@ -211,3 +211,70 @@ it('can shrink and hide the minimap on small canvases without editing a snapshot
   await user.click(screen.getByRole('button', { name: 'Minimap' }));
   expect(update).not.toHaveBeenCalled();
 });
+
+it('marks steps with problems while editing, not in a read-only version', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const workflow = createEmptyWorkflow('Marks');
+  const nodeId = workflow.nodes[0]?.id ?? '';
+  useAppStore.setState({
+    validation: [{ code: 'x', severity: 'error', message: 'Broken', nodeId }],
+  });
+  const marks = (readOnly: boolean): number => {
+    const view = render(<WorkflowCanvas workflow={workflow} readOnly={readOnly} />);
+    const count = view.container.querySelectorAll('.issue-error').length;
+    view.unmount();
+    return count;
+  };
+  expect(marks(true)).toBe(0);
+  expect(marks(false)).toBe(1);
+  useAppStore.setState({ validation: [] });
+});
+
+it('adds a step that runs a workflow, and names the chosen one on the step', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const wf = createEmptyWorkflow('Top');
+  wf.nodes.push({
+    id: 'run',
+    type: 'workflow',
+    label: 'Each',
+    position: { x: 0, y: 200 },
+    config: { workflowId: 'leaf', forEach: '{{input.list}}' },
+  });
+  const update = vi.fn();
+  useAppStore.setState({
+    workflows: [
+      {
+        id: 'leaf',
+        name: 'Leaf',
+        definition: createEmptyWorkflow('Leaf'),
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
+    selectedNodeId: null,
+    selectedEdgeId: null,
+    validation: [],
+    overlayResults: [],
+    profiles: [],
+    updateActiveWorkflow: update,
+  });
+  render(<WorkflowCanvas workflow={wf} />);
+  expect(screen.getByText('Leaf · for each item')).toBeInTheDocument();
+  await userEvent.setup().click(screen.getByRole('button', { name: '+ Run a workflow' }));
+  const changed = update.mock.calls[0]?.[0] as typeof wf;
+  expect(changed.nodes.at(-1)).toMatchObject({ type: 'workflow', config: {} });
+});

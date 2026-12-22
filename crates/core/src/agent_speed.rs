@@ -28,6 +28,10 @@ pub(crate) fn valid_model(model: &str) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct ModelCatalog {
     pub signed_in: bool,
+    /// Tells that a setup check used another account. Sixteen bits of a hash:
+    /// enough to notice a change, too few to find out whose account it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_tag: Option<String>,
     pub models: Vec<CliModel>,
 }
 
@@ -80,9 +84,8 @@ fn short(s: &str) -> String {
 // Never present this fallback as the user's configured session effort.
 fn claude_default(model: &str) -> Option<&'static str> {
     match model {
-        "claude-opus-5-5" | "claude-sonnet-5-5" | "claude-haiku-5-5" | "claude-fable-5-2" => {
-            Some("medium")
-        }
+        "claude-opus-5-6" | "claude-sonnet-5-6" | "claude-opus-5-5" | "claude-sonnet-5-5"
+        | "claude-haiku-5-5" | "claude-fable-5-2" => Some("medium"),
         "claude-opus-4-7" => Some("xhigh"),
         "claude-opus-4-6" | "claude-sonnet-4-6" | "claude-opus-4-8" | "claude-opus-5"
         | "claude-sonnet-5" | "claude-fable-5" | "claude-fable-5-1" => Some("high"),
@@ -168,30 +171,63 @@ fn parse_catalog(adapter: AdapterKind, account: &Value, catalog: &Value) -> Mode
             efforts,
         });
     }
-    ModelCatalog { signed_in, models }
+    ModelCatalog {
+        signed_in,
+        account_tag: account_tag(adapter, if claude { account } else { &account["account"] }),
+        models,
+    }
+}
+
+fn account_tag(adapter: AdapterKind, account: &Value) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let id = ["accountId", "id", "email"]
+        .iter()
+        .filter_map(|field| account[field].as_str())
+        .map(str::trim)
+        .find(|id| !id.is_empty())?;
+    let hash = Sha256::digest(format!("orchevia-account:{adapter:?}:{id}"));
+    Some(format!("{:02x}{:02x}", hash[0], hash[1]))
 }
 
 async fn listed_models(adapter: AdapterKind, program: &str) -> ModelCatalog {
     // These commands report names only. Do not infer account access or
     // supported effort from a model's name, or start an interactive session.
-    let args = match adapter {
-        AdapterKind::OpenCode => vec!["models", "--pure"],
-        AdapterKind::Antigravity => vec!["models"],
+    let attempts: &[&[&str]] = match adapter {
+        // Without the person's plugins where that is possible: OpenCode 2 has
+        // no such option and refuses the first form.
+        AdapterKind::OpenCode => &[&["models", "--pure"], &["models"]],
+        AdapterKind::Antigravity => &[&["models"]],
         _ => return ModelCatalog::default(),
     };
-    let spec = crate::process::CommandSpec {
-        executable: program.into(),
-        args: args.into_iter().map(String::from).collect(),
-        working_dir: None,
-        stdin: None,
-    };
-    let output = tokio::task::spawn_blocking(move || {
-        crate::process::run_command(&spec, Some(Duration::from_secs(5)))
-    })
-    .await;
     let mut catalog = ModelCatalog::default();
-    if let Ok(Ok(result)) = output {
-        if result.exit_code == Some(0) && !result.timed_out {
+    for args in attempts {
+        let spec = crate::process::CommandSpec {
+            executable: program.into(),
+            args: args.iter().map(|arg| (*arg).to_string()).collect(),
+            working_dir: None,
+            stdin: None,
+        };
+        let output = tokio::task::spawn_blocking(move || {
+            crate::process::run_command(&spec, Some(Duration::from_secs(5)))
+        })
+        .await;
+        let Ok(Ok(result)) = output else { break };
+        // Another failure says nothing about the option, so the person's
+        // plugins stay off.
+        let refused = args.contains(&"--pure")
+            && result.exit_code != Some(0)
+            && [&result.stdout, &result.stderr].iter().any(|text| {
+                text.lines().map(str::to_lowercase).any(|line| {
+                    line.contains("pure")
+                        && ["unknown", "unrecognized", "unexpected"]
+                            .iter()
+                            .any(|word| line.contains(word))
+                })
+            });
+        if result.timed_out || (result.exit_code != Some(0) && !refused) {
+            break;
+        }
+        if result.exit_code == Some(0) {
             for id in result
                 .stdout
                 .lines()
@@ -218,6 +254,7 @@ async fn listed_models(adapter: AdapterKind, program: &str) -> ModelCatalog {
                     efforts: None,
                 });
             }
+            break;
         }
     }
     catalog
@@ -232,8 +269,7 @@ pub async fn inspect_models(mut tool: crate::tools::ToolStatus) -> crate::tools:
     };
     let env = crate::tools::search_environment();
     let catalog = if adapter.supports_profile_controls() {
-        let command = tokio::process::Command::new(program);
-        tokio::time::timeout(Duration::from_secs(8), initialize(adapter, None, command))
+        tokio::time::timeout(Duration::from_secs(8), initialize(adapter, None, program))
             .await
             .ok()
             .flatten()
@@ -312,11 +348,12 @@ fn codex_available(account: &Value, catalog: &Value, model: &str) -> bool {
 async fn initialize(
     adapter: AdapterKind,
     model: Option<&str>,
-    mut command: tokio::process::Command,
+    program: &str,
 ) -> Option<(Value, Value)> {
+    let mut args = Vec::new();
     let requests = match adapter {
         AdapterKind::Claude => {
-            command.args([
+            args.extend([
                 "-p",
                 "--safe-mode",
                 "--no-session-persistence",
@@ -332,14 +369,14 @@ async fn initialize(
                 r#"{"mcpServers":{}}"#,
             ]);
             if let Some(model) = model {
-                command.args(["--model", model]);
-                command.args(AgentSpeed::Fast.arguments(adapter)?);
+                args.extend(["--model", model]);
+                args.extend(AgentSpeed::Fast.arguments(adapter)?);
             }
             r#"{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
 "#
         }
         AdapterKind::Codex => {
-            command.args(["app-server", "--stdio"]);
+            args.extend(["app-server", "--stdio"]);
             r#"{"id":0,"method":"initialize","params":{"clientInfo":{"name":"orchevia","title":"Orchevia","version":"1"}}}
 {"method":"initialized","params":{}}
 {"id":1,"method":"account/read","params":{"refreshToken":false}}
@@ -348,15 +385,16 @@ async fn initialize(
         }
         _ => return None,
     };
+    let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+    let mut command = tokio::process::Command::from(crate::process::command(program, &args));
     command
-        .env("PATH", crate::tools::child_path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
     isolate_process_group(command.as_std_mut());
     let mut child = spawn_retrying(|| command.spawn()).ok()?;
-    let _group = ProcessGroup::new(child.id());
+    let _group = ProcessGroup::new(child.id()).ok()?;
     let mut input = child.stdin.take()?;
     let output = child.stdout.take()?.take(MAX_STREAM_BYTES as u64);
     input.write_all(requests.as_bytes()).await.ok()?;
@@ -386,12 +424,8 @@ async fn initialize(
     None
 }
 
-async fn check(
-    adapter: AdapterKind,
-    model: &str,
-    command: tokio::process::Command,
-) -> Option<bool> {
-    let (account, catalog) = initialize(adapter, Some(model), command).await?;
+async fn check(adapter: AdapterKind, model: &str, program: &str) -> Option<bool> {
+    let (account, catalog) = initialize(adapter, Some(model), program).await?;
     Some(if adapter == AdapterKind::Claude {
         claude_available(&catalog, model)
     } else {
@@ -404,8 +438,8 @@ pub async fn verify_agent_speed(adapter: AdapterKind, model: &str) -> Result<(),
         return Err(UNAVAILABLE.into());
     }
     let program = crate::tools::find_executable(adapter.default_executable()).ok_or(UNKNOWN)?;
-    let command = tokio::process::Command::new(program);
-    match tokio::time::timeout(Duration::from_secs(12), check(adapter, model, command)).await {
+    let program = program.to_string_lossy();
+    match tokio::time::timeout(Duration::from_secs(12), check(adapter, model, &program)).await {
         Ok(Some(true)) => Ok(()),
         Ok(Some(false)) => Err(UNAVAILABLE.into()),
         _ => Err(UNKNOWN.into()),
@@ -426,6 +460,13 @@ mod tests {
             "defaultReasoningEffort":"high"}]});
         let codex = parse_catalog(AdapterKind::Codex, &account, &raw);
         assert!(codex.signed_in);
+        let tag = codex.account_tag.clone().unwrap();
+        assert_eq!(tag.len(), 4);
+        let mut other = account.clone();
+        other["account"]["email"] = json!("someone else");
+        let tag_of = |account: &Value| parse_catalog(AdapterKind::Codex, account, &raw).account_tag;
+        assert_ne!(tag_of(&other), Some(tag));
+        assert_eq!(tag_of(&Value::Null), None);
         assert_eq!(codex.models.len(), 1);
         assert_eq!(
             codex.model("").unwrap().default_effort.as_deref(),
@@ -460,19 +501,33 @@ mod tests {
             .is_empty());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn speed_probe_reads_initialization_only_and_handles_out_of_order_replies() {
-        let mut claude = tokio::process::Command::new("sh");
-        claude.args(["-c", r#"
+        use crate::process::test_support::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = |name: &str, script: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let claude = program(
+            "claude",
+            r#"
             case "$*" in *'--model opus'*'--settings {"fastMode":true}'*) ;; *) exit 1;; esac
             read -r init
             case "$init" in *'"subtype":"initialize"'*) ;; *) exit 1;; esac
             echo '{"type":"control_response","response":{"request_id":"1","response":{"fast_mode_state":"on","account":{"apiProvider":"firstParty","subscriptionType":"max"},"models":[{"value":"opus","supportsFastMode":true}]}}}'
-        "#, "claude"]);
-        assert_eq!(check(AdapterKind::Claude, "opus", claude).await, Some(true));
-        let mut codex = tokio::process::Command::new("sh");
-        codex.args(["-c", r#"
+        "#,
+        );
+        assert_eq!(
+            check(AdapterKind::Claude, "opus", &claude).await,
+            Some(true)
+        );
+        let codex = program(
+            "codex",
+            r#"
             test "$*" = 'app-server --stdio' || exit 1
             for method in initialize initialized account/read model/list; do
                 read -r line
@@ -480,8 +535,9 @@ mod tests {
             done
             echo '{"id":2,"result":{"data":[{"model":"gpt","hidden":false,"serviceTiers":[{"id":"priority"}]}]}}'
             echo '{"id":1,"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}}'
-        "#, "codex"]);
-        assert_eq!(check(AdapterKind::Codex, "gpt", codex).await, Some(true));
+        "#,
+        );
+        assert_eq!(check(AdapterKind::Codex, "gpt", &codex).await, Some(true));
     }
 
     #[test]
@@ -512,5 +568,32 @@ mod tests {
         assert!(!codex_available(&account, &models, "gpt-6.1-sol"));
         assert!(!valid_model("--help"));
         assert!(!valid_model("opus\n--model"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn opencode_lists_its_models_with_and_without_the_old_option() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("opencode");
+        let listed = "echo anthropic/one\necho Done\n";
+        for (body, expected) in [
+            (listed.to_string(), &["anthropic/one"][..]),
+            (
+                format!("if [ \"$2\" = --pure ]; then echo 'Unknown flag: --pure' >&2; exit 1; fi\n{listed}"),
+                &["anthropic/one"][..],
+            ),
+            // Another problem is no reason to start the person's plugins.
+            (
+                format!("if [ \"$2\" = --pure ]; then echo 'Bad config' >&2; exit 1; fi\n{listed}"),
+                &[][..],
+            ),
+        ] {
+            std::fs::write(&program, format!("#!/bin/sh\n{body}")).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let catalog = listed_models(AdapterKind::OpenCode, program.to_str().unwrap()).await;
+            let ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(ids, expected, "{body}");
+        }
     }
 }

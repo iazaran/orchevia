@@ -3,7 +3,7 @@
 // summaries printed by the runner, tool inputs and results the CLI reported
 // (`agentDigest`), finding blocks and stored decisions. Text the agent wrote
 // about itself is returned separately so the page can label it.
-import type { StoredNodeResult, WorkflowNode } from './workflow';
+import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
 import { answersOf, isSkippedAnswer, roundOf } from './questions';
 
 export interface DigestFile {
@@ -265,7 +265,7 @@ function commandCore(segment: string): string {
   }
   const match = /^(\S+)(\s.*)?$/s.exec(rest);
   if (match === null) return rest;
-  const program = (match[1] ?? '').split('/').pop() ?? '';
+  const program = programName(match[1] ?? '');
   return match[2] === undefined ? program : `${program} ${match[2].trimStart()}`;
 }
 
@@ -319,7 +319,7 @@ function plural(n: number, word: string): string {
 
 function inputsRendered(text: string, inputs: Record<string, string>): string {
   return text.replace(/\{\{\s*input\.([\w-]+)\s*\}\}/g, (whole, name: string) => {
-    const value = inputs[name];
+    const value = Object.hasOwn(inputs, name) ? inputs[name] : undefined;
     return value === undefined || value.trim() === '' ? whole : shorten(value, 60);
   });
 }
@@ -404,6 +404,10 @@ export function stepPurpose(
       return `Reads ticket ${inputsRendered(config.ticketKey ?? '', inputs)}`.trim();
     case 'mcp':
       return `Calls ${config.mcpTool ?? 'an MCP tool'}`;
+    case 'workflow':
+      return config.forEach === undefined
+        ? 'Runs another workflow'
+        : 'Runs another workflow for each item of a list';
     case 'approval':
       return shorten(config.message ?? '', 160) || 'Waits for your approval';
     case 'condition':
@@ -554,6 +558,19 @@ function latestLine(output: string): string {
   return line === undefined ? 'Running…' : `Running · ${shorten(line, 140)}`;
 }
 
+/**
+ * What an approval asked, with the values of that run. While it waits, its card
+ * shows the text already.
+ */
+function askedText(row: StoredNodeResult, results: StoredNodeResult[]): string | null {
+  if (row.status === 'paused') return 'Waits for your approval';
+  if (row.status !== 'approved' && row.status !== 'rejected') return null;
+  const asked = results
+    .filter((r) => r.nodeId === row.nodeId && r.status === 'paused' && r.id < row.id)
+    .at(-1)?.error;
+  return asked === undefined ? null : shorten(asked, 160);
+}
+
 export function summarizeStep(
   row: StoredNodeResult,
   node: WorkflowNode | undefined,
@@ -691,7 +708,8 @@ export function summarizeStep(
         ? `Checks feedback ${checkedIds.map((id) => `#${String(id)}`).join(', ')} against this step's work, without changing it`
         : row.status === 'answered'
           ? 'Your answers, sent back to the step'
-          : stepPurpose(node, options.inputs ?? {}),
+          : (askedText(row, options.results ?? []) ??
+            stepPurpose(node, options.inputs ?? {})),
     doing: running
       ? (digest?.doing ??
         (node?.type === 'agent'

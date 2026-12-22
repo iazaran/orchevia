@@ -34,6 +34,9 @@ export type IconName =
   | 'folder'
   | 'command'
   | 'clock'
+  | 'undo'
+  | 'redo'
+  | 'history'
   | 'eye'
   | 'pulse'
   | 'arrowRight'
@@ -215,6 +218,15 @@ const PATHS: Record<IconName, React.JSX.Element> = {
   clock: (
     <>
       <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  undo: <path d="M8.5 5 4 9.5 8.5 14M4.5 9.5H14a5 5 0 0 1 0 10h-3.5" />,
+  redo: <path d="M15.5 5 20 9.5 15.5 14M19.5 9.5H10a5 5 0 0 0 0 10h3.5" />,
+  history: (
+    <>
+      <path d="M4 5v4.5h4.5" />
+      <path d="M4.3 9.5a8.5 8.5 0 1 1-.7 4" />
       <path d="M12 7.5V12l3 2" />
     </>
   ),

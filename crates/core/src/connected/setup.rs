@@ -109,6 +109,7 @@ impl Setup {
         }
         for s in &mut self.schedules {
             s.trusted = false;
+            s.approved_risks.clear();
             s.enabled = false;
             s.inputs.clear();
             s.last_status = None;
@@ -145,6 +146,11 @@ impl Setup {
                     .as_ref()
                     .and_then(|id| profiles.get(id).cloned());
             }
+        }
+        for n in self.workflows.iter_mut().flat_map(|w| &mut w.nodes) {
+            // A workflow that did not come along is chosen again here.
+            let id = n.config.workflow_id.take();
+            n.config.workflow_id = id.and_then(|id| workflows.get(&id).cloned());
         }
         for s in &mut self.schedules {
             s.id = Uuid::new_v4().to_string();
@@ -235,6 +241,46 @@ mod tests {
         let cfg = &copy.workflows[0].nodes[0].config;
         assert!(cfg.agent_profile_id.is_none() && cfg.agent_role.is_none());
         assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+    }
+    #[test]
+    fn steps_that_run_a_workflow_follow_its_copy_or_ask_again() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mut child = crate::workflow::sample_workflow();
+        child.id = "child".into();
+        let mut top = child.clone();
+        top.id = "top".into();
+        top.nodes[1].kind = crate::workflow::NodeKind::Workflow;
+        top.nodes[1].config =
+            serde_json::from_value(serde_json::json!({"workflowId": "child", "forEach": "a\nb"}))
+                .unwrap();
+        db.upsert_workflow(&child).unwrap();
+        db.upsert_workflow(&top).unwrap();
+        let mut state = State {
+            device_id: "computer".into(),
+            ..State::default()
+        };
+        state.save(&db).unwrap();
+        let restored = |ids: &[&str], receipt: &str, state: &mut State| {
+            let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+            let known: Vec<_> = db.list_workflows().unwrap();
+            let setup = Setup::capture(&db, &ids).unwrap();
+            setup.restore(&db, state, receipt).unwrap();
+            let mut added = db.list_workflows().unwrap();
+            added.retain(|w| known.iter().all(|k| k.id != w.id));
+            added
+        };
+        let is_top = |w: &crate::db::StoredWorkflow| {
+            w.definition.nodes[1].kind == crate::workflow::NodeKind::Workflow
+        };
+        let both = restored(&["top", "child"], "both", &mut state);
+        let copy = both.iter().find(|w| is_top(w)).unwrap();
+        let other = both.iter().find(|w| !is_top(w)).unwrap();
+        let config = &copy.definition.nodes[1].config;
+        assert_eq!(config.workflow_id.as_ref(), Some(&other.id));
+        assert_eq!(config.for_each.as_deref(), Some("a\nb"));
+        // Never the workflow that has that id on this computer.
+        let alone = restored(&["top"], "alone", &mut state);
+        assert_eq!(alone[0].definition.nodes[1].config.workflow_id, None);
     }
     #[test]
     fn older_setups_are_migrated_and_newer_ones_are_rejected_before_writing() {

@@ -150,6 +150,21 @@ command and the flag in annotations on the run. The job uses no secrets and
 restores `main`'s core cache without saving one. Run it locally with the command in the
 [smoke-test matrix](./smoke-tests.md#running-the-automated-checks-locally).
 
+## Windows preview (`.github/workflows/windows.yml`)
+
+Pull requests that touch Rust or packaging files also run on Windows: Clippy and the
+tests of the core and the app, then the NSIS installer. `scripts/verify-windows-app.ps1`
+installs it, starts the app, uses the terminal command and removes it again. The run
+keeps the installer and a picture of the window for five days. The workflow is not part
+of the required **CI result**. No Windows computer is needed to change the code: push,
+and read the run.
+
+A release builds the preview in two jobs of its own, `windows-build` and
+`windows-publish`. They add the installer and its `.sha256` file after the Linux and
+macOS files are published. When one of them fails, the run is red, but the release is
+complete without Windows. Run the failed jobs again to add it. The update manifest has
+no Windows entry, so the app only tells people about a new version.
+
 ## Releases (`.github/workflows/release.yml`)
 
 A matching `v*.*.*` tag runs fresh validation, then Linux x86_64 (`.deb`, AppImage)
@@ -356,6 +371,13 @@ new version reaches `apt upgrade` within minutes. To rebuild by hand:
 gh workflow run pages.yml --ref main
 ```
 
+The same deployment serves `scripts/install.sh` at
+`https://iazaran.github.io/orchevia/install.sh`. The script adds this repository and
+installs the package. `scripts/install.test.mjs` runs a copy with fake `curl`, `wget`,
+`sudo` and `apt-get` commands in a temporary folder. Never run it from a test directly. The
+README's manual commands and the script write the same two files, so change both
+together.
+
 GitHub sometimes lists a freshly uploaded Pages artifact seconds late, so the deploy
 step waits briefly and tries up to three times; each run attempt uploads under its own
 name, so **Re-run jobs** works as well. If a release's Pages run still fails, apt keeps
@@ -365,6 +387,9 @@ serving the previous version until a later run succeeds, so check
 Pull requests run the same script with a throwaway key and check the signature
 with `gpgv`. If the key ever changes, users must download the new
 `orchevia-archive-keyring.gpg`; keep a backup of the secret key outside GitHub.
+`scripts/install.sh` installs only the key file whose SHA-256 it holds in `key_sha256`,
+so change that value together with the secret (a longer validity of the same key changes
+the file too). The deployment stops with the new value when they differ.
 
 ## Complete local quality gate
 

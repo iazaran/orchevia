@@ -1,5 +1,32 @@
 import type { DraftResource, ResourceState } from './draft-review';
 import {
+  checkNested,
+  isNestedRun,
+  listItems,
+  nestedBelow,
+  nestedProgress,
+  nestedSaveProblem,
+  nestedSteps,
+  strictSources,
+  type NestedItemResult,
+  type NestedOrigin,
+  type NestedProgress,
+  type WorkflowLookup,
+} from './nested';
+import {
+  LIMITED_ABOVE,
+  MAX_NESTED_RUNS,
+  activeItem,
+  failureText,
+  limitsBelow,
+  nestedOutcome,
+  nestedTotal,
+  openStep,
+  resultText,
+  simulatedFixtures,
+  strictResult,
+} from './mock-nested';
+import {
   validateRunOptions,
   recoveryPlan,
   recoveryInvalidated,
@@ -12,12 +39,16 @@ import {
   resolveLimits,
   countAgentAttempts,
   DISPATCHED_STATUSES,
+  isDispatchedRecord,
   adapterCapabilities,
   type AdapterCapabilities,
   type RunOptions,
   type RecoveryChoice,
   type RecoveryPlan,
+  type ResolvedLimits,
   type RunExecution,
+  type RunWorktree,
+  type WorktreeRemoval,
 } from './run-controls';
 import { reportedSeverity } from './severity';
 import { shellQuote } from './n8n';
@@ -38,6 +69,11 @@ import {
   validateTemplate,
 } from './templates';
 import { readLocal, writeLocal } from './storage';
+import {
+  MockSharedReports,
+  type SharedReport,
+  type SharedReports,
+} from './shared-reports';
 import {
   allowedRounds,
   ANSWERED,
@@ -76,7 +112,12 @@ import {
   type MemoryEntry,
   type RunMemory,
 } from './run-memory';
-import { FINAL_RESULT_SECTION, resultStepIds } from './run-report';
+import {
+  FINAL_RESULT_SECTION,
+  finalStepIds,
+  resultStepIds,
+  sharedReportText,
+} from './run-report';
 import {
   canOpenFile,
   isListedRunFile,
@@ -113,6 +154,8 @@ import {
   type RunFeedback,
 } from './feedback';
 import {
+  comparisonJson,
+  sameContent,
   resolveRunInputs,
   isMotif,
   validateMotif,
@@ -213,23 +256,54 @@ import {
   prepareScheduleSave,
   prepareWatcherSave,
   resolveAutomationInputs,
+  nestedTrustError,
   scheduleTrustError,
   validateSchedule,
+  normalizeWatcher,
   validateWatcher,
   validateWatcherScope,
   workflowRisks,
 } from './scheduler';
+import { upcoming } from './schedule-times';
 import {
   allowedExternalUrl,
   webLinkOk,
   fetchUpdateCheck,
   isNewer,
   parseVersion,
+  readUpdateCheck,
   type DesktopInfo,
   type UpdateCheck,
 } from './updates';
+import {
+  keepVersion,
+  type KeptVersion,
+  type ReplaceReason,
+  type WorkflowVersion,
+  type WorkflowVersionContent,
+} from './workflow-history';
+import { KEEP_AWAKE_SETTING, parseKeepAwake } from './keep-awake';
+import type { BackupSummary } from './backup';
+import {
+  MockProjectFiles,
+  type MockProjectData,
+  type ProjectFileContent,
+  type ProjectFolder,
+  type ProjectLink,
+  type ProjectSave,
+  type ProjectTaken,
+} from './project-files';
+import {
+  accessLabel,
+  levelAllows,
+  type AccessLevel,
+  type BrowserActivity,
+} from './access';
+import type { AlertAddress, AlertChannel } from './alerts';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
+import { bindWorktree, hasWorktree, previewWorktree, sharedWorktree } from './worktree';
+import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
 import type {
   GroupedFinding,
   Notification,
@@ -255,6 +329,12 @@ import {
   MAX_ATTEMPTS_LIMIT,
 } from './workflow';
 import type { UsageFilter, UsageProviderDay, UsageSummary } from './usage';
+import {
+  BUDGET_SETTING,
+  countsForBudget,
+  parseBudget,
+  type BudgetStatus,
+} from './budget';
 import type { RunStamp } from './dashboard';
 import {
   MAX_PERSONAL_BYTES,
@@ -267,12 +347,17 @@ import {
 import { WHATS_NEW_SETTING } from './whats-new';
 import {
   emptyUsageSummary,
+  parsePlans,
   recordedPlanProvider,
   emptyUsageCoverage,
   measuredUsage,
   addUsageCoverage,
   validateUsageSetting,
 } from './usage';
+
+/** Mirrors `budget::Spent` by provider. */
+type SpentByProvider = Record<string, { usd: number; unknown: number }>;
+const DELETED_SPENDING = 'usage.budgetDeleted';
 
 export interface Backend {
   workspaceAction(action: WorkspaceAction): Promise<WorkspaceView>;
@@ -283,9 +368,63 @@ export interface Backend {
     base?: Workflow,
     nodeIds?: Record<string, string>,
   ): Promise<Workflow>;
+  /** The workflow files in a project folder, compared with the workflows here. */
+  listProjectFiles(folder: string): Promise<ProjectFolder>;
+  readProjectFile(folder: string, file: string): Promise<ProjectFileContent>;
+  /** Remember that a workflow was just imported from the file with this stamp. */
+  linkProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void>;
+  projectFileLink(workflowId: string): Promise<ProjectLink | null>;
+  /** What a save would write. Refuses what `saveProjectFile` refuses. */
+  previewProjectSave(
+    workflowId: string,
+    folder: string,
+    file: string,
+  ): Promise<ProjectSave>;
+  /**
+   * Write what the preview with this stamp showed. Never replaces a file that
+   * changed in the folder.
+   */
+  saveProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void>;
+  /**
+   * Replace a workflow with the content of its file that has this stamp. `copy`
+   * is saved too, as a new workflow. Everything happens, or nothing.
+   */
+  takeProjectFile(
+    workflow: Workflow,
+    expectedUpdatedAt: string,
+    copy: Workflow | null,
+    link: ProjectLink,
+    stamp: string,
+  ): Promise<ProjectTaken>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
-  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow>;
+  /**
+   * `copyOf` names the workflow that this new one was copied from. `reason`
+   * names a change that always keeps the version before it.
+   */
+  saveWorkflow(
+    workflow: Workflow,
+    expectedUpdatedAt?: string,
+    copyOf?: string,
+    reason?: ReplaceReason,
+  ): Promise<StoredWorkflow>;
+  /** Earlier versions, newest first, without their content. */
+  listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]>;
+  /** Null once a version is no longer kept. */
+  getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null>;
   deleteWorkflow(id: string): Promise<boolean>;
   validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
   detectTools(): Promise<ToolStatus[]>;
@@ -294,10 +433,12 @@ export interface Backend {
     resources: DraftResource[],
   ): Promise<ResourceState[]>;
   inspectAgentExecutable(adapter: AdapterKind, executable: string): Promise<ToolStatus>;
+  /** `updatedAt` names the version to run; another one is refused. */
   runWorkflow(
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }>;
   previewRecovery(runId: string): Promise<RecoveryPlan>;
   recoverRun(
@@ -333,6 +474,8 @@ export interface Backend {
     extension?: number,
   ): Promise<void>;
   usageSummary(filter?: UsageFilter): Promise<UsageSummary>;
+  /** The monthly budget and what this month has cost so far. */
+  budgetStatus(): Promise<BudgetStatus>;
   /**
    * Status and times of every run started at or after `since` (RFC 3339),
    * newest first: Home's figures count the whole window, never the capped
@@ -352,17 +495,43 @@ export interface Backend {
   listRuns(limit?: number): Promise<StoredRun[]>;
   /** Runs still pending, running or waiting, however old, newest first. */
   listActiveRuns(): Promise<StoredRun[]>;
+  /** Search the whole run history, newest first. */
+  searchRuns(filter: RunFilter): Promise<StoredRun[]>;
   getRunResults(runId: string): Promise<StoredNodeResult[]>;
+  /** The active report links of this computer, newest first. */
+  listSharedReports(): Promise<SharedReports>;
+  /**
+   * Encrypt the report of a finished run on this computer and make a link that
+   * anyone can open for 1, 7 or 30 days. `resultId` is the result shown as the
+   * report.
+   */
+  shareRunReport(runId: string, resultId: number, days: number): Promise<SharedReport>;
+  deleteSharedReport(id: string): Promise<void>;
   /** The folder under which folderless steps run, in `<root>/<Workflow name>`. */
   workspaceRoot(): Promise<string>;
   /** Verified deliverables, newest first. */
   listRunFiles(runId: string): Promise<RunFiles>;
+  /** Other files that changed in the run's folders while it worked. */
+  listChangedFiles(runId: string): Promise<RunFiles>;
   /** One of the run's files for preview: text, or base64 media. */
   readRunFile(runId: string, path: string): Promise<RunFilePreview>;
   /** Open one of the run's documents or media files, or (`reveal`) its folder. */
   openRunFile(runId: string, path: string, reveal: boolean): Promise<void>;
   /** Save the complete output to a user-chosen file, or null on cancellation. */
   saveRunFile(runId: string, path: string): Promise<string | null>;
+  /**
+   * Remove a finished run's own worktree when Git has everything in it.
+   * Ignored files keep it until `ignoredToo`.
+   */
+  removeRunWorktree(runId: string, ignoredToo: boolean): Promise<WorktreeRemoval>;
+  /** Show a run's own worktree in the file manager. */
+  openRunWorktree(runId: string): Promise<void>;
+  /**
+   * The worktree folders that deleting a run, or all runs of a workflow, or
+   * with neither clearing the finished ones, removes only when Git has
+   * everything in them. The runs that its steps started have folders too.
+   */
+  runWorktreeFolders(runId: string | null, workflowId?: string): Promise<string[]>;
   deleteRun(runId: string): Promise<boolean>;
   clearFinishedRuns(): Promise<{ removed: number; kept: number }>;
   previewCommand(executable: string, args: string[]): Promise<string>;
@@ -434,6 +603,19 @@ export interface Backend {
   setSetting(key: string, value: string): Promise<void>;
   /** Tray, platform and install facts for Background mode and Updates. */
   desktopInfo(): Promise<DesktopInfo>;
+  /** Services outside the app that get approvals and failures. */
+  listAlertChannels(): Promise<AlertChannel[]>;
+  /** What paired browsers did here, newest first; of one browser or of all. */
+  listBrowserActivity(browser: string | null, limit: number): Promise<BrowserActivity[]>;
+  /** Add (empty id) or change one; null keeps its stored address. */
+  saveAlertChannel(
+    channel: AlertChannel,
+    address: AlertAddress | null,
+  ): Promise<AlertChannel>;
+  deleteAlertChannel(id: string): Promise<void>;
+  testAlertChannel(id: string): Promise<void>;
+  /** Start Orchevia when the person signs in to this computer, or stop. */
+  setStartAtLogin(enabled: boolean): Promise<void>;
   /** Quit the app (the only way out of background mode without a tray). */
   quitApp(): Promise<void>;
   /** Open one of Orchevia's own GitHub pages in the browser. */
@@ -452,6 +634,13 @@ export interface Backend {
   /** Download the signed `version`, replace this copy and restart. Only for
    * `DesktopInfo.inPlaceUpdates` copies with no workflow running. */
   installUpdate(version: string): Promise<void>;
+  /** Save everything to one file the person picks; null when cancelled. */
+  saveBackup(): Promise<string | null>;
+  /** Pick and check a backup; null when cancelled. Changes nothing yet. */
+  chooseBackup(automatic: boolean): Promise<BackupSummary | null>;
+  discardBackup(): Promise<void>;
+  /** Restart with the chosen backup. */
+  restoreBackup(): Promise<void>;
   diagnosticsBundle(): Promise<string>;
   roleMapDefault(): Promise<Record<string, string>>;
   listTemplates(): Promise<{ builtin: WorkflowTemplate[]; user: WorkflowTemplate[] }>;
@@ -537,8 +726,39 @@ function isTauri(): boolean {
   );
 }
 
+/** Where this browser stands on the paired computer. */
+export interface BrowserAlerts {
+  enabled: boolean;
+  /** Why the last alert did not arrive. */
+  lastError: string | null;
+}
+
+/** Alerts that the computer sends to this browser itself. */
+export interface DeviceAlertState {
+  enabled: boolean;
+  /** Why the last alert did not arrive. */
+  lastError?: string | null;
+  /** Why this browser cannot show alerts now, and what to do about it. */
+  blocked?: string;
+  /** Alerts work here after the person adds the app to the Home Screen. */
+  needsApp?: boolean;
+  /** Another computer that sends its alerts to this browser now. */
+  elsewhere?: string;
+}
+export interface DeviceAlerts {
+  read: () => Promise<DeviceAlertState>;
+  /** Call it directly from a click: browsers only then ask the person. */
+  turnOn: () => Promise<DeviceAlertState>;
+  turnOff: () => Promise<DeviceAlertState>;
+  /** The computer sends a sample approval to this browser. */
+  test: () => Promise<void>;
+}
 export interface PairedBrowser {
   email: string;
+  /** Missing when the computer is too old to send alerts to a browser. */
+  alerts?: DeviceAlerts;
+  /** What this browser may do. Older computers know only full control. */
+  level?: AccessLevel;
   invoke: (
     cmd: string,
     args: Record<string, unknown>,
@@ -557,6 +777,18 @@ let paired: PairedBrowser | null = null;
 export function pairedBrowser(): PairedBrowser | null {
   return paired;
 }
+/** What this window may do. The desktop app itself may do everything. */
+export function accessLevel(): AccessLevel {
+  return paired?.level ?? 'full';
+}
+/** Whether to offer changes to workflows, agents, automations and settings. */
+export function mayEdit(): boolean {
+  return accessLevel() === 'full';
+}
+/** Whether to offer starting, cancelling and approving runs. */
+export function mayRun(): boolean {
+  return accessLevel() !== 'view';
+}
 export function usePairedComputer(browser: PairedBrowser): void {
   paired = browser;
   cached = new TauriBackend();
@@ -569,7 +801,16 @@ class TauriBackend implements Backend {
     return this.invoke('workspace_preview', { workflowId });
   }
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-    if (paired) return (await paired.invoke(cmd, args ?? {})) as T;
+    if (paired) {
+      const level = accessLevel();
+      // A copy goes to the device of the browser. For a file the page asks the
+      // computer to read it, and the computer checks that.
+      if (!['save_text_as', 'save_run_file'].includes(cmd) && !levelAllows(level, cmd))
+        throw new Error(
+          `This browser is set to “${accessLabel(level)}”, which does not include this. Change it in Connected devices on the computer.`,
+        );
+      return (await paired.invoke(cmd, args ?? {})) as T;
+    }
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<T>(cmd, args);
   }
@@ -584,14 +825,81 @@ class TauriBackend implements Backend {
   ): Promise<Workflow> {
     return this.invoke('decode_workflow_document', { json, base, nodeIds });
   }
+  listProjectFiles(folder: string): Promise<ProjectFolder> {
+    return this.invoke('list_project_files', { folder });
+  }
+  readProjectFile(folder: string, file: string): Promise<ProjectFileContent> {
+    return this.invoke('read_project_file', { folder, file });
+  }
+  linkProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    return this.invoke('link_project_file', { workflowId, folder, file, stamp });
+  }
+  projectFileLink(workflowId: string): Promise<ProjectLink | null> {
+    return this.invoke('project_file_link', { workflowId });
+  }
+  previewProjectSave(
+    workflowId: string,
+    folder: string,
+    file: string,
+  ): Promise<ProjectSave> {
+    return this.invoke('preview_project_save', { workflowId, folder, file });
+  }
+  saveProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    return this.invoke('save_project_file', { workflowId, folder, file, stamp });
+  }
+  takeProjectFile(
+    workflow: Workflow,
+    expectedUpdatedAt: string,
+    copy: Workflow | null,
+    { folder, file }: ProjectLink,
+    stamp: string,
+  ): Promise<ProjectTaken> {
+    return this.invoke('take_project_file', {
+      workflow,
+      expectedUpdatedAt,
+      copy,
+      folder,
+      file,
+      stamp,
+    });
+  }
   listWorkflows(): Promise<StoredWorkflow[]> {
     return this.invoke('list_workflows');
   }
   getWorkflow(id: string): Promise<StoredWorkflow | null> {
     return this.invoke('get_workflow', { id });
   }
-  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow> {
-    return this.invoke('save_workflow', { workflow, expectedUpdatedAt });
+  saveWorkflow(
+    workflow: Workflow,
+    expectedUpdatedAt?: string,
+    copyOf?: string,
+    reason?: ReplaceReason,
+  ): Promise<StoredWorkflow> {
+    return this.invoke('save_workflow', {
+      workflow,
+      expectedUpdatedAt,
+      ...(copyOf === undefined ? {} : { copyOf }),
+      ...(reason === undefined ? {} : { reason }),
+    });
+  }
+  listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]> {
+    return this.invoke('list_workflow_versions', { workflowId });
+  }
+  getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null> {
+    return this.invoke('get_workflow_version', { workflowId, versionId });
   }
   deleteWorkflow(id: string): Promise<boolean> {
     return this.invoke('delete_workflow', { id });
@@ -615,11 +923,13 @@ class TauriBackend implements Backend {
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
     return this.invoke('run_workflow', {
       workflowId,
       inputs: inputs ?? {},
       options: options ?? {},
+      updatedAt: updatedAt ?? null,
     });
   }
   previewRecovery(runId: string): Promise<RecoveryPlan> {
@@ -677,6 +987,9 @@ class TauriBackend implements Backend {
   answerQuestions(runId: string, resultId: number, answers: Answer[]): Promise<void> {
     return this.invoke('answer_step_questions', { runId, resultId, answers });
   }
+  budgetStatus(): Promise<BudgetStatus> {
+    return this.invoke('budget_status');
+  }
   usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
     return this.invoke('usage_summary', { filter: filter ?? null });
   }
@@ -714,6 +1027,18 @@ class TauriBackend implements Backend {
   listActiveRuns(): Promise<StoredRun[]> {
     return this.invoke('list_active_runs');
   }
+  searchRuns(filter: RunFilter): Promise<StoredRun[]> {
+    return this.invoke('search_runs', { filter });
+  }
+  listSharedReports(): Promise<SharedReports> {
+    return this.invoke('list_shared_reports');
+  }
+  shareRunReport(runId: string, resultId: number, days: number): Promise<SharedReport> {
+    return this.invoke('share_run_report', { runId, resultId, days });
+  }
+  deleteSharedReport(id: string): Promise<void> {
+    return this.invoke('delete_shared_report', { id });
+  }
   getRunResults(runId: string): Promise<StoredNodeResult[]> {
     return this.invoke('get_run_results', { runId });
   }
@@ -722,6 +1047,10 @@ class TauriBackend implements Backend {
   }
   listRunFiles(runId: string): Promise<RunFiles> {
     return this.invoke('list_run_files', { runId });
+  }
+
+  listChangedFiles(runId: string): Promise<RunFiles> {
+    return this.invoke('list_changed_files', { runId });
   }
   readRunFile(runId: string, path: string): Promise<RunFilePreview> {
     return this.invoke('read_run_file', { runId, path });
@@ -733,6 +1062,18 @@ class TauriBackend implements Backend {
     return this.invoke('save_run_file', { runId, path });
   }
 
+  removeRunWorktree(runId: string, ignoredToo: boolean): Promise<WorktreeRemoval> {
+    return this.invoke('remove_run_worktree', { runId, ignoredToo });
+  }
+  openRunWorktree(runId: string): Promise<void> {
+    return this.invoke('open_run_worktree', { runId });
+  }
+  runWorktreeFolders(runId: string | null, workflowId?: string): Promise<string[]> {
+    return this.invoke('run_worktree_folders', {
+      runId,
+      workflowId: workflowId ?? null,
+    });
+  }
   deleteRun(runId: string): Promise<boolean> {
     return this.invoke('delete_run', { runId });
   }
@@ -881,6 +1222,27 @@ class TauriBackend implements Backend {
   desktopInfo(): Promise<DesktopInfo> {
     return this.invoke('desktop_info');
   }
+  listBrowserActivity(browser: string | null, limit: number): Promise<BrowserActivity[]> {
+    return this.invoke('list_browser_activity', { browser, limit });
+  }
+  listAlertChannels(): Promise<AlertChannel[]> {
+    return this.invoke('list_alert_channels');
+  }
+  saveAlertChannel(
+    channel: AlertChannel,
+    address: AlertAddress | null,
+  ): Promise<AlertChannel> {
+    return this.invoke('save_alert_channel', { channel, address });
+  }
+  deleteAlertChannel(id: string): Promise<void> {
+    return this.invoke('delete_alert_channel', { id });
+  }
+  testAlertChannel(id: string): Promise<void> {
+    return this.invoke('test_alert_channel', { id });
+  }
+  setStartAtLogin(enabled: boolean): Promise<void> {
+    return this.invoke('set_start_at_login', { enabled });
+  }
   quitApp(): Promise<void> {
     return this.invoke('quit_app');
   }
@@ -900,16 +1262,25 @@ class TauriBackend implements Backend {
     if (paired && allowedExternalUrl(url)) return this.openLink(url);
     return this.invoke('open_external_url', { url });
   }
-  checkForUpdate(): Promise<UpdateCheck> {
-    if (paired)
-      return fetchUpdateCheck(
-        appVersion,
-        async () => new Response(JSON.stringify(await this.invoke('latest_release'))),
-      );
-    return fetchUpdateCheck(appVersion);
+  // The installed window may not contact GitHub itself (see the CSP in
+  // `tauri.conf.json`), so the native side asks for it.
+  async checkForUpdate(): Promise<UpdateCheck> {
+    return readUpdateCheck(appVersion, await this.invoke('latest_release'));
   }
   recordUpdateNotice(version: string): Promise<boolean> {
     return this.invoke('record_update_notice', { version });
+  }
+  saveBackup(): Promise<string | null> {
+    return this.invoke('save_backup');
+  }
+  chooseBackup(automatic: boolean): Promise<BackupSummary | null> {
+    return this.invoke('choose_backup', { automatic });
+  }
+  discardBackup(): Promise<void> {
+    return this.invoke('discard_backup');
+  }
+  restoreBackup(): Promise<void> {
+    return this.invoke('restore_backup');
   }
   installUpdate(version: string): Promise<void> {
     return this.invoke('install_update', { version });
@@ -1162,6 +1533,7 @@ function mockImageSvg(name: string, step: string): string {
 
 class MockBackend implements Backend {
   private workspace = new MockWorkspace();
+  private sharedReports = new MockSharedReports();
   async workspacePreview(workflowId: string): Promise<SharePreview> {
     const stored = this.workflows.get(workflowId);
     if (!stored) throw new Error('Workflow no longer available.');
@@ -1179,6 +1551,8 @@ class MockBackend implements Backend {
   private observations = new Map<string, number>();
   private userTemplates = new Map<string, WorkflowTemplate>();
   private workflows = new Map<string, StoredWorkflow>();
+  private versions = new Map<string, KeptVersion[]>();
+  private versionCounter = 1;
   private runs: StoredRun[] = [];
   private results = new Map<string, StoredNodeResult[]>();
   private runWorkflows = new Map<string, Workflow>();
@@ -1186,6 +1560,8 @@ class MockBackend implements Backend {
   private feedback = new Map<string, RunFeedback[]>();
   /** Files mock steps "wrote", with preview content where there is one. */
   private runFiles = new Map<string, MockRunFile[]>();
+  /** The workflows below a run as they were when it started, by its id. */
+  private nestedDefinitions = new Map<string, Workflow[]>();
   private feedbackCounter = 1;
   private recoveryRequests = new Map<
     string,
@@ -1237,6 +1613,66 @@ class MockBackend implements Backend {
       nodeIds,
     );
   }
+  /** Public so that tests and dev data can write files as a colleague would. */
+  readonly projectFiles = new MockProjectFiles({
+    workflows: () => [...this.workflows.values()],
+    profiles: () => [...this.profiles.values()],
+    roles: () => this.roleMapDefault(),
+    changed: () => {
+      this.persist();
+    },
+  });
+  async listProjectFiles(folder: string): Promise<ProjectFolder> {
+    return this.projectFiles.list(folder);
+  }
+  async readProjectFile(folder: string, file: string): Promise<ProjectFileContent> {
+    return this.projectFiles.read(folder, file);
+  }
+  async linkProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    this.projectFiles.link(workflowId, folder, file, stamp);
+  }
+  async projectFileLink(workflowId: string): Promise<ProjectLink | null> {
+    return this.projectFiles.linked(workflowId);
+  }
+  async previewProjectSave(
+    workflowId: string,
+    folder: string,
+    file: string,
+  ): Promise<ProjectSave> {
+    return this.projectFiles.preview(workflowId, folder, file);
+  }
+  async saveProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    this.projectFiles.save(workflowId, folder, file, stamp);
+  }
+  async takeProjectFile(
+    workflow: Workflow,
+    expectedUpdatedAt: string,
+    copy: Workflow | null,
+    { folder, file }: ProjectLink,
+    stamp: string,
+  ): Promise<ProjectTaken> {
+    this.projectFiles.check(folder, file, stamp);
+    // First the change that can be refused.
+    const stored = await this.saveWorkflow(
+      workflow,
+      expectedUpdatedAt,
+      undefined,
+      'json',
+    );
+    const kept = copy === null ? null : await this.saveWorkflow(copy);
+    this.projectFiles.link(stored.id, folder, file, stamp);
+    return { stored, copy: kept };
+  }
   private storageKey(): string {
     return 'orchevia.mock-backend.v1';
   }
@@ -1247,12 +1683,15 @@ class MockBackend implements Backend {
       if (raw === null) return;
       const data = JSON.parse(raw) as {
         workflows: StoredWorkflow[];
+        versions?: [string, KeptVersion[]][];
+        versionCounter?: number;
         runs?: StoredRun[];
         results?: [string, StoredNodeResult[]][];
         runWorkflows?: [string, Workflow][];
         recoverySeeds?: [string, StoredNodeResult[]][];
         feedback?: [string, RunFeedback[]][];
         runFiles?: [string, MockRunFile[]][];
+        nestedDefinitions?: [string, Workflow[]][];
         feedbackCounter?: number;
         recoveryRequests?: [
           string,
@@ -1272,13 +1711,18 @@ class MockBackend implements Backend {
         memories?: Memory[];
         memoryEntries?: [string, MemoryEntry[]][];
         memoryEntryCounter?: number;
+        projectFiles?: MockProjectData;
       };
+      if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
+      this.versions = new Map(data.versions ?? []);
+      this.versionCounter = data.versionCounter ?? 1;
       this.runs = data.runs ?? [];
       this.results = new Map(data.results ?? []);
       this.runWorkflows = new Map(data.runWorkflows ?? []);
       this.recoverySeeds = new Map(data.recoverySeeds ?? []);
       this.feedback = new Map(data.feedback ?? []);
       this.runFiles = new Map(data.runFiles ?? []);
+      this.nestedDefinitions = new Map(data.nestedDefinitions ?? []);
       this.feedbackCounter = data.feedbackCounter ?? 1;
       this.recoveryRequests = new Map(data.recoveryRequests ?? []);
       this.counter = data.counter ?? this.runs.length + 1;
@@ -1305,6 +1749,7 @@ class MockBackend implements Backend {
             );
           }
         }
+      this.closeOrphanedRuns();
       for (const p of data.preferences ?? []) {
         validatePreference(p);
         this.preferences.set(p.key, p);
@@ -1340,6 +1785,9 @@ class MockBackend implements Backend {
           recoverySeeds: [...this.recoverySeeds.entries()],
           feedback: [...this.feedback.entries()],
           runFiles: [...this.runFiles.entries()],
+          ...(this.nestedDefinitions.size === 0
+            ? {}
+            : { nestedDefinitions: [...this.nestedDefinitions.entries()] }),
           feedbackCounter: this.feedbackCounter,
           recoveryRequests: [...this.recoveryRequests.entries()],
           counter: this.counter,
@@ -1347,6 +1795,12 @@ class MockBackend implements Backend {
           observations: [...this.observations.entries()],
           templates: [...this.userTemplates.values()],
           workflows: [...this.workflows.values()],
+          ...(this.versions.size === 0
+            ? {}
+            : {
+                versions: [...this.versions.entries()],
+                versionCounter: this.versionCounter,
+              }),
           profiles: [...this.profiles.values()],
           settings: [...this.settings.entries()],
           mcpServers: [...this.mcpServers.values()],
@@ -1365,6 +1819,7 @@ class MockBackend implements Backend {
                 memoryEntries: [...this.memoryEntries.entries()],
                 memoryEntryCounter: this.memoryEntryCounter,
               }),
+          projectFiles: this.projectFiles.data(),
         }),
       );
     } catch {
@@ -1382,15 +1837,48 @@ class MockBackend implements Backend {
     return this.workflows.get(id) ?? null;
   }
 
+  async listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]> {
+    return (this.versions.get(workflowId) ?? []).map(({ id, reason, savedAt }) => ({
+      id,
+      reason,
+      savedAt,
+    }));
+  }
+
+  async getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null> {
+    const kept = this.versions.get(workflowId)?.find((v) => v.id === versionId);
+    if (!kept) return null;
+    const { id, reason, savedAt, definition } = kept;
+    return structuredClone({ id, reason, savedAt, definition });
+  }
+
+  /** The snapshot a run stored equals this version of its workflow. */
+  private usedByRun(stored: StoredWorkflow): boolean {
+    const content = comparisonJson(stored.definition);
+    return this.runs.some(
+      (run) =>
+        run.workflowId === stored.id &&
+        run.startedAt >= stored.updatedAt &&
+        comparisonJson(this.runWorkflows.get(run.id)) === content,
+    );
+  }
+
   async saveWorkflow(
     workflow: Workflow,
     expectedUpdatedAt?: string,
+    _copyOf?: string,
+    reason?: ReplaceReason,
   ): Promise<StoredWorkflow> {
     const existing = this.workflows.get(workflow.id);
     if (expectedUpdatedAt && existing?.updatedAt !== expectedUpdatedAt)
       throw new Error(
         'A newer workflow was saved. Reload it or keep your edits as a separate copy.',
       );
+    const problem = nestedSaveProblem(workflow, this.savedWorkflow);
+    if (problem !== null) throw new Error(problem);
     if (existing && JSON.stringify(existing.definition) === JSON.stringify(workflow))
       return existing;
     const now = new Date(
@@ -1403,6 +1891,15 @@ class MockBackend implements Backend {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
+    if (existing) {
+      const kept = keepVersion(this.versions.get(workflow.id) ?? [], existing, workflow, {
+        id: this.versionCounter++,
+        reason,
+        ran: this.usedByRun(existing),
+        now,
+      });
+      if (kept.length > 0) this.versions.set(workflow.id, kept);
+    }
     this.workflows.set(workflow.id, stored);
     this.persist();
     return stored;
@@ -1419,24 +1916,42 @@ class MockBackend implements Backend {
         `Workflow '${id}' has running or paused runs; cancel them before deleting.`,
       );
     }
+    const needing = this.runs.find(
+      (run) =>
+        (run.status === 'running' || run.status === 'paused') &&
+        this.nestedDefinitions.get(run.id)?.some((w) => w.id === id) === true,
+    );
+    if (needing !== undefined)
+      throw new Error(
+        `A run of '${this.runWorkflows.get(needing.id)?.name ?? needing.workflowId}' still needs this workflow. Let it finish or cancel it before deleting.`,
+      );
     const removed = this.workflows.delete(id);
     if (removed) {
+      this.projectFiles.forget(id);
+      this.versions.delete(id);
       // Its schedules and watchers go with it (mirrors the engine).
       for (const [key, schedule] of this.schedules)
         if (schedule.workflowId === id) this.schedules.delete(key);
       for (const [key, watcher] of this.watchers)
         if (watcher.workflowId === id) this.watchers.delete(key);
     }
-    for (const run of this.runs.filter((run) => run.workflowId === id)) {
-      this.removeRunHistory(run.id);
-    }
-    this.runs = this.runs.filter((run) => run.workflowId !== id);
+    this.removeRuns(this.runs.filter((run) => run.workflowId === id));
     this.persist();
     return removed;
   }
 
   async validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]> {
-    return validateWorkflowLocal(workflow);
+    return [
+      ...validateWorkflowLocal(workflow),
+      ...checkNested(workflow, this.savedWorkflow),
+    ];
+  }
+
+  private savedWorkflow: WorkflowLookup = (id) => this.workflows.get(id)?.definition;
+
+  /** What an automation needs to know about the workflows below its own. */
+  private workflowsBelow(workflow: Workflow): Workflow[] {
+    return [...nestedBelow(workflow, this.savedWorkflow).values()];
   }
 
   async inspectAgentExecutable(
@@ -1497,14 +2012,31 @@ class MockBackend implements Backend {
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
     const wf = this.workflows.get(workflowId);
     if (wf === undefined) throw new Error(`Unknown workflow '${workflowId}'.`);
-    const runOptions = options ?? {};
+    if (updatedAt !== undefined && updatedAt !== wf.updatedAt)
+      throw new Error(
+        'This workflow changed just before the start. Check it, then run it again.',
+      );
+    return { runId: this.startRun(wf, inputs, options ?? {}) };
+  }
+
+  /** `nested` names the step of another run that starts this one. */
+  private startRun(
+    wf: { definition: Workflow },
+    inputs: Record<string, string> | undefined,
+    runOptions: RunOptions,
+    nested?: { origin: NestedOrigin; limits: ResolvedLimits },
+  ): string {
+    const workflowId = wf.definition.id;
     validateRunOptions(wf.definition, runOptions);
-    const structural = validateWorkflowLocal(wf.definition).filter(
-      (i) => i.severity === 'error',
-    );
+    const below = nested === undefined ? this.workflowsBelow(wf.definition) : [];
+    const structural = [
+      ...validateWorkflowLocal(wf.definition),
+      ...(nested === undefined ? checkNested(wf.definition, this.savedWorkflow) : []),
+    ].filter((i) => i.severity === 'error');
     if (structural.length) throw new Error(structural.map((i) => i.message).join(' '));
     const effectiveInputs = resolveRunInputs(wf.definition.inputs ?? [], inputs);
     const motif = isMotif(wf.definition);
@@ -1570,6 +2102,23 @@ class MockBackend implements Backend {
       }
     }
     const runId = `run-mock-${String(this.counter++)}`;
+    const above = this.runs.find((r) => r.id === nested?.origin.parentRunId);
+    const worktree =
+      runOptions.dryRun === true || motif
+        ? undefined
+        : wf.definition.defaults?.worktree !== true
+          ? sharedWorktree(wf.definition, above?.execution?.worktree)
+          : previewWorktree(
+              wf.definition,
+              runId,
+              mockTicketKey(
+                effectiveInputs.ticket ??
+                  effectiveInputs.ticketKey ??
+                  effectiveInputs.ticket_key ??
+                  '',
+              ),
+              this.mockRoot(),
+            );
     const run: StoredRun = {
       id: runId,
       workflowId,
@@ -1577,9 +2126,11 @@ class MockBackend implements Backend {
         options: structuredClone(runOptions),
         // Core start path mirrors native resolution: saved workflow limits
         // merged with per-run overrides, snapshotted into the run.
-        resolvedLimits: resolveLimits(wf.definition.limits, runOptions),
+        resolvedLimits: nested?.limits ?? resolveLimits(wf.definition.limits, runOptions),
         consumedAgentAttempts: 0,
+        ...(nested === undefined ? {} : { nested: nested.origin }),
         ...(workspace === null ? {} : { workspace }),
+        ...(worktree === undefined ? {} : { worktree }),
         ...(memory === null ? {} : { memory }),
       },
       status: 'running',
@@ -1590,10 +2141,477 @@ class MockBackend implements Backend {
     this.results.set(runId, []);
     const snapshot = structuredClone(wf.definition);
     this.runWorkflows.set(runId, snapshot);
+    if (below.length > 0) this.nestedDefinitions.set(runId, structuredClone(below));
     // Simulate async execution node by node.
     this.persist();
     void this.simulate(snapshot, runId);
-    return { runId };
+    return runId;
+  }
+
+  /** The first run above this one, or the run itself. */
+  private firstRun(run: StoredRun): StoredRun {
+    let first = run;
+    for (;;) {
+      const parentId = first.execution?.nested?.parentRunId;
+      const parent = this.runs.find((r) => r.id === parentId);
+      if (parent === undefined) return first;
+      first = parent;
+    }
+  }
+
+  private runsBelow(runId: string): StoredRun[] {
+    const children = this.runs.filter(
+      (run) => run.execution?.nested?.parentRunId === runId,
+    );
+    return children.flatMap((run) => [run, ...this.runsBelow(run.id)]);
+  }
+
+  /** What the runs below used; they count for this run's limits too. */
+  private usedBelow(runId: string): { attempts: number; usd: number } {
+    const used = { attempts: 0, usd: 0 };
+    for (const run of this.runsBelow(runId)) {
+      const workflow = this.runWorkflows.get(run.id);
+      if (workflow === undefined || run.execution?.options.dryRun === true) continue;
+      const rows = this.results.get(run.id) ?? [];
+      used.attempts += countAgentAttempts(workflow, rows);
+      used.usd += reportedSpend(workflow, rows).reportedUsd;
+    }
+    return used;
+  }
+
+  /** What a run used, with the runs below it. */
+  private usedWith(runId: string): { attempts: number; usd: number } {
+    const used = this.usedBelow(runId);
+    const workflow = this.runWorkflows.get(runId);
+    if (workflow === undefined) return used;
+    const rows = this.results.get(runId) ?? [];
+    return {
+      attempts: used.attempts + countAgentAttempts(workflow, rows),
+      usd: used.usd + reportedSpend(workflow, rows).reportedUsd,
+    };
+  }
+
+  /**
+   * The runs above a run count what it uses. Those with too little left for
+   * `more` get as much with it (`raised_above`). Refuses "no limit" below a
+   * run that has one, before anything changes.
+   */
+  private raiseAbove(
+    run: StoredRun,
+    limit: 'maxAgentAttempts' | 'spendLimitUsd',
+    more: number | undefined,
+  ): void {
+    const raised: [RunExecution, number][] = [];
+    let id = run.execution?.nested?.parentRunId;
+    while (id !== undefined) {
+      const above = this.runs.find((r) => r.id === id)?.execution;
+      const now = above?.resolvedLimits?.[limit];
+      if (above !== undefined && now !== undefined) {
+        if (more === undefined) throw new Error(LIMITED_ABOVE);
+        const used = this.usedWith(id);
+        const needed =
+          limit === 'spendLimitUsd'
+            ? used.usd + more
+            : Math.min(used.attempts + more, MAX_ATTEMPTS_LIMIT);
+        if (needed > now) raised.push([above, needed]);
+      }
+      id = above?.nested?.parentRunId;
+    }
+    for (const [execution, value] of raised) {
+      execution.resolvedLimits = { ...execution.resolvedLimits, [limit]: value };
+      execution.options[limit] = value;
+    }
+  }
+
+  /**
+   * A run that waits for the person, but whose first run was interrupted, ended
+   * with it. It failed, so that recovering the first run goes on there.
+   */
+  private closeOrphanedRuns(): void {
+    const open = ['running', 'paused'];
+    for (;;) {
+      const orphan = this.runs.find((run) => {
+        const id = run.execution?.nested?.parentRunId;
+        const parent = this.runs.find((r) => r.id === id);
+        return (
+          run.status === 'paused' && parent !== undefined && !open.includes(parent.status)
+        );
+      });
+      if (orphan === undefined) return;
+      orphan.status = 'failed';
+      orphan.finishedAt = new Date().toISOString();
+      this.closeOpenFeedback(
+        orphan.id,
+        'The run was cancelled before this feedback was handled.',
+      );
+      const rows = this.results.get(orphan.id) ?? [];
+      for (const row of rows) if (row.status === 'running') row.status = 'cancelled';
+      // Not saved from here: the rest of the data is still being read.
+      rows.push({
+        id: rows.length + 1,
+        runId: orphan.id,
+        nodeId: 'run',
+        status: 'failed',
+        stdout: '',
+        stderr: '',
+        startedAt: orphan.finishedAt,
+        finishedAt: orphan.finishedAt,
+        error:
+          'Application restarted while the run that started this one was in progress.',
+      });
+      this.results.set(orphan.id, rows);
+    }
+  }
+
+  /** A run ended: what it started ends with it (`Engine::end_nested`). */
+  private endNestedRuns(runId: string): void {
+    for (const child of this.runs.filter(
+      (run) =>
+        run.execution?.nested?.parentRunId === runId &&
+        (run.status === 'running' || run.status === 'paused'),
+    ))
+      this.cancelRunNow(child);
+    for (const row of this.results.get(runId) ?? [])
+      if (openStep([row], row.nodeId) !== null) {
+        row.status = 'cancelled';
+        row.finishedAt = new Date().toISOString();
+        row.error = 'The run ended before this step did.';
+      }
+  }
+
+  /** Go on with runs whose own run no longer waits for the person. */
+  private resumeWaitingParents(): void {
+    for (const run of [...this.runs]) {
+      const execution = run.execution;
+      if (run.status !== 'paused' || execution?.childPause === undefined) continue;
+      const waits = this.runs.some(
+        (r) => r.execution?.nested?.parentRunId === run.id && r.status === 'paused',
+      );
+      const workflow = this.runWorkflows.get(run.id);
+      if (waits || workflow === undefined) continue;
+      delete execution.childPause;
+      delete execution.questionsPause;
+      run.status = 'running';
+      delete run.finishedAt;
+      void this.simulate(workflow, run.id);
+    }
+  }
+
+  /** Steps whose own run waits for the person. */
+  private heldSteps(workflow: Workflow, runId: string): Set<string> {
+    const rows = this.results.get(runId) ?? [];
+    return new Set(
+      nestedSteps(workflow)
+        .map(({ node }) => node.id)
+        .filter((id) => {
+          const open = openStep(rows, id);
+          const child = open && activeItem(open.progress)?.runId;
+          return this.runs.find((r) => r.id === child)?.status === 'paused';
+        }),
+    );
+  }
+
+  private nestedUsesAi(run: StoredRun, node: WorkflowNode): boolean {
+    const kept = this.nestedDefinitions.get(this.firstRun(run).id) ?? [];
+    const find: WorkflowLookup = (id) => kept.find((w) => w.id === id);
+    const target = find((node.config.workflowId ?? '').trim());
+    if (target === undefined) return false;
+    return [target, ...nestedBelow(target, find).values()].some((w) =>
+      w.nodes.some((n) => n.type === 'agent'),
+    );
+  }
+
+  /**
+   * A step that runs another workflow (`nested.rs`): go on until its current
+   * item ended or waits for the person. The caller comes back for the next.
+   */
+  private async mockNestedStep(
+    run: StoredRun,
+    workflow: Workflow,
+    node: WorkflowNode,
+  ): Promise<void> {
+    const rows = this.results.get(run.id) ?? [];
+    const kept = this.nestedDefinitions.get(this.firstRun(run).id) ?? [];
+    const target = kept.find((w) => w.id === (node.config.workflowId ?? '').trim());
+    const fail = (message: string): void => {
+      this.pushResult(run.id, node.id, 'failed', '').error = message;
+    };
+    if (target === undefined) {
+      fail('The workflow this step runs is not there any more. Choose another one.');
+      return;
+    }
+    const vars = mockVariables(
+      workflow,
+      run.id,
+      rows.filter((row) => row.status !== 'running'),
+      run.inputs ?? {},
+    );
+    let open = openStep(rows, node.id);
+    if (open === null) {
+      let items: string[] | undefined;
+      if (node.config.forEach !== undefined) {
+        const text = renderPromptStrict(node.config.forEach, vars);
+        if ('error' in text) {
+          fail(`The list has no value for: ${text.missing.join(', ')}.`);
+          return;
+        }
+        const list = listItems(text.rendered);
+        if ('error' in list) {
+          fail(list.error);
+          return;
+        }
+        // A step that did not run made no list, not an empty one.
+        const skipped = referencedVariables(node.config.forEach)
+          .map((name) => /^node\.(.+?)(?:\.output)?$/.exec(name)?.[1])
+          .find((id) => id !== undefined && vars[`node.${id}.status`] === 'skipped');
+        if (list.items.length === 0 && skipped !== undefined) {
+          const label = workflow.nodes.find((n) => n.id === skipped)?.label ?? skipped;
+          fail(`There is no list: '${label}' was skipped in this run.`);
+          return;
+        }
+        items = list.items;
+      }
+      const progress: NestedProgress = {
+        workflowId: target.id,
+        workflowName: target.name,
+        ...(items === undefined ? {} : { items }),
+        onItemFailure: node.config.onItemFailure ?? 'stop',
+        results: [],
+      };
+      open = { row: this.startResult(run.id, node.id, ''), progress };
+    }
+    const { row, progress } = open;
+    const save = (): void => {
+      row.structuredJson = JSON.stringify({ ...resultMetadata(row), nested: progress });
+      this.persist();
+    };
+    const total = nestedTotal(progress);
+    if (activeItem(progress) === undefined && progress.results.length < total) {
+      const index = progress.results.length;
+      progress.results.push(
+        await this.startMockItem(run, node, row, progress, target, vars, index),
+      );
+      save();
+    }
+    const active = activeItem(progress);
+    if (active?.runId !== undefined) {
+      const childId = active.runId;
+      const child = (): StoredRun | undefined => this.runs.find((r) => r.id === childId);
+      while (child()?.status === 'running' && run.status === 'running')
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      if (run.status !== 'running') return;
+      const status = child()?.status;
+      const childRows = this.results.get(childId) ?? [];
+      if (status === 'paused') active.status = 'paused';
+      else if (status === 'succeeded') {
+        active.status = 'succeeded';
+        active.output = this.resultOf(childId, target);
+      } else {
+        active.status = 'failed';
+        active.error =
+          status === undefined
+            ? 'The run is not there any more.'
+            : status === 'cancelled'
+              ? 'The run was cancelled.'
+              : failureText(childRows);
+      }
+      save();
+      if (status === 'paused') return;
+    }
+    const stopped =
+      progress.results.at(-1)?.status === 'failed' && progress.onItemFailure === 'stop';
+    if (!stopped && progress.results.length < total) return;
+    const outcome = nestedOutcome(progress);
+    // The outputs are in the step's result now.
+    if (progress.items !== undefined)
+      for (const item of progress.results) delete item.output;
+    this.completeResult(row, outcome.status, outcome.output);
+    if (outcome.error !== undefined) row.error = outcome.error;
+    if (run.execution?.options.dryRun === true)
+      row.structuredJson = JSON.stringify({ ...resultMetadata(row), simulated: true });
+    save();
+  }
+
+  /** Start the run of one item, or say why it cannot (`start_item`). */
+  private async startMockItem(
+    run: StoredRun,
+    node: WorkflowNode,
+    row: StoredNodeResult,
+    progress: NestedProgress,
+    target: Workflow,
+    vars: Record<string, string>,
+    index: number,
+  ): Promise<NestedItemResult> {
+    const failed = (error: string): NestedItemResult => ({ status: 'failed', error });
+    if (!this.workflows.has(target.id))
+      return failed(`'${target.name}' was deleted, so it cannot run.`);
+    const item = progress.items?.[index];
+    const values =
+      item === undefined ? vars : { ...vars, item, itemIndex: String(index + 1) };
+    const inputs: Record<string, string> = {};
+    for (const [name, template] of Object.entries(node.config.workflowInputs ?? {})) {
+      if (template.trim() === '') continue;
+      const value = renderPromptStrict(template, values);
+      if ('error' in value)
+        return failed(
+          `The input '${name}' has no value for: ${value.missing.join(', ')}.`,
+        );
+      inputs[name] = value.rendered;
+    }
+    const earlier = this.earlierRun(run, node, row, progress, target, inputs, index);
+    if (earlier === 'deleted')
+      return failed(
+        'This item succeeded before, but its run was deleted, so its result is gone. Start a new run to do it again.',
+      );
+    if (earlier?.status === 'succeeded')
+      return {
+        runId: earlier.id,
+        status: 'succeeded',
+        output: this.resultOf(earlier.id, target),
+        reused: true,
+      };
+    if (this.runsBelow(this.firstRun(run).id).length >= MAX_NESTED_RUNS)
+      return failed(
+        `This run already started ${String(MAX_NESTED_RUNS)} runs of other workflows, the most it can.`,
+      );
+    const dryRun = run.execution?.options.dryRun === true;
+    const own = resolveLimits(target.limits, {});
+    const used = this.usedWith(run.id);
+    for (;;) {
+      if (run.status !== 'running') return failed('The run was cancelled.');
+      const refused = dryRun ? null : this.approvalProblem(run);
+      if (refused !== null) return failed(refused);
+      const busy = this.runs.filter(
+        (r) =>
+          r.workflowId === target.id &&
+          (r.status === 'running' || r.status === 'paused') &&
+          r.execution?.options.dryRun !== true,
+      );
+      // A folder in use by a run that goes on is waited for; one that waits
+      // for the person is not.
+      if (dryRun || busy.length === 0 || this.mockWorkspaceOf(target) === null) break;
+      if (busy.some((r) => r.status === 'paused'))
+        return failed(
+          `Another run of '${target.name}' waits for you and keeps its folder. Finish or cancel that run first.`,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const nested = {
+      origin: {
+        parentRunId: run.id,
+        nodeId: node.id,
+        resultId: row.id,
+        index,
+        total: nestedTotal(progress),
+        ...(item === undefined ? {} : { item: item.slice(0, 120) }),
+      },
+      limits: dryRun ? own : limitsBelow(own, run.execution?.resolvedLimits ?? {}, used),
+    };
+    try {
+      // A failed item goes on where it stopped, in its folder. When that folder
+      // is gone, the item starts from its first step.
+      if (earlier?.status === 'failed' && this.canContinue(earlier, run.id))
+        return { runId: this.continueNested(earlier, nested), status: 'running' };
+      const runId = this.startRun(
+        { definition: target },
+        inputs,
+        dryRun
+          ? { dryRun, fixtures: simulatedFixtures(target, this.decides(nested.origin)) }
+          : {},
+        nested,
+      );
+      return { runId, status: 'running' };
+    } catch (error) {
+      return failed(errorMessage(error));
+    }
+  }
+
+  private canContinue(source: StoredRun, parentRunId: string): boolean {
+    if (!this.results.get(source.id)?.length) return false;
+    try {
+      this.recoveredWorktree(source, source.id, parentRunId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Whether a strict condition above reads this run's result (`decides`). */
+  private decides(origin: NestedOrigin): boolean {
+    const workflow = this.runWorkflows.get(origin.parentRunId);
+    if (origin.item !== undefined || workflow === undefined) return false;
+    if (strictSources(workflow).has(origin.nodeId)) return true;
+    if (!finalStepIds(workflow).has(origin.nodeId)) return false;
+    const parent = this.runs.find((r) => r.id === origin.parentRunId);
+    const above = parent?.execution?.nested;
+    return above !== undefined && this.decides(above);
+  }
+
+  /** What a run that succeeded gives to the step that started it. */
+  private resultOf(runId: string, target: Workflow): string {
+    const workflow = this.runWorkflows.get(runId) ?? target;
+    const rows = this.results.get(runId) ?? [];
+    const origin = this.runs.find((r) => r.id === runId)?.execution?.nested;
+    return origin !== undefined && this.decides(origin)
+      ? strictResult(workflow, rows)
+      : resultText(workflow, rows);
+  }
+
+  /**
+   * An automation was approved with what the workflows below it could do. A
+   * profile may have got more rights since the run started (`still_approved`).
+   */
+  private approvalProblem(run: StoredRun): string | null {
+    const first = this.firstRun(run);
+    const { automationKind: kind, automationId: id = '' } = first.inputs ?? {};
+    const below = this.nestedDefinitions.get(first.id) ?? [];
+    const automation =
+      kind === 'schedule'
+        ? this.schedules.get(id)
+        : kind === 'watcher'
+          ? this.watchers.get(id)
+          : undefined;
+    return automation === undefined || below.length === 0
+      ? null
+      : nestedTrustError(below, this.effectiveProfiles(), automation.approvedRisks ?? []);
+  }
+
+  /** The run this item had in the run that this one recovers. */
+  private earlierRun(
+    run: StoredRun,
+    node: WorkflowNode,
+    row: StoredNodeResult,
+    progress: NestedProgress,
+    target: Workflow,
+    inputs: Record<string, string>,
+    index: number,
+  ): StoredRun | 'deleted' | null {
+    const source = run.execution?.recoveredFrom;
+    if (source === undefined) return null;
+    // Only the visit that the failed run ended in is continued.
+    const visit = (this.results.get(run.id) ?? []).filter(
+      (r) => r.nodeId === node.id && r.id < row.id,
+    ).length;
+    // What a feedback correction replaced there does not count as a visit.
+    const before = currentResults(this.results.get(source) ?? []).filter(
+      (r) => r.nodeId === node.id,
+    );
+    if (before.length !== visit + 1) return null;
+    const earlier = nestedProgress(before.at(-1));
+    const result = earlier?.results[index];
+    if (
+      earlier === null ||
+      result?.runId === undefined ||
+      earlier.workflowId !== target.id ||
+      earlier.items?.[index] !== progress.items?.[index]
+    )
+      return null;
+    const child = this.runs.find((r) => r.id === result.runId);
+    // Doing it again could publish something twice.
+    if (child === undefined) return result.status === 'succeeded' ? 'deleted' : null;
+    return sameContent(child.inputs ?? {}, resolveRunInputs(target.inputs ?? [], inputs))
+      ? child
+      : null;
   }
 
   private async simulate(workflow: Workflow, runId: string): Promise<void> {
@@ -1620,7 +2638,10 @@ class MockBackend implements Backend {
         );
       // A finished run adds its notes to the memory it continued.
       if (status === 'succeeded' || status === 'failed') this.recordMockRunMemory(runId);
+      if (status !== 'running' && status !== 'paused') this.endNestedRuns(runId);
+      this.releaseMockWorktree(runId);
       this.persist();
+      this.resumeWaitingParents();
     }
   }
   private async simulateInner(workflow: Workflow, runId: string): Promise<void> {
@@ -1652,9 +2673,28 @@ class MockBackend implements Backend {
       const graph = replayGraph(workflow, results);
       if (graph.error) throw new Error(graph.error);
       for (const id of graph.skipped) this.pushResult(runId, id, 'skipped', '');
-      // Everything that could run has: the rest waits for answers.
-      if (graph.ready.length === 0 && graph.asking.length > 0) {
-        this.pauseForQuestions(run);
+      // A step that runs a workflow holds other such steps until its whole list
+      // is done and, with an attempt limit, AI steps.
+      const held = this.heldSteps(workflow, runId);
+      const begun = new Set(
+        nestedSteps(workflow)
+          .map(({ node }) => node.id)
+          .filter((id) => openStep(results, id) !== null),
+      );
+      if (begun.size > 0) {
+        const limited =
+          run.execution?.resolvedLimits?.maxAgentAttempts !== undefined &&
+          run.execution.options.dryRun !== true;
+        graph.ready = graph.ready.filter((id) => {
+          if (begun.has(id)) return !held.has(id);
+          const type = workflow.nodes.find((n) => n.id === id)?.type;
+          return type !== 'workflow' && !(limited && type === 'agent');
+        });
+      }
+      // Everything that could run has: the rest waits for answers, or for a
+      // run that a step started.
+      if (graph.ready.length === 0 && (graph.asking.length > 0 || held.size > 0)) {
+        this.pauseForPerson(run, graph.asking.length > 0);
         return;
       }
       // Feedback checkpoints, as in the engine: other ready work first, then
@@ -1721,11 +2761,17 @@ class MockBackend implements Backend {
       const superseded = correctedSteps(results).has(nodeId);
       const choice = superseded ? undefined : execution?.recoveryChoices?.[nodeId];
       const spend = reportedSpend(workflow, results, execution?.options.dryRun);
+      const below = this.usedBelow(runId);
+      spend.reportedUsd += below.usd;
+      // Going on with a run that is already started starts nothing new.
+      const open = openStep(results, nodeId);
+      const collecting = open !== null && activeItem(open.progress) !== undefined;
       const spendLimit = execution && spendLimitOf(execution);
       if (
         typeof spendLimit === 'number' &&
         spend.reportedUsd >= spendLimit &&
         isEffectful(node.type) &&
+        !collecting &&
         choice !== 'reuse' &&
         choice !== 'skip'
       ) {
@@ -1738,11 +2784,13 @@ class MockBackend implements Backend {
       if (
         usageMax !== undefined &&
         execution?.options.dryRun !== true &&
-        node.type === 'agent' &&
+        (node.type === 'agent' ||
+          (node.type === 'workflow' && !collecting && this.nestedUsesAi(run, node))) &&
         choice !== 'reuse' &&
         choice !== 'skip'
       ) {
-        const consumed = countAgentAttempts(workflow, this.results.get(runId) ?? []);
+        const consumed =
+          countAgentAttempts(workflow, this.results.get(runId) ?? []) + below.attempts;
         if (execution) execution.consumedAgentAttempts = consumed;
         if (consumed >= usageMax && execution) {
           this.pauseForUsage(run, consumed, usageMax);
@@ -1786,6 +2834,18 @@ class MockBackend implements Backend {
           ...metadata,
           reusedFrom: { runId: seed.runId, resultId: seed.id },
         });
+        continue;
+      }
+      // Without a result of its own, a step that runs a workflow goes through
+      // it, as a dry run too.
+      if (
+        node.type === 'workflow' &&
+        !(
+          execution?.options.dryRun === true &&
+          execution.options.fixtures?.[nodeId] !== undefined
+        )
+      ) {
+        await this.mockNestedStep(run, workflow, node);
         continue;
       }
       if (isEffectful(node.type) && execution?.options.dryRun) {
@@ -1861,17 +2921,25 @@ class MockBackend implements Backend {
         run.status = 'paused';
         // Like the core: the approval's message is the paused row's error.
         const paused = this.pushResult(runId, nodeId, 'paused', '');
-        paused.error = node.config.message?.trim() || 'Waiting for human approval.';
+        const vars = mockVariables(workflow, runId, results, run.inputs ?? {});
+        paused.error = approvalText(node.config.message ?? '', vars);
         this.persist();
         return;
       }
       if (node.type === 'condition') {
-        const outcome =
-          node.config.condition === undefined ||
-          evalCondition(
-            node.config.condition,
-            mockVariables(workflow, runId, results, run.inputs ?? {}),
-          );
+        let outcome: boolean;
+        try {
+          outcome =
+            node.config.condition === undefined ||
+            evalCondition(
+              node.config.condition,
+              mockVariables(workflow, runId, results, run.inputs ?? {}),
+            );
+        } catch (error) {
+          this.pushResult(runId, nodeId, 'failed', '').error =
+            `Condition error: ${errorMessage(error)}`;
+          continue;
+        }
         // Like the engine's condition rows: the branch is also structured.
         const row = this.pushResult(runId, nodeId, 'succeeded', String(outcome));
         row.structuredJson = JSON.stringify({ branch: String(outcome) });
@@ -2115,7 +3183,11 @@ class MockBackend implements Backend {
           if (runMemory !== undefined && node.config.includeMemory !== false)
             prompt += memoryAgentSection(runMemory);
           // The workflow's last word gets a short, formatted result.
-          const resultStep = resultStepIds(workflow).has(nodeId);
+          // A strict condition above reads the reply: no summary may follow it.
+          const origin = run?.execution?.nested;
+          const resultStep =
+            resultStepIds(workflow).has(nodeId) &&
+            (origin === undefined || !this.decides(origin));
           if (resultStep) prompt += FINAL_RESULT_SECTION;
           // The questions this visit asked with their answers, then whether
           // it may ask (more), as the engine writes them.
@@ -2283,10 +3355,9 @@ class MockBackend implements Backend {
       if (run.execution) {
         const snapshot = this.runWorkflows.get(runId);
         if (snapshot)
-          run.execution.consumedAgentAttempts = countAgentAttempts(
-            snapshot,
-            this.results.get(runId) ?? [],
-          );
+          run.execution.consumedAgentAttempts =
+            countAgentAttempts(snapshot, this.results.get(runId) ?? []) +
+            this.usedBelow(runId).attempts;
       }
     }
   }
@@ -2359,6 +3430,10 @@ class MockBackend implements Backend {
     const run = this.runs.find((r) => r.id === runId);
     if (!run || run.status !== 'failed')
       throw new Error('Only failed runs can be recovered.');
+    if (isNestedRun(run))
+      throw new Error(
+        'A step of another run started this one. Recover that run: it keeps the items that succeeded and continues the one that failed.',
+      );
     const workflow = this.runWorkflows.get(runId);
     if (!workflow) throw new Error('Run snapshot is unavailable.');
     return recoveryPlan(run, workflow, this.results.get(runId) ?? []);
@@ -2377,6 +3452,69 @@ class MockBackend implements Backend {
       Object.keys(choices).length !== plan.nodes.length
     )
       throw new Error('Recovery plan changed or a step decision is missing.');
+    return { runId: this.recoverNow(plan, choices, requestId) };
+  }
+
+  /** Continue a failed run that a step started (`Engine::continue_nested`). */
+  private continueNested(
+    source: StoredRun,
+    nested: { origin: NestedOrigin; limits: ResolvedLimits },
+  ): string {
+    const workflow = this.runWorkflows.get(source.id);
+    if (!workflow) throw new Error('Run snapshot is unavailable.');
+    const rows = this.results.get(source.id) ?? [];
+    const plan = recoveryPlan(source, workflow, rows);
+    const choices: Record<string, RecoveryChoice> = {};
+    for (const node of plan.nodes)
+      choices[node.nodeId] = node.choices.includes('reuse') ? 'reuse' : 'replay';
+    // A step that uses the work of one that runs again runs again too.
+    for (;;) {
+      const changed = Object.keys(choices).filter((id) => choices[id] !== 'reuse');
+      const stale = recoveryPlan(source, workflow, rows, changed).nodes.filter(
+        (n) => n.affected && choices[n.nodeId] === 'reuse',
+      );
+      if (stale.length === 0) break;
+      for (const node of stale) choices[node.nodeId] = 'replay';
+    }
+    return this.recoverNow(plan, choices, `step-${String(this.counter)}`, nested);
+  }
+
+  /** The worktree a recovery works in, or why it cannot (`for_recovery`). */
+  private recoveredWorktree(
+    source: StoredRun,
+    newId: string,
+    parentRunId?: string,
+  ): RunWorktree | undefined {
+    const worktree = source.execution?.worktree;
+    if (worktree?.shared === true) {
+      const above = this.runs.find((r) => r.id === parentRunId)?.execution?.worktree;
+      if (above === undefined || !hasWorktree(above) || above.path !== worktree.path)
+        throw new Error('The run that starts this one works in another folder now.');
+      return structuredClone(worktree);
+    }
+    // Never made: there is nothing in it to go on with.
+    const workflow = this.runWorkflows.get(source.id);
+    if (worktree?.path !== undefined && worktree.created !== true && workflow)
+      return previewWorktree(workflow, newId, '', this.mockRoot());
+    // The same worktree, with the files of the steps it reuses.
+    if (worktree?.removed !== undefined)
+      throw new Error(
+        'The worktree of this run was removed, so the run cannot continue in it. Start a new run instead.',
+      );
+    if (worktree?.path !== undefined && this.worktreeInUse(worktree.path))
+      throw new Error(
+        'Another run still works in the worktree of this run. Let it finish, or cancel it first.',
+      );
+    return structuredClone(worktree);
+  }
+
+  private recoverNow(
+    plan: RecoveryPlan,
+    choices: Record<string, RecoveryChoice>,
+    requestId: string,
+    nested?: { origin: NestedOrigin; limits: ResolvedLimits },
+  ): string {
+    const runId = plan.sourceRunId;
     for (const node of plan.nodes)
       if (!node.choices.includes(choices[node.nodeId] ?? ('invalid' as RecoveryChoice)))
         throw new Error(`Invalid recovery decision for '${node.label}'.`);
@@ -2399,7 +3537,7 @@ class MockBackend implements Backend {
         Object.entries(choices).some(([id, choice]) => existing.choices[id] !== choice)
       )
         throw new Error('Recovery request already used with different decisions.');
-      return { runId: existing.runId };
+      return existing.runId;
     }
     const childId = `run-mock-${String(this.counter++)}`;
     // A reused publishing step stands for what the failed run already
@@ -2419,18 +3557,22 @@ class MockBackend implements Backend {
       (isMotif(workflow) && !source.execution?.options.dryRun)
     )
       this.ensureMockWorkspaceFree(source.workflowId, workflow.name);
+    const worktree = this.recoveredWorktree(source, childId, nested?.origin.parentRunId);
     const execution = {
       options: structuredClone(source.execution?.options ?? {}),
       recoveredFrom: runId,
       recoveryChoices: { ...choices },
       ...(workspace === undefined ? {} : { workspace }),
+      ...(worktree === undefined ? {} : { worktree }),
+      ...(nested === undefined ? {} : { nested: nested.origin }),
       // The same memory text: a recovery continues what the failed run knew.
       ...(source.execution?.memory === undefined
         ? {}
         : { memory: structuredClone(source.execution.memory) }),
       // Recovery is new execution under the same effective limits; reused
       // results are never re-charged.
-      resolvedLimits: structuredClone(source.execution?.resolvedLimits ?? {}),
+      resolvedLimits:
+        nested?.limits ?? structuredClone(source.execution?.resolvedLimits ?? {}),
       consumedAgentAttempts: 0,
       ...(reusedPublication
         ? {
@@ -2454,6 +3596,8 @@ class MockBackend implements Backend {
     });
     this.results.set(childId, []);
     this.runWorkflows.set(childId, structuredClone(workflow));
+    const definitions = this.nestedDefinitions.get(runId);
+    if (definitions !== undefined) this.nestedDefinitions.set(childId, definitions);
     // A feedback correction superseded the results before it.
     const current = currentResults(rows);
     const invalidated = recoveryInvalidated(workflow, current, changed);
@@ -2496,7 +3640,7 @@ class MockBackend implements Backend {
     );
     this.persist();
     void this.simulate(workflow, childId);
-    return { runId: childId };
+    return childId;
   }
   async continueSpendRun(
     runId: string,
@@ -2512,8 +3656,19 @@ class MockBackend implements Backend {
       throw new Error('New spend limit must exceed the current reported total.');
     const workflow = this.runWorkflows.get(runId);
     if (!workflow) throw new Error('Run snapshot is unavailable.');
-    if (limit === undefined) delete execution.options.spendLimitUsd;
-    else execution.options.spendLimitUsd = limit;
+    this.raiseAbove(
+      run,
+      'spendLimitUsd',
+      limit === undefined ? undefined : limit - pause.reportedUsd,
+    );
+    execution.resolvedLimits ??= {};
+    if (limit === undefined) {
+      delete execution.resolvedLimits.spendLimitUsd;
+      delete execution.options.spendLimitUsd;
+    } else {
+      execution.resolvedLimits.spendLimitUsd = limit;
+      execution.options.spendLimitUsd = limit;
+    }
     delete execution.spendPause;
     run.status = 'running';
     delete run.finishedAt;
@@ -2543,7 +3698,12 @@ class MockBackend implements Backend {
       );
     const workflow = this.runWorkflows.get(runId);
     if (!workflow) throw new Error('Run snapshot is unavailable.');
-    if (!execution.resolvedLimits) execution.resolvedLimits = {};
+    this.raiseAbove(
+      run,
+      'maxAgentAttempts',
+      extension === undefined ? undefined : extension - pause.consumedAttempts,
+    );
+    execution.resolvedLimits ??= {};
     if (extension === undefined) {
       delete execution.resolvedLimits.maxAgentAttempts;
       delete execution.options.maxAgentAttempts;
@@ -2668,6 +3828,8 @@ class MockBackend implements Backend {
     const resume = run.status === 'paused' && run.execution?.questionsPause !== undefined;
     if (resume && run.execution) {
       delete run.execution.questionsPause;
+      // Checked again, and set again if that run still waits.
+      delete run.execution.childPause;
       run.status = 'running';
       delete run.finishedAt;
     }
@@ -2677,9 +3839,14 @@ class MockBackend implements Backend {
   }
 
   /** Mirrors `SqliteDb::pause_for_questions`. */
-  private pauseForQuestions(run: StoredRun): void {
+  private pauseForPerson(run: StoredRun, asking: boolean): void {
     const now = new Date().toISOString();
-    if (run.execution) run.execution.questionsPause = { since: now };
+    const child = this.runs.find(
+      (r) => r.execution?.nested?.parentRunId === run.id && r.status === 'paused',
+    );
+    if (run.execution && asking) run.execution.questionsPause = { since: now };
+    if (run.execution && child)
+      run.execution.childPause = { runId: child.id, since: now };
     run.status = 'paused';
     run.finishedAt = now;
     this.persist();
@@ -3023,6 +4190,8 @@ class MockBackend implements Backend {
       throw new Error("Invalid 'since' date; use RFC 3339.");
     return this.runs
       .filter((run) => {
+        // A run with the runs its steps started counts once.
+        if (isNestedRun(run)) return false;
         const started = Date.parse(run.startedAt);
         return Number.isFinite(started) && started >= from;
       })
@@ -3034,7 +4203,80 @@ class MockBackend implements Backend {
       }));
   }
 
-  async usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
+  async budgetStatus(): Promise<BudgetStatus> {
+    const month = new Date().toISOString().slice(0, 7);
+    const plans = parsePlans(this.settings.get('usage.plans') ?? null);
+    const budget = parseBudget(this.settings.get(BUDGET_SETTING) ?? '');
+    const status: BudgetStatus = { month, spentUsd: 0, unknownAttempts: 0 };
+    if (budget !== null) status.budget = budget;
+    for (const [provider, spent] of [
+      ...Object.entries(this.spentBy(this.runs, month)),
+      ...Object.entries(this.deletedSpending(month)),
+    ]) {
+      if (!countsForBudget(plans, provider)) continue;
+      status.spentUsd += spent.usd;
+      status.unknownAttempts += spent.unknown;
+    }
+    return status;
+  }
+
+  /** What the attempts of a month cost by provider; mirrors `budget::collect`. */
+  private spentBy(runs: StoredRun[], month: string): SpentByProvider {
+    const all: SpentByProvider = {};
+    for (const row of runs.flatMap((run) => this.results.get(run.id) ?? [])) {
+      const usage = resultMetadata(row).agentUsage;
+      if (
+        !row.startedAt.startsWith(month) ||
+        row.status === 'running' ||
+        !isDispatchedRecord(row) ||
+        typeof usage !== 'object' ||
+        usage === null
+      )
+        continue;
+      const {
+        adapter,
+        planProvider,
+        reported_cost_usd: cost,
+      } = usage as Record<string, unknown>;
+      const provider =
+        recordedPlanProvider(
+          typeof adapter === 'string' ? adapter : 'unknown',
+          planProvider,
+        ) ?? '';
+      const spent = (all[provider] ??= { usd: 0, unknown: 0 });
+      if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0)
+        spent.usd += cost;
+      else spent.unknown += 1;
+    }
+    return all;
+  }
+
+  private deletedSpending(month: string): SpentByProvider {
+    const saved = this.settings.get(DELETED_SPENDING);
+    if (saved === undefined) return {};
+    const deleted = JSON.parse(saved) as { month: string; providers: SpentByProvider };
+    return deleted.month === month ? deleted.providers : {};
+  }
+
+  /** Deleting runs makes no room in the budget; mirrors `remember_deleted`. */
+  private rememberSpending(runs: StoredRun[]): void {
+    const month = new Date().toISOString().slice(0, 7);
+    const leaving = Object.entries(this.spentBy(runs, month));
+    if (leaving.length === 0) return;
+    const providers = this.deletedSpending(month);
+    for (const [provider, spent] of leaving) {
+      const sum = (providers[provider] ??= { usd: 0, unknown: 0 });
+      sum.usd += spent.usd;
+      sum.unknown += spent.unknown;
+    }
+    this.settings.set(DELETED_SPENDING, JSON.stringify({ month, providers }));
+  }
+
+  usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
+    return this.summarizeUsage(filter);
+  }
+
+  private async summarizeUsage(filter?: UsageFilter): Promise<UsageSummary> {
     const summary = emptyUsageSummary();
     const applied = filter ?? {};
     const boundary = (value: string | undefined, name: string): number | undefined => {
@@ -3383,11 +4625,19 @@ class MockBackend implements Backend {
   }
 
   async cancelRun(runId: string): Promise<boolean> {
-    const timer = this.timers.get(runId);
-    if (timer !== undefined) clearTimeout(timer);
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined || (run.status !== 'running' && run.status !== 'paused'))
       return false;
+    this.cancelRunNow(run);
+    this.persist();
+    this.resumeWaitingParents();
+    return true;
+  }
+
+  private cancelRunNow(run: StoredRun): void {
+    const runId = run.id;
+    const timer = this.timers.get(runId);
+    if (timer !== undefined) clearTimeout(timer);
     for (const row of this.results.get(runId) ?? []) {
       if (row.status === 'running') {
         row.status = 'cancelled';
@@ -3400,8 +4650,8 @@ class MockBackend implements Backend {
       runId,
       'The run was cancelled before this feedback was handled.',
     );
-    this.persist();
-    return true;
+    this.endNestedRuns(runId);
+    this.releaseMockWorktree(runId);
   }
 
   async approveRun(
@@ -3417,7 +4667,8 @@ class MockBackend implements Backend {
       run.execution?.spendPause !== undefined ||
       run.execution?.usagePause !== undefined ||
       run.execution?.feedback?.pause !== undefined ||
-      run.execution?.questionsPause !== undefined
+      run.execution?.questionsPause !== undefined ||
+      run.execution?.childPause !== undefined
     ) {
       throw new Error(`Run '${runId}' is not paused.`);
     }
@@ -3435,7 +4686,9 @@ class MockBackend implements Backend {
         runId,
         'The approval was rejected before this feedback was handled. Recover the run to handle it there.',
       );
+      this.endNestedRuns(runId);
       this.persist();
+      this.resumeWaitingParents();
       return;
     }
     run.status = 'running';
@@ -3443,6 +4696,7 @@ class MockBackend implements Backend {
       this.runWorkflows.get(runId) ?? this.workflows.get(run.workflowId)?.definition;
     if (workflow === undefined) throw new Error('Workflow no longer exists.');
     void this.simulate(workflow, runId);
+    this.resumeWaitingParents();
   }
 
   async getRun(runId: string): Promise<StoredRun | null> {
@@ -3458,7 +4712,10 @@ class MockBackend implements Backend {
     );
   }
   async listRuns(limit = 50): Promise<StoredRun[]> {
-    return this.runs.slice(0, limit).map(withoutMemoryText);
+    return this.runs
+      .filter((run) => !isNestedRun(run))
+      .slice(0, limit)
+      .map(withoutMemoryText);
   }
 
   async listActiveRuns(): Promise<StoredRun[]> {
@@ -3468,11 +4725,58 @@ class MockBackend implements Backend {
       .map(withoutMemoryText);
   }
 
+  async searchRuns(filter: RunFilter): Promise<StoredRun[]> {
+    return this.runs
+      .filter((run) =>
+        runMatches(run, filter, [
+          this.workflows.get(run.workflowId)?.name,
+          this.runWorkflows.get(run.id)?.name,
+        ]),
+      )
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+      .slice(0, Math.min(Math.max(filter.limit, 1), MAX_FOUND_RUNS))
+      .map(withoutMemoryText);
+  }
+
   async getRunResults(runId: string): Promise<StoredNodeResult[]> {
     return this.results.get(runId) ?? [];
   }
 
+  async listSharedReports(): Promise<SharedReports> {
+    return this.sharedReports.list(this.workspace.sharing());
+  }
+  async shareRunReport(
+    runId: string,
+    resultId: number,
+    days: number,
+  ): Promise<SharedReport> {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) throw new Error('This run is no longer in Orchevia.');
+    const row = this.results.get(runId)?.find((r) => r.id === resultId);
+    return this.sharedReports.create(
+      this.workspace.sharing(),
+      {
+        runId,
+        title:
+          this.workflows.get(run.workflowId)?.name ??
+          this.runWorkflows.get(runId)?.name ??
+          run.workflowId,
+        text: row && sharedReportText(row.stdout, run.execution?.options.dryRun === true),
+        finished: ['succeeded', 'failed', 'cancelled'].includes(run.status),
+        finishedAt: run.finishedAt ?? null,
+      },
+      days,
+    );
+  }
+  async deleteSharedReport(id: string): Promise<void> {
+    this.sharedReports.delete(this.workspace.sharing(), id);
+  }
+
   async workspaceRoot(): Promise<string> {
+    return this.mockRoot();
+  }
+
+  private mockRoot(): string {
     const saved = (this.settings.get(WORKSPACE_ROOT_SETTING) ?? '').trim();
     return saved === '' ? MOCK_WORKSPACE_ROOT : saved;
   }
@@ -3487,7 +4791,12 @@ class MockBackend implements Backend {
   ): void {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) return;
-    const folder = this.mockStepFolder(workflow, node, run.execution?.workspace);
+    const bound = bindWorktree(workflow, run.execution?.worktree);
+    const folder = this.mockStepFolder(
+      bound,
+      bound.nodes.find((n) => n.id === node.id) ?? node,
+      run.execution?.workspace,
+    );
     row.structuredJson = JSON.stringify({ ...resultMetadata(row), outputFolder: folder });
     if (folder === null) return;
     const series = creatorSeries(
@@ -3593,12 +4902,18 @@ class MockBackend implements Backend {
   }
 
   /** Rebuild the evidence from each executed step. Previously persisted mock
-   * files include incidental mentions, including read-only source files. */
-  private mockOutputs(runId: string): RunFiles {
+   * files include incidental mentions, including read-only source files.
+   * With `others`, list those files instead: changed, but no named result. */
+  private mockOutputs(runId: string, others = false): RunFiles {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) throw new Error('Run not found.');
-    const workflow =
+    const worktree = run.execution?.worktree;
+    const snapshot =
       this.runWorkflows.get(runId) ?? this.workflows.get(run.workflowId)?.definition;
+    const workflow =
+      snapshot === undefined ? undefined : bindWorktree(snapshot, worktree);
+    // The files of a removed worktree are in Git; nothing there is missing.
+    const gone = worktree?.removed === undefined ? undefined : worktree.path;
     if (
       workflow === undefined ||
       isMotif(workflow) ||
@@ -3630,6 +4945,7 @@ class MockBackend implements Backend {
           : this.mockStepFolder(workflow, node, run.execution?.workspace);
       if (typeof folder !== 'string' || /(?:^|\/)[^/]*\.git(?:\/|$)/i.test(folder))
         continue;
+      if (gone !== undefined && `${folder}/`.startsWith(`${gone}/`)) continue;
       roots.add(folder);
       for (const input of workflow.inputs ?? []) {
         const value = run.inputs?.[input.name];
@@ -3674,12 +4990,11 @@ class MockBackend implements Backend {
       )
         continue;
       if (file.path !== `${file.folder}/${file.relPath}`) continue;
-      if (
-        !requested.has(file.path) &&
-        !optional.has(file.path) &&
-        !file.relPath.startsWith(`outputs/${runId}/`)
-      )
-        continue;
+      const named =
+        requested.has(file.path) ||
+        optional.has(file.path) ||
+        file.relPath.startsWith(`outputs/${runId}/`);
+      if (named === others) continue;
       const folder = folders.find((f) => file.path.startsWith(f + '/'));
       if (folder === undefined) continue;
       const relPath = file.path.slice(folder.length + 1);
@@ -3698,7 +5013,7 @@ class MockBackend implements Backend {
       (a, b) => b.modifiedAt.localeCompare(a.modifiedAt) || a.path.localeCompare(b.path),
     );
     const missing: string[] = [];
-    if (['succeeded', 'failed', 'cancelled'].includes(run.status)) {
+    if (!others && ['succeeded', 'failed', 'cancelled'].includes(run.status)) {
       for (const path of requested) {
         const folder = folders.find((f) => path.startsWith(f + '/'));
         if (folder === undefined || inputs.has(path)) continue;
@@ -3719,11 +5034,17 @@ class MockBackend implements Backend {
     return this.mockOutputs(runId);
   }
 
+  async listChangedFiles(runId: string): Promise<RunFiles> {
+    return this.mockOutputs(runId, true);
+  }
+
   private mockRunFile(runId: string, path: string): MockRunFile {
-    const listed = this.mockOutputs(runId).files.find((f) => f.path === path);
+    const listed = [false, true].some((others) =>
+      this.mockOutputs(runId, others).files.some((f) => f.path === path),
+    );
     const file = (this.runFiles.get(runId) ?? []).find((f) => f.path === path);
-    if (listed === undefined || file === undefined)
-      throw new Error('This file is no longer an available output of this run.');
+    if (!listed || file === undefined)
+      throw new Error('This file is no longer available in this run.');
     return file;
   }
 
@@ -3773,18 +5094,187 @@ class MockBackend implements Backend {
     throw new Error('Opening files is available in the desktop app.');
   }
 
+  private endedWorktree(runId: string): RunWorktree {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) throw new Error('Run not found.');
+    const worktree = run.execution?.worktree;
+    if (worktree === undefined || !hasWorktree(worktree))
+      throw new Error('This run has no worktree.');
+    return worktree;
+  }
+
+  private worktreeInUse(path: string | undefined): boolean {
+    return this.runs.some(
+      (r) =>
+        r.execution?.worktree?.path === path &&
+        (r.status === 'running' || r.status === 'paused'),
+    );
+  }
+
+  /** The preview has no files, so Git always has everything in a worktree. */
+  private removeMockWorktree(worktree: RunWorktree): void {
+    const runs = this.runs.filter((r) => r.execution?.worktree?.path === worktree.path);
+    const owner = runs.find((r) => r.id === worktree.owner) ?? runs[0];
+    const branch = this.runWorkflows
+      .get(owner?.id ?? '')
+      ?.nodes.flatMap(({ config: { gitOp } }) =>
+        gitOp?.op === 'branchCreate' ? [gitOp.name] : [],
+      )
+      .pop()
+      ?.replace(
+        /\{\{input\.(\w+)\}\}/g,
+        (_, name: string) => owner?.inputs?.[name] ?? '',
+      );
+    const removed = {
+      at: new Date().toISOString(),
+      commit: 'mock',
+      ...(branch === undefined || branch === '' ? {} : { branch }),
+    };
+    for (const { execution } of runs)
+      if (execution?.worktree)
+        execution.worktree = {
+          ...worktree,
+          ...(execution.worktree.shared === undefined
+            ? {}
+            : { shared: execution.worktree.shared }),
+          removed,
+        };
+  }
+
+  /**
+   * Mirrors `worktree::release`: a failed run keeps it for its recovery, or for
+   * the recovery of the first run above it.
+   */
+  private releaseMockWorktree(runId: string): void {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) return;
+    const over = (r: StoredRun): boolean =>
+      r.status === 'succeeded' || r.status === 'cancelled';
+    const above = run.execution?.nested?.parentRunId;
+    if (
+      !over(run) &&
+      (run.status !== 'failed' || above === undefined || !over(this.firstRun(run)))
+    )
+      return;
+    const worktree = run.execution?.worktree;
+    if (worktree !== undefined && hasWorktree(worktree)) {
+      if (worktree.shared === true) {
+        if (above !== undefined) this.releaseMockWorktree(above);
+      } else if (!this.worktreeInUse(worktree.path)) this.removeMockWorktree(worktree);
+    }
+    if (above !== undefined) return;
+    for (const child of this.runsBelow(runId)) {
+      const own = child.execution?.worktree;
+      if (own !== undefined && own.shared !== true && hasWorktree(own))
+        this.releaseMockWorktree(child.id);
+    }
+  }
+
+  async runWorktreeFolders(runId: string | null, workflowId?: string): Promise<string[]> {
+    const first =
+      runId !== null
+        ? this.runs.filter((r) => r.id === runId)
+        : workflowId !== undefined
+          ? this.runs.filter((r) => r.workflowId === workflowId)
+          : this.finishedRuns();
+    const leaving = new Set(
+      first.flatMap((r) => [r.id, ...this.runsBelow(r.id).map((below) => below.id)]),
+    );
+    const staying = new Set(
+      this.runs.filter((r) => !leaving.has(r.id)).map((r) => r.execution?.worktree?.path),
+    );
+    const folders = this.runs.flatMap((r) => {
+      const worktree = r.execution?.worktree;
+      return leaving.has(r.id) &&
+        worktree?.path !== undefined &&
+        worktree.shared !== true &&
+        hasWorktree(worktree) &&
+        !staying.has(worktree.path)
+        ? [worktree.path]
+        : [];
+    });
+    return [...new Set(folders)].sort();
+  }
+
+  async removeRunWorktree(runId: string, _ignoredToo: boolean): Promise<WorktreeRemoval> {
+    const worktree = this.endedWorktree(runId);
+    if (worktree.shared === true)
+      throw new Error(
+        'This worktree belongs to the run that started this one. Remove it there.',
+      );
+    if (this.worktreeInUse(worktree.path))
+      throw new Error(
+        'A run still works in this worktree. Let it finish, or cancel it first.',
+      );
+    this.removeMockWorktree(worktree);
+    this.persist();
+    return { removed: true };
+  }
+
+  async openRunWorktree(runId: string): Promise<void> {
+    this.endedWorktree(runId);
+    throw new Error('Opening folders is available in the desktop app.');
+  }
+
   async deleteRun(runId: string): Promise<boolean> {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) return false;
+    if (isNestedRun(run))
+      throw new Error(
+        'A step of another run started this one. Delete that run to delete both.',
+      );
     if (run.status === 'running' || run.status === 'paused') {
       throw new Error(
         `Run '${runId}' is still ${run.status}; cancel it before deleting.`,
       );
     }
-    this.runs = this.runs.filter((r) => r.id !== runId);
-    this.removeRunHistory(runId);
+    if (this.recoveredByOpenRuns().has(runId))
+      throw new Error(
+        'A run that recovers this one is not finished. Let it finish or cancel it before deleting.',
+      );
+    this.removeRuns([run]);
     this.persist();
     return true;
+  }
+
+  /**
+   * The failed runs that an open run recovers, with those that they recovered:
+   * it still reads which of their items are done.
+   */
+  private recoveredByOpenRuns(): Set<string> {
+    const found = new Set<string>();
+    const open = this.runs.filter((r) => r.status === 'running' || r.status === 'paused');
+    for (const run of open) {
+      let id = run.execution?.recoveredFrom;
+      while (id !== undefined && !found.has(id)) {
+        found.add(id);
+        const source = this.runs.find((r) => r.id === id);
+        id = source?.execution?.recoveredFrom;
+      }
+    }
+    return found;
+  }
+
+  /** Runs that **Clear finished** deletes; those that a step started stay. */
+  private finishedRuns(): StoredRun[] {
+    const needed = this.recoveredByOpenRuns();
+    return this.runs.filter(
+      (r) =>
+        r.status !== 'running' &&
+        r.status !== 'paused' &&
+        !isNestedRun(r) &&
+        !needed.has(r.id),
+    );
+  }
+
+  /** Remove runs with the runs that their steps started. */
+  private removeRuns(runs: StoredRun[]): void {
+    const ids = new Set(
+      runs.flatMap((run) => [run.id, ...this.runsBelow(run.id).map((r) => r.id)]),
+    );
+    this.rememberSpending(this.runs.filter((run) => ids.has(run.id)));
+    this.runs = this.runs.filter((run) => !ids.has(run.id));
+    for (const id of ids) this.removeRunHistory(id);
   }
 
   private removeRunHistory(runId: string): void {
@@ -3792,6 +5282,7 @@ class MockBackend implements Backend {
     this.runFiles.delete(runId);
     this.results.delete(runId);
     this.runWorkflows.delete(runId);
+    this.nestedDefinitions.delete(runId);
     this.recoverySeeds.delete(runId);
     for (const [requestId, request] of this.recoveryRequests) {
       if (request.runId === runId) this.recoveryRequests.delete(requestId);
@@ -3799,17 +5290,16 @@ class MockBackend implements Backend {
   }
 
   async clearFinishedRuns(): Promise<{ removed: number; kept: number }> {
-    const kept = this.runs.filter((r) => r.status === 'running' || r.status === 'paused');
-    const removed = this.runs.length - kept.length;
-    const keepIds = new Set(kept.map((r) => r.id));
-    for (const id of [...this.results.keys()]) {
-      if (!keepIds.has(id)) {
-        this.removeRunHistory(id);
-      }
-    }
-    this.runs = kept;
+    const finished = this.finishedRuns();
+    this.removeRuns(finished);
+    const known = new Set(this.runs.map((run) => run.id));
+    for (const id of [...this.results.keys()])
+      if (!known.has(id)) this.removeRunHistory(id);
     this.persist();
-    return { removed, kept: kept.length };
+    return {
+      removed: finished.length,
+      kept: this.runs.filter((run) => !isNestedRun(run)).length,
+    };
   }
 
   async previewCommand(executable: string, args: string[]): Promise<string> {
@@ -4162,11 +5652,11 @@ class MockBackend implements Backend {
     const workflow = this.workflows.get(schedule.workflowId)?.definition;
     if (workflow === undefined)
       throw new Error(`Unknown workflow '${schedule.workflowId}'.`);
-    const error = scheduleTrustError(
-      workflow,
-      this.effectiveProfiles(),
-      schedule.trusted,
-    );
+    const below = this.workflowsBelow(workflow);
+    const profiles = this.effectiveProfiles();
+    const error =
+      scheduleTrustError(workflow, profiles, schedule.trusted, below) ??
+      nestedTrustError(below, profiles, schedule.approvedRisks ?? []);
     if (error !== null) throw new Error(error);
     return resolveAutomationInputs(workflow, schedule, manual ? 'manual' : undefined);
   }
@@ -4217,15 +5707,32 @@ class MockBackend implements Backend {
     return started;
   }
 
-  async schedulePreview(): Promise<string[]> {
-    this.automationUnsupported();
+  async schedulePreview(
+    kind: ScheduleKind,
+    timezone: string,
+    count = 3,
+  ): Promise<string[]> {
+    // The probe the desktop command validates (`schedule_preview`).
+    const errors = validateSchedule({
+      id: 'preview',
+      name: 'preview',
+      workflowId: 'preview',
+      kind,
+      timezone,
+      enabled: true,
+      trusted: true,
+      missedPolicy: 'skip',
+    });
+    if (errors.length > 0) throw new Error(errors.join('; '));
+    return upcoming(kind, timezone, new Date(), count).map((slot) => slot.toISOString());
   }
 
   async listWatchers(): Promise<Watcher[]> {
     return [...this.watchers.values()].map((watcher) => ({ ...watcher }));
   }
 
-  async saveWatcher(watcher: Watcher): Promise<Watcher> {
+  async saveWatcher(draft: Watcher): Promise<Watcher> {
+    const watcher = normalizeWatcher(draft);
     const errors = validateWatcher(watcher);
     if (errors.length > 0) throw new Error(`Invalid watcher: ${errors.join('; ')}`);
     if (watcher.enabled && !this.workflows.has(watcher.workflowId))
@@ -4244,7 +5751,19 @@ class MockBackend implements Backend {
     const workflow = this.workflows.get(watcher.workflowId)?.definition;
     if (workflow === undefined) return [`Unknown workflow '${watcher.workflowId}'.`];
     try {
-      const scope = validateWatcherScope(workflow, watcher, [...this.profiles.values()]);
+      const below = this.workflowsBelow(workflow);
+      const added = nestedTrustError(
+        below,
+        this.effectiveProfiles(),
+        watcher.approvedRisks ?? [],
+      );
+      if (added !== null) return [added];
+      const scope = validateWatcherScope(
+        workflow,
+        watcher,
+        [...this.profiles.values()],
+        below,
+      );
       if (scope.length === 0) resolveAutomationInputs(workflow, watcher);
       return scope;
     } catch (err: unknown) {
@@ -4259,7 +5778,11 @@ class MockBackend implements Backend {
   }
 
   async workflowRisks(workflow: Workflow): Promise<RiskCategory[]> {
-    return workflowRisks(workflow, this.effectiveProfiles());
+    return workflowRisks(
+      workflow,
+      this.effectiveProfiles(),
+      this.workflowsBelow(workflow),
+    );
   }
 
   async getRunFindings(runId: string): Promise<GroupedFinding[]> {
@@ -4330,6 +5853,7 @@ class MockBackend implements Backend {
     if (
       ![
         'background.mode',
+        KEEP_AWAKE_SETTING,
         'notifications.os',
         'ui.theme',
         'ui.sidebarCollapsed',
@@ -4340,6 +5864,7 @@ class MockBackend implements Backend {
         PERMISSION_DEFAULT_SETTING,
         ABILITIES_SETTING,
         'usage.plans',
+        BUDGET_SETTING,
         'usage.planShare',
         WORKSPACE_ROOT_SETTING,
         PERSONAL_SETTING,
@@ -4353,6 +5878,8 @@ class MockBackend implements Backend {
     this.validateSettingKey(key);
     if (key === 'updates.check' && value !== '0' && value !== '1')
       throw new Error("Update checks are on ('1') or off ('0').");
+    if (key === KEEP_AWAKE_SETTING && parseKeepAwake(value) !== value)
+      throw new Error("Keep awake is 'never', 'runs' or 'always'.");
     if (key === 'updates.dismissedVersion' && parseVersion(value) === null)
       throw new Error(`'${value}' is not a release version.`);
     if (key === PERMISSION_DEFAULT_SETTING) parsePermissionDefault(value);
@@ -4384,6 +5911,38 @@ class MockBackend implements Backend {
       installKind: 'unknown',
       inPlaceUpdates: false,
     };
+  }
+
+  // No browser pairs with the preview.
+  async listBrowserActivity(
+    _browser: string | null,
+    _limit: number,
+  ): Promise<BrowserActivity[]> {
+    return [];
+  }
+
+  // The preview has no credential store and sends nothing.
+  async listAlertChannels(): Promise<AlertChannel[]> {
+    return [];
+  }
+
+  async saveAlertChannel(
+    _channel: AlertChannel,
+    _address: AlertAddress | null,
+  ): Promise<AlertChannel> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async deleteAlertChannel(_id: string): Promise<void> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async testAlertChannel(_id: string): Promise<void> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async setStartAtLogin(_enabled: boolean): Promise<void> {
+    throw new Error('Starting at sign-in is available in the desktop app.');
   }
 
   async quitApp(): Promise<void> {
@@ -4435,6 +5994,20 @@ class MockBackend implements Backend {
     this.settings.set('updates.notifiedVersion', normalized);
     this.persist();
     return true;
+  }
+
+  async saveBackup(): Promise<string | null> {
+    throw new Error('Backups are available in the desktop app.');
+  }
+
+  async chooseBackup(_automatic: boolean): Promise<BackupSummary | null> {
+    throw new Error('Backups are available in the desktop app.');
+  }
+
+  async discardBackup(): Promise<void> {}
+
+  async restoreBackup(): Promise<void> {
+    throw new Error('Backups are available in the desktop app.');
   }
 
   async installUpdate(_version: string): Promise<void> {
@@ -5054,6 +6627,14 @@ function mockQuestionsReply(step: string): string {
     ],
   };
   return `Before I start "${step}", a few choices only you can make (browser mock).\n\n\`\`\`orchevia-questions\n${JSON.stringify(block)}\n\`\`\``;
+}
+
+/** Twin of `approval_text` in the engine. */
+function approvalText(prompt: string, vars: Record<string, string>): string {
+  const text = renderPromptLenient(prompt, vars).trim();
+  if (text === '') return 'Waiting for human approval.';
+  const chars = Array.from(text);
+  return chars.length <= 2000 ? text : `${chars.slice(0, 2000).join('')}…`;
 }
 
 function mockVariables(

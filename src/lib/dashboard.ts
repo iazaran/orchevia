@@ -4,6 +4,7 @@
  * `Backend.runStamps` (every run in the window), never the store's capped
  * recent list.
  */
+import { heldBy } from './nested';
 import type { Notification, Schedule, Watcher } from './scheduler';
 import { watcherNextCheck } from './scheduler';
 import type { RunStatus, StoredRun, StoredWorkflow } from './workflow';
@@ -151,7 +152,7 @@ export interface UpcomingItem {
   id: string;
   name: string;
   workflowName: string;
-  /** When it next starts (schedule) or checks GitHub (watcher). */
+  /** When it next starts (schedule) or looks for something new (watcher). */
   at: string;
 }
 
@@ -255,7 +256,8 @@ export function attentionItems(
   const items: AttentionItem[] = [];
   const listedRuns = new Set<string>();
   for (const run of runs)
-    if (run.status === 'paused') {
+    // A run that only waits for a run it started has nothing to decide.
+    if (run.status === 'paused' && heldBy(run) === null) {
       items.push({ kind: 'waiting', run });
       listedRuns.add(run.id);
     }

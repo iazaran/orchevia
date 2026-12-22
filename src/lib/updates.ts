@@ -33,11 +33,16 @@ export interface DesktopInfo {
   platform: string;
   arch: string;
   /** `apt` (.deb kept up to date by the apt repository), `deb`, `appimage`,
-   * `app` (macOS) or `unknown`. */
+   * `app` (macOS), `setup` (the Windows installer) or `unknown`. */
   installKind: string;
   /** This copy can download a signed update and replace itself (AppImage and
    * macOS builds that carry the update key). */
   inPlaceUpdates: boolean;
+  /** Orchevia starts at sign-in; absent where it cannot. */
+  startAtLogin?: boolean;
+  /** This computer has a way to stay awake while Orchevia works. Absent from
+   * a desktop before 1.1. */
+  canKeepAwake?: boolean;
 }
 
 export interface ReleaseAsset {
@@ -142,8 +147,21 @@ export function parseLatestRelease(json: unknown): LatestRelease | null {
   return release;
 }
 
-/** Ask GitHub for the latest release. One 15 s timeout covers the headers
- * and the body, so a stalled connection never leaves a check pending. */
+/** Compare GitHub's answer with the running version. */
+export function readUpdateCheck(current: string, body: unknown): UpdateCheck {
+  const latest = parseLatestRelease(body);
+  if (latest === null) throw new Error('GitHub returned an unexpected release format.');
+  return {
+    current,
+    latest,
+    updateAvailable: isNewer(latest.version, current),
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+/** Ask GitHub for the latest release from the browser preview; the desktop app
+ * uses its `latest_release` command. One 15 s timeout covers the headers and
+ * the body, so a stalled connection never leaves a check pending. */
 export async function fetchUpdateCheck(
   current: string,
   fetchImpl: typeof fetch = fetch,
@@ -171,14 +189,7 @@ export async function fetchUpdateCheck(
     } catch {
       throw new Error("Could not read GitHub's answer to the update check.");
     }
-    const latest = parseLatestRelease(body);
-    if (latest === null) throw new Error('GitHub returned an unexpected release format.');
-    return {
-      current,
-      latest,
-      updateAvailable: isNewer(latest.version, current),
-      checkedAt: new Date().toISOString(),
-    };
+    return readUpdateCheck(current, body);
   } finally {
     clearTimeout(timer);
   }
@@ -198,8 +209,19 @@ export function assetFor(
         ? `Orchevia-linux-${desktop.arch}.deb`
         : desktop.platform === 'linux' && desktop.installKind === 'appimage'
           ? `Orchevia-linux-${desktop.arch}.AppImage`
-          : undefined;
+          : desktop.platform === 'windows'
+            ? `Orchevia-windows-${desktop.arch}-setup.exe`
+            : undefined;
   return name === undefined ? undefined : release.assets.find((a) => a.name === name);
+}
+
+/** Whether a release has nothing for this copy on Windows: its installer is
+ * built after the others, and a release can come without it. */
+export function lacksInstaller(
+  release: LatestRelease,
+  desktop: DesktopInfo | null,
+): boolean {
+  return desktop?.platform === 'windows' && assetFor(release, desktop) === undefined;
 }
 
 /** Name of the signed update manifest a release carries when it was built
@@ -233,6 +255,9 @@ export function installSteps(desktop: DesktopInfo | null, assetName?: string): s
     case 'app':
       // Each download is quarantined again, and the build is not notarized.
       return `Quit Orchevia, open ${file} and drag Orchevia into Applications, replacing the old copy. If macOS blocks the first launch, close the warning and choose Open Anyway in System Settings → Privacy & Security (System Preferences → Security & Privacy on macOS 12 and earlier).`;
+    case 'setup':
+      // The installer has no certificate, so SmartScreen asks each time.
+      return `Quit Orchevia, then open ${file} and follow it. If Windows shows “Windows protected your PC”, choose More info, then Run anyway.`;
     default:
       return 'Download the installer for your system from the release page and install it over the current version.';
   }

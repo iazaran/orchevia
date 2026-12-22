@@ -4,6 +4,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OnboardingWizard } from './OnboardingWizard';
 import { ConfirmHost } from './ConfirmDialog';
+import * as backendModule from '../lib/backend';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
 import { CUSTOM_CLI_PRESETS, createDefaultProfile, presetToolId } from '../lib/agents';
@@ -131,6 +132,46 @@ it('explains the CLI of each AI the person pays for', async () => {
   expect(within(codex).getByRole('button', { name: 'Copy “codex login”' })).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'What does that mean for me?' }));
   expect(screen.getByText(/Check your plan/)).toBeInTheDocument();
+});
+
+it('explains setup for the connected computer, not for the browser', async () => {
+  for (const [browser, platform, terminal, install] of [
+    ['Win32', 'linux', /Ctrl\+Alt\+T/, /^curl .*claude\.ai/],
+    ['Linux x86_64', 'windows', /Open PowerShell/, /^irm .*claude\.ai/],
+  ] as const) {
+    const backend = setup({ githubState: { installed: false, authenticated: false } });
+    const info = await backend.desktopInfo();
+    let answer: (() => void) | undefined;
+    vi.spyOn(backend, 'desktopInfo').mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => {
+          resolve({ ...info, platform });
+        };
+      }),
+    );
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue(browser);
+    vi.spyOn(backendModule, 'pairedBrowser').mockReturnValue(
+      {} as backendModule.PairedBrowser,
+    );
+    const { unmount } = render(<OnboardingWizard onClose={() => {}} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+    await user.click(screen.getByRole('button', { name: /^Developer/ }));
+    await user.click(screen.getByRole('button', { name: 'Step 3: Your AI' }));
+    await user.click(screen.getByRole('button', { name: /^Claude/ }));
+    const card = within(screen.getByRole('region', { name: 'Claude: Claude Code' }));
+    expect(card.getByText(/^Follow the instructions on the site of/)).toBeVisible();
+    act(() => answer?.());
+    expect(await card.findByText(terminal)).toBeVisible();
+    expect(card.getByText(install)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Step 6: Apps' }));
+    expect(
+      await screen.findByText(
+        platform === 'linux' ? /apt install gh/ : /winget .*GitHub/,
+      ),
+    ).toBeVisible();
+    unmount();
+  }
 });
 
 it('sets up helpers and ready-made workflows for the work chosen', async () => {

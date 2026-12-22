@@ -84,6 +84,14 @@ impl Appearance {
 pub fn schedule_version(device: &str, s: &Schedule, w: &Workflow) -> Result<String> {
     digest(&(device, s, super::execution_digest(w)?))
 }
+/// The service accepts 24 characters here. A longer zone name keeps its place,
+/// the part people recognise: `America/Argentina/Buenos_Aires` is `Buenos_Aires`.
+fn zone_label(timezone: &str) -> &str {
+    if timezone.len() <= 24 {
+        return timezone;
+    }
+    timezone.rsplit('/').next().unwrap_or(timezone)
+}
 fn timing(kind: &ScheduleKind) -> String {
     match kind {
         ScheduleKind::OneTime { at } => format!("Once · {}", at.to_rfc3339()),
@@ -94,7 +102,13 @@ fn timing(kind: &ScheduleKind) -> String {
             hour,
             minute,
         } => format!("{weekday:?} at {hour:02}:{minute:02}"),
-        ScheduleKind::Cron { expr } => format!("Cron · {expr}"),
+        ScheduleKind::Cron { expr } => match crate::schedule::several_days(expr) {
+            Some((days, hour, minute)) => {
+                let days: Vec<String> = days.iter().map(ToString::to_string).collect();
+                format!("{} at {hour:02}:{minute:02}", days.join(", "))
+            }
+            None => format!("Cron · {expr}"),
+        },
     }
 }
 
@@ -271,17 +285,15 @@ impl State {
                 continue;
             };
             let when = timing(&schedule.kind);
-            if !safe_text(&workflow.name, 80)
-                || !safe_text(&when, 160)
-                || !safe_text(&schedule.timezone, 24)
-            {
+            let zone = zone_label(&schedule.timezone);
+            if !safe_text(&workflow.name, 80) || !safe_text(&when, 160) || !safe_text(zone, 24) {
                 continue;
             }
             let mut row = json!({
                 "id":digest(&(&self.device_id,"schedule",&schedule.id))?,
                 "version":schedule_version(&self.device_id,&schedule,&workflow.definition)?,
                 "workflow":workflow.name,"name":schedule.name,"enabled":schedule.enabled,
-                "timing":when,"timezone":schedule.timezone
+                "timing":when,"timezone":zone
             });
             if let Some(last) = schedule.last_run_at {
                 row["lastRunAt"] = json!(last.timestamp_millis());

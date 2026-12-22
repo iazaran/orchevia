@@ -35,8 +35,10 @@
     "agent-allowance-misplaced",
     "agent-required-tools-misplaced",
     "prompt-unknown-variable",
+    "approval-unknown-variable",
     "condition-required",
     "condition-unknown-ref",
+    "condition-verdict-invalid",
     "condition-branches-required",
     "git-op-required",
     "motif-invalid",
@@ -46,6 +48,7 @@
     "git-paths-required",
     "git-message-required",
     "git-path-required",
+    "git-worktree-managed",
     "github-op-required",
     "github-title-required",
     "github-branches-required",
@@ -56,6 +59,11 @@
     "ticket-server-required",
     "mcp-server-required",
     "mcp-tool-required",
+    "nested-workflow-required",
+    "nested-workflow-loop",
+    "nested-list-required",
+    "nested-variable-unknown",
+    "nested-settings-misplaced",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -76,7 +84,8 @@
     "git-dir-required",
     "command-script-dir-required",
     "ticket-server-required",
-    "mcp-server-required"
+    "mcp-server-required",
+    "nested-workflow-required"
   ],
   "exemptions": [
     {
@@ -625,11 +634,6 @@
           "code": "command-script-dir-required",
           "severity": "error",
           "nodeId": "nodir"
-        },
-        {
-          "code": "command-script-dir-required",
-          "severity": "error",
-          "nodeId": "windows"
         },
         {
           "code": "command-script-misplaced",
@@ -1691,6 +1695,110 @@
           "nodeId": "remove"
         }
       ]
+    },
+    {
+      "name": "a run with its own worktree leaves no worktree to a step",
+      "workflow": {
+        "defaults": { "repoDir": "/repo", "worktree": true },
+        "nodes": [
+          { "id": "s", "type": "start" },
+          {
+            "id": "add",
+            "type": "git",
+            "config": { "gitOp": { "op": "worktreeAdd", "path": "../wt" } }
+          },
+          {
+            "id": "remove",
+            "type": "git",
+            "config": { "gitOp": { "op": "worktreeRemove", "path": "../wt" } }
+          },
+          {
+            "id": "list",
+            "type": "git",
+            "config": { "gitOp": { "op": "worktreeList" } }
+          },
+          { "id": "e", "type": "end" }
+        ],
+        "edges": [
+          { "id": "1", "source": "s", "target": "add" },
+          { "id": "2", "source": "add", "target": "remove" },
+          { "id": "3", "source": "remove", "target": "list" },
+          { "id": "4", "source": "list", "target": "e" }
+        ]
+      },
+      "issues": [
+        { "code": "git-worktree-managed", "severity": "error", "nodeId": "add" },
+        { "code": "git-worktree-managed", "severity": "error", "nodeId": "remove" }
+      ]
+    },
+    {
+      "name": "a strict condition compares with PASS or FAIL",
+      "workflow": {
+        "nodes": [
+          { "id": "s", "type": "start" },
+          {
+            "id": "decide",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "and",
+                "clauses": [
+                  {
+                    "left": "workflow.name",
+                    "op": "equals",
+                    "right": "MAYBE",
+                    "strict": true
+                  }
+                ]
+              }
+            }
+          },
+          { "id": "yes", "type": "end" },
+          { "id": "no", "type": "end" }
+        ],
+        "edges": [
+          { "id": "1", "source": "s", "target": "decide" },
+          { "id": "2", "source": "decide", "target": "yes", "label": "true" },
+          { "id": "3", "source": "decide", "target": "no", "label": "false" }
+        ]
+      },
+      "issues": [
+        { "code": "condition-verdict-invalid", "severity": "error", "nodeId": "decide" }
+      ]
+    },
+    {
+      "name": "an ordinary comparison may use any text",
+      "workflow": {
+        "nodes": [
+          { "id": "s", "type": "start" },
+          {
+            "id": "decide",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "and",
+                "clauses": [
+                  { "left": "workflow.name", "op": "equals", "right": "MAYBE" },
+                  {
+                    "left": "workflow.name",
+                    "op": "equals",
+                    "right": "FAIL",
+                    "strict": true
+                  }
+                ]
+              }
+            }
+          },
+          { "id": "yes", "type": "end" },
+          { "id": "no", "type": "end" }
+        ],
+        "edges": [
+          { "id": "1", "source": "s", "target": "decide" },
+          { "id": "2", "source": "decide", "target": "yes", "label": "true" },
+          { "id": "3", "source": "decide", "target": "no", "label": "false" }
+        ]
+      },
+      "issues": []
     },
     {
       "name": "branch names follow the git rules",
@@ -3233,6 +3341,246 @@
       ]
     },
     {
+      "name": "run data inside a command of PowerShell or cmd",
+      "workflow": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "ps-option",
+            "type": "command",
+            "config": {
+              "executable": "powershell.exe",
+              "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "echo",
+                "{{node.start.output}}"
+              ]
+            }
+          },
+          {
+            "id": "ps-text",
+            "type": "command",
+            "config": {
+              "executable": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\PowerShell.exe",
+              "args": ["-NoLogo", "Write-Output {{ ticket.title }}"]
+            }
+          },
+          {
+            "id": "ps-short",
+            "type": "command",
+            "config": {
+              "executable": "pwsh",
+              "args": ["-c", "Write-Output \"$x {{node.start.output}}\""]
+            }
+          },
+          {
+            "id": "ps-args",
+            "type": "command",
+            "config": {
+              "executable": "pwsh",
+              "args": ["-CommandWithArgs", "Write-Output {{node.start.output}}", "x"]
+            }
+          },
+          {
+            "id": "cmd-once",
+            "type": "command",
+            "config": {
+              "executable": "cmd.exe",
+              "args": ["/D", "/S", "/C", "echo {{node.start.output}}"]
+            }
+          },
+          {
+            "id": "cmd-stay",
+            "type": "command",
+            "config": {
+              "executable": "CMD",
+              "args": ["/v:on/k", "echo", "hi", "{{ticket.title}}"]
+            }
+          },
+          {
+            "id": "ps-env",
+            "type": "command",
+            "config": {
+              "executable": "env",
+              "args": ["A=1", "pwsh", "/Command", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "ps-encoded",
+            "type": "command",
+            "config": {
+              "executable": "powershell",
+              "args": ["-NoProfile", "-enc", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "ps-file",
+            "type": "command",
+            "config": {
+              "executable": "powershell",
+              "args": ["-File", "say.ps1", "-Command", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "ps-new-file",
+            "type": "command",
+            "config": {
+              "executable": "pwsh",
+              "args": ["say.ps1", "-c", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "ps-safe-args",
+            "type": "command",
+            "config": {
+              "executable": "pwsh",
+              "args": ["-cwa", "echo $args[0]", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "ps-option-value",
+            "type": "command",
+            "config": {
+              "executable": "powershell",
+              "args": ["-WorkingDirectory", "{{node.start.output}}", "-File", "say.ps1"]
+            }
+          },
+          {
+            "id": "cmd-none",
+            "type": "command",
+            "config": {
+              "executable": "cmd",
+              "args": ["{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "ps-option"
+          },
+          {
+            "id": "e2",
+            "source": "ps-option",
+            "target": "ps-text"
+          },
+          {
+            "id": "e3",
+            "source": "ps-text",
+            "target": "ps-short"
+          },
+          {
+            "id": "e4",
+            "source": "ps-short",
+            "target": "ps-args"
+          },
+          {
+            "id": "e5",
+            "source": "ps-args",
+            "target": "cmd-once"
+          },
+          {
+            "id": "e6",
+            "source": "cmd-once",
+            "target": "cmd-stay"
+          },
+          {
+            "id": "e7",
+            "source": "cmd-stay",
+            "target": "ps-env"
+          },
+          {
+            "id": "e8",
+            "source": "ps-env",
+            "target": "ps-encoded"
+          },
+          {
+            "id": "e8b",
+            "source": "ps-encoded",
+            "target": "ps-file"
+          },
+          {
+            "id": "e9",
+            "source": "ps-file",
+            "target": "ps-new-file"
+          },
+          {
+            "id": "e10",
+            "source": "ps-new-file",
+            "target": "ps-safe-args"
+          },
+          {
+            "id": "e11",
+            "source": "ps-safe-args",
+            "target": "ps-option-value"
+          },
+          {
+            "id": "e12",
+            "source": "ps-option-value",
+            "target": "cmd-none"
+          },
+          {
+            "id": "e13",
+            "source": "cmd-none",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-option"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-text"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-short"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-args"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "cmd-once"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "cmd-stay"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-env"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-encoded"
+        }
+      ]
+    },
+    {
       "name": "memory name with an unknown variable",
       "workflow": {
         "inputs": [
@@ -3358,6 +3706,145 @@
         {
           "code": "memory-name-invalid",
           "severity": "warning"
+        }
+      ]
+    },
+    {
+      "name": "steps that run a workflow",
+      "workflow": {
+        "inputs": [{ "name": "topic" }],
+        "nodes": [
+          { "id": "start", "type": "start" },
+          { "id": "blank", "type": "workflow" },
+          { "id": "itself", "type": "workflow", "config": { "workflowId": "wf-parity" } },
+          {
+            "id": "once",
+            "type": "workflow",
+            "config": {
+              "workflowId": "other",
+              "workflowInputs": {
+                "a": "{{input.topic}} {{node.start.output}}",
+                "b": "{{item}}",
+                "c": "\\{{item}}"
+              }
+            }
+          },
+          {
+            "id": "list",
+            "type": "workflow",
+            "config": {
+              "workflowId": "other",
+              "forEach": " ",
+              "onItemFailure": "continue",
+              "workflowInputs": { "a": "{{item}} {{itemIndex}} {{input.gone}}" }
+            }
+          },
+          {
+            "id": "each",
+            "type": "workflow",
+            "config": {
+              "workflowId": "other",
+              "forEach": "{{item}} {{node.once.output}}",
+              "publishes": false
+            }
+          },
+          {
+            "id": "command",
+            "type": "command",
+            "config": { "executable": "true", "workflowId": "other" }
+          },
+          {
+            "id": "check",
+            "type": "command",
+            "config": { "executable": "true", "onItemFailure": "stop" }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "blank" },
+          { "id": "e2", "source": "blank", "target": "itself" },
+          { "id": "e3", "source": "itself", "target": "once" },
+          { "id": "e4", "source": "once", "target": "list" },
+          { "id": "e5", "source": "list", "target": "each" },
+          { "id": "e6", "source": "each", "target": "command" },
+          { "id": "e7", "source": "command", "target": "check" },
+          { "id": "e8", "source": "check", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "nested-workflow-required", "severity": "error", "nodeId": "blank" },
+        { "code": "nested-workflow-loop", "severity": "error", "nodeId": "itself" },
+        { "code": "nested-variable-unknown", "severity": "error", "nodeId": "once" },
+        { "code": "nested-list-required", "severity": "error", "nodeId": "list" },
+        { "code": "nested-variable-unknown", "severity": "error", "nodeId": "list" },
+        { "code": "nested-variable-unknown", "severity": "error", "nodeId": "each" },
+        { "code": "nested-settings-misplaced", "severity": "error", "nodeId": "command" },
+        { "code": "nested-settings-misplaced", "severity": "error", "nodeId": "check" }
+      ]
+    },
+    {
+      "name": "an approval's text names something that is not there",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "approval-text",
+        "name": "Approval text",
+        "inputs": [
+          {
+            "name": "ticket"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "work",
+            "type": "command",
+            "config": {
+              "executable": "true"
+            }
+          },
+          {
+            "id": "ok",
+            "type": "approval",
+            "config": {
+              "message": "{{input.ticket}}: {{node.work.output}} {{node.work.exitCode}} \\{{literal}} {{input.other}} {{node.gone.output}}"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "work"
+          },
+          {
+            "id": "e2",
+            "source": "work",
+            "target": "ok"
+          },
+          {
+            "id": "e3",
+            "source": "ok",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "approval-unknown-variable",
+          "severity": "warning",
+          "nodeId": "ok"
+        },
+        {
+          "code": "approval-unknown-variable",
+          "severity": "warning",
+          "nodeId": "ok"
         }
       ]
     }

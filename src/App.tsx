@@ -4,6 +4,7 @@ import { ViewErrorBoundary } from './components/ErrorBoundary';
 import { Notice, NoticeHost } from './components/Notice';
 import { AgentsView } from './components/AgentsView';
 import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
+import { FirstResult } from './components/FirstResult';
 import { InboxView } from './components/InboxView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { useTheme } from './components/ThemeToggle';
@@ -22,11 +23,14 @@ import { HomeView } from './components/HomeView';
 import { CommandPalette } from './components/CommandPalette';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
-import { useAppStore, type View } from './store';
+import { useAppStore, viewAllowed, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
+import { isNestedRun } from './lib/nested';
 import { errorMessage } from './lib/errors';
+import { onboardingCompleted } from './lib/onboarding';
 import { readLocal, writeLocal } from './lib/storage';
-import { getBackend, pairedBrowser } from './lib/backend';
+import { getBackend, mayEdit, pairedBrowser } from './lib/backend';
+import { AccessNote } from './components/EditOnly';
 import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
 import { BrandMark, Icon, type IconName } from './components/Icon';
@@ -53,12 +57,17 @@ export function App(): React.JSX.Element {
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
   const running = useMemo(
-    () => mergeActiveRuns(runs, activeRuns).filter((run) => run.status === 'running'),
+    () =>
+      mergeActiveRuns(runs, activeRuns).filter(
+        // A run counts once, with the runs its steps start.
+        (run) => run.status === 'running' && !isNestedRun(run),
+      ),
     [runs, activeRuns],
   );
   const runsCurrent = useAppStore((s) => s.runsCurrent);
   const runningCount = runsCurrent ? running.length : 0;
   const { theme, setTheme } = useTheme();
+  const firstResultOpen = useAppStore((s) => s.firstResultOpen);
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -180,7 +189,8 @@ export function App(): React.JSX.Element {
     let mounted = true;
     const backend = getBackend();
     const refresh = (): void => {
-      if (sidebarEdits.current.pending) return;
+      // A browser that may not change settings keeps its own choice.
+      if (sidebarEdits.current.pending || !mayEdit()) return;
       const revision = sidebarEdits.current.revision;
       void backend
         .getSetting('ui.sidebarCollapsed')
@@ -218,9 +228,10 @@ export function App(): React.JSX.Element {
   const toggleSidebar = (): void => {
     const next = !collapsed;
     sidebarEdits.current.revision++;
-    sidebarEdits.current.pending++;
     setCollapsed(next);
     writeLocal('orchevia.sidebar.v1', next ? 'collapsed' : 'open');
+    if (!mayEdit()) return;
+    sidebarEdits.current.pending++;
     void getBackend()
       .setSetting('ui.sidebarCollapsed', next ? '1' : '0')
       .catch(() => {})
@@ -229,13 +240,14 @@ export function App(): React.JSX.Element {
       });
   };
   useEffect(() => {
+    if (!mayEdit()) return;
     let alive = true;
     const check = async (): Promise<void> => {
       try {
-        const done = await getBackend().getSetting('onboarding.completed');
-        if (alive) useAppStore.getState().setWizardOpen(done !== '1');
+        const done = await onboardingCompleted();
+        if (alive) useAppStore.getState().setFirstResultOpen(!done);
       } catch {
-        if (alive) useAppStore.getState().setWizardOpen(false);
+        if (alive) useAppStore.getState().setFirstResultOpen(false);
       }
     };
     void check();
@@ -352,7 +364,7 @@ export function App(): React.JSX.Element {
             {/mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
           </kbd>
         </button>
-        {NAV.map((item) => {
+        {NAV.filter((item) => viewAllowed(item.id)).map((item) => {
           const live = item.id === 'runs' && runningCount > 0;
           return (
             <button
@@ -443,7 +455,9 @@ export function App(): React.JSX.Element {
           </Notice>
         )}
         <UpdateBanner />
+        <AccessNote keep={view === 'settings'} />
         <NoticeHost />
+        {firstResultOpen && <FirstResult />}
         {wizardOpen && (
           <OnboardingWizard
             onClose={() => {

@@ -69,10 +69,12 @@ test('the process-group code also runs the macOS cleanup tests; other core code 
   }
 });
 
-test('the CLI canary and the Linux launch check are linted without compiling', () => {
+test('the CLI canary, the Windows workflow and the launch checks are linted without compiling', () => {
   for (const path of [
     '.github/workflows/cli-canary.yml',
     'scripts/verify-linux-app.sh',
+    '.github/workflows/windows.yml',
+    'scripts/verify-windows-app.ps1',
   ]) {
     assert.deepEqual(classifyChanges([path]), { ...none, workflows: true });
   }
@@ -99,7 +101,11 @@ test('shared contracts, locks, and delivery scripts validate both stacks', () =>
 });
 
 test('Pages workflow changes validate the site; dependency scheduling avoids compilers', () => {
-  for (const path of ['.github/workflows/pages.yml', 'scripts/build-apt-repo.sh']) {
+  for (const path of [
+    '.github/workflows/pages.yml',
+    'scripts/build-apt-repo.sh',
+    'scripts/install.sh',
+  ]) {
     assert.deepEqual(classifyChanges([path]), { ...none, site: true, workflows: true });
   }
   assert.deepEqual(classifyChanges(['.github/dependabot.yml']), none);

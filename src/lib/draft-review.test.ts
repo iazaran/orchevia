@@ -1,9 +1,11 @@
 import { expect, it } from 'vitest';
 import { createDefaultProfile } from './agents';
 import { NO_ABILITIES } from './abilities';
-import { createEmptyWorkflow, type WorkflowNode } from './workflow';
+import type { ConditionClause } from './conditions';
+import { createEmptyWorkflow, type Workflow, type WorkflowNode } from './workflow';
 import { reviewAssignments, type GenerationPreview } from './generation';
 import { reviewDraft } from './draft-review';
+import type { ExampleRoute } from './example-routes';
 import { codexTool, claudeTool } from '../test/cli-models';
 
 const codex = createDefaultProfile('codex'),
@@ -127,6 +129,155 @@ it('does not treat do-not-push instructions or a CLI without catalog support as 
   gemini.model = 'unknown-version';
   expect(run().risks.join(' ')).toContain('Model access unverified');
 });
+it('walks example routes: a failed step, an unclear verdict and a loop', () => {
+  const draft = fixture();
+  const gate = step('decision', 'condition', {
+    maxVisits: 2,
+    condition: {
+      logic: 'and',
+      clauses: [{ left: 'node.draft.output', op: 'equals', strict: true, right: 'PASS' }],
+    },
+  });
+  draft.workflow.nodes.push(gate);
+  draft.workflow.nodes.find((n) => n.id === 'draft')!.config.maxVisits = 2;
+  draft.workflow.edges = draft.workflow.edges.filter((e) => e.source !== 'draft');
+  draft.workflow.edges.push(
+    edge('draft', 'decision'),
+    edge('decision', 'publish', 'true'),
+    edge('decision', 'draft', 'false'),
+  );
+  const { routes, risks } = review(draft);
+  expect(
+    routes.map((r) => [
+      r.when,
+      r.steps.map((s) => s.label + (s.times > 1 ? `×${String(s.times)}` : '')).join(' '),
+      r.outcome,
+      r.published.join(' '),
+    ]),
+  ).toEqual([
+    [
+      'Every step works',
+      'setup draft decision publish end',
+      'The run reaches End.',
+      'publish',
+    ],
+    ['“draft” fails', 'setup draft', 'The run stops there as failed.', ''],
+    [
+      'A review replies something other than PASS or FAIL',
+      'setup draft decision',
+      'The run stops there as failed.',
+      '',
+    ],
+    [
+      'A loop never ends',
+      'setup draft×2 decision×2',
+      'The run stops at its visit limit.',
+      '',
+    ],
+  ]);
+  expect(risks.join(' ')).not.toContain('looks for');
+  expect(risks.join(' ')).not.toContain('reach End');
+
+  draft.workflow.edges.push(edge('decision', 'end', 'failure'));
+  expect(review(draft).risks.join(' ')).toContain('after a review that is not PASS');
+  gate.config.condition!.clauses = [
+    { left: 'node.draft.output', op: 'contains', right: 'PASS' },
+  ];
+  const loose = review(draft);
+  expect(loose.risks.join(' ')).toContain('decision looks for PASS in free text');
+  expect(loose.routes.map((r) => r.kind)).toEqual(['works', 'fails', 'repeats']);
+});
+it('lets a condition in an example route read what the example did', () => {
+  const draft = fixture();
+  const gate = step('gate', 'condition');
+  draft.workflow.nodes.push(gate);
+  draft.workflow.edges = draft.workflow.edges.filter((e) => e.source !== 'draft');
+  draft.workflow.edges.push(
+    edge('draft', 'end', 'success'),
+    edge('draft', 'gate', 'failure'),
+    edge('gate', 'publish', 'true'),
+    edge('gate', 'end', 'false'),
+  );
+  const failed = (...clauses: ConditionClause[]): ExampleRoute => {
+    gate.config.condition = { logic: 'and', clauses };
+    return review(draft).routes.find((r) => r.kind === 'fails')!;
+  };
+  for (const clause of [
+    { left: 'node.draft.status', op: 'equals', right: 'failed' },
+    { left: 'node.draft.exitCode', op: 'notEquals', right: '0' },
+  ] as const) {
+    const route = failed(clause);
+    expect(route.steps.map((s) => s.label)).toEqual([
+      'setup',
+      'draft',
+      'gate',
+      'publish',
+      'end',
+    ]);
+    expect(route.published).toEqual(['publish']);
+  }
+  const quiet = failed({ left: 'node.draft.status', op: 'equals', right: 'succeeded' });
+  expect(quiet.reachesEnd).toBe(true);
+  expect([...quiet.published, ...quiet.mayPublish]).toEqual([]);
+
+  // Only a real run knows what a step says, so the example stops there.
+  const says = { left: 'node.draft.output', op: 'contains', right: 'x' } as const;
+  const open = failed(says);
+  expect(open.outcome).toContain('depends on “gate”');
+  expect(open.reachesEnd).toBe(false);
+  expect(open.published).toEqual([]);
+  expect(open.mayPublish).toEqual(['publish']);
+  // Which code a failed step ends with is not known either, only that it is not 0.
+  const code = failed({ left: 'node.draft.exitCode', op: 'equals', right: '2' });
+  expect([code.reachesEnd, code.mayPublish]).toEqual([false, ['publish']]);
+  // Unless another part of the condition settles it.
+  const settled = failed(says, { left: 'node.setup.status', op: 'equals', right: 'no' });
+  expect(settled.reachesEnd).toBe(true);
+  // That alone is no reason to call the draft broken.
+  draft.workflow.edges.push({ ...edge('draft', 'gate'), id: 'draft-worked' });
+  draft.workflow.edges = draft.workflow.edges.filter(
+    (e) => !(e.source === 'draft' && e.target === 'end'),
+  );
+  failed(says);
+  expect(review(draft).routes[0]?.outcome).toContain('depends on “gate”');
+  expect(review(draft).risks.join(' ')).not.toContain('reach End');
+});
+it('repeats a loop for a step that keeps failing', () => {
+  const draft = fixture();
+  const check = step('check', 'command', { executable: 'make', maxVisits: 2 });
+  const passed = step('passed', 'condition', {
+    maxVisits: 2,
+    condition: {
+      logic: 'and',
+      clauses: [{ left: 'node.check.status', op: 'equals', right: 'succeeded' }],
+    },
+  });
+  const fix = step('fix', 'command', { executable: 'make', maxVisits: 2 });
+  draft.workflow.nodes = [step('start', 'start'), check, passed, fix, step('end', 'end')];
+  draft.workflow.edges = [
+    edge('start', 'check'),
+    edge('check', 'passed', 'success'),
+    { ...edge('check', 'passed', 'failure'), id: 'check-failed' },
+    edge('passed', 'end', 'true'),
+    edge('passed', 'fix', 'false'),
+    edge('fix', 'check'),
+  ];
+  const { routes } = review(draft);
+  expect(
+    routes.map((r) => [r.steps.map((s) => `${s.label}${String(s.times)}`), r.outcome]),
+  ).toEqual([
+    [['check1', 'passed1', 'end1'], 'The run reaches End.'],
+    [['check2', 'passed2', 'fix2'], 'The run stops at its visit limit.'],
+    [['check2', 'passed2', 'fix2'], 'The run stops at its visit limit.'],
+  ]);
+});
+it('skips example routes for a draft that cannot run or is very large', () => {
+  const draft = fixture();
+  expect(review(draft).routes).toHaveLength(2);
+  expect(review({ ...draft, blocking: ['Nope'] }).routes).toEqual([]);
+  for (let i = 0; i < 60; i += 1) draft.workflow.nodes.push(step(`n${String(i)}`, 'end'));
+  expect(review(draft).routes).toEqual([]);
+});
 it('recognizes publication verbs in MCP tool names without treating prose as an action', () => {
   const p = fixture();
   for (const name of [
@@ -161,4 +312,74 @@ it('retains explicit dependencies, approval and permission risks without executi
   expect(check.details).toContain('draft creates note.docx');
   expect(check.risks.join(' ')).toContain('permission unverified');
   expect(check.risks.join(' ')).toContain('needs a person');
+});
+it('says that a step running a workflow still needs one, and what is not checked', () => {
+  const p = fixture();
+  const nested = step('each', 'workflow');
+  p.workflow.nodes.push(nested);
+  p.workflow.edges.push(edge('publish', 'each'), edge('each', 'end'));
+  expect(review(p).risks).toContain('each runs a workflow you choose on the canvas.');
+  nested.config.workflowId = 'leaf';
+  expect(review(p).risks).toContain('each runs a workflow that is not saved here.');
+
+  // What the other workflow does counts, also one level further down.
+  const flow = (id: string, nodes: WorkflowNode[]): Workflow => ({
+    ...createEmptyWorkflow(id),
+    id,
+    nodes,
+  });
+  const saved = [
+    flow('leaf', [step('deep', 'workflow', { workflowId: 'deep' })]),
+    flow('deep', [step('look', 'command', { executable: 'ls' })]),
+  ];
+  const check = (): ReturnType<typeof reviewDraft> =>
+    reviewDraft(p, profiles, [codexTool, claudeTool], [], null, NO_ABILITIES, [], (id) =>
+      saved.find((w) => w.id === id),
+    );
+  expect(check().risks).toContain(
+    'each runs “leaf”. The files and tools it needs are not checked here.',
+  );
+  expect(check().publishes).toEqual(['publish']);
+  saved[1] = flow('deep', [
+    step('gate', 'approval'),
+    step('send', 'command', { executable: 'git', args: ['push'] }),
+    // Never saved like this, but a file could say so.
+    step('round', 'workflow', { workflowId: 'leaf' }),
+  ]);
+  const found = check();
+  expect(found.publishes).toEqual(['publish', 'each']);
+  expect(found.risks).toContain('each runs “leaf”, which needs a person to respond.');
+  expect(found.routes.find((r) => r.kind === 'works')?.published).toEqual([
+    'publish',
+    'each',
+  ]);
+});
+
+it('reads PASS or FAIL from one run of another workflow, not from a list', () => {
+  const p = fixture();
+  const nested = step('review', 'workflow', { workflowId: 'leaf' });
+  const clause: ConditionClause = {
+    left: 'node.review.output',
+    op: 'equals',
+    right: 'PASS',
+  };
+  p.workflow.nodes.push(
+    nested,
+    step('gate', 'condition', { condition: { logic: 'and', clauses: [clause] } }),
+  );
+  p.workflow.edges = [
+    edge('start', 'review'),
+    edge('review', 'gate'),
+    edge('gate', 'publish', 'true'),
+    edge('gate', 'end', 'false'),
+    edge('publish', 'end'),
+  ];
+  const free = 'gate looks for PASS in free text.';
+  const list = 'gate expects PASS or FAIL, but review gives a list of results.';
+  expect(review(p).risks.join(' ')).toContain(free);
+  clause.strict = true;
+  expect(review(p).risks.join(' ')).not.toMatch(/free text|list of results/);
+  expect(review(p).routes.map((r) => r.kind)).toEqual(['works', 'fails', 'unclear']);
+  nested.config.forEach = 'a';
+  expect(review(p).risks.join(' ')).toContain(list);
 });

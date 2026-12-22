@@ -128,7 +128,7 @@ A missing USD report stays unknown; it is never converted to zero.
 Claude's `total_cost_usd` is preserved as `agentUsage.reported_cost_usd`. It is the
 **API value**: what pay-as-you-go API pricing would charge for the same tokens, not a
 subscription charge. Claude documents that its session dollar figure is computed from
-token pricing and is not relevant to billing for Pro and Max subscriptions. Codex
+token pricing and is not relevant to billing for Pro, Max and Ultra plans. Codex
 reports tokens but no dollar figure. API users should check their billing console for
 authoritative charges. Orchevia cannot see subscription limits or the remaining
 five-hour quota; check the provider's usage page or interactive CLI usage view for
@@ -195,6 +195,10 @@ alike), so later workflow edits never change an existing run.
   other possible attempts. Retries receive refreshed guidance, and a node's own
   allowance can only tighten the workflow allowance. Unsupported or incomplete
   observations remain visible coverage limits; these figures are not hard caps.
+- **Runs started by a step (v1.1.0).** The attempts and spend of workflows that a **Run a
+  workflow** step starts count here too, and a limit on the first workflow covers them
+  all. If the limit is reached below, that run pauses and the runs above wait. Extending
+  it there does not raise the limit above.
 - **Spend target (API-equivalent).** The existing reported-spend guard, saved
   per workflow and overridable per run as before.
 
@@ -202,10 +206,13 @@ An incomplete or budget-limited review is neither approval nor evidence of
 cleanliness: guard-paused nodes record no success marker, contribute no
 findings, and release no dependent approvals, publications or side effects
 until the required work actually runs.
-Known structured provider-limit errors and missing terminal responses stop the
+Reaching a limit set for one step (turns, budget or output length) and missing
+terminal responses stop the
 graph without taking ordinary failure routes. Prompt-only allowances still depend
 on the agent following the guidance; Orchevia does not infer completion or reliable
 dollar balances from arbitrary prose.
+A limit of your account, such as a used-up Claude or Codex plan, ends the step as
+failed. Its failure route still runs, for example with a step on another AI.
 Explicit local process timeouts retain configured retries and failure recovery.
 
 ### Control coverage
@@ -225,6 +232,26 @@ pass them via a profile's extra arguments as the CLI's own enforcement. Codex
 has no verified equivalent flags. Killing a process after a streamed tool event
 never un-runs that tool. No SDK, provider or gateway layer is introduced to
 manufacture enforcement that does not exist.
+
+### The most AI attempts of a run (v1.1.0)
+
+The start form and the **Usage limits** dialog show how many AI attempts a run can make
+at most. Each AI step counts its visits, times its attempts per visit, times one plus
+its rounds of questions. All branches are added up, so most runs need far fewer.
+Corrections after your feedback come on top.
+
+A step that runs another workflow adds the AI steps of that workflow, for each of its
+visits and each item of its list. The length of a list is known when it is written in the
+step or comes from an input you filled in. Otherwise the line counts one item and says
+so: each further item adds the same number again, for up to 50 items. The cost range then
+is for one item in each list, too. The costs of a workflow below come from earlier
+attempts of that workflow.
+
+After three attempts with a reported cost on each model of the workflow, the form also
+shows a cost range. It uses the middle half of the costs that the CLI reported for this
+workflow and multiplies them by the attempts, or by the limit when that is lower. This
+is an API value, not a bill: a subscription may not charge it. The range needs a named
+model in every AI profile. CLIs that report no cost, such as Codex, give no range.
 
 ## Usage & costs page
 
@@ -250,6 +277,16 @@ the run's saved workflow, so reassigning a node later does not change attributio
 Existing profiles display their current names; deleted profiles retain their IDs,
 and history without a saved identity stays unknown. This replaces the usage panel
 on Agents, which now focuses on configuring profiles.
+
+**Monthly budget** (v1.1.0) adds up the dollars that the CLIs reported for AI steps of
+this calendar month (UTC). Providers with a monthly plan or free use in **Your plans**
+do not count, because their steps have no price of their own. Orchevia adds an Inbox
+entry, and sends your alerts, at 80 and at 100 percent, once each month. With
+**Hold schedules and watchers** on, automations with AI steps skip their starts from
+100 percent until the next month or a higher budget. Runs that have started continue,
+and you can still start workflows yourself. Steps without a reported amount are counted
+and shown, so a budget is a guide and not a billing limit. Deleting runs does not
+lower the amount of the month.
 
 **Estimated cost** follows **Your plans**. In **Settings → AI agents**,
 choose **Plan & usage** on an agent's card, or open **Usage & costs → Your plans**.
@@ -280,6 +317,13 @@ estimated cost column. Each finished run's header shows its own part of the
 day's fee the same way (**Cost on your plans**). For example, a day with
 USD 62.88 of API value on USD 120 + USD 24 monthly plans in a 31-day month
 costs about USD 4.65 when Orchevia was the only user that day.
+
+Claude steps run `claude -p`. Signed in with a Claude plan, they use that plan's limits,
+like your own work in the CLI, so choose **Monthly plan**. With an API key from a Console
+organization linked to a Max, Ultra or Team plan, they use the plan's monthly API credits
+first. Orchevia cannot see those credits, so **Pay per use** shows the full API value,
+which is more than you pay until the credits run out. See
+[Use the Agent SDK with your Claude plan](https://support.claude.com/en/articles/15036540-use-the-agent-sdk-with-your-claude-plan).
 
 These figures are an allocation of what you already pay, not a quota meter:
 a plan's limits depend on the provider's own accounting. The API-equivalent

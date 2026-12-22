@@ -5,6 +5,8 @@ import { createDefaultProfile } from './agents';
 import { createEmptyWorkflow } from './workflow';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
 import type { StoredNodeResult, StoredRun } from './workflow';
+import type { RunFilter } from './run-search';
+import type { RunWorktree } from './run-controls';
 import type { Schedule } from './scheduler';
 import { FINAL_RESULT_SECTION, resultSection } from './run-report';
 
@@ -70,6 +72,26 @@ it('usage analytics counts loop visits while excluding undispatched Agent rows',
   expect(summary.totals.agentAttempts).toBe(2);
   expect(summary.totals.reportedUsd).toBe(4);
   expect(summary.totals.unknownUsdAttempts).toBe(0);
+});
+
+it('counts budget costs by the time of the step and keeps those of deleted runs', async () => {
+  const cost = (adapter: string, usd?: number): string =>
+    JSON.stringify({
+      agentUsage: { adapter, ...(usd === undefined ? {} : { reported_cost_usd: usd }) },
+    });
+  const backend = analyticsBackend([
+    // The run began months ago; only the steps of this month count.
+    { structuredJson: cost('claude', 9), startedAt: '2025-01-05T10:00:00.000Z' },
+    { structuredJson: cost('claude', 2), startedAt: new Date().toISOString() },
+    { structuredJson: cost('codex'), startedAt: new Date().toISOString() },
+  ]);
+  const before = await backend.budgetStatus();
+  expect(before).toMatchObject({ spentUsd: 2, unknownAttempts: 1 });
+  await backend.clearFinishedRuns();
+  expect(await backend.listRuns()).toEqual([]);
+  expect(await backend.budgetStatus()).toEqual(before);
+  await backend.setSetting('usage.plans', '{"claude":{"billing":"free"}}');
+  expect(await backend.budgetStatus()).toMatchObject({ spentUsd: 0, unknownAttempts: 1 });
 });
 
 it('attributes profile usage to saved run nodes, including deleted and unknown profiles', async () => {
@@ -1426,7 +1448,8 @@ it('mirrors schedule save bookkeeping and validation', async () => {
   });
   expect(resaved.name).toBe('Renamed');
   expect(resaved.lastStatus).toBeUndefined();
-  expect(resaved.nextRunAt).toBeUndefined();
+  // The slot is computed, never taken from the form.
+  expect(Date.parse(resaved.nextRunAt ?? '')).toBeGreaterThan(Date.now());
   await expect(
     backend.saveSchedule({ ...base, kind: { kind: 'cron', expr: '0 9 * * mon' } }),
   ).rejects.toThrow("Invalid schedule: Invalid cron: Bad value 'mon' in 'mon'.");
@@ -1435,7 +1458,23 @@ it('mirrors schedule save bookkeeping and validation', async () => {
   ).rejects.toThrow('Cron never matches');
   await expect(
     backend.saveSchedule({ ...base, timezone: 'Mars/Olympus' }),
-  ).rejects.toThrow("Timezone must be 'utc', 'local', or '±HH:MM'.");
+  ).rejects.toThrow(
+    "Timezone must be 'utc', 'local', '±HH:MM', or a name such as 'Europe/Brussels'.",
+  );
+});
+
+it('previews schedule slots as the desktop command does', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const slots = await backend.schedulePreview(
+    { kind: 'daily', hour: 9, minute: 0 },
+    'Asia/Kolkata',
+  );
+  expect(slots).toHaveLength(3);
+  for (const slot of slots) expect(slot).toMatch(/T03:30:00\.000Z$/);
+  await expect(
+    backend.schedulePreview({ kind: 'interval', everySecs: 5 }, 'Mars/Olympus'),
+  ).rejects.toThrow(/^Timezone must be .*; Interval must be 60 s – 30 days\.$/);
 });
 
 it('mirrors desktop integration commands', async () => {
@@ -1449,6 +1488,12 @@ it('mirrors desktop integration commands', async () => {
   });
   await expect(backend.installUpdate('9.9.9')).rejects.toThrow('cannot update itself');
   await expect(backend.quitApp()).rejects.toThrow('desktop app');
+  await expect(backend.setStartAtLogin(true)).rejects.toThrow('desktop app');
+  await backend.setSetting('power.keepAwake', 'always');
+  expect(await backend.getSetting('power.keepAwake')).toBe('always');
+  await expect(backend.setSetting('power.keepAwake', 'sometimes')).rejects.toThrow(
+    "'never', 'runs' or 'always'",
+  );
   await expect(backend.openExternalUrl('https://example.com/')).rejects.toThrow(
     "Only Orchevia's own GitHub pages",
   );
@@ -1586,6 +1631,83 @@ it('runs the built-in ticket implementation with simulated ticket aliases', asyn
   )!;
   expect(result.stdout).toContain('Implement DEV-1:');
   expect(result.stdout).toContain('Mock ticket DEV-1');
+});
+
+it('gives each run its own worktree, keeps it after a failure and lets it go', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Fix a bug');
+  workflow.defaults = { repoDir: '/code/app', worktree: true };
+  const branch = {
+    id: 'branch',
+    type: 'git' as const,
+    position: { x: 0, y: 0 },
+    config: { gitOp: { op: 'branchCreate' as const, name: '{{input.branch}}' } },
+  };
+  const check = {
+    id: 'check',
+    type: 'approval' as const,
+    position: { x: 0, y: 0 },
+    config: {},
+  };
+  const [start, end] = [
+    workflow.nodes.find((n) => n.type === 'start')!,
+    workflow.nodes.find((n) => n.type === 'end')!,
+  ];
+  workflow.nodes = [start, branch, check, end];
+  workflow.edges = [
+    { id: '1', source: start.id, target: 'branch' },
+    { id: '2', source: 'branch', target: 'check' },
+    { id: '3', source: 'check', target: end.id },
+  ];
+  workflow.inputs = [{ name: 'branch' }, { name: 'ticket' }];
+  await backend.saveWorkflow(workflow);
+  const paused = async (): Promise<string> => {
+    const { runId } = await backend.runWorkflow(workflow.id, {
+      ticket: 'dev-7',
+      branch: 'fix/a',
+    });
+    await vi.waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).toBe('paused'),
+    );
+    return runId;
+  };
+  const worktree = async (id: string): Promise<RunWorktree | undefined> =>
+    (await backend.getRun(id))?.execution?.worktree;
+
+  const first = await paused();
+  const second = await paused();
+  expect((await worktree(first))?.path).toContain('/Worktrees/app/DEV-7-');
+  expect((await worktree(first))?.path).not.toBe((await worktree(second))?.path);
+  await expect(backend.removeRunWorktree(first, false)).rejects.toThrow('still works');
+
+  await backend.approveRun(first, true);
+  await vi.waitFor(async () =>
+    expect((await worktree(first))?.removed?.branch).toBe('fix/a'),
+  );
+
+  await backend.approveRun(second, false);
+  expect((await worktree(second))?.removed).toBeUndefined();
+  await expect(backend.removeRunWorktree(second, false)).resolves.toEqual({
+    removed: true,
+  });
+  await expect(backend.removeRunWorktree(second, false)).rejects.toThrow('no worktree');
+  const plan = await backend.previewRecovery(second);
+  await expect(
+    backend.recoverRun(
+      second,
+      Object.fromEntries(plan.nodes.map((n) => [n.nodeId, 'replay'])),
+      plan.fingerprint,
+      'again',
+    ),
+  ).rejects.toThrow('was removed');
+
+  const dry = await backend.runWorkflow(
+    workflow.id,
+    { ticket: 'dev-7', branch: 'fix/a' },
+    { dryRun: true },
+  );
+  expect(await worktree(dry.runId)).toBeUndefined();
 });
 
 it('enforces the mock attempt budget and continues only with an explicit extension', async () => {
@@ -1861,6 +1983,65 @@ it('mock active runs include old waiting runs the recent list no longer reaches'
   const backend = __setMockBackendForTests();
   expect((await backend.listRuns(100)).some((run) => run.id === 'waiting')).toBe(false);
   expect((await backend.listActiveRuns()).map((run) => run.id)).toEqual(['waiting']);
+});
+
+it('mock run search reaches every run, like the core', async () => {
+  const at = (minutesAgo: number): string =>
+    new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const run = (
+    id: string,
+    status: StoredRun['status'],
+    minutes: number,
+    ticket: string,
+  ): StoredRun => ({
+    id,
+    workflowId: id === 'old' ? 'one' : 'two',
+    status,
+    startedAt: at(minutes),
+    inputs: { ticket },
+  });
+  localStorage.setItem(
+    'orchevia.mock-backend.v1',
+    JSON.stringify({
+      workflows: [
+        ['one', 'Übersicht'],
+        ['two', 'Release notes'],
+      ].map(([id = '', name = '']) => ({
+        id,
+        name,
+        definition: { ...createEmptyWorkflow(name), id },
+        createdAt: at(1000),
+        updatedAt: at(1000),
+      })),
+      runs: [
+        run('old', 'failed', 900, 'ABC-1 100%_done'),
+        ...Array.from({ length: 120 }, (_, i) =>
+          run(`n${String(i)}`, 'succeeded', 500 - i, 'none'),
+        ),
+        run('wait', 'paused', 1, 'ABC-2'),
+      ],
+    }),
+  );
+  const backend = __setMockBackendForTests();
+  const find = async (filter: Partial<RunFilter>): Promise<string[]> =>
+    (
+      await backend.searchRuns({
+        text: '',
+        status: '',
+        workflowId: '',
+        limit: 100,
+        ...filter,
+      })
+    ).map((found) => found.id);
+  expect(await find({ text: 'abc' })).toEqual(['wait', 'old']);
+  expect(await find({ text: '  ÜBERSICHT  abc-1 ' })).toEqual(['old']);
+  expect(await find({ text: '100%_' })).toEqual(['old']);
+  expect(await find({ status: 'active' })).toEqual(['wait']);
+  expect(await find({ status: 'failed' })).toEqual(['old']);
+  expect(await find({ workflowId: 'one' })).toEqual(['old']);
+  expect(await find({ text: 'release', limit: 2 })).toEqual(['wait', 'n119']);
+  expect(await find({ limit: 0 })).toHaveLength(1);
+  expect(await find({ limit: Number.MAX_SAFE_INTEGER })).toHaveLength(122);
 });
 
 it('mock run stamps list every run in the window, newest first, like the core', async () => {

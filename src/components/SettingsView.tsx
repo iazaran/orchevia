@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useAppStore, type View } from '../store';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { useAppStore, viewAllowed, type View } from '../store';
+import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
   PERSONAL_SETTING,
@@ -10,12 +10,14 @@ import {
   parsePersonalProfile,
   type PersonalProfile,
 } from '../lib/personal';
-import { GUIDE_URL, ISSUES_URL } from '../lib/updates';
+import { GUIDE_URL, ISSUES_URL, lacksInstaller } from '../lib/updates';
 import { BrandMark, Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
-import { UpdatesSection } from './Updates';
+import { UpdatesSection, useDesktopInfo } from './Updates';
+import { BackupSection } from './BackupSection';
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
+import { SharedReports } from './SharedReports';
 import { Notice, useNoticeMessage } from './Notice';
 import { ThemeToggle } from './ThemeToggle';
 import type { ThemeChoice } from '../lib/theme';
@@ -114,7 +116,7 @@ export function SettingsHeader({
         <h1>Settings</h1>
       </div>
       <nav className="settings-tabs" aria-label="Settings sections">
-        {SETTINGS_SECTIONS.map((item) => (
+        {SETTINGS_SECTIONS.filter((item) => viewAllowed(item.id)).map((item) => (
           <button
             key={item.id}
             type="button"
@@ -172,6 +174,7 @@ export function GeneralSettings({
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   const updateCheck = useAppStore((s) => s.updateCheck);
+  const desktop = useDesktopInfo();
   const [profile, setProfile] = useState<PersonalProfile | null | undefined>(undefined);
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
@@ -209,7 +212,13 @@ export function GeneralSettings({
       });
   };
   const kinds = profile === null || profile === undefined ? [] : profile.roles;
-  const newer = updateCheck?.updateAvailable === true ? updateCheck.latest.version : null;
+  // Nothing is ready on Windows while the release has no installer for it.
+  const newer =
+    updateCheck?.updateAvailable === true &&
+    desktop !== undefined &&
+    !lacksInstaller(updateCheck.latest, desktop)
+      ? updateCheck.latest.version
+      : null;
 
   return (
     <>
@@ -237,7 +246,7 @@ export function GeneralSettings({
                 className={`status-pill ${newer === null ? 'status-succeeded' : 'status-paused'}`}
               >
                 {newer === null
-                  ? updateCheck === null
+                  ? updateCheck?.updateAvailable !== false
                     ? 'Local-first'
                     : 'Up to date'
                   : `${newer} is ready`}
@@ -250,14 +259,16 @@ export function GeneralSettings({
               Your CLIs and connected apps may send data to their providers.
             </p>
             <div className="settings-row">
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  setWizardOpen(true);
-                }}
-              >
-                Run setup again
-              </button>
+              {mayEdit() && (
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setWizardOpen(true);
+                  }}
+                >
+                  Run setup again
+                </button>
+              )}
               <button
                 className="btn"
                 onClick={() => {
@@ -292,19 +303,22 @@ export function GeneralSettings({
         </div>
 
         <ConnectedWorkspace />
+        {mayEdit() && <SharedReports />}
         <section className="settings-card" aria-labelledby="settings-work-title">
           <div className="settings-card-head">
             <h2 id="settings-work-title" className="section-title">
               Your work
             </h2>
-            <button
-              className="btn"
-              onClick={() => {
-                setWizardOpen(true);
-              }}
-            >
-              {kinds.length > 0 ? 'Change' : 'Personalize'}
-            </button>
+            {mayEdit() && (
+              <button
+                className="btn"
+                onClick={() => {
+                  setWizardOpen(true);
+                }}
+              >
+                {kinds.length > 0 ? 'Change' : 'Personalize'}
+              </button>
+            )}
           </div>
           {profile === undefined ? (
             <WorkspaceLoader>Reading your profile…</WorkspaceLoader>
@@ -333,6 +347,9 @@ export function GeneralSettings({
             <ThemeToggle theme={theme} setTheme={setTheme} />
           </div>
         </section>
+
+        {/* Only someone at the computer saves or replaces its data. */}
+        {!pairedBrowser() && <BackupSection />}
 
         <section
           id="settings-diagnostics"

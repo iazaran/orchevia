@@ -2,7 +2,9 @@ import { WELL_KNOWN_ROLES, roleFromProfileName, type AgentProfile } from './agen
 import {
   CURRENT_SCHEMA_VERSION,
   newId,
+  NODE_KINDS,
   parseWorkflowJson,
+  unknownStepType,
   type NodeConfig,
   type NodeKind,
   type Workflow,
@@ -59,6 +61,10 @@ const configKeys = [
   'includeMemory',
   'askQuestions',
   'maxQuestionRounds',
+  'workflowId',
+  'workflowInputs',
+  'forEach',
+  'onItemFailure',
 ];
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -116,8 +122,14 @@ function configShape(value: unknown, raw = false): void {
     'mcpTool',
     'agentProfileId',
     'agentRole',
+    'workflowId',
+    'forEach',
+    'onItemFailure',
   ])
     stringField(config, key);
+  const failure = config.onItemFailure;
+  if (failure !== undefined && failure !== 'stop' && failure !== 'continue')
+    throw new Error("Invalid onItemFailure: expected 'stop' or 'continue'.");
   stringsField(config, 'args');
   stringsField(config, 'inputRefs');
   stringsField(config, 'contextRefs');
@@ -133,7 +145,14 @@ function configShape(value: unknown, raw = false): void {
   boolField(config, 'includeMemory');
   boolField(config, 'askQuestions');
   uintField(config, 'maxQuestionRounds', false, 4294967295);
-  for (const key of ['retry', 'condition', 'gitOp', 'githubOp', 'mcpArgs'])
+  for (const key of [
+    'retry',
+    'condition',
+    'gitOp',
+    'githubOp',
+    'mcpArgs',
+    'workflowInputs',
+  ])
     if (config[key] === null) Reflect.deleteProperty(config, key);
   if (config.retry !== undefined) {
     const retry = objectShape(config.retry, 'retry');
@@ -163,6 +182,12 @@ function configShape(value: unknown, raw = false): void {
       };
       const op = String(clause.op);
       clause.op = Object.hasOwn(aliases, op) ? aliases[op] : op;
+      // `verdictIs` is saved as a strict `equals` (see `ClauseOp`).
+      boolField(clause, 'strict');
+      if (['verdictIs', 'verdict_is', 'verdict'].includes(op)) {
+        clause.op = 'equals';
+        clause.strict = true;
+      } else if (clause.op !== 'equals' || clause.strict !== true) delete clause.strict;
       if (
         ![
           'equals',
@@ -256,6 +281,12 @@ function configShape(value: unknown, raw = false): void {
     for (const arg of Object.values(objectShape(config.mcpArgs, 'mcpArgs')))
       if (typeof arg !== 'string')
         throw new Error('Invalid MCP argument: expected a string.');
+  if (config.workflowInputs !== undefined)
+    for (const value of Object.values(
+      objectShape(config.workflowInputs, 'workflowInputs'),
+    ))
+      if (typeof value !== 'string')
+        throw new Error('Invalid workflow input: expected a string.');
 }
 function workflowFieldsShape(value: Record<string, unknown>): void {
   if (value.defaults === null) delete value.defaults;
@@ -264,6 +295,7 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
     stringField(defaults, 'repoDir');
     stringField(defaults, 'branch');
     stringField(defaults, 'memory');
+    boolField(defaults, 'worktree');
   }
   if (value.limits === null) delete value.limits;
   if (value.limits !== undefined) {
@@ -453,21 +485,7 @@ export function decodeDocument(
       stringField(shape, 'label');
       stringField(shape, 'type', true);
       if (shape.type === 'gitHub') shape.type = 'github';
-      if (
-        ![
-          'start',
-          'end',
-          'command',
-          'agent',
-          'approval',
-          'condition',
-          'git',
-          'github',
-          'ticket',
-          'mcp',
-        ].includes(String(shape.type))
-      )
-        throw new Error('Unknown node type.');
+      if (!NODE_KINDS.includes(String(shape.type))) throw new Error('Unknown node type.');
       configShape(shape.config === undefined ? {} : shape.config, true);
       if (shape.config === undefined) shape.config = {};
       const position = objectShape(
@@ -528,22 +546,8 @@ export function decodeDocument(
   const maxY =
     base === undefined ? -100 : Math.max(0, ...base.nodes.map((n) => n.position.y));
   const nodes: WorkflowNode[] = doc.nodes.map((n) => {
-    if (
-      ![
-        'start',
-        'end',
-        'command',
-        'agent',
-        'approval',
-        'condition',
-        'git',
-        'github',
-        'gitHub',
-        'ticket',
-        'mcp',
-      ].includes(n.type)
-    )
-      throw new Error('Unknown node type.');
+    if (!NODE_KINDS.includes(n.type))
+      throw new Error(unknownStepType([n]) ?? 'Unknown node type.');
     for (const key of Object.keys(n))
       if (!['key', 'type', 'label', 'role', 'profileName', 'config'].includes(key))
         throw new Error(`Unknown node field '${key}'.`);

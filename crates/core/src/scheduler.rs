@@ -1,4 +1,5 @@
-//! Background evaluation: schedules + GitHub watchers (Milestone 5).
+//! Background evaluation: schedules + watchers (Milestone 5). What the newer
+//! watcher kinds do is in `watch_poll.rs`.
 //!
 //! The runner is deliberately thin: pure decision functions (tested with
 //! fake clocks and fixture PRs) plus a small async driver that claims due
@@ -125,9 +126,7 @@ pub fn next_wait_for(
             .filter(|watcher| watcher.enabled)
             .map(|watcher| match watcher.last_checked_at {
                 None => now,
-                Some(last) => {
-                    last + chrono::Duration::seconds(watcher.check_interval_secs.max(300) as i64)
-                }
+                Some(last) => last + chrono::Duration::seconds(watcher.interval_secs() as i64),
             });
     let wait_secs = schedule_due
         .chain(watcher_due)
@@ -202,7 +201,9 @@ fn schedule_inputs_for_definition(
     let profiles = db
         .list_effective_agent_profiles()
         .map_err(|e| e.to_string())?;
-    crate::trust::may_enable_schedule(workflow, &profiles, schedule.trusted)?;
+    let below = crate::nested::below(db, workflow);
+    crate::trust::may_enable_schedule(workflow, &below, &profiles, schedule.trusted)?;
+    crate::trust::may_run_nested(&below, &profiles, &schedule.approved_risks)?;
     automation_inputs(
         workflow,
         &schedule.inputs,
@@ -268,6 +269,35 @@ pub fn validate_dispatch_inputs(
         );
     }
     Ok(())
+}
+
+/// The last look at the workflows below, on the copies the run keeps: one of
+/// them may have been saved since [`validate_dispatch_inputs`].
+pub(crate) fn check_nested_approval(
+    db: &SqliteDb,
+    inputs: &HashMap<String, String>,
+    below: &crate::nested::Tree,
+) -> Result<(), String> {
+    let (Some(kind), Some(id)) = (inputs.get("automationKind"), inputs.get("automationId")) else {
+        return Ok(());
+    };
+    if below.is_empty() {
+        return Ok(());
+    }
+    let approved = match kind.as_str() {
+        "schedule" => db.get_schedule(id).map(|s| s.map(|s| s.approved_risks)),
+        "watcher" => db.get_watcher(id).map(|w| w.map(|w| w.approved_risks)),
+        _ => return Ok(()),
+    }
+    .map_err(|e| e.to_string())?;
+    let profiles = db
+        .list_effective_agent_profiles()
+        .map_err(|e| e.to_string())?;
+    match approved {
+        Some(approved) => crate::trust::may_run_nested(below, &profiles, &approved),
+        // Started by hand with a value of that name.
+        None => Ok(()),
+    }
 }
 
 /// Save a schedule from the editor or a card switch. It is normalized against
@@ -383,11 +413,7 @@ impl Scheduler {
         window: CheckWindow,
     ) -> Vec<String> {
         let mut notes = Vec::new();
-        let mut budget = self
-            .db
-            .list_active_runs()
-            .map(|runs| self.max_concurrent_runs.saturating_sub(runs.len()))
-            .unwrap_or(0);
+        let mut budget = self.free_places().unwrap_or(0);
         notes.extend(self.tick_schedules(starter, now, window, &mut budget).await);
         notes.extend(self.tick_watchers(starter, now, &mut budget).await);
         notes
@@ -417,7 +443,12 @@ impl Scheduler {
             let before = schedule.clone();
             // A slot held back before Orchevia quit or the computer slept is
             // a missed slot now: the policy decides, not its old place.
-            if !window.continuous {
+            // A used-up budget can hold a slot for weeks, so that one stays.
+            let held = schedule
+                .last_status
+                .as_deref()
+                .is_some_and(|status| status.ends_with(crate::budget::HELD));
+            if !window.continuous && !held {
                 schedule.deferred_slot = None;
             }
             let (decision, next) =
@@ -452,6 +483,20 @@ impl Scheduler {
                     };
                     if *budget == 0 {
                         defer(&mut schedule, "run limit reached");
+                        self.record_schedule(&before, &schedule, false);
+                        continue;
+                    }
+                    if crate::budget::holds(&self.db, &schedule.workflow_id, now) {
+                        // The Inbox has said so once for all of them. A single
+                        // date keeps its place, a repeating one moves on.
+                        if next.is_none() {
+                            defer(&mut schedule, crate::budget::HELD);
+                        } else {
+                            schedule.next_run_at = next;
+                            schedule.deferred_slot = None;
+                            schedule.last_status =
+                                Some(format!("blocked: {}", crate::budget::HELD));
+                        }
                         self.record_schedule(&before, &schedule, false);
                         continue;
                     }
@@ -500,6 +545,10 @@ impl Scheduler {
                             // The app restarts in a moment: the slot keeps its
                             // place and runs after the restart.
                             defer(&mut schedule, "an update is installing");
+                            self.record_schedule(&before, &schedule, false);
+                        }
+                        Err(e) if e == crate::engine::STARTS_BUSY => {
+                            defer(&mut schedule, "another run is starting");
                             self.record_schedule(&before, &schedule, false);
                         }
                         Err(e) if e.contains(crate::engine::WORKSPACE_BUSY) => {
@@ -583,14 +632,30 @@ impl Scheduler {
             // watcher-scoped settings before a poll can overwrite that field.
             let before = watcher.clone();
             let feedback_since_key = watcher_setting_key(&watcher, "feedbackSince");
-            self.remember_shas(&watcher, &HashMap::new());
-            self.remember_comments(&watcher, &[]);
+            if watcher.kind.records_first() {
+                // Just created, resumed or pointed elsewhere: what is there
+                // now is known, it is not news.
+                if watcher.last_checked_at.is_none() {
+                    let _ = self.forget_watch_state(&watcher);
+                }
+            } else {
+                self.remember_shas(&watcher, &HashMap::new());
+                self.remember_comments(&watcher, &[]);
+            }
             if watcher.kind == WatcherKind::Feedback {
                 let since = self
                     .feedback_since(&watcher)
                     .map(|since| since.to_rfc3339())
                     .unwrap_or_default();
                 let _ = self.db.set_setting(&feedback_since_key, &since);
+            }
+            if crate::budget::holds(&self.db, &watcher.workflow_id, now) {
+                // Look at nothing while it may not start: what happens now is
+                // still new to the first check after that.
+                watcher.last_checked_at = Some(now);
+                watcher.last_result = Some(format!("waiting: {}", crate::budget::HELD));
+                let _ = self.db.record_watcher_check(&before, &watcher);
+                continue;
             }
             let outcome = self.poll_watcher(starter, &watcher, now, budget).await;
             match outcome {
@@ -647,7 +712,7 @@ impl Scheduler {
         &self,
         starter: &Arc<dyn RunStarter>,
         watcher: &Watcher,
-        _now: DateTime<Utc>,
+        now: DateTime<Utc>,
         budget: &mut usize,
     ) -> Result<(WatcherAction, String), String> {
         if !watcher.enabled {
@@ -655,6 +720,9 @@ impl Scheduler {
         }
         // Invalid input or repository edits should surface before contacting GitHub.
         validate_watcher_workflow(&self.db, watcher)?;
+        if watcher.kind == WatcherKind::FolderChanged {
+            return self.poll_folder(starter, watcher, now, budget);
+        }
         let runner = crate::github::GhRunner::default();
         // Auth once for own-login filtering (bot-loop guard).
         let auth = crate::github::auth_status(&runner);
@@ -662,6 +730,12 @@ impl Scheduler {
             return Err("gh is not authenticated; run `gh auth login`.".to_string());
         }
         match watcher.kind {
+            WatcherKind::ChecksFailed => self.poll_checks(starter, watcher, &runner, budget),
+            WatcherKind::NewIssue => {
+                self.poll_issues(starter, watcher, &runner, auth.user.as_deref(), budget)
+            }
+            // Needs no GitHub: handled above.
+            WatcherKind::FolderChanged => self.poll_folder(starter, watcher, now, budget),
             WatcherKind::ReviewRequested => {
                 let prs = crate::github::list_requested_reviews(&runner, &watcher.repo_dir)?;
                 let mut known = HashMap::new();
@@ -857,25 +931,31 @@ impl Scheduler {
         }
     }
 
-    fn refresh_budget(&self, budget: &mut usize) -> Result<bool, String> {
-        let available = self
-            .max_concurrent_runs
-            .saturating_sub(self.db.list_active_runs().map_err(|e| e.to_string())?.len());
-        *budget = (*budget).min(available);
+    pub(crate) fn refresh_budget(&self, budget: &mut usize) -> Result<bool, String> {
+        *budget = (*budget).min(self.free_places()?);
         Ok(*budget > 0)
     }
 
-    fn watcher_current(&self, watcher: &Watcher) -> Result<bool, String> {
+    /// A run and the runs its steps started take one place together: they
+    /// work one after another, and none may wait for a place its parent has.
+    fn free_places(&self) -> Result<usize, String> {
+        let runs = self.db.list_active_runs().map_err(|e| e.to_string())?;
+        let active = runs.iter().filter(|run| run.execution.nested.is_none());
+        Ok(self.max_concurrent_runs.saturating_sub(active.count()))
+    }
+
+    pub(crate) fn watcher_current(&self, watcher: &Watcher) -> Result<bool, String> {
         let current = self
             .db
             .get_watcher(&watcher.id)
             .map_err(|e| e.to_string())?;
+        // Looking at GitHub takes a while: the budget may be used up since.
         Ok(current.is_some_and(|current| {
             current.enabled && current.same_scope(watcher) && current.inputs == watcher.inputs
-        }))
+        }) && !crate::budget::holds(&self.db, &watcher.workflow_id, Utc::now()))
     }
 
-    fn start_watcher(
+    pub(crate) fn start_watcher(
         &self,
         starter: &Arc<dyn RunStarter>,
         watcher: &Watcher,
@@ -892,7 +972,11 @@ impl Scheduler {
         starter.start_workflow_run(&watcher.workflow_id, &inputs)
     }
 
-    fn overlaps(&self, workflow_id: &str, pr_number: Option<u64>) -> Result<bool, String> {
+    pub(crate) fn overlaps(
+        &self,
+        workflow_id: &str,
+        pr_number: Option<u64>,
+    ) -> Result<bool, String> {
         let runs = self.db.list_active_runs().map_err(|e| e.to_string())?;
         // A workflow working in its workspace folder takes one open run at a
         // time, whatever PR it is for: wait for it instead of failing.
@@ -922,17 +1006,11 @@ impl Scheduler {
 
     /// Inbox entry, plus a desktop notification when system notifications
     /// are on and the failure preference allows it. Routine starts stay in Runs.
-    fn notify(&self, kind: &str, title: &str, body: &str, run_id: Option<&str>) {
+    pub(crate) fn notify(&self, kind: &str, title: &str, body: &str, run_id: Option<&str>) {
         let _ = self.db.push_notification(kind, title, body, run_id);
         let prefs = self.db.get_notification_prefs().unwrap_or_default();
-        let os_enabled = self
-            .db
-            .get_setting("notifications.os")
-            .ok()
-            .flatten()
-            .is_some_and(|v| v == "1");
-        if os_enabled && prefs.on_failure {
-            crate::notify::dispatch_os(title, body);
+        if prefs.on_failure {
+            crate::notify::announce(&self.db, kind, title, body, run_id);
         }
     }
 
@@ -1057,6 +1135,18 @@ pub fn validate_watcher_definition(
 ) -> Result<(), String> {
     use crate::agents::WorkingDirMode;
     use crate::workflow::NodeKind;
+    let below = crate::nested::below(db, workflow);
+    if !below.is_empty() {
+        let effective = db
+            .list_effective_agent_profiles()
+            .map_err(|e| e.to_string())?;
+        crate::trust::may_run_nested(&below, &effective, &watcher.approved_risks)?;
+    }
+    // A folder of files is not a repository: the workflow's steps work where
+    // they are set up to work.
+    if watcher.kind == WatcherKind::FolderChanged {
+        return Ok(());
+    }
     let mut roots: HashMap<String, String> = HashMap::new();
     let mut scope = |directory: &str| -> Result<String, String> {
         if let Some(root) = roots.get(directory) {
@@ -1069,7 +1159,10 @@ pub fn validate_watcher_definition(
     };
     let expected = scope(&watcher.repo_dir)?;
     let profiles = db.list_agent_profiles().map_err(|e| e.to_string())?;
-    for node in &workflow.nodes {
+    let nodes = std::iter::once(workflow)
+        .chain(below.values())
+        .flat_map(|workflow| workflow.nodes.iter().map(move |node| (workflow, node)));
+    for (workflow, node) in nodes {
         let explicit = node
             .config
             .working_dir
@@ -1105,9 +1198,23 @@ pub fn validate_watcher_definition(
     Ok(())
 }
 
-fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
+pub(crate) fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
     // Include the actual scope so an old in-flight check cannot consume a
     // revision in a newly edited watcher scope with the same id.
+    if watcher.kind.records_first() {
+        return format!(
+            "watcher.{}.scope.{:?}.{suffix}",
+            watcher.id,
+            (
+                watcher.kind,
+                &watcher.repo_dir,
+                &watcher.workflow_id,
+                &watcher.branch,
+                &watcher.label,
+                &watcher.pattern
+            )
+        );
+    }
     format!(
         "watcher.{}.scope.{:?}.{suffix}",
         watcher.id,
@@ -1150,12 +1257,29 @@ fn watcher_inputs(
                 &["prHeadSha"]
             }
         }
+        WatcherKind::ChecksFailed => match &watcher.branch {
+            Some(branch) => {
+                trigger.insert("branch".into(), branch.clone());
+                &["headSha", "failedCount"]
+            }
+            None => &["prNumber", "prHeadSha", "branch", "headSha", "failedCount"],
+        },
+        WatcherKind::NewIssue => &["issueNumber", "issueUrl"],
+        WatcherKind::FolderChanged if workflow_consumes_input(workflow, "filePath") => {
+            &["filePath"]
+        }
+        WatcherKind::FolderChanged => &["filePaths"],
     };
     if let Some(event) = event {
         for &key in dynamic {
             let value = event
                 .get(key)
                 .ok_or("Watcher scope changed during dispatch.")?;
+            if watcher.kind.records_first() && !crate::watch::safe_event_value(key, value) {
+                return Err(format!(
+                    "The {key} value has characters that are not safe in a workflow."
+                ));
+            }
             trigger.insert(key.into(), value.clone());
         }
     }
@@ -1170,20 +1294,26 @@ fn watcher_inputs(
 /// A declared input alone is insufficient: the workflow must consume it.
 /// Native PR operations resolve number 0; templates use input.prNumber.
 pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool {
+    workflow_consumes_input(workflow, "prNumber")
+}
+
+/// Whether a step reads `{{input.<input>}}`.
+pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, input: &str) -> bool {
     use crate::workflow::{GitHubOp, GitOp, NodeKind};
-    fn consumes(value: &serde_json::Value) -> bool {
+    fn consumes(value: &serde_json::Value, wanted: &str) -> bool {
         match value {
             serde_json::Value::String(template) => {
                 crate::prompt::render_prompt(template, &HashMap::new())
                     .1
                     .iter()
-                    .any(|name| name == "input.prNumber")
+                    .any(|name| name == wanted)
             }
-            serde_json::Value::Array(values) => values.iter().any(consumes),
-            serde_json::Value::Object(values) => values.values().any(consumes),
+            serde_json::Value::Array(values) => values.iter().any(|v| consumes(v, wanted)),
+            serde_json::Value::Object(values) => values.values().any(|v| consumes(v, wanted)),
             _ => false,
         }
     }
+    let wanted = format!("input.{input}");
     let reachable = workflow
         .nodes
         .iter()
@@ -1196,7 +1326,8 @@ pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool
         .filter(|node| reachable.contains(&node.id))
         .any(|node| {
             let config = &node.config;
-            if node.kind == NodeKind::GitHub
+            if input == "prNumber"
+                && node.kind == NodeKind::GitHub
                 && matches!(
                     config.github_op,
                     Some(
@@ -1212,16 +1343,16 @@ pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool
             let value = match node.kind {
                 NodeKind::Condition => {
                     return config.condition.as_ref().is_some_and(|condition| {
-                        condition
-                            .clauses
-                            .iter()
-                            .any(|clause| clause.left == "input.prNumber")
+                        condition.clauses.iter().any(|clause| clause.left == wanted)
                     })
                 }
                 NodeKind::Command => serde_json::to_value(&config.args),
                 NodeKind::Agent => serde_json::to_value(&config.prompt),
                 NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
                 NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
+                NodeKind::Workflow => {
+                    serde_json::to_value((&config.workflow_inputs, &config.for_each))
+                }
                 NodeKind::Git if !matches!(config.git_op, Some(GitOp::Stage { .. })) => {
                     serde_json::to_value(&config.git_op)
                 }
@@ -1230,7 +1361,7 @@ pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool
                 }
                 _ => return false,
             };
-            value.is_ok_and(|value| consumes(&value))
+            value.is_ok_and(|value| consumes(&value, &wanted))
         })
 }
 
@@ -1325,6 +1456,7 @@ mod tests {
         use crate::schedule::{Watcher, WatcherKind};
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
         let watcher = Watcher {
+            approved_risks: Vec::new(),
             id: "w".into(),
             name: "W".into(),
             workflow_id: "wf".into(),
@@ -1332,6 +1464,9 @@ mod tests {
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp".into(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: false,
             check_interval_secs: 900,
             last_head_sha: None,
@@ -1518,6 +1653,7 @@ mod tick_tests {
         db.upsert_workflow(&linear_workflow("wf-1")).expect("wf");
         let now = Utc::now();
         db.upsert_schedule(&Schedule {
+            approved_risks: Vec::new(),
             id: "s1".into(),
             name: "S".into(),
             workflow_id: "wf-1".into(),
@@ -1548,6 +1684,7 @@ mod tick_tests {
 
     fn skip_schedule(id: &str, next_run_at: DateTime<Utc>) -> Schedule {
         Schedule {
+            approved_risks: Vec::new(),
             id: id.into(),
             name: "Review PRs".into(),
             workflow_id: "wf-1".into(),
@@ -1642,6 +1779,7 @@ mod tick_tests {
     fn next_wait_counts_watcher_polls() {
         let now = Utc::now();
         let watcher = Watcher {
+            approved_risks: Vec::new(),
             id: "w".into(),
             name: "W".into(),
             workflow_id: "wf-1".into(),
@@ -1649,6 +1787,9 @@ mod tick_tests {
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp/repo".into(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: true,
             check_interval_secs: 300,
             last_head_sha: None,
@@ -1687,6 +1828,7 @@ mod tick_tests {
         db.upsert_workflow(&wf).expect("wf");
         let now = Utc::now();
         db.upsert_schedule(&Schedule {
+            approved_risks: Vec::new(),
             id: "s2".into(),
             name: "Risky".into(),
             workflow_id: "wf-risky".into(),
@@ -1721,12 +1863,12 @@ mod tick_tests {
         assert!(!db.list_notifications(10, false).expect("notes").is_empty());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     #[allow(clippy::await_holding_lock)] // existing process-global gh fixture lock
     async fn feedback_retries_unhandled_comments_after_start_failure() {
+        use crate::process::test_support::PermissionsExt;
         use crate::schedule::{Watcher, WatcherKind};
-        use std::os::unix::fs::PermissionsExt;
         use std::sync::atomic::{AtomicBool, Ordering};
 
         struct RetryStarter {
@@ -1769,6 +1911,7 @@ fi
         let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
         db.upsert_watcher(&Watcher {
+            approved_risks: Vec::new(),
             id: "feedback-retry".into(),
             name: "Feedback retry".into(),
             workflow_id: "wf".into(),
@@ -1776,6 +1919,9 @@ fi
             kind: WatcherKind::Feedback,
             repo_dir: dir.path().to_string_lossy().into_owned(),
             pr_number: Some(7),
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: true,
             check_interval_secs: 300,
             last_head_sha: Some("stable".into()),
@@ -1830,6 +1976,7 @@ fi
         // Point ORCHEVIA_GH_BIN at a missing binary so auth fails fast.
         std::env::set_var("ORCHEVIA_GH_BIN", "orchevia-definitely-missing-gh-xyz");
         db.upsert_watcher(&Watcher {
+            approved_risks: Vec::new(),
             id: "w1".into(),
             name: "W".into(),
             workflow_id: "wf-w".into(),
@@ -1837,6 +1984,9 @@ fi
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp".into(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: true,
             check_interval_secs: 300,
             last_head_sha: None,
@@ -1865,11 +2015,11 @@ fi
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod reliability_tests {
     use super::*;
+    use crate::process::test_support::PermissionsExt;
     use crate::workflow::{sample_workflow, GitHubOp};
-    use std::os::unix::fs::PermissionsExt;
     use std::sync::Mutex;
 
     struct Recorder {
@@ -1921,6 +2071,7 @@ fi
         }
         db.upsert_workflow(&wf).expect("wf");
         let watcher = Watcher {
+            approved_risks: Vec::new(),
             id: "requested".into(),
             name: "Requested".into(),
             workflow_id: "wf".into(),
@@ -1928,6 +2079,9 @@ fi
             kind: WatcherKind::ReviewRequested,
             repo_dir: dir.path().to_string_lossy().into_owned(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: true,
             check_interval_secs: 300,
             last_head_sha: None,
@@ -1991,6 +2145,7 @@ fi
         }
         let now = Utc::now();
         db.upsert_schedule(&Schedule {
+            approved_risks: Vec::new(),
             id: "capacity".into(),
             name: "Due".into(),
             workflow_id: wf.id,
@@ -2021,8 +2176,92 @@ fi
         );
     }
 
+    #[tokio::test]
+    async fn a_used_up_budget_holds_schedules_and_watchers_until_it_is_raised() {
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        let mut workflow = sample_workflow();
+        workflow.nodes[0].kind = crate::workflow::NodeKind::Agent;
+        db.upsert_workflow(&workflow).unwrap();
+        let now = Utc::now();
+        db.create_run("spent", &workflow.id, &HashMap::new())
+            .unwrap();
+        db.finish_run("spent", crate::db::RunStatus::Succeeded)
+            .unwrap();
+        db.connection()
+            .unwrap()
+            .execute(
+                "INSERT INTO node_results(run_id, node_id, status, structured_json, started_at)
+                 VALUES('spent', 'a', 'succeeded', ?1, ?2)",
+                [
+                    r#"{"agentUsage":{"adapter":"claude","reported_cost_usd":10}}"#,
+                    &now.to_rfc3339(),
+                ],
+            )
+            .unwrap();
+        db.set_setting(
+            crate::budget::SETTING,
+            r#"{"monthlyUsd":5,"holdAutomations":true}"#,
+        )
+        .unwrap();
+        db.upsert_schedule(&due_schedule("hourly", &workflow.id, now))
+            .unwrap();
+        let mut once = due_schedule("once", &workflow.id, now);
+        once.kind = ScheduleKind::OneTime { at: now };
+        db.upsert_schedule(&once).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let watcher: Watcher = serde_json::from_value(serde_json::json!({
+            "id": "files", "name": "Files", "workflowId": workflow.id, "kind": "folderChanged",
+            "repoDir": folder.path(), "enabled": true, "checkIntervalSecs": 300,
+        }))
+        .unwrap();
+        db.upsert_watcher(&watcher).unwrap();
+        let starter: Arc<dyn RunStarter> = Arc::new(Recorder {
+            inputs: Mutex::new(vec![]),
+            fail_number: None,
+        });
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let notes = scheduler.tick_once(&starter, now).await;
+        assert!(notes.is_empty(), "{notes:?}");
+        let saved = |id: &str| db.get_schedule(id).unwrap().unwrap();
+        let hourly = saved("hourly");
+        assert!(hourly.next_run_at.unwrap() > now);
+        assert_eq!(
+            hourly.last_status.as_deref(),
+            Some("blocked: the monthly AI budget is used up")
+        );
+        assert!(saved("once").last_status.unwrap().starts_with("deferred:"));
+        let watched = db.get_watcher("files").unwrap().unwrap();
+        assert!(watched.last_result.unwrap().starts_with("waiting:"));
+        assert!(db.list_notifications(10, false).unwrap().is_empty());
+
+        // A second look at a watcher, right before a start, sees it as well.
+        assert!(!scheduler.watcher_current(&watcher).unwrap());
+
+        // The single date still runs once the budget allows it, also when the
+        // computer slept for a week in between.
+        let later = now + chrono::Duration::days(7);
+        let slept = CheckWindow {
+            grace: chrono::Duration::minutes(15),
+            continuous: false,
+        };
+        scheduler
+            .tick_schedules(&starter, later, slept, &mut 1)
+            .await;
+        assert!(saved("once").enabled);
+        db.set_setting(crate::budget::SETTING, "").unwrap();
+        let notes = scheduler
+            .tick_schedules(&starter, later, slept, &mut 1)
+            .await;
+        assert!(
+            notes.iter().any(|note| note.contains("started")),
+            "{notes:?}"
+        );
+        assert!(saved("once").last_status.unwrap().starts_with("started"));
+    }
+
     fn due_schedule(id: &str, workflow_id: &str, slot: DateTime<Utc>) -> Schedule {
         Schedule {
+            approved_risks: Vec::new(),
             id: id.into(),
             name: "Due".into(),
             workflow_id: workflow_id.into(),
@@ -2357,6 +2596,7 @@ fi
         db.upsert_workflow(&sample_workflow()).expect("workflow");
         let now = Utc::now();
         db.upsert_schedule(&Schedule {
+            approved_risks: Vec::new(),
             id: "delete-me".into(),
             name: "Once".into(),
             workflow_id: sample_workflow().id,

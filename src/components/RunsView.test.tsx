@@ -1,12 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { __setMockBackendForTests, type Backend } from '../lib/backend';
+import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
 import { useAppStore } from '../store';
 import type { GroupedFinding } from '../lib/scheduler';
-import type { RunStatus, StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
-import { NODE_KIND_META } from '../lib/workflow';
+import type {
+  RunStatus,
+  StoredNodeResult,
+  StoredRun,
+  StoredWorkflow,
+  Workflow,
+} from '../lib/workflow';
+import { createEmptyWorkflow, NODE_KIND_META } from '../lib/workflow';
+import { runMatches } from '../lib/run-search';
 import { RunsView } from './RunsView';
 import { emptyUsageSummary } from '../lib/usage';
 
@@ -1418,8 +1425,9 @@ it('names a rejected approval as the step a run stopped at', async () => {
 
 async function renderRunWith(
   status: RunStatus,
-  rows: { nodeId: string; status: string }[],
+  rows: { nodeId: string; status: string; stdout?: string; stderr?: string }[],
   nodes: Workflow['nodes'],
+  extra: Partial<StoredRun> = {},
 ): Promise<void> {
   const backend = __setMockBackendForTests();
   const run: StoredRun = {
@@ -1428,14 +1436,15 @@ async function renderRunWith(
     status,
     startedAt: '2026-10-23T10:00:00.000Z',
     finishedAt: '2026-10-23T10:05:00.000Z',
+    ...extra,
   };
   const results: StoredNodeResult[] = rows.map((r, index) => ({
     id: index + 1,
     runId: run.id,
     nodeId: r.nodeId,
     status: r.status,
-    stdout: '',
-    stderr: '',
+    stdout: r.stdout ?? '',
+    stderr: r.stderr ?? '',
     startedAt: run.startedAt,
   }));
   vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
@@ -1467,6 +1476,98 @@ function node(
 ): Workflow['nodes'][number] {
   return { id, type, label: id, position: { x: 0, y: 0 }, config: {} };
 }
+
+it.each(['', '{"source":"private log"}'])(
+  'reports how each step ended for quiet or machine output (%s)',
+  async (stdout) => {
+    await renderRunWith(
+      'succeeded',
+      [
+        { nodeId: 'start', status: 'succeeded' },
+        { nodeId: 'test', status: 'failed' },
+        { nodeId: 'test', status: 'succeeded', stdout },
+        { nodeId: 'approval', status: 'approved' },
+        { nodeId: 'skip', status: 'skipped' },
+        { nodeId: 'end', status: 'succeeded' },
+      ],
+      [
+        node('start', 'start'),
+        { ...node('test', 'command'), label: 'Build | [check](https://example.org)' },
+        node('approval', 'approval'),
+        node('skip', 'command'),
+        node('end', 'end'),
+      ],
+    );
+    const report = within(await screen.findByRole('region', { name: 'Run report' }));
+    const table = report.getByRole('table');
+    expect(table).toHaveTextContent('Build | [check](https://example.org)');
+    expect(table).toHaveTextContent('approved');
+    expect(table).toHaveTextContent('skipped');
+    expect(table).not.toHaveTextContent('failed');
+    expect(within(table).queryByRole('link')).toBeNull();
+    expect(report.queryByText(/private log/)).toBeNull();
+    const user = userEvent.setup();
+    const saved = vi.spyOn(getBackend(), 'saveTextAs').mockResolvedValue(null);
+    await user.click(report.getByRole('button', { name: 'Save as .md…' }));
+    expect(saved.mock.calls[0]?.[0]).toBe('W-report.md');
+    expect(saved.mock.calls[0]?.[1]).toContain('| `approval` | approved |');
+    expect(saved.mock.calls[0]?.[1]).toContain(stdout);
+    await user.click(report.getByRole('button', { name: 'Open full report' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('approved');
+    expect(dialog.textContent).toContain(stdout);
+  },
+);
+
+it('keeps the last text a step wrote below the outcomes of a quiet ending', async () => {
+  await renderRunWith(
+    'succeeded',
+    [
+      { nodeId: 'write', status: 'succeeded', stdout: 'The brief is ready.' },
+      { nodeId: 'send', status: 'succeeded' },
+    ],
+    [node('start', 'start'), node('write', 'agent'), node('send', 'command')],
+  );
+  const report = await screen.findByRole('region', { name: 'Run report' });
+  expect(within(report).getByRole('table')).toHaveTextContent('send');
+  expect(report).toHaveTextContent('Last text output, from step 1 · write');
+  expect(report).toHaveTextContent('The brief is ready.');
+});
+
+it('marks a dry run wherever its report is shown, saved or shared', async () => {
+  await renderRunWith(
+    'succeeded',
+    [{ nodeId: 'write', status: 'succeeded', stdout: 'Published the release.' }],
+    [node('start', 'start'), node('write', 'agent'), node('end', 'end')],
+    { execution: { options: { dryRun: true } } },
+  );
+  const note = 'Dry run. These results are simulated.';
+  const report = within(await screen.findByRole('region', { name: 'Run report' }));
+  expect(report.getByText(note)).toBeVisible();
+  const user = userEvent.setup();
+  const saved = vi.spyOn(getBackend(), 'saveTextAs').mockResolvedValue(null);
+  await user.click(report.getByRole('button', { name: 'Save as .md…' }));
+  expect(saved.mock.calls[0]?.[1]).toBe(`**${note}**\n\nPublished the release.`);
+  await user.click(report.getByRole('button', { name: 'Open full report' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent(note);
+  await user.click(screen.getByRole('button', { name: 'Close report' }));
+  await user.click(report.getByRole('button', { name: 'Share report link' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent(note);
+});
+
+it('shows the log of a test runner that writes to stderr', async () => {
+  await renderRunWith(
+    'failed',
+    [{ nodeId: 'test', status: 'failed', stderr: 'Tests: 1 failed, 2 total' }],
+    [node('start', 'start'), node('test', 'command'), node('end', 'end')],
+  );
+  const report = within(await screen.findByRole('region', { name: 'Run report' }));
+  expect(report.getByText(/1 failed, 2 total/)).toBeVisible();
+  // A link holds what the step printed to stdout, and that is nothing.
+  expect(report.queryByRole('button', { name: 'Share report link' })).toBeNull();
+  await userEvent.setup().click(report.getByRole('button', { name: 'Open full report' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('test · stderr');
+});
 
 it('calls a step stopped by a cancel cancelled, not failed', async () => {
   await renderRunWith(
@@ -1836,11 +1937,18 @@ it('reads a paused run as still going and its approval prompt as a prompt', asyn
   expect(rowsInList[0]).toHaveTextContent('so far');
   expect(rowsInList[0]).not.toHaveTextContent('took');
   expect(rowsInList[1]).toHaveTextContent('took 5m');
-  const message = await screen.findByText('Check the plan before tests run.');
-  expect(message.closest('[role="alert"]')).toBeNull();
+  // The question is next to the buttons and in its step.
+  const [question, ...message] = await screen.findAllByText(
+    'Check the plan before tests run.',
+  );
+  expect(question?.nextElementSibling).toBe(document.getElementById('run-actions'));
+  expect(message).toHaveLength(1);
+  expect(message[0]?.closest('[role="alert"]')).toBeNull();
+  expect(screen.getByRole('button', { name: /All runs/ })).toBeInTheDocument();
   // Once decided, the waiting row reads as history next to the decision.
   await userEvent.setup().click(rowsInList[1]!);
   const steps = await screen.findByRole('list', { name: 'Steps' });
+  expect(document.querySelector('.approval-question')).toBeNull();
   const stepCards = (): HTMLElement[] =>
     within(steps)
       .getAllByRole('listitem')
@@ -1911,7 +2019,11 @@ it('shows a run started in the background while nothing else runs', async () => 
 
 it('titles a run of a deleted workflow with the name saved in the run', async () => {
   const backend = __setMockBackendForTests();
-  const run = { ...liveRun('orphan', 'succeeded'), workflowId: 'wf-gone' };
+  const run = {
+    ...liveRun('orphan', 'succeeded'),
+    workflowId: 'wf-gone',
+    execution: { options: {}, file: { name: 'Nightly checks', path: '/r/nightly.json' } },
+  };
   const other = { ...liveRun('orphan-2', 'failed'), workflowId: 'wf-gone' };
   vi.spyOn(backend, 'listRuns').mockResolvedValue([run, other]);
   vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
@@ -1938,6 +2050,7 @@ it('titles a run of a deleted workflow with the name saved in the run', async ()
   await waitFor(() => expect(screen.queryByText('wf-gone')).toBeNull());
   // The header and both list rows.
   expect(screen.getAllByText('Nightly checks')).toHaveLength(3);
+  expect(screen.getByText('/r/nightly.json')).toBeVisible();
 });
 
 async function renderRun(
@@ -2370,5 +2483,214 @@ it('invites a pick when no run is open and opens the latest one', async () => {
     .click(within(details).getByRole('button', { name: 'Open the latest run' }));
   await waitFor(() => {
     expect(useAppStore.getState().activeRunId).toBe('newest');
+  });
+});
+
+it('finds older runs, opens them and falls back to the recent ones', async () => {
+  const backend = __setMockBackendForTests();
+  const run = (id: string, workflowId: string, minutes: number): StoredRun => ({
+    id,
+    workflowId,
+    status: 'succeeded',
+    startedAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+    inputs: { ticket: id === 'older' ? 'ABC-9' : 'none' },
+  });
+  const all = [
+    ...Array.from({ length: 150 }, (_, i) => run(`run-${String(i)}`, 'wf-a', i)),
+    run('older', 'wf-b', 5000),
+  ];
+  const workflows = [
+    { ...createEmptyWorkflow('Daily digest'), id: 'wf-a' },
+    { ...createEmptyWorkflow('Ticket plan'), id: 'wf-b' },
+  ].map((w) => ({
+    id: w.id,
+    name: w.name,
+    definition: w,
+    createdAt: '',
+    updatedAt: '',
+  }));
+  vi.spyOn(backend, 'listRuns').mockImplementation((limit = 50) =>
+    Promise.resolve(all.slice(0, limit)),
+  );
+  vi.spyOn(backend, 'getRun').mockImplementation((id) =>
+    Promise.resolve(all.find((r) => r.id === id) ?? null),
+  );
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  const search = vi
+    .spyOn(backend, 'searchRuns')
+    .mockImplementation((filter) =>
+      Promise.resolve(
+        all
+          .filter((r) =>
+            runMatches(r, filter, [workflows.find((w) => w.id === r.workflowId)?.name]),
+          )
+          .slice(0, filter.limit),
+      ),
+    );
+  useAppStore.setState({
+    runs: all.slice(0, 100),
+    activeRunId: null,
+    runResults: {},
+    workflows,
+    profiles: [],
+  });
+  render(<RunsView />);
+  const user = userEvent.setup();
+  const history = screen.getByRole('region', { name: 'Run history' });
+  const titles = (): number => history.querySelectorAll('.run-row').length;
+  expect(titles()).toBe(100);
+  expect(search).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+  await waitFor(() => {
+    expect(titles()).toBe(151);
+  });
+  expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
+
+  const box = screen.getByRole('searchbox', { name: 'Search runs' });
+  await user.type(box, 'abc-9 ticket');
+  await waitFor(() => {
+    expect(titles()).toBe(1);
+  });
+  await user.click(within(history).getByRole('button', { name: /^Ticket plan/ }));
+  await waitFor(() => {
+    expect(useAppStore.getState().activeRunId).toBe('older');
+  });
+  expect(box).toHaveValue('abc-9 ticket');
+
+  await user.clear(box);
+  await user.type(box, 'nothing like this');
+  expect(await screen.findByText('No runs match.')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(box).toHaveValue('');
+
+  // An older app on the paired computer does not know the search.
+  search.mockRejectedValue(new Error('Unknown operation.'));
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Workflow' }), 'wf-b');
+  expect(await screen.findByText(/Only recent runs were searched/)).toBeInTheDocument();
+  expect(titles()).toBe(1);
+}, 20_000);
+
+it('keeps opening an older run while updates arrive', async () => {
+  const backend = __setMockBackendForTests();
+  const run = (id: string, status: StoredRun['status']): StoredRun => ({
+    id,
+    workflowId: 'wf',
+    status,
+    startedAt: new Date().toISOString(),
+  });
+  const waiting = run('waiting', 'paused');
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([waiting]);
+  const search = vi
+    .spyOn(backend, 'searchRuns')
+    .mockResolvedValue([run('older', 'failed')]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  const results = vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  let answer: (run: StoredRun) => void = () => {};
+  vi.spyOn(backend, 'getRun').mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  useAppStore.setState({
+    runs: [waiting],
+    activeRunId: 'waiting',
+    runResults: {},
+    workflows: [],
+    profiles: [],
+  });
+  render(<RunsView />);
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'failed');
+  const history = screen.getByRole('region', { name: 'Run history' });
+  await user.click(await within(history).findByRole('button', { name: /failed/ }));
+  results.mockClear();
+  // The next update comes before the older run has loaded.
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+  expect(results).not.toHaveBeenCalled();
+  answer(run('older', 'failed'));
+  await waitFor(() => expect(useAppStore.getState().activeRunId).toBe('older'));
+});
+
+it('updates unfinished runs outside the recent list and names a deleted workflow', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const backend = __setMockBackendForTests();
+    const older: StoredRun = {
+      id: 'older',
+      workflowId: 'wf-a',
+      status: 'paused',
+      startedAt: new Date(0).toISOString(),
+    };
+    const recent: StoredRun = {
+      ...older,
+      id: 'recent',
+      workflowId: 'wf-b',
+      status: 'cancelled',
+    };
+    vi.spyOn(backend, 'listRuns').mockResolvedValue([recent]);
+    const search = vi.spyOn(backend, 'searchRuns').mockResolvedValue([older]);
+    const workflow = (id: string, name: string): StoredWorkflow => ({
+      id,
+      name,
+      definition: { ...createEmptyWorkflow(name), id },
+      createdAt: '',
+      updatedAt: '',
+    });
+    const [a, b] = [workflow('wf-a', 'Daily digest'), workflow('wf-b', 'Ticket plan')];
+    useAppStore.setState({
+      runs: [recent],
+      activeRunId: null,
+      runResults: {},
+      workflows: [a, b],
+      profiles: [],
+    });
+    render(<RunsView />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const box = screen.getByRole('combobox', { name: 'Workflow' });
+    await user.selectOptions(box, 'wf-a');
+    const history = screen.getByRole('region', { name: 'Run history' });
+    await waitFor(() => expect(history).toHaveTextContent('paused'));
+    search.mockResolvedValue([{ ...older, status: 'succeeded' }]);
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    await waitFor(() => expect(history).toHaveTextContent('succeeded'));
+    const calls = search.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(search).toHaveBeenCalledTimes(calls);
+
+    act(() => useAppStore.setState({ workflows: [b] }));
+    expect(box).toHaveDisplayValue('Deleted workflow');
+    await user.selectOptions(box, '');
+    expect(screen.queryByRole('combobox', { name: 'Workflow' })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('returns from a run to the list, which a phone shows one at a time', async () => {
+  const backend = __setMockBackendForTests();
+  const run = liveRun('only', 'succeeded');
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: 'only',
+    runResults: { only: [] },
+    workflows: [],
+    profiles: [],
+  });
+  const { container } = render(<RunsView />);
+  expect(container.querySelector('.runs-view')).toHaveClass('one-run');
+  // The row that opened it is gone on a phone. Keep the keyboard on the page.
+  expect(screen.getByRole('region', { name: 'Run details' })).toHaveFocus();
+  await userEvent.setup().click(screen.getByRole('button', { name: /All runs/ }));
+  expect(container.querySelector('.runs-view')).not.toHaveClass('one-run');
+  await waitFor(() => {
+    expect(screen.getByRole('region', { name: 'Run history' })).toHaveFocus();
   });
 });

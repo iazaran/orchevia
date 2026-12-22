@@ -82,3 +82,11 @@ it('renders six heading levels, multiline list bodies and adjacent paragraphs sa
   expect(html).toContain('</ul>\n<p>End</p>');
   expect(html).not.toContain('<img');
 });
+
+it('keeps a wide table with short rows about as large as its text', () => {
+  const columns = 100;
+  const wide = '|' + 'a|'.repeat(columns) + '\n|' + '---|'.repeat(columns) + '\n';
+  const html = renderMarkdown(wide + '|x|\n'.repeat(500));
+  expect(html.match(/<t[dh][ >]/g)?.length).toBe(columns + 1000);
+  expect(html).toContain('<td colspan="99"></td>');
+});

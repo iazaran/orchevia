@@ -66,7 +66,7 @@ pub enum PauseReason {
 }
 
 /// Events the engine/scheduler can raise.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum NotifyEvent {
     ApprovalNeeded {
         run_id: String,
@@ -93,6 +93,14 @@ pub enum NotifyEvent {
         watcher: String,
         detail: String,
     },
+    /// The monthly budget for AI steps is nearly or fully used.
+    Budget {
+        reached: bool,
+        spent_usd: f64,
+        monthly_usd: f64,
+        /// Schedules and watchers wait now.
+        holds: bool,
+    },
 }
 
 /// Decide whether an event notifies under the user's prefs. Pure and tested.
@@ -104,6 +112,8 @@ pub fn should_notify(prefs: &NotificationPrefs, event: &NotifyEvent) -> bool {
         NotifyEvent::WorkflowSucceeded { .. } => false,
         NotifyEvent::ActionableFindings { .. } => prefs.on_actionable_findings,
         NotifyEvent::FeedbackNeedsAction { .. } => prefs.on_feedback_needs_action,
+        // Setting a budget asks for it.
+        NotifyEvent::Budget { .. } => true,
     }
 }
 
@@ -171,12 +181,35 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
             format!("Watcher '{watcher}': {detail}"),
             None,
         ),
+        NotifyEvent::Budget {
+            reached,
+            spent_usd,
+            monthly_usd,
+            holds,
+        } => (
+            if *reached {
+                "Monthly AI budget used up"
+            } else {
+                "Monthly AI budget almost used up"
+            }
+            .to_string(),
+            format!(
+                "AI steps cost USD {spent_usd:.2} of your USD {monthly_usd:.2} budget this month.{}",
+                match (reached, holds) {
+                    (true, true) => " Schedules and watchers with AI steps wait until next month or a higher budget. You can still start workflows yourself.",
+                    (true, false) => " Workflows keep running.",
+                    _ => "",
+                }
+            ),
+            None,
+        ),
     }
 }
 
 /// Best-effort OS dispatch. Never fails the caller: returns false when no
 /// supported notifier exists. No new dependencies: `notify-send` (Linux) or
-/// `osascript` (macOS) with argv, short timeout.
+/// `osascript` (macOS) with argv, short timeout. Windows shows notifications
+/// only for apps in the Start menu, where the installer puts Orchevia.
 pub fn dispatch_os(title: &str, body: &str) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -202,11 +235,55 @@ pub fn dispatch_os(title: &str, body: &str) -> bool {
             .map(|o| o.status.success())
             .unwrap_or(false)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        toast(title, body).unwrap_or(false)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = (title, body);
         false
     }
+}
+
+/// Show a Windows notification. `false` when they are off for Orchevia.
+#[cfg(windows)]
+fn toast(title: &str, body: &str) -> windows::core::Result<bool> {
+    use windows::core::HSTRING;
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{
+        NotificationSetting, ToastNotification, ToastNotificationManager,
+    };
+    /// The name of the app in the Start menu: the identifier in
+    /// `tauri.conf.json`.
+    const APP: &str = "dev.orchevia.app";
+    let content = XmlDocument::new()?;
+    content.LoadXml(&HSTRING::from(toast_content(title, body)))?;
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP))?;
+    if notifier.Setting()? != NotificationSetting::Enabled {
+        return Ok(false);
+    }
+    notifier.Show(&ToastNotification::CreateToastNotification(&content)?)?;
+    Ok(true)
+}
+
+/// Title and text as Windows reads them, from any text of a run.
+#[cfg(any(windows, test))]
+fn toast_content(title: &str, body: &str) -> String {
+    let plain = |text: &str| -> String {
+        text.chars()
+            .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+            .filter(|c| !matches!(c, '\u{fffe}' | '\u{ffff}'))
+            .collect::<String>()
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        plain(title),
+        plain(body)
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -214,8 +291,52 @@ fn applescript_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Check prefs, persist to the Notification Center, and best-effort dispatch
-/// to the OS (only when the user enabled system notifications in settings).
+/// An event on its way out of this computer, to services the person added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outgoing {
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    pub run_id: Option<String>,
+}
+
+type Forwarder = Box<dyn Fn(Outgoing) + Send + Sync>;
+static FORWARDER: std::sync::OnceLock<Forwarder> = std::sync::OnceLock::new();
+
+/// The app sends events on, because only it has a network client and the
+/// credential store. It must return at once. Only the first call counts.
+pub fn set_forwarder(forward: impl Fn(Outgoing) + Send + Sync + 'static) {
+    let _ = FORWARDER.set(Box::new(forward));
+}
+
+/// Tell the person outside the app: as a system notification when they turned
+/// those on, and through the services they added. Blocks for a moment.
+pub fn announce(
+    db: &crate::db::SqliteDb,
+    kind: &str,
+    title: &str,
+    body: &str,
+    run_id: Option<&str>,
+) {
+    if let Some(forward) = FORWARDER.get() {
+        forward(Outgoing {
+            kind: kind.to_string(),
+            title: title.to_string(),
+            body: body.to_string(),
+            run_id: run_id.map(str::to_string),
+        });
+    }
+    let os_enabled = db
+        .get_setting("notifications.os")
+        .ok()
+        .flatten()
+        .is_some_and(|v| v == "1");
+    if os_enabled {
+        dispatch_os(title, body);
+    }
+}
+
+/// Check prefs, persist to the Notification Center and announce the event.
 /// Never fails the caller; never used in unit tests with OS dispatch on.
 pub fn emit_event(db: &crate::db::SqliteDb, event: &NotifyEvent) {
     let prefs = db.get_notification_prefs().unwrap_or_default();
@@ -223,16 +344,9 @@ pub fn emit_event(db: &crate::db::SqliteDb, event: &NotifyEvent) {
         return;
     }
     let (title, body, run_id) = render_event(event);
-    let _ = db.push_notification(&kind_label(event), &title, &body, run_id.as_deref());
-    let os_enabled = db
-        .get_setting("notifications.os")
-        .ok()
-        .flatten()
-        .map(|v| v == "1")
-        .unwrap_or(false);
-    if os_enabled {
-        dispatch_os(&title, &body);
-    }
+    let kind = kind_label(event);
+    let _ = db.push_notification(&kind, &title, &body, run_id.as_deref());
+    announce(db, &kind, &title, &body, run_id.as_deref());
 }
 
 fn kind_label(event: &NotifyEvent) -> String {
@@ -242,12 +356,29 @@ fn kind_label(event: &NotifyEvent) -> String {
         NotifyEvent::WorkflowSucceeded { .. } => "success".to_string(),
         NotifyEvent::ActionableFindings { .. } => "findings".to_string(),
         NotifyEvent::FeedbackNeedsAction { .. } => "feedback".to_string(),
+        NotifyEvent::Budget { .. } => "budget".to_string(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_text_fits_in_a_windows_notification() {
+        assert_eq!(
+            toast_content("A & B", "1 < 2\u{1b}[0m\n> \"x\""),
+            "<toast><visual><binding template=\"ToastGeneric\"><text>A &amp; B</text>\
+             <text>1 &lt; 2[0m\n&gt; \"x\"</text></binding></visual></toast>"
+        );
+    }
+
+    /// Without an entry in the Start menu, Windows shows nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_that_is_not_installed_shows_no_notification() {
+        assert!(!toast("Title", "Text").unwrap_or(false));
+    }
 
     #[test]
     fn routine_success_does_not_notify_by_default() {

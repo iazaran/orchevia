@@ -19,14 +19,55 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.0.2',
+  version: '1.1.0',
   items: [
     {
-      id: 'compact-workflows',
+      id: 'approve-on-phone',
+      icon: 'inbox',
+      title: 'Approve from your phone',
+      text: 'Pair a phone with a QR code in Connected devices. It gets an alert when a run needs you, and you decide what it may do.',
+      action: { label: 'Open Settings', view: 'settings' },
+    },
+    {
+      id: 'connected-drafts',
+      icon: 'sparkle',
+      title: 'Drafts that know your setup',
+      text: 'A new draft uses the apps, workflows and AI helpers you already have, and has chosen the ones that clearly fit.',
+      action: { label: 'Draft a workflow', view: 'home' },
+    },
+    {
+      id: 'run-a-workflow',
       icon: 'workflows',
-      title: 'Find a step in a long workflow',
-      text: 'In a narrow window or on your phone, open Steps to jump to any part of the graph. Select a step on the graph to see its details.',
+      title: 'Workflows that run workflows',
+      text: 'Add the step Run a workflow, once or for each item of a list. Each ticket can have its own Git worktree.',
       action: { label: 'Open Workflows', view: 'workflows' },
+    },
+    {
+      id: 'workflow-history',
+      icon: 'history',
+      title: 'Undo, history and backups',
+      text: 'Undo any change, restore an earlier version of a workflow, or save everything to one backup file.',
+      action: { label: 'Open Workflows', view: 'workflows' },
+    },
+    {
+      id: 'more-triggers',
+      icon: 'automations',
+      title: 'More ways to start and be told',
+      text: 'Start when checks fail, an issue is opened or a file arrives. Get alerts in Slack, Discord, Teams, ntfy or email.',
+      action: { label: 'Open Automations', view: 'automations' },
+    },
+    {
+      id: 'more-tools',
+      icon: 'plug',
+      title: '17 more apps and five more AI tools',
+      text: 'HubSpot, Asana, Box, n8n, Home Assistant and others are ready to set up, with the current AI models.',
+      action: { label: 'Open Apps', view: 'apps' },
+    },
+    {
+      id: 'windows',
+      icon: 'terminal',
+      title: 'A preview for Windows 11',
+      text: 'Orchevia now also has an installer for Windows. It is a first version, so tell us what does not work.',
     },
   ],
 };

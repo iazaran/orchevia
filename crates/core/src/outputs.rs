@@ -69,10 +69,10 @@ const SCRATCH_EXTENSIONS: &[&str] = &[
 /// Files the system writes on its own (compared in lower case).
 const SYSTEM_FILES: &[&str] = &["thumbs.db", "desktop.ini"];
 /// How deep below a run folder files are looked for.
-const MAX_DEPTH: usize = 8;
+pub(crate) const MAX_DEPTH: usize = 8;
 /// Entries visited in each run folder, so a home-folder repository stays
 /// quick and one large folder cannot hide the others.
-const MAX_VISITED: usize = 50_000;
+pub(crate) const MAX_VISITED: usize = 50_000;
 /// Maximum number of verified outputs, newest first.
 const MAX_FILES: usize = 300;
 /// Text shown in a preview.
@@ -220,7 +220,7 @@ fn hidden(name: &std::ffi::OsStr) -> bool {
     name.to_string_lossy().starts_with('.')
 }
 
-fn skipped_dir(name: &std::ffi::OsStr) -> bool {
+pub(crate) fn skipped_dir(name: &std::ffi::OsStr) -> bool {
     hidden(name)
         || SKIPPED_DIRS
             .iter()
@@ -365,7 +365,23 @@ fn requested_paths(prompt: &str) -> Vec<String> {
     paths
 }
 
+/// The name without what only Windows has: a drive, and `\` between folders.
+fn without_drive(name: &str) -> std::borrow::Cow<'_, str> {
+    if !cfg!(windows) {
+        return name.into();
+    }
+    let drive = |(drive, _): &(&str, &str)| {
+        drive.len() == 1 && drive.bytes().all(|b| b.is_ascii_alphabetic())
+    };
+    let path = name.split_once(':').filter(drive);
+    path.map_or(name, |(_, path)| path)
+        .replace('\\', "/")
+        .into()
+}
+
 fn file_token(name: &str) -> bool {
+    let name = without_drive(name);
+    let name = name.as_ref();
     let ext = extension(Path::new(name));
     !ext.is_empty()
         && ext.len() <= 16
@@ -379,7 +395,7 @@ fn declared_path(name: &str) -> bool {
     file_token(name)
         || (!name.is_empty()
             && name.len() <= 1024
-            && name
+            && without_drive(name)
                 .chars()
                 .all(|c| c.is_alphanumeric() || "/._-".contains(c)))
 }
@@ -543,10 +559,71 @@ fn output_paths(
 
 /// Never walk a bare repository, including one with no .git suffix, even
 /// when a step's own directory is inside it.
-fn git_storage(path: &Path) -> bool {
+pub(crate) fn git_storage(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().ends_with(".git"))
         || (path.join("HEAD").is_file() && path.join("objects").is_dir())
+}
+
+/// Whether nothing on the way from `folder` to `path` is a file or a folder
+/// that Windows hides. Names that start with a dot are [`listed`]'s part.
+fn shown(folder: &Path, path: &Path) -> bool {
+    !path
+        .ancestors()
+        .take_while(|above| *above != folder)
+        .any(crate::paths::is_hidden_by_system)
+}
+
+/// The place in the step folder that a step named as its result, or `None`
+/// for one outside. `folder` is what the step was given, `canonical` where it is.
+fn named_result(folder: &Path, canonical: &Path, name: &str) -> Option<PathBuf> {
+    let path = crate::paths::from_output(name);
+    // `COM1` is a device in every folder.
+    if crate::paths::names_a_device(&path) {
+        return None;
+    }
+    let rel = if crate::paths::is_relative(&path) {
+        &path
+    } else {
+        path.strip_prefix(folder)
+            .or_else(|_| path.strip_prefix(canonical))
+            .ok()
+            .or_else(|| below_other_spelling(&path, folder, canonical))?
+    };
+    let path = listed(rel).then(|| spelled(canonical.join(rel)))?;
+    // `CARGO.LOCK` is the `Cargo.lock` on the disk.
+    path.strip_prefix(canonical)
+        .is_ok_and(listed)
+        .then_some(path)
+}
+
+/// Windows accepts several spellings of the step folder, and only a look at the
+/// disk tells. The path comes from a program, so another computer is never asked
+/// about it, except the one that has the step folder.
+fn below_other_spelling<'a>(path: &'a Path, folder: &Path, canonical: &Path) -> Option<&'a Path> {
+    let root = |path: &Path| {
+        let first = path.components().next();
+        first.map(|part| part.as_os_str().to_string_lossy().replace('/', "\\"))
+    };
+    let here = |known: &Path| matches!((root(path), root(known)), (Some(a), Some(b)) if a.eq_ignore_ascii_case(&b));
+    let elsewhere = crate::paths::is_elsewhere(&path.to_string_lossy());
+    if !cfg!(windows) || (elsewhere && !here(folder) && !here(canonical)) {
+        return None;
+    }
+    let mut above = path.ancestors().skip(1);
+    let same = above.find(|above| crate::paths::real(above).is_ok_and(|real| real == canonical))?;
+    path.strip_prefix(same).ok()
+}
+
+/// The path with its names as they are on the disk: Windows finds `Report.pdf`
+/// also as `report.pdf`. A link keeps its own name, and is refused later.
+fn spelled(path: PathBuf) -> PathBuf {
+    let plain = |path: &Path| crate::paths::with_slashes(path).to_lowercase();
+    let real = || crate::paths::real(&path).ok();
+    let found = cfg!(windows).then(real).flatten();
+    found
+        .filter(|real| plain(real) == plain(&path))
+        .unwrap_or(path)
 }
 
 /// Only a run-specific subtree can contribute unnamed files. Never walk
@@ -559,8 +636,8 @@ fn owned_paths(folder: &Path, run_id: &str, candidates: &mut BTreeSet<PathBuf>) 
     {
         return false;
     }
-    let owned = folder.join("outputs").join(run_id);
-    if std::fs::canonicalize(&owned).as_ref().ok() != Some(&owned) {
+    let owned = spelled(folder.join("outputs").join(run_id));
+    if crate::paths::real(&owned).as_ref().ok() != Some(&owned) || !shown(folder, &owned) {
         return false;
     }
     let mut stack = vec![(owned, 0)];
@@ -580,6 +657,9 @@ fn owned_paths(folder: &Path, run_id: &str, candidates: &mut BTreeSet<PathBuf>) 
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
+            if crate::paths::is_hidden_by_system(&entry.path()) {
+                continue;
+            }
             if kind.is_dir() && depth + 1 < MAX_DEPTH && !skipped_dir(&entry.file_name()) {
                 stack.push((entry.path(), depth + 1));
             } else if kind.is_file() && listed(Path::new(&entry.file_name())) {
@@ -610,7 +690,9 @@ fn outermost(mut folders: Vec<PathBuf>) -> Vec<PathBuf> {
     folders
 }
 
-/// A file's status change time (Unix), when the system reports one.
+/// A file's status change time (Unix), when the system reports one. On Windows
+/// the time it was made: a copy there is a new file that may keep the older
+/// modification time.
 fn status_changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
     #[cfg(unix)]
     {
@@ -623,18 +705,37 @@ fn status_changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
     }
     #[cfg(not(unix))]
     {
-        let _ = meta;
-        None
+        meta.created().ok()
     }
 }
 
 /// Whether a file changed in `[since, until]`: its modification time, or its
 /// status change time, falls inside. The status time catches a copy that
 /// kept an older modification time (`cp -p`, `tar`, `curl -R`); either time
-/// alone suffices, so renaming or opening a file later never hides it.
+/// alone suffices, so renaming or opening a file later never hides it. On
+/// Windows the second time is the one it was made, which also stays when
+/// somebody edits the file after the run: then its content is not the run's.
 fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<SystemTime>) -> bool {
-    let inside = |at: SystemTime| at >= since && until.is_none_or(|end| at <= end);
-    meta.modified().is_ok_and(inside) || status_changed_at(meta).is_some_and(inside)
+    if cfg!(windows) && replaced_later(meta, until) {
+        return false;
+    }
+    change_times(meta)
+        .into_iter()
+        .flatten()
+        .any(|at| at >= since && until.is_none_or(|end| at <= end))
+}
+
+/// Whether the file has another content since the run ended. On Windows also a
+/// copy that kept an older modification time: it was made later.
+fn replaced_later(meta: &std::fs::Metadata, until: Option<SystemTime>) -> bool {
+    let [modified, made] = change_times(meta);
+    let later = |at: Option<SystemTime>| at.zip(until).is_some_and(|(at, end)| at > end);
+    later(modified) || (cfg!(windows) && later(made))
+}
+
+/// The two times [`changed_within`] looks at: modified and status changed.
+pub(crate) fn change_times(meta: &std::fs::Metadata) -> [Option<SystemTime>; 2] {
+    [meta.modified().ok(), status_changed_at(meta)]
 }
 
 /// An attempt's recorded folder wins. Older runs have the workflow snapshot,
@@ -676,9 +777,24 @@ fn step_folder(
         .or_else(|| workspace.map(Path::to_path_buf))
 }
 
-/// The same verified list gates the gallery, preview, open, reveal and save.
+/// A run's outputs, with what a search for its other changes needs.
+struct Collected {
+    outputs: RunFiles,
+    /// Every output found, also those over the listing cap.
+    known: BTreeSet<PathBuf>,
+    inputs: BTreeSet<PathBuf>,
+    /// The canonical folders that steps worked in, nested ones included.
+    steps: Vec<PathBuf>,
+    since: SystemTime,
+    until: Option<SystemTime>,
+}
+
 /// Resolve named results directly, so unrelated files never use its budget.
 pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
+    Ok(collect(db, run_id)?.outputs)
+}
+
+fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
     let run = db
         .get_run(run_id)
         .map_err(|e| e.to_string())?
@@ -692,14 +808,27 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "Run not found.".to_string())?,
     };
+    let worktree = run.execution.worktree.as_ref();
+    let workflow = crate::worktree::bind(&workflow, worktree);
+    // The files of a removed worktree are in Git; nothing there is missing.
+    let gone = worktree
+        .filter(|w| w.removed.is_some())
+        .map(|w| PathBuf::from(&w.path));
     // A Motif summary has no file tools. Its neutral cwd must never
     // become a search root, even if a title looks like an output marker.
     if crate::motif::enabled(&workflow) {
-        return Ok(RunFiles {
-            folders: vec![],
-            files: vec![],
-            truncated: false,
-            missing: vec![],
+        return Ok(Collected {
+            outputs: RunFiles {
+                folders: vec![],
+                files: vec![],
+                truncated: false,
+                missing: vec![],
+            },
+            known: BTreeSet::new(),
+            inputs: BTreeSet::new(),
+            steps: vec![],
+            since: SystemTime::UNIX_EPOCH,
+            until: None,
         });
     }
     let profiles = db.list_agent_profiles().unwrap_or_default();
@@ -722,6 +851,7 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
         }
     }
     let mut roots = BTreeSet::new();
+    let mut steps = BTreeSet::new();
     let mut requested = BTreeSet::new();
     let mut candidates = BTreeSet::new();
     let rows = db.list_node_results(run_id).map_err(|e| e.to_string())?;
@@ -755,12 +885,14 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
         if !folder.is_absolute() {
             continue;
         }
-        let canonical = std::fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
+        let canonical = crate::paths::real(&folder).unwrap_or_else(|_| folder.clone());
         // Recorded canonical folders must not silently follow a replacement link.
         if metadata.get("outputFolder").is_some() && canonical != folder {
             continue;
         }
-        if canonical.ancestors().any(git_storage) {
+        if canonical.ancestors().any(git_storage)
+            || gone.as_ref().is_some_and(|dir| canonical.starts_with(dir))
+        {
             continue;
         }
         // A workflow edited since a pre-snapshot run must never be able to
@@ -776,29 +908,23 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
                 candidates.extend(
                     creator_series(prompt, count)
                         .iter()
-                        .map(|name| canonical.join(name)),
+                        .map(|name| canonical.join(name))
+                        .filter(|path| shown(&canonical, path)),
                 );
             }
             output_paths(node, row, &metadata, &vars)
         } else {
             returned_paths(&row.stdout, &metadata, false)
         };
-        for path in paths {
-            let path = Path::new(&path);
-            let rel = if path.is_absolute() {
-                let Ok(rel) = path
-                    .strip_prefix(&folder)
-                    .or_else(|_| path.strip_prefix(&canonical))
-                else {
-                    continue;
-                };
-                rel
-            } else {
-                path
-            };
-            if listed(rel) {
-                requested.insert(canonical.join(rel));
-            }
+        for name in paths {
+            requested.extend(
+                named_result(&folder, &canonical, &name).filter(|path| shown(&canonical, path)),
+            );
+        }
+        // Without a copy of the workflow as it ran, its folder today may be
+        // another one: only a folder the step recorded is searched for changes.
+        if immutable || metadata.get("outputFolder").is_some() {
+            steps.insert(canonical.clone());
         }
         roots.insert(canonical);
     }
@@ -824,10 +950,11 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
         {
             if let Some(value) = run.inputs.get(&input.name) {
                 let input = folder.join(value);
-                inputs.insert(std::fs::canonicalize(&input).unwrap_or(input));
+                inputs.insert(crate::paths::real(&input).unwrap_or(input));
             }
         }
     }
+    let steps: Vec<PathBuf> = steps.into_iter().collect();
     // Preserve paths relative to the repository in nested step folders.
     // It is a display root only and cannot contribute additional files.
     if let Some(repo) = workflow
@@ -835,7 +962,7 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
         .as_ref()
         .and_then(|d| d.repo_dir.as_deref())
         .filter(|dir| Path::new(dir).is_absolute())
-        .and_then(|dir| std::fs::canonicalize(dir).ok())
+        .and_then(|dir| crate::paths::real(dir).ok())
         .filter(|dir| roots.iter().any(|root| root.starts_with(dir)))
     {
         roots.insert(repo);
@@ -871,18 +998,19 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
         let meta = std::fs::symlink_metadata(&path).ok();
         // A new run or the user may have replaced a deliverable since this
         // run ended. It no longer belongs here and was not a failed delivery.
-        if let (Some(end), Some(m)) = (until, meta.as_ref()) {
-            if m.is_file() && m.modified().is_ok_and(|time| time > end) {
-                continue;
-            }
+        if meta
+            .as_ref()
+            .is_some_and(|m| m.is_file() && replaced_later(m, until))
+        {
+            continue;
         }
         let meta = meta.filter(|m| m.is_file() && changed_within(m, since, until));
         let Some((meta, modified)) = meta
             .and_then(|m| m.modified().ok().map(|modified| (m, modified)))
-            .filter(|_| std::fs::canonicalize(&path).is_ok_and(|real| real == path))
+            .filter(|_| crate::paths::real(&path).is_ok_and(|real| real == path))
         else {
             if finished && requested.contains(&path) && missing.len() < MAX_FILES {
-                missing.push(rel.to_string_lossy().into_owned());
+                missing.push(crate::paths::with_slashes(rel));
             }
             continue;
         };
@@ -890,10 +1018,155 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
             kind: kind_of(&path),
             path: path.to_string_lossy().into_owned(),
             folder: folder.to_string_lossy().into_owned(),
-            rel_path: rel.to_string_lossy().into_owned(),
+            rel_path: crate::paths::with_slashes(rel),
             size: meta.len(),
             modified_at: DateTime::<Utc>::from(modified),
         });
+    }
+    files.sort_by(|a, b| {
+        b.modified_at
+            .cmp(&a.modified_at)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    let known = files.iter().map(|f| PathBuf::from(&f.path)).collect();
+    truncated |= files.len() > MAX_FILES;
+    files.truncate(MAX_FILES);
+    Ok(Collected {
+        outputs: RunFiles {
+            folders: folders
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect(),
+            files,
+            truncated,
+            missing,
+        },
+        known,
+        inputs,
+        steps,
+        since,
+        until,
+    })
+}
+
+/// Text formats that are reports rather than logs or code.
+const REPORT_EXTENSIONS: &[&str] = &["csv", "tsv", "txt", "html", "htm", "srt", "vtt"];
+
+/// Whether Git's view of a file keeps it in the other changes. New or changed
+/// files stay. Files that match the last commit go: a checkout touches them
+/// all. Ignored documents, media and reports stay. Without an answer a file
+/// stays.
+fn kept_by_git(file: &RunFile, state: crate::git::FileState) -> bool {
+    use crate::git::FileState;
+    match state {
+        FileState::Changed | FileState::Unknown => true,
+        FileState::Unchanged => false,
+        FileState::Ignored => match file.kind {
+            RunFileKind::Text => {
+                REPORT_EXTENSIONS.contains(&extension(Path::new(&file.path)).as_str())
+            }
+            RunFileKind::Other => false,
+            _ => true,
+        },
+    }
+}
+
+/// Files that changed in the run's step folders while it worked and that no
+/// step named as a result. Read on demand only: this walks shared folders, and
+/// other programs can change files there too.
+pub fn list_changed_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
+    let run = collect(db, run_id)?;
+    let folders = outermost(run.steps.clone());
+    let mut files = Vec::new();
+    let mut truncated = false;
+    for folder in &folders {
+        // A file belongs to the innermost step folder that holds it. That
+        // folder's own `inputs/` and Git rules decide, so a worktree inside
+        // another checkout answers for itself.
+        let mut scopes: Vec<&PathBuf> =
+            run.steps.iter().filter(|s| s.starts_with(folder)).collect();
+        scopes.sort_by_key(|scope| std::cmp::Reverse(scope.components().count()));
+        let mut found: Vec<Vec<(PathBuf, RunFile)>> = scopes.iter().map(|_| vec![]).collect();
+        let mut visited = 0usize;
+        let mut stack = vec![(folder.clone(), 0usize)];
+        'walk: while let Some((dir, depth)) = stack.pop() {
+            if git_storage(&dir) {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                visited += 1;
+                if visited > MAX_VISITED {
+                    truncated = true;
+                    break 'walk;
+                }
+                // `file_type` does not follow links, so a link never leads
+                // outside the folder.
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                let path = entry.path();
+                if kind.is_dir() {
+                    // A step can work inside a folder that is otherwise skipped.
+                    if depth + 1 < MAX_DEPTH
+                        && (!(skipped_dir(&entry.file_name())
+                            || crate::paths::is_hidden_by_system(&path))
+                            || run.steps.iter().any(|step| step.starts_with(&path)))
+                    {
+                        stack.push((path, depth + 1));
+                    }
+                    continue;
+                }
+                if !kind.is_file() || run.known.contains(&path) || run.inputs.contains(&path) {
+                    continue;
+                }
+                let Some((group, scope)) = scopes
+                    .iter()
+                    .enumerate()
+                    .find(|(_, scope)| path.starts_with(scope))
+                else {
+                    continue;
+                };
+                if !path.strip_prefix(scope).is_ok_and(listed) || path.to_str().is_none() {
+                    continue;
+                }
+                let Some((meta, modified)) = entry
+                    .metadata()
+                    .ok()
+                    .filter(|m| changed_within(m, run.since, run.until) && shown(scope, &path))
+                    .and_then(|m| m.modified().ok().map(|at| (m, at)))
+                else {
+                    continue;
+                };
+                let rel = path.strip_prefix(folder).unwrap_or(&path);
+                let file = RunFile {
+                    kind: kind_of(&path),
+                    path: path.to_string_lossy().into_owned(),
+                    folder: folder.to_string_lossy().into_owned(),
+                    rel_path: crate::paths::with_slashes(rel),
+                    size: meta.len(),
+                    modified_at: DateTime::<Utc>::from(modified),
+                };
+                if let Some(group) = found.get_mut(group) {
+                    group.push((path, file));
+                }
+            }
+        }
+        // Git is asked only about what was found.
+        for (scope, group) in scopes.iter().zip(found) {
+            let (paths, group): (Vec<PathBuf>, Vec<RunFile>) = group.into_iter().unzip();
+            match crate::git::file_states(scope, &paths) {
+                Some(states) => files.extend(
+                    group
+                        .into_iter()
+                        .zip(states)
+                        .filter_map(|(file, state)| kept_by_git(&file, state).then_some(file)),
+                ),
+                None => files.extend(group),
+            }
+        }
     }
     files.sort_by(|a, b| {
         b.modified_at
@@ -909,76 +1182,48 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
             .collect(),
         files,
         truncated,
-        missing,
+        missing: vec![],
     })
 }
 
-/// Resolve only a path in this run’s current deliverables.
+/// Resolve only a path that this run currently lists: an output, or one of the
+/// other changes. This gates preview, open, reveal and save.
 pub fn run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<RunFile, String> {
-    list_run_files(db, run_id)?
-        .files
-        .into_iter()
-        .find(|f| f.path == path)
-        .ok_or_else(|| "This file is no longer an available output of this run.".to_string())
-}
-
-/// Where an open file really is, as the system reports it: a step still
-/// running could swap a folder for a link between the check and the open.
-#[cfg(target_os = "linux")]
-fn open_file_path(file: &std::fs::File) -> Option<PathBuf> {
-    use std::os::unix::io::AsRawFd;
-    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()
-}
-
-#[cfg(target_os = "macos")]
-fn open_file_path(file: &std::fs::File) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::io::AsRawFd;
-    let mut buf = vec![0u8; libc::PATH_MAX as usize + 1];
-    // SAFETY: F_GETPATH writes at most PATH_MAX bytes and a NUL into `buf`,
-    // which outlives the call; the descriptor belongs to `file`.
-    let rc = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) };
-    if rc == -1 {
-        return None;
+    // Windows writes one path with `/` and with `\`.
+    let asked = Path::new(path);
+    let same =
+        |file: &RunFile| file.path == path || (cfg!(windows) && Path::new(&file.path) == asked);
+    let named = |files: RunFiles| files.files.into_iter().find(same);
+    if let Some(file) = named(list_run_files(db, run_id)?) {
+        return Ok(file);
     }
-    let len = buf.iter().position(|&b| b == 0)?;
-    Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..len])))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn open_file_path(_file: &std::fs::File) -> Option<PathBuf> {
-    None
+    named(list_changed_files(db, run_id)?)
+        .ok_or_else(|| "This file is no longer available in this run.".to_string())
 }
 
 /// Open exactly the listed regular file. Checking the descriptor as well as
 /// the path catches a folder or file replaced with a link after listing.
 fn open_checked(file: &RunFile) -> Result<std::fs::File, String> {
     let path = Path::new(&file.path);
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let handle = options.open(path).map_err(|e| e.to_string())?;
+    let itself = || crate::paths::open_itself(std::fs::OpenOptions::new().read(true), path);
+    let handle = itself().map_err(|e| e.to_string())?;
     let opened = handle.metadata().map_err(|e| e.to_string())?;
     let changed = "That output changed. Refresh the run's files and try again.";
     if !opened.is_file()
         || opened.len() != file.size
         || opened.modified().ok().map(DateTime::<Utc>::from) != Some(file.modified_at)
-        || open_file_path(&handle).is_some_and(|real| real != path)
-        || !std::fs::canonicalize(path).is_ok_and(|real| real == path)
+        || crate::paths::of_open_file(&handle).is_some_and(|real| real != path)
+        || !crate::paths::real(path).is_ok_and(|real| real == path)
     {
         return Err(changed.into());
     }
-    #[cfg(unix)]
+    // A step still running could swap a folder for a link between the check and
+    // the open, so the file there now must be the one that was opened.
+    if !itself()
+        .and_then(|now| crate::paths::same_file(&handle, &now))
+        .unwrap_or(false)
     {
-        use std::os::unix::fs::MetadataExt;
-        let checked = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-        if opened.dev() != checked.dev() || opened.ino() != checked.ino() {
-            return Err(changed.into());
-        }
+        return Err(changed.into());
     }
     Ok(handle)
 }
@@ -996,23 +1241,15 @@ pub fn save_run_file(
     let mut source = open_checked(&file)?;
     if !destination.is_absolute()
         || destination.file_name().is_none()
-        || std::fs::canonicalize(destination).is_ok_and(|real| real == Path::new(path))
+        || crate::paths::real(destination).is_ok_and(|real| real == Path::new(path))
         || destination.is_symlink()
     {
         return Err("Choose a different file for the copy.".into());
     }
     let temp =
         destination.with_file_name(format!(".orchevia-{}.tmp", uuid::Uuid::new_v4().simple()));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut output = options
-        .open(&temp)
-        .map_err(|e| format!("Could not save the file: {e}"))?;
+    let mut output =
+        crate::private_file::create(&temp).map_err(|e| format!("Could not save the file: {e}"))?;
     let written =
         std::io::copy(&mut source.by_ref().take(file.size), &mut output).and_then(|size| {
             let meta = source.metadata()?;
@@ -1248,7 +1485,7 @@ mod tests {
     fn listing_budget_and_access_apply_only_to_eligible_files() {
         let db = SqliteDb::open_in_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let wf = workflow(
             vec![step("export", NodeKind::Command, None)],
             Some(root.to_str().unwrap()),
@@ -1304,7 +1541,7 @@ mod tests {
             return;
         }
         let repo = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(repo.path()).unwrap();
+        let root = crate::paths::real(repo.path()).unwrap();
         git_in(&root, &["init", "-q", "-b", "main"]);
         git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
         git_in(&root, &["config", "user.name", "Orchevia Test"]);
@@ -1375,7 +1612,7 @@ mod tests {
     #[test]
     fn a_nested_working_directory_is_not_a_filter_and_rewrites_are_not_missing() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = std::fs::canonicalize(dir.path()).unwrap();
+        let repo = crate::paths::real(dir.path()).unwrap();
         let inside = repo.join("tmp/reports");
         std::fs::create_dir_all(&inside).unwrap();
         let wf = workflow(
@@ -1414,7 +1651,7 @@ mod tests {
             return;
         }
         let repo = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(repo.path()).unwrap();
+        let root = crate::paths::real(repo.path()).unwrap();
         git_in(&root, &["init", "-q", "-b", "main"]);
         git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
         git_in(&root, &["config", "user.name", "Orchevia Test"]);
@@ -1472,7 +1709,7 @@ mod tests {
             defaults: repo.map(|r| WorkflowDefaults {
                 repo_dir: Some(r.into()),
                 branch: None,
-                memory: None,
+                ..Default::default()
             }),
             limits: None,
             nodes,
@@ -1497,6 +1734,166 @@ mod tests {
         db.upsert_workflow(wf).unwrap();
         db.create_run_with_workflow(run_id, wf, &Default::default())
             .unwrap();
+    }
+
+    fn changed_names(db: &SqliteDb, run_id: &str) -> Vec<String> {
+        let mut names: Vec<_> = list_changed_files(db, run_id)
+            .unwrap()
+            .files
+            .into_iter()
+            .map(|f| f.rel_path)
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn other_changes_are_listed_apart_from_named_outputs_and_can_be_read() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(repo.path()).unwrap();
+        std::fs::write(root.join("old.md"), "before the run").unwrap();
+        std::thread::sleep(CLOCK_SLACK + Duration::from_millis(300));
+        let wf = workflow(
+            vec![step("a", NodeKind::Agent, None)],
+            Some(&root.to_string_lossy()),
+        );
+        record_run(&db, &wf, "run-changes");
+        std::fs::write(root.join("early.txt"), "no step ran yet").unwrap();
+        assert!(changed_names(&db, "run-changes").is_empty());
+        result(&db, "run-changes", "a", "Output: post.md");
+        for dir in [
+            "src",
+            "inputs",
+            "node_modules/pkg",
+            "store.git",
+            "outputs/run-changes",
+        ] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for (path, text) in [
+            ("post.md", "# Post"),
+            ("outputs/run-changes/chart.csv", "a,b"),
+            ("src/app.ts", "export {};"),
+            ("inputs/sales.csv", "a,b"),
+            ("node_modules/pkg/index.js", "x"),
+            ("store.git/HEAD", "ref"),
+            (".env", "SECRET=1"),
+            ("pnpm-lock.yaml", "lock"),
+        ] {
+            std::fs::write(root.join(path), text).unwrap();
+        }
+        #[cfg(any(unix, windows))]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            std::fs::write(outside.path().join("private.txt"), "x").unwrap();
+            crate::process::test_support::symlink(outside.path(), root.join("linked")).unwrap();
+            crate::process::test_support::symlink(
+                outside.path().join("private.txt"),
+                root.join("link.txt"),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            changed_names(&db, "run-changes"),
+            ["early.txt", "src/app.ts"]
+        );
+        // The list of results does not grow with them.
+        let named = list_run_files(&db, "run-changes").unwrap();
+        assert_eq!(named.files.len(), 2);
+        let read =
+            |path: &str| read_run_file(&db, "run-changes", &root.join(path).to_string_lossy());
+        assert_eq!(
+            read("src/app.ts").unwrap().text.as_deref(),
+            Some("export {};")
+        );
+        for path in [
+            ".env",
+            "old.md",
+            "inputs/sales.csv",
+            "link.txt",
+            "store.git/HEAD",
+        ] {
+            assert!(
+                read(path).unwrap_err().contains("no longer available"),
+                "{path}"
+            );
+        }
+    }
+
+    /// Quotes are not allowed in names on Windows.
+    const REVIEW: &str = if cfg!(windows) {
+        "review 'final' résumé.md"
+    } else {
+        "review \"final\" résumé.md"
+    };
+
+    #[test]
+    fn in_a_repository_other_changes_are_what_git_sees_as_new_or_changed() {
+        let has_git = std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !has_git {
+            return;
+        }
+        let repo = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(repo.path()).unwrap();
+        git_in(&root, &["init", "-q", "-b", "main"]);
+        git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
+        git_in(&root, &["config", "user.name", "Orchevia Test"]);
+        std::fs::write(root.join(".gitignore"), "storage/\n*.log\nreports/\nout/\n").unwrap();
+        std::fs::write(root.join("app.php"), "<?php\n").unwrap();
+        std::fs::write(root.join("server.conf"), "listen 80;\n").unwrap();
+        git_in(&root, &["add", "."]);
+        git_in(&root, &["commit", "-q", "-m", "init"]);
+        for dir in ["storage", "reports", "out", "site"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let wf = workflow(
+            vec![
+                step("edit", NodeKind::Command, None),
+                step(
+                    "export",
+                    NodeKind::Command,
+                    Some(&root.join("out").to_string_lossy()),
+                ),
+            ],
+            Some(&root.to_string_lossy()),
+        );
+        let db = SqliteDb::open_in_memory().unwrap();
+        record_run(&db, &wf, "run-git");
+        result(&db, "run-git", "edit", "");
+        result(&db, "run-git", "export", "");
+        // Written again without a change, as a checkout does with every file.
+        std::fs::write(root.join("server.conf"), "listen 80;\n").unwrap();
+        std::fs::write(root.join("app.php"), "<?php echo 1;\n").unwrap();
+        std::fs::write(root.join(REVIEW), "# Review").unwrap();
+        // Committed by the run: the commit is the record.
+        std::fs::write(root.join("CHANGES.txt"), "done").unwrap();
+        git_in(&root, &["add", "CHANGES.txt"]);
+        git_in(&root, &["commit", "-q", "-m", "run"]);
+        // Ignored caches and logs stay out. Ignored reports stay.
+        std::fs::write(root.join("storage/compiled.php"), "<?php").unwrap();
+        std::fs::write(root.join("test.log"), "ok").unwrap();
+        std::fs::write(root.join("reports/audit.pdf"), "%PDF").unwrap();
+        std::fs::write(root.join("reports/summary.csv"), "a,b").unwrap();
+        // A step that works in an ignored folder: everything there is its own.
+        std::fs::write(root.join("out/results.json"), "{}").unwrap();
+        // Another repository inside: this one does not answer for its files.
+        git_in(&root.join("site"), &["init", "-q"]);
+        std::fs::write(root.join("site/index.md"), "# Site").unwrap();
+        assert_eq!(
+            changed_names(&db, "run-git"),
+            [
+                "app.php",
+                "out/results.json",
+                "reports/audit.pdf",
+                "reports/summary.csv",
+                REVIEW,
+                "site/index.md",
+            ]
+        );
     }
 
     #[test]
@@ -1540,7 +1937,7 @@ mod tests {
         let post = read_run_file(
             &db,
             "run-files",
-            &std::fs::canonicalize(repo.path().join("post.md"))
+            &crate::paths::real(repo.path().join("post.md"))
                 .unwrap()
                 .to_string_lossy(),
         )
@@ -1568,7 +1965,7 @@ mod tests {
         let outside = elsewhere.path().join("secret.md");
         std::fs::write(&outside, "no").unwrap();
         let err = read_run_file(&db, "run-guard", &outside.to_string_lossy()).unwrap_err();
-        assert!(err.contains("available output"), "{err}");
+        assert!(err.contains("no longer available"), "{err}");
         std::fs::write(repo.path().join(".env"), "SECRET=1").unwrap();
         let err = read_run_file(
             &db,
@@ -1576,7 +1973,7 @@ mod tests {
             &repo.path().join(".env").to_string_lossy(),
         )
         .unwrap_err();
-        assert!(err.contains("available output"), "{err}");
+        assert!(err.contains("no longer available"), "{err}");
         std::fs::create_dir_all(repo.path().join("node_modules")).unwrap();
         std::fs::write(repo.path().join("node_modules/readme.md"), "x").unwrap();
         assert!(read_run_file(
@@ -1587,12 +1984,12 @@ mod tests {
         .is_err());
         let traversal = format!("{}/../{}", repo.path().display(), outside.display());
         assert!(read_run_file(&db, "run-guard", &traversal).is_err());
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             let link = repo.path().join("link.md");
-            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            crate::process::test_support::symlink(&outside, &link).unwrap();
             let err = read_run_file(&db, "run-guard", &link.to_string_lossy()).unwrap_err();
-            assert!(err.contains("available output"), "{err}");
+            assert!(err.contains("no longer available"), "{err}");
             let listed = list_run_files(&db, "run-guard").unwrap();
             assert!(listed.files.iter().all(|f| !f.rel_path.contains("link")));
         }
@@ -1600,7 +1997,7 @@ mod tests {
         let err = open_run_file(
             &db,
             "run-guard",
-            &std::fs::canonicalize(repo.path().join("run.sh"))
+            &crate::paths::real(repo.path().join("run.sh"))
                 .unwrap()
                 .to_string_lossy(),
             false,
@@ -1631,15 +2028,17 @@ mod tests {
         result(&db, "run-ws", "a", "Output: big.txt\nOutput: large.png");
         result(&db, "run-ws", "c", "");
         let folders = run_folders(&db, "run-ws").unwrap();
-        assert_eq!(folders, [std::fs::canonicalize(&folder).unwrap()]);
+        assert_eq!(folders, [crate::paths::real(&folder).unwrap()]);
         // A text preview stops at the limit and says so.
-        let big = std::fs::canonicalize(&folder).unwrap().join("big.txt");
+        let big = crate::paths::real(&folder).unwrap().join("big.txt");
         std::fs::write(&big, "x".repeat(MAX_TEXT_BYTES as usize + 10)).unwrap();
         let preview = read_run_file(&db, "run-ws", &big.to_string_lossy()).unwrap();
         assert!(preview.truncated);
         assert_eq!(preview.text.unwrap().len(), MAX_TEXT_BYTES as usize);
-        let copy = folder.join("copy.txt");
+        let open = crate::private_file::tests::open_folder();
+        let copy = open.path().join("copy.txt");
         save_run_file(&db, "run-ws", big.to_str().unwrap(), &copy).unwrap();
+        crate::private_file::tests::assert_private(&copy);
         assert_eq!(std::fs::read(&copy).unwrap(), std::fs::read(&big).unwrap());
         assert_eq!(
             download_run_file(&db, "run-ws", big.to_str().unwrap()).unwrap(),
@@ -1656,7 +2055,7 @@ mod tests {
         assert!(preview.base64.is_none());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_copy_that_keeps_an_old_modification_time_still_counts() {
         let dir = tempfile::tempdir().unwrap();
@@ -1669,11 +2068,136 @@ mod tests {
             .set_modified(SystemTime::now() - Duration::from_secs(86_400))
             .unwrap();
         let since = SystemTime::now() - Duration::from_secs(60);
-        assert!(changed_within(
-            &std::fs::metadata(file).unwrap(),
-            since,
-            None
-        ));
+        let copy = std::fs::metadata(file).unwrap();
+        assert!(changed_within(&copy, since, None));
+        // Made after the run ended, so it replaced what the run left.
+        #[cfg(windows)]
+        {
+            let hours = |count: u64| SystemTime::now() - Duration::from_secs(count * 3600);
+            assert!(!changed_within(&copy, hours(48), Some(hours(1))));
+        }
+    }
+
+    #[test]
+    fn an_edit_after_the_run_is_not_part_of_it() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        let wf = workflow(vec![step("c", NodeKind::Command, None)], root.to_str());
+        record_run(&db, &wf, "run-over");
+        result(&db, "run-over", "c", "Output: report.md");
+        for name in ["report.md", "notes.txt", "kept.txt"] {
+            std::fs::write(root.join(name), "from the run").unwrap();
+        }
+        db.finish_run("run-over", crate::db::RunStatus::Succeeded)
+            .unwrap();
+        assert_eq!(changed_names(&db, "run-over"), ["kept.txt", "notes.txt"]);
+        std::thread::sleep(Duration::from_millis(300));
+        for name in ["report.md", "notes.txt"] {
+            std::fs::write(root.join(name), "private, and written later").unwrap();
+        }
+        assert_eq!(changed_names(&db, "run-over"), ["kept.txt"]);
+        let named = list_run_files(&db, "run-over").unwrap();
+        assert!(named.files.is_empty() && named.missing.is_empty());
+        let notes = root.join("notes.txt");
+        assert!(read_run_file(&db, "run-over", notes.to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_result_is_named_inside_the_step_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        std::fs::create_dir(root.join("out")).unwrap();
+        std::fs::write(root.join("out/Report.pdf"), "x").unwrap();
+        let named = |name: &str| named_result(dir.path(), &root, name);
+        let report = root.join("out").join("Report.pdf");
+        assert_eq!(named("out/Report.pdf"), Some(report.clone()));
+        assert_eq!(named("./out/new.pdf"), Some(root.join("out/new.pdf")));
+        let full = dir.path().join("out").join("Report.pdf");
+        assert_eq!(named(full.to_str().unwrap()), Some(report.clone()));
+        let outside = std::env::temp_dir().join("a.pdf");
+        for name in ["../a.pdf", outside.to_str().unwrap()] {
+            assert_eq!(named(name), None, "{name}");
+        }
+        #[cfg(windows)]
+        {
+            // The names on the disk count, however the step wrote them.
+            let shouted = full.to_str().unwrap().to_uppercase();
+            for name in ["OUT\\report.PDF", shouted.as_str()] {
+                let found = named(name).unwrap();
+                assert_eq!(found.as_os_str(), report.as_os_str(), "{name}");
+            }
+            // Another computer or a device is not even asked.
+            let started = std::time::Instant::now();
+            for name in [
+                r"\\203.0.113.7\share\report.pdf",
+                "//203.0.113.7/share/report.pdf",
+                r"\\.\PhysicalDrive0",
+                r"\\?\UNC\203.0.113.7\share\report.pdf",
+                "COM1",
+                "out/nul",
+                r"C:\elsewhere\COM1\report.pdf",
+            ] {
+                assert_eq!(named(name), None, "{name}");
+            }
+            assert!(started.elapsed() < Duration::from_secs(2));
+            // A step folder on another computer keeps its results.
+            let share = Path::new(r"\\203.0.113.7\share\work");
+            assert!(
+                below_other_spelling(Path::new(r"\\203.0.113.7\other\a"), share, share).is_none()
+            );
+        }
+    }
+
+    /// Hidden by its attribute, not by a dot in front.
+    #[cfg(windows)]
+    #[test]
+    fn what_windows_hides_is_no_result() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        let hide = |path: &Path| {
+            let mut attrib = std::process::Command::new("attrib");
+            assert!(attrib.arg("+h").arg(path).status().unwrap().success());
+        };
+        let wf = workflow(vec![step("c", NodeKind::Command, None)], root.to_str());
+        record_run(&db, &wf, "run-hidden");
+        result(
+            &db,
+            "run-hidden",
+            "c",
+            "Output: report.txt\nOutput: private/a.txt\nOutput: shown.txt",
+        );
+        let own = root.join("outputs/run-hidden");
+        for folder in [root.join("private"), own.clone()] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        for name in [
+            "report.txt",
+            "private/a.txt",
+            "shown.txt",
+            "other.txt",
+            "notes.txt",
+        ] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        std::fs::write(own.join("one.txt"), "x").unwrap();
+        std::fs::write(own.join("two.txt"), "x").unwrap();
+        for path in [
+            "report.txt",
+            "private",
+            "other.txt",
+            "outputs/run-hidden/two.txt",
+        ] {
+            hide(&root.join(path));
+        }
+        let named = list_run_files(&db, "run-hidden").unwrap();
+        let mut names: Vec<_> = named.files.iter().map(|f| f.rel_path.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["outputs/run-hidden/one.txt", "shown.txt"]);
+        assert_eq!(changed_names(&db, "run-hidden"), ["notes.txt"]);
+        let hidden = root.join("report.txt");
+        assert!(read_run_file(&db, "run-hidden", hidden.to_str().unwrap()).is_err());
     }
 
     #[test]
@@ -1711,7 +2235,7 @@ mod tests {
     fn named_legacy_outputs_must_have_been_requested_or_explicitly_returned_by_an_executed_step() {
         let db = SqliteDb::open_in_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let mut author = step("a", NodeKind::Agent, None);
         author.config.prompt = Some("Read source.md. Write report.md and requested.patch. Save screenshot.png and missing.log.".into());
         let mut skipped = step("b", NodeKind::Agent, None);
@@ -1752,6 +2276,21 @@ mod tests {
             ]
         );
         assert_eq!(listing.missing, ["missing.log"]);
+        // Without a copy of the workflow as it ran, its folder may be another
+        // one by now: nothing else in there is shown.
+        assert!(!changed_names(&db, "legacy").is_empty());
+        db.connection()
+            .unwrap()
+            .execute("UPDATE runs SET workflow_definition = NULL", [])
+            .unwrap();
+        assert!(changed_names(&db, "legacy").is_empty());
+        db.connection()
+            .unwrap()
+            .execute(
+                "UPDATE runs SET workflow_definition = ?1",
+                [serde_json::to_string(&wf).unwrap()],
+            )
+            .unwrap();
         let patch = root.join("requested.patch");
         let path = patch.to_str().unwrap();
         assert_eq!(
@@ -1763,8 +2302,8 @@ mod tests {
         assert_eq!(std::fs::read(&copy).unwrap(), b"result");
         assert!(save_run_file(&db, "legacy", path, &patch).is_err());
         std::fs::remove_file(&patch).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(root.join("source.md"), &patch).unwrap();
+        #[cfg(any(unix, windows))]
+        crate::process::test_support::symlink(root.join("source.md"), &patch).unwrap();
         assert!(read_run_file(&db, "legacy", path).is_err());
         assert!(open_run_file(&db, "legacy", path, true).is_err());
         assert!(save_run_file(&db, "legacy", path, &copy).is_err());
@@ -1775,7 +2314,7 @@ mod tests {
     fn legacy_creator_series_honor_the_run_count_and_skip_missing_alternatives() {
         let db = SqliteDb::open_in_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let mut author = step("images", NodeKind::Agent, None);
         author.config.prompt = Some("Write image-1.png, image-2.png and so on. Alternatively draw image-1.svg, image-2.svg and so on. Write images.md and end by listing the files you wrote.".into());
         let wf = workflow(vec![author], Some(root.to_str().unwrap()));
@@ -1809,13 +2348,13 @@ mod tests {
         assert!(listing.missing.is_empty());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn run_id_is_available_to_commands_and_scopes_dynamic_files() {
         use std::sync::Arc;
         let db = Arc::new(SqliteDb::open_in_memory().unwrap());
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let script = "set -eu; d=outputs/{{run.id}}; mkdir -p \"$d\"; echo data > \"$d/returned.log\"; echo other > outputs/unrelated.log";
         let wf = Workflow::from_json(&serde_json::json!({
             "schemaVersion": 6, "id":"wf", "name":"Run files", "defaults":{"repoDir": root},
@@ -1839,13 +2378,13 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn real_command_reports_one_deliverable_among_unrelated_activity() {
         use std::sync::Arc;
         let db = Arc::new(SqliteDb::open_in_memory().unwrap());
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let script = r#"set -eu
             mkdir -p outputs nested/data/objects nested/data/refs
             touch running
@@ -1898,7 +2437,18 @@ mod tests {
             ["outputs/asked.json"]
         );
         assert!(!listing.truncated);
-        assert!(read_run_file(&db, "live", &root.join("clipboard.png").to_string_lossy()).is_err());
+        // The rest is no result. It stays apart, for those who look for it.
+        assert_eq!(
+            changed_names(&db, "live"),
+            [
+                "change.patch",
+                "clipboard.png",
+                "outputs/screenshot.png",
+                "outputs/trace.json",
+                "queue.json",
+                "running",
+            ]
+        );
         let copy = root.join("copy.json");
         save_run_file(&db, "live", &listing.files[0].path, &copy).unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"result\n");

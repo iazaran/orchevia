@@ -32,7 +32,7 @@ fn check_reply(decision: &str) -> String {
 }
 
 fn harness(decision: &str) -> Harness {
-    use std::os::unix::fs::PermissionsExt;
+    use crate::process::test_support::PermissionsExt;
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path();
     std::fs::write(
@@ -57,7 +57,7 @@ case "$input" in
     printf '%s\n' '{"type":"result","is_error":false,"result":"ORIGINAL","total_cost_usd":0.01,"usage":{"input_tokens":1}}' ;;
 esac
 "#
-    .replace("@DIR@", &shell_escape::escape(path.to_string_lossy()));
+    .replace("@DIR@", &shell_escape::unix::escape(path.to_string_lossy()));
     let cli = path.join("fake-claude");
     std::fs::write(&cli, script).expect("script");
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).expect("chmod");

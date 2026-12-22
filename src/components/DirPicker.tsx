@@ -1,15 +1,23 @@
 import { useState } from 'react';
 import { pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { isFullPath } from '../lib/paths';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { useDraftText } from './DraftText';
+import { examplePath } from '../lib/system';
+import { useSystem } from './useSystem';
 
 export function isDesktop(): boolean {
   return (
     typeof window !== 'undefined' &&
     ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)
   );
+}
+
+/** Whether a folder or file can be picked here; the browser preview cannot. */
+export function canBrowse(): boolean {
+  return isDesktop() || pairedBrowser() !== null;
 }
 
 /**
@@ -23,6 +31,8 @@ export function BrowseButton({
   onPicked,
   disabled = false,
   label,
+  text = 'Browse…',
+  className = 'btn',
 }: {
   pick: 'folder' | 'file';
   /** The current value; the picker opens there when it is a full path. */
@@ -31,6 +41,9 @@ export function BrowseButton({
   disabled?: boolean;
   /** Accessible name, e.g. "Browse for Document to translate". */
   label?: string;
+  /** Shown text, when picking does more than fill in a field. */
+  text?: string;
+  className?: string;
 }): React.JSX.Element | null {
   const [busy, setBusy] = useState(false);
   const browser = pairedBrowser();
@@ -65,9 +78,7 @@ export function BrowseButton({
         const selected = await open({
           directory: pick === 'folder',
           multiple: false,
-          ...(current.startsWith('/') || /^[A-Za-z]:[\\/]/.test(current)
-            ? { defaultPath: current }
-            : {}),
+          ...(isFullPath(current) ? { defaultPath: current } : {}),
         });
         if (typeof selected === 'string' && selected !== '') onPicked(selected);
       } catch {
@@ -81,7 +92,7 @@ export function BrowseButton({
     <>
       <button
         type="button"
-        className="btn"
+        className={className}
         style={{ whiteSpace: 'nowrap' }}
         disabled={busy || disabled}
         onClick={browse}
@@ -92,7 +103,7 @@ export function BrowseButton({
         }
         {...(label === undefined ? {} : { 'aria-label': label })}
       >
-        {busy ? '…' : 'Browse…'}
+        {busy ? '…' : text}
       </button>
       {browser && (folders || error) && (
         <Modal
@@ -194,6 +205,7 @@ export function DirPicker({
   label,
   value,
   placeholder,
+  example = 'repo',
   onChange,
   onPicked,
   pick = 'folder',
@@ -202,7 +214,9 @@ export function DirPicker({
   id: string;
   label: string;
   value: string;
-  placeholder?: string;
+  placeholder?: string | undefined;
+  /** The last part of the path shown while there is no `placeholder`. */
+  example?: string;
   onChange: (v: string) => void;
   onPicked?: (path: string) => void;
   /** What the system picker chooses. */
@@ -212,6 +226,7 @@ export function DirPicker({
 }): React.JSX.Element {
   // Callers store the path trimmed; keep a typed space (`My Repo`) visible.
   const [shown, setDraft] = useDraftText(value, (text) => text.trim());
+  const system = useSystem();
 
   return (
     <div className="field">
@@ -222,7 +237,7 @@ export function DirPicker({
         <input
           id={id}
           className="input"
-          placeholder={placeholder ?? '/path/to/repo'}
+          placeholder={placeholder ?? examplePath(example, system)}
           value={shown}
           onChange={(e) => {
             setDraft(e.target.value);

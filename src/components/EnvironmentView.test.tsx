@@ -281,12 +281,18 @@ it('chooses where folderless steps run and lists media tools apart', async () =>
       { id: 'ffmpeg', displayName: 'FFmpeg', installed: false },
     ],
   });
+  // One command, for the system of the computer that runs the workflows.
+  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  const { unmount } = render(<ToolsView />);
+  expect(screen.getByText('brew install ffmpeg')).toBeInTheDocument();
+  unmount();
+  platform.mockReturnValue('Linux x86_64');
   render(<ToolsView />);
+  platform.mockRestore();
   const media = screen.getByRole('heading', { name: 'Media and documents' });
   expect(media).toBeInTheDocument();
-  expect(
-    screen.getByText('sudo apt install ffmpeg · brew install ffmpeg'),
-  ).toBeInTheDocument();
+  expect(screen.getByText('sudo apt install ffmpeg')).toBeInTheDocument();
+  expect(screen.queryByText(/brew|winget/)).toBeNull();
   const workspace = screen.getByRole('region', { name: 'Workspace' });
   const field = within(workspace).getByLabelText(/Workspace folder/);
   fireEvent.change(field, { target: { value: 'relative/folder' } });

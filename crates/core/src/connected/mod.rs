@@ -3,7 +3,11 @@
 mod graph;
 mod setup;
 mod sync;
-use crate::{db::SqliteDb, workflow::Workflow};
+use crate::{
+    db::SqliteDb,
+    workflow::Workflow,
+    workflow_history::{self, Change},
+};
 use chrono::Utc;
 pub use graph::{digest, execution_digest, identifier, safe_text, Graph};
 use rusqlite::{params, OptionalExtension};
@@ -338,6 +342,18 @@ fn mark_display(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<()> {
     .map_err(storage)?;
     Ok(())
 }
+/// A copy shows the same names and step labels as its source. If some of them
+/// came from the web, they stay out of shared memory there too.
+pub fn copy_display(db: &SqliteDb, source: &str, copy: &str) -> Result<()> {
+    db.connection()
+        .map_err(storage)?
+        .execute(
+            "INSERT OR IGNORE INTO settings(key,value) SELECT ?,value FROM settings WHERE key=?",
+            [display_key(copy), display_key(source)],
+        )
+        .map_err(storage)?;
+    Ok(())
+}
 fn initialize(conn: &rusqlite::Connection) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS paired_workspace(singleton INTEGER PRIMARY KEY CHECK(singleton=1),state TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS workspace_versions(workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,share TEXT NOT NULL,revision INTEGER NOT NULL,graph_hash TEXT NOT NULL,definition TEXT NOT NULL,PRIMARY KEY(workflow_id,share,revision));
@@ -421,6 +437,9 @@ impl State {
                 .map_err(storage)?;
             tx.execute("DELETE FROM workspace_checks", [])
                 .map_err(storage)?;
+            // The service removes a disconnected computer's report links.
+            tx.execute("DELETE FROM shared_reports", [])
+                .map_err(storage)?;
             tx.commit().map_err(storage)?;
         } else {
             let encoded = serde_json::to_string(self).map_err(storage)?;
@@ -452,14 +471,21 @@ impl State {
                     mark_display(&tx, &w.id)?;
                 }
                 let definition = serde_json::to_string(w).map_err(storage)?;
+                let now = Utc::now();
+                let change = Change {
+                    remote: true,
+                    ..Change::default()
+                };
+                workflow_history::keep(&tx, w, change, now).map_err(storage)?;
                 tx.execute(
-                    "UPDATE workflows SET name=?,definition=?,updated_at=? WHERE id=?",
-                    params![w.name, definition, Utc::now().to_rfc3339(), w.id],
+                    "UPDATE workflows SET name=?1,definition=?2,updated_at=?3,remote_at=?3 WHERE id=?4",
+                    params![w.name, definition, now.to_rfc3339(), w.id],
                 )
                 .map_err(storage)?;
             }
             // Keep private, executable history in SQLite only. Never serialize
-            // these snapshots into a workspace view, export or sync request.
+            // these snapshots, or workflow_history, into a workspace view,
+            // export or sync request.
             tx.execute("DELETE FROM workspace_versions WHERE share NOT IN (SELECT json_extract(value,'$.grant.id') FROM json_each(?,'$.links'))",[&encoded]).map_err(storage)?;
             // Keep only an opaque pointer to an acknowledged draft, never a grant,
             // pairing secret or workflow body. Re-pairing still requires consent.

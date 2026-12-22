@@ -115,11 +115,38 @@ describe('MCP presets', () => {
     ).toBe('aws-knowledge');
   });
 
+  it('finds a setup again after its placeholder was filled in', () => {
+    const remote = (url: string, header: string): string | undefined =>
+      matchMcpPreset({
+        command: 'npx',
+        args: ['-y', 'mcp-remote', url, '--header', header],
+      })?.id;
+    expect(
+      remote(
+        'https://n8n.example.com/mcp-server/http',
+        'Authorization:Bearer ${N8N_MCP_TOKEN}',
+      ),
+    ).toBe('n8n');
+    expect(
+      remote(
+        'https://home.example.com/api/mcp',
+        'Authorization:Bearer ${HOME_ASSISTANT_TOKEN}',
+      ),
+    ).toBe('home-assistant');
+    expect(
+      remote('https://internal.example/api/mcp', 'Authorization:Bearer ${MY_TOKEN}'),
+    ).toBeUndefined();
+    expect(matchMcpPreset({ command: 'zotero-mcp', args: [] })?.id).toBe('zotero');
+    expect(matchMcpPreset({ command: 'my-server', args: [] })).toBeUndefined();
+  });
+
   it('writes export lines with names only', () => {
     const slack = MCP_PRESETS.find((p) => p.id === 'slack');
     if (slack === undefined) throw new Error('fixture');
     expect(mcpEnvSnippet(slack)).toContain('# Set one of these:');
     expect(mcpEnvSnippet(slack)).toContain('export SLACK_MCP_XOXB_TOKEN="…"');
+    expect(mcpEnvSnippet(slack, true)).toContain('\nsetx SLACK_MCP_XOXB_TOKEN "…"');
+    expect(mcpEnvSnippet(slack, true)).not.toMatch(/export|profile/);
     const fetch = MCP_PRESETS.find((p) => p.id === 'fetch');
     if (fetch === undefined) throw new Error('fixture');
     expect(mcpEnvSnippet(fetch)).toBe('');
@@ -212,7 +239,7 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(76);
+    expect(MCP_PRESETS).toHaveLength(93);
     for (const category of MCP_CATEGORIES)
       expect(
         MCP_PRESETS.some((p) => p.category === category),

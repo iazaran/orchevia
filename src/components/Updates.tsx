@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { formatTime } from '../lib/time';
 import {
@@ -11,6 +11,7 @@ import {
   assetFor,
   canInstallInPlace,
   installSteps,
+  lacksInstaller,
   type DesktopInfo,
 } from '../lib/updates';
 import { useAppStore } from '../store';
@@ -46,8 +47,9 @@ export function useAutomaticUpdateChecks(): void {
   }, []);
 }
 
-function useDesktopInfo(): DesktopInfo | null {
-  const [desktop, setDesktop] = useState<DesktopInfo | null>(null);
+/** `undefined` until the desktop answers, `null` when it cannot. */
+export function useDesktopInfo(): DesktopInfo | null | undefined {
+  const [desktop, setDesktop] = useState<DesktopInfo | null>();
   useEffect(() => {
     let alive = true;
     void getBackend()
@@ -55,7 +57,9 @@ function useDesktopInfo(): DesktopInfo | null {
       .then((info) => {
         if (alive) setDesktop(info);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (alive) setDesktop(null);
+      });
     return () => {
       alive = false;
     };
@@ -67,6 +71,7 @@ function useDesktopInfo(): DesktopInfo | null {
 export function UpdateBanner(): React.JSX.Element | null {
   const check = useAppStore((s) => s.updateCheck);
   const setView = useAppStore((s) => s.setView);
+  const desktop = useDesktopInfo();
   // undefined: still loading the hidden version, so nothing flashes.
   const [hidden, setHidden] = useState<string | null | undefined>(undefined);
   useEffect(() => {
@@ -84,6 +89,7 @@ export function UpdateBanner(): React.JSX.Element | null {
     };
   }, []);
   if (check === null || !check.updateAvailable || hidden === undefined) return null;
+  if (desktop === undefined || lacksInstaller(check.latest, desktop)) return null;
   const latest = check.latest.version;
   if (hidden === latest) return null;
   return (
@@ -122,7 +128,7 @@ export function UpdatesSection(): React.JSX.Element {
   const checking = useAppStore((s) => s.updateChecking);
   const error = useAppStore((s) => s.updateError);
   const checkForUpdates = useAppStore((s) => s.checkForUpdates);
-  const desktop = useDesktopInfo();
+  const desktop = useDesktopInfo() ?? null;
   const [auto, setAuto] = useState<boolean | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   useEffect(() => {
@@ -158,6 +164,7 @@ export function UpdatesSection(): React.JSX.Element {
   const [installing, setInstalling] = useState(false);
   const available = check?.updateAvailable === true ? check.latest : null;
   const asset = available === null ? undefined : assetFor(available, desktop);
+  const lacking = available !== null && lacksInstaller(available, desktop);
   // A release built without the signing key has no manifest to install from.
   const inPlace =
     available !== null && !pairedBrowser() && canInstallInPlace(available, desktop);
@@ -203,7 +210,7 @@ export function UpdatesSection(): React.JSX.Element {
           label="Check for updates automatically"
           onText="Automatic checks on"
           offText="Automatic checks off"
-          disabled={auto === null}
+          disabled={auto === null || !mayEdit()}
         />
       </div>
       <p className="field-hint" style={{ margin: '8px 0 0' }}>
@@ -224,15 +231,17 @@ export function UpdatesSection(): React.JSX.Element {
             : check === null
               ? 'Not checked yet.'
               : available !== null
-                ? `Orchevia ${available.version} is available (checked ${formatTime(check.checkedAt)}).`
+                ? `Orchevia ${available.version} is ${lacking ? 'published' : 'available'} (checked ${formatTime(check.checkedAt)}).`
                 : `You have the latest version (checked ${formatTime(check.checkedAt)}).`}
       </p>
       {available !== null && (
         <p className="field-hint" style={{ margin: '8px 0 0' }}>
-          {installSteps(
-            desktop === null ? null : { ...desktop, inPlaceUpdates: inPlace },
-            asset?.name,
-          )}
+          {lacking
+            ? 'This release has no installer for Windows yet. Your copy keeps working. Check again later.'
+            : installSteps(
+                desktop === null ? null : { ...desktop, inPlaceUpdates: inPlace },
+                asset?.name,
+              )}
         </p>
       )}
       <div className="background-card-actions">
@@ -269,10 +278,10 @@ export function UpdatesSection(): React.JSX.Element {
         <button
           className="btn btn-ghost"
           onClick={() => {
-            open(available?.url ?? RELEASES_URL);
+            open(available === null || lacking ? RELEASES_URL : available.url);
           }}
         >
-          {available !== null ? "What's new" : 'All releases'}
+          {available === null || lacking ? 'All releases' : "What's new"}
         </button>
       </div>
     </section>

@@ -3,6 +3,7 @@
  * `orchevia-core/src/conditions.rs`). Keep the grammar in sync:
  * `<variable> <operator> <literal> [and|or ...]` with double-quoted literals.
  */
+import { trimLikeRust } from './trim';
 
 export type ConditionLogic = 'and' | 'or';
 
@@ -20,6 +21,8 @@ export interface ConditionClause {
   left: string;
   op: ConditionOp;
   right: string;
+  /** With `equals`: exactly PASS or FAIL, any other text fails the step. */
+  strict?: boolean;
 }
 
 export interface ConditionConfig {
@@ -27,8 +30,26 @@ export interface ConditionConfig {
   clauses: ConditionClause[];
 }
 
-const OP_SYMBOLS: Record<ConditionOp, string> = {
+/**
+ * What a clause does. `verdictIs` (Rust `ConditionOp::VerdictIs`) is saved as
+ * a strict `equals`, which versions before 1.1.0 can still read.
+ */
+export type ClauseOp = ConditionOp | 'verdictIs';
+
+export const clauseOp = (clause: Pick<ConditionClause, 'op' | 'strict'>): ClauseOp =>
+  clause.op === 'equals' && clause.strict === true ? 'verdictIs' : clause.op;
+
+export const isVerdict = (text: string): boolean => text === 'PASS' || text === 'FAIL';
+
+export function withClauseOp(clause: ConditionClause, op: ClauseOp): ConditionClause {
+  const { left, right } = clause;
+  if (op !== 'verdictIs') return { left, op, right };
+  return { left, op: 'equals', right: isVerdict(right) ? right : 'PASS', strict: true };
+}
+
+const OP_SYMBOLS: Record<ClauseOp, string> = {
   equals: '==',
+  verdictIs: 'verdict',
   notEquals: '!=',
   contains: 'contains',
   notContains: 'not contains',
@@ -38,7 +59,9 @@ const OP_SYMBOLS: Record<ConditionOp, string> = {
   lessOrEqual: '<=',
 };
 
-const SYMBOL_OPS: Record<string, ConditionOp> = {
+const SYMBOL_OPS: Record<string, ClauseOp> = {
+  verdict: 'verdictIs',
+  verdictis: 'verdictIs',
   '==': 'equals',
   '=': 'equals',
   eq: 'equals',
@@ -64,7 +87,7 @@ const SYMBOL_OPS: Record<string, ConditionOp> = {
   less_or_equal: 'lessOrEqual',
 };
 
-export function opSymbol(op: ConditionOp): string {
+export function opSymbol(op: ClauseOp): string {
   return OP_SYMBOLS[op];
 }
 
@@ -155,9 +178,10 @@ function parseClause(tokens: Token[]): ConditionClause {
   const op = SYMBOL_OPS[opText.toLowerCase()];
   if (op === undefined) {
     throw new Error(
-      `Unknown operator '${opText}'. Use one of ==, !=, contains, not contains, >, <, >=, <=.`,
+      `Unknown operator '${opText}'. Use one of ==, !=, contains, not contains, verdict, >, <, >=, <=.`,
     );
   }
+  if (op === 'verdictIs') return { left, op: 'equals', right, strict: true };
   return { left, op, right };
 }
 
@@ -205,7 +229,7 @@ function quoteIfNeeded(s: string): string {
 export function renderCondition(config: ConditionConfig): string {
   const joiner = config.logic === 'and' ? ' and ' : ' or ';
   return config.clauses
-    .map((c) => `${c.left} ${opSymbol(c.op)} ${quoteIfNeeded(c.right)}`)
+    .map((c) => `${c.left} ${opSymbol(clauseOp(c))} ${quoteIfNeeded(c.right)}`)
     .join(joiner);
 }
 
@@ -221,9 +245,17 @@ export function evalCondition(
     }
     const left = vars[clause.left] as string;
     const right = clause.right;
-    switch (clause.op) {
+    switch (clauseOp(clause)) {
       case 'equals':
         return left === right;
+      case 'verdictIs': {
+        const verdict = trimLikeRust(left);
+        if (!isVerdict(verdict) || !isVerdict(right))
+          throw new Error(
+            `Expected exactly PASS or FAIL from '${clause.left}'. Check the reply of that step before you continue.`,
+          );
+        return verdict === right;
+      }
       case 'notEquals':
         return left !== right;
       case 'contains':

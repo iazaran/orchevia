@@ -3,7 +3,8 @@ import { ProfilePlan } from './ProfilePlan';
 import { getBackend } from '../lib/backend';
 import {
   ADAPTERS,
-  AGENT_INSTALL,
+  agentInstall,
+  presetInstall,
   AGENT_SETUP_GUIDE,
   AGENT_SIGN_IN,
   profileInstalled,
@@ -50,7 +51,7 @@ import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
 import { DirPicker } from './DirPicker';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
-import { WHATS_NEW, WHATS_NEW_SETTING } from '../lib/whats-new';
+import { completeOnboarding } from '../lib/onboarding';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
 import { Modal } from './Modal';
@@ -61,6 +62,8 @@ import { CopyButton } from './CopyButton';
 import { McpEditor, McpServerCard, WorkspaceSection } from './EnvironmentView';
 import { Icon } from './Icon';
 import { Switch } from './Switch';
+import type { System } from '../lib/system';
+import { useSystem } from './useSystem';
 
 const STEPS = [
   'Welcome',
@@ -95,15 +98,18 @@ function rich(text: string): React.ReactNode {
   );
 }
 
-const IS_MAC = /mac/i.test(navigator.platform);
+/** How to open a terminal, for people who never have. */
+const OPEN_TERMINAL: Record<System, string> = {
+  macos: 'Open Terminal: press ⌘ Space, type Terminal, press Return.',
+  windows: 'Open PowerShell: press the Windows key, type PowerShell, press Enter.',
+  linux: 'Open a terminal: press Ctrl+Alt+T, or open Terminal from your apps.',
+};
 
-/** How to open a terminal on this computer, for people who never have. */
-const OPEN_TERMINAL = IS_MAC
-  ? 'Open Terminal: press ⌘ Space, type Terminal, press Return.'
-  : 'Open a terminal: press Ctrl+Alt+T, or open Terminal from your apps.';
-
-/** How to install the GitHub CLI on this computer's system. */
-const GH_INSTALL_COMMAND = IS_MAC ? 'brew install gh' : 'sudo apt install gh';
+const GH_INSTALL_COMMAND: Record<System, string> = {
+  macos: 'brew install gh',
+  windows: 'winget install --id GitHub.cli --source winget',
+  linux: 'sudo apt install gh',
+};
 
 function unique<T>(items: readonly T[]): T[] {
   return [...new Set(items)];
@@ -117,23 +123,26 @@ function toggled(items: readonly string[], id: string): string[] {
 function subscriptionCli(sub: AiSubscription): {
   name: string;
   toolId: string;
-  install: string;
   signIn: string;
 } {
   if (sub.adapter !== undefined)
     return {
       name: ADAPTERS[sub.adapter].name,
       toolId: sub.adapter,
-      install: AGENT_INSTALL[sub.adapter],
       signIn: AGENT_SIGN_IN[sub.adapter],
     };
   const preset = CUSTOM_CLI_PRESETS.find((p) => p.id === sub.preset);
   return {
     name: preset?.name ?? sub.label,
     toolId: preset === undefined ? '' : presetToolId(preset),
-    install: preset?.install ?? '',
     signIn: preset?.setup ?? '',
   };
+}
+
+function subscriptionInstall(sub: AiSubscription, system: System | null): string {
+  if (sub.adapter !== undefined) return agentInstall(sub.adapter, system);
+  const preset = CUSTOM_CLI_PRESETS.find((p) => p.id === sub.preset);
+  return preset === undefined ? '' : presetInstall(preset, system);
 }
 
 // ---------------------------------------------------------------- Your work
@@ -338,6 +347,7 @@ function AiStep({
 }): React.JSX.Element {
   const tools = useAppStore((s) => s.tools);
   const refreshTools = useAppStore((s) => s.refreshTools);
+  const system = useSystem();
   const [query, setQuery] = useState('');
   const [more, setMore] = useState(false);
   const [status, setStatus] = useState('');
@@ -496,8 +506,9 @@ function AiStep({
         {AI_SUBSCRIPTIONS.filter((sub) => chosen.includes(sub.id)).map((sub) => {
           const cli = subscriptionCli(sub);
           const ready = installed(cli.toolId);
-          const needsNode = cli.install.startsWith('npm ');
-          const command = installIsCommand(cli.install);
+          const install = subscriptionInstall(sub, system);
+          const needsNode = install.startsWith('npm ');
+          const command = installIsCommand(install);
           const login = /`([^`]+)`/.exec(cli.signIn)?.[1];
           return (
             <section
@@ -521,26 +532,30 @@ function AiStep({
                 </p>
               ) : (
                 <ol className="wizard-steps wizard-steps-big">
-                  {command && <li>{OPEN_TERMINAL}</li>}
+                  {command && (
+                    <li>
+                      {system === null
+                        ? 'Open a terminal on the computer that runs your workflows.'
+                        : OPEN_TERMINAL[system]}
+                    </li>
+                  )}
                   {command ? (
                     <li>
-                      Review this command, then paste it and press Return.
+                      Review this command, then paste it and press{' '}
+                      {system === 'macos' ? 'Return' : 'Enter'}.
                       <div className="wizard-command">
-                        <code>{cli.install}</code>
-                        <CopyButton
-                          className="btn btn-ghost btn-inline"
-                          text={cli.install}
-                        />
+                        <code>{install}</code>
+                        <CopyButton className="btn btn-ghost btn-inline" text={install} />
                       </div>
                       {needsNode && (
                         <span className="field-hint">
-                          Needs Node.js: if the terminal says “npm: command not found”,
-                          install the LTS version from nodejs.org first.
+                          Needs Node.js: if the terminal does not find npm, install the
+                          LTS version from nodejs.org first.
                         </span>
                       )}
                     </li>
                   ) : (
-                    <li>{rich(cli.install)}</li>
+                    <li>{rich(install)}</li>
                   )}
                   <li>{rich(cli.signIn)}</li>
                   <li>Come back here and choose Check again.</li>
@@ -983,7 +998,7 @@ function SetupStep({
                 id="setup-repo-dir"
                 label="Project folder for the code workflows (optional)"
                 value={repoDir}
-                placeholder="/path/to/your/project"
+                example="project"
                 onChange={onRepoDir}
               />
               <p className="field-hint">
@@ -1247,8 +1262,11 @@ function ConnectStep({
               label: 'Signed in',
               text: `GitHub steps run as ${githubState.user ?? 'your account'}.`,
             };
+  const system = useSystem();
   const githubCommand =
-    githubState?.installed === true ? 'gh auth login' : GH_INSTALL_COMMAND;
+    githubState?.installed === true
+      ? 'gh auth login'
+      : system !== null && GH_INSTALL_COMMAND[system];
 
   return (
     <div className="wizard-connect">
@@ -1353,7 +1371,7 @@ function ConnectStep({
             <span className={`status-pill ${github.tone}`}>{github.label}</span>
           </div>
           <p className="field-hint">{github.text}</p>
-          {githubState !== null && !githubState.authenticated && (
+          {githubState !== null && !githubState.authenticated && githubCommand && (
             <div className="wizard-command">
               <code>{githubCommand}</code>
               <CopyButton className="btn btn-ghost btn-inline" text={githubCommand} />
@@ -1732,11 +1750,7 @@ export function OnboardingWizard({
         PERSONAL_SETTING,
         serializePersonalProfile({ ...profile, ideas }),
       );
-      const backend = getBackend();
-      // First setup: everything is new, so there is no "What's new" to show.
-      if ((await backend.getSetting('onboarding.completed')) !== '1')
-        await backend.setSetting(WHATS_NEW_SETTING, WHATS_NEW.version);
-      await backend.setSetting('onboarding.completed', '1');
+      await completeOnboarding();
       onClose();
       return true;
     } catch (err) {

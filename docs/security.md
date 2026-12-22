@@ -44,14 +44,17 @@ registry release; provenance and removal criteria are in
    `SIGTERM` to the group, wait up to 2 s, then `SIGKILL` whatever remains, so
    shells, MCP servers and `npx`/`uvx` descendants stop too. A normal exit leaves
    deliberately backgrounded descendants alone, and a tool that moves its own
-   processes into a new session or group can still detach them. Windows stops only
-   the direct child.
+   processes into a new session or group can still detach them. On Windows each
+   child has its own job object: the same events end everything in it at once, and
+   also when Orchevia itself is stopped.
 4. **Output hygiene.** stdout/stderr are truncated (256 KiB Rust core / 200k chars
    engine) to bound memory; environment variables are inherited but never dumped,
    logged, or persisted.
 5. **Credential handling.** A paired build stores its device credential in the OS
    credential store. The desktop does not save it in SQLite. Do not paste
-   tokens into workflow fields — they would land in SQLite-backed run history.
+   tokens into workflow fields — they would land in SQLite-backed run history
+   and in the earlier versions of the workflow, where removing the field later
+   does not delete them. If it happened, revoke the token.
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
    (“application restarted…”), never silently resumed mid-command. Closing the
    window or the tray's Quit while a run is running asks first (v0.5.0).
@@ -71,9 +74,11 @@ permitted outcome. Treat every incoming label and choice as untrusted. Check
 what you accepted before binding a local action. No service response can grant
 itself permission to start the workflow engine.
 
-**Full workspace** is an independent, high-trust permission. The browser
-can read and edit the entire workspace and execute commands as the signed-in
-computer user. Those commands can access anything available to that user.
+**Full workspace** is an independent, high-trust permission. A browser with
+**Full control** can read and edit the entire workspace and execute commands as
+the signed-in computer user. Those commands can access anything available to
+that user. **View only** and **Run and approve** include less, see
+[access levels](#full-workspace-on-multiple-browsers).
 A compromised site or browser could exercise this authority. Pairing,
 outline sync and the per-workflow start list alone do not enable it.
 The browser cannot issue pairing, grant or installer commands through the
@@ -119,6 +124,19 @@ their dependencies and working folders must also be trustworthy. Turn
 off the relevant permission on desktop or disconnect a suspect device.
 Removing reports cannot recall previously decrypted copies.
 
+A **report link** is separate from the permissions above. It works for anyone
+who has it, without an account or a paired browser. Each link uses a fresh
+AES-256-GCM key and a random 128-bit id. The id and a version name are
+authenticated. The key exists after `#` in the link, which browsers do not send
+to a server, and in the local database of the computer that made it. Backups
+leave it out. The service stores the encrypted report, the id and the end date,
+and it gives the same answer for an unknown, an expired and a deleted link. It
+can see when a link is opened and from which network. The page that decrypts the
+report comes from the service, so a compromised service could read the reports
+that somebody opens during that time. The page treats the report as hostile text:
+no raw HTML, no images, and every link shows its address. A paired browser with
+Full workspace can create, see and delete links, like the computer itself.
+
 Setup transfers use a fresh local AES-256-GCM key per copy. The account
 and copy ID are authenticated. Keep the recovery key off the service and
 review restored commands before use. Anyone with the encrypted copy and key
@@ -129,17 +147,37 @@ can read the configuration, including any embedded secrets.
 - Orchevia does **not** sandbox commands: a `rm -rf` node does what it says. The
   mitigation is visibility (preview + history), not containment. Read workflows before
   running them, especially imported ones.
+- A workflow file in a project folder can come from anybody who can write to the
+  repository. The app imports it only after a review. `orchevia run --file` runs it only
+  when the person trusted exactly this text of exactly this file, with the code that the
+  command shows (`--trust=<code>`) or by importing or saving it in the app. Plain
+  `--trust` accepts whatever is in the file at that moment and is meant for CI. The process that runs the file checks this itself,
+  so the open app does not rely on the command. The answer is stored as a hash of the
+  real path and the text. It is left out of backups and taken out of a file that is
+  restored. Scripts that the workflow starts are
+  not part of the check. [How it works](./project-workflows.md#run-a-file-without-importing-it).
+- Project files are read and written only directly in `.orchevia/workflows`, never through
+  a link, and a paired browser has no access to them.
 - Third-party CLIs (Claude Code, Codex) act under their own permissions and may send
   prompt/repo content to their providers. Orchevia cannot make them offline and does
   not claim to.
 - Automatic update checks use an unauthenticated
   `GET` to GitHub's releases API for this repository, shortly after launch and
   twice a day. It carries nothing about you or your work beyond what any HTTPS
-  request does (IP address, user agent), and nothing installs automatically. Turn
-  it off in Settings → General → Updates. Installing an update also downloads
+  request does (IP address, user agent), and nothing installs automatically. The
+  native process sends it: the window's content policy allows no outside
+  requests. Turn it off in Settings → General → Updates. Installing an update also downloads
   the selected release. The app opens this repository's pages in your
   browser, and a link you click in agent output, a run report or a file preview
   only after showing its address (`http`, `https` and `mailto` only; v0.5.0).
+- Alerts to other services are off until you add one. The native process sends
+  the Inbox text of an event to the address you entered, over HTTPS or an encrypted
+  mail connection. Plain HTTP works only for this computer or your own network. The
+  address and mail password stay in the operating system's credential store. They
+  are not in the database, a backup or the paired browser.
+- PDF previews are the only embedded documents. The content policy accepts them
+  from `blob:` addresses, which only the app's own code can create, so text from
+  a tool or a file cannot embed a document. Scripts stay limited to the app.
 - Ticket/PR text and imported workflows/templates are **untrusted input**. Future AI
   nodes must treat them as data, never as instructions.
 
@@ -163,12 +201,13 @@ can read the configuration, including any embedded secrets.
 5. **Explicit working directory.** Node or profile directories must exist before
    execution; the engine records used folders locally (paths only) for convenience.
    Agent runs inherit the process environment (needed by the CLIs) but Orchevia never
-   persists it. The one change is `PATH`: when started from the desktop, Orchevia asks
-   your login shell for it once (`$SHELL -i -l -c`, no terminal, 5 s limit, falling
-   back to its own `PATH` plus common install directories) and uses that value for
-   lookups and every child. Started from a terminal, it keeps that terminal's `PATH`. Your
+   persists it. The one change is `PATH`. On Linux and macOS, when started from the
+   desktop, Orchevia asks your login shell for it once (`$SHELL -i -l -c`, no terminal,
+   5 s limit, falling back to its own `PATH` plus common install directories) and uses
+   that value for lookups and every child. Started from a terminal, it keeps that terminal's `PATH`. Your
    rc files run during that probe exactly as they do when you open a terminal; no
-   other variable is read or imported.
+   other variable is read or imported. On Windows it reads the `PATH` that Windows gives
+   to new programs from the registry, and runs nothing for that.
 6. **Bounded + cancellable.** Node-or-profile timeout (1–43200 s) kills hung agents;
    cancel kills the in-flight child; missing prompt variables fail the node instead of
    sending a half-rendered prompt.
@@ -193,7 +232,9 @@ can read the configuration, including any embedded secrets.
   pass through explicit nodes, never auto-fire.
 - **Untrusted repositories.** Cloned content (hooks, branch names, file paths)
   is treated as data: branch names are validated, paths are explicit, and
-  worktree execution is opt-in isolation, not a sandbox.
+  worktree execution is opt-in isolation, not a sandbox. A run's own worktree has a
+  mark in Git's data with the run's id. Orchevia works in it, and removes it, only
+  while that mark is there.
 - **Secret handling.** `gh` tokens stay inside `gh`; MCP servers inherit the
   environment but Orchevia stores only command+args (no env values, no tokens).
   GitHub CLI error messages scrub token-shaped runs. This is not a general
@@ -214,6 +255,10 @@ can read the configuration, including any embedded secrets.
 - **Explicit opt-in.** Schedules over anything above read-only require the
   Trusted checkbox; the trust check re-runs at fire time (workflows may have
   changed) and blocks with a clear message otherwise.
+- **Workflows below.** The categories include every workflow that a **Run a workflow**
+  step can reach. The editor shows them, and saving stores them with the schedule or
+  watcher. If one of those workflows may do more later, nothing starts until you
+  review and save again. The check runs at each start, on the copies that the run uses.
 - **Disabled by default.** Created or imported schedules/watchers start
   disabled; enabling a watcher is itself the opt-in, recorded on the row.
 - **No surprise writes.** Watchers only _start runs_; code changes, pushes,
@@ -221,7 +266,14 @@ can read the configuration, including any embedded secrets.
   loops are bounded (`maxVisits`), never auto-resolve, and never force-push.
 - **Bot-loop guards.** Watchers ignore the user's own comments, Orchevia's own
   comments (marker footer), and already-handled items; unchanged SHAs never
-  re-fire.
+  re-fire. Files that change, and issues opened from the user's account, while
+  the watcher's workflow is working never start another run. A failed-checks
+  watcher stops after three runs in a row until the checks pass.
+- **Names from outside.** File names, branch names and issue addresses reach a
+  workflow only when they hold no control characters and nothing a shell or a
+  template would act on; the others are refused and shown in the Inbox. File
+  paths are marked as untrusted data in AI prompts and in run memory. Issue
+  titles are never passed as inputs.
 - **Notifications, not silent action.** Approvals, failures, P0/P1 findings,
   and feedback events land in the Notification Center; system popups are an
   additional explicit opt-in (off by default).
@@ -238,6 +290,27 @@ can read the configuration, including any embedded secrets.
 - **Role indirection.** Generated workflows reference roles, never profile ids
   in proposals; repository paths may be supplied as context. Missing roles are
   shown as setup requirements before acceptance.
+- **What a draft tells the AI.** The prompt has the names of your enabled apps, their tools
+  with a short description and the names of their arguments, your workflows with the names
+  of their inputs, programs found on the search path, and for a chosen folder its project
+  type, script names, top-level names, Git branch and the hosts of its remotes. It leaves
+  out ids, addresses, arguments, environment values, the choices of an input and file
+  contents. Descriptions are written by the app: words that look like an address, a path, an
+  account or a key are removed from them, which can miss an unusual one. Names from apps
+  and folders are cut to one line, so they cannot add instructions of their own on new
+  lines. The AI may read the chosen folder itself.
+  When you refine a workflow, the prompt has that workflow itself, with the choices of its
+  inputs.
+- **Correction of a draft.** The AI gets its own answer back only when it tried to be a
+  workflow. Any other answer can be a message of the CLI about this computer, so it is
+  neither sent nor kept in the history of drafts.
+- **Remembered tools.** The names, short descriptions and argument names of an app's tools
+  are stored in the local database with a fingerprint (SHA-256) of its command and
+  arguments, not the arguments themselves. A changed setup is asked again.
+- **The right program.** Two AI tools can install a program with the same name. A profile
+  that asks for Cursor by its old name `agent` does not run when that name is a link to
+  Grok or a copy of its starter, or on Windows a copy of Grok itself. Your own script with
+  that name is not recognized.
 - **Memory hygiene.** Preferences hold role/profile names and booleans —
   never tokens. Import scans for credential-like values; export is
   human-readable JSON you can audit before sharing.
@@ -258,15 +331,58 @@ See [SECURITY.md](../SECURITY.md). Private advisories preferred; 72 h acknowledg
 
 ## Full workspace on multiple browsers
 
-Only a new grant made on the computer authorizes enrollment through account
-sign-in. The desktop trusts the service for the identity and freshness of
-additional sign-ins. An attacker who controls the service or the account
-(including its email) can enroll a browser while enrollment is open and run
-commands as the desktop user. End-to-end encryption protects stored messages
-but cannot prevent that attack. The primary browser additionally authenticates
-both public points using the original pairing. Treat a compromised Full
-browser as a possible compromise of the computer. Secure the account, revoke
-the grant and audit access to local files, secrets and processes.
+Only a new grant made on the computer lets other browsers of the account ask
+for access. A sign-in is not enough: a new browser gets a key, and nothing else,
+until the person approves it on the computer. Both screens show a code made from
+both public keys, so a service that replaced a key would show another code. A
+person who approves without comparing the codes gives up that protection. Requests
+nobody answered are dropped after seven days. The browser from the pairing itself
+was compared then and comes in once without waiting. Any other browser that shows
+the same proof waits.
+
+Each browser has one level: **View only**, **Run and approve** or **Full control**.
+The desktop checks the level of every request (`src/lib/access-levels.json`), so
+hiding a button in the browser is only for clarity. A command that is not in that
+list needs full control. A new level applies to the next request, and an answer
+prepared for the old level is not sent any more. The open page follows with that
+request or when you come back to it.
+
+- **View only** still reads everything here, including results and logs. Of the
+  files it can open those that a step named as a result.
+- **Run and approve** also sees the other files that changed in the folders of a
+  run while it worked. Someone else may have changed them. It starts the workflows
+  that exist, with inputs that the browser chooses. An input that a command step uses
+  (such as `sh -c "{{input.testCommand}}"` or `make {{input.target}}`) keeps its saved
+  value, or takes a number or one of the choices that you gave the input. In a usual
+  `git` or `gh` command it can also be a plain name, such as a branch. A text that comes
+  after a shell script, which reads it as `$1`, can be anything. A file or folder has to
+  be a visible one inside your home or workspace. A relative one has to stay in the
+  folder of the step, also when a link is on the way. Orchevia looks at this when the
+  run starts, in your own checkout: a run with its own worktree uses the committed
+  files. The same counts for an input that a
+  **Run a workflow** step hands on, also as an item of its list, and for one that a
+  command step prints when a later command uses that output. An AI step still reads
+  what the browser wrote, with the permissions that its agent has, and a command can
+  use its reply, so give this level only to browsers you trust.
+- Browsers and grants from before 1.1.0 keep full control until you change it.
+
+End-to-end encryption protects stored messages, but the page in the browser comes
+from the service. A compromised service or browser can use the level that the
+browser has. Treat a compromised browser with full control as a possible compromise
+of the computer. Secure the account, revoke the grant and audit access to local
+files, secrets and processes.
+
+**What browsers did here** lists changes, runs, approvals and access changes, with
+the name of the item and never its content. It stays on the computer for up to 90
+days and is not part of a backup. The copy that Orchevia keeps of the old database
+before a restore is complete, so it also holds this list and the keys of report links.
+
+Alerts go straight from the computer to the push service of the browser's maker
+(Google, Mozilla, Apple or Microsoft). Each one is encrypted for that one browser (RFC 8291),
+so that service sees the time, the size and the address, but not the text. The
+address lives in the credential store. The desktop sends alerts only to addresses of
+known push services, checks that the browser still has access before each alert, and
+forgets the address when access ends.
 
 Each browser gets an independent ephemeral P-256 exchange. Only the derived
 secret, the desktop answer and a grant-scoped hash of the browser point are

@@ -3,14 +3,14 @@ import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { checkJsonSyntax } from '../lib/json-syntax';
 import { prepareImportText, toN8n } from '../lib/n8n';
-import { arrangeWorkflowPositions, newId, type Workflow } from '../lib/workflow';
+import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
-import { offerMissingHelpers } from './MissingHelpers';
+import { decodeAsNew } from './importWorkflow';
 
 type Direction = 'export' | 'import';
 type Format = 'orchevia' | 'n8n';
@@ -83,31 +83,8 @@ export function WorkflowTransfer({
     setImportError(null);
     void (async () => {
       try {
-        // Decode first so a document that cannot import leaves no new helpers;
-        // decode again once helpers were created, to use them.
-        let decoded = await getBackend().decodeWorkflowDocument(prepared.json);
-        const helpers = await offerMissingHelpers(prepared.json);
-        if (helpers.length > 0)
-          decoded = await getBackend().decodeWorkflowDocument(prepared.json);
-        const positions = arrangeWorkflowPositions(decoded.nodes, decoded.edges);
-        // Always a new workflow, even when Advanced JSON carries an existing id.
-        const arranged: Workflow = {
-          ...decoded,
-          id: newId('wf'),
-          nodes: decoded.nodes.map((node) => ({
-            ...node,
-            position: positions[node.id] ?? node.position,
-          })),
-        };
-        await onImport(
-          arranged,
-          helpers.length === 0
-            ? prepared.notes
-            : [
-                ...prepared.notes,
-                `Created ${helpers.length === 1 ? 'the AI helper' : 'AI helpers'} ${helpers.join(', ')}.`,
-              ],
-        );
+        const { workflow: created, notes } = await decodeAsNew(prepared.json);
+        await onImport(created, [...prepared.notes, ...notes]);
       } catch (err) {
         setImportError(errorMessage(err));
       } finally {

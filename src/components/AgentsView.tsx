@@ -5,7 +5,9 @@ import {
   ADAPTER_LABELS,
   ADAPTERS,
   ADAPTER_KINDS,
-  AGENT_INSTALL,
+  agentInstall,
+  installIsCommand,
+  presetInstall,
   AGENT_SETUP_GUIDE,
   AGENT_SIGN_IN,
   CUSTOM_CLI_PRESETS,
@@ -81,6 +83,7 @@ import {
   useSetupChecks,
   type SetupCheckState,
 } from './SetupCheck';
+import { useSystem } from './useSystem';
 
 /** The observed field of each role a preference can set (Rust `preference_key`). */
 const ROLE_PREFERENCE_FIELDS: Partial<Record<string, string>> = {
@@ -150,7 +153,7 @@ export function AgentsView(): React.JSX.Element {
 
   const [editing, setEditing] = useState<AgentProfile | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
-  const setupChecks = useSetupChecks();
+  const setupChecks = useSetupChecks(profiles);
   const [query, setQuery] = useState('');
   const [discoveryQuery, setDiscoveryQuery] = useState('');
   const [discovering, setDiscovering] = useState(false);
@@ -162,7 +165,6 @@ export function AgentsView(): React.JSX.Element {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState<(typeof AGENT_FILTERS)[number]['value']>('all');
   const [refreshing, setRefreshing] = useState(false);
-  const [checkedProfiles, setCheckedProfiles] = useState<Record<string, string>>({});
   // What + New profile creates: a CLI found here, a preset found here
   // (`preset:<id>`), or Custom CLI, which is always offered.
   const [newKind, setNewKind] = useState('');
@@ -423,7 +425,6 @@ export function AgentsView(): React.JSX.Element {
     setMessage(null);
     try {
       await Promise.all([refreshProfiles(), refreshTools()]);
-      setCheckedProfiles({});
       reloadCustomModels();
       setMessage('Agent detection refreshed.');
     } catch (error: unknown) {
@@ -432,9 +433,8 @@ export function AgentsView(): React.JSX.Element {
       setRefreshing(false);
     }
   };
-  const checkKey = (profile: AgentProfile): string =>
-    JSON.stringify(resolveForRun(profile, appDefault, appAbilities));
 
+  const system = useSystem();
   const catalog = new Map<string, CatalogAgent>();
   for (const id of BUILTIN_ADAPTERS) {
     const tool = toolsById.get(id);
@@ -443,7 +443,7 @@ export function AgentsView(): React.JSX.Element {
       label: ADAPTER_LABELS[id],
       executable: ADAPTERS[id].executable,
       notes: ADAPTERS[id].notes,
-      install: AGENT_INSTALL[id],
+      install: agentInstall(id, system),
       signIn: AGENT_SIGN_IN[id],
       profiles: [],
       create: () => emptyForm(id, profiles, tools),
@@ -458,7 +458,7 @@ export function AgentsView(): React.JSX.Element {
       label: preset.name,
       executable: presetExecutable(preset, tools),
       notes: preset.notes,
-      install: preset.install,
+      install: presetInstall(preset, system),
       profiles: [],
       create: () => withUniqueName(profileFromPreset(preset, tools), profiles),
       ...(tool === undefined ? {} : { tool }),
@@ -489,10 +489,7 @@ export function AgentsView(): React.JSX.Element {
   }
 
   const setupState = (profile: AgentProfile): SetupCheckState | undefined =>
-    checkedProfiles[profile.id] !== undefined &&
-    checkedProfiles[profile.id] === checkKey(profile)
-      ? setupChecks.checks[profile.id]
-      : undefined;
+    setupChecks.checks.get(profile.id);
   const missingProfile = (profile: AgentProfile): boolean => {
     const check = setupState(profile);
     const result =
@@ -620,7 +617,6 @@ export function AgentsView(): React.JSX.Element {
               title={SETUP_CHECK_COST_NOTE}
               disabled={refreshing || setupChecks.busy}
               onClick={() => {
-                setCheckedProfiles((prev) => ({ ...prev, [p.id]: checkKey(p) }));
                 void setupChecks.run([p.id]);
               }}
             >
@@ -797,12 +793,19 @@ export function AgentsView(): React.JSX.Element {
               {agent.notes !== undefined && (
                 <p className="field-hint agent-entry-note">{agent.notes}</p>
               )}
-              {missing && agent.install !== undefined && (
-                <div className="install-line">
-                  <code title={agent.install}>{agent.install}</code>
-                  <CopyButton className="btn btn-ghost btn-inline" text={agent.install} />
-                </div>
-              )}
+              {missing &&
+                agent.install !== undefined &&
+                (installIsCommand(agent.install) ? (
+                  <div className="install-line">
+                    <code title={agent.install}>{agent.install}</code>
+                    <CopyButton
+                      className="btn btn-ghost btn-inline"
+                      text={agent.install}
+                    />
+                  </div>
+                ) : (
+                  <p className="field-hint agent-entry-note">{agent.install}</p>
+                ))}
               {agent.signIn !== undefined && (
                 <p className="field-hint agent-entry-note">{agent.signIn}</p>
               )}

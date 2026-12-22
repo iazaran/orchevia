@@ -1,5 +1,5 @@
 import { codexTool } from '../test/cli-models';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WorkflowsView } from './WorkflowsView';
@@ -14,6 +14,9 @@ import {
 import { createDefaultProfile } from '../lib/agents';
 import type { GenerationPreview } from '../lib/generation';
 import { useAppStore } from '../store';
+
+// Detected tools stay in the shared store and change which helpers are offered.
+afterEach(() => useAppStore.setState({ tools: [] }));
 vi.mock('./WorkflowCanvas', () => ({ WorkflowCanvas: () => null }));
 vi.mock('./NodeInspector', () => ({ NodeInspector: () => null }));
 
@@ -43,6 +46,43 @@ it('keeps the generator heading, close and submit controls outside the request s
   );
   expect(fields).not.toContainElement(dialog.getByRole('button', { name: '✦ Generate' }));
   expect(input).toHaveFocus();
+});
+
+it('waits for the first look at the installed tools before generating', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const generate = vi.spyOn(backend, 'generateWorkflow');
+  const create = vi.spyOn(backend, 'saveAgentProfile');
+  const before = useAppStore.getState();
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [],
+    tools: [],
+    toolsChecked: false,
+    overlayRunId: null,
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
+  expect(dialog.getByText('Checking which AI tools are installed…')).toBeVisible();
+  expect(dialog.queryByText('AI tool not found.')).toBeNull();
+  expect(dialog.getByRole('button', { name: '✦ Generate' })).toBeDisabled();
+  // The same goes for a helper that exists already.
+  const helper = {
+    ...createDefaultProfile('claude'),
+    role: 'workflowGenerator' as const,
+  };
+  act(() => useAppStore.setState({ profiles: [helper] }));
+  expect(dialog.getByRole('button', { name: '✦ Generate' })).toBeDisabled();
+  act(() => useAppStore.setState({ profiles: [] }));
+  // Finding none ends the wait and explains what is missing.
+  act(() => useAppStore.setState({ toolsChecked: true }));
+  expect(dialog.queryByText('Checking which AI tools are installed…')).toBeNull();
+  expect(generate).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  act(() => useAppStore.setState({ tools: before.tools }));
 });
 
 it('binds newly created role profiles before accepting a generated workflow', async () => {
@@ -659,6 +699,155 @@ it('replaces redundant editor Save with autosave feedback and a working retry', 
   expect((await backend.getWorkflow(stored.id))?.name).toBe('Retained draft');
 });
 
+it('offers both versions when a workflow was also saved somewhere else', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Shared'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    workflowSaveStates: {},
+    uiNotices: [],
+  });
+  render(<WorkflowsView />);
+  await backend.saveWorkflow({ ...stored.definition, name: 'Saved elsewhere' });
+  act(() =>
+    useAppStore
+      .getState()
+      .updateActiveWorkflow({ ...stored.definition, name: 'Edited here' }),
+  );
+  const copy = await screen.findByRole('button', { name: 'Keep mine as a copy' });
+  expect(screen.getByRole('button', { name: 'Use newer version' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Retry save' })).toBeNull();
+  await userEvent.setup().click(copy);
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Keep mine as a copy' })).toBeNull(),
+  );
+  const names = (await backend.listWorkflows()).map((w) => w.name);
+  expect(names).toContain('Edited here (copy)');
+  expect(names).toContain('Saved elsewhere');
+});
+
+it('asks what to do when the workflow changed while its JSON was open', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Opened'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    workflowSaveStates: {},
+    uiNotices: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
+  const editor = screen.getByLabelText<HTMLTextAreaElement>('Workflow JSON');
+  await waitFor(() => expect(editor.value).toContain('Opened'));
+  const newer = await backend.saveWorkflow({
+    ...stored.definition,
+    name: 'Saved elsewhere',
+  });
+  act(() => useAppStore.setState({ workflows: [newer] }));
+  const text = editor.value.replace('Opened', 'Edited as JSON');
+  await user.clear(editor);
+  await user.paste(text);
+  await user.click(screen.getByRole('button', { name: 'Save JSON' }));
+  const copy = await screen.findByRole('button', { name: 'Keep mine as a copy' });
+  expect(screen.queryByLabelText('Workflow JSON')).toBeNull();
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Saved elsewhere');
+  await user.click(copy);
+  await waitFor(async () =>
+    expect((await backend.listWorkflows()).map((w) => w.name)).toContain(
+      'Edited as JSON (copy)',
+    ),
+  );
+});
+
+it('keeps the JSON editor open while only it has the edits', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Opened'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    workflowSaveStates: {
+      [stored.id]: { status: 'error', error: 'A newer workflow.', conflict: true },
+    },
+    uiNotices: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
+  const editor = screen.getByLabelText<HTMLTextAreaElement>('Workflow JSON');
+  await waitFor(() => expect(editor.value).toContain('Opened'));
+  await user.clear(editor);
+  await user.paste('{"name": "Long work", ');
+  await user.click(screen.getByRole('button', { name: 'Save JSON' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Save JSON' })).toBeEnabled(),
+  );
+  expect(screen.getByLabelText('Workflow JSON')).toHaveValue('{"name": "Long work", ');
+});
+
+it('ignores the answer for a JSON editor that was closed again', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Opened'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    workflowSaveStates: {},
+    uiNotices: [],
+  });
+  const encode = backend.encodeWorkflowDocument.bind(backend);
+  let answer = (): void => {};
+  vi.spyOn(backend, 'encodeWorkflowDocument').mockImplementationOnce(async (workflow) => {
+    await new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    return encode(workflow);
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  const open = async (): Promise<void> => {
+    await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
+  };
+  await open();
+  await user.click(screen.getByRole('button', { name: 'Close JSON editor' }));
+  const newer = await backend.saveWorkflow({
+    ...stored.definition,
+    name: 'Saved elsewhere',
+  });
+  act(() => useAppStore.setState({ workflows: [newer] }));
+  await open();
+  const editor = screen.getByLabelText<HTMLTextAreaElement>('Workflow JSON');
+  await waitFor(() => expect(editor.value).toContain('Saved elsewhere'));
+  await act(async () => {
+    answer();
+    await Promise.resolve();
+  });
+  expect(editor.value).toContain('Saved elsewhere');
+});
+
 it('flushes an editor draft before saving it as a template', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
@@ -1083,7 +1272,7 @@ async function reviewPersonalDraft(): Promise<{
   await screen.findByLabelText('AI helper for Write');
   return { backend, user, writer, drafter, tracker, wf };
 }
-it('reviews the actual custom helper and only explicitly chosen, compatible apps before saving', async () => {
+it('reviews the actual custom helper and the only app with a tool before saving', async () => {
   const { backend, user, writer, drafter, tracker, wf } = await reviewPersonalDraft();
   const helper = screen.getByLabelText('AI helper for Write');
   expect(helper).toHaveValue(drafter.id);
@@ -1094,10 +1283,15 @@ it('reviews the actual custom helper and only explicitly chosen, compatible apps
   expect(helper).toHaveValue(drafter.id);
   await user.selectOptions(helper, writer.id);
   const app = screen.getByLabelText('App for Read');
-  expect(app).toHaveValue('');
+  expect(app).toHaveValue(tracker.id);
+  expect(screen.getByText('The only checked app that offers this.')).toBeVisible();
   expect(within(app).queryByRole('option', { name: /Search/ })).toBeNull();
   expect(screen.getByLabelText('App for Browse')).toBeDisabled();
-  await user.selectOptions(app, tracker.id);
+  // The person can still leave it for later.
+  await user.selectOptions(app, '');
+  expect(screen.getByText('Connect ticket')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Reset choice for Read' }));
+  expect(app).toHaveValue(tracker.id);
   expect(screen.queryByText('Connect ticket')).toBeNull();
   expect(screen.getByText('Connect files')).toBeVisible();
   await user.click(screen.getByText('Exact draft (JSON)'));
@@ -1259,7 +1453,8 @@ it('compares apps to discovery even after a store refresh and can check a skippe
   expect(await screen.findByText(/Could not check Work Jira/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Check Work Jira' }));
   await waitFor(() => expect(pick).toBeEnabled());
-  expect(pick).toHaveValue('');
+  // Checked now, and still the only one with this tool.
+  expect(pick).toHaveValue(tracker.id);
   expect(screen.queryByText(/Could not check Work Jira/)).toBeNull();
   expect(list).toHaveBeenCalledTimes(2);
   await user.selectOptions(pick, tracker.id);
@@ -1667,7 +1862,12 @@ it('starts an input-free workflow once with one click and keeps options in More'
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '▶ Run' }));
   await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-  expect(run).toHaveBeenCalledWith(item.id, {}, {});
+  // The version on the screen, so a later undo or save cannot replace it.
+  expect(run).toHaveBeenCalledWith(item.id, {}, {}, item.updatedAt);
+  await backend.saveWorkflow({ ...item.definition, name: 'Changed since' });
+  await expect(backend.runWorkflow(item.id, {}, {}, item.updatedAt)).rejects.toThrow(
+    'changed just before the start',
+  );
   expect(screen.queryByRole('dialog', { name: /Start run/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
   expect(screen.getByRole('menuitem', { name: 'Run options…' })).toBeVisible();
@@ -1723,4 +1923,124 @@ it('keeps the workflow picker, run controls and inspector accessible on narrow s
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('says what deleting a workflow does to those that run it', async () => {
+  const backend = __setMockBackendForTests();
+  const leaf = { ...createEmptyWorkflow('Leaf'), id: 'leaf' };
+  await backend.saveWorkflow(leaf);
+  const above = createEmptyWorkflow('Top');
+  above.nodes.push({
+    id: 'run',
+    type: 'workflow',
+    position: { x: 0, y: 0 },
+    config: { workflowId: 'leaf' },
+  });
+  await backend.saveWorkflow({ ...above, id: 'top' });
+  useAppStore.setState({
+    workflows: await backend.listWorkflows(),
+    activeWorkflowId: 'leaf',
+    validation: [],
+    overlayRunId: null,
+  });
+  render(
+    <>
+      <WorkflowsView />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Delete workflow…' }));
+  expect(
+    await screen.findByText(
+      /A step of 'Top' runs it: that workflow cannot run until you choose another one/,
+    ),
+  ).toBeInTheDocument();
+});
+
+it('suggests the saved workflow a drafted step names and says what it still needs', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const drafter = await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    role: 'workflowGenerator',
+  });
+  const report = createEmptyWorkflow('Weekly report');
+  report.inputs = [{ name: 'team', required: true }];
+  const saved = [
+    await backend.saveWorkflow(report),
+    await backend.saveWorkflow(createEmptyWorkflow('Clean up')),
+  ];
+  const wf = createEmptyWorkflow('Monday');
+  wf.nodes.push({
+    id: 'report',
+    type: 'workflow',
+    label: 'Report',
+    position: { x: 0, y: 0 },
+    config: {},
+  });
+  const generate = vi.spyOn(backend, 'generateWorkflow').mockResolvedValue({
+    ...emptyPreview(wf),
+    stepWorkflows: { report: 'weekly report' },
+    setupNeeded: ['Choose the workflow this step runs.'],
+    issues: [
+      {
+        code: 'nested-workflow-required',
+        nodeId: 'report',
+        message: 'Choose the workflow this step runs.',
+        severity: 'error',
+      },
+    ],
+  });
+  useAppStore.setState({
+    workflows: saved,
+    activeWorkflowId: null,
+    profiles: [drafter],
+    tools: [{ id: 'codex', displayName: 'Codex', installed: true }],
+    preferences: [],
+    mcpServers: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  expect(screen.getByText(/The draft can use your 2 saved workflows/)).toBeVisible();
+  await user.type(
+    screen.getByLabelText('Describe what you want to do'),
+    'Send the weekly report of my team',
+  );
+  expect(screen.getByRole('button', { name: 'Open: Weekly report' })).toBeVisible();
+  await user.click(
+    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
+      'button',
+      { name: '✦ Generate' },
+    ),
+  );
+  const pick = await screen.findByLabelText('Workflow for Report');
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(pick).toHaveValue(report.id);
+  expect(screen.getByText(/team/, { selector: 'small' })).toBeVisible();
+  await user.selectOptions(pick, 'Clean up');
+  expect(screen.queryByText('Chosen by the draft, by its name.')).toBeNull();
+  // Someone edits it before this draft is accepted.
+  const cleanUp = saved[1]!.definition;
+  await backend.saveWorkflow({
+    ...cleanUp,
+    inputs: [{ name: 'folder', required: true }],
+  });
+  await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
+  expect(
+    await screen.findByText(/The workflow to run changed for “Report”/),
+  ).toBeVisible();
+  expect(await backend.getWorkflow(wf.id)).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
+  await waitFor(async () =>
+    expect(
+      (await backend.getWorkflow(wf.id))?.definition.nodes.find((n) => n.id === 'report')
+        ?.config.workflowId,
+    ).toBe(saved[1]?.id),
+  );
 });

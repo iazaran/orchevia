@@ -24,6 +24,11 @@ use std::time::{Duration, Instant};
 
 use crate::process::{run_command, CommandSpec};
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::has_program_extension;
+
 /// Built-in tool identifiers for Milestone 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -90,7 +95,7 @@ const CLI_PRESETS_JSON: &str = include_str!("../../../src/lib/cli-presets.json")
 /// Detected-tool ids of the presets start with this (`cli-copilot`).
 pub const CLI_PRESET_PREFIX: &str = "cli-";
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct CliPresetEntry {
     id: String,
     name: String,
@@ -177,7 +182,7 @@ pub fn default_tools() -> Vec<ToolDefinition> {
 /// Discover all registered tools. Probes are independent and individually
 /// bounded, so they run concurrently.
 pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
-    std::thread::scope(|scope| {
+    let found: Vec<ToolStatus> = std::thread::scope(|scope| {
         let handles: Vec<_> = definitions
             .iter()
             .map(|def| std::thread::Builder::new().spawn_scoped(scope, move || discover_one(def)))
@@ -190,7 +195,137 @@ pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
                 Err(_) => discover_one(def),
             })
             .collect()
+    });
+    // One program can be linked under names that belong to two CLIs: Grok
+    // Build also installs itself as `agent`, an older name of Cursor's CLI.
+    // It counts only for the CLI whose own name leads to it.
+    let shares = |tool: &ToolStatus, def: &ToolDefinition| {
+        def.executables.len() > 1 && tool.id.starts_with(CLI_PRESET_PREFIX)
+    };
+    let own: Vec<PathBuf> = found
+        .iter()
+        .zip(definitions)
+        .filter(|(tool, def)| !shares(tool, def))
+        .filter_map(|(tool, _)| real_path(tool))
+        .collect();
+    found
+        .into_iter()
+        .zip(definitions)
+        .map(|(tool, def)| {
+            let borrowed = shares(&tool, def)
+                && real_path(&tool)
+                    .is_some_and(|path| own.iter().any(|other| same_program(other, &path)));
+            if borrowed {
+                missing_tool(def)
+            } else {
+                tool
+            }
+        })
+        .collect()
+}
+
+/// The program is here, and it is the one the profile means.
+pub fn profile_program_found(exe: &str) -> bool {
+    find_executable(exe).is_some() && wrong_program(exe).is_none()
+}
+
+/// Why a profile must not start this program: it asks for a preset CLI by one
+/// of its other names, and here that name is the program of another CLI. An
+/// AI step would send its work to a tool that nobody chose.
+pub(crate) fn wrong_program(exe: &str) -> Option<String> {
+    wrong_program_with(exe, find_executable)
+}
+
+fn wrong_program_with(exe: &str, find: impl Fn(&str) -> Option<PathBuf>) -> Option<String> {
+    let exe = exe.trim();
+    let presets = cli_presets();
+    let preset = presets
+        .iter()
+        .find(|preset| !preset.alternatives.is_empty() && preset.matches(exe))?;
+    let own = CliPresetEntry {
+        alternatives: Vec::new(),
+        ..preset.clone()
+    };
+    if own.matches(exe) {
+        return None;
+    }
+    let real = |name: &str| find(name)?.canonicalize().ok();
+    let path = real(exe)?;
+    let other = presets.iter().find(|other| {
+        other.id != preset.id
+            && other.alternatives.is_empty()
+            && real(&other.executable).is_some_and(|other| same_program(&other, &path))
+    })?;
+    Some(format!(
+        "'{exe}' starts {} on this computer, not {}. Write '{}' or '{}' as the executable of this profile in Settings → AI agents, for the one you want.",
+        other.name, preset.name, other.executable, preset.executable
+    ))
+}
+
+/// Version managers link every tool to one starter, which goes by the name it
+/// was started with.
+const SHARED_STARTERS: [&str; 6] = ["mise", "rtx", "asdf", "volta-shim", "proto-shim", "shim"];
+
+const STARTER: u64 = 64 * 1024;
+
+/// Two real paths of one program: the same file, or two small starters with the
+/// same text. That is also what npm writes on Windows for two names of one file:
+/// its `.cmd` files name only that file. A Windows program can be a whole copy,
+/// as Grok's installer makes `agent.exe`.
+fn same_program(one: &Path, two: &Path) -> bool {
+    if one == two {
+        let name = one.file_stem().map(|name| name.to_string_lossy());
+        return !name.is_some_and(|name| SHARED_STARTERS.contains(&name.as_ref()));
+    }
+    let size = |path: &Path| path.metadata().map(|m| m.len()).ok();
+    let (Some(a), Some(b)) = (size(one), size(two)) else {
+        return false;
+    };
+    let programs = [one, two].map(|path| {
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+    });
+    if a != b || a == 0 || (a > STARTER && programs != [true, true]) {
+        return false;
+    }
+    if programs[0] && (copies_starters(one) || copies_starters(two)) {
+        return false;
+    }
+    let (Ok(one), Ok(two)) = (both_ends(one, a), both_ends(two, b)) else {
+        return false;
+    };
+    // The same text can still go by its own name.
+    let text = String::from_utf8_lossy(&one);
+    one == two
+        && !["basename \"$0\"", "${0##", "%~n0"]
+            .iter()
+            .any(|own| text.contains(own))
+}
+
+/// The folders where Scoop, mise, proto and Volta copy one starter for each tool.
+fn copies_starters(program: &Path) -> bool {
+    program.components().any(|part| {
+        let name = part.as_os_str();
+        name.eq_ignore_ascii_case("shims") || name.eq_ignore_ascii_case("volta")
     })
+}
+
+/// A small file, or the start and the end of a program. The end of a signed one
+/// has its signature, so this tells two programs of one length apart.
+fn both_ends(path: &Path, length: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.by_ref().take(STARTER).read_to_end(&mut bytes)?;
+    if length > STARTER {
+        file.seek(SeekFrom::Start(length - STARTER))?;
+        file.take(STARTER).read_to_end(&mut bytes)?;
+    }
+    Ok(bytes)
+}
+
+fn real_path(tool: &ToolStatus) -> Option<PathBuf> {
+    Path::new(tool.path.as_ref()?).canonicalize().ok()
 }
 
 // Keep PATH order for tied versions and shims. A failing or unrelated program
@@ -209,25 +344,31 @@ fn version_key(line: &str) -> Option<([u64; 3], bool)> {
     Some((key, !token.contains('-')))
 }
 
+/// Where the desktop apps of OpenAI keep their own Codex. Only on the system
+/// that has these folders: elsewhere anybody could make them.
+const BUNDLED_CODEX: &[&str] = if cfg!(target_os = "macos") {
+    &[
+        "/Applications/ChatGPT.app/Contents/Resources",
+        "/Applications/Codex.app/Contents/Resources",
+    ]
+} else if cfg!(target_os = "linux") {
+    &["/usr/lib/chatgpt/resources"]
+} else {
+    &[]
+};
+
 fn agent_candidates(env: &SearchEnvironment, name: &str) -> Vec<PathBuf> {
     let mut seen = std::collections::HashSet::new();
     let mut paths = Vec::new();
-    let bundled = [
-        "/usr/lib/chatgpt/resources",
-        "/Applications/ChatGPT.app/Contents/Resources",
-        "/Applications/Codex.app/Contents/Resources",
-    ];
-    let extra = bundled.iter().filter(|_| name == "codex").map(Path::new);
+    let extra = BUNDLED_CODEX
+        .iter()
+        .filter(|_| name == "codex")
+        .map(Path::new);
     for dir in env.dirs().iter().map(PathBuf::as_path).chain(extra) {
-        let path = dir.join(name);
-        #[cfg(windows)]
-        let path = std::iter::once(path.clone())
-            .chain(["exe", "cmd", "bat"].map(|ext| path.with_extension(ext)))
-            .find(|path| is_executable_file(path))
-            .unwrap_or(path);
-        if is_executable_file(&path)
-            && seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone()))
-        {
+        let Some(path) = program_in(dir, name) else {
+            continue;
+        };
+        if seen.insert(crate::paths::real(&path).unwrap_or_else(|_| path.clone())) {
             paths.push(path);
         }
     }
@@ -460,21 +601,23 @@ impl SearchEnvironment {
 
     /// First executable file named `exe` in the search directories.
     pub fn find(&self, exe: &str) -> Option<PathBuf> {
-        for dir in &self.dirs {
-            let candidate = dir.join(exe);
-            if is_executable_file(&candidate) {
-                return Some(candidate);
-            }
-            // Windows PATHEXT handling (harmless elsewhere).
-            #[cfg(windows)]
-            for ext in ["exe", "cmd", "bat"] {
-                let with_ext = candidate.with_extension(ext);
-                if is_executable_file(&with_ext) {
-                    return Some(with_ext);
-                }
-            }
+        #[cfg(windows)]
+        if windows::is_shell(exe) {
+            return windows::unix_tool(&self.dirs, exe);
         }
-        None
+        self.dirs.iter().find_map(|dir| program_in(dir, exe))
+    }
+}
+
+/// The program that `name` means in `dir`.
+fn program_in(dir: &Path, name: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        windows::program_in(dir, name)
+    }
+    #[cfg(not(windows))]
+    {
+        Some(dir.join(name)).filter(|path| is_executable_file(path))
     }
 }
 
@@ -494,7 +637,8 @@ fn dedup(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// A regular file that the current user may execute (exec bit on Unix).
+/// A regular file that the current user may execute: the exec bit on Unix, a
+/// program's extension or a script's `#!` on Windows.
 pub fn is_executable_file(path: &Path) -> bool {
     match std::fs::metadata(path) {
         Ok(meta) if meta.is_file() => {
@@ -503,7 +647,11 @@ pub fn is_executable_file(path: &Path) -> bool {
                 use std::os::unix::fs::PermissionsExt;
                 meta.permissions().mode() & 0o111 != 0
             }
-            #[cfg(not(unix))]
+            #[cfg(windows)]
+            {
+                has_program_extension(path) || windows::is_script(path)
+            }
+            #[cfg(not(any(unix, windows)))]
             {
                 true
             }
@@ -518,6 +666,10 @@ pub fn is_executable_file(path: &Path) -> bool {
 /// user bins, npm/volta/asdf/mise shims, the default (or newest) nvm Node,
 /// fnm's default alias, bun, cargo, pnpm home, Claude's local install,
 /// Homebrew/Linuxbrew and common system directories. Nothing is executed.
+#[cfg(windows)]
+pub use windows::well_known_dirs;
+
+#[cfg(not(windows))]
 pub fn well_known_dirs(home: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(h) = home {
@@ -570,6 +722,7 @@ pub fn well_known_dirs(home: Option<&Path>) -> Vec<PathBuf> {
 
 /// nvm's default Node `bin`: the `alias/default` version (or prefix) when
 /// installed, otherwise the newest installed version.
+#[cfg(not(windows))]
 fn nvm_bin(home: &Path) -> Option<PathBuf> {
     let root = std::env::var_os("NVM_DIR")
         .map(PathBuf::from)
@@ -577,6 +730,7 @@ fn nvm_bin(home: &Path) -> Option<PathBuf> {
     nvm_default_bin(&root)
 }
 
+#[cfg(not(windows))]
 fn nvm_default_bin(root: &Path) -> Option<PathBuf> {
     let mut versions: Vec<(Vec<u64>, PathBuf)> = std::fs::read_dir(root.join("versions/node"))
         .ok()?
@@ -610,15 +764,13 @@ fn nvm_default_bin(root: &Path) -> Option<PathBuf> {
 pub fn fallback_candidates(exe: &str, home: Option<&Path>) -> Vec<PathBuf> {
     well_known_dirs(home)
         .into_iter()
-        .map(|d| d.join(exe))
-        .filter(|p| is_executable_file(p))
+        .filter_map(|dir| program_in(&dir, exe))
         .collect()
 }
 
+/// The real home folder, also in tests.
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|h| h.is_absolute())
+    crate::paths::home()
 }
 
 /// The user's login shell: `$SHELL` when it is an executable absolute path,
@@ -673,7 +825,8 @@ pub fn login_shell_path(shell: &Path, timeout: Duration) -> Result<OsString, Str
     let mut child = crate::process::spawn_retrying(|| cmd.spawn())
         .map_err(|e| format!("Could not start login shell {}: {e}", shell.display()))?;
     // Dropping the group stops whatever the probe shell left running.
-    let group = crate::process::ProcessGroup::new(Some(child.id()));
+    let group = crate::process::ProcessGroup::of(&mut child)
+        .map_err(|e| format!("Could not start login shell {}: {e}", shell.display()))?;
     let (sender, receiver) = std::sync::mpsc::channel::<Vec<u8>>();
     // Detached and never joined. If an rc file starts a daemon that leaves this
     // session yet keeps stdout open, the reader stays parked on `read` (one idle
@@ -770,9 +923,16 @@ pub fn resolve_search_environment(
     timeout: Duration,
 ) -> SearchEnvironment {
     let current = std::env::var_os("PATH");
+    // Windows keeps the `PATH` of new programs in the registry, so a tool that
+    // was just installed is found without a new start of Orchevia.
+    #[cfg(windows)]
+    let result = {
+        let _ = (shell, timeout);
+        windows::registered_path().ok_or_else(|| "The PATH setting could not be read.".to_string())
+    };
+    #[cfg(not(windows))]
     let result = match shell {
-        Some(shell) if cfg!(unix) => login_shell_path(shell, timeout),
-        Some(_) => Err("Login shell resolution is not used on this platform.".to_string()),
+        Some(shell) => login_shell_path(shell, timeout),
         None => Err("No login shell found.".to_string()),
     };
     match result {
@@ -981,6 +1141,9 @@ pub fn find_executable(exe: &str) -> Option<PathBuf> {
         return None;
     }
     if exe.contains('/') || exe.contains('\\') {
+        #[cfg(windows)]
+        let path = windows::given_program(exe)?;
+        #[cfg(not(windows))]
         let path = PathBuf::from(exe);
         return is_executable_file(&path).then_some(path);
     }
@@ -1003,6 +1166,9 @@ pub fn resolve_executable(exe: &str) -> Option<String> {
         return None;
     }
     if trimmed.contains('/') || trimmed.contains('\\') {
+        #[cfg(windows)]
+        return windows::given_program(trimmed).map(|path| path.to_string_lossy().into_owned());
+        #[cfg(not(windows))]
         return Some(trimmed.to_string());
     }
     find_executable(trimmed).map(|p| p.to_string_lossy().into_owned())
@@ -1011,6 +1177,10 @@ pub fn resolve_executable(exe: &str) -> Option<String> {
 /// [`resolve_executable`], with a user-facing error explaining how to fix it.
 pub fn require_executable(exe: &str) -> Result<String, String> {
     resolve_executable(exe).ok_or_else(|| {
+        #[cfg(windows)]
+        if let Some(message) = windows::missing_unix_tool(exe) {
+            return message;
+        }
         format!(
             "'{exe}' was not found on PATH (your login shell PATH and common install \
              locations were checked). Install it, or set the full path to the executable \
@@ -1079,10 +1249,10 @@ pub(crate) fn prepend_search_dir_for_tests(dir: &Path) {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn newest_agent_wins_without_changing_explicit_paths_or_other_commands() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let paths = [
             "0.9.9",
@@ -1154,12 +1324,12 @@ mod tests {
             .iter()
             .find(|t| t.id == "cli-cursor")
             .expect("cursor preset");
-        assert_eq!(cursor.executables, ["agent", "cursor-agent"]);
+        assert_eq!(cursor.executables, ["cursor-agent", "agent"]);
         assert!(presets.iter().all(|t| t.version_args.is_empty()));
         assert!(default_tools().iter().any(|t| t.id == "cli-ollama"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_tool_without_version_arguments_is_found_without_running_it() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1181,8 +1351,99 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn a_program_linked_under_the_name_of_another_cli_counts_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let at = |name: &str| dir.path().join(name);
+        write_executable(&at("grok"), "#!/bin/sh\n");
+        std::os::unix::fs::symlink(at("grok"), at("agent")).expect("link");
+        let tool = |id: &str, names: &[&str]| ToolDefinition {
+            id: format!("{CLI_PRESET_PREFIX}{id}"),
+            display_name: id.into(),
+            executables: names
+                .iter()
+                .map(|name| at(name).to_string_lossy().into_owned())
+                .collect(),
+            version_args: Vec::new(),
+        };
+        let definitions = [
+            tool("cursor", &["cursor-agent", "agent"]),
+            tool("grok", &["grok"]),
+        ];
+        let installed = || -> Vec<bool> {
+            discover_tools(&definitions)
+                .iter()
+                .map(|tool| tool.installed)
+                .collect()
+        };
+        assert_eq!(installed(), [false, true]);
+        // Cursor's own program is here too.
+        write_executable(&at("cursor-agent"), "#!/bin/sh\nexec cursor\n");
+        assert_eq!(installed(), [true, true]);
+        // An older install of Cursor alone, under the name `agent`.
+        std::fs::remove_file(at("grok")).expect("remove");
+        std::fs::remove_file(at("agent")).expect("remove");
+        std::fs::remove_file(at("cursor-agent")).expect("remove");
+        write_executable(&at("agent"), "#!/bin/sh\n");
+        assert_eq!(installed(), [true, false]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_profile_never_starts_the_program_of_another_cli() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let at = |name: &str| dir.path().join(name);
+        let find = |name: &str| Some(at(name)).filter(|path| path.exists());
+        write_executable(&at("grok"), "#!/bin/sh\nexec grok-build\n");
+        // Cursor's own older program.
+        write_executable(&at("agent"), "#!/bin/sh\nexec cursor\n");
+        assert_eq!(wrong_program_with("agent", find), None);
+        // A copy of the script that starts Grok, and spaces in the profile.
+        write_executable(&at("agent"), "#!/bin/sh\nexec grok-build\n");
+        assert!(wrong_program_with(" agent ", find).is_some());
+        std::fs::remove_file(at("agent")).expect("remove");
+        std::os::unix::fs::symlink(at("grok"), at("agent")).expect("link");
+        let problem = wrong_program_with("agent", find).expect("found");
+        assert!(
+            problem.contains("starts Grok") && problem.contains("'cursor-agent'"),
+            "{problem}"
+        );
+        for own in ["grok", "cursor-agent", "claude"] {
+            assert_eq!(wrong_program_with(own, find), None);
+        }
+        // A version manager starts the right one by its name.
+        write_executable(&at("mise"), "#!/bin/sh\n");
+        for name in ["grok", "agent"] {
+            std::fs::remove_file(at(name)).expect("remove");
+            std::os::unix::fs::symlink(at("mise"), at(name)).expect("link");
+        }
+        assert_eq!(wrong_program_with("agent", find), None);
+    }
+
+    /// Grok's installer for Windows makes `agent.exe` a copy of `grok.exe`.
+    #[test]
+    fn a_copy_of_a_windows_program_is_the_same_program() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let programs = |folder: &str, agent: &[u8]| {
+            let folder = dir.path().join(folder);
+            std::fs::create_dir_all(&folder).expect("folder");
+            std::fs::write(folder.join("grok.exe"), [7; 200_000]).expect("grok");
+            std::fs::write(folder.join("agent.exe"), agent).expect("agent");
+            wrong_program_with("agent", |name| {
+                Some(folder.join(format!("{name}.exe"))).filter(|path| path.exists())
+            })
+        };
+        assert!(programs("bin", &[7; 200_000]).is_some());
+        let mut other = [7; 200_000];
+        other[199_999] = 8;
+        assert_eq!(programs("bin", &other), None);
+        // Scoop and others copy one starter, which goes by its own name.
+        assert_eq!(programs("shims", &[7; 200_000]), None);
+    }
+
+    #[cfg(any(unix, windows))]
     fn write_executable(path: &Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("mkdir");
         }
@@ -1190,7 +1451,7 @@ mod tests {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn fallback_candidates_find_home_binaries() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1250,7 +1511,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn executables_need_the_exec_bit_and_cached_hits_are_revalidated() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
         let exe = dir.path().join("orchevia-exec-bit-xyz");
         std::fs::write(&exe, "#!/bin/sh\nexit 0\n").expect("write");
@@ -1289,6 +1550,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn login_path_comes_first_and_relative_entries_are_dropped() {
         let env = SearchEnvironment::from_login(
@@ -1320,8 +1582,8 @@ mod tests {
             &shell,
             &format!(
                 "#!/bin/sh\necho 'Last login: today'\necho 'rc warning' >&2\nsleep 30 &\necho $! > {}\necho $$ > {}\nfor script; do :; done\nPATH=\"/orchevia-login-test/bin:$PATH\" /bin/sh -c \"$script\"\necho 'bye from zlogout'\n",
-                shell_escape::escape(sleeper_file.to_string_lossy()),
-                shell_escape::escape(job.to_string_lossy())
+                shell_escape::unix::escape(sleeper_file.to_string_lossy()),
+                shell_escape::unix::escape(job.to_string_lossy())
             ),
         );
         let started = Instant::now();
@@ -1411,7 +1673,7 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn children_get_the_resolved_path_for_env_shebangs() {
         let dir = tempfile::tempdir().expect("tempdir");

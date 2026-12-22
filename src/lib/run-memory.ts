@@ -290,6 +290,7 @@ const KIND_LABEL: Record<NodeKind, string> = {
   github: 'GitHub',
   ticket: 'ticket',
   mcp: 'MCP tool',
+  workflow: 'workflow',
   start: 'start',
   end: 'end',
 };

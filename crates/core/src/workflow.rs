@@ -53,6 +53,10 @@ pub struct WorkflowDefaults {
     /// May use `{{input.…}}` and `{{workflow.name}}`, e.g. `Epic {{input.epic}}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
+    /// Each run works in its own Git worktree of the project folder's
+    /// repository (v1.1.0). Off unless the person or a template sets it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree: bool,
 }
 
 /// A declared workflow input.
@@ -263,7 +267,7 @@ pub struct Node {
 }
 
 /// Supported node kinds: Start/Command/Approval/End (M1), Agent (M2),
-/// Condition (M3), Git/GitHub/Ticket/Mcp integrations (M4).
+/// Condition (M3), Git/GitHub/Ticket/Mcp integrations (M4), Workflow (v1.1.0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NodeKind {
@@ -279,7 +283,20 @@ pub enum NodeKind {
     GitHub,
     Ticket,
     Mcp,
+    /// Runs another workflow, once or for each item of a list (`nested.rs`).
+    Workflow,
     End,
+}
+
+/// What a step that runs a workflow for each item does when an item fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemFailure {
+    /// The step fails and the items after it do not start.
+    #[default]
+    Stop,
+    /// The next items still run; the result says which ones failed.
+    Continue,
 }
 
 /// Canvas position. Execution never depends on this.
@@ -401,6 +418,22 @@ pub struct NodeConfig {
     /// Needs `ask_questions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_question_rounds: Option<u32>,
+    // -- Run a workflow (v1.1.0) -----------------------------------------
+    /// The id of the workflow this step runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_id: Option<String>,
+    /// Values for that workflow's inputs, by input name (`{{…}}` templates).
+    /// An input left out keeps its default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_inputs: Option<std::collections::BTreeMap<String, String>>,
+    /// The list to go through (a `{{…}}` template): the workflow runs once
+    /// for each item, one after another, with `{{item}}` and `{{itemIndex}}`
+    /// in its inputs. Absent runs it once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_each: Option<String>,
+    /// Only with `for_each`; absent stops at the first item that fails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_item_failure: Option<ItemFailure>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -538,6 +571,10 @@ pub enum ConditionLogic {
 #[serde(rename_all = "camelCase")]
 pub enum ConditionOp {
     Equals,
+    /// Exactly `PASS` or `FAIL`; any other text fails the step. Saved as a
+    /// strict `equals`, so older versions can still open the workflow.
+    #[serde(alias = "verdict_is", alias = "verdict")]
+    VerdictIs,
     /// Accepts `not_equals` (LLMs often emit snake_case in proposals).
     #[serde(alias = "not_equals")]
     NotEquals,
@@ -560,6 +597,7 @@ impl ConditionOp {
     pub fn parse(text: &str) -> Option<Self> {
         match text.to_ascii_lowercase().as_str() {
             "==" | "=" | "eq" | "equals" => Some(ConditionOp::Equals),
+            "verdict" | "verdictis" => Some(ConditionOp::VerdictIs),
             "!=" | "<>" | "ne" => Some(ConditionOp::NotEquals),
             "contains" => Some(ConditionOp::Contains),
             "not contains" | "!contains" | "notcontains" => Some(ConditionOp::NotContains),
@@ -574,6 +612,7 @@ impl ConditionOp {
     pub fn symbol(self) -> &'static str {
         match self {
             ConditionOp::Equals => "==",
+            ConditionOp::VerdictIs => "verdict",
             ConditionOp::NotEquals => "!=",
             ConditionOp::Contains => "contains",
             ConditionOp::NotContains => "not contains",
@@ -587,11 +626,58 @@ impl ConditionOp {
 
 /// One `<variable> <operator> <literal>` comparison.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(from = "SavedClause", into = "SavedClause")]
 pub struct ConditionClause {
     pub left: String,
     pub op: ConditionOp,
     pub right: String,
+}
+
+/// How a clause is written: `verdictIs` becomes `equals` with `strict`, which
+/// versions before 1.1.0 read as an ordinary comparison.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedClause {
+    left: String,
+    op: ConditionOp,
+    right: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    strict: bool,
+}
+
+impl From<SavedClause> for ConditionClause {
+    fn from(saved: SavedClause) -> Self {
+        let op = match saved.op {
+            ConditionOp::Equals if saved.strict => ConditionOp::VerdictIs,
+            op => op,
+        };
+        Self {
+            left: saved.left,
+            op,
+            right: saved.right,
+        }
+    }
+}
+
+impl From<ConditionClause> for SavedClause {
+    fn from(clause: ConditionClause) -> Self {
+        let strict = clause.op == ConditionOp::VerdictIs;
+        Self {
+            left: clause.left,
+            op: if strict {
+                ConditionOp::Equals
+            } else {
+                clause.op
+            },
+            right: clause.right,
+            strict,
+        }
+    }
+}
+
+/// The two answers a strict condition accepts.
+pub(crate) fn is_verdict(text: &str) -> bool {
+    matches!(text, "PASS" | "FAIL")
 }
 
 /// A small boolean formula over run variables (no scripting, no eval).
@@ -634,18 +720,41 @@ pub struct ValidationIssue {
     pub edge_id: Option<String>,
 }
 
+/// The same for PowerShell and `cmd`, which have no safe place for a value
+/// after a command.
+const WINDOWS_SHELL_RUN_DATA_MESSAGE: &str = "This step puts run data ({{node.…}} or {{ticket.…}}) inside a PowerShell or cmd command, where a ticket's text or an agent's reply could run as commands. Save the commands as a PowerShell script (.ps1), choose Script file, run it with powershell and pass the value as an argument: the script reads it as $args[0].";
+
 const SHELL_RUN_DATA_MESSAGE: &str = "This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket's text or an agent's reply could run as commands. Pass it after the script instead (bash -c 'echo \"$1\"' orchevia \"{{node.x.output}}\") and read it as $1.";
 
-/// A shell's `-c` script holds `{{node.…}}` or `{{ticket.…}}`: text from a
-/// ticket or an agent would be parsed as shell. Values passed after the
-/// script (`bash -c '…"$1"…' orchevia "{{node.x.output}}"`) stay one argument.
-pub fn shell_script_with_run_data(node: &Node) -> bool {
+/// The program that a path or a name means: `git` for `/usr/bin/git` and for
+/// `C:\Program Files\Git\cmd\git.exe`. Mirrored by `programName` in
+/// `src/lib/workflow.ts`.
+pub fn program_name(exe: &str) -> String {
+    let exe = exe.trim();
+    let name = exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_lowercase();
+    [".exe", ".cmd", ".bat", ".com"]
+        .iter()
+        .find_map(|extension| name.strip_suffix(extension))
+        .unwrap_or(&name)
+        .to_string()
+}
+
+/// Whether the name is one of a Windows batch file. Mirrored by `isBatchFile` in
+/// `src/lib/workflow.ts`.
+pub fn is_batch_file(path: &str) -> bool {
+    let path = path.trim().to_ascii_lowercase();
+    path.ends_with(".cmd") || path.ends_with(".bat")
+}
+
+/// The warning for a shell's `-c` script that holds `{{node.…}}` or
+/// `{{ticket.…}}`: text from a ticket or an agent would be parsed as shell.
+/// Values passed after the script (`bash -c '…"$1"…' orchevia
+/// "{{node.x.output}}"`) stay one argument. PowerShell and `cmd` read
+/// everything that follows as one command. Mirrored by `shellRunDataProblem`
+/// in `src/lib/workflow.ts`.
+fn shell_run_data_problem(node: &Node) -> Option<&'static str> {
     const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
-    let base = |exe: &str| {
-        let exe = exe.trim();
-        exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_string()
-    };
-    let mut exe = base(node.config.executable.as_deref().unwrap_or(""));
+    let mut exe = program_name(node.config.executable.as_deref().unwrap_or(""));
     let mut args: &[String] = &node.config.args;
     // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
     if exe == "env" {
@@ -659,23 +768,68 @@ pub fn shell_script_with_run_data(node: &Node) -> bool {
                 break;
             }
         }
-        let Some(shell) = args.get(i) else {
-            return false;
-        };
-        exe = base(shell);
+        let shell = args.get(i)?;
+        exe = program_name(shell);
         args = &args[i + 1..];
     }
-    if !SHELLS.contains(&exe.as_str()) {
-        return false;
+    let windows = match exe.as_str() {
+        "powershell" | "pwsh" => Some(powershell_command(args, exe == "powershell")),
+        "cmd" => {
+            let runs = |arg: &String| {
+                let arg = arg.to_ascii_lowercase();
+                arg.starts_with('/') && (arg.contains("/c") || arg.contains("/k"))
+            };
+            Some(args.iter().position(runs).map_or(&[][..], |at| &args[at..]))
+        }
+        _ => None,
+    };
+    if let Some(command) = windows {
+        let found = command.iter().any(|arg| holds_run_data(arg));
+        return found.then_some(WINDOWS_SHELL_RUN_DATA_MESSAGE);
     }
-    args.iter().enumerate().any(|(i, arg)| {
-        let flags = arg.strip_prefix('-').unwrap_or("");
-        !arg.starts_with("--")
-            && !flags.is_empty()
-            && flags.chars().all(|c| c.is_ascii_alphabetic())
-            && flags.contains('c')
-            && args.get(i + 1).is_some_and(|script| holds_run_data(script))
-    })
+    let found = SHELLS.contains(&exe.as_str())
+        && args.iter().enumerate().any(|(i, arg)| {
+            let flags = arg.strip_prefix('-').unwrap_or("");
+            !arg.starts_with("--")
+                && !flags.is_empty()
+                && flags.chars().all(|c| c.is_ascii_alphabetic())
+                && flags.contains('c')
+                && args.get(i + 1).is_some_and(|script| holds_run_data(script))
+        });
+    found.then_some(SHELL_RUN_DATA_MESSAGE)
+}
+
+/// The arguments that PowerShell reads as a command: all after `-Command`,
+/// which may be shortened to `-c`, or the one after `-EncodedCommand`. Without an option in front, a text is a
+/// command for the PowerShell of Windows (`own`) and a file for version 6 and
+/// later. What follows a file is only data. Mirrored by `powershellCommand`.
+fn powershell_command(args: &[String], own: bool) -> &[String] {
+    let mut value = false;
+    for (at, arg) in args.iter().enumerate() {
+        let arg = arg.to_ascii_lowercase();
+        let name = arg.trim_start_matches(['-', '/']);
+        let option = arg.len() > name.len() && name.chars().all(|c| c.is_ascii_alphabetic());
+        if !option {
+            if !value {
+                return if own { &args[at..] } else { &[] };
+            }
+            value = false;
+        } else if name.is_empty() || "file".starts_with(name) {
+            return &[];
+        } else if "command".starts_with(name) {
+            return &args[at + 1..];
+        } else if name == "cwa"
+            || name == "ec"
+            || "commandwithargs".starts_with(name)
+            || "encodedcommand".starts_with(name)
+        {
+            return args.get(at + 1..at + 2).unwrap_or_default();
+        } else {
+            // `-NoProfile` and the like stand alone. Others take a value.
+            value = !(name.starts_with("no") || matches!(name, "sta" | "mta"));
+        }
+    }
+    &[]
 }
 
 fn holds_run_data(text: &str) -> bool {
@@ -769,8 +923,10 @@ pub const VALIDATION_CODES: &[&str] = &[
     "agent-allowance-misplaced",
     "agent-required-tools-misplaced",
     "prompt-unknown-variable",
+    "approval-unknown-variable",
     "condition-required",
     "condition-unknown-ref",
+    "condition-verdict-invalid",
     "condition-branches-required",
     "git-op-required",
     "motif-invalid",
@@ -780,6 +936,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "git-paths-required",
     "git-message-required",
     "git-path-required",
+    "git-worktree-managed",
     "github-op-required",
     "github-title-required",
     "github-branches-required",
@@ -790,6 +947,11 @@ pub const VALIDATION_CODES: &[&str] = &[
     "ticket-server-required",
     "mcp-server-required",
     "mcp-tool-required",
+    "nested-workflow-required",
+    "nested-workflow-loop",
+    "nested-list-required",
+    "nested-variable-unknown",
+    "nested-settings-misplaced",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -818,6 +980,8 @@ pub fn publishes(node: &Node) -> bool {
                     NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Approval
                 )
         }
+        // Another workflow can publish anything, so feedback is handled first.
+        None if node.kind == NodeKind::Workflow => true,
         None => {
             node.kind == NodeKind::GitHub
                 && matches!(
@@ -875,11 +1039,12 @@ pub fn command_publishes(executable: &str, args: &[String]) -> bool {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase();
-    let words: Vec<&str> = line
+    let words: Vec<String> = line
         .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '"' | '\''))
         .filter(|w| !w.is_empty())
-        .map(|w| w.rsplit('/').next().unwrap_or(w))
+        .map(program_name)
         .collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
     PUBLISHING.iter().any(|phrase| {
         let parts: Vec<&str> = phrase.split(' ').collect();
         (0..words.len()).any(|start| phrase_at(&words, start, &parts))
@@ -928,15 +1093,22 @@ pub const SETUP_ISSUE_CODES: &[&str] = &[
     "command-script-dir-required",
     "ticket-server-required",
     "mcp-server-required",
+    "nested-workflow-required",
 ];
 
-/// Whether a script path names its own root (`/…` or `~/…`) instead of
+/// Whether a script path names its own root (`/…`, `~/…` or `C:\…`) instead of
 /// resolving against the step's working folder. Purely textual, so validation
-/// agrees with the TypeScript twin. Orchevia runs on Linux and macOS, where
-/// `C:\…` and `\…` are relative names, as the engine treats them.
+/// agrees with the TypeScript twin, also for a workflow from another system.
 pub fn script_path_is_rooted(path: &str) -> bool {
     let path = path.trim();
-    path.starts_with('/') || path.starts_with("~/")
+    path.starts_with('/') || path.starts_with("~/") || names_a_drive(path)
+}
+
+/// `C:\…` or `C:/…`, or a folder of another computer, `\\server\…`.
+fn names_a_drive(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    path.starts_with(r"\\")
+        || matches!(bytes, [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 /// Resolve a Command step's script path: `~/` against `home`, absolute paths
@@ -951,16 +1123,38 @@ pub fn resolve_script_file(
         return Err("This step has no script file to run.".to_string());
     }
     if let Some(rest) = path.strip_prefix("~/") {
-        return home
-            .map(|home| home.join(rest))
-            .ok_or_else(|| format!("Cannot expand '~' in '{path}': HOME is not set."));
+        // `~//opt/x.sh` would leave the home folder.
+        let rest = rest.trim_start_matches(['/', '\\']);
+        return home.map(|home| home.join(rest)).ok_or_else(|| {
+            format!(
+                "Cannot expand '~' in '{path}': {} is not set.",
+                crate::paths::HOME
+            )
+        });
     }
     let candidate = std::path::Path::new(path);
     if candidate.is_absolute() {
         return Ok(candidate.to_path_buf());
     }
-    match working_dir.map(str::trim).filter(|dir| !dir.is_empty()) {
-        Some(dir) => Ok(std::path::Path::new(dir).join(candidate)),
+    // On Windows, `/opt/x.sh` and `C:x.sh` depend on the drive and the folder
+    // that Orchevia itself is in, not on the working folder of the step.
+    if !crate::paths::is_relative(candidate) {
+        return Err(format!(
+            "Script file '{path}' is not a full path on Windows. Start it with the drive, such as C:\\work\\ci.sh, or write it from the working folder."
+        ));
+    }
+    let resolved = working_dir
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| std::path::Path::new(dir).join(candidate));
+    // Linux and macOS allow a folder with the name `C:`.
+    if names_a_drive(path) && !resolved.as_ref().is_some_and(|path| path.exists()) {
+        return Err(format!(
+            "Script file '{path}' is a path of a Windows computer. Choose the script on this one."
+        ));
+    }
+    match resolved {
+        Some(path) => Ok(path),
         None => Err(format!(
             "Script file '{path}' is relative, but this step has no working folder: set one on the step or set a workflow default."
         )),
@@ -983,7 +1177,14 @@ impl Workflow {
 
     /// Parse from JSON, applying migrations for older schema versions.
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        let mut wf: Workflow = serde_json::from_str(json)?;
+        let mut wf: Workflow = serde_json::from_str(json).map_err(|e| {
+            // A step type from a newer version names itself instead of
+            // leaving the reader with serde's list of the known ones.
+            match unknown_step_type(json) {
+                Some(message) => serde::de::Error::custom(message),
+                None => e,
+            }
+        })?;
         migrate_workflow(&mut wf);
         Ok(wf)
     }
@@ -991,6 +1192,23 @@ impl Workflow {
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
     }
+}
+
+/// A message for the first step whose type this version does not have.
+/// Mirrored by `unknownStepType` in `src/lib/workflow.ts`.
+fn unknown_step_type(json: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    value.get("nodes")?.as_array()?.iter().find_map(|node| {
+        let kind = node.get("type")?;
+        let name = kind.as_str()?;
+        serde_json::from_value::<NodeKind>(kind.clone())
+            .is_err()
+            .then(|| {
+                format!(
+                    "This workflow has a step of a type this version of Orchevia does not know ('{name}'). Update Orchevia to use it."
+                )
+            })
+    })
 }
 
 /// Apply forward migrations so older persisted workflows load.
@@ -1452,11 +1670,11 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 if let Some(script) = node.config.script_file.as_deref() {
                     validate_script_file(wf, node, script, &mut issues);
                 }
-                if shell_script_with_run_data(node) {
+                if let Some(message) = shell_run_data_problem(node) {
                     push_warning(
                         &mut issues,
                         "command-shell-run-data",
-                        SHELL_RUN_DATA_MESSAGE.to_string(),
+                        message.to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -1664,6 +1882,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                                     Some(node.id.clone()),
                                 );
                             }
+                            if clause.op == ConditionOp::VerdictIs && !is_verdict(&clause.right) {
+                                push_error(
+                                    &mut issues,
+                                    "condition-verdict-invalid",
+                                    "A strict condition compares with PASS or FAIL.".to_string(),
+                                    Some(node.id.clone()),
+                                );
+                            }
                         }
                         // Branch edges: exactly one true + one false outgoing.
                         let outs: Vec<&Edge> =
@@ -1697,7 +1923,22 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         "Git node requires an operation.".to_string(),
                         Some(node.id.clone()),
                     ),
-                    Some(op) => validate_git_op(node, op, default_branch(wf), &mut issues),
+                    Some(op) => {
+                        validate_git_op(node, op, default_branch(wf), &mut issues);
+                        if crate::worktree::enabled(wf)
+                            && matches!(
+                                op,
+                                GitOp::WorktreeAdd { .. } | GitOp::WorktreeRemove { .. }
+                            )
+                        {
+                            push_error(
+                                &mut issues,
+                                "git-worktree-managed",
+                                crate::worktree::OWN_WORKTREE_STEP.to_string(),
+                                Some(node.id.clone()),
+                            );
+                        }
+                    }
                 }
                 if node
                     .config
@@ -1823,6 +2064,24 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 }
                 validate_max_visits(node, &mut issues);
             }
+            NodeKind::Workflow => {
+                validate_workflow_step(wf, node, &node_ids, &mut issues);
+                validate_max_visits(node, &mut issues);
+            }
+        }
+        if node.kind != NodeKind::Workflow
+            && (node.config.workflow_id.is_some()
+                || node.config.workflow_inputs.is_some()
+                || node.config.for_each.is_some()
+                || node.config.on_item_failure.is_some())
+        {
+            push_error(
+                &mut issues,
+                "nested-settings-misplaced",
+                "Only a \"Run a workflow\" step can choose a workflow, its inputs or a list."
+                    .to_string(),
+                Some(node.id.clone()),
+            );
         }
         // Usage allowances only apply to AI Agent nodes: anywhere else they
         // would be silently ignored, so they are rejected instead of dropped.
@@ -1861,7 +2120,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             push_error(
                 &mut issues,
                 "publish-misplaced",
-                "Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP) can publish.".to_string(),
+                "Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, other workflows) can publish.".to_string(),
                 Some(node.id.clone()),
             );
         }
@@ -1878,6 +2137,21 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    // An approval never fails, so a wrong name in its text is only a warning.
+    for node in wf.nodes.iter().filter(|n| n.kind == NodeKind::Approval) {
+        let text = node.config.message.as_deref().unwrap_or_default();
+        for name in crate::prompt::referenced_variables(text) {
+            if let Err(message) = check_variable_ref(wf, &name, &node_ids) {
+                push_warning(
+                    &mut issues,
+                    "approval-unknown-variable",
+                    format!("The approval shows this name as it is: {message}"),
+                    Some(node.id.clone()),
+                );
             }
         }
     }
@@ -2402,6 +2676,68 @@ fn validate_max_visits(node: &Node, issues: &mut Vec<ValidationIssue>) {
                 "Node max visits must be between 1 and 100.".to_string(),
                 Some(node.id.clone()),
             );
+        }
+    }
+}
+
+/// A step that runs another workflow, as far as this workflow alone can tell.
+/// What needs the other workflows is checked in `nested::check`.
+fn validate_workflow_step(
+    wf: &Workflow,
+    node: &Node,
+    node_ids: &std::collections::HashSet<&str>,
+    issues: &mut Vec<ValidationIssue>,
+) {
+    let config = &node.config;
+    let target = config.workflow_id.as_deref().unwrap_or("").trim();
+    if target.is_empty() {
+        push_error(
+            issues,
+            "nested-workflow-required",
+            "Choose the workflow this step runs.".to_string(),
+            Some(node.id.clone()),
+        );
+    } else if target == wf.id {
+        push_error(
+            issues,
+            "nested-workflow-loop",
+            "A workflow cannot run itself.".to_string(),
+            Some(node.id.clone()),
+        );
+    }
+    if let Some(list) = config.for_each.as_deref() {
+        if list.trim().is_empty() {
+            push_error(
+                issues,
+                "nested-list-required",
+                "Choose the list this step goes through.".to_string(),
+                Some(node.id.clone()),
+            );
+        }
+        for name in crate::prompt::referenced_variables(list) {
+            if let Err(message) = check_variable_ref(wf, &name, node_ids) {
+                push_error(
+                    issues,
+                    "nested-variable-unknown",
+                    format!("The list uses an unknown variable: {message}"),
+                    Some(node.id.clone()),
+                );
+            }
+        }
+    }
+    for (input, template) in config.workflow_inputs.iter().flatten() {
+        for name in crate::prompt::referenced_variables(template) {
+            if config.for_each.is_some() && matches!(name.as_str(), "item" | "itemIndex") {
+                continue;
+            }
+            if let Err(message) = check_variable_ref(wf, &name, node_ids) {
+                push_error(
+                    issues,
+                    "nested-variable-unknown",
+                    format!("The value for '{input}' uses an unknown variable: {message}"),
+                    Some(node.id.clone()),
+                );
+            }
         }
     }
 }
@@ -3452,7 +3788,7 @@ mod integration_validation_tests {
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/tmp".into()),
             branch: None,
-            memory: None,
+            ..Default::default()
         });
         assert_eq!(
             branch_codes(&wf),
@@ -3462,14 +3798,14 @@ mod integration_validation_tests {
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/tmp".into()),
             branch: Some("feature/x".into()),
-            memory: None,
+            ..Default::default()
         });
         assert!(branch_codes(&wf).is_empty(), "{:?}", validate_workflow(&wf));
         // An invalid default is reported on the step that would use it.
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/tmp".into()),
             branch: Some("bad..name".into()),
-            memory: None,
+            ..Default::default()
         });
         assert_eq!(branch_codes(&wf), vec!["git-branch-invalid"]);
     }
@@ -3551,7 +3887,7 @@ mod integration_validation_tests {
         wf.defaults = Some(WorkflowDefaults {
             repo_dir: Some("/repo".into()),
             branch: Some("feature/x".into()),
-            memory: None,
+            ..Default::default()
         });
         assert!(!validate_workflow(&wf)
             .iter()
@@ -3795,11 +4131,21 @@ mod script_file_tests {
     use std::path::{Path, PathBuf};
 
     #[test]
-    fn only_slash_and_home_paths_are_rooted_as_in_the_engine() {
-        for rooted in ["/usr/bin/x.sh", " ~/bin/x.sh"] {
+    fn a_rooted_path_never_starts_from_the_working_folder() {
+        for rooted in [
+            "/usr/bin/x.sh",
+            " ~/bin/x.sh",
+            "C:\\x.ps1",
+            "d:/x.sh",
+            "\\\\server\\x.ps1",
+        ] {
             assert!(script_path_is_rooted(rooted), "{rooted}");
+            let found = resolve_script_file(rooted, Some("work"), Some(Path::new("/home/me")));
+            assert!(
+                !found.is_ok_and(|path| path.starts_with("work")),
+                "{rooted}"
+            );
         }
-        // Windows-style names are relative on Linux and macOS, as in the engine.
         for relative in [
             "scripts/x.sh",
             "./x.sh",
@@ -3807,8 +4153,7 @@ mod script_file_tests {
             "~x.sh",
             "~",
             "C:x",
-            "C:\\x.ps1",
-            "\\\\server\\x.ps1",
+            "\\x.ps1",
         ] {
             assert!(!Path::new(relative.trim()).is_absolute(), "{relative}");
             assert!(!script_path_is_rooted(relative), "{relative}");
@@ -3826,15 +4171,48 @@ mod script_file_tests {
             resolve_script_file("~/bin/ci.sh", Some("/repo"), Some(home)),
             Ok(PathBuf::from("/home/me/bin/ci.sh"))
         );
+        let full = if cfg!(windows) {
+            "C:/opt/ci.sh"
+        } else {
+            "/opt/ci.sh"
+        };
         assert_eq!(
-            resolve_script_file("/opt/ci.sh", None, None),
-            Ok(PathBuf::from("/opt/ci.sh"))
+            resolve_script_file(full, None, None),
+            Ok(PathBuf::from(full))
         );
         let relative = resolve_script_file("ci.sh", Some("  "), Some(home)).unwrap_err();
         assert!(relative.contains("no working folder"), "{relative}");
         let no_home = resolve_script_file("~/ci.sh", Some("/repo"), None).unwrap_err();
-        assert!(no_home.contains("HOME"), "{no_home}");
+        assert!(no_home.contains(crate::paths::HOME), "{no_home}");
         assert!(resolve_script_file(" ", Some("/repo"), Some(home)).is_err());
+    }
+
+    /// `\repo\ci.sh` would leave the working folder, and with it the separate
+    /// worktree of a run.
+    #[cfg(windows)]
+    #[test]
+    fn a_script_path_without_its_drive_is_refused() {
+        for path in [r"\repo\ci.sh", "/repo/ci.sh", "C:ci.sh"] {
+            let error = resolve_script_file(path, Some(r"C:\repo"), None).unwrap_err();
+            assert!(error.contains("not a full path"), "{error}");
+        }
+    }
+
+    /// `C:` is a usual name there, and older versions ran such a script.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_the_name_of_a_drive_still_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().to_str();
+        for path in ["C:/ci.sh", r"C:\ci.sh"] {
+            let error = resolve_script_file(path, folder, None).unwrap_err();
+            assert!(error.contains("Windows"), "{error}");
+            let file = dir.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "").unwrap();
+            assert_eq!(resolve_script_file(path, folder, None), Ok(file));
+            assert!(resolve_script_file(path, None, None).is_err());
+        }
     }
 
     #[test]

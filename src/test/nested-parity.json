@@ -1,0 +1,1997 @@
+{
+  "codes": [
+    "nested-workflow-missing",
+    "nested-workflow-loop",
+    "nested-workflow-depth",
+    "nested-workflow-invalid",
+    "nested-input-missing",
+    "nested-input-unknown"
+  ],
+  "lists": [
+    {
+      "text": "",
+      "items": []
+    },
+    {
+      "text": " \n \n",
+      "items": []
+    },
+    {
+      "text": "[]",
+      "items": []
+    },
+    {
+      "text": "\u0085one\u0085\n\ufefftwo\n\u0085",
+      "items": ["one", "\ufefftwo"]
+    },
+    {
+      "text": "one",
+      "items": ["one"]
+    },
+    {
+      "text": "- red\r\n\r\n* green\n  • blue\n-dash\n1. first",
+      "items": ["red", "green", "blue", "-dash", "1. first"]
+    },
+    {
+      "text": "[\"a\", \"b, c\", \"\"]",
+      "items": ["a", "b, c", ""]
+    },
+    {
+      "text": "[1, 2.5, true, null, {\"a\": [1, 2]}, [3]]",
+      "items": ["1", "2.5", "true", "null", "{\"a\":[1,2]}", "[3]"]
+    },
+    {
+      "text": "Here they are:\n```json\n[\"old\"]\n```\nBetter:\n```\n[\"new\"]\n```\nDone.",
+      "items": ["new"]
+    },
+    {
+      "text": "```\none\n- two\n```",
+      "items": ["one", "two"]
+    },
+    {
+      "text": "Notes\n```sh\necho\n```",
+      "items": ["Notes", "```sh", "echo", "```"]
+    },
+    {
+      "text": "[1, 2,]",
+      "error": "The list starts like a JSON list but cannot be read as one."
+    },
+    {
+      "text": "```json\n[1,\n```",
+      "items": ["[1,"]
+    },
+    {
+      "text": "{\"a\": 1}",
+      "error": "The list is a single JSON object. Give a JSON list, or one item for each line."
+    },
+    {
+      "text": "\"quoted\"",
+      "items": ["\"quoted\""]
+    },
+    {
+      "text": "é\n",
+      "repeat": 50,
+      "items": [
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é",
+        "é"
+      ]
+    },
+    {
+      "text": "x\n",
+      "repeat": 51,
+      "error": "The list has 51 items. A step goes through at most 50."
+    }
+  ],
+  "checks": [
+    {
+      "name": "ready",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "leaf",
+              "workflowInputs": {
+                "topic": "{{item}}"
+              },
+              "forEach": "a"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "leaf",
+          "name": "Leaf",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "c",
+              "type": "command",
+              "config": {
+                "executable": "true"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "c"
+            },
+            {
+              "id": "e1",
+              "source": "c",
+              "target": "e"
+            }
+          ],
+          "inputs": [
+            {
+              "name": "topic",
+              "required": true
+            },
+            {
+              "name": "tone",
+              "required": true,
+              "default": "warm"
+            },
+            {
+              "name": "note"
+            }
+          ]
+        }
+      ],
+      "issues": []
+    },
+    {
+      "name": "blank and its own steps are for the first check",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "two",
+            "type": "workflow",
+            "config": {
+              "workflowId": "top"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "two"
+          },
+          {
+            "id": "e2",
+            "source": "two",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [],
+      "issues": []
+    },
+    {
+      "name": "a missing workflow",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "gone"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [],
+      "issues": [
+        {
+          "code": "nested-workflow-missing",
+          "nodeId": "one",
+          "message": "The workflow this step runs is not there any more. Choose another one."
+        }
+      ]
+    },
+    {
+      "name": "a file that was not opened yet",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "./triage.json"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [],
+      "issues": [
+        {
+          "code": "nested-workflow-missing",
+          "nodeId": "one",
+          "message": "This step runs triage.json. Open that file from the project folder too, or choose another workflow."
+        }
+      ]
+    },
+    {
+      "name": "back to the first one",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "a"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "a",
+          "name": "A",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "b"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "b",
+          "name": "B",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "top"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "code": "nested-workflow-loop",
+          "nodeId": "one",
+          "message": "This would never end: 'B' runs a workflow that it was started by."
+        }
+      ]
+    },
+    {
+      "name": "a loop further down",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "a"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "a",
+          "name": "A",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "b"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "b",
+          "name": "B",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "a"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "code": "nested-workflow-loop",
+          "nodeId": "one",
+          "message": "This would never end: 'B' runs a workflow that it was started by."
+        }
+      ]
+    },
+    {
+      "name": "the same one twice is no loop",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "a"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "two",
+            "type": "workflow",
+            "config": {
+              "workflowId": "b"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "two"
+          },
+          {
+            "id": "e2",
+            "source": "two",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "a",
+          "name": "A",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "leaf"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "b",
+          "name": "B",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "leaf"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "y",
+              "type": "workflow",
+              "config": {
+                "workflowId": "a"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "y"
+            },
+            {
+              "id": "e2",
+              "source": "y",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "leaf",
+          "name": "Leaf",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "c",
+              "type": "command",
+              "config": {
+                "executable": "true"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "c"
+            },
+            {
+              "id": "e1",
+              "source": "c",
+              "target": "e"
+            }
+          ]
+        }
+      ],
+      "issues": []
+    },
+    {
+      "name": "too deep",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "a"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "a",
+          "name": "A",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "b"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "b",
+          "name": "B",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "c"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "c",
+          "name": "C",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "d"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "d",
+          "name": "D",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "c",
+              "type": "command",
+              "config": {
+                "executable": "true"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "c"
+            },
+            {
+              "id": "e1",
+              "source": "c",
+              "target": "e"
+            }
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "code": "nested-workflow-depth",
+          "nodeId": "one",
+          "message": "'A' runs workflows that run workflows, 4 levels deep. At most 3 are allowed."
+        }
+      ]
+    },
+    {
+      "name": "as deep as allowed",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "a"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "a",
+          "name": "A",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "b"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "b",
+          "name": "B",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "c"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "c",
+          "name": "C",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "c",
+              "type": "command",
+              "config": {
+                "executable": "true"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "c"
+            },
+            {
+              "id": "e1",
+              "source": "c",
+              "target": "e"
+            }
+          ]
+        }
+      ],
+      "issues": []
+    },
+    {
+      "name": "values",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "leaf",
+              "workflowInputs": {
+                "topic": " ",
+                "tone": "",
+                "old": "x",
+                "older": ""
+              }
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "leaf",
+          "name": "Leaf",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "c",
+              "type": "command",
+              "config": {
+                "executable": "true"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "c"
+            },
+            {
+              "id": "e1",
+              "source": "c",
+              "target": "e"
+            }
+          ],
+          "inputs": [
+            {
+              "name": "topic",
+              "required": true
+            },
+            {
+              "name": "tone",
+              "required": true,
+              "default": "warm"
+            },
+            {
+              "name": "note"
+            }
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "code": "nested-input-missing",
+          "nodeId": "one",
+          "message": "'Leaf' needs a value for 'topic'."
+        },
+        {
+          "code": "nested-input-unknown",
+          "nodeId": "one",
+          "message": "'Leaf' has no input 'old'. Remove this value."
+        }
+      ]
+    },
+    {
+      "name": "unfinished",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "a"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "a",
+          "name": "A",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "leaf"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "leaf",
+          "name": "Leaf",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "c",
+              "type": "command",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "c"
+            },
+            {
+              "id": "e1",
+              "source": "c",
+              "target": "e"
+            }
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "code": "nested-workflow-invalid",
+          "nodeId": "one",
+          "message": "'Leaf' is not ready to run: Command node requires an executable or a script file."
+        }
+      ]
+    },
+    {
+      "name": "a value missing further down",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "a"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "a",
+          "name": "A",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "leaf"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        },
+        {
+          "schemaVersion": 6,
+          "id": "leaf",
+          "name": "Leaf",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "c",
+              "type": "command",
+              "config": {
+                "executable": "true"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "c"
+            },
+            {
+              "id": "e1",
+              "source": "c",
+              "target": "e"
+            }
+          ],
+          "inputs": [
+            {
+              "name": "topic",
+              "required": true
+            },
+            {
+              "name": "tone",
+              "required": true,
+              "default": "warm"
+            },
+            {
+              "name": "note"
+            }
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "code": "nested-workflow-invalid",
+          "nodeId": "one",
+          "message": "'A' is not ready to run: 'Leaf' needs a value for 'topic'."
+        }
+      ]
+    },
+    {
+      "name": "missing further down",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "top",
+        "name": "Top",
+        "nodes": [
+          {
+            "id": "s",
+            "type": "start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "one",
+            "type": "workflow",
+            "config": {
+              "workflowId": "a"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "e",
+            "type": "end",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e0",
+            "source": "s",
+            "target": "one"
+          },
+          {
+            "id": "e1",
+            "source": "one",
+            "target": "e"
+          }
+        ]
+      },
+      "others": [
+        {
+          "schemaVersion": 6,
+          "id": "a",
+          "name": "A",
+          "nodes": [
+            {
+              "id": "s",
+              "type": "start",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "x",
+              "type": "workflow",
+              "config": {
+                "workflowId": "gone"
+              },
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "id": "e",
+              "type": "end",
+              "config": {},
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "s",
+              "target": "x"
+            },
+            {
+              "id": "e1",
+              "source": "x",
+              "target": "e"
+            }
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "code": "nested-workflow-invalid",
+          "nodeId": "one",
+          "message": "'A' is not ready to run: A step runs a workflow that is not there."
+        }
+      ]
+    }
+  ]
+}

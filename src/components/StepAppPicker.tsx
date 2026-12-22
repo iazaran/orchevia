@@ -22,6 +22,13 @@ export function StepAppPicker({
 }): React.JSX.Element {
   const servers = useAppStore((s) => s.mcpServers);
   const label = node.label ?? node.id;
+  if (node.type === 'workflow')
+    return (
+      <div className="draft-binding">
+        {showStep && <span className="field-label">{label}</span>}
+        <small>Choose the workflow it runs on the canvas before running.</small>
+      </div>
+    );
   if (node.type === 'mcp' && !node.config.mcpTool?.trim())
     return (
       <div className="draft-binding">
@@ -60,6 +67,9 @@ export function StepAppPicker({
           </option>
         ))}
       </select>
+      {value !== '' && apps.length === 1 && (
+        <small>The only checked app that offers this.</small>
+      )}
       {!value && (
         <small>
           Before running, choose an app that offers{' '}

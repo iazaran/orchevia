@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { confirmDialog } from './ConfirmDialog';
 import { errorMessage } from '../lib/errors';
 import { MarkdownText } from './Markdown';
@@ -11,6 +11,7 @@ import { formatTime } from '../lib/time';
 import {
   canOpenFile,
   formatBytes,
+  pdfBlob,
   previewDataUrl,
   type RunFile,
   type RunFileKind,
@@ -172,8 +173,17 @@ export function RunFilesPanel({
   if (listing === null) return null;
   const count = listing.files.length;
   const missing = listing.missing ?? [];
-  if (count === 0 && missing.length === 0 && !listing.truncated) return null;
   const folders = listing.folders;
+  // What else changed there can be somebody's own file: not for View only.
+  const changes =
+    folders.length > 0 && mayRun() ? (
+      <ChangedFiles
+        runId={run.id}
+        refreshKey={`${run.status}:${refreshKey}:${String(reload)}`}
+      />
+    ) : null;
+  // Without results, keep only the quiet line that finds other changes.
+  if (count === 0 && missing.length === 0 && !listing.truncated) return changes;
   return (
     <section aria-label="Run files" className="tool-card run-files">
       <div className="run-files-head">
@@ -253,6 +263,7 @@ export function RunFilesPanel({
           );
         })}
       </ul>
+      {changes}
       {open !== null && (
         <RunFileDialog
           key={`${open.path}@${open.modifiedAt}`}
@@ -264,6 +275,100 @@ export function RunFilesPanel({
         />
       )}
     </section>
+  );
+}
+
+/**
+ * Files that changed in the run's folders and that no step named. Finding
+ * them walks those folders, so nothing is read before someone asks.
+ */
+function ChangedFiles({
+  runId,
+  refreshKey,
+}: {
+  runId: string;
+  refreshKey: string;
+}): React.JSX.Element {
+  const [expanded, setExpanded] = useState(false);
+  const [listing, setListing] = useState<RunFiles | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<RunFile | null>(null);
+
+  useEffect(() => {
+    if (!expanded) return;
+    let alive = true;
+    getBackend()
+      .listChangedFiles(runId)
+      .then((next) => {
+        if (!alive) return;
+        setListing(next);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (alive) setError(errorMessage(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [expanded, runId, refreshKey]);
+
+  return (
+    <details
+      className="run-changes"
+      onToggle={(event) => {
+        setExpanded(event.currentTarget.open);
+      }}
+    >
+      <summary>Other changed files</summary>
+      {error !== null ? (
+        <Notice inline variant="warn">
+          Could not list other changed files: {error}
+        </Notice>
+      ) : listing === null ? (
+        <p className="field-hint">Looking through the run’s folders…</p>
+      ) : (
+        <>
+          <p className="field-hint">
+            {listing.files.length === 0
+              ? 'No other files changed in these folders while the run worked.'
+              : 'Changed in these folders while the run worked. Other programs may have changed some of them.'}
+            {listing.truncated && ' There were too many files to list them all.'}
+          </p>
+          {listing.files.length > 0 && (
+            <ul className="run-changes-list" aria-label="Other changed files">
+              {listing.files.map((file) => (
+                <li key={file.path}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(file);
+                    }}
+                    title={file.path}
+                    aria-label={`Preview ${file.relPath}`}
+                  >
+                    <Icon name={KIND_ICON[file.kind]} size={15} />
+                    <span className="run-changes-name">{file.relPath}</span>
+                    <span className="run-file-meta">
+                      {formatBytes(file.size)} · {formatTime(file.modifiedAt)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {open !== null && (
+        <RunFileDialog
+          key={`${open.path}@${open.modifiedAt}`}
+          runId={runId}
+          file={open}
+          onClose={() => {
+            setOpen(null);
+          }}
+        />
+      )}
+    </details>
   );
 }
 
@@ -379,7 +484,7 @@ function RunFileDialog({
         >
           {saving ? 'Saving…' : 'Save a copy'}
         </button>
-        {canOpenFile(file.path) && (
+        {mayEdit() && canOpenFile(file.path) && (
           <button
             className="btn"
             onClick={() => {
@@ -389,15 +494,17 @@ function RunFileDialog({
             {remote ? 'Open on computer' : 'Open'}
           </button>
         )}
-        <button
-          className="btn"
-          onClick={() => {
-            void open(true);
-          }}
-        >
-          <Icon name="folder" size={15} />{' '}
-          {remote ? 'Show folder on computer' : 'Show in folder'}
-        </button>
+        {mayEdit() && (
+          <button
+            className="btn"
+            onClick={() => {
+              void open(true);
+            }}
+          >
+            <Icon name="folder" size={15} />{' '}
+            {remote ? 'Show folder on computer' : 'Show in folder'}
+          </button>
+        )}
         <CopyButton text={file.path} label="Copy path" className="btn btn-ghost" />
         {preview?.text !== undefined && (
           <CopyButton text={preview.text} label="Copy text" className="btn btn-ghost" />
@@ -407,6 +514,27 @@ function RunFileDialog({
         </button>
       </div>
     </Modal>
+  );
+}
+
+function PdfPreview({ base64 }: { base64: string }): React.JSX.Element {
+  // The blob lives as long as the element that shows it.
+  const show = useCallback(
+    (element: HTMLObjectElement) => {
+      const url = URL.createObjectURL(pdfBlob(base64));
+      // In this order: a type without data makes WebKit request the page itself.
+      element.data = url;
+      element.type = 'application/pdf';
+      return () => {
+        URL.revokeObjectURL(url);
+      };
+    },
+    [base64],
+  );
+  return (
+    <object ref={show} className="run-file-pdf">
+      <p className="field-hint">This PDF cannot show here. Open it instead.</p>
+    </object>
   );
 }
 
@@ -434,12 +562,8 @@ function PreviewBody({
         </video>
       );
     if (preview.kind === 'audio') return <audio src={url} controls preload="metadata" />;
-    if (preview.kind === 'pdf')
-      return (
-        <object className="run-file-pdf" data={url} type="application/pdf">
-          <p className="field-hint">This PDF cannot show here. Open it instead.</p>
-        </object>
-      );
+    if (preview.kind === 'pdf' && preview.base64 !== undefined)
+      return <PdfPreview base64={preview.base64} />;
   }
   if (preview.text !== undefined) {
     return (

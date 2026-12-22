@@ -2,20 +2,63 @@
 
 Orchevia connects the AI tools you already use into a visible sequence, for code
 and for everyday work: a YouTube script, a trip plan, a weekly briefing, customer
-replies. Setup asks what you do and prepares the rest; you choose when to run and
-where a human decision belongs.
+replies. A ready sample shows you a first result; you choose when to run and where
+a human decision belongs.
 
-## Start without an AI account
+## Install the app
 
-1. Install the desktop app using the [README downloads](../README.md#download).
-   Pick your platform there; every link points to the latest release.
-2. Choose **Try a sample without AI** on Welcome and **Create and open it** on
-   Ready. If you already finished setup, choose **Try First Workflow** on Home,
-   **Use template**, then **Create workflow**.
-3. Choose **Run** and check the workflow name at the top of the form.
+Choose the file for your computer. Each link is the latest release.
+
+- **Debian, Ubuntu and systems based on them:** download
+  [the .deb file](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.deb), open a terminal in that folder and run
+  `sudo apt install ./Orchevia-linux-x86_64.deb`. To get updates through `apt`, use
+  the [install script](../README.md#debian-and-ubuntu) instead.
+- **Mac:** download the file for
+  [Apple silicon (M1 or newer)](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-arm64.dmg) or
+  [Intel](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-x86_64.dmg), open it and drag Orchevia to Applications. If
+  macOS blocks the first start, see
+  [First start on a Mac](../README.md#first-start-on-a-mac).
+- **Other Linux:** download
+  [the AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage), run
+  `chmod +x Orchevia-linux-x86_64.AppImage` and open it.
+- **Windows 11 (preview):** follow the [Windows page](./windows.md).
+
+The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubuntu
+24.04, and older systems may not run them.
+
+## See a first result
+
+The first screen offers one ready sample. **What will run** names the workflow, the
+tool, the folder and what it may do. Nothing runs before you choose the button.
+
+| What Orchevia finds                              | What the sample does                                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Claude Code or Codex, signed in                  | **Explain a Project**: what the folder you choose is, how it is organized and three next steps         |
+| No AI tool, and you choose a Git project         | **What Changed in a Project**: the branch, files that are not committed yet and the ten latest commits |
+| No AI tool, and no folder or one without commits | **Check This Computer**: the system, the free space and which common tools your workflows can use      |
+
+- Every sample only reads. The AI sample runs one step with a helper named
+  **Claude Code — Reader** or **Codex — Reader**: Claude Code gets only its file
+  reading tools, and Codex runs in its read-only sandbox. This holds even if you
+  later allow full access for all helpers.
+- The AI step uses your own plan, and what it reads goes to your AI provider. The
+  samples without AI send nothing. Choose **No AI** if you prefer those.
+- The result shows on the same screen and in **Runs**. **Change this workflow**
+  opens the sample in the editor: it is an ordinary workflow, also available in
+  **Templates**. **Describe your own work** starts a new one.
+- **Answer setup questions** opens the setup described
+  [below](#add-the-tools-you-need). **Skip** goes to Home. You can do both later from
+  **Get set up** on Home. Until you answer, each AI tool follows its own permission
+  settings, system notifications are off and no app is connected.
+
+## Try a run with an approval
+
+1. In **Templates**, choose **First Workflow**, then **Create workflow**. It needs
+   no AI account.
+2. Choose **Run** and check the workflow name at the top of the form.
    Choose **Start run** to execute the local echo commands. To try the routing
    first, choose **Dry run**.
-4. Orchevia opens **Runs** at the new run. Open **Print a message** to see
+3. Orchevia opens **Runs** at the new run. Open **Print a message** to see
    `Hello from Orchevia`, then choose **Approve & continue**. The run succeeds
    and **Finish the run** shows `Approval received`. Select **Show on canvas** to
    see the graph saved with the run. On a small screen, use the **Minimap**
@@ -69,7 +112,8 @@ Use notes you can share with your AI provider.
 
 ## Draft and refine a workflow
 
-1. On **Home**, describe the result you want and choose **Draft a workflow**.
+1. On **Home**, describe the result you want and choose **Draft a workflow**. When you
+   already have a workflow or a template for this goal, it shows under **Already there**.
    You can also choose **Draft from this search** when a template search
    has no matches. Review the goal and add any project folder or inputs this
    task needs. Pick your AI under **Who drafts it** and generate the draft.
@@ -101,7 +145,8 @@ folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Settin
 Open **Runs → Files** and choose a tile to preview a result. **Save a copy**
 keeps the complete file wherever you choose. **Open** uses its usual app.
 For more than 12 results, choose **Show all outputs**. When there are no
-outputs, continue straight to **Activity**.
+outputs, continue straight to **Activity**. **Other changed files** below the
+results lists what else changed in the run's folders while it worked.
 
 For a new workflow, ask the step to create `outputs/{{run.id}}/` in its
 working folder and put only requested files there. This gives each run a
@@ -112,7 +157,9 @@ See [Run outputs](./workflow-schema.md#run-outputs) for an example.
 
 When a run has a report, read the outcome and check the linked evidence.
 **Raw** shows the original text. Choose **Open full report** for a larger view
-or **Save as .md…** to keep a Markdown copy. A completed step alone cannot
+or **Save as .md…** to keep a Markdown copy. With a connected computer, **Share
+report link** lets others [read it in a browser](./connected-workspace.md#share-one-report-with-a-link).
+A completed step alone cannot
 confirm that a draft, review or other external action was submitted.
 
 ![A Product Launch Kit report with the five files returned by the workflow](./images/run-files.webp)
@@ -132,9 +179,10 @@ confirm that a draft, review or other external action was submitted.
 
 ## Add the tools you need
 
-Setup opens on first launch. Choose **Settings → General → Run setup again**
-or search for **Open setup** in the command palette to return. Select any step at
-the top to jump to it.
+Setup is optional. Open it with **Answer setup questions** on the first screen or
+under **Get set up** on Home, with **Settings → General → Run setup again**, or
+search for **Open setup** in the command palette. Select any step at the top to
+jump to it.
 
 1. **Your work.** Pick what you do (developer, CTO, CPO, YouTuber, travel agent or
    tour leader, coach, a local business and more), what you want help with and
@@ -142,7 +190,7 @@ the top to jump to it.
    reads your past requests to Claude Code, Codex and Gemini CLI (and your terminal
    history if you tick it) on this computer, counts their topics and suggests your
    answers. Nothing is sent anywhere; only the answers you confirm are saved.
-2. **Your AI.** Search the 32 tools by name, such as ChatGPT or Codex. A CLI
+2. **Your AI.** Search the 36 tools by name, such as ChatGPT or Codex. A CLI
    is the program Orchevia uses to talk to the AI. Review the instructions
    for your computer. If needed, copy the install command into a terminal,
    sign in with the tool and choose **Check again**. **Found** means the
@@ -198,7 +246,7 @@ Build, Continue, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Apps (MCP) → + New MCP server** and pick one of 76 setups, such as Google
+Open **Settings → Apps (MCP) → + New MCP server** and pick one of 93 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow
@@ -244,6 +292,10 @@ output sits under **Details and log**. If a step's work needs a change, open
 publishes, reaches an approval or finishes, and reruns with it when needed (see
 [Feedback during a run](./execution.md#feedback-during-a-run-v020)).
 If a step fails, inspect its stderr and partial output before deciding to rerun.
+
+**Runs** lists the 100 newest runs. Choose **Show older runs** at the end of the
+list, or search the whole history by workflow name, input value or run ID. Every
+word has to match. Filter by status or workflow as well.
 Cancellation stops the active child; it does not undo file edits or external writes.
 
 ## Draft a workflow from a goal
@@ -256,6 +308,23 @@ better than a general request:
 > Plan a change for {{input.task}} with my planning profile. Pause for approval,
 > implement it, run this repository's test command, and request one independent
 > review. Use native Git/GitHub nodes where supported. Leave changes uncommitted.
+
+Before the AI starts, Orchevia tells it what you already have, so it can use that and
+does not need to look for it:
+
+- your apps (MCP) and the tools they offer;
+- your other workflows with their inputs, for the step **Run a workflow**;
+- programs that are ready on this computer, such as Git, Docker or `pandoc`;
+- in the folder you chose: the project type, its scripts and top-level names, the
+  current Git branch and where its remotes are hosted.
+
+The AI gets names and short descriptions. It never gets file contents, addresses, keys or
+the arguments of an app. Orchevia remembers the tools of an app after a check, so most
+drafts start no app. It starts at most four for one draft, those your goal is about first.
+
+When one app, workflow or helper clearly fits a step, the preview has already chosen it and
+says so. Change it there if you want another. If a draft has a mistake that Orchevia can
+describe, it asks the same AI once to correct it, before you see the preview.
 
 Follow context preparation, connected app checks, the CLI wait and draft
 validation in the footer. A quiet CLI may still be working. **Cancel generation**
@@ -279,9 +348,18 @@ Changing the helper or app rechecks the preview. For example, a shell check
 for Codex may conflict with a Claude profile. Review how a first-step failure
 would be handled and whether a publishing step could still run. This simulation
 does not run commands or call tools. It explores both condition outcomes and
-leaves loops, approvals and unresolved dependencies for manual review. Scripts
-and AI responses may have other effects. You can accept a draft to edit it
-even when it needs work before unattended use.
+leaves approvals and unresolved dependencies for manual review.
+
+**Example routes** lists the steps a run takes with sample answers: when every step
+works, when a step fails, when a review replies something other than PASS or FAIL, and
+when a loop never ends. Check that the order and the ending are what you expect. A
+condition reads what the example did so far, such as a step that failed. When it depends
+on something only a real run has, such as the text of a reply or an input without a
+default, the route stops there and names the steps that may still publish. Drafts with
+more than 60 steps show no example routes; use a dry run for those. A step that runs
+another workflow is one step here, and the review says whether that workflow publishes or
+needs you. Scripts and AI responses may have other effects. You can accept a draft to
+edit it even when it needs work before unattended use.
 
 ## Workflows on small screens
 
@@ -316,7 +394,8 @@ Open the menu beside **Run** for Dry run, New workflow, Generate and Refine.
   [n8n import and export](./integrations.md#n8n-import-and-export).
 - Add **Automations** only after a manual run works. Schedules run locally while
   Orchevia stays open; opt into background mode to keep them active with the
-  window hidden. Review watchers' repository scope and trust permissions.
+  window hidden. A watcher can start a workflow for GitHub activity or for new
+  files in a folder. Review watchers' repository scope and trust permissions.
 
 ## Troubleshooting
 
@@ -339,11 +418,48 @@ Continue with [execution](./execution.md), [agents](./agents.md),
 [workflow JSON](./workflow-schema.md), [memory](./memory.md), or
 [development and releases](./development.md).
 
+## Undo changes and go back to an earlier version
+
+### Undo a change
+
+Use the two arrows in the toolbar, or **Ctrl + Z** and **Ctrl + Shift + Z**
+(**⌘ + Z** and **⇧ + ⌘ + Z** on macOS). On a small screen they are in the menu at the
+top right. Undo covers every change to the open workflow, including a refined
+draft or a JSON edit that you applied. Typing in one field and dragging one step
+count as one change each. While you type, a text field undoes its own text first.
+
+Orchevia remembers the last 100 changes of each workflow until you close it. The
+result is saved like any other edit. After the workflow was changed somewhere
+else, you can no longer undo past that version.
+
+### Go back to an earlier version
+
+Choose **History** in the menu at the top right of the workflow. Orchevia keeps:
+
+- One version for about every ten minutes of editing, and the last one before a
+  longer pause.
+- The version before you apply a refined draft, save a JSON edit, use a newer
+  version from a project folder, or restore an older version.
+- The version before a change from another device.
+- A version that a run used, once you change the workflow.
+
+Select a version to see it on the canvas, with a list of what restoring it would
+change. **Restore** makes it the current version. The one it replaces stays in the
+list, and **Undo** brings it back. **Save as copy** keeps it as a separate workflow.
+
+Up to 50 versions and about 5 MB stay for each workflow. The oldest go first.
+Deleting a workflow deletes its versions too.
+
 ## Messages and saving feedback
 
 Workflow and node edits save automatically. A successful save briefly shows
 **Saved** in the bottom-left message stack; the toolbar does not keep a permanent
 Saved label. A failed save shows an error and keeps the **Retry save** action.
+If the workflow was also saved in another window, on another computer or in a
+browser, your edits stay on screen and are not saved over the newer version.
+Choose **Use newer version** to drop them, or **Keep mine as a copy** to save them
+as a separate workflow. The same choice appears when a workflow changed while you
+edited its JSON.
 
 Notifications float above the canvas and dialogs without moving content. Ordinary
 information and success messages fade out after five seconds. Warnings and errors

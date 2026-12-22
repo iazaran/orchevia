@@ -4,6 +4,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
+import { useSetupCheckStore } from '../lib/setup-checks';
 import { AgentsView } from './AgentsView';
 import { ConfirmHost } from './ConfirmDialog';
 import { createDefaultProfile, WELL_KNOWN_ROLES, roleLabel } from '../lib/agents';
@@ -509,6 +510,48 @@ describe('agent setup check', () => {
   });
 });
 
+describe('remembered setup check', () => {
+  it('shows the last check after a restart and marks it when something changed', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const profile = await backend.saveAgentProfile({
+      ...createDefaultProfile('claude'),
+      name: 'Remembered',
+    });
+    backend.checkAgentSetup = (id) =>
+      Promise.resolve({
+        profileId: id,
+        profileName: 'Remembered',
+        status: 'passed',
+        durationMs: 1,
+        items: [],
+      });
+    useAppStore.setState({
+      profiles: [profile],
+      adapters: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+    });
+    const user = userEvent.setup();
+    const first = render(<AgentsView />);
+    expect(screen.getByText('Setup unchecked')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Check setup' }));
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+    first.unmount();
+
+    useSetupCheckStore.setState({ session: {}, last: {} });
+    render(<AgentsView />);
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+    expect(screen.getByText(/^Checked just now$/)).toBeInTheDocument();
+    act(() => {
+      useAppStore.setState({ profiles: [{ ...profile, model: 'opus' }] });
+    });
+    expect(screen.getByText('Check again')).toBeInTheDocument();
+    expect(screen.getByText(/the profile changed since/)).toBeInTheDocument();
+    expect(screen.queryByText('Ready')).toBeNull();
+  });
+});
+
 describe('CLI setup help', () => {
   it('shows install commands for missing CLIs and creates a profile from a card', async () => {
     localStorage.clear();
@@ -551,6 +594,21 @@ describe('CLI setup help', () => {
     await waitFor(async () =>
       expect((await backend.listAgentProfiles())[0]?.adapter).toBe('codex'),
     );
+  });
+
+  it('says in words when an AI has no install command for Windows', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    __setMockBackendForTests();
+    useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
+    render(<AgentsView />);
+    await userEvent
+      .setup()
+      .type(screen.getByRole('searchbox', { name: 'Search AI agents' }), 'muse code');
+    const card = screen.getByRole('article', { name: 'Muse Code' });
+    const text = within(card).getByText(/does not work with Orchevia on Windows yet/);
+    expect(text.tagName).toBe('P');
+    expect(within(card).queryByRole('button', { name: /copy/i })).toBeNull();
+    platform.mockRestore();
   });
 
   it('keeps a missing profile visible and connects it to its plan after refreshing', async () => {

@@ -1,18 +1,12 @@
 //! Report access is a separate local choice. The relay gets no plaintext or key.
 use super::{connected, Result, SqliteDb, Value};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
-use orchevia_core::{
-    db::StoredNodeResult,
-    workflow::{NodeKind, Workflow},
-};
+use orchevia_core::run_report::{report, shared_text};
 use ring::{
     aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
     rand::{SecureRandom, SystemRandom},
 };
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashMap, sync::Arc};
 
 const FAILED: &str = "Cannot encrypt the report. Check your OS credential store.";
 #[cfg(test)]
@@ -22,55 +16,6 @@ pub(super) fn generate() -> Result<String> {
     Ok(B64.encode(key))
 }
 
-/// Mirrors reportResult in src/lib/run-report.ts. Only the final selected
-/// result is eligible. Error streams and tool events are never attached.
-fn report<'a>(w: &Workflow, rows: &'a [StoredNodeResult]) -> Option<&'a str> {
-    let routing = |k| {
-        matches!(
-            k,
-            NodeKind::Start | NodeKind::Condition | NodeKind::Approval | NodeKind::End
-        )
-    };
-    let nodes: HashMap<_, _> = w.nodes.iter().map(|n| (n.id.as_str(), n.kind)).collect();
-    let mut queue: Vec<_> = w
-        .nodes
-        .iter()
-        .filter(|n| n.kind == NodeKind::End)
-        .map(|n| n.id.as_str())
-        .collect();
-    let mut seen = HashSet::new();
-    let mut finals = HashSet::new();
-    while let Some(target) = queue.pop() {
-        if !seen.insert(target) {
-            continue;
-        }
-        for e in w.edges.iter().filter(|e| e.target == target) {
-            if let Some(&kind) = nodes.get(e.source.as_str()) {
-                if routing(kind) {
-                    queue.push(&e.source);
-                } else {
-                    finals.insert(e.source.as_str());
-                }
-            }
-        }
-    }
-    for r in rows.iter().rev() {
-        let Some(&kind) = nodes.get(r.node_id.as_str()) else {
-            continue;
-        };
-        if routing(kind)
-            || r.node_id.starts_with("__")
-            || r.stdout.trim().is_empty()
-            || r.status != "succeeded"
-        {
-            continue;
-        }
-        if finals.contains(r.node_id.as_str()) {
-            return Some(&r.stdout);
-        }
-    }
-    None
-}
 fn seal(key: &str, device: &str, id: &str, text: &str) -> Result<String> {
     let mut iv = [0; 12];
     SystemRandom::new().fill(&mut iv).map_err(|_| FAILED)?;
@@ -134,8 +79,10 @@ impl Reports {
                     continue;
                 };
                 let rows = db.list_node_results(&local).map_err(|_| FAILED)?;
+                let run = db.get_run(&local).map_err(|_| FAILED)?;
+                let dry_run = run.is_some_and(|run| run.execution.options.dry_run);
                 let body = report(&w, &rows)
-                    .map(|text| seal(key, &state.device_id, &id, text))
+                    .map(|text| seal(key, &state.device_id, &id, &shared_text(text, dry_run)))
                     .transpose()?;
                 self.cache.insert(id.clone(), (finished, body));
             }

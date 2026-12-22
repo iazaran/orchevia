@@ -1,11 +1,14 @@
 import {
   classifyEdgeLabel,
+  copyName,
   CURRENT_SCHEMA_VERSION,
   validateWorkflowLocal,
   type NodeKind,
   type StoredWorkflow,
   type Workflow,
 } from './workflow';
+import type { AccessLevel } from './access';
+import { clauseOp } from './conditions';
 import { readLocal, writeLocal } from './storage';
 
 export interface SharedGraph {
@@ -53,11 +56,22 @@ export interface StartChoice {
   updatedAt: string;
 }
 export type WorkspaceAction =
-  | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'sync' | 'disconnect' }
+  | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'disconnect' }
+  /** With `unlock`, a credential prompt that was closed may open again. */
+  | { type: 'sync'; unlock?: boolean }
   | { type: 'start'; name: string }
   | { type: 'pairBrowser' | 'cancelBrowser' }
   | { type: 'revokeBrowser'; grant: string; id: string }
   | { type: 'acceptBrowsers'; grant: string; enabled: boolean }
+  /** Approve a browser that waits, or change what it may do. */
+  | {
+      type: 'allowBrowser';
+      grant: string;
+      id: string;
+      level: AccessLevel;
+      /** The code on the screen when the person decided. */
+      code: string;
+    }
   | {
       type: 'confirm';
       account: string;
@@ -72,6 +86,8 @@ export type WorkspaceAction =
       browser: string;
       full: boolean;
       enabled: boolean;
+      /** What the paired browser may do; others wait for approval. */
+      level?: AccessLevel;
     }
   | { type: 'startAccess'; device: string; choice: StartChoice; enabled: boolean }
   | { type: 'configure'; automatic: Automatic; expectedDevice?: string }
@@ -111,17 +127,40 @@ export interface SharedLink {
   relinking?: boolean;
   priorVersions?: string[];
 }
+export interface BrowserMember {
+  id: string;
+  kind: string;
+  /** Such as "Safari on iPhone"; missing until the browser said it. */
+  name?: string | null;
+  created: number;
+  /** The one that was compared during pairing. */
+  paired: boolean;
+  /** Null while it waits for approval. */
+  level: AccessLevel | null;
+  /** Shown on both screens while it waits. */
+  code: string | null;
+  /** When it was here last, to within a few minutes. */
+  seen?: number | null;
+}
+/** Browsers that wait for someone at this computer. */
+export function waitingBrowsers(view: WorkspaceView | null): BrowserMember[] {
+  return view?.members?.browsers.filter((browser) => browser.level === null) ?? [];
+}
 export interface WorkspaceView {
   verification?: string | null;
   recoveryKey?: string | null;
   backupUnconfirmed?: boolean;
   members?: {
     accepting: boolean;
-    browsers: { id: string; kind: string; created: number; paired: boolean }[];
+    browsers: BrowserMember[];
   } | null;
   controlUntil?: number | null;
   controlsAvailable?: boolean;
   accountBrowsers?: boolean;
+  /** Later than `lastSync` while nothing changed since that sync. */
+  upToDateAt?: number | null;
+  /** The credential store's prompt was closed. Only the user reopens it. */
+  credentialsDeclined?: boolean;
   endpoint: string | null;
   connected: boolean;
   code: string | null;
@@ -221,7 +260,8 @@ function outline(w: Workflow): Pick<SharePreview, 'graph' | 'eligible'> {
     const input = rule?.left.startsWith('input.') ? rule.left.slice(6) : '';
     const condition =
       rules.length === 1 &&
-      rule?.op === 'equals' &&
+      rule !== undefined &&
+      clauseOp(rule) === 'equals' &&
       inputs.some((item) => item.name === input && item.options.includes(rule.right))
         ? { input, equals: rule.right }
         : null;
@@ -300,11 +340,7 @@ function localCopy(g: SharedGraph): Workflow {
   validate(g);
   return {
     id: crypto.randomUUID(),
-    name:
-      g.name
-        .slice(0, 73)
-        .replace(/[\uD800-\uDBFF]$/u, '')
-        .trimEnd() + ' (copy)',
+    name: copyName(g.name),
     schemaVersion: CURRENT_SCHEMA_VERSION,
     nodes: g.steps.map((s) => ({
       id: s.id,
@@ -386,6 +422,22 @@ export class MockWorkspace {
       } catch {
         this.state = initial();
       }
+  }
+  /** What a report link needs. Mirrors `Session::sharing` in `share.rs`. */
+  sharing(): { device: string; issue: string | null } {
+    const device = this.state.workspace.deviceId;
+    if (!device)
+      return {
+        device,
+        issue:
+          'To share a link, connect this computer first in Settings under Connected devices.',
+      };
+    if (this.state.connected) return { device, issue: null };
+    return {
+      device,
+      issue:
+        'This computer is not connected right now. Check Connected devices in Settings.',
+    };
   }
   async act(
     a: WorkspaceAction,
@@ -594,6 +646,15 @@ export class MockWorkspace {
         if (a.type === 'acceptBrowsers') s.members.accepting = a.enabled;
         else s.members.browsers = s.members.browsers.filter((item) => item.id !== a.id);
         break;
+      case 'allowBrowser': {
+        const browser = s.members?.browsers.find((item) => item.id === a.id);
+        if (data.accountAccess !== a.grant)
+          throw new Error('Full workspace access changed.');
+        if (browser?.code !== a.code)
+          throw new Error('This browser is no longer waiting. Check the list again.');
+        browser.level = a.level;
+        break;
+      }
       case 'browserAccess':
         if (
           data.deviceId !== a.device ||

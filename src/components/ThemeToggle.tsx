@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getBackend } from '../lib/backend';
+import { getBackend, mayEdit } from '../lib/backend';
 import { Segmented } from './Segmented';
 import {
   applyTheme,
@@ -15,7 +15,8 @@ export function useTheme(): { theme: ThemeChoice; setTheme: (t: ThemeChoice) => 
   useEffect(() => {
     let mounted = true;
     const refresh = (): void => {
-      if (edits.current.pending) return;
+      // A browser that may not change settings keeps its own choice.
+      if (edits.current.pending || !mayEdit()) return;
       const revision = edits.current.revision;
       void getBackend()
         .getSetting('ui.theme')
@@ -53,9 +54,10 @@ export function useTheme(): { theme: ThemeChoice; setTheme: (t: ThemeChoice) => 
 
   const setTheme = (next: ThemeChoice): void => {
     edits.current.revision++;
-    edits.current.pending++;
     setThemeState(next);
     saveThemeLocal(next);
+    if (!mayEdit()) return;
+    edits.current.pending++;
     void getBackend()
       .setSetting('ui.theme', next)
       .catch(() => {})

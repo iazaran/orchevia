@@ -7,7 +7,13 @@ Orchevia. You can still use the desktop offline without an account.
 
 ## Pair a computer
 
-Choose **Sign in & sync** on Home or in the sidebar to open
+The quickest way is a phone. On the computer, open **Settings → General →
+Connected devices** and scan the QR code with the camera of the phone. Sign in
+with the same Google account and compare the numbers on both screens. Choose
+**Yes, they match** on the phone. Then choose on the computer what the phone may do
+and select **Confirm pairing**.
+
+Without a camera, choose **Sign in & sync** on Home or in the sidebar to open
 **Settings → General → Connected devices**. Choose **Sign in with browser**
 and sign in with Google. Back on the computer, enter a
 name you are willing to share and select **Connect this computer**. In the
@@ -40,34 +46,67 @@ Pairing alone never gives a browser control of the workspace.
   definitions and defaults. It can pass arguments to local commands, choose a
   memory and override limits. Only grant this for workflows you trust with
   those choices. Inputs and options travel encrypted.
-- **Full workspace** gives signed-in browsers the same authority as the desktop
-  operator, including all local workflows and history, logs, file previews,
+- **Full workspace** opens your real workspace in the browser: all local
+  workflows with their earlier versions, run history, logs, file previews,
   profiles, tools, approvals, schedules and watchers. That includes workflows
-  outside limited sharing. Code can run with your local permissions and incur
-  costs. Enable this only on a trusted browser and service. It requires all
-  four online permission categories and a build that supports paired controls.
+  outside limited sharing. You choose for each browser what it may do. Enable
+  this only on a trusted browser and service. It requires all four online
+  permission categories and a build that supports paired controls.
+
+### Choose what a browser may do
+
+| Level               | What it includes                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **View only**       | Read workflows, runs, results and the files that steps name as a result. Change and start nothing.         |
+| **Run and approve** | Also start and cancel runs, approve steps, answer questions and see which files changed. Good for a phone. |
+| **Full control**    | Also change workflows, agents, automations and settings. This can run any command with your permissions.   |
+
+You choose a level when you pair or approve a browser. Change it later next to
+the browser under **Connected devices**. The computer checks each request, and the
+open page follows with the next one or when you come back to it. **What browsers did here** lists the
+changes, runs and approvals of each browser for up to 90 days. It is kept only on
+this computer.
+
+### Get alerts on a phone
+
+Open the workspace on the phone and choose **Turn on alerts** on Home, or later in
+**Settings**. You then get an alert when a run waits for you or fails, also while the
+page is closed. Tap it to open that run. **Send a sample approval** shows how it
+works and runs nothing. On an iPhone or iPad, add Orchevia Web to the Home Screen
+first and open it from there.
+
+Your computer sends the alerts and encrypts them for that browser, so it must be
+awake with Orchevia open. The choices under **Automations → Notifications** decide
+which events send one. Alerts wait up to 12 hours for a phone that is offline. They
+stop when you turn them off, revoke the browser or pause web access.
 
 ### Sign in on another phone or computer
 
 Choose **Allow full workspace** on the computer. Existing grants for one
 browser stay that way until you choose **Include signed-in browsers**.
-Save pending edits before upgrading. Sign in on the other device with your
-same Google account. The desktop must be online for the first connection. The
-website opens automatically. Finish any unsaved outline before switching.
+Then sign in on the other device with the same Google account. The page shows a
+code and waits. On the computer, open **Connected devices**, compare the code,
+choose a level and select **The codes match, approve**. The page then continues by
+itself. Orchevia also puts a note in the Inbox when a browser asks.
+
+Approve only a browser that you just opened yourself. If you do not know it,
+**Decline** it and check who can sign in to your account, including through your
+email. A request that nobody answers disappears after seven days. Browsers that you
+used before 1.1.0 keep full control until you change it.
 If a session is too old to register a new browser, sign out and sign back in.
 
-Anyone able to sign in, including through your email, or controlling the
-workspace service, can run code on this computer without you present.
-In **Connected devices**, match the short ID under **Account & sync**.
-**Pause new browsers** keeps current ones working. Pending requests expire
-after five minutes and are dropped during a pause. New browsers must sign
-in after access resumes. If the OS key store is locked, unlock it and let
-the desktop reconnect automatically. **Revoke browser** ends
-that browser’s Full access and drops its queued changes. It does not block a
-person who can sign in with a new browser. If you suspect compromise, revoke
+**Pause new browsers** keeps current ones working and stops new requests. New
+browsers must sign in after access resumes. If the OS key store is locked, unlock it
+and let the desktop reconnect automatically. If you close its prompt, the desktop
+does not open it again by itself. Choose **Reconnect** or **Sync now** when you are
+ready, or grant new access. Local work continues in the meantime. **Revoke browser**
+ends that browser’s access and alerts and drops its queued changes. It can ask again
+after a new sign-in. If you suspect compromise, revoke
 Full workspace, secure your account and review this computer and its credentials.
-Up to 32 registrations, including revoked ones, fit in a grant. To start
-over, revoke Full workspace and enable it again.
+**Sign out everywhere** in the web app ends every web session of your account, but
+approved browsers stay approved.
+Up to 32 browsers fit in a grant. To start over, revoke Full workspace and enable
+it again.
 
 Full workspace hides the limited controls. Revoking it restores the original
 browser's still-valid workflow and input permissions. Temporary access ends
@@ -80,6 +119,11 @@ When a computer is unreachable, Home shows its last contact. Unfinished
 runs keep their last known status in Runs until the computer responds.
 The browser cannot confirm approvals or the next scheduled run while
 offline. A disconnected browser does not stop local work.
+A run started on the computer first asks the service for a newer version of
+the workflow. If the service does not answer within a few seconds, the saved
+local version runs. It stops only for a version conflict that is already
+known. A run started in a browser, also with **Run now** on a schedule, needs
+the confirmed latest version.
 
 Open **Account & sync** to select the computer. The browser keeps using that
 computer until you change it. Use **Run** to start a workflow without inputs
@@ -93,7 +137,9 @@ The browser stores encrypted edits while disconnected. Reopen the same
 account and browser to send changes that have not reached the service.
 Once delivered to the service, queued edits wait up to seven days for the
 computer even if the tab closes. A live action such as Run or Approve
-requires a recent connection and expires within 90 seconds. Wait for
+requires a recent connection and expires within 90 seconds. Both devices
+need the right date and time, so keep automatic time on. Orchevia names the
+clock that is wrong when it can tell. Wait for
 **Applied**. If versions conflict, review the saved version before retrying.
 Check Runs before repeating an action with an unknown outcome. Revoking
 access, pausing sharing or changing the paired browser ends the grant.
@@ -155,6 +201,13 @@ connection recovers. Revoking the grant ends both paths.
 
 The desktop normally shares progress about every five seconds. While the
 live connection is active, it refreshes summaries about every 15 seconds.
+If nothing changed, it only checks in about every ten minutes. It keeps the
+usual pace while a workflow allows remote checks or starts, because those need
+fresh permission. A change on
+the computer is still sent within about 15 seconds, and the service tells
+the computer at once about a request, draft or permission from the web.
+When the service cannot be reached, the desktop waits longer between
+attempts, up to a minute, or five minutes after too many requests.
 The browser checks separately, so updates can take a few more seconds. The first
 automatic sync can take up to 20 seconds if the desktop was idle. A short run
 may first appear as completed. Each sync covers up to 16 runs across selected
@@ -164,10 +217,10 @@ up to 64 step summaries.
 
 Check **Connected devices** for the last successful sync and each workflow's
 progress setting. **Progress pending** means the first sync for that version
-has yet to finish. After a minute without a fresh sync, **Sync delayed** warns
-that the browser may show an older status. The desktop keeps trying when
-the network or credential store becomes available. **Resume sharing** is
-only needed after an explicit pause.
+has yet to finish. **Sync delayed** appears when the desktop could not
+confirm for a minute that everything was sent, so the browser may show an
+older status. The desktop keeps trying when the network or credential store
+becomes available. **Resume sharing** is only needed after an explicit pause.
 
 ## Work on another computer
 
@@ -194,6 +247,10 @@ On the website use **More workflow actions → Version history** to restore a
 shared outline. An open editor follows incoming saves while it has no
 unsaved changes. An active run finishes on the version it started with.
 
+**History** in the desktop's workflow editor is separate. It keeps complete
+earlier versions in the local database and never adds them to an online outline.
+A browser can read them only with **Full workspace**.
+
 ### View reports on the website
 
 Turn on **Connected devices → Encrypted reports** on the computer that
@@ -207,6 +264,31 @@ each report before sending it. The per-report limit is 48 KB and the shared
 batch has a separate size limit. Intermediate logs and error streams remain
 local. Stop sharing reports to remove them on the next sync. Previously
 downloaded or decrypted copies cannot be recalled.
+
+### Share one report with a link
+
+To show a report to somebody without an account, open the finished run in
+**Runs** and choose **Share report link**. The dialog shows the exact text that
+will be shared. Check it for private details, choose 1, 7 or 30 days and select
+**Create link**. Copy the link and send it yourself.
+
+- Anyone who has the link can read the report, so treat it like the report itself.
+  The reader sees the name of the workflow, when the run finished and the text.
+  Files, logs and other steps are not included.
+- Your computer encrypts the report with a new key for every link. The key is
+  only in the link and on your computer. Orchevia stores the encrypted report and
+  its end date.
+- **Delete** ends a link early. You find the links of a run in the same dialog and
+  all links in Settings under **Report links**, below Connected devices. A reader may
+  have kept a copy.
+- An account can have 20 active links. A report can have up to about 149,000
+  characters, less with many accents or emoji. Save a longer one as a file.
+- The link stays the same report. Create another link after a new run.
+- The computer has to be connected to create or delete a link. It can be off while
+  others read. Disconnecting the computer deletes its links. When the service does
+  not answer then, Orchevia tells it again later and an Inbox entry says so.
+
+### Transfer your setup
 
 For runnable configuration, use **Transfer setup to another computer**.
 Select workflows and choose **Create encrypted copy**. These point-in-time
@@ -255,7 +337,8 @@ started during the pause. **Stop sharing** removes one workflow's
 permissions. **Disconnect** forgets the pairing and cached drafts locally.
 The computer keeps opaque draft identifiers and revision numbers to prevent
 duplicates when sharing again with the same account and service. These carry no access.
-When offline, also revoke the computer in the browser. A disconnected
+When offline, Orchevia tells the service later while the app is open. To end it
+at once, also remove the computer on the website. A disconnected
 computer needs a new pairing. Previously shared drafts remain online until
 you remove them or delete your account. Saved local workflows remain yours.
 

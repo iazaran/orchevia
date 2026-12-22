@@ -32,8 +32,12 @@ import {
   permissionLevels,
   readPermissionDefault,
   withAppDefault,
+  agentInstall,
+  BUILTIN_ADAPTERS,
   CUSTOM_CLI_PRESETS,
+  installIsCommand,
   presetExecutable,
+  presetInstall,
   presetToolId,
   profileFromPreset,
   profileOptionLabel,
@@ -424,21 +428,42 @@ describe('more AI CLIs', () => {
     expect(CUSTOM_CLI_PRESETS.find((p) => p.id === 'ollama')?.extraArgs[0]).toBe('run');
   });
 
+  it('shows no command for a Unix shell on Windows', () => {
+    const windows = [
+      ...BUILTIN_ADAPTERS.map((id) => agentInstall(id, 'windows')),
+      ...CUSTOM_CLI_PRESETS.map((preset) => presetInstall(preset, 'windows')),
+    ];
+    for (const install of windows) {
+      expect(install).not.toMatch(/curl|bash|\| sh/);
+      expect(install.trim()).not.toBe('');
+    }
+    expect(installIsCommand(agentInstall('claude', 'windows'))).toBe(true);
+    expect(installIsCommand(agentInstall('opencode', 'windows'))).toBe(false);
+    expect(agentInstall('codex', 'windows')).toBe(agentInstall('codex', 'linux'));
+    for (const preset of CUSTOM_CLI_PRESETS)
+      expect(presetInstall(preset, 'macos')).toBe(preset.install);
+  });
+
+  it('shows no command of one system while the system is not known', () => {
+    for (const id of BUILTIN_ADAPTERS)
+      expect(agentInstall(id, null)).not.toMatch(/curl|bash|irm|iex/);
+    for (const preset of CUSTOM_CLI_PRESETS)
+      expect(presetInstall(preset, null)).not.toMatch(/curl|bash/);
+    expect(installIsCommand(agentInstall('claude', null))).toBe(false);
+    expect(installIsCommand(agentInstall('codex', null))).toBe(true);
+  });
+
   it('runs a preset under the name it was found by', () => {
-    const cursor = CUSTOM_CLI_PRESETS.find((p) =>
-      p.alternatives.includes('cursor-agent'),
-    );
+    const cursor = CUSTOM_CLI_PRESETS.find((p) => p.alternatives.includes('agent'));
     expect(cursor).toBeDefined();
     if (cursor === undefined) return;
     const found = (path: string): { id: string; installed: boolean; path: string }[] => [
       { id: presetToolId(cursor), installed: true, path },
     ];
-    expect(
-      profileFromPreset(cursor, found('/usr/local/bin/cursor-agent')).executable,
-    ).toBe('cursor-agent');
-    expect(presetExecutable(cursor, found('C:\\Tools\\Cursor-Agent.EXE'))).toBe(
-      'cursor-agent',
+    expect(profileFromPreset(cursor, found('/usr/local/bin/agent')).executable).toBe(
+      'agent',
     );
+    expect(presetExecutable(cursor, found('C:\\Tools\\Agent.EXE'))).toBe('agent');
     expect(presetExecutable(cursor, found(`/usr/bin/${cursor.executable}`))).toBe(
       cursor.executable,
     );
@@ -446,17 +471,12 @@ describe('more AI CLIs', () => {
     // The profile made this way reads as installed; one on the preset's own
     // name does not, since only the older name is here (as the core finds).
     expect(
-      profileInstalled(
-        profileFromPreset(cursor, found('/x/cursor-agent')),
-        found('/x/cursor-agent'),
-      ),
+      profileInstalled(profileFromPreset(cursor, found('/x/agent')), found('/x/agent')),
     ).toBe(true);
-    expect(profileInstalled(profileFromPreset(cursor), found('/x/cursor-agent'))).toBe(
-      false,
-    );
+    expect(profileInstalled(profileFromPreset(cursor), found('/x/agent'))).toBe(false);
     expect(
       profileInstalled(
-        profileFromPreset(cursor, found('/x/cursor-agent')),
+        profileFromPreset(cursor, found('/x/agent')),
         found(`/x/${cursor.executable}`),
       ),
     ).toBeNull();

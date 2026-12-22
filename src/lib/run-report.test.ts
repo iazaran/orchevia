@@ -2,16 +2,23 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../test/final-result.json';
 import {
   answersSentText,
+  DRY_RUN_NOTE,
   FINAL_RESULT_SECTION,
+  outcomePlace,
   reportFields,
   reportPreview,
+  reportMarkdown,
   reportResult,
   resultSection,
   resultStepIds,
   runProgress,
   stepCounts,
   stepLabel,
+  runReport,
+  sharedReportText,
+  stepOutcomeReport,
   timelineBarStatus,
+  waitsBelow,
 } from './run-report';
 import { createEmptyWorkflow, type StoredNodeResult, type Workflow } from './workflow';
 
@@ -47,6 +54,151 @@ function ticketWorkflow(): Workflow {
   ];
   return workflow;
 }
+
+describe('step outcomes', () => {
+  const workflow = ticketWorkflow();
+  const review = row(1, 'review', 'Ready to publish');
+  const quiet = row(2, 'summary', '');
+  const tests = row(3, 'summary', 'Tests  1 failed | 12 passed | 2 skipped (15)');
+
+  it('come first after a quiet final action, alone without readable text', () => {
+    expect(outcomePlace(review, workflow, [review])).toBe('hide');
+    expect(outcomePlace(review, workflow, [review, quiet])).toBe('first');
+    expect(
+      outcomePlace(review, workflow, [review, row(2, 'summary', '', 'skipped')]),
+    ).toBe('hide');
+    expect(outcomePlace(undefined, workflow, [quiet])).toBe('only');
+    expect(outcomePlace(tests, workflow, [review, tests])).toBe('only');
+    for (const text of ['PASS', '{"ok":true}'])
+      expect(outcomePlace(row(4, 'review', text), workflow, [])).toBe('only');
+  });
+
+  it('list the last recorded result of each step, and nothing else', () => {
+    const rows = [row(0, 'review', '', 'failed'), review, quiet, tests];
+    expect(stepOutcomeReport(workflow, rows, false)).toBe(
+      [
+        '**How each step ended, from the run’s own records**',
+        '',
+        '| Step | Outcome |',
+        '| --- | --- |',
+        '| `review` | succeeded |',
+        '| `summary` | succeeded · 12 passed, 1 failed, 2 skipped |',
+      ].join('\n'),
+    );
+    const dry = stepOutcomeReport(workflow, rows, true);
+    expect(dry).toContain('simulated');
+    expect(dry).not.toContain('12 passed');
+    expect(stepOutcomeReport(workflow, [row(4, 'review', 'FAIL\n')], false)).toContain(
+      'succeeded · FAIL',
+    );
+    expect(stepOutcomeReport(workflow, [row(5, '__spend_guard', '')], false)).toBeNull();
+  });
+
+  it('give one text for the page, Copy and Save, with the log a runner wrote to stderr', () => {
+    const real = { succeeded: true, dryRun: false };
+    const markdown = (rows: StoredNodeResult[], run = real): string => {
+      const report = runReport(workflow, rows, run);
+      return report === null ? '' : reportMarkdown(report);
+    };
+    const log = 'FAIL a.test.js\nTests: 1 failed, 2 passed, 3 total';
+    const jest = { ...row(3, 'summary', '> jest', 'succeeded'), stderr: log };
+    expect(markdown([review, jest])).toMatch(
+      /^\*\*How each .*2 passed, 1 failed.*\n\n## summary\n\n> jest\n\n## summary · stderr\n\nFAIL a\.test/s,
+    );
+    // Also when nothing went to stdout, and when the tests failed the run.
+    const silent = { ...jest, stdout: '', status: 'failed' };
+    expect(runReport(workflow, [review, silent], real)?.row?.id).toBe(3);
+    expect(markdown([review, silent], { ...real, succeeded: false })).toBe(
+      `## summary · stderr\n\n${log}`,
+    );
+    // Other messages of a command are not a report.
+    const warned = { ...quiet, stderr: 'warning: old option' };
+    expect(markdown([review, warned])).not.toContain('old option');
+    expect(markdown([warned], { ...real, succeeded: false })).toBe('');
+  });
+
+  it('mark every report of a dry run once', () => {
+    const published = row(3, 'summary', 'Published. All done.');
+    for (const [rows, succeeded] of [
+      [[review, published], true],
+      [[review, quiet], true],
+      [[published], false],
+    ] as const) {
+      const report = runReport(workflow, [...rows], { succeeded, dryRun: true });
+      const text = report === null ? '' : reportMarkdown(report);
+      expect(text.split(DRY_RUN_NOTE)).toHaveLength(2);
+      expect(text.startsWith(DRY_RUN_NOTE)).toBe(true);
+    }
+    expect(runReport(workflow, [], { succeeded: false, dryRun: true })).toBeNull();
+    expect(sharedReportText('Done.', true)).toBe(`${DRY_RUN_NOTE}\n\nDone.`);
+    expect(sharedReportText('Done.', false)).toBe('Done.');
+  });
+
+  it('count the items of a step that runs a workflow for each', () => {
+    const nested = ticketWorkflow();
+    nested.nodes.push({
+      id: 'each',
+      type: 'workflow',
+      position: { x: 0, y: 0 },
+      config: {},
+    });
+    const report = (statuses: string[], items?: string[], stdout = '[]'): string | null =>
+      stepOutcomeReport(nested, [listRow(statuses, items, stdout)], false);
+    expect(report(['succeeded', 'failed'], ['a', 'b', 'c'])).toContain(
+      '| `each` | succeeded · 1 of 3 items succeeded, 1 failed, 1 not run |',
+    );
+    expect(report(['succeeded'], ['a'])).toContain('· 1 of 1 item succeeded |');
+    // One run without a list says what its result says.
+    expect(report(['succeeded'], undefined, 'PASS')).toContain('succeeded · PASS |');
+    expect(report(['succeeded'], undefined, 'Done.')).toContain('| succeeded |');
+  });
+});
+
+/** The row of a step that runs a workflow, with how each run went. */
+function listRow(
+  statuses: string[],
+  items: string[] | undefined,
+  stdout = '',
+  status = 'succeeded',
+): StoredNodeResult {
+  const nested = {
+    workflowId: 'leaf',
+    workflowName: 'Leaf',
+    ...(items === undefined ? {} : { items }),
+    results: statuses.map((s, i) => ({ runId: `r${String(i)}`, status: s })),
+  };
+  return {
+    ...row(9, 'each', stdout, status),
+    structuredJson: JSON.stringify({ nested }),
+  };
+}
+
+it('a step waits with the run below it, or between two items with its own run', () => {
+  const items = ['a', 'b'];
+  const between = listRow(['succeeded'], items, '', 'running');
+  expect(waitsBelow(between, false)).toBe(false);
+  expect(waitsBelow(between, true)).toBe(true);
+  expect(waitsBelow(listRow(['paused'], items, '', 'running'), false)).toBe(true);
+  expect(waitsBelow(listRow(['succeeded'], items), true)).toBe(false);
+  // Another step that still works next to a waiting one is not waiting.
+  expect(waitsBelow(row(1, 'review', '', 'running'), true)).toBe(false);
+
+  const workflow = ticketWorkflow();
+  workflow.nodes.push({
+    id: 'each',
+    type: 'workflow',
+    position: { x: 0, y: 0 },
+    config: {},
+  });
+  expect(runProgress(workflow, [between], true)).toMatchObject({
+    running: [],
+    waiting: ['each'],
+  });
+  expect(runProgress(workflow, [between])).toMatchObject({
+    running: ['each'],
+    waiting: [],
+  });
+});
 
 describe('run report', () => {
   it('reports the step that leads to End, not the last agent check', () => {
@@ -303,6 +455,7 @@ describe('answers sent', () => {
 describe('short results (v0.6.0)', () => {
   it('matches the engine: the instruction and which steps get it', () => {
     expect(FINAL_RESULT_SECTION).toBe(fixture.section);
+    expect(DRY_RUN_NOTE).toBe(fixture.dryRunNote);
     const ids = [...resultStepIds(fixture.workflow as Workflow)].sort();
     expect(ids).toEqual(fixture.resultSteps);
   });

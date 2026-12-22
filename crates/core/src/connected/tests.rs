@@ -588,6 +588,31 @@ fn unsupported_outline_only_allows_progress_with_a_safe_name() {
     assert!(preview(&db, &w.id).is_err());
 }
 
+/// Other devices do not know the workflow such a step runs: they may follow a
+/// run, never edit the steps or start one that does more than they show.
+#[test]
+fn a_step_that_runs_another_workflow_only_allows_progress() {
+    let (db, mut state, mut w, _) = ready();
+    let mut step = w.nodes[0].clone();
+    step.id = "each".into();
+    step.kind = crate::workflow::NodeKind::Workflow;
+    step.config = crate::workflow::NodeConfig {
+        workflow_id: Some("leaf".into()),
+        ..Default::default()
+    };
+    w.nodes.push(step);
+    db.upsert_workflow(&w).unwrap();
+    let p = preview(&db, &w.id).unwrap();
+    assert!(!p.outline_available && !p.eligible && p.graph.steps.is_empty());
+    assert!(p.reason.unwrap().contains("runs another workflow"));
+    for selection in [choose(&w, true, true, false), choose(&w, false, true, true)] {
+        assert!(state.queue(&db, selection, NOW).is_err());
+    }
+    state
+        .queue(&db, choose(&w, false, true, false), NOW)
+        .unwrap();
+}
+
 #[test]
 fn clock_skew_is_bounded_and_disconnect_removes_saved_check_data() {
     let (db, mut state, _, mut c) = ready();
@@ -723,6 +748,15 @@ fn selected_schedules_and_failure_paths_exclude_private_values() {
     let payload = state.outgoing(&db, NOW, "n").unwrap();
     assert_eq!(state.skipped_schedules, 1);
     assert_eq!(payload["schedules"][0]["timing"], "Daily at 09:15");
+    // Several days, and a zone name longer than the service accepts.
+    let mut weekly = schedule.clone();
+    weekly.kind = serde_json::from_value(json!({"kind":"cron","expr":"5 9 * * 1,5"})).unwrap();
+    weekly.timezone = "America/Argentina/Buenos_Aires".into();
+    db.upsert_schedule(&weekly).unwrap();
+    let row = state.outgoing(&db, NOW, "n").unwrap()["schedules"][0].clone();
+    assert_eq!(row["timing"], "Mon, Fri at 09:05");
+    assert_eq!(row["timezone"], "Buenos_Aires");
+    db.upsert_schedule(&schedule).unwrap();
     assert_eq!(payload["shares"][0]["revision"], 0);
     assert_eq!(payload["shares"][0]["name"], w.name);
     assert!(!payload.to_string().contains("private"));
@@ -1160,6 +1194,53 @@ fn online_layout_applies_in_place_and_restores_as_a_new_revision() {
 }
 
 #[test]
+fn an_online_change_keeps_the_local_version_and_never_shares_the_history() {
+    use crate::workflow_history::VersionReason;
+    let (db, mut s, first) = synced_flow();
+    let id = first.id.clone();
+    let kept = |db: &SqliteDb| {
+        db.list_workflow_versions(&id)
+            .unwrap()
+            .into_iter()
+            .map(|v| db.get_workflow_version(&id, v.id).unwrap().unwrap())
+            .map(|content| (content.definition, content.version.reason))
+            .collect::<Vec<_>>()
+    };
+    let mut d = s.drafts[0].clone();
+    d.revision += 1;
+    d.graph.name = "Changed online".into();
+    s.receive(&db, incoming(d.clone()), None, NOW + 1).unwrap();
+    assert_eq!(kept(&db), [(first, VersionReason::Remote)]);
+    // Another online change in the same session does not add one per revision.
+    d.revision += 1;
+    d.graph.name = "Changed online again".into();
+    s.receive(&db, incoming(d.clone()), None, NOW + 2).unwrap();
+    assert_eq!(kept(&db).len(), 1);
+    // A value removed from the workflow stays in the history of this computer.
+    let mut w = db.get_workflow(&id).unwrap().unwrap().definition;
+    w.inputs[0].description = Some("only-on-this-computer".into());
+    db.upsert_workflow(&w).unwrap();
+    let mut without = w.clone();
+    without.inputs[0].description = None;
+    db.save_workflow_version(
+        &without,
+        None,
+        crate::workflow_history::Change {
+            reason: VersionReason::Json,
+            remote: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(kept(&db)[0], (w, VersionReason::Json));
+    let sent = s.outgoing(&db, NOW + 3, "n").unwrap().to_string();
+    let pending = s.pending().map(|(_, wire)| wire.to_string());
+    let state = serde_json::to_string(&s).unwrap();
+    for text in [sent, pending.unwrap_or_default(), state] {
+        assert!(!text.contains("only-on-this-computer"));
+    }
+}
+
+#[test]
 fn online_changes_never_overwrite_a_racing_save_or_apply_to_an_unrelated_id() {
     let (db, mut s, mut w) = synced_flow();
     let mut d = s.drafts[0].clone();
@@ -1280,7 +1361,7 @@ fn executable_edits_require_local_acceptance_and_retain_existing_bindings() {
         execution_digest(&changed).unwrap()
     );
     assert!(db
-        .save_workflow_version(&w, Some(latest.updated_at))
+        .save_workflow_version(&w, Some(latest.updated_at), Default::default())
         .is_err());
 }
 
@@ -1454,6 +1535,18 @@ fn live_names_survive_layout_changes_but_never_relabel_an_older_run() {
         .unwrap();
     let changed = state.outgoing(&db, start + 4, "rename").unwrap();
     assert_eq!(changed["runs"][0]["revision"], 0);
+}
+
+#[test]
+fn a_copy_keeps_the_mark_of_labels_from_the_web() {
+    let (db, state, _, _) = ready();
+    let online = state.import(&db, &state.drafts[0]).unwrap();
+    let marked = |id: &str| db.get_setting(&display_key(id)).unwrap();
+    copy_display(&db, &online, "copy").unwrap();
+    assert!(marked("copy").is_some());
+    assert_eq!(marked("copy"), marked(&online));
+    copy_display(&db, "local only", "other").unwrap();
+    assert_eq!(marked("other"), None);
 }
 
 #[test]
