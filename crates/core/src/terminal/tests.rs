@@ -213,11 +213,11 @@ async fn a_failed_run_has_its_own_code_and_says_why() {
     let home = Home::new();
     home.save("w", "Fails", json!([]), &[("bad", shell("exit 7"))]);
     let done = home.call(&["run", "w"]).await;
-    assert_eq!(done.code, FAILED);
+    assert_eq!((done.code, done.out.as_str()), (FAILED, ""));
     assert!(
-        done.out.contains("The run failed. 'Shell':"),
+        done.err.contains("The run failed. 'Shell':"),
         "{}",
-        done.out
+        done.err
     );
     assert_eq!(
         home.call(&["run", "w", "--json"]).await.json()["exitCode"],
@@ -330,13 +330,64 @@ async fn ctrl_c_cancels_an_own_run_with_its_children() {
     let (task, ask, child) = start_long_run(Arc::clone(&home), &["run", "w"]).await;
     ask.send(()).unwrap();
     let done = task.await.unwrap();
-    assert_eq!(done.code, FAILED, "{}", done.err);
-    assert!(done.out.contains("The run was cancelled."), "{}", done.out);
+    assert_eq!((done.code, done.out.as_str()), (INTERRUPTED, ""));
+    assert!(done.err.contains("The run was cancelled."), "{}", done.err);
     assert!(!is_running(&child));
     assert_eq!(
         home.db().list_runs(1).unwrap()[0].status,
         RunStatus::Cancelled
     );
+}
+
+#[tokio::test]
+async fn ctrl_c_before_the_start_starts_nothing() {
+    let home = Home::new();
+    home.save("w", "W", json!([]), &[("s", shell("touch ran"))]);
+    let app = Arc::new(Mutex::new(None));
+    for open in [false, true] {
+        *app.lock().unwrap() = open.then(|| home.app());
+        let (ask, stop) = unbounded_channel();
+        ask.send(()).unwrap();
+        let done = home.call_until(&["run", "w", "--json"], stop).await;
+        assert_eq!(done.code, INTERRUPTED, "{}", done.err);
+        let said = json!({"error": "Nothing was started.", "exitCode": INTERRUPTED});
+        assert_eq!(done.json(), said);
+        assert!(home.db().take_run_request().unwrap().is_none());
+    }
+    assert!(home.db().list_runs(5).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn ctrl_c_during_the_start_cancels_before_the_first_step() {
+    let home = Home::new();
+    home.save("w", "W", json!([]), &[("s", shell("touch ran"))]);
+    let db = Arc::new(home.db_as_command());
+    let workflow = db.get_workflow("w").unwrap().unwrap().definition;
+    let cancel = CancellationRegistry::default();
+    cancel.flag_for("run-1");
+    let engine = Engine::new(Arc::clone(&db), cancel);
+    engine
+        .start_run(&workflow, "run-1", &HashMap::new())
+        .unwrap();
+    let (ask, stop) = unbounded_channel();
+    ask.send(()).unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut terminal = Terminal {
+        db_path: home.db_path(),
+        version: "1.2.0",
+        check: &allowed,
+        prepare: |_| {},
+        stop,
+        out: &mut out,
+        err: &mut err,
+    };
+    let code = terminal
+        .run_here(&db, &engine, workflow, "run-1".into(), None, false)
+        .await;
+    assert!(code.is_ok_and(|code| code == INTERRUPTED));
+    let run = db.get_run("run-1").unwrap().unwrap();
+    assert_eq!(run.status, RunStatus::Cancelled);
+    assert!(!home.dir.path().join("ran").exists());
 }
 
 #[tokio::test]
@@ -393,9 +444,17 @@ async fn the_open_app_does_the_run_and_the_command_watches() {
     assert!(started.out.starts_with("run-app-"), "{}", started.out);
 
     // Ctrl+C leaves the app's run alone; a timeout cancels it.
-    let (task, ask, child) = start_long_run(Arc::clone(&home), &["run", "w"]).await;
+    let (task, ask, child) = start_long_run(Arc::clone(&home), &["run", "w", "--json"]).await;
     ask.send(()).unwrap();
-    assert_eq!(task.await.unwrap().code, STOPPED_WATCHING);
+    let left = task.await.unwrap();
+    assert_eq!(left.code, INTERRUPTED);
+    assert_eq!(left.json()["status"], "running");
+    assert_eq!(left.json()["exitCode"], INTERRUPTED);
+    assert!(
+        left.err.contains("Orchevia continues the run"),
+        "{}",
+        left.err
+    );
     assert!(is_running(&child));
     let run_id = app
         .list_runs(10)
@@ -439,15 +498,16 @@ async fn when_the_app_closes_the_command_takes_over_only_what_it_never_took() {
     assert!(db.take_run_request().unwrap().is_none());
 }
 
-#[tokio::test]
-async fn a_run_ends_as_failed_when_the_app_that_did_it_is_gone() {
-    let home = Arc::new(Home::new());
+/// An app that starts the run for a command and then does nothing any more.
+async fn an_app_that_hangs(
+    home: &Arc<Home>,
+    line: &'static [&'static str],
+) -> (tokio::task::JoinHandle<Done>, Arc<SqliteDb>) {
     let app = home.app();
     home.save("w", "W", json!([]), &[("s", shell("true"))]);
     let workflow = app.get_workflow("w").unwrap().unwrap().definition;
-    let asked = Arc::clone(&home);
-    let task = tokio::spawn(async move { asked.call(&["run", "w"]).await });
-    // The app starts the run and crashes.
+    let asked = Arc::clone(home);
+    let task = tokio::spawn(async move { asked.call(line).await });
     loop {
         if let Some((id, _)) = app.take_run_request().unwrap() {
             app.create_run_with_workflow("run-1", &workflow, &HashMap::new())
@@ -457,11 +517,90 @@ async fn a_run_ends_as_failed_when_the_app_that_did_it_is_gone() {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    (task, app)
+}
+
+#[tokio::test]
+async fn a_run_ends_as_failed_when_the_app_that_did_it_is_gone() {
+    let home = Arc::new(Home::new());
+    let (task, app) = an_app_that_hangs(&home, &["run", "w"]).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     drop(app);
     let done = task.await.unwrap();
     assert_eq!(done.code, FAILED);
-    assert!(done.out.contains("The run failed."), "{}", done.out);
+    assert!(done.err.contains("The run failed."), "{}", done.err);
+}
+
+#[tokio::test]
+async fn a_timeout_never_claims_that_a_working_run_was_cancelled() {
+    let home = Arc::new(Home::new());
+    let line = &["run", "w", "--json", "--timeout", "0.01"];
+    let (task, app) = an_app_that_hangs(&home, line).await;
+    let done = task.await.unwrap();
+    assert_eq!(done.code, FAILED, "{}", done.err);
+    let body = done.json();
+    assert_eq!(body["status"], "running");
+    assert_eq!(body["exitCode"], FAILED);
+    let why = body["error"].as_str().unwrap();
+    assert!(
+        why.contains("run-1") && why.contains("still works"),
+        "{why}"
+    );
+    assert!(done.err.contains(why), "{}", done.err);
+    assert_eq!(app.runs_to_cancel().unwrap(), ["run-1"]);
+}
+
+/// The package was updated while an app from before 1.2.0 is still open.
+#[tokio::test]
+async fn commands_leave_the_runs_of_an_older_open_app_alone() {
+    let home = Home::new();
+    home.save("old", "Old", json!([]), &[("s", shell("true"))]);
+    home.save("new", "New", json!([]), &[("s", shell("true"))]);
+    let older = home.db();
+    // Its database has no owners, and its app holds no lock.
+    older
+        .connection()
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE runs DROP COLUMN owner; ALTER TABLE runs DROP COLUMN cancel_requested;
+             INSERT INTO runs (id, workflow_id, status, started_at, inputs, workflow_definition, execution_json)
+             SELECT 'run-old', id, 'running', '2026-12-22T10:00:00Z', '{}', definition, '{}'
+             FROM workflows WHERE id = 'old'",
+        )
+        .unwrap();
+    assert_eq!(home.call(&["list"]).await.code, SUCCEEDED);
+    let status = home.call(&["status", "run-old", "--json"]).await;
+    assert_eq!(status.json()["status"], "running");
+    assert_eq!(home.call(&["run", "new"]).await.code, SUCCEEDED);
+    let run = older.get_run("run-old").unwrap().unwrap();
+    assert_eq!(run.status, RunStatus::Running);
+}
+
+#[tokio::test]
+async fn secrets_stay_out_of_lists_and_errors() {
+    let home = Home::new();
+    let inputs = json!([
+        {"name": "api_token", "default": "hunter2"},
+        {"name": "topic", "default": "news"},
+        {"name": "secret_file", "kind": "file"}
+    ]);
+    home.save("w", "W", inputs, &[("s", shell("true"))]);
+    let list = home.call(&["list", "--json"]).await;
+    let shown = &list.json()["workflows"][0]["inputs"];
+    assert_eq!(shown[0]["name"], "api_token");
+    assert_eq!(shown[0].get("default"), None);
+    assert_eq!(shown[1]["default"], "news");
+    assert!(!home.call(&["list"]).await.out.contains("hunter2"));
+
+    let line = ["run", "w", "--json", "--input", "secret_file=/no/private"];
+    let done = home.call(&line).await;
+    assert_eq!(done.code, NOT_STARTED);
+    assert!(
+        done.err.contains("is not there: [redacted]"),
+        "{}",
+        done.err
+    );
+    assert!(!done.out.contains("private"), "{}", done.out);
 }
 
 fn team_file(home: &Home) -> String {
@@ -495,11 +634,29 @@ async fn a_file_runs_only_after_the_person_trusts_it() {
     assert!(refused
         .err
         .contains("It can: Read repository; Modify local files"));
-    assert!(refused.err.contains("--trust"));
     assert!(!refused.err.contains('\u{1b}'));
+    let trust = |done: &Done| {
+        let (_, option) = done.err.trim_end().rsplit_once(' ').unwrap();
+        assert!(option.starts_with("--trust="), "{}", done.err);
+        option.to_string()
+    };
+    let code = trust(&refused);
+
+    // Somebody changes the file between the review and the answer.
+    let reviewed = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, reviewed.replace("basename", "touch ran; echo")).unwrap();
+    let refused = home.call(&["run", "--file", &file, &code]).await;
+    assert_eq!(refused.code, NOT_STARTED);
+    assert!(
+        refused.err.contains("another version of the file"),
+        "{}",
+        refused.err
+    );
+    assert_ne!(trust(&refused), code);
+    std::fs::write(&file, reviewed).unwrap();
     assert!(home.db().list_runs(5).unwrap().is_empty());
 
-    let line = ["run", "--file", &file, "--input", "who=me", "--trust"];
+    let line = ["run", "--file", &file, "--input", "who=me", &code];
     let done = home.call(&line).await;
     assert_eq!((done.code, done.out.as_str()), (SUCCEEDED, "repo\nme\n"));
     // The same content needs no second answer, a new one does.
@@ -509,6 +666,12 @@ async fn a_file_runs_only_after_the_person_trusts_it() {
         .replace("basename", "ls");
     std::fs::write(&file, changed).unwrap();
     assert_eq!(home.call(&line[..3]).await.code, NOT_STARTED);
+    let link = home.dir.path().join("link.json");
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    let link = link.display().to_string();
+    let refused = home.call(&["run", "--file", &link, "--trust"]).await;
+    assert_eq!(refused.code, NOT_STARTED);
+    assert!(refused.err.contains("is a link"), "{}", refused.err);
 
     let db = home.db();
     assert!(db.list_workflows().unwrap().is_empty());

@@ -34,7 +34,8 @@ topic=releases`, with `orchevia list` and `orchevia status`. When Orchevia is
   differences. **Open from a project folder** shows what is new or changed, and never
   replaces your version without asking.
 - Run such a file without importing it: `orchevia run --file <path>`. Orchevia shows
-  what the file does, and asks you to trust it first and again after each change.
+  what the file does with a code for this version, and asks you to trust it first and
+  again after each change.
 
 ### Changed
 

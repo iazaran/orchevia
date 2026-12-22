@@ -733,6 +733,12 @@ pub struct FileRun {
 
 /// Read and check a file as the command line names it.
 pub fn open_to_run(path: &Path) -> Result<(PathBuf, String), String> {
+    if std::fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) {
+        return Err(format!(
+            "{} is a link. Give the path of the file itself.",
+            path.display()
+        ));
+    }
     let real = std::fs::canonicalize(path)
         .map_err(|e| format!("Could not open {}: {e}", path.display()))?;
     let text = read_text(&real)?.ok_or("The file is gone.")?;
@@ -752,6 +758,11 @@ impl FileRun {
             text,
             workflow,
         })
+    }
+
+    /// Names exactly this content, short enough to read and to type.
+    pub fn code(&self) -> String {
+        hash(&self.text)[..16].to_string()
     }
 
     pub fn is_approved(&self, db: &SqliteDb) -> DbResult<bool> {

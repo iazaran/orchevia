@@ -356,7 +356,7 @@ fn name_words(name: &str) -> Vec<String> {
 /// Inputs whose values are never copied into a memory: a word such as
 /// `password`, `token` or `secret`, or a pair such as `api key` (`author` and
 /// `ticketKey` are not).
-fn sensitive_input(name: &str) -> bool {
+pub(crate) fn sensitive_input(name: &str) -> bool {
     const WORDS: &[&str] = &[
         "password",
         "passwd",

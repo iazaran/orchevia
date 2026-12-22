@@ -20,9 +20,13 @@ const SWEEP: Duration = Duration::from_secs(30);
 /// Run a command without a window and return its exit code. Nothing here needs
 /// a display.
 pub fn execute(invocation: Invocation) -> i32 {
+    let json = invocation.json();
     let Some(folder) = terminal::data_dir() else {
-        eprintln!("The home folder is not known. Set HOME, then try again.");
-        return terminal::NOT_STARTED;
+        return refuse(
+            json,
+            terminal::NOT_STARTED,
+            "The home folder is not known. Set HOME, then try again.",
+        );
     };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -30,8 +34,11 @@ pub fn execute(invocation: Invocation) -> i32 {
     {
         Ok(runtime) => runtime,
         Err(e) => {
-            eprintln!("Could not start: {e}");
-            return terminal::NOT_STARTED;
+            return refuse(
+                json,
+                terminal::NOT_STARTED,
+                &format!("Could not start: {e}"),
+            )
         }
     };
     let code = runtime.block_on(async {
@@ -56,6 +63,12 @@ pub fn execute(invocation: Invocation) -> i32 {
     orchevia_core::process::terminate_all_process_groups();
     runtime.shutdown_background();
     code
+}
+
+/// End a command that did nothing, and say why.
+pub fn refuse(json: bool, code: i32, message: &str) -> i32 {
+    let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+    terminal::report_problem(&mut out, &mut err, json, code, message)
 }
 
 fn prepare(db: &SqliteDb) {
@@ -132,7 +145,7 @@ pub async fn serve(app: tauri::AppHandle) {
 
 /// The same steps as Run in the app.
 async fn start(state: &AppState, request: RunRequest) -> Result<String, String> {
-    if let RunTarget::Saved { id } = &request.target {
+    if let RunTarget::Saved { id, .. } = &request.target {
         state.connector.before_start(&state.db, id).await?;
     }
     commands::start_saved(

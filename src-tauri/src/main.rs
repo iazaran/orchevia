@@ -151,7 +151,9 @@ fn main() {
         Ok(args::Invocation::Open) => open_app(),
         Ok(invocation) => std::process::exit(terminal::execute(invocation)),
         Err(problem) => {
-            eprintln!("{problem}\nSee orchevia --help.");
+            let json = given.iter().any(|arg| arg == "--json");
+            terminal::refuse(json, USAGE, &problem);
+            eprintln!("See orchevia --help.");
             std::process::exit(USAGE);
         }
     }

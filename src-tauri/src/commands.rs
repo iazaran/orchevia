@@ -15,6 +15,7 @@ use orchevia_core::{
     process::CommandSpec,
     project_files,
     prompt::referenced_variables,
+    run_requests::chosen_version,
     tools::{default_tools, discover_tools, ToolStatus},
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
     workflow_history::{Change, VersionReason, WorkflowVersion, WorkflowVersionContent},
@@ -379,20 +380,6 @@ pub async fn run_workflow(
         inputs.unwrap_or_default(),
         options.unwrap_or_default(),
     )
-}
-
-/// Confirming a shared version takes a moment. An undo or another device may
-/// have saved something else since the person chose Run.
-fn chosen_version(
-    stored: orchevia_core::db::StoredWorkflow,
-    updated_at: Option<chrono::DateTime<chrono::Utc>>,
-) -> Result<Workflow, String> {
-    if updated_at.is_some_and(|chosen| chosen != stored.updated_at) {
-        return Err(
-            "This workflow changed just before the start. Check it, then run it again.".into(),
-        );
-    }
-    Ok(stored.definition)
 }
 
 pub(crate) fn start_saved(

@@ -5,8 +5,15 @@ Checks by hand. Use a separate home folder, never your own data.
 - Command line without a display (SSH, `env -u DISPLAY -u WAYLAND_DISPLAY`):
   `orchevia --help`, `list`, `run`, `status`. An unknown word gives exit code 2 and
   no window. Test the installed `.deb`, the AppImage and the macOS app.
-- Ctrl+C on a run with a long step: the step and its children are gone and the run
-  is cancelled. The same for a closed terminal. With `nohup` the run goes on.
+- Ctrl+C on a run with a long step: the step and its children are gone, the run is
+  cancelled and the code is 130. The same for a closed terminal. With `nohup` the run
+  goes on. Ctrl+C in the first second, also with a slow login shell: no run at all.
+- `--timeout` with the app open and suspended (`kill -STOP`): after 15 seconds code 1
+  and the id of the run that still works.
+- `--json` with a wrong option, a failed run and Ctrl+C: one object on stdout each time.
+- Open the installed 1.1.0, start a long run, then use `orchevia list`, `status` and
+  `run` of 1.2.0: the run of the older app goes on.
+- `orchevia /some/file` and `orchevia https://example.com` open the app and run nothing.
 - An approval: the command ends with code 3 and says where to continue. Open
   Orchevia, approve it in **Runs** and check that the run ends there.
 - Open the app while a command works: the run stays **Running** in Runs and ends
@@ -19,8 +26,9 @@ Checks by hand. Use a separate home folder, never your own data.
 - Project folder: save a workflow to a Git repository, commit it and open it on a
   second computer or home folder. Change it on both sides and try **Use newer
   version** and **Keep mine as a copy**. Save again: `git diff` shows only the change.
-- `orchevia run --file`: refused with a list of steps, then run with `--trust`, then
-  without it. Change the file: it is refused again. Try it with the app open too.
+- `orchevia run --file`: refused with a list of steps and a code, then run with
+  `--trust=<code>`, then without it. Change the file: it is refused again, also with the
+  old code. Try it with the app open too.
 - A paired browser has no **project folder** entries in **More**.
 - **Share report link** on a finished run: without a connected computer it says how to
   connect. With one, create a link for 1 day and open it on a phone and in a private

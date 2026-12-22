@@ -58,19 +58,24 @@ not change keep the helper names that are in the file.
 orchevia run --file .orchevia/workflows/weekly-check.json
 ```
 
-The first time, the command does not run the file. It shows the steps and what they
-can do, and ends with code 4. Read the file, then trust it:
+The first time, the command does not run the file. It shows the steps, what they can
+do and a short code for this version of the file, and ends with code 4. Read the file,
+then run the command again with that code:
 
 ```sh
-orchevia run --file .orchevia/workflows/weekly-check.json --trust
+orchevia run --file .orchevia/workflows/weekly-check.json --trust=3f9a1c07be52d846
 ```
 
-Orchevia remembers this for exactly this text of exactly this file. When the file
-changes, for example after a `git pull`, it asks again. Importing the file or saving it
-from the app counts as trust too, because you saw it there.
+The code belongs to the text that you were shown. When the file changed in the
+meantime, the command refuses and shows the new version.
 
-- **In CI**, pass `--trust` and run only files that were reviewed, for example from a
-  protected branch. Do not do this for pull requests from people you do not know.
+Orchevia remembers your answer for exactly this text of exactly this file. When the
+file changes, for example after a `git pull`, it asks again. Importing the file or
+saving it from the app counts as trust too, because you saw it there.
+
+- **In CI**, pass `--trust` without a code. It means: trust whatever is in the file
+  now. Run only files that were reviewed, for example from a protected branch. Do not
+  do this for pull requests from people you do not know.
 - Trust is for the workflow file. Orchevia does not look into scripts that the
   workflow starts, such as `make check`. Those can change without a question.
 - `.` means the project folder. For a file that is not in `.orchevia/workflows`, it means
@@ -84,6 +89,8 @@ from the app counts as trust too, because you saw it there.
 ## Limits
 
 - Orchevia reads and writes only files that are directly in `.orchevia/workflows` and end in
-  `.json`. It does not follow links there.
+  `.json`. It does not follow links there, and `orchevia run --file` refuses a link too.
+  This does not protect against another program of yours that swaps the folder at that
+  very moment.
 - It shows the first 200 files. A file may have up to 5 MB.
 - A browser that you connected to this computer cannot open or save project files.

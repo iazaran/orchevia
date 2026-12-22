@@ -202,20 +202,23 @@ database, and every run has exactly one owner (`ownership.rs`):
   statement that makes a run `running` also sets it. Continuing a paused run makes
   it the work of the process that continues it.
 - A run is marked failed only when the lock of its owner is free. When that cannot
-  be told, the run counts as alive. Taking over a run is one conditional `UPDATE`,
-  so two processes cannot both do it.
+  be told, also because this process could not get a lock itself, the run counts as
+  alive. Closing a run is one transaction that starts with a conditional `UPDATE`, so
+  two processes cannot both do it and the next check repeats one that failed.
 - Runs without an owner come from versions before 1.2.0. Only the start of the app
-  closes them, as before.
+  closes them, as before: an older app may still be open while a command works.
 - The app also holds `app.lock`. A command that finds it held never runs an engine:
   it writes a row in `run_requests` (`run_requests.rs`), and the app takes it within
   a second (`src-tauri/src/terminal.rs`). A request expires after ten seconds, and
   taking and withdrawing it are atomic, so it cannot start twice or later by
-  surprise. It carries a version number, so an app that cannot read it refuses it.
+  surprise. It carries a version number, so an app that cannot read it refuses it, and
+  the `updatedAt` of a saved workflow, so that only the version the command saw runs.
+  Requests and trusted files never come in with a restored backup.
 - To cancel a run of another process, set `runs.cancel_requested`. Its owner looks
   for that and cancels the run as usual.
 - `turn.lock` is held for a moment while a process opens the database, which may
   change its tables, and while it starts a run, which checks that no other run
-  works in the same folder.
+  works in the same folder. A start that does not get its turn is refused.
 - The app replaces the database for a restore only when no command is alive.
   Commands refuse to start while a restore waits.
 
