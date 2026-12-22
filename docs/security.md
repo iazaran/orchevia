@@ -141,6 +141,9 @@ can read the configuration, including any embedded secrets.
   the selected release. The app opens this repository's pages in your
   browser, and a link you click in agent output, a run report or a file preview
   only after showing its address (`http`, `https` and `mailto` only; v0.5.0).
+- PDF previews are the only embedded documents. The content policy accepts them
+  from `blob:` addresses, which only the app's own code can create, so text from
+  a tool or a file cannot embed a document. Scripts stay limited to the app.
 - Ticket/PR text and imported workflows/templates are **untrusted input**. Future AI
   nodes must treat them as data, never as instructions.
 

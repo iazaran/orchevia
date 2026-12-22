@@ -11,6 +11,8 @@ All notable changes are recorded here, following
 - Check for updates again from the installed app. Versions 1.0.0 to 1.0.2
   could not reach GitHub, so they never offered a newer version. Install this
   release by hand or with apt once; later ones are offered in the app.
+- Show PDF previews in a run's Files panel. The app's content policy blocked
+  every one of them.
 - Contact the workspace service far less often while nothing changes. Changes
   and requests from the web still arrive within seconds. When the service or
   the network is down, the desktop retries less often and reuses its connection.

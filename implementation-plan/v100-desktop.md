@@ -19,6 +19,9 @@
 - In a virtual machine, set the clock ten minutes back and pair it. Expect a
   message with the difference instead of "Invalid pairing code." Then correct
   the clock and expect the warning in Connected devices to go away.
+- Preview a PDF from a run in the installed app on Linux and macOS. The policy
+  allows embedded documents from `blob:` only. WebKitGTK was checked with this
+  policy; the macOS webview was not.
 - For 1.0.2, check a 40+ step workflow at phone, tablet and desktop widths.
   Jump to a late step, edit its details, return to the graph, fit the full
   workflow and refocus. Check that read-only snapshots stay read-only and
