@@ -215,6 +215,7 @@ import {
   resolveAutomationInputs,
   scheduleTrustError,
   validateSchedule,
+  normalizeWatcher,
   validateWatcher,
   validateWatcherScope,
   workflowRisks,
@@ -4284,7 +4285,8 @@ class MockBackend implements Backend {
     return [...this.watchers.values()].map((watcher) => ({ ...watcher }));
   }
 
-  async saveWatcher(watcher: Watcher): Promise<Watcher> {
+  async saveWatcher(draft: Watcher): Promise<Watcher> {
+    const watcher = normalizeWatcher(draft);
     const errors = validateWatcher(watcher);
     if (errors.length > 0) throw new Error(`Invalid watcher: ${errors.join('; ')}`);
     if (watcher.enabled && !this.workflows.has(watcher.workflowId))

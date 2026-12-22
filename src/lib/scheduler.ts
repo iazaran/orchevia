@@ -12,6 +12,7 @@ import {
   type WeekdayDto,
 } from './schedule-times';
 import { formatTime } from './time';
+import { branchProblem, labelProblem, patternProblem, safeValue } from './watch';
 /**
  * Automation types (TypeScript mirror of `orchevia-core` schedule/notify/trust).
  */
@@ -53,7 +54,35 @@ export interface Schedule {
   deferredSlot?: string | undefined;
 }
 
-export type WatcherKind = 'reviewRequested' | 'prUpdated' | 'feedback';
+export type WatcherKind =
+  | 'reviewRequested'
+  | 'prUpdated'
+  | 'feedback'
+  | 'checksFailed'
+  | 'newIssue'
+  | 'folderChanged';
+
+/** What starts the run, as the editor and the card name it. */
+export const WATCHER_KINDS: Record<WatcherKind, string> = {
+  reviewRequested: 'GitHub review requested',
+  prUpdated: 'GitHub PR updated',
+  feedback: 'Check / review feedback',
+  checksFailed: 'GitHub checks failed',
+  newIssue: 'New GitHub issue',
+  folderChanged: 'New or changed files in a folder',
+};
+
+/** Mirrors `WatcherKind::records_first`: the first check only records what is
+ * already there. */
+export function recordsFirst(kind: WatcherKind): boolean {
+  return kind === 'checksFailed' || kind === 'newIssue' || kind === 'folderChanged';
+}
+
+/** Mirrors `WatcherKind::min_interval_secs`: GitHub limits how often it
+ * answers, a local folder does not. */
+export function minWatcherInterval(kind: WatcherKind): number {
+  return kind === 'folderChanged' ? 30 : 300;
+}
 
 export interface Watcher {
   id: string;
@@ -62,8 +91,15 @@ export interface Watcher {
   /** Only explicit overrides. Omitted fields follow the workflow defaults. */
   inputs?: Record<string, string>;
   kind: WatcherKind;
+  /** The repository, or the folder a `folderChanged` watcher looks through. */
   repoDir: string;
   prNumber?: number | undefined;
+  /** `checksFailed`: the branch to follow; without it, your own open PRs. */
+  branch?: string | undefined;
+  /** `newIssue`: only issues with this label. */
+  label?: string | undefined;
+  /** `folderChanged`: file name patterns such as `*.pdf, *.docx`. */
+  pattern?: string | undefined;
   enabled: boolean;
   checkIntervalSecs: number;
   lastHeadSha?: string | undefined;
@@ -71,8 +107,8 @@ export interface Watcher {
   lastResult?: string | undefined;
 }
 
-/** The trigger owns all these fields. Undefined values arrive with the GitHub
- * event, so the editor can skip just those checks until dispatch. */
+/** The trigger owns all these fields. Undefined values arrive with the event,
+ * so the editor can skip just those checks until dispatch. */
 export function automationTriggerInputs(
   workflow: Workflow,
   automation: Schedule | Watcher,
@@ -92,14 +128,37 @@ export function automationTriggerInputs(
     watcherKind: kind.charAt(0).toUpperCase() + kind.slice(1),
     repoDir: automation.repoDir,
   };
-  if (kind === 'reviewRequested' && !workflowConsumesPrNumber(workflow)) {
-    trigger.prNumbers = undefined;
-    trigger.prHeadShas = undefined;
-  } else {
-    trigger.prNumber =
-      kind === 'reviewRequested' ? undefined : automation.prNumber?.toString();
-    trigger.prHeadSha = undefined;
-    if (kind === 'feedback') trigger.feedbackCount = undefined;
+  switch (kind) {
+    case 'checksFailed':
+      trigger.branch = automation.branch?.trim() || undefined;
+      if (trigger.branch === undefined) {
+        trigger.prNumber = undefined;
+        trigger.prHeadSha = undefined;
+      }
+      trigger.headSha = undefined;
+      trigger.failedCount = undefined;
+      break;
+    case 'newIssue':
+      trigger.issueNumber = undefined;
+      trigger.issueUrl = undefined;
+      break;
+    case 'folderChanged':
+      if (workflowConsumesInput(workflow, 'filePath')) trigger.filePath = undefined;
+      else trigger.filePaths = undefined;
+      break;
+    case 'reviewRequested':
+    case 'prUpdated':
+    case 'feedback':
+      if (kind === 'reviewRequested' && !workflowConsumesPrNumber(workflow)) {
+        trigger.prNumbers = undefined;
+        trigger.prHeadShas = undefined;
+        break;
+      }
+      trigger.prNumber =
+        kind === 'reviewRequested' ? undefined : automation.prNumber?.toString();
+      trigger.prHeadSha = undefined;
+      if (kind === 'feedback') trigger.feedbackCount = undefined;
+      break;
   }
   return trigger;
 }
@@ -485,26 +544,55 @@ export function watcherNextCheck(watcher: Watcher): string | undefined {
   if (!watcher.enabled || watcher.lastCheckedAt === undefined) return undefined;
   const last = Date.parse(watcher.lastCheckedAt);
   if (!Number.isFinite(last)) return undefined;
-  return new Date(last + Math.max(300, watcher.checkIntervalSecs) * 1000).toISOString();
+  const every = Math.max(minWatcherInterval(watcher.kind), watcher.checkIntervalSecs);
+  return new Date(last + every * 1000).toISOString();
 }
 
+/** Mirrors `Watcher::validate` (same messages, same order). */
 export function validateWatcher(watcher: Watcher): string[] {
   const errors: string[] = [];
+  const folder = watcher.kind === 'folderChanged';
   if (watcher.id.trim() === '') errors.push('Watcher id must not be empty.');
   if (watcher.name.trim() === '') errors.push('Watcher name must not be empty.');
   if (watcher.workflowId.trim() === '') errors.push('Watcher needs a workflow.');
-  if (watcher.repoDir.trim() === '') errors.push('Watcher needs a repository directory.');
-  if (
-    !Number.isInteger(watcher.checkIntervalSecs) ||
-    watcher.checkIntervalSecs < 300 ||
-    watcher.checkIntervalSecs > 2592000
-  )
-    errors.push('Watcher interval must be 300 s to 30 days (be kind to the API).');
+  if (watcher.repoDir.trim() === '')
+    errors.push(
+      folder
+        ? 'Watcher needs a folder to watch.'
+        : 'Watcher needs a repository directory.',
+    );
+  else if (folder && !watcher.repoDir.startsWith('/'))
+    errors.push('The folder to watch must be a full path.');
+  else if (folder && !safeValue(watcher.repoDir))
+    errors.push(
+      'The folder path has characters that are not safe in a workflow, such as quotes or $.',
+    );
   if (
     watcher.prNumber !== undefined &&
     (!Number.isInteger(watcher.prNumber) || watcher.prNumber <= 0)
   )
     errors.push('PR number must be above 0.');
+  if (
+    !Number.isInteger(watcher.checkIntervalSecs) ||
+    watcher.checkIntervalSecs < minWatcherInterval(watcher.kind) ||
+    watcher.checkIntervalSecs > 2592000
+  )
+    errors.push(
+      folder
+        ? 'Watcher interval must be 30 s to 30 days.'
+        : 'Watcher interval must be 300 s to 30 days (be kind to the API).',
+    );
+  const detail = (
+    value: string | undefined,
+    check: (text: string) => string | null,
+  ): void => {
+    const text = value?.trim() ?? '';
+    const problem = text === '' ? null : check(text);
+    if (problem !== null) errors.push(problem);
+  };
+  if (watcher.kind === 'checksFailed') detail(watcher.branch, branchProblem);
+  if (watcher.kind === 'newIssue') detail(watcher.label, labelProblem);
+  if (folder) detail(watcher.pattern, patternProblem);
   if (
     (watcher.kind === 'prUpdated' || watcher.kind === 'feedback') &&
     watcher.prNumber === undefined
@@ -513,14 +601,39 @@ export function validateWatcher(watcher: Watcher): string[] {
   return errors;
 }
 
+/** Mirrors `Watcher::normalize`: only the details this kind uses, without
+ * stray spaces. */
+export function normalizeWatcher(watcher: Watcher): Watcher {
+  const { branch, label, pattern, prNumber, ...rest } = watcher;
+  const { kind } = watcher;
+  const keep = (value: string | undefined, used: boolean): string | undefined =>
+    (used && value?.trim()) || undefined;
+  const kept = {
+    branch: keep(branch, kind === 'checksFailed'),
+    label: keep(label, kind === 'newIssue'),
+    pattern: keep(pattern, kind === 'folderChanged'),
+    prNumber: recordsFirst(kind) ? undefined : prNumber,
+  };
+  return {
+    ...rest,
+    ...(kept.prNumber !== undefined ? { prNumber: kept.prNumber } : {}),
+    ...(kept.branch !== undefined ? { branch: kept.branch } : {}),
+    ...(kept.label !== undefined ? { label: kept.label } : {}),
+    ...(kept.pattern !== undefined ? { pattern: kept.pattern } : {}),
+  };
+}
+
 export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watcher {
-  const next = { ...watcher };
+  const next = normalizeWatcher(watcher);
   if (previous !== undefined) {
     if (
-      watcher.repoDir === previous.repoDir &&
-      watcher.workflowId === previous.workflowId &&
-      watcher.kind === previous.kind &&
-      watcher.prNumber === previous.prNumber
+      next.repoDir === previous.repoDir &&
+      next.workflowId === previous.workflowId &&
+      next.kind === previous.kind &&
+      next.prNumber === previous.prNumber &&
+      next.branch === previous.branch &&
+      next.label === previous.label &&
+      next.pattern === previous.pattern
     ) {
       next.lastHeadSha = previous.lastHeadSha;
       next.lastCheckedAt = previous.lastCheckedAt;
@@ -538,16 +651,21 @@ export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watche
   return next;
 }
 
-function consumesPrTemplate(value: unknown): boolean {
-  if (typeof value === 'string')
-    return referencedVariables(value).includes('input.prNumber');
-  if (Array.isArray(value)) return value.some(consumesPrTemplate);
+function readsVariable(value: unknown, name: string): boolean {
+  if (typeof value === 'string') return referencedVariables(value).includes(name);
+  if (Array.isArray(value)) return value.some((item) => readsVariable(item, name));
   if (typeof value === 'object' && value !== null)
-    return Object.values(value).some(consumesPrTemplate);
+    return Object.values(value).some((item) => readsVariable(item, name));
   return false;
 }
 
 export function workflowConsumesPrNumber(workflow: Workflow): boolean {
+  return workflowConsumesInput(workflow, 'prNumber');
+}
+
+/** Mirrors `workflow_consumes_input`: a step reads `{{input.<input>}}`. */
+export function workflowConsumesInput(workflow: Workflow, input: string): boolean {
+  const variable = `input.${input}`;
   const start = workflow.nodes.find((node) => node.type === 'start');
   const pending = start === undefined ? [] : [start.id];
   const reachable = new Set<string>();
@@ -562,26 +680,32 @@ export function workflowConsumesPrNumber(workflow: Workflow): boolean {
     if (!reachable.has(node.id)) return false;
     const config = node.config;
     const op = config.githubOp;
-    if (node.type === 'github' && op !== undefined && 'number' in op && op.number === 0)
+    if (
+      input === 'prNumber' &&
+      node.type === 'github' &&
+      op !== undefined &&
+      'number' in op &&
+      op.number === 0 &&
+      ['prDetails', 'prFiles', 'prChecks', 'postComment'].includes(op.op)
+    )
       return true;
     switch (node.type) {
       case 'condition':
         return (
-          config.condition?.clauses.some((clause) => clause.left === 'input.prNumber') ===
-          true
+          config.condition?.clauses.some((clause) => clause.left === variable) === true
         );
       case 'command':
-        return consumesPrTemplate(config.args);
+        return readsVariable(config.args, variable);
       case 'agent':
-        return consumesPrTemplate(config.prompt);
+        return readsVariable(config.prompt, variable);
       case 'mcp':
-        return consumesPrTemplate(config.mcpArgs);
+        return readsVariable(config.mcpArgs, variable);
       case 'ticket':
-        return consumesPrTemplate(config.ticketKey);
+        return readsVariable(config.ticketKey, variable);
       case 'git':
-        return config.gitOp?.op !== 'stage' && consumesPrTemplate(config.gitOp);
+        return config.gitOp?.op !== 'stage' && readsVariable(config.gitOp, variable);
       case 'github':
-        return op?.op !== 'listPrs' && consumesPrTemplate(op);
+        return op?.op !== 'listPrs' && readsVariable(op, variable);
       default:
         return false;
     }
@@ -594,6 +718,8 @@ export function validateWatcherScope(
   watcher: Watcher,
   profiles: AgentProfile[],
 ): string[] {
+  // A folder of files is not a repository.
+  if (watcher.kind === 'folderChanged') return [];
   const expected = projectScope(watcher.repoDir);
   for (const node of workflow.nodes) {
     const explicit = node.config.workingDir?.trim() || undefined;

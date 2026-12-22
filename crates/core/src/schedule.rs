@@ -1499,9 +1499,9 @@ mod tests {
 
 // -- Watchers ------------------------------------------------------------------
 
-/// A GitHub watcher: polls for review requests, PR updates, or review
-/// feedback and runs a workflow for new revisions only. Stored disabled
-/// until reviewed; triggers never embed credentials.
+/// A watcher: looks at GitHub or at a local folder from time to time and runs
+/// a workflow for what is new. Stored disabled until reviewed; triggers never
+/// embed credentials.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Watcher {
@@ -1512,14 +1512,24 @@ pub struct Watcher {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub inputs: HashMap<String, String>,
     pub kind: WatcherKind,
-    /// Local repository directory the watcher inspects via `gh`.
+    /// Local repository directory the watcher inspects via `gh`, or the folder
+    /// a FolderChanged watcher looks through.
     pub repo_dir: String,
     /// Pinned PR for PrUpdated/Feedback kinds; None = all requested reviews.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr_number: Option<u64>,
+    /// ChecksFailed: the branch to follow; None = the person's own open PRs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// NewIssue: only issues with this label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// FolderChanged: file name patterns such as `*.pdf, *.docx`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
     #[serde(default)]
     pub enabled: bool,
-    /// Poll interval, conservative floor of 300 s.
+    /// Poll interval, at least [`WatcherKind::min_interval_secs`].
     #[serde(default = "default_check_interval")]
     pub check_interval_secs: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1540,9 +1550,56 @@ pub enum WatcherKind {
     ReviewRequested,
     PrUpdated,
     Feedback,
+    /// Checks failed on a branch or on the person's own open PRs (v1.1.0).
+    ChecksFailed,
+    /// Someone opened an issue (v1.1.0).
+    NewIssue,
+    /// New or changed files in a local folder (v1.1.0).
+    FolderChanged,
+}
+
+impl WatcherKind {
+    /// GitHub limits how often it answers; a local folder does not.
+    pub fn min_interval_secs(self) -> u64 {
+        match self {
+            Self::FolderChanged => 30,
+            _ => 300,
+        }
+    }
+
+    /// The kinds whose first check only records what is already there. The
+    /// older kinds start a run for what they find first.
+    pub fn records_first(self) -> bool {
+        matches!(
+            self,
+            Self::ChecksFailed | Self::NewIssue | Self::FolderChanged
+        )
+    }
+}
+
+fn filled(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|text| !text.is_empty())
 }
 
 impl Watcher {
+    /// Keep only the details this kind uses, without stray spaces.
+    pub fn normalize(&mut self) {
+        let keep = |value: &Option<String>, used: bool| {
+            filled(value.as_deref()).filter(|_| used).map(String::from)
+        };
+        self.branch = keep(&self.branch, self.kind == WatcherKind::ChecksFailed);
+        self.label = keep(&self.label, self.kind == WatcherKind::NewIssue);
+        self.pattern = keep(&self.pattern, self.kind == WatcherKind::FolderChanged);
+        if self.kind.records_first() {
+            self.pr_number = None;
+        }
+    }
+
+    /// Seconds between two checks, never below what the kind allows.
+    pub fn interval_secs(&self) -> u64 {
+        self.check_interval_secs.max(self.kind.min_interval_secs())
+    }
+
     pub fn validate(&self) -> Vec<String> {
         let mut errors = Vec::new();
         if self.id.trim().is_empty() {
@@ -1554,16 +1611,55 @@ impl Watcher {
         if self.workflow_id.trim().is_empty() {
             errors.push("Watcher needs a workflow.".to_string());
         }
+        let folder = self.kind == WatcherKind::FolderChanged;
         if self.repo_dir.trim().is_empty() {
-            errors.push("Watcher needs a repository directory.".to_string());
+            errors.push(
+                if folder {
+                    "Watcher needs a folder to watch."
+                } else {
+                    "Watcher needs a repository directory."
+                }
+                .to_string(),
+            );
+        } else if folder {
+            if !std::path::Path::new(&self.repo_dir).is_absolute() {
+                errors.push("The folder to watch must be a full path.".to_string());
+            } else if !crate::watch::safe_value(&self.repo_dir) {
+                errors.push(
+                    "The folder path has characters that are not safe in a workflow, such as quotes or $."
+                        .to_string(),
+                );
+            }
         }
         if self.pr_number == Some(0) {
             errors.push("PR number must be above 0.".to_string());
         }
-        if self.check_interval_secs < 300 || self.check_interval_secs > 2_592_000 {
+        if self.check_interval_secs < self.kind.min_interval_secs()
+            || self.check_interval_secs > 2_592_000
+        {
             errors.push(
-                "Watcher interval must be 300 s to 30 days (be kind to the API).".to_string(),
+                if folder {
+                    "Watcher interval must be 30 s to 30 days."
+                } else {
+                    "Watcher interval must be 300 s to 30 days (be kind to the API)."
+                }
+                .to_string(),
             );
+        }
+        if self.kind == WatcherKind::ChecksFailed {
+            if let Some(branch) = filled(self.branch.as_deref()) {
+                errors.extend(crate::watch::branch_problem(branch));
+            }
+        }
+        if self.kind == WatcherKind::NewIssue {
+            if let Some(label) = filled(self.label.as_deref()) {
+                errors.extend(crate::watch::label_problem(label).map(String::from));
+            }
+        }
+        if folder {
+            if let Some(pattern) = filled(self.pattern.as_deref()) {
+                errors.extend(crate::watch::pattern_problem(pattern).map(String::from));
+            }
         }
         if matches!(self.kind, WatcherKind::PrUpdated | WatcherKind::Feedback)
             && self.pr_number.is_none()
@@ -1574,15 +1670,20 @@ impl Watcher {
     }
 
     /// Scope excludes display name, interval and enabled state: edits to those
-    /// must retain handled revisions. Repository/workflow/PR changes reset them.
+    /// must retain handled revisions. A change in what is watched, or in the
+    /// workflow, resets them.
     pub fn same_scope(&self, other: &Self) -> bool {
         self.repo_dir == other.repo_dir
             && self.workflow_id == other.workflow_id
             && self.kind == other.kind
             && self.pr_number == other.pr_number
+            && self.branch == other.branch
+            && self.label == other.label
+            && self.pattern == other.pattern
     }
 
     pub fn prepare_save(&mut self, previous: Option<&Self>) {
+        self.normalize();
         if let Some(previous) = previous {
             if self.same_scope(previous) {
                 self.last_head_sha = previous.last_head_sha.clone();
@@ -1609,7 +1710,7 @@ impl Watcher {
             None => true,
             Some(last) => {
                 now.signed_duration_since(last)
-                    >= chrono::Duration::seconds(self.check_interval_secs.max(300) as i64)
+                    >= chrono::Duration::seconds(self.interval_secs() as i64)
             }
         }
     }

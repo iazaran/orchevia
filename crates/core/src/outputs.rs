@@ -69,10 +69,10 @@ const SCRATCH_EXTENSIONS: &[&str] = &[
 /// Files the system writes on its own (compared in lower case).
 const SYSTEM_FILES: &[&str] = &["thumbs.db", "desktop.ini"];
 /// How deep below a run folder files are looked for.
-const MAX_DEPTH: usize = 8;
+pub(crate) const MAX_DEPTH: usize = 8;
 /// Entries visited in each run folder, so a home-folder repository stays
 /// quick and one large folder cannot hide the others.
-const MAX_VISITED: usize = 50_000;
+pub(crate) const MAX_VISITED: usize = 50_000;
 /// Maximum number of verified outputs, newest first.
 const MAX_FILES: usize = 300;
 /// Text shown in a preview.
@@ -220,7 +220,7 @@ fn hidden(name: &std::ffi::OsStr) -> bool {
     name.to_string_lossy().starts_with('.')
 }
 
-fn skipped_dir(name: &std::ffi::OsStr) -> bool {
+pub(crate) fn skipped_dir(name: &std::ffi::OsStr) -> bool {
     hidden(name)
         || SKIPPED_DIRS
             .iter()
@@ -543,7 +543,7 @@ fn output_paths(
 
 /// Never walk a bare repository, including one with no .git suffix, even
 /// when a step's own directory is inside it.
-fn git_storage(path: &Path) -> bool {
+pub(crate) fn git_storage(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().ends_with(".git"))
         || (path.join("HEAD").is_file() && path.join("objects").is_dir())
@@ -632,7 +632,11 @@ fn status_changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
 /// status change time, falls inside. The status time catches a copy that
 /// kept an older modification time (`cp -p`, `tar`, `curl -R`); either time
 /// alone suffices, so renaming or opening a file later never hides it.
-fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<SystemTime>) -> bool {
+pub(crate) fn changed_within(
+    meta: &std::fs::Metadata,
+    since: SystemTime,
+    until: Option<SystemTime>,
+) -> bool {
     let inside = |at: SystemTime| at >= since && until.is_none_or(|end| at <= end);
     meta.modified().is_ok_and(inside) || status_changed_at(meta).is_some_and(inside)
 }

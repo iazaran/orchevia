@@ -1,0 +1,177 @@
+{
+  "safe": [
+    "/home/ana/Downloads/Invoice (1) - March.pdf",
+    "/home/ana/Résumé été 2026.docx",
+    "/data/日本語/報告.txt",
+    "/data/a,b=c+d@e#f%20[x]{y}!~.txt",
+    "https://github.com/acme/app/issues/12"
+  ],
+  "unsafeValues": [
+    "",
+    "  ",
+    "/in/$(id).txt",
+    "/in/`id`.txt",
+    "/in/a;b.txt",
+    "/in/a&b.txt",
+    "/in/a|b.txt",
+    "/in/a>b.txt",
+    "/in/<b>.txt",
+    "/in/a*.txt",
+    "/in/what?.txt",
+    "/in/it's.txt",
+    "/in/\"a\".txt",
+    "/in/a\\b.txt",
+    "/in/a\nb.txt",
+    "/in/a\tb.txt",
+    "/in/{{input.key}}.txt",
+    "/in/report --force.txt",
+    "/in/a\u202egpj.exe",
+    "/in/a\u200bb.txt",
+    "/in/a\ufffdb.txt",
+    "/in/a\u0085b.txt"
+  ],
+  "branches": ["main", "feat/a-b_c.1", "fix/#12", "été"],
+  "badBranches": [
+    "",
+    "a b",
+    "a..b",
+    "-x",
+    "x/",
+    "a$b",
+    "a`b",
+    "a;b",
+    "{owner}",
+    "a:b",
+    "a~1"
+  ],
+  "badLabels": ["a,b", "a\nb"],
+  "badPatterns": [
+    ["docs/*.pdf", "Name pattern must be a file name such as '*.pdf', without folders."],
+    ["a\\b", "Name pattern must be a file name such as '*.pdf', without folders."],
+    [
+      "*.pdf,,*.docx",
+      "Name pattern has an empty part. Write patterns such as '*.pdf, *.docx'."
+    ],
+    ["*.pdf,", "Name pattern has an empty part. Write patterns such as '*.pdf, *.docx'."]
+  ],
+  "matches": [
+    ["report.pdf", "*.pdf", true],
+    ["REPORT.PDF", "*.pdf", true],
+    ["report.pdf.txt", "*.pdf", false],
+    ["report.docx", "*.pdf, *.docx", true],
+    ["invoice-12.pdf", "invoice-??.pdf", true],
+    ["invoice-123.pdf", "invoice-??.pdf", false],
+    ["aXbXc", "a*b*c", true],
+    ["abcbd", "a*bd", true],
+    ["abc", "a*bd", false],
+    ["anything", "*", true],
+    ["a", "a**", true],
+    ["a.b", "a?b", true],
+    ["axb", "a.b", false],
+    ["[x].txt", "[x].txt", true]
+  ],
+  "watchers": [
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "folderChanged",
+        "repoDir": "/in",
+        "pattern": "*.pdf",
+        "checkIntervalSecs": 30
+      },
+      []
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "folderChanged",
+        "repoDir": " ",
+        "pattern": "a/b",
+        "checkIntervalSecs": 29
+      },
+      [
+        "Watcher needs a folder to watch.",
+        "Watcher interval must be 30 s to 30 days.",
+        "Name pattern must be a file name such as '*.pdf', without folders."
+      ]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "folderChanged",
+        "repoDir": "Downloads",
+        "checkIntervalSecs": 60
+      },
+      ["The folder to watch must be a full path."]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "folderChanged",
+        "repoDir": "/home/ana/Bob's files",
+        "checkIntervalSecs": 60
+      },
+      [
+        "The folder path has characters that are not safe in a workflow, such as quotes or $."
+      ]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "checksFailed",
+        "repoDir": "/repo",
+        "branch": "a b",
+        "checkIntervalSecs": 60
+      },
+      [
+        "Watcher interval must be 300 s to 30 days (be kind to the API).",
+        "Branch name is not valid. Write a name such as 'main'."
+      ]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "newIssue",
+        "repoDir": "/repo",
+        "label": "a,b",
+        "checkIntervalSecs": 300
+      },
+      ["Write one label, without commas."]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "newIssue",
+        "repoDir": "/repo",
+        "label": "good first issue",
+        "checkIntervalSecs": 300
+      },
+      []
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "checksFailed",
+        "repoDir": "",
+        "checkIntervalSecs": 900
+      },
+      ["Watcher needs a repository directory."]
+    ]
+  ]
+}

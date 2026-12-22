@@ -160,7 +160,7 @@ other event (Notification preferences → desktop notifications) and the
 
 ## Watchers (triggers)
 
-Three trigger kinds, evaluated separately from execution:
+Six trigger kinds, evaluated separately from execution:
 
 - **Review requested** — open PRs in the watched repository whose review is
   requested from the authenticated GitHub user (`review-requested:@me -author:@me`, including GitHub team request scope). Drafts and your own PRs
@@ -170,8 +170,14 @@ Three trigger kinds, evaluated separately from execution:
 - **Feedback** — review/comments newer than the last handled state: ignores
   your own comments, Orchevia's own comments (marker footer), and already
   handled items (dedupe store, capped at 500).
+- **Checks failed** — checks that fail on one branch, or on your own open PRs
+  when **Branch** is empty. See [below](#failed-checks-issues-and-folders).
+- **New issue** — an issue opened in the repository, optionally with a label.
+- **Folder** — new or changed files in a folder on this computer, optionally
+  only names such as `*.pdf, *.docx`. It needs no GitHub sign-in.
 
-Watcher intervals range from 300 s to 30 days (default 900 s). Enabling a new
+Watcher intervals range from 300 s to 30 days (default 900 s). A folder can be
+checked every 30 s. For the first three kinds, enabling a new
 watcher, re-enabling one, or changing its repository/workflow/PR scope queues
 an immediate eligible check. Already open requested PRs are eligible on that
 first check; enabling does not establish a baseline that silently skips them.
@@ -212,6 +218,66 @@ unhandled comments. The next eligible poll can retry them; handled events remain
 deduplicated. PR-scoped watchers pass
 `prNumber`/`prHeadSha`/`feedbackCount` as workflow inputs; use `number: 0` in
 GitHub nodes to consume `prNumber` at runtime.
+
+### Failed checks, issues and folders
+
+These kinds share a few rules:
+
+- The first check only records what is already there. The same goes for the first
+  check after you resume the watcher or change what it watches or which workflow
+  it runs. What happened while it was paused does not start a run.
+- What happened while Orchevia was closed is found at the next check.
+- Each event starts at most one run, also after a restart. It is written down
+  before the run starts. If the start is refused, for example because an input is
+  missing, the next check tries again.
+- Runs of the same workflow follow one another. Only failed checks on different
+  PRs may run side by side, within the shared two-run limit.
+
+The run gets these inputs. Give the workflow inputs with the same names to use
+them. They win over defaults and saved values.
+
+| Trigger       | Inputs                                                                          |
+| ------------- | ------------------------------------------------------------------------------- |
+| Checks failed | `branch`, `headSha`, `failedCount`, and for a PR `prNumber` and `prHeadSha`     |
+| New issue     | `issueNumber`, `issueUrl`                                                       |
+| Folder        | `filePath` when a step uses it, otherwise `filePaths`, a JSON list of all paths |
+
+`repoDir` holds the repository or the watched folder.
+
+**Checks failed.** One run for each commit. The watcher waits until the other
+checks of that commit are done, but at most one more check, so a check that never
+reports hides nothing. After three runs in a row without passing checks it starts
+no more runs for that branch or PR until the checks pass once, and the Inbox says
+so. Your 50 newest open PRs are followed.
+
+**New issue.** An issue is new when it was opened after the first check, so
+adding the label to an older issue starts nothing. Adding it later to a new issue
+does. The title and text are not passed on: read them in the workflow with an
+issue step and number 0. An issue opened from your account while the workflow was
+working does not start another run, because the run may have opened it.
+
+**Folder.** A file counts when two checks in a row find it with the same size and
+time, so a half-written download does not start a run. Hidden files, lock files,
+unfinished downloads, links, and Git, dependency, build and cache folders are left out,
+as are folders more than eight levels deep. A folder with more than 5,000
+matching files, or 50,000 files and folders in all, is an error: watch a smaller one.
+
+- With `{{input.filePath}}` in a step, each file starts its own run. When more
+  than 100 files wait, the rest is left out and the Inbox says so. Without it, one
+  run gets up to 100 files together and the next run gets the rest.
+- Files that change while the workflow is working do not start another run,
+  because the run may have written them. The card names them. This includes files
+  you add yourself in that time, also while the run waits for an approval or an
+  answer: save them again when the run is over. Files that were already waiting are
+  not affected.
+- Orchevia cannot see that a second workflow writes into the folder. Do not let
+  two watchers write into each other's folders.
+- File names with characters that a shell or a template could read as a command
+  (quotes, `$`, `;`, `{{` and similar) are refused, and the Inbox names them.
+- In an AI step the path is marked as data, because whoever sent the file chose
+  its name.
+
+A version before 1.1 ignores watchers of these three kinds.
 
 ## Review workflow
 

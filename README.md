@@ -328,8 +328,9 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 - **Import and export.** Move workflows and templates as portable JSON or use
   [n8n workflow JSON](./docs/integrations.md#n8n-import-and-export) with conversion notes.
   Inspect commands and prompts for sensitive data before sharing.
-- **Local automation.** Durable schedules, PR review and feedback watchers with bot-loop
-  guards, a notification inbox and opt-in background mode. [Save inputs per
+- **Local automation.** Durable schedules in any time zone, watchers for PRs, failed
+  checks, new issues and folders with loop guards, a notification inbox and opt-in
+  background mode. [Save inputs per
   automation](./docs/scheduling.md#inputs-for-schedules-and-watchers) or follow
   workflow defaults. Write-capable automations require explicit trust.
 - **Templates and Playbooks.** Thirty-six built-in templates for code, business and

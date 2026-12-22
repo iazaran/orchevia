@@ -96,6 +96,12 @@
 - `scheduler.rs`: thin async driver over a `RunStarter` seam — claims due
   schedules (bounded concurrency, fire-time trust re-check), polls watchers
   with SHA/handled-set dedup and bot-loop guards, records notifications.
+- `watch.rs`, `watch_poll.rs`: the failed-checks, new-issue and folder watchers.
+  `watch.rs` holds the state types, the bounded folder walk (same skip rules as
+  `outputs.rs`) and the rules for names from outside; `watch_poll.rs` is one check.
+  The state is a settings row per watcher scope, saved before each start.
+  `src/lib/watch.ts` mirrors the rules and `src/test/watchers.json` is the fixture
+  both must match.
 - `review.rs`: finding model, fenced-block extraction, FNV fingerprints,
   cross-agent dedup, per-run collection.
 - `notify.rs`: preference-gated `emit_event` → Notification Center rows +

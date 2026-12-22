@@ -321,7 +321,8 @@ Open the menu beside **Run** for Dry run, New workflow, Generate and Refine.
   [n8n import and export](./integrations.md#n8n-import-and-export).
 - Add **Automations** only after a manual run works. Schedules run locally while
   Orchevia stays open; opt into background mode to keep them active with the
-  window hidden. Review watchers' repository scope and trust permissions.
+  window hidden. A watcher can start a workflow for GitHub activity or for new
+  files in a folder. Review watchers' repository scope and trust permissions.
 
 ## Troubleshooting
 

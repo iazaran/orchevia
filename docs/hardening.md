@@ -23,7 +23,7 @@ project accepts. Honest limitations beat aspirational claims.
 - **Performance:** 200-node validation benchmarks (Rust + frontend, <2 s
   budget); memoized canvas nodes; bounded parallelism (≤4); conservative
   poll intervals (1.5 s runs, scheduler waking at due times and at least every
-  60 s, ≥300 s watchers).
+  60 s, ≥300 s GitHub watchers, ≥30 s folder watchers with a bounded walk).
 
 ## Residual risks (accepted)
 

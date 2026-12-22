@@ -17,6 +17,9 @@ All notable changes are recorded here, following
 - Set the time zone of a schedule by city, such as Brussels or New York. When the
   clocks change, a time that does not exist that day runs at the first valid
   moment after it, and a time that exists twice runs once.
+- Start a workflow when checks fail on a branch or on your own pull requests, when
+  someone opens an issue, or when files arrive or change in a folder. A folder
+  watcher needs no GitHub sign-in and can look every 30 seconds.
 
 ## [1.0.3] - 2026-12-22
 

@@ -225,7 +225,14 @@ can read the configuration, including any embedded secrets.
   loops are bounded (`maxVisits`), never auto-resolve, and never force-push.
 - **Bot-loop guards.** Watchers ignore the user's own comments, Orchevia's own
   comments (marker footer), and already-handled items; unchanged SHAs never
-  re-fire.
+  re-fire. Files that change, and issues opened from the user's account, while
+  the watcher's workflow is working never start another run. A failed-checks
+  watcher stops after three runs in a row until the checks pass.
+- **Names from outside.** File names, branch names and issue addresses reach a
+  workflow only when they hold no control characters and nothing a shell or a
+  template would act on; the others are refused and shown in the Inbox. File
+  paths are marked as untrusted data in AI prompts and in run memory. Issue
+  titles are never passed as inputs.
 - **Notifications, not silent action.** Approvals, failures, P0/P1 findings,
   and feedback events land in the Notification Center; system popups are an
   additional explicit opt-in (off by default).
