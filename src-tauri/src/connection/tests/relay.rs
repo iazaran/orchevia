@@ -643,6 +643,7 @@ async fn an_unreachable_relay_is_asked_less_often_until_it_answers() {
 async fn hints_do_not_shorten_a_break_that_the_relay_asked_for() {
     let relay = Relay::start().await;
     let db = SqliteDb::open_in_memory().unwrap();
+    let id = sample(&db).id;
     let connector = connected(&db).await;
     open(&connector, Some("idle:600")).await;
     settle(&connector, &db).await;
@@ -654,7 +655,10 @@ async fn hints_do_not_shorten_a_break_that_the_relay_asked_for() {
         connector.tick(&db).await;
     }
     relay.take();
-    // More hints and a new live socket arrive during the break.
+    // A local run starts without asking. More hints and a new live socket
+    // arrive during the break.
+    connector.before_start(&db, &id).await.unwrap();
+    assert_eq!(relay.take(), Vec::<String>::new());
     connector
         .live_hint(pace::Hint::parse("sync").unwrap())
         .await;
@@ -787,6 +791,7 @@ async fn a_local_run_does_not_need_the_relay_but_a_known_conflict_stops_it() {
         assert!(started.elapsed() < Duration::from_secs(6), "{status}");
         let error = refused(connector.before_remote_start(&db, &id).await);
         assert!(error.contains("Cannot confirm"), "{error}");
+        connector.inner.lock().await.paused_until = None;
     }
     // An interrupted sync is due again.
     assert!(connector.inner.lock().await.changed);
