@@ -198,10 +198,12 @@ export function renderMarkdown(text: string): string {
         (lines[i] ?? '').includes('|') &&
         (lines[i] ?? '').trim()
       ) {
-        const row = cells(lines[i] ?? '');
-        rows.push(
-          `<tr>${alignments.map((_, n) => cellHtml(row[n] ?? '', n, 'td')).join('')}</tr>`,
-        );
+        const row = cells(lines[i] ?? '').slice(0, alignments.length);
+        // One cell for all that is missing. A wide table with many short rows
+        // must not become far larger than its text.
+        const missing = alignments.length - row.length;
+        const rest = missing > 0 ? `<td colspan="${String(missing)}"></td>` : '';
+        rows.push(`<tr>${row.map((c, n) => cellHtml(c, n, 'td')).join('')}${rest}</tr>`);
         i++;
       }
       out.push(
