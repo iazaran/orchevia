@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::io;
 use std::mem::size_of;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -146,25 +146,32 @@ fn end(pid: u32) {
     }
 }
 
-/// Give the suspended child `pid` a job and let it run.
-pub(super) fn adopt(pid: u32) {
-    match Job::new(pid) {
-        Ok(job) => {
-            if let Ok(mut jobs) = JOBS.lock() {
-                jobs.push((pid, Arc::new(job)));
-            }
-        }
-        // It still works, but only the child itself can be stopped.
-        Err(error) => eprintln!("[orchevia] no job for process {pid}: {error}"),
-    }
-    if let Err(error) = resume(pid) {
-        eprintln!("[orchevia] could not start process {pid}: {error}");
+/// The known jobs. A panic elsewhere must not cost the way to stop them.
+fn jobs() -> MutexGuard<'static, Vec<(u32, Arc<Job>)>> {
+    JOBS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Give the suspended child `pid` a job and let it run. Without a job, nothing
+/// could stop what it starts, so then it ends before it ran.
+pub(super) fn adopt(pid: u32) -> io::Result<()> {
+    let started = Job::new(pid).and_then(|job| {
+        jobs().push((pid, Arc::new(job)));
+        resume(pid)
+    });
+    started.map_err(|error| {
         end(pid);
-    }
+        forget(pid, false);
+        io::Error::new(
+            error.kind(),
+            format!(
+                "Windows did not let Orchevia control this program, so it was not started: {error}"
+            ),
+        )
+    })
 }
 
 fn find(pid: u32) -> Option<Arc<Job>> {
-    let jobs = JOBS.lock().ok()?;
+    let jobs = jobs();
     let (_, job) = jobs.iter().rev().find(|(id, _)| *id == pid)?;
     Some(Arc::clone(job))
 }
@@ -181,10 +188,11 @@ pub(super) fn running(pid: u32) -> bool {
 
 /// Forget the job of child `pid`. With `keep`, what still runs in it goes on.
 pub(super) fn forget(pid: u32, keep: bool) {
-    let job = JOBS.lock().ok().and_then(|mut jobs| {
-        let at = jobs.iter().rposition(|(id, _)| *id == pid)?;
-        Some(jobs.remove(at).1)
-    });
+    let job = {
+        let mut jobs = jobs();
+        let at = jobs.iter().rposition(|(id, _)| *id == pid);
+        at.map(|at| jobs.remove(at).1)
+    };
     if let (Some(job), true) = (job, keep) {
         if let Err(error) = job.end_with_orchevia(false) {
             eprintln!("[orchevia] could not leave process {pid} alone: {error}");

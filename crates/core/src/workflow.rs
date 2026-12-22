@@ -720,6 +720,10 @@ pub struct ValidationIssue {
     pub edge_id: Option<String>,
 }
 
+/// The same for PowerShell and `cmd`, which have no safe place for a value
+/// after a command.
+const WINDOWS_SHELL_RUN_DATA_MESSAGE: &str = "This step puts run data ({{node.…}} or {{ticket.…}}) inside a PowerShell or cmd command, where a ticket's text or an agent's reply could run as commands. Save the commands as a PowerShell script (.ps1), choose Script file, run it with powershell and pass the value as an argument: the script reads it as $args[0].";
+
 const SHELL_RUN_DATA_MESSAGE: &str = "This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket's text or an agent's reply could run as commands. Pass it after the script instead (bash -c 'echo \"$1\"' orchevia \"{{node.x.output}}\") and read it as $1.";
 
 /// The program that a path or a name means: `git` for `/usr/bin/git` and for
@@ -735,10 +739,13 @@ pub fn program_name(exe: &str) -> String {
         .to_string()
 }
 
-/// A shell's `-c` script holds `{{node.…}}` or `{{ticket.…}}`: text from a
-/// ticket or an agent would be parsed as shell. Values passed after the
-/// script (`bash -c '…"$1"…' orchevia "{{node.x.output}}"`) stay one argument.
-pub fn shell_script_with_run_data(node: &Node) -> bool {
+/// The warning for a shell's `-c` script that holds `{{node.…}}` or
+/// `{{ticket.…}}`: text from a ticket or an agent would be parsed as shell.
+/// Values passed after the script (`bash -c '…"$1"…' orchevia
+/// "{{node.x.output}}"`) stay one argument. PowerShell and `cmd` read
+/// everything that follows as one command. Mirrored by `shellRunDataProblem`
+/// in `src/lib/workflow.ts`.
+fn shell_run_data_problem(node: &Node) -> Option<&'static str> {
     const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
     let mut exe = program_name(node.config.executable.as_deref().unwrap_or(""));
     let mut args: &[String] = &node.config.args;
@@ -754,23 +761,64 @@ pub fn shell_script_with_run_data(node: &Node) -> bool {
                 break;
             }
         }
-        let Some(shell) = args.get(i) else {
-            return false;
-        };
+        let shell = args.get(i)?;
         exe = program_name(shell);
         args = &args[i + 1..];
     }
-    if !SHELLS.contains(&exe.as_str()) {
-        return false;
+    let windows = match exe.as_str() {
+        "powershell" | "pwsh" => Some(powershell_command(args, exe == "powershell")),
+        "cmd" => {
+            let runs = |arg: &String| {
+                let arg = arg.to_ascii_lowercase();
+                arg.starts_with('/') && (arg.contains("/c") || arg.contains("/k"))
+            };
+            Some(args.iter().position(runs).map_or(&[][..], |at| &args[at..]))
+        }
+        _ => None,
+    };
+    if let Some(command) = windows {
+        let found = command.iter().any(|arg| holds_run_data(arg));
+        return found.then_some(WINDOWS_SHELL_RUN_DATA_MESSAGE);
     }
-    args.iter().enumerate().any(|(i, arg)| {
-        let flags = arg.strip_prefix('-').unwrap_or("");
-        !arg.starts_with("--")
-            && !flags.is_empty()
-            && flags.chars().all(|c| c.is_ascii_alphabetic())
-            && flags.contains('c')
-            && args.get(i + 1).is_some_and(|script| holds_run_data(script))
-    })
+    let found = SHELLS.contains(&exe.as_str())
+        && args.iter().enumerate().any(|(i, arg)| {
+            let flags = arg.strip_prefix('-').unwrap_or("");
+            !arg.starts_with("--")
+                && !flags.is_empty()
+                && flags.chars().all(|c| c.is_ascii_alphabetic())
+                && flags.contains('c')
+                && args.get(i + 1).is_some_and(|script| holds_run_data(script))
+        });
+    found.then_some(SHELL_RUN_DATA_MESSAGE)
+}
+
+/// The arguments that PowerShell reads as a command: all after `-Command`,
+/// which may be shortened to `-c`. Without an option in front, a text is a
+/// command for the PowerShell of Windows (`own`) and a file for version 6 and
+/// later. What follows a file is only data. Mirrored by `powershellCommand`.
+fn powershell_command(args: &[String], own: bool) -> &[String] {
+    let mut value = false;
+    for (at, arg) in args.iter().enumerate() {
+        let arg = arg.to_ascii_lowercase();
+        let name = arg.trim_start_matches(['-', '/']);
+        let option = arg.len() > name.len() && name.chars().all(|c| c.is_ascii_alphabetic());
+        if !option {
+            if !value {
+                return if own { &args[at..] } else { &[] };
+            }
+            value = false;
+        } else if name.is_empty() || "file".starts_with(name) {
+            return &[];
+        } else if "command".starts_with(name) {
+            return &args[at + 1..];
+        } else if name == "cwa" || "commandwithargs".starts_with(name) {
+            return args.get(at + 1..at + 2).unwrap_or_default();
+        } else {
+            // `-NoProfile` and the like stand alone. Others take a value.
+            value = !(name.starts_with("no") || matches!(name, "sta" | "mta"));
+        }
+    }
+    &[]
 }
 
 fn holds_run_data(text: &str) -> bool {
@@ -1072,17 +1120,28 @@ pub fn resolve_script_file(
         });
     }
     let candidate = std::path::Path::new(path);
-    // On Windows `/opt/x.sh` starts at the drive, not in the working folder.
-    if candidate.is_absolute() || path.starts_with('/') {
+    if candidate.is_absolute() {
         return Ok(candidate.to_path_buf());
     }
-    if names_a_drive(path) {
+    // On Windows, `/opt/x.sh` and `C:x.sh` depend on the drive and the folder
+    // that Orchevia itself is in, not on the working folder of the step.
+    if !crate::paths::is_relative(candidate) {
+        return Err(format!(
+            "Script file '{path}' is not a full path on Windows. Start it with the drive, such as C:\\work\\ci.sh, or write it from the working folder."
+        ));
+    }
+    let resolved = working_dir
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| std::path::Path::new(dir).join(candidate));
+    // Linux and macOS allow a folder with the name `C:`.
+    if names_a_drive(path) && !resolved.as_ref().is_some_and(|path| path.exists()) {
         return Err(format!(
             "Script file '{path}' is a path of a Windows computer. Choose the script on this one."
         ));
     }
-    match working_dir.map(str::trim).filter(|dir| !dir.is_empty()) {
-        Some(dir) => Ok(std::path::Path::new(dir).join(candidate)),
+    match resolved {
+        Some(path) => Ok(path),
         None => Err(format!(
             "Script file '{path}' is relative, but this step has no working folder: set one on the step or set a workflow default."
         )),
@@ -1598,11 +1657,11 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 if let Some(script) = node.config.script_file.as_deref() {
                     validate_script_file(wf, node, script, &mut issues);
                 }
-                if shell_script_with_run_data(node) {
+                if let Some(message) = shell_run_data_problem(node) {
                     push_warning(
                         &mut issues,
                         "command-shell-run-data",
-                        SHELL_RUN_DATA_MESSAGE.to_string(),
+                        message.to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -4099,15 +4158,48 @@ mod script_file_tests {
             resolve_script_file("~/bin/ci.sh", Some("/repo"), Some(home)),
             Ok(PathBuf::from("/home/me/bin/ci.sh"))
         );
+        let full = if cfg!(windows) {
+            "C:/opt/ci.sh"
+        } else {
+            "/opt/ci.sh"
+        };
         assert_eq!(
-            resolve_script_file("/opt/ci.sh", None, None),
-            Ok(PathBuf::from("/opt/ci.sh"))
+            resolve_script_file(full, None, None),
+            Ok(PathBuf::from(full))
         );
         let relative = resolve_script_file("ci.sh", Some("  "), Some(home)).unwrap_err();
         assert!(relative.contains("no working folder"), "{relative}");
         let no_home = resolve_script_file("~/ci.sh", Some("/repo"), None).unwrap_err();
         assert!(no_home.contains(crate::paths::HOME), "{no_home}");
         assert!(resolve_script_file(" ", Some("/repo"), Some(home)).is_err());
+    }
+
+    /// `\repo\ci.sh` would leave the working folder, and with it the separate
+    /// worktree of a run.
+    #[cfg(windows)]
+    #[test]
+    fn a_script_path_without_its_drive_is_refused() {
+        for path in [r"\repo\ci.sh", "/repo/ci.sh", "C:ci.sh"] {
+            let error = resolve_script_file(path, Some(r"C:\repo"), None).unwrap_err();
+            assert!(error.contains("not a full path"), "{error}");
+        }
+    }
+
+    /// `C:` is a usual name there, and older versions ran such a script.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_the_name_of_a_drive_still_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().to_str();
+        for path in ["C:/ci.sh", r"C:\ci.sh"] {
+            let error = resolve_script_file(path, folder, None).unwrap_err();
+            assert!(error.contains("Windows"), "{error}");
+            let file = dir.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "").unwrap();
+            assert_eq!(resolve_script_file(path, folder, None), Ok(file));
+            assert!(resolve_script_file(path, None, None).is_err());
+        }
     }
 
     #[test]

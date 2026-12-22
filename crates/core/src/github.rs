@@ -122,7 +122,7 @@ impl GhRunner {
     }
 
     fn run_result(&self, cwd: &str, args: &[&str]) -> Result<ProcessResult, String> {
-        if !std::path::Path::new(cwd).is_dir() {
+        if !crate::paths::is_folder(cwd) {
             return Err(format!("Directory does not exist: {cwd}"));
         }
         let spec = CommandSpec {

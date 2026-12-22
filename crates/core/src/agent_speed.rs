@@ -382,7 +382,7 @@ async fn initialize(
         .kill_on_drop(true);
     isolate_process_group(command.as_std_mut());
     let mut child = spawn_retrying(|| command.spawn()).ok()?;
-    let _group = ProcessGroup::new(child.id());
+    let _group = ProcessGroup::new(child.id()).ok()?;
     let mut input = child.stdin.take()?;
     let output = child.stdout.take()?.take(MAX_STREAM_BYTES as u64);
     input.write_all(requests.as_bytes()).await.ok()?;

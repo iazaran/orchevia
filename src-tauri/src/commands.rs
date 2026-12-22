@@ -2411,7 +2411,7 @@ pub async fn generate_workflow(
         if dir.len() > 500 {
             return Err("Repository directory is too long.".to_string());
         }
-        if !std::path::Path::new(dir).is_dir() {
+        if !orchevia_core::paths::is_folder(dir) {
             return Err(format!("Repository directory does not exist: {dir}"));
         }
     }

@@ -3341,6 +3341,228 @@
       ]
     },
     {
+      "name": "run data inside a command of PowerShell or cmd",
+      "workflow": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "ps-option",
+            "type": "command",
+            "config": {
+              "executable": "powershell.exe",
+              "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "echo",
+                "{{node.start.output}}"
+              ]
+            }
+          },
+          {
+            "id": "ps-text",
+            "type": "command",
+            "config": {
+              "executable": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\PowerShell.exe",
+              "args": ["-NoLogo", "Write-Output {{ ticket.title }}"]
+            }
+          },
+          {
+            "id": "ps-short",
+            "type": "command",
+            "config": {
+              "executable": "pwsh",
+              "args": ["-c", "Write-Output \"$x {{node.start.output}}\""]
+            }
+          },
+          {
+            "id": "ps-args",
+            "type": "command",
+            "config": {
+              "executable": "pwsh",
+              "args": ["-CommandWithArgs", "Write-Output {{node.start.output}}", "x"]
+            }
+          },
+          {
+            "id": "cmd-once",
+            "type": "command",
+            "config": {
+              "executable": "cmd.exe",
+              "args": ["/D", "/S", "/C", "echo {{node.start.output}}"]
+            }
+          },
+          {
+            "id": "cmd-stay",
+            "type": "command",
+            "config": {
+              "executable": "CMD",
+              "args": ["/v:on/k", "echo", "hi", "{{ticket.title}}"]
+            }
+          },
+          {
+            "id": "ps-env",
+            "type": "command",
+            "config": {
+              "executable": "env",
+              "args": ["A=1", "pwsh", "/Command", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "ps-file",
+            "type": "command",
+            "config": {
+              "executable": "powershell",
+              "args": ["-File", "say.ps1", "-Command", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "ps-new-file",
+            "type": "command",
+            "config": {
+              "executable": "pwsh",
+              "args": ["say.ps1", "-c", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "ps-safe-args",
+            "type": "command",
+            "config": {
+              "executable": "pwsh",
+              "args": ["-cwa", "echo $args[0]", "{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "ps-option-value",
+            "type": "command",
+            "config": {
+              "executable": "powershell",
+              "args": ["-WorkingDirectory", "{{node.start.output}}", "-File", "say.ps1"]
+            }
+          },
+          {
+            "id": "cmd-none",
+            "type": "command",
+            "config": {
+              "executable": "cmd",
+              "args": ["{{node.start.output}}"]
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "ps-option"
+          },
+          {
+            "id": "e2",
+            "source": "ps-option",
+            "target": "ps-text"
+          },
+          {
+            "id": "e3",
+            "source": "ps-text",
+            "target": "ps-short"
+          },
+          {
+            "id": "e4",
+            "source": "ps-short",
+            "target": "ps-args"
+          },
+          {
+            "id": "e5",
+            "source": "ps-args",
+            "target": "cmd-once"
+          },
+          {
+            "id": "e6",
+            "source": "cmd-once",
+            "target": "cmd-stay"
+          },
+          {
+            "id": "e7",
+            "source": "cmd-stay",
+            "target": "ps-env"
+          },
+          {
+            "id": "e8",
+            "source": "ps-env",
+            "target": "ps-file"
+          },
+          {
+            "id": "e9",
+            "source": "ps-file",
+            "target": "ps-new-file"
+          },
+          {
+            "id": "e10",
+            "source": "ps-new-file",
+            "target": "ps-safe-args"
+          },
+          {
+            "id": "e11",
+            "source": "ps-safe-args",
+            "target": "ps-option-value"
+          },
+          {
+            "id": "e12",
+            "source": "ps-option-value",
+            "target": "cmd-none"
+          },
+          {
+            "id": "e13",
+            "source": "cmd-none",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-option"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-text"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-short"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-args"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "cmd-once"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "cmd-stay"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-env"
+        }
+      ]
+    },
+    {
       "name": "memory name with an unknown variable",
       "workflow": {
         "inputs": [

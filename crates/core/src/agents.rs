@@ -1081,7 +1081,7 @@ fn prepare(
         WorkingDirMode::Inherit => None,
     };
     if let Some(dir) = working_dir.as_deref() {
-        if !std::path::Path::new(dir).is_dir() {
+        if !crate::paths::is_folder(dir) {
             return Err(format!("Working directory does not exist: {dir}"));
         }
     }

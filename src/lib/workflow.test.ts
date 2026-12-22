@@ -16,6 +16,7 @@ import {
   resolveScriptPath,
   scriptPathFromPicked,
   scriptPathIsRooted,
+  scriptPathNeedsDrive,
   sparedAnchors,
   commandModeBlocker,
   toCommandMode,
@@ -717,6 +718,30 @@ describe('script-file Command steps', () => {
       'bash',
       '~/bin/x.sh',
     ]);
+    // PowerShell would read the arguments as commands, and `cmd` as options.
+    const path = 'C:\\Windows\\PowerShell.EXE';
+    for (const executable of ['powershell', 'pwsh', path])
+      expect(
+        commandArgv({ executable, scriptFile: 'ci.ps1', args: ['; calc'] }, '/repo'),
+      ).toEqual([executable, '-File', '/repo/ci.ps1', '; calc']);
+    expect(
+      commandArgv({ executable: 'cmd.exe', scriptFile: 'C:\\ci.bat', args: ['/c calc'] }),
+    ).toEqual(['C:\\ci.bat', '/c calc']);
+  });
+
+  it('knows a script path that Windows cannot place', () => {
+    for (const path of ['/opt/x.sh', ' \\repo\\x.ps1', 'C:x.ps1'])
+      expect(scriptPathNeedsDrive(path), path).toBe(true);
+    for (const path of [
+      'C:\\x.ps1',
+      'c:/x.sh',
+      '\\\\srv\\x',
+      '//srv/x',
+      'x.sh',
+      '~/x',
+      '',
+    ])
+      expect(scriptPathNeedsDrive(path), path).toBe(false);
   });
 
   it('resolves only relative paths against the working folder', () => {
@@ -752,6 +777,17 @@ describe('script-file Command steps', () => {
       args: ['--fast'],
     });
     expect(toCommandMode(script)).toEqual(bash);
+    const powershell = { executable: 'pwsh', args: ['-File', 'ci.ps1', '-Fast'] };
+    expect(toScriptMode(powershell)).toEqual({
+      executable: 'pwsh',
+      scriptFile: 'ci.ps1',
+      args: ['-Fast'],
+    });
+    expect(toCommandMode(toScriptMode(powershell))).toEqual(powershell);
+    expect(toCommandMode({ executable: 'cmd', scriptFile: 'C:\\ci.bat' })).toEqual({
+      executable: 'C:\\ci.bat',
+      args: [],
+    });
     // `bash -c '…'` and other tools keep everything and wait for a path.
     const inline = { executable: 'bash', args: ['-c', 'make test'] };
     expect(toScriptMode(inline)).toEqual({ ...inline, scriptFile: '' });

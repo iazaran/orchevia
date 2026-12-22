@@ -1857,7 +1857,7 @@ pub(crate) fn generator_command(
     // Text mode: the proposal JSON is parsed from the CLI's plain response.
     let mut spec = crate::agents::build_text_agent_command(profile, prompt, None)?;
     if let Some(dir) = repo_dir {
-        if !std::path::Path::new(dir).is_dir() {
+        if !crate::paths::is_folder(dir) {
             return Err("Repository directory no longer exists.".into());
         }
         spec.working_dir = Some(dir.into());

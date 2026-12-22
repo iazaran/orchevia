@@ -84,6 +84,13 @@ pub fn is_relative(path: &Path) -> bool {
     )
 }
 
+/// Whether `dir` is a folder to work in. On Windows `\work` and `C:work` depend
+/// on where the app itself is, so they are not.
+pub fn is_folder(dir: &str) -> bool {
+    let dir = Path::new(dir);
+    (dir.is_absolute() || is_relative(dir)) && dir.is_dir()
+}
+
 /// Whether a look at this path would ask another computer or a device:
 /// `\\server\share`, `\\.\COM1`. Windows signs the person in there on its own.
 pub fn is_elsewhere(path: &str) -> bool {
@@ -323,6 +330,19 @@ mod tests {
         #[cfg(windows)]
         for rooted in ["\\a", "C:a", "C:\\a", "\\\\server\\a"] {
             assert!(!is_relative(Path::new(rooted)), "{rooted}");
+        }
+    }
+
+    #[test]
+    fn a_folder_to_work_in_does_not_depend_on_the_drive_of_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(is_folder(dir.path().to_str().unwrap()));
+        assert!(is_folder("."));
+        assert!(!is_folder(dir.path().join("missing").to_str().unwrap()));
+        #[cfg(windows)]
+        for depends in ["\\", "/", "C:", "C:."] {
+            assert!(Path::new(depends).is_dir(), "{depends}");
+            assert!(!is_folder(depends), "{depends}");
         }
     }
 

@@ -39,49 +39,79 @@ struct NpmTarget {
     path: String,
 }
 
-/// Read a `.cmd` file made by npm. `None` for any other file.
+/// What npm writes before the call: it finds its own folder.
+const NPM_FOLDER: &[&str] = &[
+    "@ECHO off",
+    "GOTO start",
+    ":find_dp0",
+    "SET dp0=%~dp0",
+    "EXIT /b",
+    ":start",
+    "SETLOCAL",
+    "CALL :find_dp0",
+];
+
+/// Then it takes the Node beside the file, or the one on the search path.
+const NPM_NODE: &[&str] = &[
+    r#"IF EXIST "%dp0%\node.exe" ("#,
+    r#"SET "_prog=%dp0%\node.exe""#,
+    ") ELSE (",
+    r#"SET "_prog=node""#,
+    "SET PATHEXT=%PATHEXT:;.JS;=;%",
+    ")",
+];
+
+/// Read a `.cmd` file made by npm. `None` for any other file, also for one that
+/// does more than npm's: that one has to run as it is.
 fn npm_target(text: &str) -> Option<NpmTarget> {
-    // pnpm sets a search path for modules first.
-    if text.contains("NODE_PATH") {
+    let lines = text.lines().map(str::trim);
+    let lines: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
+    if let Some(body) = lines.strip_prefix(NPM_FOLDER) {
+        if let [call] = body {
+            return npm_call(call, None, "%dp0%\\");
+        }
+        let [call] = body.strip_prefix(NPM_NODE)? else {
+            return None;
+        };
+        // Keeps Windows from asking "Terminate batch job (Y/N)?".
+        let quiet = "endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & ";
+        let call = call.strip_prefix(quiet).unwrap_or(call);
+        return npm_call(call, Some("\"%_prog%\""), "%dp0%\\");
+    }
+    // As npm 6 and earlier wrote it.
+    match lines.as_slice() {
+        [call] => npm_call(call.strip_prefix('@')?, None, "%~dp0\\"),
+        [r#"@IF EXIST "%~dp0\node.exe" ("#, own, ") ELSE (", "@SETLOCAL", "@SET PATHEXT=%PATHEXT:;.JS;=;%", other, ")"] =>
+        {
+            let own = npm_call(own, Some(r#""%~dp0\node.exe""#), "%~dp0\\")?;
+            let other = npm_call(other, Some("node"), "%~dp0\\")?;
+            (own == other).then_some(own)
+        }
+        _ => None,
+    }
+}
+
+/// Read `node options "here\path" %*`, or `"here\path" %*` for a program of its
+/// own.
+fn npm_call(line: &str, node: Option<&str>, here: &str) -> Option<NpmTarget> {
+    let call = line.strip_suffix("%*")?.trim();
+    let call = call.strip_prefix(node.unwrap_or_default())?;
+    let (options, path) = call.strip_suffix('"')?.split_once('"')?;
+    let path = path.strip_prefix(here)?;
+    if path.contains(['%', '"']) {
         return None;
     }
-    let line = text.lines().rev().find(|line| line.contains("%*"))?;
-    // Every second part is what stands in quotes.
-    let parts: Vec<&str> = line.split_once("%*")?.0.split('"').collect();
-    let [.., start, path, end] = parts.as_slice() else {
-        return None;
+    let options: Vec<String> = options.split_whitespace().map(str::to_string).collect();
+    let plain = |option: &String| {
+        option.starts_with('-')
+            && option
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_=.,".contains(c))
     };
-    let path = ["%dp0%\\", "%~dp0\\"]
-        .iter()
-        .find_map(|here| path.strip_prefix(here))?;
-    if !end.trim().is_empty() || path.contains('%') {
-        return None;
-    }
     let extension = path.rsplit('.').next()?.to_ascii_lowercase();
     let node = match extension.as_str() {
-        "exe" if start.trim().is_empty() && parts.len() == 3 => None,
-        "js" | "cjs" | "mjs" => {
-            let options = if let [.., program, _, _, _] = parts.as_slice() {
-                let own = matches!(*program, "%dp0%\\node.exe" | "%~dp0\\node.exe");
-                if !own && !(*program == "%_prog%" && text.contains("\"_prog=node\"")) {
-                    return None;
-                }
-                start.trim()
-            } else {
-                start.trim().strip_prefix("node")?
-            };
-            let options: Vec<String> = options.split_whitespace().map(str::to_string).collect();
-            let plain = |option: &String| {
-                option.starts_with('-')
-                    && option
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || "-_=.,".contains(c))
-            };
-            if !options.iter().all(plain) {
-                return None;
-            }
-            Some(options)
-        }
+        "exe" if node.is_none() && options.is_empty() => None,
+        "js" | "cjs" | "mjs" if node.is_some() && options.iter().all(plain) => Some(options),
         _ => return None,
     };
     Some(NpmTarget {
@@ -114,7 +144,7 @@ fn interpreter(first_line: &str) -> Option<(String, Vec<String>)> {
 }
 
 #[cfg(windows)]
-pub(super) use on_windows::{command, explain};
+pub(super) use on_windows::{command, explain, trust_own_folder};
 
 #[cfg(windows)]
 mod on_windows {
@@ -210,6 +240,24 @@ mod on_windows {
         Some((program.to_str()?.to_string(), args))
     }
 
+    /// With this set, a batch file starts no program from the folder it runs in
+    /// unless it asks for that folder (`.\tool`), as in PowerShell.
+    const ONLY_THE_SEARCH_PATH: &str = "NoDefaultCurrentDirectoryInExePath";
+
+    /// A batch file that belongs to the project may start what is beside it. One
+    /// from elsewhere must not pick up a program that a project put there.
+    pub(crate) fn trust_own_folder(command: &mut Command, dir: &Path) {
+        let inside = |batch: &Path| {
+            let (batch, dir) = (crate::paths::real(batch), crate::paths::real(dir));
+            matches!((batch, dir), (Ok(batch), Ok(dir)) if batch.starts_with(dir))
+        };
+        let own =
+            is_batch(Path::new(command.get_program())) && inside(Path::new(command.get_program()));
+        if own && std::env::var_os(ONLY_THE_SEARCH_PATH).is_none() {
+            command.env_remove(ONLY_THE_SEARCH_PATH);
+        }
+    }
+
     pub(crate) fn command(exe: &str, args: &[String]) -> Command {
         // The interpreter of a script may be a script. Linux follows four.
         let (mut exe, mut args) = (exe.to_string(), args.to_vec());
@@ -238,10 +286,14 @@ mod on_windows {
             }
             return command;
         }
-        let mut command = is_batch(path)
-            .then(|| npm_command(path))
-            .flatten()
-            .unwrap_or_else(|| Command::new(path));
+        let from_npm = is_batch(path).then(|| npm_command(path)).flatten();
+        let mut command = from_npm.unwrap_or_else(|| {
+            let mut command = Command::new(path);
+            if is_batch(path) {
+                command.env(ONLY_THE_SEARCH_PATH, "1");
+            }
+            command
+        });
         command.args(args);
         command.env("PATH", crate::tools::child_path());
         command
@@ -301,7 +353,17 @@ mod tests {
                 path: r"node_modules\x\cli.js".into(),
             })
         );
-        let program = "@ECHO off\nSETLOCAL\nCALL :find_dp0\n\"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe\"   %*\n";
+        let program = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe\"   %*\r\n";
+        for changed in [
+            now.replace("SETLOCAL\r\n", "SETLOCAL\r\nSET API=test\r\n"),
+            now.replace("%*\r\n", "%*\r\ndel /q cache\r\n"),
+            now.replace("\"_prog=node\"", "\"_prog=bun\""),
+            now.replace("endLocal &", "check.exe &"),
+            before.replacen("cli.js", "other.js", 1),
+            program.replace("EXIT /b\r\n", ""),
+        ] {
+            assert_eq!(npm_target(&changed), None, "{changed}");
+        }
         assert_eq!(
             npm_target(program),
             Some(NpmTarget {
@@ -353,6 +415,8 @@ mod tests {
             "\"%NODE_EXE%\" \"%NPM_CLI_JS%\" %*",
             "node \"%~dp0\\x.js\" --extra %*",
             "node \"%~dp0\\%NAME%.js\" %*",
+            "node \"%~dp0\\cli.js\" %*",
+            "@echo off\nset API=1\nnode \"%~dp0\\cli.js\" %*",
         ] {
             assert_eq!(npm_target(text), None, "{text}");
         }
@@ -444,6 +508,32 @@ mod start_tests {
         let error = run(&batch, &["two\nlines"]).unwrap_err();
         assert!(error.contains("batch file"), "{error}");
         assert!(error.contains("line break"), "{error}");
+    }
+
+    /// A wrapper from the search path must not run what a project calls `node`.
+    #[test]
+    fn a_batch_file_from_elsewhere_ignores_programs_of_the_project() {
+        let tools = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("helper-x.cmd"), "@echo project\r\n").unwrap();
+        let wrapper = "@SET NODE_PATH=x\r\n@helper-x.cmd %*\r\n";
+        let say = |folder: &Path| {
+            let batch = folder.join("wrapper.cmd");
+            std::fs::write(&batch, wrapper).unwrap();
+            let spec = CommandSpec {
+                executable: batch.to_string_lossy().into_owned(),
+                args: vec!["one".into()],
+                working_dir: Some(project.path().to_string_lossy().into_owned()),
+                stdin: None,
+            };
+            let result = run_command(&spec, Some(Duration::from_secs(20))).unwrap();
+            (result.exit_code, result.stdout.trim().to_string())
+        };
+        let (code, printed) = say(tools.path());
+        assert_ne!(code, Some(0));
+        assert_eq!(printed, "");
+        // A batch file of the project itself keeps its usual way.
+        assert_eq!(say(project.path()), (Some(0), "project".into()));
     }
 
     #[test]

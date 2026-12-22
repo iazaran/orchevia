@@ -1178,6 +1178,15 @@ export function scriptPathIsRooted(path: string): boolean {
   return /^(?:\/|~\/|\\\\|[A-Za-z]:[/\\])/.test(path.trim());
 }
 
+/**
+ * Whether Windows reads this script path from the drive or the folder that
+ * Orchevia is in (`/opt/x.sh`, `\x.ps1`, `C:x.ps1`). The engine refuses such a
+ * path there.
+ */
+export function scriptPathNeedsDrive(path: string): boolean {
+  return /^(?:[/\\](?![/\\])|[A-Za-z]:(?![/\\]))/.test(path.trim());
+}
+
 /** The folder a Command step runs in: its own folder, else the workflow default. */
 export function commandWorkingFolder(
   config: Pick<NodeConfig, 'workingDir'>,
@@ -1216,6 +1225,20 @@ export function scriptPathFromPicked(picked: string, workingFolder?: string): st
 }
 
 /**
+ * The program and arguments that run a script file, so that the arguments reach
+ * it as they are (mirrors Rust `script_invocation`): PowerShell needs `-File`,
+ * and a batch file starts without `cmd`.
+ */
+function scriptArgv(interpreter: string, script: string, args: string[]): string[] {
+  const program = programName(interpreter);
+  if (program === 'cmd') return [script, ...args];
+  const file = POWERSHELL.includes(program) ? ['-File'] : [];
+  return [interpreter, ...file, script, ...args];
+}
+
+const POWERSHELL = ['powershell', 'pwsh'];
+
+/**
  * The program and arguments a Command step runs (mirrors the engine):
  * `executable args…`, or with a script file `<executable, or bash> <script>
  * args…`. Pass the working folder to show a relative script resolved.
@@ -1224,7 +1247,11 @@ export function commandArgv(config: NodeConfig, workingFolder?: string): string[
   const args = config.args ?? [];
   if (config.scriptFile === undefined) return [config.executable ?? '', ...args];
   const interpreter = (config.executable ?? '').trim() || 'bash';
-  return [interpreter, resolveScriptPath(config.scriptFile, workingFolder), ...args];
+  return scriptArgv(
+    interpreter,
+    resolveScriptPath(config.scriptFile, workingFolder),
+    args,
+  );
 }
 
 /** Programs whose first argument is the file they run. Tools that take a
@@ -1254,7 +1281,9 @@ const INTERPRETERS = [
 export function toScriptMode(config: NodeConfig): NodeConfig {
   if (config.scriptFile !== undefined) return config;
   const exe = (config.executable ?? '').trim();
-  const [first, ...rest] = config.args ?? [];
+  const args = config.args ?? [];
+  const file = POWERSHELL.includes(programName(exe)) && /^-file$/i.test(args[0] ?? '');
+  const [first, ...rest] = file ? args.slice(1) : args;
   const interpreter = exe === '' || INTERPRETERS.includes(programName(exe));
   // Only something that looks like a file (`ci.sh`, `scripts/ci`) becomes
   // the script; a bare word may be a subcommand.
@@ -1292,13 +1321,14 @@ export function toCommandMode(config: NodeConfig): NodeConfig {
   const { scriptFile, ...rest } = config;
   const script = scriptFile.trim();
   if (script === '') return rest;
-  return {
-    ...rest,
-    executable: (config.executable ?? '').trim() || 'bash',
+  const [executable = '', ...args] = scriptArgv(
+    (config.executable ?? '').trim() || 'bash',
     // `bash -check.sh` would read the name as options; `./-check.sh` is the
     // same file, found from the step's working folder.
-    args: [script.startsWith('-') ? `./${script}` : script, ...(config.args ?? [])],
-  };
+    script.startsWith('-') ? `./${script}` : script,
+    config.args ?? [],
+  );
+  return { ...rest, executable, args };
 }
 
 /** Routing meaning of an edge label; unknown labels route like success. */
@@ -1653,11 +1683,41 @@ export function memoryNameProblem(wf: Workflow, template: string): string | null
 const SHELL_RUN_DATA_MESSAGE =
   'This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket\'s text or an agent\'s reply could run as commands. Pass it after the script instead (bash -c \'echo "$1"\' orchevia "{{node.x.output}}") and read it as $1.';
 
+/** The same for PowerShell and `cmd`, which have no safe place for a value
+ * after a command. */
+const WINDOWS_SHELL_RUN_DATA_MESSAGE =
+  "This step puts run data ({{node.…}} or {{ticket.…}}) inside a PowerShell or cmd command, where a ticket's text or an agent's reply could run as commands. Save the commands as a PowerShell script (.ps1), choose Script file, run it with powershell and pass the value as an argument: the script reads it as $args[0].";
+
 /**
- * A shell's `-c` script holds `{{node.…}}` or `{{ticket.…}}` (mirrors
- * `shell_script_with_run_data`): values passed after the script stay one argument.
+ * The arguments that PowerShell reads as a command (mirrors Rust
+ * `powershell_command`): all after `-Command`, which may be shortened to `-c`.
+ * Without an option in front, a text is a command for the PowerShell of Windows
+ * (`own`) and a file for version 6 and later. What follows a file is only data.
  */
-export function shellScriptWithRunData(node: WorkflowNode): boolean {
+function powershellCommand(args: string[], own: boolean): string[] {
+  let value = false;
+  for (const [at, arg] of args.entries()) {
+    const name = /^[-/]+([a-z]*)$/i.exec(arg)?.[1]?.toLowerCase();
+    if (name === undefined) {
+      if (!value) return own ? args.slice(at) : [];
+      value = false;
+    } else if (name === '' || 'file'.startsWith(name)) return [];
+    else if ('command'.startsWith(name)) return args.slice(at + 1);
+    else if (name === 'cwa' || 'commandwithargs'.startsWith(name))
+      return args.slice(at + 1, at + 2);
+    // `-NoProfile` and the like stand alone. Others take a value.
+    else value = !(name.startsWith('no') || name === 'sta' || name === 'mta');
+  }
+  return [];
+}
+
+/**
+ * The warning for a shell's `-c` script that holds `{{node.…}}` or
+ * `{{ticket.…}}` (mirrors `shell_run_data_problem`): values passed after the
+ * script stay one argument. PowerShell and `cmd` read everything that follows
+ * as one command.
+ */
+function shellRunDataProblem(node: WorkflowNode): string | null {
   let base = programName(node.config.executable ?? '');
   let args = node.config.args ?? [];
   // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
@@ -1665,7 +1725,7 @@ export function shellScriptWithRunData(node: WorkflowNode): boolean {
     let i = 0;
     for (;;) {
       const arg = args[i];
-      if (arg === undefined) return false;
+      if (arg === undefined) return null;
       if (arg === '-u' || arg === '--unset') i += 2;
       else if (arg.startsWith('-') || arg.includes('=')) i += 1;
       else break;
@@ -1673,8 +1733,17 @@ export function shellScriptWithRunData(node: WorkflowNode): boolean {
     base = programName(args[i] ?? '');
     args = args.slice(i + 1);
   }
-  if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return false;
-  return args.some((arg, i) => {
+  const holdsRunData = (text: string): boolean => /\{\{\s*(node|ticket)\./.test(text);
+  if (base === 'cmd' || POWERSHELL.includes(base)) {
+    const runs = args.findIndex((arg) => /^\/(?:.*\/)?[ck]/is.test(arg));
+    const command =
+      base !== 'cmd'
+        ? powershellCommand(args, base === 'powershell')
+        : args.slice(runs === -1 ? args.length : runs);
+    return command.some(holdsRunData) ? WINDOWS_SHELL_RUN_DATA_MESSAGE : null;
+  }
+  if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return null;
+  const found = args.some((arg, i) => {
     const flags = arg.startsWith('-') ? arg.slice(1) : '';
     const script = args[i + 1];
     return (
@@ -1683,9 +1752,10 @@ export function shellScriptWithRunData(node: WorkflowNode): boolean {
       /^[A-Za-z]+$/.test(flags) &&
       flags.includes('c') &&
       script !== undefined &&
-      /\{\{\s*(node|ticket)\./.test(script)
+      holdsRunData(script)
     );
   });
+  return found ? SHELL_RUN_DATA_MESSAGE : null;
 }
 
 export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
@@ -1815,8 +1885,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
             `Command timeout must be between 1 second and 12 hours (${String(MAX_TIMEOUT_SECS)}).`,
             at,
           );
-        if (shellScriptWithRunData(node))
-          warning('command-shell-run-data', SHELL_RUN_DATA_MESSAGE, at);
+        const runData = shellRunDataProblem(node);
+        if (runData !== null) warning('command-shell-run-data', runData, at);
         if (script !== undefined && script.trim() === '')
           error('command-script-required', 'Choose the script file this step runs.', at);
         else if (script !== undefined) {

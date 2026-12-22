@@ -53,7 +53,7 @@ pub struct RemoteInfo {
 
 /// Run git with argv in `dir`. Short timeout; errors carry stderr.
 pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String, String> {
-    if !std::path::Path::new(dir).is_dir() {
+    if !crate::paths::is_folder(dir) {
         return Err(format!("Directory does not exist: {dir}"));
     }
     let spec = CommandSpec {

@@ -243,15 +243,26 @@ fn version_key(line: &str) -> Option<([u64; 3], bool)> {
     Some((key, !token.contains('-')))
 }
 
+/// Where the desktop apps of OpenAI keep their own Codex. Only on the system
+/// that has these folders: elsewhere anybody could make them.
+const BUNDLED_CODEX: &[&str] = if cfg!(target_os = "macos") {
+    &[
+        "/Applications/ChatGPT.app/Contents/Resources",
+        "/Applications/Codex.app/Contents/Resources",
+    ]
+} else if cfg!(target_os = "linux") {
+    &["/usr/lib/chatgpt/resources"]
+} else {
+    &[]
+};
+
 fn agent_candidates(env: &SearchEnvironment, name: &str) -> Vec<PathBuf> {
     let mut seen = std::collections::HashSet::new();
     let mut paths = Vec::new();
-    let bundled = [
-        "/usr/lib/chatgpt/resources",
-        "/Applications/ChatGPT.app/Contents/Resources",
-        "/Applications/Codex.app/Contents/Resources",
-    ];
-    let extra = bundled.iter().filter(|_| name == "codex").map(Path::new);
+    let extra = BUNDLED_CODEX
+        .iter()
+        .filter(|_| name == "codex")
+        .map(Path::new);
     for dir in env.dirs().iter().map(PathBuf::as_path).chain(extra) {
         let Some(path) = program_in(dir, name) else {
             continue;
@@ -713,7 +724,8 @@ pub fn login_shell_path(shell: &Path, timeout: Duration) -> Result<OsString, Str
     let mut child = crate::process::spawn_retrying(|| cmd.spawn())
         .map_err(|e| format!("Could not start login shell {}: {e}", shell.display()))?;
     // Dropping the group stops whatever the probe shell left running.
-    let group = crate::process::ProcessGroup::new(Some(child.id()));
+    let group = crate::process::ProcessGroup::of(&mut child)
+        .map_err(|e| format!("Could not start login shell {}: {e}", shell.display()))?;
     let (sender, receiver) = std::sync::mpsc::channel::<Vec<u8>>();
     // Detached and never joined. If an rc file starts a daemon that leaves this
     // session yet keeps stdout open, the reader stays parked on `read` (one idle

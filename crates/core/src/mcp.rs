@@ -364,7 +364,8 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
         let e = crate::process::spawn_error(&cmd, e);
         format!("Failed to spawn MCP server '{}': {e}", config.command)
     })?;
-    let group = ProcessGroup::new(Some(child.id()));
+    let group = ProcessGroup::of(&mut child)
+        .map_err(|e| format!("Failed to spawn MCP server '{}': {e}", config.command))?;
     let stdin = child.stdin.take().ok_or("MCP server has no stdin.")?;
     let stdout = child.stdout.take().ok_or("MCP server has no stdout.")?;
     let stderr = child.stderr.take().ok_or("MCP server has no stderr.")?;

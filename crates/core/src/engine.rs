@@ -4244,11 +4244,32 @@ fn command_invocation(
     } else {
         executable
     };
+    Ok(script_invocation(interpreter, &path, args))
+}
+
+/// The program and arguments that run `script`, so that `args` reach it as they
+/// are. Mirrored by `scriptArgv` in `src/lib/workflow.ts`.
+fn script_invocation(
+    interpreter: String,
+    script: &std::path::Path,
+    args: Vec<String>,
+) -> (String, Vec<String>) {
+    let program = crate::workflow::program_name(&interpreter);
+    // `cmd` looks for its own options in everything after its name. A batch
+    // file is a program that starts without it.
+    if program == "cmd" {
+        return (script.to_string_lossy().into_owned(), args);
+    }
+    let mut argv = Vec::with_capacity(args.len() + 2);
+    // Without this, PowerShell reads the path and the arguments as commands.
+    if matches!(program.as_str(), "powershell" | "pwsh") {
+        argv.push("-File".to_string());
+    }
     // A shell script on Windows looks for its folder with `dirname "$0"`, which
     // knows only `/`. The other interpreters take both.
-    let mut argv = vec![crate::paths::with_slashes(&path)];
+    argv.push(crate::paths::with_slashes(script));
     argv.extend(args);
-    Ok((interpreter, argv))
+    (interpreter, argv)
 }
 
 /// A script must be a readable file; the error names the resolved path.
@@ -4717,7 +4738,7 @@ fn resolve_repo_root(task: &TaskInput) -> Result<String, String> {
             "Git/GitHub nodes need a working directory: set it on the node or set a workflow default.".to_string(),
         );
     }
-    if !std::path::Path::new(dir).is_dir() {
+    if !crate::paths::is_folder(dir) {
         return Err(format!("Working directory does not exist: {dir}"));
     }
     crate::git::discover_root(dir).ok_or_else(|| format!("Not a git repository: {dir}"))
@@ -7421,7 +7442,7 @@ async fn run_command_with_output(
         };
     }
     if let Some(dir) = working_dir {
-        if !std::path::Path::new(dir).is_dir() {
+        if !crate::paths::is_folder(dir) {
             return CommandOutcome::Completed {
                 code: None,
                 stdout: String::new(),
@@ -7472,7 +7493,19 @@ async fn run_command_with_output(
             };
         }
     };
-    let mut group = crate::process::ProcessGroup::new(child.id());
+    let mut group = match crate::process::ProcessGroup::new(child.id()) {
+        Ok(group) => group,
+        // Dropping the child ends it.
+        Err(e) => {
+            return CommandOutcome::Completed {
+                code: None,
+                stdout: String::new(),
+                stderr: format!("Failed to spawn '{executable}': {e}"),
+                timed_out: false,
+                started: false,
+            };
+        }
+    };
     // Prompts go to stdin from a separate task, then stdin closes (EOF). A CLI
     // that exits early yields EPIPE, which is ignored.
     let stdin_task = match (stdin, child.stdin.take()) {
@@ -12051,6 +12084,66 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
             row.error.as_deref().unwrap_or("").contains("is a folder"),
             "{row:?}"
         );
+    }
+
+    #[test]
+    fn arguments_never_become_commands_of_a_script_interpreter() {
+        let run = |interpreter: &str| {
+            let args = vec!["; calc".to_string()];
+            let path = std::path::Path::new("/repo/ci.ps1");
+            let (program, args) = script_invocation(interpreter.into(), path, args);
+            format!("{program} {}", args.join(" "))
+        };
+        assert_eq!(run("bash"), "bash /repo/ci.ps1 ; calc");
+        for shell in ["powershell", "pwsh", r"C:\Windows\PowerShell.EXE"] {
+            assert_eq!(run(shell), format!("{shell} -File /repo/ci.ps1 ; calc"));
+        }
+        assert_eq!(run("cmd.exe"), "/repo/ci.ps1 ; calc");
+    }
+
+    /// What a workflow gives a script of Windows arrives in one piece and is
+    /// never read as a command.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_scripts_get_their_arguments_as_they_are() {
+        const TRICKS: [&str; 3] = ["two words", "; echo injected", "$(echo injected)"];
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::write(
+            repo.path().join("say.ps1"),
+            "foreach ($a in $args) { [Console]::Out.Write('[' + $a + ']') }\r\nexit 0\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            repo.path().join("say.cmd"),
+            "@echo off\r\necho [%1][%2][%3]\r\n",
+        )
+        .unwrap();
+        for (interpreter, file, args, printed) in [
+            (
+                "powershell",
+                "say.ps1",
+                TRICKS.to_vec(),
+                "[two words][; echo injected][$(echo injected)]",
+            ),
+            (
+                "cmd.exe",
+                "say.cmd",
+                vec!["one", "/c echo injected", "a&b"],
+                "[one][\"/c echo injected\"][\"a&b\"]",
+            ),
+        ] {
+            let mut script = command_node("script", interpreter, &args, 100.0);
+            script.config.script_file = Some(file.into());
+            let wf = script_workflow(repo.path(), script);
+            let (db, engine) = harness();
+            db.upsert_workflow(&wf).unwrap();
+            engine.start_run(&wf, "script", &empty_inputs()).unwrap();
+            engine.execute(wf, "script".into()).await;
+            let rows = db.list_node_results("script").unwrap();
+            let row = rows.iter().find(|r| r.node_id == "script").unwrap();
+            assert_eq!(row.status, "succeeded", "{row:?}");
+            assert_eq!(row.stdout.trim_end(), printed);
+        }
     }
 
     #[tokio::test]

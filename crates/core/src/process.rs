@@ -12,7 +12,6 @@
 //!   (see [`ProcessGroup`]).
 
 use std::io::Write;
-use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -143,17 +142,26 @@ pub struct ProcessGroup {
 
 impl ProcessGroup {
     /// Track the group led by `pid` (the direct child spawned with
-    /// [`isolate_process_group`]).
-    pub fn new(pid: Option<u32>) -> Self {
+    /// [`isolate_process_group`]). Windows can refuse this. The child then ended
+    /// before it did anything, and the error says why it could not start.
+    pub fn new(pid: Option<u32>) -> std::io::Result<Self> {
         let pgid = pid.filter(|pid| cfg!(any(unix, windows)) && *pid > 1);
         if let Some(id) = pgid {
             #[cfg(windows)]
-            job::adopt(id);
+            job::adopt(id)?;
             if let Ok(mut live) = LIVE_GROUPS.lock() {
                 live.push(id);
             }
         }
-        Self { pgid }
+        Ok(Self { pgid })
+    }
+
+    /// [`ProcessGroup::new`] for a child that is not left behind on an error.
+    pub(crate) fn of(child: &mut std::process::Child) -> std::io::Result<Self> {
+        Self::new(Some(child.id())).inspect_err(|_| {
+            let _ = child.kill();
+            let _ = child.wait();
+        })
     }
 
     /// Ask every process in the group to stop (`SIGTERM`).
@@ -324,6 +332,8 @@ pub(crate) fn child_pwd(dir: &str) -> Option<&str> {
 /// gets none and finds out itself.
 pub(crate) fn start_in(cmd: &mut std::process::Command, dir: &str) {
     cmd.current_dir(dir);
+    #[cfg(windows)]
+    launch::trust_own_folder(cmd, dir.as_ref());
     if cfg!(windows) {
         cmd.env_remove("PWD");
     } else if let Some(pwd) = child_pwd(dir) {
@@ -367,7 +377,7 @@ pub(crate) fn run_observed(
         return Err(ProcessError::EmptyExecutable);
     }
     if let Some(dir) = spec.working_dir.as_deref() {
-        if !Path::new(dir).is_dir() {
+        if !crate::paths::is_folder(dir) {
             return Err(ProcessError::MissingWorkingDir(dir.to_string()));
         }
     }
@@ -442,7 +452,8 @@ fn run_with_timeout(
     let activity = Arc::new(AtomicBool::new(false));
     let mut child = spawn_retrying(|| cmd.spawn())
         .map_err(|e| ProcessError::Spawn(executable.to_string(), spawn_error(&cmd, e)))?;
-    let mut group = ProcessGroup::new(Some(child.id()));
+    let mut group =
+        ProcessGroup::of(&mut child).map_err(|e| ProcessError::Spawn(executable.to_string(), e))?;
     if let (Some(input), Some(pipe)) = (input, child.stdin.take()) {
         if let Err(error) = feed_stdin(pipe, input) {
             group.kill();
@@ -1016,6 +1027,20 @@ mod tests {
         );
     }
 
+    /// Nothing can put a program that already ended in a job.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_gets_no_job_is_not_started() {
+        let mut child = test_support::program("sh", &["-c", "exit 0"])
+            .spawn()
+            .expect("spawn");
+        child.wait().expect("wait");
+        let error = ProcessGroup::of(&mut child).expect_err("no job");
+        assert!(error.to_string().contains("was not started"), "{error}");
+        assert!(!process_group_alive(child.id()));
+        assert!(!LIVE_GROUPS.lock().expect("registry").contains(&child.id()));
+    }
+
     #[cfg(any(unix, windows))]
     #[test]
     fn app_exit_cleanup_stops_tracked_groups() {
@@ -1030,7 +1055,7 @@ mod tests {
             isolate_process_group(&mut cmd);
             cmd.spawn().expect("spawn")
         };
-        let mut group = ProcessGroup::new(Some(child.id()));
+        let mut group = ProcessGroup::of(&mut child).expect("group");
         assert!(process_group_alive(child.id()));
         // Both probes see the live grandchild, so neither can pass by default.
         let sleeper = test_support::recorded_pid(&sleeper_file);
