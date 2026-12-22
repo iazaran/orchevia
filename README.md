@@ -174,10 +174,10 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.3.0** lets one workflow run another, once or for each item of a list. Each
-ticket can work in its own Git worktree, so your checkout stays as it is. A new
-installation shows a first result with one click, and before a run you see how many AI
-attempts it can make.
+**Version 1.4.0** drafts workflows from what you already have. A draft knows your apps and
+their tools, your other workflows and your AI helpers, and has chosen the ones that clearly
+fit. While you type a goal, Home shows what you already have for it. There are 17 more app
+setups, five more AI CLIs and the current models.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.

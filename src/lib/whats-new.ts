@@ -40,14 +40,14 @@ export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
       icon: 'plug',
       title: 'Connect 17 more apps',
       text: 'HubSpot, Asana, Box, DeepL, n8n, Home Assistant and others are ready to set up. 93 in total.',
-      action: { label: 'Open Settings', view: 'settings' },
+      action: { label: 'Open Apps', view: 'apps' },
     },
     {
       id: 'more-clis',
       icon: 'terminal',
       title: 'Five more AI tools and new models',
       text: 'CodeBuddy Code, Command Code, Deep Agents Code, gptme and MiMo Code, and the current Claude, Gemini and Muse models.',
-      action: { label: 'Open Settings', view: 'settings' },
+      action: { label: 'Open AI agents', view: 'agents' },
     },
   ],
 };
