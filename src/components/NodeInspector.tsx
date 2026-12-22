@@ -2455,11 +2455,16 @@ export function NodeInspector(): React.JSX.Element | null {
             className="textarea"
             rows={3}
             placeholder="What should the reviewer confirm?"
+            aria-describedby="node-msg-hint"
             value={node.config.message ?? ''}
             onChange={(e) => {
               patch({ ...node.config, message: e.target.value }, node.label);
             }}
           />
+          <span id="node-msg-hint" className="field-hint">
+            Show what the decision is about with variables, such as{' '}
+            <code>{'{{input.name}}'}</code> or <code>{'{{node.id.output}}'}</code>.
+          </span>
         </div>
       )}
     </aside>

@@ -1105,6 +1105,7 @@ export const VALIDATION_CODES = [
   'agent-allowance-misplaced',
   'agent-required-tools-misplaced',
   'prompt-unknown-variable',
+  'approval-unknown-variable',
   'condition-required',
   'condition-unknown-ref',
   'condition-verdict-invalid',
@@ -2083,7 +2084,18 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         break;
       case 'start':
       case 'end':
+        break;
+      // An approval never fails, so a wrong name in its text is only a warning.
       case 'approval':
+        for (const name of referencedVariables(config.message ?? '')) {
+          const problem = variableRefProblem(wf, name, nodeIds);
+          if (problem !== null)
+            warning(
+              'approval-unknown-variable',
+              `The approval shows this name as it is: ${problem}`,
+              node.id,
+            );
+        }
         break;
     }
     if (

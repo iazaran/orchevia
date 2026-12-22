@@ -1912,6 +1912,13 @@ impl Engine {
             // The runs its steps started count for this run's limits too.
             let nested = crate::nested::Tick::read(&self.db, workflow, run_id, &tick_rows)?;
             spend.reported_usd += nested.spent_usd;
+            // As they are now: letting a run below go on may have raised them.
+            if let Some(limits) = &nested.limits {
+                if limits.spend_limit_usd.is_some() {
+                    run.execution.options.spend_limit_usd = limits.spend_limit_usd;
+                }
+                run.execution.resolved_limits = limits.clone();
+            }
             // A recovered run's reuse and skip choices stop applying to a step
             // once a feedback correction reruns it.
             let superseded = run_controls::corrected_steps(&tick_rows);
@@ -2133,12 +2140,11 @@ impl Engine {
                             }
                         }
                     }
-                    let message = graph
-                        .nodes
-                        .get(approval)
-                        .and_then(|n| n.config.message.clone())
-                        .filter(|m| !m.trim().is_empty())
-                        .unwrap_or_else(|| "Waiting for human approval.".to_string());
+                    let prompt = graph.nodes.get(approval);
+                    let prompt = prompt.and_then(|n| n.config.message.as_deref());
+                    let vars =
+                        build_vars(&self.db, &workflow.id, &workflow.name, run_id, &run.inputs)?;
+                    let message = approval_text(prompt.unwrap_or_default(), &vars);
                     self.record_simple(run_id, approval, "paused", None, Some(&message))?;
                     return Ok(RunOutcome::Paused);
                 }
@@ -2167,18 +2173,20 @@ impl Engine {
                     // limit AI steps wait for them as well, and they for AI
                     // steps: both would count on the same attempts.
                     let busy = |other: NodeKind| {
-                        in_flight.iter().chain(&nested.held).any(|step| {
+                        in_flight.iter().chain(&nested.open).any(|step| {
                             step != id && graph.nodes.get(step).is_some_and(|n| n.kind == other)
                         })
                     };
                     let limited = usage_max.is_some() && !dry;
-                    if match kind {
-                        Some(NodeKind::Workflow) => {
-                            busy(NodeKind::Workflow) || (limited && busy(NodeKind::Agent))
+                    if !nested.open.contains(id)
+                        && match kind {
+                            Some(NodeKind::Workflow) => {
+                                busy(NodeKind::Workflow) || (limited && busy(NodeKind::Agent))
+                            }
+                            Some(NodeKind::Agent) => limited && busy(NodeKind::Workflow),
+                            _ => false,
                         }
-                        Some(NodeKind::Agent) => limited && busy(NodeKind::Workflow),
-                        _ => false,
-                    } {
+                    {
                         continue;
                     }
                     if kind == Some(NodeKind::Agent)
@@ -7214,6 +7222,26 @@ fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNodeResult) {
         severity_from_json(&row.structured_json).unwrap_or_default(),
     );
 }
+
+/// What a person reads before they decide: the approval's text with the run's
+/// values in it. A name without a value stays as it is, because an approval
+/// never fails. Twin of `approvalText` in `backend.ts`.
+fn approval_text(prompt: &str, vars: &HashMap<String, String>) -> String {
+    let text = crate::prompt::render_prompt_lenient(prompt, vars);
+    let text = text.trim();
+    if text.is_empty() {
+        return "Waiting for human approval.".into();
+    }
+    if text.chars().count() <= MAX_APPROVAL_CHARS {
+        return text.into();
+    }
+    let mut short: String = text.chars().take(MAX_APPROVAL_CHARS).collect();
+    short.push('…');
+    short
+}
+
+/// A whole step output can be in an approval's text. Its own step shows the rest.
+const MAX_APPROVAL_CHARS: usize = 2_000;
 
 /// Variables for prompts/conditions: workflow identity, inputs, every
 /// recorded node output (latest row wins), severity extras, visit counts.
@@ -13054,6 +13082,59 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
                 limit: 1
             }
         ));
+    }
+
+    #[tokio::test]
+    async fn an_approval_shows_what_it_is_about() {
+        let mut gate = simple_node("gate", NodeKind::Approval, 100.0);
+        gate.config.message = Some(
+            " Publish {{input.ticket}}?\n{{node.work.output}}{{node.gone.output}} \\{{x}} ".into(),
+        );
+        let mut work = simple_node("work", NodeKind::Command, 50.0);
+        work.config.executable = Some("echo".into());
+        work.config.args = vec!["three files".into()];
+        let mut wf = crate::workflow::sample_workflow();
+        wf.id = "wf-approval-text".into();
+        wf.defaults = None;
+        wf.inputs = serde_json::from_value(serde_json::json!([{"name": "ticket"}])).unwrap();
+        wf.nodes = vec![
+            simple_node("start", NodeKind::Start, 0.0),
+            work,
+            gate,
+            simple_node("end", NodeKind::End, 150.0),
+        ];
+        wf.edges = vec![
+            edge("e0", "start", "work", None),
+            edge("e1", "work", "gate", None),
+            edge("e2", "gate", "end", None),
+        ];
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        db.upsert_workflow(&wf).unwrap();
+        let engine = Engine::new(Arc::clone(&db), CancellationRegistry::default());
+        let inputs = HashMap::from([("ticket".to_string(), "APP-7".to_string())]);
+        engine.start_run(&wf, "run", &inputs).unwrap();
+        engine.execute(wf, "run".into()).await;
+        assert_eq!(
+            db.get_run("run").unwrap().unwrap().status,
+            RunStatus::Paused
+        );
+        let rows = db.list_node_results("run").unwrap();
+        let shown = rows.last().unwrap().error.as_deref();
+        assert_eq!(
+            shown,
+            Some("Publish APP-7?\nthree files\n{{node.gone.output}} {{x}}")
+        );
+    }
+
+    #[test]
+    fn a_long_output_in_an_approval_is_cut() {
+        let vars = HashMap::from([("node.a.output".to_string(), "é".repeat(5_000))]);
+        let text = approval_text("{{node.a.output}}", &vars);
+        assert_eq!(text.chars().count(), 2_001);
+        assert!(text.ends_with('…'));
+        for empty in ["", " \n"] {
+            assert_eq!(approval_text(empty, &vars), "Waiting for human approval.");
+        }
     }
 
     #[test]

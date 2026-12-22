@@ -30,7 +30,7 @@ depends only on nodes + edges.
 | ----------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `start`     | —                                                                                                                       | Single entry point; exactly one required                                                                        |
 | `command`   | `executable` (required unless `scriptFile`), `args[]`, `workingDir?`, `scriptFile?`                                     | Run a local process, no shell; a script file runs as `<executable or bash> <script> <args…>`                    |
-| `approval`  | `message?`                                                                                                              | Pause the run until approved/rejected                                                                           |
+| `approval`  | `message?` (templates ok)                                                                                               | Pause the run until approved/rejected; the person reads the message with the run's values                       |
 | `agent`     | `agentProfileId` (required), `prompt` (required), `workingDir?`, `timeoutSecs?`, `inputRefs[]?`, `retry?`, `maxVisits?` | Run a local AI CLI via an Agent Profile; prompt is a `{{variable}}` template                                    |
 | `condition` | `condition` (required: `logic` + `clauses[]`), `maxVisits?`                                                             | Branch on a constrained expression; needs `true` + `false` labeled edges                                        |
 | `git`       | `gitOp` (required), `workingDir` (required repo dir)                                                                    | Safe repo ops; lossy states refused                                                                             |
@@ -285,6 +285,9 @@ Errors block execution; warnings don't. Current rules:
 - prompt/condition/session-group variable refs must resolve (`workflow.*`,
   declared `input.*`, `ticket.*`, existing `node.*`); inputs need valid unique
   names
+- an approval's `message` takes the same variables. A name that is not there is only a
+  warning (`approval-unknown-variable`) and stays in the text, because an approval never
+  fails. The text is cut after 2,000 characters
 - inputs may carry `description` (help text, ≤ 500 characters), `multiline: true`
   (a text area in the start form) and `options` (≤ 50 distinct, non-blank choices of
   ≤ 200 characters; a `default` must be one of them), otherwise

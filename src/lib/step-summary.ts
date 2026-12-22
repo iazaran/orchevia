@@ -558,6 +558,19 @@ function latestLine(output: string): string {
   return line === undefined ? 'Running…' : `Running · ${shorten(line, 140)}`;
 }
 
+/**
+ * What an approval asked, with the values of that run. While it waits, its card
+ * shows the text already.
+ */
+function askedText(row: StoredNodeResult, results: StoredNodeResult[]): string | null {
+  if (row.status === 'paused') return 'Waits for your approval';
+  if (row.status !== 'approved' && row.status !== 'rejected') return null;
+  const asked = results
+    .filter((r) => r.nodeId === row.nodeId && r.status === 'paused' && r.id < row.id)
+    .at(-1)?.error;
+  return asked === undefined ? null : shorten(asked, 160);
+}
+
 export function summarizeStep(
   row: StoredNodeResult,
   node: WorkflowNode | undefined,
@@ -695,7 +708,8 @@ export function summarizeStep(
         ? `Checks feedback ${checkedIds.map((id) => `#${String(id)}`).join(', ')} against this step's work, without changing it`
         : row.status === 'answered'
           ? 'Your answers, sent back to the step'
-          : stepPurpose(node, options.inputs ?? {}),
+          : (askedText(row, options.results ?? []) ??
+            stepPurpose(node, options.inputs ?? {})),
     doing: running
       ? (digest?.doing ??
         (node?.type === 'agent'
