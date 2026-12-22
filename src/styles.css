@@ -3990,6 +3990,35 @@ details[open] > .gen-summary::after {
   grid-template-rows: minmax(0, 1fr);
   gap: 8px;
 }
+.run-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 4px 10px;
+}
+.run-filters > .input {
+  flex: 1 1 150px;
+  width: auto;
+  min-width: 0;
+  max-width: 240px;
+}
+.run-filters > [type='search'] {
+  flex: 2 1 220px;
+  max-width: 420px;
+}
+.run-list > .btn {
+  align-self: center;
+}
+.run-search-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px 12px;
+  color: var(--text-2);
+}
+.run-search-empty p {
+  margin: 0;
+}
 .runs-layout > .run-list,
 .run-details {
   position: relative;

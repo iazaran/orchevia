@@ -5,6 +5,7 @@ import { createDefaultProfile } from './agents';
 import { createEmptyWorkflow } from './workflow';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
 import type { StoredNodeResult, StoredRun } from './workflow';
+import type { RunFilter } from './run-search';
 import type { Schedule } from './scheduler';
 import { FINAL_RESULT_SECTION, resultSection } from './run-report';
 
@@ -1861,6 +1862,65 @@ it('mock active runs include old waiting runs the recent list no longer reaches'
   const backend = __setMockBackendForTests();
   expect((await backend.listRuns(100)).some((run) => run.id === 'waiting')).toBe(false);
   expect((await backend.listActiveRuns()).map((run) => run.id)).toEqual(['waiting']);
+});
+
+it('mock run search reaches every run, like the core', async () => {
+  const at = (minutesAgo: number): string =>
+    new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const run = (
+    id: string,
+    status: StoredRun['status'],
+    minutes: number,
+    ticket: string,
+  ): StoredRun => ({
+    id,
+    workflowId: id === 'old' ? 'one' : 'two',
+    status,
+    startedAt: at(minutes),
+    inputs: { ticket },
+  });
+  localStorage.setItem(
+    'orchevia.mock-backend.v1',
+    JSON.stringify({
+      workflows: [
+        ['one', 'Übersicht'],
+        ['two', 'Release notes'],
+      ].map(([id = '', name = '']) => ({
+        id,
+        name,
+        definition: { ...createEmptyWorkflow(name), id },
+        createdAt: at(1000),
+        updatedAt: at(1000),
+      })),
+      runs: [
+        run('old', 'failed', 900, 'ABC-1 100%_done'),
+        ...Array.from({ length: 120 }, (_, i) =>
+          run(`n${String(i)}`, 'succeeded', 500 - i, 'none'),
+        ),
+        run('wait', 'paused', 1, 'ABC-2'),
+      ],
+    }),
+  );
+  const backend = __setMockBackendForTests();
+  const find = async (filter: Partial<RunFilter>): Promise<string[]> =>
+    (
+      await backend.searchRuns({
+        text: '',
+        status: '',
+        workflowId: '',
+        limit: 100,
+        ...filter,
+      })
+    ).map((found) => found.id);
+  expect(await find({ text: 'abc' })).toEqual(['wait', 'old']);
+  expect(await find({ text: '  ÜBERSICHT  abc-1 ' })).toEqual(['old']);
+  expect(await find({ text: '100%_' })).toEqual(['old']);
+  expect(await find({ status: 'active' })).toEqual(['wait']);
+  expect(await find({ status: 'failed' })).toEqual(['old']);
+  expect(await find({ workflowId: 'one' })).toEqual(['old']);
+  expect(await find({ text: 'release', limit: 2 })).toEqual(['wait', 'n119']);
+  expect(await find({ limit: 0 })).toHaveLength(1);
+  expect(await find({ limit: Number.MAX_SAFE_INTEGER })).toHaveLength(122);
 });
 
 it('mock run stamps list every run in the window, newest first, like the core', async () => {

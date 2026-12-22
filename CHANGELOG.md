@@ -6,6 +6,11 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- Search every run by workflow name, input value or run ID, filter by status and
+  workflow, and load runs older than the newest 100.
+
 ### Fixed
 
 - Check for updates again from the installed app. Versions 1.0.0 to 1.0.2

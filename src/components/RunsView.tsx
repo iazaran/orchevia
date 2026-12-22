@@ -3,6 +3,7 @@ import { RunTimeline } from './RunTimeline';
 import { unfinished } from '../lib/dashboard';
 import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
+import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
 import { resultMetadata, type SpendPause, type UsagePause } from '../lib/run-controls';
 import { playbookField, successfulCommand } from '../lib/memory';
@@ -671,6 +672,7 @@ export function RunsView(): React.JSX.Element {
   const runs = useAppStore((s) => s.runs);
   const activeRunId = useAppStore((s) => s.activeRunId);
   const selectRun = useAppStore((s) => s.selectRun);
+  const openRunInRuns = useAppStore((s) => s.openRunInRuns);
   const runResults = useAppStore((s) => s.runResults);
   const resultStatus = useAppStore((s) =>
     s.activeRunId === null ? undefined : s.runResultStatus[s.activeRunId],
@@ -718,7 +720,9 @@ export function RunsView(): React.JSX.Element {
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const openDetails = async (id: string): Promise<void> => {
     try {
-      await selectRun(id);
+      // An older run from a search is not in the recent list yet.
+      if (runs.some((run) => run.id === id)) await selectRun(id);
+      else await openRunInRuns(id);
     } catch (err: unknown) {
       if (mounted.current && useAppStore.getState().activeRunId === id) {
         setUnavailable(id);
@@ -1170,6 +1174,7 @@ export function RunsView(): React.JSX.Element {
     savedNames[run.id] ??
     (run.id === activeRunId ? runWorkflow?.name : undefined) ??
     run.workflowId;
+  const search = useRunSearch(runs, runWorkflowName, connection);
 
   const elapsedSince = (iso: string): string => {
     const ms = now - new Date(iso).getTime();
@@ -1195,6 +1200,7 @@ export function RunsView(): React.JSX.Element {
         .then(() => {
           setMessage(null);
           if (runId === activeRunId) void selectRun(null);
+          search.refresh();
           return refreshRuns();
         })
         .catch((err: unknown) => {
@@ -1225,6 +1231,7 @@ export function RunsView(): React.JSX.Element {
                 }.`,
           );
           if (!activeIsKept && activeRunId !== null) void selectRun(null);
+          search.refresh();
           return refreshRuns();
         })
         .catch((err: unknown) => {
@@ -1360,9 +1367,10 @@ export function RunsView(): React.JSX.Element {
             <p>Run a workflow from the Workflows tab to see history here.</p>
           </div>
         )}
+        {runs.length > 0 && <RunFilters search={search} workflows={workflows} />}
         <div className="runs-layout">
           <div className="run-list" role="region" aria-label="Run history" tabIndex={0}>
-            {runs.map((run) => (
+            {search.runs.map((run) => (
               <div key={run.id} className="run-row-wrap" style={{ position: 'relative' }}>
                 <button
                   className={`run-row${run.id === activeRunId ? ' selected' : ''}`}
@@ -1436,6 +1444,7 @@ export function RunsView(): React.JSX.Element {
                 />
               </div>
             ))}
+            <RunSearchFooter search={search} />
           </div>
           <div
             key={activeRunId}

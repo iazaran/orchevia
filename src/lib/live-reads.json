@@ -1,6 +1,7 @@
 [
   "list_runs",
   "list_active_runs",
+  "search_runs",
   "get_run",
   "get_run_results",
   "get_run_workflow",

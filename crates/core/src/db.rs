@@ -123,6 +123,22 @@ pub struct StoredRun {
     pub inputs: std::collections::HashMap<String, String>,
 }
 
+/// The most runs one search returns. Filters reach the older ones.
+pub const MAX_FOUND_RUNS: i64 = 1000;
+
+/// What the Runs page looks for. An empty field matches every run.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RunFilter {
+    /// Words that all have to appear in the workflow name, an input value or
+    /// the run id.
+    pub text: String,
+    /// A stored status, or `active` for pending, running and waiting runs.
+    pub status: String,
+    pub workflow_id: String,
+    pub limit: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredNodeResult {
@@ -1261,6 +1277,83 @@ impl SqliteDb {
             });
         }
         out.sort_by_key(|stamp| std::cmp::Reverse(stamp.started_at));
+        Ok(out)
+    }
+
+    /// Runs that match a filter, newest first, however old they are.
+    pub fn search_runs(&self, filter: &RunFilter) -> DbResult<Vec<StoredRun>> {
+        let limit = filter.limit.clamp(1, MAX_FOUND_RUNS);
+        let text = filter.text.to_lowercase();
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let conn = self.connection()?;
+        // SQLite's LIKE ignores case for ASCII only, so text is compared here.
+        let mut stmt = conn.prepare(
+            "SELECT r.id, r.workflow_id, r.status, r.started_at, r.finished_at, r.inputs,
+                    r.execution_json, w.name,
+                    CASE WHEN ?4 AND json_valid(r.workflow_definition)
+                         THEN json_extract(r.workflow_definition, '$.name') END
+             FROM runs r LEFT JOIN workflows w ON w.id = r.workflow_id
+             WHERE (?1 = '' OR r.workflow_id = ?1)
+               AND (?2 = '' OR r.status = ?2
+                    OR (?2 = 'active' AND r.status IN ('pending', 'running', 'paused')))
+             ORDER BY r.started_at DESC, r.rowid DESC LIMIT ?3",
+        )?;
+        let searching = !words.is_empty();
+        let mut rows = stmt.query(params![
+            filter.workflow_id,
+            filter.status,
+            if searching { -1 } else { limit },
+            searching
+        ])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let inputs: std::collections::HashMap<String, String> = row
+                .get::<_, Option<String>>(5)?
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+            if searching {
+                // A run is found by the name it had and by its current one.
+                let names = [
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                ];
+                let known = names
+                    .iter()
+                    .flatten()
+                    .chain(inputs.values())
+                    .chain([&id])
+                    .map(|part| part.to_lowercase())
+                    .collect::<Vec<_>>();
+                if !words
+                    .iter()
+                    .all(|word| known.iter().any(|part| part.contains(word)))
+                {
+                    continue;
+                }
+            }
+            let mut execution: RunExecution = serde_json::from_str(&row.get::<_, String>(6)?)?;
+            if let Some(memory) = execution.memory.as_mut() {
+                memory.text.clear();
+            }
+            out.push(StoredRun {
+                execution,
+                id,
+                workflow_id: row.get(1)?,
+                status: RunStatus::parse_status(&row.get::<_, String>(2)?),
+                started_at: row
+                    .get::<_, String>(3)?
+                    .parse()
+                    .unwrap_or_else(|_| Utc::now()),
+                finished_at: row
+                    .get::<_, Option<String>>(4)?
+                    .and_then(|s| s.parse().ok()),
+                inputs,
+            });
+            if out.len() as i64 == limit {
+                break;
+            }
+        }
         Ok(out)
     }
 
@@ -3408,6 +3501,57 @@ mod tests {
             assert!(db.delete_workflow("wf-active").expect("delete"));
             assert!(db.get_run("run-active").expect("cascade").is_none());
         }
+    }
+
+    #[test]
+    fn run_search_reaches_every_run_by_name_input_status_and_workflow() {
+        let db = SqliteDb::open_in_memory().expect("open");
+        let mut first = sample_workflow("wf-1");
+        first.name = "Übersicht am Morgen".into();
+        db.upsert_workflow(&first).expect("workflow");
+        let mut second = sample_workflow("wf-2");
+        second.name = "Release notes".into();
+        db.upsert_workflow(&second).expect("workflow");
+        let add = |id: &str, workflow: &str, ticket: &str, status: RunStatus| {
+            let inputs = std::collections::HashMap::from([("ticket".into(), ticket.into())]);
+            db.create_run(id, workflow, &inputs).expect("run");
+            db.finish_run(id, status).expect("status");
+        };
+        add("run-old", "wf-1", "ABC-1 100%_done", RunStatus::Failed);
+        for i in 0..120 {
+            add(&format!("run-{i}"), "wf-2", "none", RunStatus::Succeeded);
+        }
+        add("run-wait", "wf-2", "ABC-2", RunStatus::Paused);
+        // The name a run had stays searchable after the workflow is renamed.
+        first.name = "Daily overview".into();
+        db.upsert_workflow(&first).expect("rename");
+
+        let find = |text: &str, status: &str, workflow: &str, limit: i64| -> Vec<String> {
+            db.search_runs(&RunFilter {
+                text: text.into(),
+                status: status.into(),
+                workflow_id: workflow.into(),
+                limit,
+            })
+            .expect("search")
+            .into_iter()
+            .map(|run| run.id)
+            .collect()
+        };
+        assert_eq!(find("abc", "", "", 100), ["run-wait", "run-old"]);
+        assert_eq!(find("  ÜBERSICHT  abc-1 ", "", "", 100), ["run-old"]);
+        assert_eq!(find("daily", "", "", 100), ["run-old"]);
+        assert_eq!(find("100%_", "", "", 100), ["run-old"]);
+        assert_eq!(find("run-wait", "", "", 100), ["run-wait"]);
+        assert_eq!(find("", "failed", "", 100), ["run-old"]);
+        assert_eq!(find("", "active", "", 100), ["run-wait"]);
+        assert_eq!(find("", "", "wf-1", 100), ["run-old"]);
+        assert_eq!(find("abc", "succeeded", "", 100), [""; 0]);
+        // Newest first, up to the limit, with and without words.
+        assert_eq!(find("", "", "", 2), ["run-wait", "run-119"]);
+        assert_eq!(find("release", "", "", 2), ["run-wait", "run-119"]);
+        assert_eq!(find("", "", "", 0).len(), 1);
+        assert_eq!(find("", "", "", i64::MAX).len(), 122);
     }
 
     #[test]

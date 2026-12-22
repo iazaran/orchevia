@@ -279,6 +279,7 @@ fn main() {
             commands::cancel_run,
             commands::list_runs,
             commands::list_active_runs,
+            commands::search_runs,
             commands::get_run,
             commands::get_run_workflow,
             commands::get_run_results,

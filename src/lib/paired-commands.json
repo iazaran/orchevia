@@ -68,6 +68,7 @@
   "set_setting": "get_setting",
   "list_runs": "read",
   "list_active_runs": "read",
+  "search_runs": "read",
   "get_run": "read",
   "get_run_workflow": "read",
   "get_run_results": "read",

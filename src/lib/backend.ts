@@ -231,6 +231,7 @@ import {
 } from './updates';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
+import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
 import type {
   GroupedFinding,
   Notification,
@@ -353,6 +354,8 @@ export interface Backend {
   listRuns(limit?: number): Promise<StoredRun[]>;
   /** Runs still pending, running or waiting, however old, newest first. */
   listActiveRuns(): Promise<StoredRun[]>;
+  /** Search the whole run history, newest first. */
+  searchRuns(filter: RunFilter): Promise<StoredRun[]>;
   getRunResults(runId: string): Promise<StoredNodeResult[]>;
   /** The folder under which folderless steps run, in `<root>/<Workflow name>`. */
   workspaceRoot(): Promise<string>;
@@ -714,6 +717,9 @@ class TauriBackend implements Backend {
   }
   listActiveRuns(): Promise<StoredRun[]> {
     return this.invoke('list_active_runs');
+  }
+  searchRuns(filter: RunFilter): Promise<StoredRun[]> {
+    return this.invoke('search_runs', { filter });
   }
   getRunResults(runId: string): Promise<StoredNodeResult[]> {
     return this.invoke('get_run_results', { runId });
@@ -3463,6 +3469,19 @@ class MockBackend implements Backend {
     return this.runs
       .filter((run) => ['pending', 'running', 'paused'].includes(run.status))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+      .map(withoutMemoryText);
+  }
+
+  async searchRuns(filter: RunFilter): Promise<StoredRun[]> {
+    return this.runs
+      .filter((run) =>
+        runMatches(run, filter, [
+          this.workflows.get(run.workflowId)?.name,
+          this.runWorkflows.get(run.id)?.name,
+        ]),
+      )
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+      .slice(0, Math.min(Math.max(filter.limit, 1), MAX_FOUND_RUNS))
       .map(withoutMemoryText);
   }
 

@@ -167,6 +167,7 @@ pub(super) async fn dispatch(
         "set_setting" => encode(commands::set_setting(state, arg!("key"), arg!("value"))?),
         "list_runs" => encode(commands::list_runs(state, arg!("limit"))?),
         "list_active_runs" => encode(commands::list_active_runs(state)?),
+        "search_runs" => encode(commands::search_runs(state, arg!("filter"))?),
         "get_run" => encode(commands::get_run(state, arg!("runId"))?),
         "get_run_workflow" => encode(commands::get_run_workflow(state, arg!("runId"))?),
         "get_run_results" => encode(commands::get_run_results(state, arg!("runId"))?),

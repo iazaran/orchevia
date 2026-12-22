@@ -244,6 +244,10 @@ output sits under **Details and log**. If a step's work needs a change, open
 publishes, reaches an approval or finishes, and reruns with it when needed (see
 [Feedback during a run](./execution.md#feedback-during-a-run-v020)).
 If a step fails, inspect its stderr and partial output before deciding to rerun.
+
+**Runs** lists the 100 newest runs. Choose **Show older runs** at the end of the
+list, or search the whole history by workflow name, input value or run ID. Every
+word has to match. Filter by status or workflow as well.
 Cancellation stops the active child; it does not undo file edits or external writes.
 
 ## Draft a workflow from a goal

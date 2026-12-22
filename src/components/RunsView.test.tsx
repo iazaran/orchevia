@@ -6,7 +6,8 @@ import { createDefaultProfile } from '../lib/agents';
 import { useAppStore } from '../store';
 import type { GroupedFinding } from '../lib/scheduler';
 import type { RunStatus, StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
-import { NODE_KIND_META } from '../lib/workflow';
+import { createEmptyWorkflow, NODE_KIND_META } from '../lib/workflow';
+import { runMatches } from '../lib/run-search';
 import { RunsView } from './RunsView';
 import { emptyUsageSummary } from '../lib/usage';
 
@@ -2371,4 +2372,90 @@ it('invites a pick when no run is open and opens the latest one', async () => {
   await waitFor(() => {
     expect(useAppStore.getState().activeRunId).toBe('newest');
   });
+});
+
+it('finds older runs, opens them and falls back to the recent ones', async () => {
+  const backend = __setMockBackendForTests();
+  const run = (id: string, workflowId: string, minutes: number): StoredRun => ({
+    id,
+    workflowId,
+    status: 'succeeded',
+    startedAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+    inputs: { ticket: id === 'older' ? 'ABC-9' : 'none' },
+  });
+  const all = [
+    ...Array.from({ length: 150 }, (_, i) => run(`run-${String(i)}`, 'wf-a', i)),
+    run('older', 'wf-b', 5000),
+  ];
+  const workflows = [
+    { ...createEmptyWorkflow('Daily digest'), id: 'wf-a' },
+    { ...createEmptyWorkflow('Ticket plan'), id: 'wf-b' },
+  ].map((w) => ({
+    id: w.id,
+    name: w.name,
+    definition: w,
+    createdAt: '',
+    updatedAt: '',
+  }));
+  vi.spyOn(backend, 'listRuns').mockImplementation((limit = 50) =>
+    Promise.resolve(all.slice(0, limit)),
+  );
+  vi.spyOn(backend, 'getRun').mockImplementation((id) =>
+    Promise.resolve(all.find((r) => r.id === id) ?? null),
+  );
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  const search = vi
+    .spyOn(backend, 'searchRuns')
+    .mockImplementation((filter) =>
+      Promise.resolve(
+        all
+          .filter((r) =>
+            runMatches(r, filter, [workflows.find((w) => w.id === r.workflowId)?.name]),
+          )
+          .slice(0, filter.limit),
+      ),
+    );
+  useAppStore.setState({
+    runs: all.slice(0, 100),
+    activeRunId: null,
+    runResults: {},
+    workflows,
+    profiles: [],
+  });
+  render(<RunsView />);
+  const user = userEvent.setup();
+  const history = screen.getByRole('region', { name: 'Run history' });
+  const titles = (): number => history.querySelectorAll('.run-row').length;
+  expect(titles()).toBe(100);
+  expect(search).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+  await waitFor(() => {
+    expect(titles()).toBe(151);
+  });
+  expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
+
+  const box = screen.getByRole('searchbox', { name: 'Search runs' });
+  await user.type(box, 'abc-9 ticket');
+  await waitFor(() => {
+    expect(titles()).toBe(1);
+  });
+  await user.click(within(history).getByRole('button', { name: /^Ticket plan/ }));
+  await waitFor(() => {
+    expect(useAppStore.getState().activeRunId).toBe('older');
+  });
+  expect(box).toHaveValue('abc-9 ticket');
+
+  await user.clear(box);
+  await user.type(box, 'nothing like this');
+  expect(await screen.findByText('No runs match.')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(box).toHaveValue('');
+
+  // An older app on the paired computer does not know the search.
+  search.mockRejectedValue(new Error('Unknown operation.'));
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Workflow' }), 'wf-b');
+  expect(await screen.findByText(/Only recent runs were searched/)).toBeInTheDocument();
+  expect(titles()).toBe(1);
 });

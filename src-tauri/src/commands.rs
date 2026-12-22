@@ -1288,6 +1288,15 @@ pub fn list_runs(state: State<AppState>, limit: Option<i64>) -> Result<Vec<Store
         .map_err(|e| e.to_string())
 }
 
+/// Search the whole run history, not only the recent runs of `list_runs`.
+#[tauri::command(async)]
+pub fn search_runs(
+    state: State<AppState>,
+    filter: orchevia_core::db::RunFilter,
+) -> Result<Vec<StoredRun>, String> {
+    state.db.search_runs(&filter).map_err(|e| e.to_string())
+}
+
 /// Runs still pending, running or waiting, however old: they stay on Home and
 /// in the sidebar count when many newer runs push them out of `list_runs`.
 #[tauri::command]
