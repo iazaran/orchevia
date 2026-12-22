@@ -447,7 +447,7 @@ export function App(): React.JSX.Element {
           </Notice>
         )}
         <UpdateBanner />
-        <AccessNote />
+        <AccessNote keep={view === 'settings'} />
         <NoticeHost />
         {wizardOpen && (
           <OnboardingWizard

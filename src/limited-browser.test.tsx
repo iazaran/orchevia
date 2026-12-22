@@ -221,6 +221,28 @@ it('shows a run-and-approve browser how to run a workflow, but not how to change
   ]);
 });
 
+it('lets a person close the note about access, except in Settings', async () => {
+  browser.level = 'view';
+  const user = userEvent.setup();
+  const { unmount } = render(<App />);
+  const note = /shows everything here, but does not start or change/;
+  const close = { name: 'Close the note about access' };
+  expect(await screen.findByText(note)).toBeVisible();
+  await user.click(screen.getByRole('button', close));
+  expect(screen.queryByText(note)).toBeNull();
+  act(() => {
+    useAppStore.getState().setView('settings');
+  });
+  expect(await screen.findByText(note)).toBeVisible();
+  expect(screen.queryByRole('button', close)).toBeNull();
+  unmount();
+  // Another level is news again.
+  browser.level = 'operate';
+  useAppStore.setState({ view: 'home' });
+  render(<App />);
+  expect(await screen.findByText(/starts, cancels and approves runs, but/)).toBeVisible();
+});
+
 it('keeps every action for a browser with full control', async () => {
   render(<App />);
   act(() => {

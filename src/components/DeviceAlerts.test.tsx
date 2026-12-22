@@ -70,3 +70,17 @@ it('does not offer alerts that are already on', async () => {
   });
   expect(container).toBeEmptyDOMElement();
 });
+
+it('offers alerts only where they can work', async () => {
+  const refused = device({ enabled: false, blocked: 'Notifications are blocked.' });
+  const { container, unmount } = render(<AlertsOffer alerts={refused} />);
+  await vi.waitFor(() => {
+    expect(refused.read).toHaveBeenCalled();
+  });
+  expect(container).toBeEmptyDOMElement();
+  unmount();
+  const blocked = 'Add Orchevia to your Home Screen first.';
+  render(<AlertsOffer alerts={device({ enabled: false, blocked, needsApp: true })} />);
+  expect(await screen.findByText(blocked)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Turn on alerts' })).toBeNull();
+});

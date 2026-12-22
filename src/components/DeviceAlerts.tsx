@@ -79,30 +79,30 @@ function Controls({
           {message.text}
         </Notice>
       )}
-      <div className="row">
-        {state.enabled ? (
-          <>
-            <button
-              className="btn btn-primary"
-              disabled={busy}
-              onClick={() => {
-                act('test');
-              }}
-            >
-              Send a sample approval
-            </button>
-            <button
-              className="btn btn-ghost"
-              disabled={busy}
-              onClick={() => {
-                act('turnOff');
-              }}
-            >
-              Turn off
-            </button>
-          </>
-        ) : (
-          state.blocked === undefined && (
+      {state.enabled ? (
+        <div className="row">
+          <button
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => {
+              act('test');
+            }}
+          >
+            Send a sample approval
+          </button>
+          <button
+            className="btn btn-ghost"
+            disabled={busy}
+            onClick={() => {
+              act('turnOff');
+            }}
+          >
+            Turn off
+          </button>
+        </div>
+      ) : (
+        state.blocked === undefined && (
+          <div className="row">
             <button
               className="btn btn-primary"
               disabled={busy}
@@ -112,9 +112,9 @@ function Controls({
             >
               {busy ? 'Turning on…' : 'Turn on alerts'}
             </button>
-          )
-        )}
-      </div>
+          </div>
+        )
+      )}
     </>
   );
 }
@@ -151,7 +151,9 @@ export function AlertsOffer({
   // It stays after the click, so that a sample can follow.
   const [offered, setOffered] = useState(false);
   const enabled = control.state?.enabled;
-  if (enabled === false && !offered) setOffered(true);
+  // Somebody who blocked notifications has answered. Settings explains it there.
+  const possible = control.state?.blocked === undefined || control.state.needsApp;
+  if (enabled === false && possible === true && !offered) setOffered(true);
   if (!open || !offered) return null;
   const close = (): void => {
     writeLocal(OFFERED, 'closed');
@@ -163,7 +165,7 @@ export function AlertsOffer({
       aria-labelledby="alerts-offer-title"
     >
       <CloseButton variant="card" label="Close the alerts offer" onClose={close} />
-      <h2 id="alerts-offer-title" className="section-title">
+      <h2 id="alerts-offer-title">
         <Icon name="inbox" size={18} />
         {enabled === true ? 'Alerts are on' : 'Get an alert when a run needs you'}
       </h2>

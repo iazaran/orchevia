@@ -9734,6 +9734,16 @@ textarea.textarea,
 .device-alerts .row {
   flex-wrap: wrap;
 }
+.home-card.device-alerts > :is(h2, p) {
+  margin: 0;
+}
+.home-card.device-alerts > h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 28px;
+  font-size: 16px;
+}
 /* A code for a phone camera, with what to do next to it. */
 .pair-qr {
   display: flex;

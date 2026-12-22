@@ -669,6 +669,8 @@ export interface DeviceAlertState {
   lastError?: string | null;
   /** Why this browser cannot show alerts now, and what to do about it. */
   blocked?: string;
+  /** Alerts work here after the person adds the app to the Home Screen. */
+  needsApp?: boolean;
 }
 export interface DeviceAlerts {
   read: () => Promise<DeviceAlertState>;
