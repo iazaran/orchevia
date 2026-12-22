@@ -49,35 +49,55 @@ pub(super) fn put(entries: &impl Entries, name: &str, secret: &str) -> Result<()
         let mut entry = vec![HERE];
         entry.extend(secret.as_bytes());
         entries.write(name, &entry)?;
-        return SETS.iter().try_for_each(|set| clear(entries, name, *set));
+        for set in SETS {
+            tidy(entries, name, set);
+        }
+        return Ok(());
     }
     let pieces = secret.as_bytes().chunks(LIMIT);
     let count = u8::try_from(pieces.len())
         .map_err(|_| Error::TooLong("secret".into(), u32::from(u8::MAX) * LIMIT as u32))?;
     let [first, second] = SETS;
     let set = if used == first { second } else { first };
-    for (number, part) in pieces.enumerate() {
-        entries.write(&piece(name, set, number), part)?;
+    // What an earlier try may have left.
+    tidy(entries, name, set);
+    let mut parts = pieces.enumerate();
+    let written = parts.try_for_each(|(at, part)| entries.write(&piece(name, set, at), part));
+    if written.is_err() {
+        tidy(entries, name, set);
+        return written;
     }
     entries.write(name, &[set, count])?;
-    clear(entries, name, if set == first { second } else { first })
-}
-
-pub(super) fn delete(entries: &impl Entries, name: &str) -> Result<()> {
-    entries.delete(name)?;
-    SETS.iter().try_for_each(|set| clear(entries, name, *set))
-}
-
-/// Remove a set of pieces, which always starts at 0 and has no gaps.
-fn clear(entries: &impl Entries, name: &str, set: u8) -> Result<()> {
-    for number in 0..usize::from(u8::MAX) {
-        match entries.delete(&piece(name, set, number)) {
-            Ok(()) => (),
-            Err(Error::NoEntry) => break,
-            Err(error) => return Err(error),
-        }
-    }
+    tidy(entries, name, if set == first { second } else { first });
     Ok(())
+}
+
+/// Also finishes a deletion that stopped halfway, so a missing entry is fine.
+pub(super) fn delete(entries: &impl Entries, name: &str) -> Result<()> {
+    let entry = gone(entries.delete(name));
+    let pieces = SETS.map(|set| clear(entries, name, set));
+    pieces.into_iter().fold(entry, Result::and)
+}
+
+fn gone(deleted: Result<()>) -> Result<()> {
+    match deleted {
+        Err(Error::NoEntry) => Ok(()),
+        other => other,
+    }
+}
+
+/// Remove a set of pieces. It can have gaps, and one that stays does not keep the
+/// others.
+fn clear(entries: &impl Entries, name: &str, set: u8) -> Result<()> {
+    (0..usize::from(u8::MAX))
+        .map(|number| gone(entries.delete(&piece(name, set, number))))
+        .fold(Ok(()), Result::and)
+}
+
+/// Remove pieces that no entry names. The secret is right without this, so a
+/// failure is no failure of the write: the next write or deletion tries again.
+fn tidy(entries: &impl Entries, name: &str, set: u8) {
+    let _ = clear(entries, name, set);
 }
 
 #[cfg(test)]
@@ -91,6 +111,8 @@ mod tests {
         entries: RefCell<BTreeMap<String, Vec<u8>>>,
         /// Writes that still work.
         writes: Cell<Option<usize>>,
+        /// An entry with this in its name cannot be deleted.
+        kept: Cell<Option<&'static str>>,
     }
 
     impl Entries for Memory {
@@ -109,6 +131,9 @@ mod tests {
             Ok(())
         }
         fn delete(&self, name: &str) -> Result<()> {
+            if self.kept.get().is_some_and(|kept| name.contains(kept)) {
+                return Err(Error::NoStorageAccess("busy".into()));
+            }
             let gone = self.entries.borrow_mut().remove(name);
             gone.map(|_| ()).ok_or(Error::NoEntry)
         }
@@ -135,7 +160,41 @@ mod tests {
         put(&memory, "a", &secret(9000)).unwrap();
         delete(&memory, "a").unwrap();
         assert!(memory.entries.borrow().is_empty());
-        assert!(matches!(delete(&memory, "a"), Err(Error::NoEntry)));
+        delete(&memory, "a").unwrap();
+        assert!(matches!(get(&memory, "a"), Err(Error::NoEntry)));
+    }
+
+    #[test]
+    fn a_deletion_that_stops_halfway_can_be_finished() {
+        for kept in ["a", "a.1.0", "a.1.2"] {
+            let memory = Memory::default();
+            put(&memory, "a", &secret(9000)).unwrap();
+            memory.kept.set(Some(kept));
+            assert!(matches!(
+                delete(&memory, "a"),
+                Err(Error::NoStorageAccess(_))
+            ));
+            assert!(get(&memory, "a").is_err() || kept == "a");
+            memory.kept.set(None);
+            delete(&memory, "a").unwrap();
+            assert!(memory.entries.borrow().is_empty(), "{kept}");
+        }
+    }
+
+    #[test]
+    fn a_new_secret_counts_when_old_pieces_cannot_go_yet() {
+        for length in [40, 8000] {
+            let memory = Memory::default();
+            put(&memory, "a", &secret(9000)).unwrap();
+            memory.kept.set(Some("a.1."));
+            put(&memory, "a", &secret(length)).unwrap();
+            assert_eq!(get(&memory, "a").unwrap(), secret(length));
+            // The next write takes the rest away.
+            memory.kept.set(None);
+            put(&memory, "a", &secret(40)).unwrap();
+            assert_eq!(get(&memory, "a").unwrap(), secret(40));
+            assert_eq!(memory.entries.borrow().len(), 1);
+        }
     }
 
     #[test]
@@ -147,6 +206,9 @@ mod tests {
                 memory.writes.set(Some(writes));
                 assert!(put(&memory, "a", &secret(8000)).is_err());
                 assert_eq!(get(&memory, "a").unwrap(), secret(before));
+                memory.writes.set(None);
+                delete(&memory, "a").unwrap();
+                assert!(memory.entries.borrow().is_empty());
             }
         }
     }

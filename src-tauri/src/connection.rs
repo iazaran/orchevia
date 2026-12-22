@@ -404,7 +404,10 @@ async fn store(id: String, key: Option<Arc<String>>) -> Result<()> {
             drop(entry);
             match key {
                 Some(k) => pieces::put(&Credentials, &id, &k),
-                None => pieces::delete(&Credentials, &id),
+                // Nobody asks again later, so a passing failure gets a second try.
+                None => {
+                    pieces::delete(&Credentials, &id).or_else(|_| pieces::delete(&Credentials, &id))
+                }
             }
         };
         #[cfg(not(windows))]
