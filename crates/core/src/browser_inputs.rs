@@ -394,7 +394,9 @@ fn stays_inside(folder: &Path, path: &Path) -> bool {
     plain
         && there
             .and_then(|above| above.canonicalize().ok())
-            .is_some_and(|above| above.starts_with(&real))
+            .and_then(|above| above.strip_prefix(&real).ok().map(Path::to_path_buf))
+            // A link can also lead to a hidden file of the same folder.
+            .is_some_and(|inside| !inside.iter().any(|name| hidden(&name.to_string_lossy())))
 }
 
 /// Refuse values that need full control. What the workflow itself saved as the
@@ -711,6 +713,8 @@ mod tests {
             };
             assert!(relative("a.md") && relative("./new/out.md"));
             assert!(!relative("link/b.md") && !relative("link/new.md"));
+            std::os::unix::fs::symlink(".key", home.path().join("plain.md")).expect("link");
+            assert!(!relative("plain.md"));
             assert!(!check(&at(&home, "link/b.md")));
             assert!(!check(&at(&home, "link/new.md")));
         }
