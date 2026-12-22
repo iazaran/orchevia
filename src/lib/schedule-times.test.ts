@@ -58,6 +58,10 @@ describe('schedule times', () => {
       '5 9 1 * 1,3',
       '*/5 9 * * 1,3',
       '5 9 * * 1,7',
+      '5 9 * * 01,3',
+      '5 24 * * 1,3',
+      '60 9 * * 1,3',
+      '0x5 9 * * 1,3',
     ])
       expect(weeklyTimes({ kind: 'cron', expr }), expr).toBe(undefined);
   });

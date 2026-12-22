@@ -970,6 +970,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
           workflowSaveTimers.has(id) ||
           (!pairedBrowser() && get().workflowSaveStates[id]?.status === 'error')
         ) {
+          if (deletingWorkflows.has(id)) return;
           const waiting = persistWorkflow(id);
           if (pairedBrowser()) {
             waiting.catch(() => undefined);

@@ -372,7 +372,7 @@ fn put_in_place(db_path: &Path, version: &str) -> Result<(), String> {
 
 fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
     if !db_path.exists() {
-        // The last start stopped between the two renames below.
+        // The last start stopped after everything else was moved away below.
         return std::fs::rename(next, db_path).map_err(|e| e.to_string());
     }
     let confirmed = next.metadata().and_then(|meta| meta.modified()).ok();
@@ -389,9 +389,12 @@ fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
     }
     let old = automatic_copy(db_path, BEFORE_RESTORE)?;
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    // The main file goes last. After a crash in between, no recent changes of the
+    // old database lie next to the restored one, where they would be read into it.
     let files = with_companions(db_path)
         .into_iter()
-        .zip(with_companions(&old));
+        .zip(with_companions(&old))
+        .rev();
     let result = match into_one_file(db_path) {
         // A damaged database cannot be tidied up, only set aside as it is.
         Ok(()) | Err(None) => files
@@ -757,6 +760,21 @@ mod tests {
         let notes = on_start(&path, "1.0.9");
         assert!(notes[0].contains("Update Orchevia first"), "{notes:?}");
         assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Theirs"]);
+    }
+
+    #[test]
+    fn a_damaged_database_is_set_aside_with_its_recent_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, open) = confirmed(dir.path());
+        drop(open);
+        let [_, changes, _] = with_companions(&path);
+        std::fs::write(&path, "damaged beyond repair").unwrap();
+        std::fs::write(&changes, "recent changes").unwrap();
+        assert!(on_start(&path, VERSION).is_empty());
+        // Left here, they would be read into the restored database.
+        assert!(!changes.exists());
+        assert_eq!(copies(&path, BEFORE_RESTORE), 1);
+        assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Mine"]);
     }
 
     #[test]

@@ -104,7 +104,10 @@ pub fn several_days(expr: &str) -> Option<(Vec<Weekday>, u32, u32)> {
     };
     let chosen = list
         .split(',')
-        .map(|day| day.parse::<u32>().ok().filter(|day| *day < 7))
+        .map(|day| match day.as_bytes() {
+            [digit @ b'0'..=b'6'] => Some(u32::from(digit - b'0')),
+            _ => None,
+        })
         .collect::<Option<Vec<u32>>>()?;
     let (hour, minute) = (hour.parse().ok()?, minute.parse().ok()?);
     if chosen.len() < 2 || hour > 23 || minute > 59 {
@@ -926,6 +929,7 @@ mod tests {
             "*/5 9 * * 1,3",
             "5 24 * * 1,3",
             "5 9 * * 1,7",
+            "5 9 * * 01,3",
             "5 9 * *",
         ] {
             assert_eq!(several_days(other), None, "{other}");

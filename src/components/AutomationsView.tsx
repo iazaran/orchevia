@@ -1013,7 +1013,9 @@ function ScheduleEditor({
   };
 
   const updateKind = (kind: ScheduleKind): void => {
-    set({ kind });
+    // A single date hides the zone, so an unfinished one must not block it.
+    const zoneless = kind.kind === 'oneTime' && !validTimezone(form.timezone);
+    set({ kind, ...(zoneless ? { timezone: 'local' } : {}) });
     clearPreview();
   };
 

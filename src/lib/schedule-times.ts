@@ -40,10 +40,9 @@ export function weeklyTimes(kind: ScheduleKind): WeeklyTimes | undefined {
     return { days: [kind.weekday], hour: kind.hour, minute: kind.minute };
   if (kind.kind !== 'cron') return undefined;
   const found = /^(\S+) (\S+) \* \* ([0-6](?:,[0-6])+)$/.exec(kind.expr);
-  const [minute, hour] = [Number(found?.[1]), Number(found?.[2])];
+  const [minute, hour] = [cronNumber(found?.[1] ?? ''), cronNumber(found?.[2] ?? '')];
   const list = found?.[3];
-  if (list === undefined || !Number.isFinite(minute) || !Number.isFinite(hour))
-    return undefined;
+  if (list === undefined || !(hour <= 23 && minute <= 59)) return undefined;
   const days = WEEKDAYS.filter((day) => list.includes(String(cronDay(day))));
   return { days, hour, minute };
 }
