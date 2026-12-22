@@ -18,6 +18,9 @@ use serde_json::{json, Value};
 type Result<T> = std::result::Result<T, String>;
 
 const SETTING: &str = "alerts.channels";
+/// Paired browsers have their own list: a version from before them could not
+/// read a list that names them, and would then send no alert at all.
+const BROWSERS: &str = "alerts.browsers";
 const MAX_CHANNELS: usize = 10;
 /// Paired phones and browsers, on top of the services.
 const MAX_BROWSERS: usize = 16;
@@ -184,10 +187,15 @@ impl Alerts {
     }
 
     pub fn list(&self) -> Result<Vec<Channel>> {
-        let stored = self.db.get_setting(SETTING).map_err(|e| e.to_string())?;
-        stored.map_or(Ok(Vec::new()), |text| {
-            serde_json::from_str(&text).map_err(|_| "The list of alerts cannot be read.".into())
-        })
+        let mut channels = Vec::new();
+        for key in [SETTING, BROWSERS] {
+            if let Some(text) = self.db.get_setting(key).map_err(|e| e.to_string())? {
+                let stored: Vec<Channel> = serde_json::from_str(&text)
+                    .map_err(|_| "The list of alerts cannot be read.")?;
+                channels.extend(stored);
+            }
+        }
+        Ok(channels)
     }
 
     fn change<T>(&self, apply: impl FnOnce(&mut Vec<Channel>) -> Result<T>) -> Result<T> {
@@ -197,10 +205,16 @@ impl Alerts {
             .map_err(|_| "Restart Orchevia and try again.")?;
         let mut channels = self.list()?;
         let result = apply(&mut channels)?;
-        let text = serde_json::to_string(&channels).map_err(|e| e.to_string())?;
-        self.db
-            .set_setting(SETTING, &text)
-            .map_err(|e| e.to_string())?;
+        let (browsers, services): (Vec<_>, Vec<_>) = channels
+            .into_iter()
+            .partition(|c| c.kind == ChannelKind::Browser);
+        for (key, list) in [(SETTING, services), (BROWSERS, browsers)] {
+            let text = serde_json::to_string(&list).map_err(|e| e.to_string())?;
+            let stored = self.db.get_setting(key).map_err(|e| e.to_string())?;
+            if stored.as_ref() != Some(&text) && !(stored.is_none() && list.is_empty()) {
+                self.db.set_setting(key, &text).map_err(|e| e.to_string())?;
+            }
+        }
         Ok(result)
     }
 
@@ -459,28 +473,42 @@ impl Alerts {
         }
     }
 
+    /// Which computer the browser of this channel belongs to, if it may still
+    /// get alerts. Nothing for a service.
+    async fn allowed(&self, channel: &Channel) -> std::result::Result<String, Failure> {
+        let Some(browser) = &channel.browser else {
+            return Ok(String::new());
+        };
+        let (text, gone) = match self.access.standing(browser).await {
+            Standing::Allowed(computer) => return Ok(computer),
+            Standing::Later => (
+                "Web access was paused or not ready on this computer.",
+                false,
+            ),
+            Standing::Gone => ("This browser no longer has access.", true),
+        };
+        Err(Failure {
+            text: text.into(),
+            passing: !gone,
+            gone,
+        })
+    }
+
     async fn send(&self, channel: &Channel, event: &Outgoing) -> std::result::Result<(), Failure> {
-        let mut computer = String::new();
-        if let Some(browser) = &channel.browser {
-            computer = match self.access.standing(browser).await {
-                Standing::Allowed(id) => id,
-                Standing::Later => {
-                    return Err(Failure {
-                        text: "Web access was paused or not ready on this computer.".into(),
-                        passing: true,
-                        ..Failure::default()
-                    })
-                }
-                Standing::Gone => {
-                    return Err(Failure {
-                        text: "This browser no longer has access.".into(),
-                        gone: true,
-                        ..Failure::default()
-                    })
-                }
-            };
-        }
+        self.allowed(channel).await?;
         let address = self.address(&channel.address_id).await;
+        // The credential store can ask the person first and take long. What
+        // counts is what is allowed and turned on now.
+        let computer = self.allowed(channel).await?;
+        let same = |now: &Channel| {
+            now.address_id == channel.address_id && (now.enabled || !channel.enabled)
+        };
+        if !self
+            .list()
+            .is_ok_and(|all| all.iter().any(|now| now.id == channel.id && same(now)))
+        {
+            return Ok(());
+        }
         match address.map_err(|text| Failure {
             text,
             ..Failure::default()
@@ -1149,8 +1177,19 @@ mod tests {
             .subscribe("phone", "Safari on iPhone", subscription.clone())
             .unwrap();
         assert_eq!((saved.enabled, saved.target.as_str()), (true, ""));
-        let stored = alerts.db.get_setting(SETTING).unwrap().unwrap();
+        let stored = alerts.db.get_setting(BROWSERS).unwrap().unwrap();
         assert!(!stored.contains("fcm.googleapis.com"), "{stored}");
+        // An older version reads the services only, without any browser.
+        assert_eq!(alerts.db.get_setting(SETTING).unwrap(), None);
+        let service = alerts
+            .save(
+                channel(ChannelKind::Webhook),
+                Some(url("https://example.com")),
+            )
+            .unwrap();
+        let stored = alerts.db.get_setting(SETTING).unwrap().unwrap();
+        assert!(!stored.contains("browser\":\"phone"), "{stored}");
+        alerts.remove(&service.id).unwrap();
         // Read back from the credential store after a restart.
         alerts.remember(&saved.address_id, None);
         assert!(
@@ -1168,6 +1207,12 @@ mod tests {
         assert!(error.unwrap().contains("paused"));
         alerts.drop_browsers().await;
         assert_eq!(alerts.list().unwrap().len(), 1);
+        // Turned off while the credential store was asking: nothing is sent.
+        *access.0.lock().unwrap() = Standing::Allowed("pc".into());
+        let mut before = alerts.of_browser("phone").unwrap().unwrap();
+        before.address_id = "older".into();
+        alerts.remember("older", Some(Address::Browser(subscription.clone())));
+        assert!(alerts.send(&before, &event("approval")).await.is_ok());
         // A browser that lost its access leaves nothing behind.
         *access.0.lock().unwrap() = Standing::Gone;
         alerts.deliver(&saved.id, &event("approval")).await;
