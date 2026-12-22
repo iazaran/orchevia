@@ -54,7 +54,9 @@ export interface StartChoice {
   updatedAt: string;
 }
 export type WorkspaceAction =
-  | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'sync' | 'disconnect' }
+  | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'disconnect' }
+  /** With `unlock`, a credential prompt that was closed may open again. */
+  | { type: 'sync'; unlock?: boolean }
   | { type: 'start'; name: string }
   | { type: 'pairBrowser' | 'cancelBrowser' }
   | { type: 'revokeBrowser'; grant: string; id: string }
@@ -123,6 +125,10 @@ export interface WorkspaceView {
   controlUntil?: number | null;
   controlsAvailable?: boolean;
   accountBrowsers?: boolean;
+  /** Later than `lastSync` while nothing changed since that sync. */
+  upToDateAt?: number | null;
+  /** The credential store's prompt was closed. Only the user reopens it. */
+  credentialsDeclined?: boolean;
   endpoint: string | null;
   connected: boolean;
   code: string | null;

@@ -84,4 +84,10 @@ describe('installed desktop content policy', () => {
     }
     expect(sources(csp, 'script-src')).toEqual(["'self'"]);
   });
+
+  it('embeds only documents the app created itself', () => {
+    // PDF previews use a blob. `data:` would let any markup embed a document.
+    for (const policy of [csp, devCsp])
+      expect(sources(policy, 'object-src')).toEqual(['blob:']);
+  });
 });

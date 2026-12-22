@@ -247,6 +247,7 @@ export function WorkflowsView(): React.JSX.Element {
   const selectNode = useAppStore((s) => s.selectNode);
   const profiles = useAppStore((s) => s.profiles);
   const tools = useAppStore((s) => s.tools);
+  const toolsChecked = useAppStore((s) => s.toolsChecked);
   const servers = useAppStore((s) => s.mcpServers);
   const preferences = useAppStore((s) => s.preferences);
   const refreshTools = useAppStore((s) => s.refreshTools);
@@ -342,6 +343,8 @@ export function WorkflowsView(): React.JSX.Element {
     drafter.kind === 'profile' ? profiles.find((p) => p.id === drafter.id) : undefined;
   const drafterAdapter =
     drafter.kind === 'new' ? drafter.adapter : drafterProfile?.adapter;
+  // Before the first check ends, no tool is known to be installed or missing.
+  const waitingForTools = drafter.kind === 'new' && tools.length === 0 && !toolsChecked;
   const missingDrafter =
     drafter.kind === 'new'
       ? tools.some((t) => t.id === drafter.adapter && !t.installed)
@@ -612,24 +615,32 @@ export function WorkflowsView(): React.JSX.Element {
 
   const openJsonEditor = (): void => {
     if (active === null) return;
-    setJsonBase(active.definition);
+    const { id } = active;
     setJsonError(null);
     setJsonEdited(false);
     setJsonModal(true);
     setJsonBusy(true);
-    void getBackend()
-      .encodeWorkflowDocument(active.definition)
-      .then((session) => {
+    void (async () => {
+      // Edits that are still being saved belong to this version. Anything
+      // saved after them, while the editor is open, comes from elsewhere.
+      if (activeSaveState?.status === 'saving')
+        await saveActiveWorkflow().catch(() => undefined);
+      const opened = useAppStore.getState().workflows.find((w) => w.id === id) ?? active;
+      setJsonBase(opened.definition);
+      setJsonRevision(opened.updatedAt);
+      try {
+        const session = await getBackend().encodeWorkflowDocument(opened.definition);
         setJsonText(session.json);
         setJsonIds(session.nodeIds);
         setJsonMode('simple');
-      })
-      .catch((err: unknown) => {
+      } catch (err) {
         setJsonMode('raw');
-        setJsonText(JSON.stringify(active.definition, null, 2));
+        setJsonText(JSON.stringify(opened.definition, null, 2));
         setJsonError(errorMessage(err));
-      })
-      .finally(() => setJsonBusy(false));
+      } finally {
+        setJsonBusy(false);
+      }
+    })();
   };
   /** Close the JSON editor, asking first when it holds edits not saved. */
   const closeJson = (): void => {
@@ -693,7 +704,7 @@ export function WorkflowsView(): React.JSX.Element {
           });
           if (!ok) return;
         }
-        const stored = await saveActiveWorkflow(parsed);
+        const stored = await saveActiveWorkflow(parsed, jsonRevision);
         if (!stored)
           throw new Error(
             'Workflow is no longer editable. Close JSON and select a saved workflow.',
@@ -713,7 +724,11 @@ export function WorkflowsView(): React.JSX.Element {
           issues.length === 0 ? 'info' : 'warn',
         );
       } catch (err) {
-        setJsonError(errorMessage(err));
+        const { workflowSaveStates } = useAppStore.getState();
+        // The edits are kept as the draft. The page asks what to do with them.
+        if (jsonBase !== null && workflowSaveStates[jsonBase.id]?.conflict)
+          setJsonModal(false);
+        else setJsonError(errorMessage(err));
       }
     })();
   };
@@ -939,6 +954,10 @@ export function WorkflowsView(): React.JSX.Element {
 
   const generateFromGoal = (repair = false): void => {
     if (generating || acceptingPreview) return;
+    if (waitingForTools) {
+      setGenError('Checking which AI tools are installed. Try again in a moment.');
+      return;
+    }
     if (missingDrafter || checkingTools || drafterAdapter === undefined) {
       setGenError('Install the selected AI tool or choose another profile.');
       return;
@@ -1276,6 +1295,7 @@ export function WorkflowsView(): React.JSX.Element {
   const [templateModal, setTemplateModal] = useState(false);
   const [jsonMode, setJsonMode] = useState<'simple' | 'raw'>('simple');
   const [jsonBase, setJsonBase] = useState<Workflow | null>(null);
+  const [jsonRevision, setJsonRevision] = useState('');
   const [jsonIds, setJsonIds] = useState<Record<string, string>>({});
   const [jsonBusy, setJsonBusy] = useState(false);
   const [jsonModal, setJsonModal] = useState(false);
@@ -1967,7 +1987,11 @@ export function WorkflowsView(): React.JSX.Element {
                   )}
                 </select>
               </div>
-              {missingDrafter ? (
+              {waitingForTools ? (
+                <p className="field-hint" role="status">
+                  Checking which AI tools are installed…
+                </p>
+              ) : missingDrafter ? (
                 <Notice inline variant="warn">
                   <strong>AI tool not found.</strong> Choose another profile or install
                   this tool. Review any command before running it in a terminal.
@@ -2186,7 +2210,9 @@ export function WorkflowsView(): React.JSX.Element {
               {!generating && (
                 <button
                   className="btn btn-primary btn-generate"
-                  disabled={acceptingPreview || missingDrafter || checkingTools}
+                  disabled={
+                    acceptingPreview || missingDrafter || checkingTools || waitingForTools
+                  }
                   onClick={() => generateFromGoal()}
                 >
                   {assistanceBase === null
