@@ -229,6 +229,19 @@ has no verified equivalent flags. Killing a process after a streamed tool event
 never un-runs that tool. No SDK, provider or gateway layer is introduced to
 manufacture enforcement that does not exist.
 
+### The most AI attempts of a run (v1.3.0)
+
+The start form and the **Usage limits** dialog show how many AI attempts a run can make
+at most. Each AI step counts its visits, times its attempts per visit, times one plus
+its rounds of questions. All branches are added up, so most runs need far fewer.
+Corrections after your feedback come on top.
+
+After three attempts with a reported cost on each model of the workflow, the form also
+shows a cost range. It uses the middle half of the costs that the CLI reported for this
+workflow and multiplies them by the attempts, or by the limit when that is lower. This
+is an API value, not a bill: a subscription may not charge it. The range needs a named
+model in every AI profile. CLIs that report no cost, such as Codex, give no range.
+
 ## Usage & costs page
 
 **Settings → Usage & costs** aggregates run history in the backend over

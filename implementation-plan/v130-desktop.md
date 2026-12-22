@@ -14,3 +14,7 @@ What changed, and what to check by hand on a real computer.
 - Strict condition: let an AI step reply with exactly PASS or FAIL and test it with
   **is exactly PASS or FAIL**. Then ask it for "Verdict: PASS": the Condition must fail
   with a clear message, and a failure edge must be followed.
+- AI attempts before a run: open the start form of a workflow with a fix loop. The
+  number must match its visits, retries and question rounds, and change with the limit.
+  After three runs with a Claude model, the form shows a cost range; compare it with
+  **Usage & costs**.

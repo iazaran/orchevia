@@ -16,6 +16,10 @@ All notable changes are recorded here, following
 - Let an AI review decide with a strict condition: **is exactly PASS or FAIL**. Any
   other reply fails the step instead of picking a branch. New AI drafts use it for
   such decisions. Conditions you already have do not change.
+- See the most AI attempts a run can make before you start it, counting every branch,
+  loop, retry and round of questions. After three attempts with a reported cost on
+  each model, the form also shows a cost range. The **Usage limits** dialog shows the
+  same line while you set a limit.
 
 ### Changed
 
