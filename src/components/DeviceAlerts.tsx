@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DeviceAlerts, DeviceAlertState } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { readLocal, writeLocal } from '../lib/storage';
+import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
 import { Notice } from './Notice';
@@ -17,24 +18,22 @@ function useDeviceAlerts(alerts: DeviceAlerts): {
   const [state, setState] = useState<DeviceAlertState | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
+  const online = useAppStore((s) => s.pairedConnection?.online !== false);
+  // Only when the page opens and when the computer is back. Each question is a
+  // message through the service, so it must not follow the regular refresh.
   useEffect(() => {
+    if (!online) return;
     let alive = true;
-    const refresh = (): void => {
-      void alerts
-        .read()
-        .then((next) => {
-          if (alive) setState(next);
-        })
-        // The computer may be asleep. The page asks again when it is back.
-        .catch(() => undefined);
-    };
-    refresh();
-    window.addEventListener('orchevia-refresh-view', refresh);
+    void alerts
+      .read()
+      .then((next) => {
+        if (alive) setState(next);
+      })
+      .catch(() => undefined);
     return () => {
       alive = false;
-      window.removeEventListener('orchevia-refresh-view', refresh);
     };
-  }, [alerts]);
+  }, [alerts, online]);
   const act = (action: 'turnOn' | 'turnOff' | 'test'): void => {
     setBusy(true);
     setMessage(null);
@@ -69,6 +68,12 @@ function Controls({
   return (
     <>
       {state.blocked !== undefined && <p>{state.blocked}</p>}
+      {!state.enabled && state.blocked === undefined && state.elsewhere !== undefined && (
+        <p>
+          This browser gets alerts from <bdi>{state.elsewhere}</bdi> now. It can get them
+          from one computer at a time, so turning them on here ends those.
+        </p>
+      )}
       {state.enabled && state.lastError != null && (
         <Notice inline variant="warn">
           The last alert did not arrive. {state.lastError}
@@ -146,25 +151,40 @@ export function AlertsOffer({
 }: {
   alerts: DeviceAlerts;
 }): React.JSX.Element | null {
-  const control = useDeviceAlerts(alerts);
   const [open, setOpen] = useState(() => readLocal(OFFERED) === null);
+  if (!open) return null;
+  return (
+    <Offer
+      alerts={alerts}
+      onClose={() => {
+        writeLocal(OFFERED, 'closed');
+        setOpen(false);
+      }}
+    />
+  );
+}
+
+function Offer({
+  alerts,
+  onClose,
+}: {
+  alerts: DeviceAlerts;
+  onClose: () => void;
+}): React.JSX.Element | null {
+  const control = useDeviceAlerts(alerts);
   // It stays after the click, so that a sample can follow.
   const [offered, setOffered] = useState(false);
   const enabled = control.state?.enabled;
   // Somebody who blocked notifications has answered. Settings explains it there.
   const possible = control.state?.blocked === undefined || control.state.needsApp;
   if (enabled === false && possible === true && !offered) setOffered(true);
-  if (!open || !offered) return null;
-  const close = (): void => {
-    writeLocal(OFFERED, 'closed');
-    setOpen(false);
-  };
+  if (!offered) return null;
   return (
     <section
       className="home-card device-alerts has-dismiss"
       aria-labelledby="alerts-offer-title"
     >
-      <CloseButton variant="card" label="Close the alerts offer" onClose={close} />
+      <CloseButton variant="card" label="Close the alerts offer" onClose={onClose} />
       <h2 id="alerts-offer-title">
         <Icon name="inbox" size={18} />
         {enabled === true ? 'Alerts are on' : 'Get an alert when a run needs you'}
