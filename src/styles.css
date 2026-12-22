@@ -4253,18 +4253,19 @@ details[open] > .gen-summary::after {
   }
 }
 
-/* A phone shows one thing at a time: the list, or one run with a way back. */
+/* A phone shows one thing at a time: the list, or one run with a way back. The
+   web workspace shares these styles, so nothing hides without that way back. */
 .runs-back {
   display: none;
 }
 @media (max-width: 640px) {
-  .runs-layout {
+  .runs-back ~ .runs-layout {
     grid-template-rows: minmax(0, 1fr);
   }
-  .runs-layout > .run-list {
+  .runs-back ~ .runs-layout > .run-list {
     max-height: none;
   }
-  .runs-view:not(.one-run) .run-details,
+  .runs-view:not(.one-run) > .runs-back ~ .runs-layout > .run-details,
   .runs-view.one-run :is(.run-filters, .run-list) {
     display: none;
   }
