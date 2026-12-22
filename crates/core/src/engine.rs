@@ -50,6 +50,8 @@ pub enum EngineError {
     NotPaused(String),
     #[error("io error: {0}")]
     Io(String),
+    #[error("{}", STARTS_BUSY)]
+    StartsBusy,
     #[error("{}", UPDATE_INSTALLING)]
     Updating,
 }
@@ -64,6 +66,9 @@ impl From<DbError> for EngineError {
 /// scheduler keeps a slot refused this way for after the restart.
 pub const UPDATE_INSTALLING: &str =
     "Orchevia restarts in a moment; start this run after the restart.";
+
+/// Why a start was refused: another process took too long to start its run.
+pub const STARTS_BUSY: &str = "Orchevia is busy starting another run. Try again.";
 
 /// Registry of cancellation flags for in-flight runs. Its lock also admits
 /// new runs and continuations, so an update can stop admitting them and then
@@ -694,7 +699,7 @@ impl Engine {
             },
         };
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
-        let _turn = self.db.process().and_then(crate::ownership::Process::turn);
+        let _turn = self.turn_to_start()?;
         // A repeated request returns its run (create_recovery_run), so it is
         // never turned away by the run it already started.
         if (execution.workspace.is_some() || crate::motif::enabled(&workflow))
@@ -708,6 +713,15 @@ impl Engine {
         self.db
             .create_recovery_run(new_id, &source, &workflow, &execution, &seeds, request_id)
             .map_err(EngineError::from)
+    }
+
+    /// Other processes start runs too. `None` without locks: then commands
+    /// refuse to run, and the app is alone.
+    fn turn_to_start(&self) -> Result<Option<std::fs::File>, EngineError> {
+        self.db
+            .process()
+            .map(|process| process.turn_to_start().ok_or(EngineError::StartsBusy))
+            .transpose()
     }
 
     /// Steps without a folder share the workflow's workspace folder: two open
@@ -1238,7 +1252,7 @@ impl Engine {
         };
         // Checked and created together, so two starts at once cannot both pass.
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
-        let _turn = self.db.process().and_then(crate::ownership::Process::turn);
+        let _turn = self.turn_to_start()?;
         if workspace.is_some() || (motif && !options.dry_run) {
             self.ensure_workspace_free(workflow)?;
         }

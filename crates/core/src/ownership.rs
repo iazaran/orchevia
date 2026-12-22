@@ -24,6 +24,8 @@ const COMMAND: &str = "command-";
 const POLL: Duration = Duration::from_millis(50);
 /// A copy of a large database before an update takes a while.
 const TURN_WAIT: Duration = Duration::from_secs(60);
+/// Another start takes a moment, and a command waits for its answer.
+const START_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 20 });
 
 #[derive(Debug, thiserror::Error)]
 pub enum LockError {
@@ -216,11 +218,20 @@ impl Process {
     }
 
     /// Only one process at a time holds the turn. Without it after a long
-    /// wait, the caller goes on: the database still refuses what conflicts.
-    pub fn turn(&self) -> Option<File> {
+    /// wait, opening the database goes on: SQLite refuses what conflicts.
+    fn turn_to_open(&self) -> Option<File> {
         lock_within(&self.folder.join(TURN_LOCK), TURN_WAIT)
             .ok()
             .flatten()
+    }
+
+    /// The turn to start a run. Nothing else keeps two runs of two processes
+    /// out of one folder, so there is no start without it.
+    pub fn turn_to_start(&self) -> Option<File> {
+        lock_within(&self.folder.join(TURN_LOCK), START_WAIT).unwrap_or_else(|e| {
+            eprintln!("[orchevia] {}: {e}", self.folder.join(TURN_LOCK).display());
+            None
+        })
     }
 }
 
@@ -255,7 +266,7 @@ pub fn open_for_app(
             .as_ref()
             .is_some_and(|process| !process.wait_for_commands(wait));
     // The first start of a new version changes tables: one process at a time.
-    let turn = process.as_deref().and_then(Process::turn);
+    let turn = process.as_deref().and_then(Process::turn_to_open);
     let notes = if in_use {
         vec![
             "The backup was not restored yet, because a command still works with your data. Restart Orchevia within an hour of your choice, or choose the backup again."
@@ -277,7 +288,7 @@ pub fn open_for_app(
 /// Open the database for a command. The error is for the person.
 pub fn open_for_command(db_path: &Path, version: &str) -> Result<SqliteDb, String> {
     let process = Process::command(db_path).map_err(|e| e.to_string())?;
-    let turn = process.turn();
+    let turn = process.turn_to_open();
     crate::backup::before_command(db_path, version)?;
     let mut db = SqliteDb::open(db_path)
         .map_err(|e| format!("Could not open {}: {e}", db_path.display()))?;
@@ -299,11 +310,16 @@ pub fn close_stopped_runs(db: &SqliteDb) {
 fn close_runs(db: &SqliteDb, unowned: bool) {
     let closed = db.close_runs_without_process(|owner| match (owner, db.process()) {
         (Some(owner), Some(process)) => process.is_alive(owner),
-        // Without locks nobody else can be working on it either: commands
-        // refuse to run where they cannot lock.
-        _ => !unowned,
+        // Without its own lock, this process cannot tell whether the owner
+        // still runs.
+        (Some(_), None) => true,
+        (None, _) => !unowned,
     });
-    for run_id in closed.unwrap_or_default() {
+    let closed = closed.unwrap_or_else(|e| {
+        eprintln!("[orchevia] could not look for stopped runs: {e}");
+        Vec::new()
+    });
+    for run_id in closed {
         let _ = crate::run_memory::record_interrupted_run(db, &run_id);
     }
 }
@@ -415,6 +431,61 @@ mod tests {
         close_stopped_runs(&terminal);
         assert_eq!(status(&terminal, "old"), RunStatus::Running);
         assert_eq!(status(&app(&path), "old"), RunStatus::Failed);
+    }
+
+    #[test]
+    fn an_app_that_cannot_lock_leaves_the_runs_of_others_alone() {
+        let (_dir, path) = scratch();
+        start(&SqliteDb::open(&path).expect("an older app"), "old");
+        let terminal = command(&path);
+        start(&terminal, "run-1");
+        let (app, _) = open_for_app(&path, None, "1.2.0", Duration::ZERO).expect("app");
+        close_stopped_runs(&app);
+        assert_eq!(status(&app, "run-1"), RunStatus::Running);
+        assert_eq!(status(&app, "old"), RunStatus::Failed);
+    }
+
+    #[test]
+    fn a_run_whose_close_fails_is_closed_by_the_next_check() {
+        let (_dir, path) = scratch();
+        let terminal = command(&path);
+        start(&terminal, "run-1");
+        let app = app(&path);
+        drop(terminal);
+        let sql = |sql: &str| {
+            app.connection()
+                .expect("db")
+                .execute_batch(sql)
+                .expect("sql")
+        };
+        sql("CREATE TRIGGER full BEFORE INSERT ON node_results
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+        assert!(!closes(&app, "run-1"));
+        assert_eq!(status(&app, "run-1"), RunStatus::Running);
+        sql("DROP TRIGGER full");
+        assert!(closes(&app, "run-1"));
+    }
+
+    #[test]
+    fn a_run_does_not_start_without_its_turn() {
+        use crate::engine::{CancellationRegistry, Engine};
+        let (_dir, path) = scratch();
+        let db = Arc::new(command(&path));
+        let engine = Engine::new(Arc::clone(&db), CancellationRegistry::default());
+        let workflow = crate::workflow::sample_workflow();
+        db.upsert_workflow(&workflow).expect("workflow");
+        let turn = lock_within(&folder(&path).join(TURN_LOCK), Duration::from_secs(2))
+            .expect("lock")
+            .expect("free");
+        let refused = engine
+            .start_run(&workflow, "run-1", &HashMap::new())
+            .expect_err("busy");
+        assert_eq!(refused.to_string(), crate::engine::STARTS_BUSY);
+        assert!(db.get_run("run-1").expect("read").is_none());
+        drop(turn);
+        engine
+            .start_run(&workflow, "run-1", &HashMap::new())
+            .expect("its turn");
     }
 
     #[test]
