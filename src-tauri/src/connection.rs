@@ -1070,9 +1070,8 @@ impl Connector {
                         }
                         current.workspace_access = None;
                         current.account_access = Some(roster.grant.clone());
-                        // The level says now what a browser may start.
-                        current.starts.clear();
-                        current.input_access = None;
+                        // The level says now what a browser may start. The
+                        // choices for limited sharing rest until this ends.
                         session.controls = None;
                         session.update(db, current)?;
                         session.roster = Some(Arc::new(roster));
