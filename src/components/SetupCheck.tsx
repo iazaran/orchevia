@@ -97,9 +97,10 @@ export type SetupCheckState =
 
 /** Look for the CLIs of these profiles again, and show what was found. */
 async function findTools(profiles: readonly AgentProfile[]): Promise<ToolStatus[]> {
+  const known = useAppStore.getState().checkedExecutables;
   await useAppStore.getState().refreshTools();
   // A program outside the usual places is looked at by its path.
-  const paths = new Map(
+  const paths = new Map<string, { adapter: AgentProfile['adapter']; path: string }>(
     profiles.flatMap((p) => {
       const path = p.executable?.trim() ?? '';
       return path === '' || profileToolId(p) !== null
@@ -115,7 +116,9 @@ async function findTools(profiles: readonly AgentProfile[]): Promise<ToolStatus[
     ),
   );
   const checked = found.filter((tool) => tool !== null);
-  if (checked.length > 0) useAppStore.setState({ checkedExecutables: checked });
+  // What was found for the other profiles stays.
+  const others = known.filter(({ id, path }) => !paths.has(`${id} ${path ?? ''}`));
+  useAppStore.setState({ checkedExecutables: [...checked, ...others].slice(0, 32) });
   return [...useAppStore.getState().tools, ...checked];
 }
 

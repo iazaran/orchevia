@@ -2589,10 +2589,13 @@ class MockBackend implements Backend {
     const source = run.execution?.recoveredFrom;
     if (source === undefined) return null;
     // Only the visit that the failed run ended in is continued.
-    const visits = (id: string): StoredNodeResult[] =>
-      (this.results.get(id) ?? []).filter((r) => r.nodeId === node.id);
-    const visit = visits(run.id).filter((r) => r.id < row.id).length;
-    const before = visits(source);
+    const visit = (this.results.get(run.id) ?? []).filter(
+      (r) => r.nodeId === node.id && r.id < row.id,
+    ).length;
+    // What a feedback correction replaced there does not count as a visit.
+    const before = currentResults(this.results.get(source) ?? []).filter(
+      (r) => r.nodeId === node.id,
+    );
     if (before.length !== visit + 1) return null;
     const earlier = nestedProgress(before.at(-1));
     const result = earlier?.results[index];

@@ -2207,8 +2207,9 @@ fn change_report() -> Template {
 /// files, also in submodules, and hooks when Git updates its index. All of them
 /// stay off here. A filter's name may hold a `=`, which `-c` cannot take, so
 /// those go through the environment (Git 2.31 or later). A partial clone gets
-/// no missing files either. Bounded, because the list becomes an argument of
-/// the report step.
+/// no missing files either. Without its filter, a file in Git LFS can be listed
+/// as changed after its date changed. That is rare, and only the list is wrong.
+/// Bounded, because the list becomes an argument of the report step.
 const CHANGED_FILES: &str = r#"# Git could start programs that the project's settings name. Switch them off.
 filters=$(git config --name-only --get-regexp '^filter\..*\.(clean|process|required)$')
 export GIT_NO_LAZY_FETCH=1 GIT_CONFIG_COUNT="${GIT_CONFIG_COUNT:-0}"

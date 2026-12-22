@@ -1170,34 +1170,36 @@ impl SqliteDb {
     /// After a process stopped: a run that waited for one of the runs it did
     /// ends with it. It must not take the stop for a failed item and go on by
     /// itself with the next one; the person recovers it and continues there.
-    pub(crate) fn close_waiting_parents(&self, stopped: &[String]) -> DbResult<Vec<String>> {
+    pub(crate) fn close_waiting_parents(&self, stopped: &str) -> DbResult<Vec<String>> {
         let mut closed = Vec::new();
-        for id in stopped {
-            let mut origin = self.get_run(id)?.and_then(|run| run.execution.nested);
-            while let Some(from) = origin {
-                let id = from.parent_run_id;
-                let Some(run) = self.get_run(&id)? else {
-                    break;
-                };
-                if run.status == RunStatus::Paused {
-                    self.close_waiting(
-                        &id,
-                        "Orchevia closed while a run that this one started was in progress.",
-                    )?;
-                    closed.push(id);
-                }
-                origin = run.execution.nested;
+        let mut origin = self.get_run(stopped)?.and_then(|run| run.execution.nested);
+        while let Some(from) = origin {
+            let id = from.parent_run_id;
+            let Some(run) = self.get_run(&id)? else {
+                break;
+            };
+            if run.status == RunStatus::Paused
+                && self.close_waiting(
+                    &id,
+                    "Orchevia closed while a run that this one started was in progress.",
+                )?
+            {
+                closed.push(id);
             }
+            origin = run.execution.nested;
         }
         Ok(closed)
     }
 
-    /// End a run that waits for the person.
-    fn close_waiting(&self, id: &str, why: &str) -> DbResult<()> {
+    /// End a run that waits for the person. `false` when it no longer waits.
+    fn close_waiting(&self, id: &str, why: &str) -> DbResult<bool> {
+        if !self.cancel_paused_run(id)? {
+            return Ok(false);
+        }
         self.close_nested_rows(id)?;
-        self.cancel_paused_run(id)?;
         self.record_node_result(NewNodeResult::simple(id, "run", "failed", None, Some(why)))?;
-        self.finish_run(id, RunStatus::Failed)
+        self.finish_run(id, RunStatus::Failed)?;
+        Ok(true)
     }
 
     /// After a process stopped: runs that wait for the person, but whose first
@@ -1631,7 +1633,10 @@ fn earlier_run(
         let of_step = rows.iter().filter(|row| row.node_id == step.node.id);
         of_step.cloned().collect()
     };
-    let mut before = visits(&db.list_node_results(source)?);
+    // What a feedback correction replaced there does not count as a visit.
+    let mut before = visits(&run_controls::current_results(
+        &db.list_node_results(source)?,
+    ));
     let now = visits(&db.list_node_results(step.run_id)?);
     let visit = now.iter().filter(|row| row.id < open.row.id).count();
     if before.len() != visit + 1 {

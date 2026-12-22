@@ -68,7 +68,10 @@ describe('SetupCheckPanel', () => {
     });
     useSetupCheckStore.setState({ busy: false, session: {}, last: {} });
     // Found when Orchevia started, before another account signed in.
-    useAppStore.setState({ tools: [tool('old')], checkedExecutables: [] });
+    // Another profile, not checked here, has its own program.
+    const other = tool('other', '/opt/other');
+    const before = [tool('old', '/opt/claude'), other];
+    useAppStore.setState({ tools: [tool('old')], checkedExecutables: before });
     vi.spyOn(backend, 'detectTools').mockResolvedValue([tool('new')]);
     vi.spyOn(backend, 'inspectAgentExecutable').mockResolvedValue(
       tool('own', '/opt/claude'),
@@ -81,6 +84,8 @@ describe('SetupCheckPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Check every profile' }));
     expect(await screen.findAllByText('Ready')).toHaveLength(2);
     expect(screen.queryByText('Check again')).toBeNull();
+    const found = useAppStore.getState().checkedExecutables;
+    expect(found).toEqual([tool('own', '/opt/claude'), other]);
     // The old account is back: the result says nothing about it.
     act(() => useAppStore.setState({ tools: [tool('old')] }));
     expect(screen.getAllByText('Check again')).toHaveLength(1);

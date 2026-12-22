@@ -2296,14 +2296,13 @@ impl SqliteDb {
         Ok(())
     }
 
-    /// Delete one finished run, its node results and the runs it started.
-    /// Running/paused runs are refused — cancel first, so the engine never
-    /// writes into a deleted run. A run another one started goes with that one.
-    pub fn delete_run(&self, id: &str) -> DbResult<bool> {
-        let mut conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+    /// Whether there is such a run, or why it must stay. Asked before its
+    /// worktrees are removed: a run that stays keeps them.
+    pub fn may_delete_run(&self, id: &str) -> DbResult<bool> {
+        Self::may_delete_run_in(&*self.connection()?, id)
+    }
+
+    fn may_delete_run_in(conn: &Connection, id: &str) -> DbResult<bool> {
         let run: Option<(String, Option<String>)> = conn
             .query_row(
                 "SELECT status, parent_run_id FROM runs WHERE id = ?1",
@@ -2326,8 +2325,7 @@ impl SqliteDb {
                 "Run '{id}' is still {status}; cancel it before deleting."
             )));
         }
-        let tx = conn.transaction()?;
-        let needed: bool = tx.query_row(
+        let needed: bool = conn.query_row(
             &format!("SELECT ?1 IN ({RECOVERED_BY_OPEN_RUNS})"),
             [id],
             |row| row.get(0),
@@ -2336,6 +2334,18 @@ impl SqliteDb {
             return Err(DbError::Io(
                 "A run that recovers this one is not finished. Let it finish or cancel it before deleting.".into(),
             ));
+        }
+        Ok(true)
+    }
+
+    /// Delete one finished run, its node results and the runs it started.
+    /// Running/paused runs are refused — cancel first, so the engine never
+    /// writes into a deleted run. A run another one started goes with that one.
+    pub fn delete_run(&self, id: &str) -> DbResult<bool> {
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        if !Self::may_delete_run_in(&tx, id)? {
+            return Ok(false);
         }
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Run(id), Utc::now())?;
         tx.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
@@ -2517,8 +2527,15 @@ impl SqliteDb {
         };
         let mut closed = Vec::new();
         for (run_id, owner) in running {
-            if works(owner.as_deref()) {
+            // Without its process, what the run says now is how it stays.
+            if works(owner.as_deref()) || !self.is_running_for(&run_id, owner.as_deref())? {
                 continue;
+            }
+            // The runs that wait for it go first: once this one has failed,
+            // another process could go on with them.
+            match self.close_waiting_parents(&run_id) {
+                Ok(above) => closed.extend(above),
+                Err(e) => eprintln!("[orchevia] could not close the runs above {run_id}: {e}"),
             }
             match self.close_stopped_run(&run_id, owner.as_deref()) {
                 Ok(true) => closed.push(run_id),
@@ -2527,15 +2544,20 @@ impl SqliteDb {
             }
         }
         if !closed.is_empty() {
-            match self.close_waiting_parents(&closed) {
-                Ok(above) => closed.extend(above),
-                Err(e) => eprintln!("[orchevia] could not close the runs above a stopped one: {e}"),
-            }
             if let Err(e) = self.close_orphaned_runs() {
                 eprintln!("[orchevia] could not close the runs below a stopped one: {e}");
             }
         }
         Ok(closed)
+    }
+
+    fn is_running_for(&self, run_id: &str, owner: Option<&str>) -> DbResult<bool> {
+        Ok(self.connection()?.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs
+             WHERE id = ?1 AND status = 'running' AND owner IS ?2)",
+            params![run_id, owner],
+            |row| row.get(0),
+        )?)
     }
 
     /// All of it or nothing. `false` when another process was first.
