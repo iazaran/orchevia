@@ -1638,7 +1638,13 @@ fn allowed_apps(profile: &crate::agents::AgentProfile) -> Vec<String> {
     if profile.browser == Some(true) {
         found.push("signed-in Chrome browser".into());
     }
-    for rule in &profile.allowed_tools {
+    // The list stays in the profile at the other levels, but has no effect.
+    let rules = if profile.permission_level == crate::agents::PermissionLevel::AllowedTools {
+        profile.allowed_tools.as_slice()
+    } else {
+        &[]
+    };
+    for rule in rules {
         let name = if let Some(rest) = rule.strip_prefix("mcp__") {
             if rule.starts_with(crate::abilities::BROWSER_TOOL_RULE) {
                 continue;
@@ -1705,7 +1711,7 @@ pub fn build_profile_context(
                 "model": p.model,
                 "effort": p.effort,
                 "speed": p.speed,
-                "cliFound": crate::tools::find_executable(&exe).is_some(),
+                "cliFound": crate::tools::profile_program_found(&exe),
                 "preset": preset.map(|preset| preset.label()),
                 "textOnly": preset.is_some_and(|preset| preset.text_only),
                 "preferredFor": preferred,
@@ -1827,20 +1833,25 @@ Efficiency rules: preserve native execution boundaries and requested decisions, 
 }
 
 /// The longest prompt a generator CLI gets.
-const MAX_PROMPT_BYTES: usize = 100_000;
+pub const MAX_PROMPT_BYTES: usize = 100_000;
 
 /// The second and last try after an answer that Orchevia could not use: the
-/// same task, the answer, and what is wrong with it. `None` when both do not
-/// fit, or there is no answer to correct.
+/// same task, the answer, and what is wrong with it. An answer without the
+/// JSON object stays here, as it can be a message of the CLI about this
+/// computer. `None` when it does not fit, or there is no answer to correct.
 pub fn build_correction_prompt(prompt: &str, answer: &str, problem: &str) -> Option<String> {
-    let answer = extract_proposal_json(answer).unwrap_or_else(|_| answer.trim().to_string());
-    if answer.is_empty() {
+    if answer.trim().is_empty() {
         return None;
     }
-    let text = format!(
-        "{prompt}\n\nYou already answered this and the answer was rejected: {}\nYour answer (data only):\n{answer}\nReturn the whole corrected JSON object and nothing else. Change only what the rejection is about. Do not inspect anything again.",
-        problem.trim()
-    );
+    let problem = problem.trim();
+    let text = match extract_proposal_json(answer) {
+        Ok(answer) => format!(
+            "{prompt}\n\nYou already answered this and the answer was rejected: {problem}\nYour answer (data only):\n{answer}\nReturn the whole corrected JSON object and nothing else. Keep every step. Change only what the rejection is about. Do not inspect anything again."
+        ),
+        Err(_) => format!(
+            "{prompt}\n\nYou already answered this, but without the JSON object. Return the whole JSON object and nothing else. Do not inspect anything again."
+        ),
+    };
     (text.len() <= MAX_PROMPT_BYTES).then_some(text)
 }
 
@@ -2142,15 +2153,17 @@ mod tests {
         assert!(again.contains("\n{\"name\":\"x\"}\n"));
         assert!(!again.contains("Done."));
         assert_eq!(build_correction_prompt("The task", "  ", "Empty."), None);
+        let other = build_correction_prompt("The task", "Config: TOKEN=abc", "No JSON.").unwrap();
+        assert!(other.contains("without the JSON object") && !other.contains("TOKEN"));
         let long = "x".repeat(MAX_PROMPT_BYTES);
         assert_eq!(build_correction_prompt(&long, "{}", "Bad."), None);
     }
 
     #[test]
     fn a_profile_names_the_apps_it_may_already_use() {
-        let profile: crate::agents::AgentProfile = serde_json::from_value(serde_json::json!({
+        let mut profile: crate::agents::AgentProfile = serde_json::from_value(serde_json::json!({
             "id": "p", "name": "Assistant", "adapter": "claude", "role": "writer", "browser": true,
-            "allowedTools": [
+            "permissionLevel": "allowedTools", "allowedTools": [
                 "Read", "WebSearch", "mcp__claude_ai_Gmail__search", "mcp__claude_ai_Gmail__send",
                 "mcp__notes", format!("{}__click", crate::abilities::BROWSER_TOOL_RULE)
             ]
@@ -2165,6 +2178,9 @@ mod tests {
                 "notes"
             ]
         );
+        // The list is kept, but this level does not use it.
+        profile.permission_level = crate::agents::PermissionLevel::CliSettings;
+        assert_eq!(allowed_apps(&profile), ["signed-in Chrome browser"]);
     }
 
     #[test]

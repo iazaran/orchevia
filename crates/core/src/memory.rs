@@ -360,7 +360,7 @@ pub fn role_map_for_db(db: &crate::db::SqliteDb) -> std::collections::HashMap<St
     resolve_role_defaults_with(
         &db.list_agent_profiles().unwrap_or_default(),
         &db.list_preferences().unwrap_or_default(),
-        |profile| crate::tools::find_executable(&profile.effective_executable()).is_some(),
+        |profile| crate::tools::profile_program_found(&profile.effective_executable()),
     )
 }
 

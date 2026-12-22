@@ -2398,11 +2398,12 @@ export const MCP_PRESETS: McpPreset[] = [
     ],
     env: [],
     auth: 'login',
-    readOnly: true,
+    // Only the person's own file decides it.
+    readOnly: false,
     needs: 'Node.js, and a working kubeconfig',
     steps: [
-      'Create the TOML file with the line read_only = true and put its path in the arguments.',
-      'Read-only still shows Secrets your account can read: use an account with limited rights.',
+      'Create the TOML file with the line read_only = true and put its path in the arguments. Without that line, the app can change your cluster.',
+      'With it, the app still shows Secrets your account can read: use an account with limited rights.',
     ],
     tools: [
       { name: 'pods_list', args: '' },
@@ -2445,8 +2446,7 @@ export const MCP_PRESETS: McpPreset[] = [
     args: [
       '-y',
       'mcp-remote',
-      'http://YOUR_HOME_ASSISTANT:8123/api/mcp',
-      '--allow-http',
+      'https://YOUR_HOME_ASSISTANT/api/mcp',
       '--header',
       'Authorization:Bearer ${HOME_ASSISTANT_TOKEN}',
     ],
@@ -2459,6 +2459,7 @@ export const MCP_PRESETS: McpPreset[] = [
       'Add the Model Context Protocol Server integration and expose only the devices you want.',
       'In your profile, create a long-lived access token and export HOME_ASSISTANT_TOKEN.',
       'Replace YOUR_HOME_ASSISTANT with your server’s address. Older versions name the tool GetLiveContext.',
+      'Without https at home, write http:// and the port 8123, and add the argument --allow-http. Then anyone on your network could read the token.',
     ],
     tools: [{ name: 'homeassistant__GetLiveContext', args: '' }],
     placeholder: 'YOUR_HOME_ASSISTANT',

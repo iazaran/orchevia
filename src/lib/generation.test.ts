@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  changedReviewedWorkflows,
   applyAssistancePreview,
   assistanceChanges,
   defaultDrafter,
@@ -733,12 +734,51 @@ describe('suggestedPicks', () => {
     expect(suggestedPicks(preview, servers, [], preview.workflow).size).toBe(0);
   });
 
+  it('leaves the app open when another account of it did not answer', () => {
+    const work = { ...app('work'), name: 'Work', args: ['-y', 'notes-mcp@latest'] };
+    const home = { ...app('home'), name: 'Home', args: ['-y', 'notes-mcp@latest'] };
+    const other = { ...app('other'), name: 'Clock', args: ['-y', 'clock-mcp@latest'] };
+    const preview = draftOf([step('find', 'mcp', 'find_note')], {
+      mcpTools: { work: ['find_note'] },
+      mcpSources: [work],
+    });
+    expect(suggestedPicks(preview, [work, home], [], null).size).toBe(0);
+    // Another service, or an account that is switched off.
+    expect(
+      suggestedPicks(preview, [work, other, { ...home, enabled: false }], [], null).get(
+        'find',
+      ),
+    ).toBe('work');
+  });
+
+  it('notices a saved workflow that changed after the review', () => {
+    const run = (id: string, workflowId: string): WorkflowNode => ({
+      ...step(id, 'workflow'),
+      config: { workflowId },
+    });
+    const draft = { ...createEmptyWorkflow('Draft'), nodes: [run('one', 'a')] };
+    const a = stored('A', 'a');
+    const edited = {
+      ...a,
+      definition: { ...a.definition, inputs: [{ name: 'to', required: true }] },
+    };
+    expect(changedReviewedWorkflows(draft, [a], [structuredClone(a)])).toEqual([]);
+    expect(changedReviewedWorkflows(draft, [a], [edited])).toEqual(['one']);
+    expect(changedReviewedWorkflows(draft, [a], [])).toEqual(['one']);
+    // A step that was there before is not part of this review.
+    expect(changedReviewedWorkflows(draft, [a], [edited], draft)).toEqual([]);
+  });
+
   it('takes a saved workflow by a name that only one has', () => {
     const steps = ['one', 'two', 'three', 'four'].map((id) => step(id, 'workflow'));
     const preview = draftOf(steps, {
       stepWorkflows: { one: 'weekly REPORT', two: 'Twin', three: 'Unknown' },
     });
-    const all = [stored('Weekly report', 'w'), stored('Twin', 'a'), stored('twin', 'b')];
+    const all = [
+      stored('Weekly  report ', 'w'),
+      stored('Twin', 'a'),
+      stored('twin', 'b'),
+    ];
     const picks = suggestedPicks(preview, [], all, null);
     expect([...picks]).toEqual([['one', 'w']]);
 

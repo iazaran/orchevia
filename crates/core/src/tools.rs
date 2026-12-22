@@ -90,7 +90,7 @@ const CLI_PRESETS_JSON: &str = include_str!("../../../src/lib/cli-presets.json")
 /// Detected-tool ids of the presets start with this (`cli-copilot`).
 pub const CLI_PRESET_PREFIX: &str = "cli-";
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct CliPresetEntry {
     id: String,
     name: String,
@@ -216,6 +216,43 @@ pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
             }
         })
         .collect()
+}
+
+/// The program is here, and it is the one the profile means.
+pub fn profile_program_found(exe: &str) -> bool {
+    find_executable(exe).is_some() && wrong_program(exe).is_none()
+}
+
+/// Why a profile must not start this program: it asks for a preset CLI by one
+/// of its other names, and here that name is the program of another CLI. An
+/// AI step would send its work to a tool that nobody chose.
+pub(crate) fn wrong_program(exe: &str) -> Option<String> {
+    wrong_program_with(exe, find_executable)
+}
+
+fn wrong_program_with(exe: &str, find: impl Fn(&str) -> Option<PathBuf>) -> Option<String> {
+    let presets = cli_presets();
+    let preset = presets
+        .iter()
+        .find(|preset| !preset.alternatives.is_empty() && preset.matches(exe))?;
+    let own = CliPresetEntry {
+        alternatives: Vec::new(),
+        ..preset.clone()
+    };
+    if own.matches(exe) {
+        return None;
+    }
+    let real = |name: &str| find(name)?.canonicalize().ok();
+    let path = real(exe)?;
+    let other = presets.iter().find(|other| {
+        other.id != preset.id
+            && other.alternatives.is_empty()
+            && real(&other.executable).as_ref() == Some(&path)
+    })?;
+    Some(format!(
+        "'{exe}' starts {} on this computer, not {}. Write '{}' or '{}' as the executable of this profile in Settings → AI agents, for the one you want.",
+        other.name, preset.name, other.executable, preset.executable
+    ))
 }
 
 fn real_path(tool: &ToolStatus) -> Option<PathBuf> {
@@ -1245,6 +1282,28 @@ mod tests {
         std::fs::remove_file(at("cursor-agent")).expect("remove");
         write_executable(&at("agent"), "#!/bin/sh\n");
         assert_eq!(installed(), [true, false]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_profile_never_starts_the_program_of_another_cli() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let at = |name: &str| dir.path().join(name);
+        let find = |name: &str| Some(at(name)).filter(|path| path.exists());
+        write_executable(&at("grok"), "#!/bin/sh\n");
+        // Cursor's own older program.
+        write_executable(&at("agent"), "#!/bin/sh\n");
+        assert_eq!(wrong_program_with("agent", find), None);
+        std::fs::remove_file(at("agent")).expect("remove");
+        std::os::unix::fs::symlink(at("grok"), at("agent")).expect("link");
+        let problem = wrong_program_with("agent", find).expect("found");
+        assert!(
+            problem.contains("starts Grok") && problem.contains("'cursor-agent'"),
+            "{problem}"
+        );
+        for own in ["grok", "cursor-agent", "claude"] {
+            assert_eq!(wrong_program_with(own, find), None);
+        }
     }
 
     #[cfg(unix)]

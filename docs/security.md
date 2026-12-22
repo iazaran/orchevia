@@ -288,15 +288,23 @@ can read the configuration, including any embedded secrets.
 - **Role indirection.** Generated workflows reference roles, never profile ids
   in proposals; repository paths may be supplied as context. Missing roles are
   shown as setup requirements before acceptance.
-- **What a draft tells the AI.** The prompt has the names of your enabled apps and their
-  tools, your workflows with the names of their inputs, programs found on the search path,
-  and for a chosen folder its project type, script names, top-level names, Git branch and
-  the hosts of its remotes. It leaves out ids, addresses, arguments, environment values and
-  file contents. Names from apps and folders are cut to one line, so they cannot add
-  instructions of their own on new lines. The AI may read the chosen folder itself.
-- **Remembered tools.** The tools of an app are stored in the local database with a
-  fingerprint (SHA-256) of its command and arguments, not the arguments themselves. A
-  changed setup is asked again.
+- **What a draft tells the AI.** The prompt has the names of your enabled apps, their tools
+  with a short description and the names of their arguments, your workflows with the names
+  of their inputs, programs found on the search path, and for a chosen folder its project
+  type, script names, top-level names, Git branch and the hosts of its remotes. It leaves
+  out ids, addresses, arguments, environment values, the choices of an input and file
+  contents. Descriptions are written by the app: words that look like an address, an
+  account or a key are removed from them, which can miss an unusual one. Names from apps
+  and folders are cut to one line, so they cannot add instructions of their own on new
+  lines. The AI may read the chosen folder itself.
+- **Correction of a draft.** The AI gets its own answer back only when it was a proposal.
+  Any other answer can be a message of the CLI about this computer, so it is not sent. It
+  is kept in the local history of drafts without the keys that Orchevia recognizes.
+- **Remembered tools.** The names, short descriptions and argument names of an app's tools
+  are stored in the local database with a fingerprint (SHA-256) of its command and
+  arguments, not the arguments themselves. A changed setup is asked again.
+- **The right program.** Two AI tools can install a program with the same name. A profile
+  that asks for Cursor by its old name `agent` does not run when that name starts Grok.
 - **Memory hygiene.** Preferences hold role/profile names and booleans —
   never tokens. Import scans for credential-like values; export is
   human-readable JSON you can audit before sharing.

@@ -2024,6 +2024,18 @@ it('suggests the saved workflow a drafted step names and says what it still need
   expect(pick).toHaveValue(report.id);
   expect(screen.getByText(/team/, { selector: 'small' })).toBeVisible();
   await user.selectOptions(pick, 'Clean up');
+  expect(screen.queryByText('Chosen by the draft, by its name.')).toBeNull();
+  // Someone edits it before this draft is accepted.
+  const cleanUp = saved[1]!.definition;
+  await backend.saveWorkflow({
+    ...cleanUp,
+    inputs: [{ name: 'folder', required: true }],
+  });
+  await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
+  expect(
+    await screen.findByText(/The workflow to run changed for “Report”/),
+  ).toBeVisible();
+  expect(await backend.getWorkflow(wf.id)).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
   await waitFor(async () =>
     expect(

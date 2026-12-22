@@ -1321,6 +1321,14 @@ impl Engine {
                                 node_id: Some(node.id.clone()),
                                 edge_id: None,
                             });
+                        } else if let Some(message) = crate::tools::wrong_program(&exe) {
+                            issues.push(crate::workflow::ValidationIssue {
+                                code: "agent-cli-unavailable".to_string(),
+                                message: format!("Agent Profile '{}': {message}", profile.name),
+                                severity: ValidationSeverity::Error,
+                                node_id: Some(node.id.clone()),
+                                edge_id: None,
+                            });
                         }
                     }
                     Ok(None) => issues.push(crate::workflow::ValidationIssue {
