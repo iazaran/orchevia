@@ -342,6 +342,18 @@ fn mark_display(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<()> {
     .map_err(storage)?;
     Ok(())
 }
+/// A copy shows the same names and step labels as its source. If some of them
+/// came from the web, they stay out of shared memory there too.
+pub fn copy_display(db: &SqliteDb, source: &str, copy: &str) -> Result<()> {
+    db.connection()
+        .map_err(storage)?
+        .execute(
+            "INSERT OR IGNORE INTO settings(key,value) SELECT ?,value FROM settings WHERE key=?",
+            [display_key(copy), display_key(source)],
+        )
+        .map_err(storage)?;
+    Ok(())
+}
 fn initialize(conn: &rusqlite::Connection) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS paired_workspace(singleton INTEGER PRIMARY KEY CHECK(singleton=1),state TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS workspace_versions(workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,share TEXT NOT NULL,revision INTEGER NOT NULL,graph_hash TEXT NOT NULL,definition TEXT NOT NULL,PRIMARY KEY(workflow_id,share,revision));

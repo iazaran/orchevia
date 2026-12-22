@@ -295,10 +295,14 @@ export interface Backend {
   ): Promise<Workflow>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
-  /** `reason` names a change that always keeps the version before it. */
+  /**
+   * `copyOf` names the workflow that this new one was copied from. `reason`
+   * names a change that always keeps the version before it.
+   */
   saveWorkflow(
     workflow: Workflow,
     expectedUpdatedAt?: string,
+    copyOf?: string,
     reason?: ReplaceReason,
   ): Promise<StoredWorkflow>;
   /** Earlier versions, newest first, without their content. */
@@ -619,9 +623,15 @@ class TauriBackend implements Backend {
   saveWorkflow(
     workflow: Workflow,
     expectedUpdatedAt?: string,
+    copyOf?: string,
     reason?: ReplaceReason,
   ): Promise<StoredWorkflow> {
-    return this.invoke('save_workflow', { workflow, expectedUpdatedAt, reason });
+    return this.invoke('save_workflow', {
+      workflow,
+      expectedUpdatedAt,
+      ...(copyOf === undefined ? {} : { copyOf }),
+      ...(reason === undefined ? {} : { reason }),
+    });
   }
   listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]> {
     return this.invoke('list_workflow_versions', { workflowId });
@@ -1469,6 +1479,7 @@ class MockBackend implements Backend {
   async saveWorkflow(
     workflow: Workflow,
     expectedUpdatedAt?: string,
+    _copyOf?: string,
     reason?: ReplaceReason,
   ): Promise<StoredWorkflow> {
     const existing = this.workflows.get(workflow.id);

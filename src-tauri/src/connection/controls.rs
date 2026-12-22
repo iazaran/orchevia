@@ -328,6 +328,14 @@ impl Controls {
         }
         Ok(targets)
     }
+    /// Whether the next sync offers a signed challenge or replaces an expired
+    /// one. A challenge rotates, so it needs regular syncs.
+    pub fn offers(&self, db: &SqliteDb, data: &State, payload: &Value) -> bool {
+        self.expired(Utc::now().timestamp_millis())
+            || self
+                .targets(db, data, payload)
+                .map_or(true, |targets| !targets.is_empty())
+    }
     pub(super) fn form(
         &self,
         db: &SqliteDb,

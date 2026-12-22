@@ -1,8 +1,12 @@
 //! A paired browser uses the same commands as the desktop renderer. Only
 //! explicit local grants reach this channel. Neither device credentials nor
 //! limited outline sharing confer workspace access.
-mod live;
-use super::{browser, connected, dispatch, members, origin, post, Result, Scope, Session, Value};
+pub(super) mod live;
+use super::{
+    browser, clock, connected, dispatch, members, origin,
+    pace::{self, Channel},
+    post, Result, Scope, Session, Value,
+};
 use crate::commands::{self, AppState};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use chrono::Utc;
@@ -16,7 +20,7 @@ use serde_json::json;
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager};
 use tokio::sync::{mpsc, Mutex};
@@ -43,10 +47,10 @@ pub(super) fn grant(data: &State) -> Option<(&str, bool)> {
 }
 
 #[derive(Clone, PartialEq)]
-struct Access {
+pub(super) struct Access {
     device: String,
     browser: String,
-    grant: String,
+    pub(super) grant: String,
     full: bool,
     multi: bool,
     answer: Option<String>,
@@ -99,7 +103,7 @@ impl Access {
             digest(&(&self.grant, id))
         }
     }
-    fn check(&self, session: &Session) -> Result<()> {
+    pub(super) fn check(&self, session: &Session) -> Result<()> {
         let root = Self::current(session).ok_or(LOCKED)?;
         let expected = if self.answer.is_some() {
             root.channel(session, Some(&self.browser))
@@ -242,10 +246,18 @@ fn authorize(access: &Access, request: &Request, now: i64) -> Result<&'static st
         "read" | "live" | "limited" => 90_000,
         _ => 7 * DAY,
     };
-    if request.expires <= now || request.expires > now + ttl + 30_000 {
-        return Err("Expired. Refresh before trying again.".into());
+    let valid = |now: i64| request.expires > now && request.expires <= now + ttl + 30_000;
+    if valid(now) {
+        return Ok(kind);
     }
-    Ok(kind)
+    let ahead = clock::ahead();
+    Err(if ahead != 0 && valid(now - ahead) {
+        format!("The clock on the paired computer is {}. Turn on automatic date and time there, then try again.", clock::describe(ahead))
+    } else if request.expires > now - ahead {
+        "The clock on this device is ahead of the paired computer. Turn on automatic date and time here, then try again.".into()
+    } else {
+        "Expired. Refresh before trying again. If this keeps happening, check the date and time on both devices.".into()
+    })
 }
 
 // Compare only the edited record. Two pending edits to unrelated workflows
@@ -332,6 +344,12 @@ fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>)
         None => base == &current,
     })
 }
+/// The workflow that a schedule starts.
+fn scheduled(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<String> {
+    let id = args["id"].as_str().ok_or(INVALID)?;
+    let schedule = db.get_schedule(id).map_err(|_| CONFLICT)?;
+    Ok(schedule.ok_or(CONFLICT)?.workflow_id)
+}
 fn empty_channel() -> tauri::ipc::Channel<&'static str> {
     tauri::ipc::Channel::new(|_| Ok(()))
 }
@@ -357,7 +375,19 @@ async fn execute(
     let read = cmd == "run_form" || kind == "read";
     if cmd == "run_workflow" {
         let workflow = request.args["workflowId"].as_str().ok_or(INVALID)?;
-        state.connector.before_start(&state.db, workflow).await?;
+        state
+            .connector
+            .before_remote_start(&state.db, workflow)
+            .await?;
+    } else if cmd == "fire_schedule_now" {
+        let workflow = scheduled(&state.db, &request.args)?;
+        state
+            .connector
+            .before_remote_start(&state.db, &workflow)
+            .await?;
+        if scheduled(&state.db, &request.args)? != workflow {
+            return Err(CONFLICT.into());
+        }
     } else if cmd == "start_form" {
         let workflow = {
             let session = state.connector.inner.lock().await;
@@ -371,7 +401,7 @@ async fn execute(
         };
         state
             .connector
-            .before_start(&state.db, &workflow.id)
+            .before_remote_start(&state.db, &workflow.id)
             .await?;
     }
     let mut session = state.connector.inner.lock().await;
@@ -496,9 +526,14 @@ async fn execute(
     Ok(json!({"value":result,"revision":revision}))
 }
 
-async fn enroll(state: &AppState, access: &Access, requests: Vec<members::Request>) -> Result<()> {
+/// Returns whether a browser was added.
+async fn enroll(
+    state: &AppState,
+    access: &Access,
+    requests: Vec<members::Request>,
+) -> Result<bool> {
     if !access.multi || requests.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let _lock = state.connector.enrollment.lock().await;
     let mut roster = {
@@ -534,7 +569,7 @@ async fn enroll(state: &AppState, access: &Access, requests: Vec<members::Reques
             });
         }
     }
-    Ok(())
+    Ok(added)
 }
 
 // Use a separate poll from outline sync. A run's before_start may itself
@@ -551,7 +586,8 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
     let mut current = None;
     let mut active: HashMap<String, String> = HashMap::new();
     let mut replies = vec![];
-    let mut warm = 0;
+    let mut pace = pace::Mail::new(Instant::now());
+    let mut channel = Channel::Closed;
     let mut single_reply = false;
     let mut enrollment: Option<tokio::task::JoinHandle<()>> = None;
     let mut sent_roster: Option<Arc<members::Roster>> = None;
@@ -562,7 +598,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             active.clear();
             sent_roster = None;
             replies.clear();
-            warm = 0;
+            pace = pace::Mail::new(Instant::now());
         }
         let Some(access) = access else {
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -652,8 +688,19 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
         if let Ok(mail) = result {
             // An interrupted relay update may have lost a public answer.
             // Republish known answers and tombstones without re-keying.
-            sent_roster = roster.filter(|r| !mail.requests.iter().any(|req| r.knows(req)));
+            let lost_answer = roster
+                .as_ref()
+                .is_some_and(|r| mail.requests.iter().any(|req| r.knows(req)));
+            sent_roster = roster.clone().filter(|_| !lost_answer);
             single_reply = false;
+            if lost_answer {
+                pace.failed(false);
+            } else {
+                pace.succeeded();
+            }
+            if count > 0 {
+                pace.activity(Instant::now());
+            }
             for reply in replies.drain(..count) {
                 if reply["progress"] == true {
                     continue;
@@ -663,7 +710,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 }
             }
             if !mail.messages.is_empty() {
-                warm = 60
+                pace.request(Instant::now());
             }
             for message in mail.messages {
                 let Some(access) = access.channel(
@@ -709,6 +756,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             // A prompt while saving a new key must not block the other
             // browsers' replies or make their live commands miss a deadline.
             if !mail.requests.is_empty()
+                && !state.connector.inner.lock().await.declined
                 && enrollment
                     .as_ref()
                     .map_or(true, tokio::task::JoinHandle::is_finished)
@@ -718,21 +766,41 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 let signal = signal.clone();
                 enrollment = Some(tokio::spawn(async move {
                     let state = app.state::<AppState>();
-                    if enroll(&state, &access, mail.requests).await.is_err() {
+                    let added = enroll(&state, &access, mail.requests).await;
+                    // Nothing to publish: a request this computer declines stays
+                    // at the relay until it expires. Do not ask for it again now.
+                    if added == Ok(false) {
+                        return;
+                    }
+                    if let Err(error) = added {
+                        let declined = error == super::DECLINED;
                         {
                             let mut session = state.connector.inner.lock().await;
                             if access.check(&session).is_err() {
                                 return;
                             }
-                            session.issue = Some("Cannot add a browser. Unlock your credential store. Retrying in 30 seconds.".into());
+                            session.declined |= declined;
+                            session.issue = Some(if declined {
+                                error
+                            } else {
+                                "Cannot add a browser. Unlock your credential store. Retrying in 30 seconds.".into()
+                            });
                         }
-                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        if declined {
+                            // Each retry would open the prompt again. Wait for
+                            // Sync now or Reconnect.
+                            while state.connector.inner.lock().await.declined {
+                                tokio::time::sleep(Duration::from_secs(1)).await;
+                            }
+                        } else {
+                            tokio::time::sleep(Duration::from_secs(30)).await;
+                        }
                     }
                     let _ = signal.try_send(());
                 }));
             }
         } else {
-            warm = 0;
+            pace.failed(result.as_ref().is_err_and(|e| e == super::LIMITED));
             // Split an over-quota batch before replacing the rejected file
             // with a small encrypted receipt. Network outages keep replies.
             if result.as_ref().is_err_and(|e| e == super::TOO_LARGE) {
@@ -755,30 +823,56 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 }
             }
         }
-        let streaming =
-            access.multi && state.connector.inner.lock().await.live.as_ref() == Some(&access.grant);
-        let delay = if streaming && active.is_empty() && replies.is_empty() {
-            warm = 0;
-            18000 + u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 10
-        } else if warm > 0 {
-            warm -= 1;
-            250
-        } else {
-            2000
-        };
-        tokio::select! {
-            Some(())=wake.recv()=>{},
-            Some((grant,item))=rx.recv()=>if grant==access.grant{replies.push(item);tokio::time::sleep(Duration::from_millis(25)).await;},
-            _=tokio::time::sleep(Duration::from_millis(delay))=>{},
-            // A pause or a desktop revocation must also interrupt the idle poll.
-            _=async {
-                loop {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                    let session=state.connector.inner.lock().await;
-                    if Access::current(&session)!=current || session.roster.as_ref().is_some_and(|r|
-                        !sent_roster.as_ref().is_some_and(|s|Arc::ptr_eq(s,r))) {break;}
+        let now = Instant::now();
+        let current_channel = state.connector.inner.lock().await.channel();
+        if channel != current_channel {
+            channel = current_channel;
+            pace.channel_changed(now, channel);
+        }
+        let busy = !active.is_empty() || !replies.is_empty();
+        let delay = pace.delay(now, channel, busy, pace::random());
+        let started = tokio::time::Instant::now();
+        let hold = started + pace.hold();
+        let mut answered = false;
+        // A pause or a desktop revocation must also interrupt the idle poll.
+        // Compare with this round's list: a failed upload waits its turn.
+        let changed = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                let session = state.connector.inner.lock().await;
+                if Access::current(&session) != current
+                    || session
+                        .roster
+                        .as_ref()
+                        .is_some_and(|r| !roster.as_ref().is_some_and(|s| Arc::ptr_eq(s, r)))
+                {
+                    break;
                 }
-            },if streaming=>{}
+            }
+        };
+        tokio::pin!(changed);
+        loop {
+            let held = tokio::time::Instant::now() < hold;
+            tokio::select! {
+                Some(()) = wake.recv(), if !held => break,
+                () = tokio::time::sleep_until(hold), if held => {
+                    if answered {
+                        break;
+                    }
+                }
+                Some((grant, item)) = rx.recv() => {
+                    if grant == access.grant {
+                        replies.push(item);
+                        answered = true;
+                    }
+                    if !held {
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                        break;
+                    }
+                }
+                () = tokio::time::sleep_until(started + delay) => break,
+                () = &mut changed => break,
+            }
         }
     }
 }
@@ -846,6 +940,41 @@ mod tests {
         assert!(authorize(&fixture(true), &request, 101).is_err());
         request.expires = DAY;
         assert!(authorize(&fixture(true), &request, 90).is_err());
+    }
+
+    #[test]
+    fn an_expired_request_names_the_clock_that_is_wrong() {
+        let now = 1_800_000_000_000;
+        let refusal = |expires: i64| {
+            let request = Request {
+                cmd: "approve_run".into(),
+                args: json!({}),
+                expires,
+                base: None,
+                after: None,
+            };
+            authorize(&fixture(true), &request, now).unwrap_err()
+        };
+        // Both clocks agree with the relay, or its time is unknown.
+        let expired = refusal(now - 1);
+        assert!(expired.starts_with("Expired."), "{expired}");
+        assert!(expired.contains("both devices"), "{expired}");
+        let browser = refusal(now + 600_000);
+        assert!(browser.contains("this device is ahead"), "{browser}");
+        // This computer is five minutes ahead, or ten behind.
+        clock::set(300_000);
+        let computer = refusal(now - 300_000 + 90_000);
+        assert!(
+            computer.contains("paired computer is about 5 minutes ahead"),
+            "{computer}"
+        );
+        assert!(refusal(now - 300_001).starts_with("Expired."));
+        clock::set(-600_000);
+        let computer = refusal(now + 600_000 + 90_000);
+        assert!(
+            computer.contains("paired computer is about 10 minutes behind"),
+            "{computer}"
+        );
     }
     #[test]
     fn binds_message_direction_computer_browser_and_grant() {

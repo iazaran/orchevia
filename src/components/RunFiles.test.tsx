@@ -615,3 +615,50 @@ it('bounds concurrent thumbnail reads and cancels the queue on navigation', asyn
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it('previews a PDF from a blob the content policy allows, and releases it', async () => {
+  const { runId } = await runWritingFiles('Write report.pdf.');
+  const backend = getBackend();
+  const run = await backend.getRun(runId);
+  if (run === null) throw new Error('run missing');
+  vi.spyOn(backend, 'readRunFile').mockResolvedValue({
+    path: '/runs/report.pdf',
+    kind: 'pdf',
+    mime: 'application/pdf',
+    size: 8,
+    base64: btoa('%PDF-1.7'),
+    truncated: false,
+  });
+  // jsdom has no blob URLs.
+  const created: Blob[] = [];
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    Object.assign(class extends URL {}, {
+      createObjectURL: (blob: Blob) => {
+        created.push(blob);
+        return 'blob:orchevia/' + String(created.length);
+      },
+      revokeObjectURL: revoke,
+    }),
+  );
+  try {
+    render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Preview report.pdf' }));
+    const dialog = await screen.findByRole('dialog', { name: 'File report.pdf' });
+    await waitFor(() => {
+      expect(dialog.querySelector('object')).not.toBeNull();
+    });
+    const shown = dialog.querySelector('object');
+    expect(shown).toHaveAttribute('type', 'application/pdf');
+    expect(shown?.getAttribute('data')).toMatch(/^blob:/);
+    const blob = created.at(-1);
+    expect(blob?.type).toBe('application/pdf');
+    expect(blob?.size).toBe(8);
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(revoke).toHaveBeenCalledTimes(created.length);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

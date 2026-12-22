@@ -54,8 +54,14 @@ pub(super) async fn dispatch(
                 remote: true,
             };
             encode(
-                commands::save_change(state, arg!("workflow"), arg!("expectedUpdatedAt"), change)
-                    .await?,
+                commands::save_change(
+                    state,
+                    arg!("workflow"),
+                    arg!("expectedUpdatedAt"),
+                    arg!("copyOf"),
+                    change,
+                )
+                .await?,
             )
         }
         // Whoever may read a workflow in full may read its earlier versions.

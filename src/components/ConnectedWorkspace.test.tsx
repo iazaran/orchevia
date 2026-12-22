@@ -163,11 +163,55 @@ it('flags stale browser progress and clears the warning after a successful sync'
   expect(connection).toHaveTextContent('Sync delayed');
   expect(row).toHaveTextContent('Progress delayed');
   expect(progress).toHaveTextContent('older run status');
+  // An unchanged computer does not need to send anything for minutes.
+  const quiet = {
+    ...view,
+    upToDateAt: Date.now() - 1_000,
+    workspace: { ...view.workspace, lastSync: Date.now() - 500_000 },
+  };
+  action.mockResolvedValue(quiet);
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(connection).toHaveTextContent('Connected');
+  expect(row).toHaveTextContent('Progress on');
+  action.mockResolvedValue({ ...quiet, upToDateAt: Date.now() - 60_000 });
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(connection).toHaveTextContent('Sync delayed');
   action.mockResolvedValue(view);
   await user.click(screen.getByRole('button', { name: 'Sync now' }));
   expect(connection).toHaveTextContent('Connected');
   expect(row).toHaveTextContent('Progress on');
   expect(progress).toHaveTextContent('about every 5 seconds');
+});
+
+it('waits for Reconnect after the credential prompt was closed', async () => {
+  const backend = await pairedWorkspace();
+  const act = backend.workspaceAction.bind(backend);
+  const view = {
+    ...(await act({ type: 'status' })),
+    endpoint: 'https://workspace.example.test',
+  };
+  let current: typeof view = {
+    ...view,
+    connected: false,
+    credentialsDeclined: true,
+    issue: 'Your OS credential store stayed locked because its prompt was closed.',
+  };
+  const action = vi.spyOn(backend, 'workspaceAction').mockImplementation((request) => {
+    if (request.type === 'resume') current = view;
+    return Promise.resolve(current);
+  });
+  const user = userEvent.setup();
+  render(<ConnectedWorkspace />);
+  const progress = await screen.findByRole('status', { name: 'Run progress' });
+  expect(progress).toHaveTextContent('Choose Reconnect');
+  expect(progress).not.toHaveTextContent('Reconnecting automatically');
+  expect(screen.getByText(/its prompt was closed/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Reconnect' }));
+  expect(action).toHaveBeenCalledWith({ type: 'resume' });
+  expect(action).not.toHaveBeenCalledWith(expect.objectContaining({ unlock: true }));
+  expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(action).toHaveBeenCalledWith({ type: 'sync', unlock: true });
 });
 
 it('only offers review for a changed online version of the same shared draft', async () => {

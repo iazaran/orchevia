@@ -352,7 +352,8 @@ Saved label. A failed save shows an error and keeps the **Retry save** action.
 If the workflow was also saved in another window, on another computer or in a
 browser, your edits stay on screen and are not saved over the newer version.
 Choose **Use newer version** to drop them, or **Keep mine as a copy** to save them
-as a separate workflow.
+as a separate workflow. The same choice appears when a workflow changed while you
+edited its JSON.
 
 Notifications float above the canvas and dialogs without moving content. Ordinary
 information and success messages fade out after five seconds. Warnings and errors
