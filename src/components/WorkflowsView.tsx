@@ -23,6 +23,7 @@ import {
   roleProfileLabel,
   profilesForRole,
   profileInstalled,
+  profileToolId,
   profileOptionLabel,
   roleLabel,
   type AgentProfile,
@@ -61,9 +62,12 @@ import {
 import {
   createAgentDemoWorkflow,
   createCommitPrWorkflow,
+  copyName,
   createEmptyWorkflow,
   createReviewLoopDemoWorkflow,
   createReviewWorkflow,
+  newId,
+  sameContent,
   SETUP_ISSUE_CODES,
   validateWorkflowLocal,
   type ValidationIssue,
@@ -87,6 +91,11 @@ import { JsonEditor, JsonView } from './JsonEditor';
 import { WorkflowTransfer } from './WorkflowTransfer';
 import { MenuButton, type MenuItem } from './Menu';
 import { offerMissingHelpers } from './MissingHelpers';
+import { Icon } from './Icon';
+import { WorkflowHistory } from './WorkflowHistory';
+import { isTextField, undoShortcutFor } from '../lib/shortcuts';
+import { formatRelative, formatTime } from '../lib/time';
+import type { WorkflowVersionContent } from '../lib/workflow-history';
 
 function explainGenerationError(raw: string): string {
   if (raw.includes('Ticket nodes need a ticketKey')) {
@@ -268,6 +277,12 @@ export function WorkflowsView(): React.JSX.Element {
   const overlayRun = useAppStore((s) => s.runs.find((run) => run.id === s.overlayRunId));
   const overlayWorkflow = useAppStore((s) => s.overlayWorkflow);
   const selectedNodeId = useAppStore((s) => s.selectedNodeId);
+  const selectedEdgeId = useAppStore((s) => s.selectedEdgeId);
+  const undoSteps = useAppStore((s) =>
+    s.activeWorkflowId === null ? undefined : s.undoSteps[s.activeWorkflowId],
+  );
+  const undoWorkflow = useAppStore((s) => s.undoWorkflow);
+  const redoWorkflow = useAppStore((s) => s.redoWorkflow);
   const refreshRunOverlay = useAppStore((s) => s.refreshRunOverlay);
   const overlayResults = useAppStore((s) => s.overlayResults);
   const showRunOverlay = useAppStore((s) => s.showRunOverlay);
@@ -346,7 +361,11 @@ export function WorkflowsView(): React.JSX.Element {
   const drafterAdapter =
     drafter.kind === 'new' ? drafter.adapter : drafterProfile?.adapter;
   // Before the first check ends, no tool is known to be installed or missing.
-  const waitingForTools = drafter.kind === 'new' && tools.length === 0 && !toolsChecked;
+  const waitingForTools =
+    tools.length === 0 &&
+    !toolsChecked &&
+    (drafter.kind === 'new' ||
+      (drafterProfile !== undefined && profileToolId(drafterProfile) !== null));
   const missingDrafter =
     drafter.kind === 'new'
       ? tools.some((t) => t.id === drafter.adapter && !t.installed)
@@ -617,31 +636,27 @@ export function WorkflowsView(): React.JSX.Element {
 
   const openJsonEditor = (): void => {
     if (active === null) return;
-    const { id } = active;
+    const session = ++jsonSession.current;
+    setJsonBase(active.definition);
+    setJsonRevision(active.updatedAt);
     setJsonError(null);
     setJsonEdited(false);
     setJsonModal(true);
     setJsonBusy(true);
     void (async () => {
-      // Edits that are still being saved belong to this version. Anything
-      // saved after them, while the editor is open, comes from elsewhere.
-      if (activeSaveState?.status === 'saving')
-        await saveActiveWorkflow().catch(() => undefined);
-      const opened = useAppStore.getState().workflows.find((w) => w.id === id) ?? active;
-      setJsonBase(opened.definition);
-      setJsonRevision(opened.updatedAt);
       try {
-        const session = await getBackend().encodeWorkflowDocument(opened.definition);
-        setJsonText(session.json);
-        setJsonIds(session.nodeIds);
+        const encoded = await getBackend().encodeWorkflowDocument(active.definition);
+        if (jsonSession.current !== session) return;
+        setJsonText(encoded.json);
+        setJsonIds(encoded.nodeIds);
         setJsonMode('simple');
       } catch (err) {
+        if (jsonSession.current !== session) return;
         setJsonMode('raw');
-        setJsonText(JSON.stringify(opened.definition, null, 2));
+        setJsonText(JSON.stringify(active.definition, null, 2));
         setJsonError(errorMessage(err));
-      } finally {
-        setJsonBusy(false);
       }
+      setJsonBusy(false);
     })();
   };
   /** Close the JSON editor, asking first when it holds edits not saved. */
@@ -660,31 +675,42 @@ export function WorkflowsView(): React.JSX.Element {
     });
   };
   const switchJsonMode = (mode: 'simple' | 'raw'): void => {
+    const session = jsonSession.current;
     setJsonBusy(true);
-    void getBackend()
-      .decodeWorkflowDocument(jsonText, jsonBase ?? undefined, jsonIds)
-      .then(async (wf) => {
+    void (async () => {
+      try {
+        const backend = getBackend();
+        const wf = await backend.decodeWorkflowDocument(
+          jsonText,
+          jsonBase ?? undefined,
+          jsonIds,
+        );
+        const encoded = mode === 'raw' ? null : await backend.encodeWorkflowDocument(wf);
+        if (jsonSession.current !== session) return;
         setJsonBase(wf);
-        if (mode === 'raw') setJsonText(JSON.stringify(wf, null, 2));
-        else {
-          const session = await getBackend().encodeWorkflowDocument(wf);
-          setJsonText(session.json);
-          setJsonIds(session.nodeIds);
-        }
+        setJsonText(encoded?.json ?? JSON.stringify(wf, null, 2));
+        if (encoded) setJsonIds(encoded.nodeIds);
         setJsonMode(mode);
         setJsonError(null);
-      })
-      .catch((err: unknown) => setJsonError(errorMessage(err)))
-      .finally(() => setJsonBusy(false));
+      } catch (err) {
+        if (jsonSession.current !== session) return;
+        setJsonError(errorMessage(err));
+      }
+      setJsonBusy(false);
+    })();
   };
   const saveJsonEditor = (): void => {
+    const session = jsonSession.current;
+    const id = jsonBase?.id;
+    let parsed: Workflow | undefined;
+    setJsonBusy(true);
     void (async () => {
       try {
         const backend = getBackend();
         // Decode first: a document that cannot save must not leave new
         // helpers behind. Missing helpers fall back to roles, so this works
         // without them; decode again once they exist to use them.
-        let parsed = await backend.decodeWorkflowDocument(
+        parsed = await backend.decodeWorkflowDocument(
           jsonText,
           jsonBase ?? undefined,
           jsonIds,
@@ -706,7 +732,7 @@ export function WorkflowsView(): React.JSX.Element {
           });
           if (!ok) return;
         }
-        const stored = await saveActiveWorkflow(parsed, jsonRevision);
+        const stored = await saveActiveWorkflow(parsed, jsonRevision, 'json');
         if (!stored)
           throw new Error(
             'Workflow is no longer editable. Close JSON and select a saved workflow.',
@@ -714,7 +740,7 @@ export function WorkflowsView(): React.JSX.Element {
         await refreshWorkflows();
         selectWorkflow(stored.id);
         setValidation(issues);
-        setJsonModal(false);
+        if (jsonSession.current === session) setJsonModal(false);
         const made =
           helpers.length === 0
             ? ''
@@ -726,11 +752,16 @@ export function WorkflowsView(): React.JSX.Element {
           issues.length === 0 ? 'info' : 'warn',
         );
       } catch (err) {
-        const { workflowSaveStates } = useAppStore.getState();
-        // The edits are kept as the draft. The page asks what to do with them.
-        if (jsonBase !== null && workflowSaveStates[jsonBase.id]?.conflict)
+        if (jsonSession.current !== session) return;
+        const { workflows, workflowSaveStates } = useAppStore.getState();
+        // Once these edits are the draft, the page asks what to do with them.
+        // Before that, only this editor has them.
+        const kept = workflows.some((w) => w.id === id && w.definition === parsed);
+        if (kept && id !== undefined && workflowSaveStates[id]?.conflict)
           setJsonModal(false);
         else setJsonError(errorMessage(err));
+      } finally {
+        if (jsonSession.current === session) setJsonBusy(false);
       }
     })();
   };
@@ -851,7 +882,13 @@ export function WorkflowsView(): React.JSX.Element {
     setStarting(true);
     try {
       const saveStatus = useAppStore.getState().workflowSaveStates[active.id]?.status;
-      if (saveStatus === 'saving' || saveStatus === 'error') await saveActiveWorkflow();
+      const saved =
+        saveStatus === 'saving' || saveStatus === 'error'
+          ? await saveActiveWorkflow()
+          : undefined;
+      // An undo while the start is being prepared must not change what runs.
+      const version =
+        saved ?? useAppStore.getState().workflows.find((w) => w.id === active.id);
       if (!active.definition.inputs?.length && startMode === null) {
         const blocking = (await getBackend().validateWorkflow(active.definition)).filter(
           (issue) => issue.severity === 'error',
@@ -859,7 +896,12 @@ export function WorkflowsView(): React.JSX.Element {
         if (blocking.length > 0)
           throw new Error(blocking.map((issue) => issue.message).join(' '));
       }
-      const { runId } = await getBackend().runWorkflow(active.id, inputs, options);
+      const { runId } = await getBackend().runWorkflow(
+        active.id,
+        inputs,
+        options,
+        version?.updatedAt,
+      );
       await refreshRuns();
       await selectRun(runId);
       setView('runs');
@@ -1228,7 +1270,7 @@ export function WorkflowsView(): React.JSX.Element {
         const stored =
           assistanceBase === null
             ? await backend.saveWorkflow(workflow)
-            : await saveActiveWorkflow(workflow);
+            : await saveActiveWorkflow(workflow, undefined, 'refine');
         if (!stored) throw new Error('The workflow is no longer editable.');
         committed = true;
         if (created.length > 0) await refreshProfiles();
@@ -1305,6 +1347,8 @@ export function WorkflowsView(): React.JSX.Element {
   const [jsonMode, setJsonMode] = useState<'simple' | 'raw'>('simple');
   const [jsonBase, setJsonBase] = useState<Workflow | null>(null);
   const [jsonRevision, setJsonRevision] = useState('');
+  // Counts the openings. An answer for an earlier one changes nothing.
+  const jsonSession = useRef(0);
   const [jsonIds, setJsonIds] = useState<Record<string, string>>({});
   const [jsonBusy, setJsonBusy] = useState(false);
   const [jsonModal, setJsonModal] = useState(false);
@@ -1481,12 +1525,27 @@ export function WorkflowsView(): React.JSX.Element {
   const [compact, setCompact] = useState(media?.matches ?? false);
   const [picking, setPicking] = useState(false);
   const workflowKey = overlayRunId ?? active?.id;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  /** An earlier version on the canvas, and the current one it was opened over. */
+  const [version, setVersion] = useState<{
+    content: WorkflowVersionContent;
+    base: StoredWorkflow;
+  } | null>(null);
   const [panel, setPanel] = useState<WorkflowPanel>('graph');
   const [panelKey, setPanelKey] = useState(workflowKey);
   if (panelKey !== workflowKey) {
     setPanelKey(workflowKey);
     setPanel('graph');
+    setHistoryOpen(false);
+    setVersion(null);
   }
+  // Selecting a step to edit it brings its settings back.
+  if (
+    historyOpen &&
+    version === null &&
+    (selectedNodeId !== null || selectedEdgeId !== null)
+  )
+    setHistoryOpen(false);
   const panelSwitch = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!media) return;
@@ -1498,7 +1557,7 @@ export function WorkflowsView(): React.JSX.Element {
     media.addEventListener('change', change);
     return () => media.removeEventListener('change', change);
   }, [media]);
-  const current = overlayWorkflow ?? active?.definition;
+  const current = overlayWorkflow ?? version?.content.definition ?? active?.definition;
   const showPanel = (next: WorkflowPanel): void => {
     setPanel(next);
     requestAnimationFrame(() =>
@@ -1633,8 +1692,90 @@ export function WorkflowsView(): React.JSX.Element {
     },
   ];
 
+  const openHistory = (): void => {
+    // The last edits are part of the current version before others are opened.
+    if (activeSaveState?.status === 'saving')
+      void saveActiveWorkflow().catch(() => undefined);
+    selectNode(null);
+    setHistoryOpen(true);
+    if (compact) showPanel('details');
+  };
+  const viewVersion = (content: WorkflowVersionContent | null): void => {
+    selectNode(null);
+    setVersion(content === null || active === null ? null : { content, base: active });
+  };
+  const restoreVersion = (): void => {
+    if (active === null || version === null) return;
+    const { content, base } = version;
+    // The same content with a newer time is only this editor's own save.
+    const from = sameContent(active.definition, base.definition)
+      ? active.updatedAt
+      : base.updatedAt;
+    viewVersion(null);
+    void saveActiveWorkflow({ ...content.definition, id: active.id }, from, 'restore')
+      .then((stored) =>
+        stored
+          ? setRunMessage(
+              `Restored the version from ${formatRelative(content.savedAt)}. Choose Undo to go back.`,
+              'info',
+            )
+          : setRunMessage('This workflow cannot be changed right now.', 'error'),
+      )
+      // The store has shown why, and kept the restored version as the draft.
+      .catch(() => undefined);
+  };
+  const copyVersion = async (): Promise<void> => {
+    if (active === null || version === null) return;
+    const { definition } = version.content;
+    try {
+      const stored = await getBackend().saveWorkflow(
+        { ...definition, id: newId('wf'), name: copyName(definition.name) },
+        undefined,
+        active.id,
+      );
+      await refreshWorkflows();
+      selectWorkflow(stored.id);
+      setRunMessage(`Saved the earlier version as '${stored.name}'.`, 'info');
+    } catch (err) {
+      setRunMessage(errorMessage(err), 'error');
+    }
+  };
+  const editing = active !== null && overlayRunId === null && version === null;
+  const canUndo = editing && (undoSteps?.past.length ?? 0) > 0;
+  const canRedo = editing && (undoSteps?.future.length ?? 0) > 0;
+  const mac = /mac/i.test(navigator.platform);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      // A text field undoes its own typing.
+      if (event.defaultPrevented || isTextField(event.target)) return;
+      const action = undoShortcutFor(event, mac);
+      if (action === null || document.querySelector('[aria-modal="true"]') !== null)
+        return;
+      // Otherwise the browser undoes typing in a field that was left before.
+      event.preventDefault();
+      if (!editing) return;
+      if (action === 'undo') undoWorkflow();
+      else redoWorkflow();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [editing, mac, redoWorkflow, undoWorkflow]);
   const compactActions: MenuItem[] = compact
     ? [
+        {
+          id: 'undo',
+          label: 'Undo',
+          icon: 'undo',
+          disabled: !canUndo,
+          onSelect: undoWorkflow,
+        },
+        {
+          id: 'redo',
+          label: 'Redo',
+          icon: 'redo',
+          disabled: !canRedo,
+          onSelect: redoWorkflow,
+        },
         {
           id: 'dry',
           label: 'Dry run',
@@ -1687,7 +1828,7 @@ export function WorkflowsView(): React.JSX.Element {
         <fieldset
           className="topbar-actions"
           style={{ border: 0, margin: 0, marginLeft: 'auto', padding: 0, minWidth: 0 }}
-          disabled={overlayRunId !== null}
+          disabled={overlayRunId !== null || version !== null}
         >
           <div className="btn-group" role="group" aria-label="Create">
             {!compact && (
@@ -1745,6 +1886,24 @@ export function WorkflowsView(): React.JSX.Element {
           {!compact && (
             <div className="btn-group" role="group" aria-label="Edit">
               <button
+                className="btn btn-icon"
+                aria-label="Undo"
+                title={`Undo the last change (${mac ? '⌘Z' : 'Ctrl+Z'})`}
+                disabled={!canUndo}
+                onClick={undoWorkflow}
+              >
+                <Icon name="undo" />
+              </button>
+              <button
+                className="btn btn-icon"
+                aria-label="Redo"
+                title={`Redo (${mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'})`}
+                disabled={!canRedo}
+                onClick={redoWorkflow}
+              >
+                <Icon name="redo" />
+              </button>
+              <button
                 className="btn"
                 disabled={active === null}
                 title="Preview changes to this workflow using your local AI"
@@ -1790,6 +1949,14 @@ export function WorkflowsView(): React.JSX.Element {
                 label: 'Run options…',
                 disabled: active === null || starting,
                 onSelect: () => openStartForm('live'),
+              },
+              {
+                id: 'history',
+                label: 'History',
+                icon: 'history',
+                title: 'See, restore or copy earlier versions of this workflow',
+                disabled: active === null,
+                onSelect: openHistory,
               },
               {
                 id: 'samples',
@@ -1939,6 +2106,20 @@ export function WorkflowsView(): React.JSX.Element {
               }}
             >
               Edit saved workflow
+            </button>
+          </Notice>
+        </div>
+      )}
+      {version !== null && (
+        <div style={{ padding: '12px 20px 0' }}>
+          <Notice inline>
+            Read-only:{' '}
+            <span title={formatTime(version.content.savedAt)}>
+              the version from {formatRelative(version.content.savedAt)}
+            </span>
+            .{' '}
+            <button className="btn btn-ghost" onClick={() => viewVersion(null)}>
+              Back to editing
             </button>
           </Notice>
         </div>
@@ -2729,6 +2910,13 @@ export function WorkflowsView(): React.JSX.Element {
             readOnly
             {...canvasProps}
           />
+        ) : version !== null ? (
+          <WorkflowCanvas
+            key={`version-${String(version.content.id)}`}
+            workflow={version.content.definition}
+            readOnly
+            {...canvasProps}
+          />
         ) : active !== null ? (
           <WorkflowCanvas key={active.id} workflow={active.definition} {...canvasProps} />
         ) : (
@@ -2780,6 +2968,20 @@ export function WorkflowsView(): React.JSX.Element {
               </>
             )}
           </aside>
+        ) : historyOpen && active !== null ? (
+          <WorkflowHistory
+            workflow={active}
+            viewed={version?.content ?? null}
+            selectedNodeId={selectedNodeId}
+            conflict={activeSaveState?.conflict === true}
+            onView={viewVersion}
+            onRestore={restoreVersion}
+            onCopy={copyVersion}
+            onClose={() => {
+              viewVersion(null);
+              setHistoryOpen(false);
+            }}
+          />
         ) : (
           <NodeInspector />
         )}

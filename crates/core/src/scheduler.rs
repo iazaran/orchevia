@@ -1,4 +1,5 @@
-//! Background evaluation: schedules + GitHub watchers (Milestone 5).
+//! Background evaluation: schedules + watchers (Milestone 5). What the newer
+//! watcher kinds do is in `watch_poll.rs`.
 //!
 //! The runner is deliberately thin: pure decision functions (tested with
 //! fake clocks and fixture PRs) plus a small async driver that claims due
@@ -125,9 +126,7 @@ pub fn next_wait_for(
             .filter(|watcher| watcher.enabled)
             .map(|watcher| match watcher.last_checked_at {
                 None => now,
-                Some(last) => {
-                    last + chrono::Duration::seconds(watcher.check_interval_secs.max(300) as i64)
-                }
+                Some(last) => last + chrono::Duration::seconds(watcher.interval_secs() as i64),
             });
     let wait_secs = schedule_due
         .chain(watcher_due)
@@ -417,7 +416,12 @@ impl Scheduler {
             let before = schedule.clone();
             // A slot held back before Orchevia quit or the computer slept is
             // a missed slot now: the policy decides, not its old place.
-            if !window.continuous {
+            // A used-up budget can hold a slot for weeks, so that one stays.
+            let held = schedule
+                .last_status
+                .as_deref()
+                .is_some_and(|status| status.ends_with(crate::budget::HELD));
+            if !window.continuous && !held {
                 schedule.deferred_slot = None;
             }
             let (decision, next) =
@@ -452,6 +456,20 @@ impl Scheduler {
                     };
                     if *budget == 0 {
                         defer(&mut schedule, "run limit reached");
+                        self.record_schedule(&before, &schedule, false);
+                        continue;
+                    }
+                    if crate::budget::holds(&self.db, &schedule.workflow_id, now) {
+                        // The Inbox has said so once for all of them. A single
+                        // date keeps its place, a repeating one moves on.
+                        if next.is_none() {
+                            defer(&mut schedule, crate::budget::HELD);
+                        } else {
+                            schedule.next_run_at = next;
+                            schedule.deferred_slot = None;
+                            schedule.last_status =
+                                Some(format!("blocked: {}", crate::budget::HELD));
+                        }
                         self.record_schedule(&before, &schedule, false);
                         continue;
                     }
@@ -583,14 +601,30 @@ impl Scheduler {
             // watcher-scoped settings before a poll can overwrite that field.
             let before = watcher.clone();
             let feedback_since_key = watcher_setting_key(&watcher, "feedbackSince");
-            self.remember_shas(&watcher, &HashMap::new());
-            self.remember_comments(&watcher, &[]);
+            if watcher.kind.records_first() {
+                // Just created, resumed or pointed elsewhere: what is there
+                // now is known, it is not news.
+                if watcher.last_checked_at.is_none() {
+                    let _ = self.forget_watch_state(&watcher);
+                }
+            } else {
+                self.remember_shas(&watcher, &HashMap::new());
+                self.remember_comments(&watcher, &[]);
+            }
             if watcher.kind == WatcherKind::Feedback {
                 let since = self
                     .feedback_since(&watcher)
                     .map(|since| since.to_rfc3339())
                     .unwrap_or_default();
                 let _ = self.db.set_setting(&feedback_since_key, &since);
+            }
+            if crate::budget::holds(&self.db, &watcher.workflow_id, now) {
+                // Look at nothing while it may not start: what happens now is
+                // still new to the first check after that.
+                watcher.last_checked_at = Some(now);
+                watcher.last_result = Some(format!("waiting: {}", crate::budget::HELD));
+                let _ = self.db.record_watcher_check(&before, &watcher);
+                continue;
             }
             let outcome = self.poll_watcher(starter, &watcher, now, budget).await;
             match outcome {
@@ -647,7 +681,7 @@ impl Scheduler {
         &self,
         starter: &Arc<dyn RunStarter>,
         watcher: &Watcher,
-        _now: DateTime<Utc>,
+        now: DateTime<Utc>,
         budget: &mut usize,
     ) -> Result<(WatcherAction, String), String> {
         if !watcher.enabled {
@@ -655,6 +689,9 @@ impl Scheduler {
         }
         // Invalid input or repository edits should surface before contacting GitHub.
         validate_watcher_workflow(&self.db, watcher)?;
+        if watcher.kind == WatcherKind::FolderChanged {
+            return self.poll_folder(starter, watcher, now, budget);
+        }
         let runner = crate::github::GhRunner::default();
         // Auth once for own-login filtering (bot-loop guard).
         let auth = crate::github::auth_status(&runner);
@@ -662,6 +699,12 @@ impl Scheduler {
             return Err("gh is not authenticated; run `gh auth login`.".to_string());
         }
         match watcher.kind {
+            WatcherKind::ChecksFailed => self.poll_checks(starter, watcher, &runner, budget),
+            WatcherKind::NewIssue => {
+                self.poll_issues(starter, watcher, &runner, auth.user.as_deref(), budget)
+            }
+            // Needs no GitHub: handled above.
+            WatcherKind::FolderChanged => self.poll_folder(starter, watcher, now, budget),
             WatcherKind::ReviewRequested => {
                 let prs = crate::github::list_requested_reviews(&runner, &watcher.repo_dir)?;
                 let mut known = HashMap::new();
@@ -857,7 +900,7 @@ impl Scheduler {
         }
     }
 
-    fn refresh_budget(&self, budget: &mut usize) -> Result<bool, String> {
+    pub(crate) fn refresh_budget(&self, budget: &mut usize) -> Result<bool, String> {
         let available = self
             .max_concurrent_runs
             .saturating_sub(self.db.list_active_runs().map_err(|e| e.to_string())?.len());
@@ -865,17 +908,18 @@ impl Scheduler {
         Ok(*budget > 0)
     }
 
-    fn watcher_current(&self, watcher: &Watcher) -> Result<bool, String> {
+    pub(crate) fn watcher_current(&self, watcher: &Watcher) -> Result<bool, String> {
         let current = self
             .db
             .get_watcher(&watcher.id)
             .map_err(|e| e.to_string())?;
+        // Looking at GitHub takes a while: the budget may be used up since.
         Ok(current.is_some_and(|current| {
             current.enabled && current.same_scope(watcher) && current.inputs == watcher.inputs
-        }))
+        }) && !crate::budget::holds(&self.db, &watcher.workflow_id, Utc::now()))
     }
 
-    fn start_watcher(
+    pub(crate) fn start_watcher(
         &self,
         starter: &Arc<dyn RunStarter>,
         watcher: &Watcher,
@@ -892,7 +936,11 @@ impl Scheduler {
         starter.start_workflow_run(&watcher.workflow_id, &inputs)
     }
 
-    fn overlaps(&self, workflow_id: &str, pr_number: Option<u64>) -> Result<bool, String> {
+    pub(crate) fn overlaps(
+        &self,
+        workflow_id: &str,
+        pr_number: Option<u64>,
+    ) -> Result<bool, String> {
         let runs = self.db.list_active_runs().map_err(|e| e.to_string())?;
         // A workflow working in its workspace folder takes one open run at a
         // time, whatever PR it is for: wait for it instead of failing.
@@ -922,17 +970,11 @@ impl Scheduler {
 
     /// Inbox entry, plus a desktop notification when system notifications
     /// are on and the failure preference allows it. Routine starts stay in Runs.
-    fn notify(&self, kind: &str, title: &str, body: &str, run_id: Option<&str>) {
+    pub(crate) fn notify(&self, kind: &str, title: &str, body: &str, run_id: Option<&str>) {
         let _ = self.db.push_notification(kind, title, body, run_id);
         let prefs = self.db.get_notification_prefs().unwrap_or_default();
-        let os_enabled = self
-            .db
-            .get_setting("notifications.os")
-            .ok()
-            .flatten()
-            .is_some_and(|v| v == "1");
-        if os_enabled && prefs.on_failure {
-            crate::notify::dispatch_os(title, body);
+        if prefs.on_failure {
+            crate::notify::announce(&self.db, kind, title, body, run_id);
         }
     }
 
@@ -1057,6 +1099,11 @@ pub fn validate_watcher_definition(
 ) -> Result<(), String> {
     use crate::agents::WorkingDirMode;
     use crate::workflow::NodeKind;
+    // A folder of files is not a repository: the workflow's steps work where
+    // they are set up to work.
+    if watcher.kind == WatcherKind::FolderChanged {
+        return Ok(());
+    }
     let mut roots: HashMap<String, String> = HashMap::new();
     let mut scope = |directory: &str| -> Result<String, String> {
         if let Some(root) = roots.get(directory) {
@@ -1105,9 +1152,23 @@ pub fn validate_watcher_definition(
     Ok(())
 }
 
-fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
+pub(crate) fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
     // Include the actual scope so an old in-flight check cannot consume a
     // revision in a newly edited watcher scope with the same id.
+    if watcher.kind.records_first() {
+        return format!(
+            "watcher.{}.scope.{:?}.{suffix}",
+            watcher.id,
+            (
+                watcher.kind,
+                &watcher.repo_dir,
+                &watcher.workflow_id,
+                &watcher.branch,
+                &watcher.label,
+                &watcher.pattern
+            )
+        );
+    }
     format!(
         "watcher.{}.scope.{:?}.{suffix}",
         watcher.id,
@@ -1150,12 +1211,29 @@ fn watcher_inputs(
                 &["prHeadSha"]
             }
         }
+        WatcherKind::ChecksFailed => match &watcher.branch {
+            Some(branch) => {
+                trigger.insert("branch".into(), branch.clone());
+                &["headSha", "failedCount"]
+            }
+            None => &["prNumber", "prHeadSha", "branch", "headSha", "failedCount"],
+        },
+        WatcherKind::NewIssue => &["issueNumber", "issueUrl"],
+        WatcherKind::FolderChanged if workflow_consumes_input(workflow, "filePath") => {
+            &["filePath"]
+        }
+        WatcherKind::FolderChanged => &["filePaths"],
     };
     if let Some(event) = event {
         for &key in dynamic {
             let value = event
                 .get(key)
                 .ok_or("Watcher scope changed during dispatch.")?;
+            if watcher.kind.records_first() && !crate::watch::safe_event_value(key, value) {
+                return Err(format!(
+                    "The {key} value has characters that are not safe in a workflow."
+                ));
+            }
             trigger.insert(key.into(), value.clone());
         }
     }
@@ -1170,20 +1248,26 @@ fn watcher_inputs(
 /// A declared input alone is insufficient: the workflow must consume it.
 /// Native PR operations resolve number 0; templates use input.prNumber.
 pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool {
+    workflow_consumes_input(workflow, "prNumber")
+}
+
+/// Whether a step reads `{{input.<input>}}`.
+pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, input: &str) -> bool {
     use crate::workflow::{GitHubOp, GitOp, NodeKind};
-    fn consumes(value: &serde_json::Value) -> bool {
+    fn consumes(value: &serde_json::Value, wanted: &str) -> bool {
         match value {
             serde_json::Value::String(template) => {
                 crate::prompt::render_prompt(template, &HashMap::new())
                     .1
                     .iter()
-                    .any(|name| name == "input.prNumber")
+                    .any(|name| name == wanted)
             }
-            serde_json::Value::Array(values) => values.iter().any(consumes),
-            serde_json::Value::Object(values) => values.values().any(consumes),
+            serde_json::Value::Array(values) => values.iter().any(|v| consumes(v, wanted)),
+            serde_json::Value::Object(values) => values.values().any(|v| consumes(v, wanted)),
             _ => false,
         }
     }
+    let wanted = format!("input.{input}");
     let reachable = workflow
         .nodes
         .iter()
@@ -1196,7 +1280,8 @@ pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool
         .filter(|node| reachable.contains(&node.id))
         .any(|node| {
             let config = &node.config;
-            if node.kind == NodeKind::GitHub
+            if input == "prNumber"
+                && node.kind == NodeKind::GitHub
                 && matches!(
                     config.github_op,
                     Some(
@@ -1212,10 +1297,7 @@ pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool
             let value = match node.kind {
                 NodeKind::Condition => {
                     return config.condition.as_ref().is_some_and(|condition| {
-                        condition
-                            .clauses
-                            .iter()
-                            .any(|clause| clause.left == "input.prNumber")
+                        condition.clauses.iter().any(|clause| clause.left == wanted)
                     })
                 }
                 NodeKind::Command => serde_json::to_value(&config.args),
@@ -1230,7 +1312,7 @@ pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool
                 }
                 _ => return false,
             };
-            value.is_ok_and(|value| consumes(&value))
+            value.is_ok_and(|value| consumes(&value, &wanted))
         })
 }
 
@@ -1332,6 +1414,9 @@ mod tests {
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp".into(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: false,
             check_interval_secs: 900,
             last_head_sha: None,
@@ -1649,6 +1734,9 @@ mod tick_tests {
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp/repo".into(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: true,
             check_interval_secs: 300,
             last_head_sha: None,
@@ -1776,6 +1864,9 @@ fi
             kind: WatcherKind::Feedback,
             repo_dir: dir.path().to_string_lossy().into_owned(),
             pr_number: Some(7),
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: true,
             check_interval_secs: 300,
             last_head_sha: Some("stable".into()),
@@ -1837,6 +1928,9 @@ fi
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp".into(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: true,
             check_interval_secs: 300,
             last_head_sha: None,
@@ -1928,6 +2022,9 @@ fi
             kind: WatcherKind::ReviewRequested,
             repo_dir: dir.path().to_string_lossy().into_owned(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: true,
             check_interval_secs: 300,
             last_head_sha: None,
@@ -2019,6 +2116,89 @@ fi
             saved.last_status.as_deref(),
             Some("deferred: run limit reached")
         );
+    }
+
+    #[tokio::test]
+    async fn a_used_up_budget_holds_schedules_and_watchers_until_it_is_raised() {
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        let mut workflow = sample_workflow();
+        workflow.nodes[0].kind = crate::workflow::NodeKind::Agent;
+        db.upsert_workflow(&workflow).unwrap();
+        let now = Utc::now();
+        db.create_run("spent", &workflow.id, &HashMap::new())
+            .unwrap();
+        db.finish_run("spent", crate::db::RunStatus::Succeeded)
+            .unwrap();
+        db.connection()
+            .unwrap()
+            .execute(
+                "INSERT INTO node_results(run_id, node_id, status, structured_json, started_at)
+                 VALUES('spent', 'a', 'succeeded', ?1, ?2)",
+                [
+                    r#"{"agentUsage":{"adapter":"claude","reported_cost_usd":10}}"#,
+                    &now.to_rfc3339(),
+                ],
+            )
+            .unwrap();
+        db.set_setting(
+            crate::budget::SETTING,
+            r#"{"monthlyUsd":5,"holdAutomations":true}"#,
+        )
+        .unwrap();
+        db.upsert_schedule(&due_schedule("hourly", &workflow.id, now))
+            .unwrap();
+        let mut once = due_schedule("once", &workflow.id, now);
+        once.kind = ScheduleKind::OneTime { at: now };
+        db.upsert_schedule(&once).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let watcher: Watcher = serde_json::from_value(serde_json::json!({
+            "id": "files", "name": "Files", "workflowId": workflow.id, "kind": "folderChanged",
+            "repoDir": folder.path(), "enabled": true, "checkIntervalSecs": 300,
+        }))
+        .unwrap();
+        db.upsert_watcher(&watcher).unwrap();
+        let starter: Arc<dyn RunStarter> = Arc::new(Recorder {
+            inputs: Mutex::new(vec![]),
+            fail_number: None,
+        });
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let notes = scheduler.tick_once(&starter, now).await;
+        assert!(notes.is_empty(), "{notes:?}");
+        let saved = |id: &str| db.get_schedule(id).unwrap().unwrap();
+        let hourly = saved("hourly");
+        assert!(hourly.next_run_at.unwrap() > now);
+        assert_eq!(
+            hourly.last_status.as_deref(),
+            Some("blocked: the monthly AI budget is used up")
+        );
+        assert!(saved("once").last_status.unwrap().starts_with("deferred:"));
+        let watched = db.get_watcher("files").unwrap().unwrap();
+        assert!(watched.last_result.unwrap().starts_with("waiting:"));
+        assert!(db.list_notifications(10, false).unwrap().is_empty());
+
+        // A second look at a watcher, right before a start, sees it as well.
+        assert!(!scheduler.watcher_current(&watcher).unwrap());
+
+        // The single date still runs once the budget allows it, also when the
+        // computer slept for a week in between.
+        let later = now + chrono::Duration::days(7);
+        let slept = CheckWindow {
+            grace: chrono::Duration::minutes(15),
+            continuous: false,
+        };
+        scheduler
+            .tick_schedules(&starter, later, slept, &mut 1)
+            .await;
+        assert!(saved("once").enabled);
+        db.set_setting(crate::budget::SETTING, "").unwrap();
+        let notes = scheduler
+            .tick_schedules(&starter, later, slept, &mut 1)
+            .await;
+        assert!(
+            notes.iter().any(|note| note.contains("started")),
+            "{notes:?}"
+        );
+        assert!(saved("once").last_status.unwrap().starts_with("started"));
     }
 
     fn due_schedule(id: &str, workflow_id: &str, slot: DateTime<Utc>) -> Schedule {

@@ -124,7 +124,7 @@ pub(super) struct Order {
 }
 enum Subject {
     Workflow(Workflow),
-    Schedule(Schedule, Workflow),
+    Schedule(Box<Schedule>, Workflow),
     Run(String, Workflow, Option<i64>),
 }
 struct Target {
@@ -291,7 +291,7 @@ impl Controls {
                     } else {
                         vec![if s.enabled { "pause" } else { "resume" }, "fire"]
                     },
-                    subject: Subject::Schedule(s.clone(), w.clone()),
+                    subject: Subject::Schedule(Box::new(s.clone()), w.clone()),
                 });
             }
             for run in active.iter().filter(|r| r.workflow_id == w.id) {
@@ -735,7 +735,7 @@ mod tests {
         db.upsert_workflow(&w).unwrap();
         let schedule:Schedule=serde_json::from_value(json!({"id":"s","workflowId":"write","name":"Test","kind":{"kind":"daily","hour":9,"minute":0}})).unwrap();
         db.upsert_schedule(&schedule).unwrap();
-        let result = execute(&runtime, Subject::Schedule(schedule, w), "resume");
+        let result = execute(&runtime, Subject::Schedule(Box::new(schedule), w), "resume");
         assert!(result.unwrap_err().contains("explicit trust"));
         assert!(!db.get_schedule("s").unwrap().unwrap().enabled);
     }

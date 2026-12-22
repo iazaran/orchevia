@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { BudgetSection } from './BudgetSection';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { getBackend } from '../lib/backend';
@@ -1442,6 +1443,7 @@ export function UsageView(): React.JSX.Element {
             </section>
           </>
         )}
+        <BudgetSection summary={summary} plans={savedPlans} />
         <section
           aria-label="Your plans"
           id="usage-plans"

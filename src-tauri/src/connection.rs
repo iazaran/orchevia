@@ -535,10 +535,13 @@ impl Session {
             Duration::from_secs(60),
         )
     }
+    fn on_break(&self, now: std::time::Instant) -> bool {
+        self.paused_until.is_some_and(|until| now < until)
+    }
     /// Whether to contact the relay now. Without an announced idle period
     /// every check does, like 1.0.2.
     fn due(&mut self, db: &SqliteDb, now: std::time::Instant, clock: i64) -> bool {
-        if self.paused_until.is_some_and(|until| now < until) {
+        if self.on_break(now) {
             return false;
         }
         let Channel::Idle(period) = self.channel() else {
@@ -1446,7 +1449,7 @@ impl Connector {
     /// relay: when it cannot confirm the latest version, the saved version
     /// runs. Only a conflict that is already known stops the run.
     pub async fn before_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
-        match self.shared_version(db, id).await? {
+        match self.shared_version(db, id, false).await? {
             Version::Private => Ok(()),
             Version::Confirmed(state) | Version::Unconfirmed(state) => settled(&state, id),
         }
@@ -1454,21 +1457,26 @@ impl Connector {
     /// Before a run started from a browser. Its user may be looking at a newer
     /// version than this computer has, so the relay must confirm it first.
     async fn before_remote_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
-        match self.shared_version(db, id).await? {
+        match self.shared_version(db, id, true).await? {
             Version::Private => Ok(()),
             Version::Confirmed(state) => settled(&state, id),
             Version::Unconfirmed(_) => Err("Cannot confirm the latest version. Retry or pause sharing to run the saved local version.".into()),
         }
     }
-    /// Sync once if this workflow can also be edited on the web.
-    async fn shared_version(&self, db: &SqliteDb, id: &str) -> Result<Version> {
+    /// Sync once if this workflow can also be edited on the web. Without
+    /// `needed`, a break that the relay asked for covers this check too.
+    async fn shared_version(&self, db: &SqliteDb, id: &str, needed: bool) -> Result<Version> {
         if origin().is_none() {
             return Ok(Version::Private);
         }
         // Another action may hold the session while it waits for something.
         let session = tokio::time::timeout(Duration::from_secs(1), self.inner.lock()).await;
         let (state, reachable, failing) = match session {
-            Ok(mut s) => (s.read(db)?, s.active.is_some(), s.failures > 0),
+            Ok(mut s) => (
+                s.read(db)?,
+                s.active.is_some() && (needed || !s.on_break(std::time::Instant::now())),
+                s.failures > 0,
+            ),
             Err(_) => (connected::State::load(db)?, false, false),
         };
         if !is_shared(&state, id) {
@@ -1481,7 +1489,15 @@ impl Connector {
         let limit = Duration::from_secs(if failing { 1 } else { 5 });
         let synced = tokio::time::timeout(limit, async {
             let _poll = self.poll.lock().await;
-            let previous = self.inner.lock().await.read(db)?.last_sync;
+            let previous = {
+                let mut session = self.inner.lock().await;
+                let state = session.read(db)?;
+                // The sync that this one waited for may have started a break.
+                if !needed && session.on_break(std::time::Instant::now()) {
+                    return Ok((false, state));
+                }
+                state.last_sync
+            };
             self.poll_once(db).await;
             let state = self.inner.lock().await.read(db)?;
             Ok::<_, String>((previous != state.last_sync, state))
@@ -1590,10 +1606,15 @@ impl Connector {
                 Err(e) => {
                     local.challenge = None;
                     local.failures = local.failures.saturating_add(1);
-                    local.limited = e == LIMITED;
-                    local.paused_until = local
-                        .limited
-                        .then(|| std::time::Instant::now() + local.poll_delay());
+                    let now = std::time::Instant::now();
+                    if e == LIMITED {
+                        local.limited = true;
+                        local.paused_until = Some(now + local.poll_delay());
+                    } else if !local.on_break(now) {
+                        // Another failure does not shorten a break.
+                        local.limited = false;
+                        local.paused_until = None;
+                    }
                     if e == REVOKED {
                         local.stop()
                     }
@@ -1634,13 +1655,24 @@ impl Connector {
             .await?;
             {
                 let mut session = self.inner.lock().await;
-                if session.generation != generation {
+                // After another action on this computer, only what this answer
+                // withdraws still counts. After a new pairing, nothing does.
+                let current = session.generation == generation;
+                if !current
+                    && !session
+                        .active
+                        .as_ref()
+                        .is_some_and(|active| Arc::ptr_eq(active, &key))
+                {
                     return Ok(None);
                 }
-                session.account_browsers = policy.account_browsers;
-                session.controls_available =
-                    policy.controls && policy.allowed.runs && policy.allowed.workflows;
-                if !session.controls_available {
+                let controls = policy.controls && policy.allowed.runs && policy.allowed.workflows;
+                if current {
+                    session.account_browsers = policy.account_browsers;
+                    session.controls_available = controls;
+                }
+                if !controls {
+                    session.controls_available = false;
                     session.controls = None;
                 }
                 // Withdrawn access ends now, also when the rest of this sync
@@ -1662,6 +1694,9 @@ impl Connector {
                     self.nudge.notify_one();
                     return Ok(None);
                 }
+                if !current {
+                    return Ok(None);
+                }
             }
             if data.allowed.is_some_and(|prior| !prior.runs) && policy.allowed.runs {
                 for link in &mut data.links {
@@ -1679,7 +1714,7 @@ impl Connector {
                     .sync_appearance(db, generation, &key, &mut data, policy.appearance)
                     .await
                 {
-                    if error == REVOKED {
+                    if error == REVOKED || error == LIMITED {
                         return Err(error);
                     }
                     issue = Some(format!("Appearance sync delayed. {error}"));

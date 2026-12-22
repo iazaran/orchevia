@@ -13,6 +13,7 @@ import type { Backend } from './backend';
 import { TICKET_TOOLS, type McpServerConfig } from './integrations';
 import {
   commandArgv,
+  comparisonJson,
   isValidInputName,
   NODE_KIND_META,
   type NodeConfig,
@@ -486,18 +487,6 @@ interface AssistanceChanges {
   details: { field: string; before: unknown; after: unknown }[];
 }
 
-function comparisonJson(value: unknown): string | undefined {
-  return JSON.stringify(value, (_key, item: unknown) => {
-    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
-    const record = item as Record<string, unknown>;
-    return Object.fromEntries(
-      Object.keys(record)
-        .sort()
-        .map((key) => [key, record[key]]),
-    );
-  });
-}
-
 /** A saved CLI command, model or permission may have changed during review. */
 export function changedReviewedHelpers(
   workflow: Workflow,
@@ -538,6 +527,7 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
   add('name', base.name, proposed.name, `Rename the workflow to “${proposed.name}”`);
   add('inputs', base.inputs ?? [], proposed.inputs ?? [], 'Change workflow inputs');
   add('defaults', base.defaults, proposed.defaults, 'Change workflow defaults');
+  add('limits', base.limits, proposed.limits, 'Change usage limits');
   const otherSettings = (
     config: NodeConfig,
     namedFields: readonly string[],

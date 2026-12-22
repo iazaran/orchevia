@@ -257,7 +257,10 @@ pub fn open_for_app(
     // The first start of a new version changes tables: one process at a time.
     let turn = process.as_deref().and_then(Process::turn);
     let notes = if in_use {
-        vec!["A command is still running. The backup is restored at the next start.".into()]
+        vec![
+            "The backup was not restored yet, because a command still works with your data. Restart Orchevia within an hour of your choice, or choose the backup again."
+                .into(),
+        ]
     } else {
         crate::backup::on_start(db_path, version)
     };

@@ -11,6 +11,8 @@
   "list_run_feedback",
   "list_workflows",
   "get_workflow",
+  "list_workflow_versions",
+  "get_workflow_version",
   "list_agent_profiles",
   "list_adapters",
   "list_known_folders",

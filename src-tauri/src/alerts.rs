@@ -1,0 +1,1053 @@
+//! Alerts outside this computer: chat services, phone alerts through ntfy,
+//! email, or any other webhook.
+//!
+//! The same events that reach the Inbox and the desktop notifications are sent,
+//! straight from this computer to the service the person chose. An address is
+//! often all that is needed to post there, so it lives in the credential store
+//! of the operating system. The database keeps only what the list shows.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use orchevia_core::db::SqliteDb;
+use orchevia_core::notify::Outgoing;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+type Result<T> = std::result::Result<T, String>;
+
+const SETTING: &str = "alerts.channels";
+const MAX_CHANNELS: usize = 10;
+/// Waiting alerts. More than this at once is a flood, not news.
+const QUEUE: usize = 50;
+/// Pauses before another try when a service cannot be reached.
+#[cfg(not(test))]
+const RETRIES: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(30)];
+#[cfg(test)]
+const RETRIES: [Duration; 2] = [Duration::from_millis(5), Duration::from_millis(5)];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChannelKind {
+    Slack,
+    Discord,
+    Teams,
+    Ntfy,
+    Email,
+    Webhook,
+}
+
+/// What the list shows. Never the address itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Channel {
+    #[serde(default)]
+    pub id: String,
+    pub kind: ChannelKind,
+    pub name: String,
+    pub enabled: bool,
+    /// The service's host, or the shortened address that gets the email.
+    #[serde(default)]
+    pub target: String,
+    /// Names the address in the credential store. Every new address gets its
+    /// own, so a restored list never points at an address entered later.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub address_id: String,
+    /// Why the last alert did not arrive; absent when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
+/// Kept in the credential store.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum Address {
+    Url {
+        url: String,
+    },
+    Email {
+        host: String,
+        port: u16,
+        user: String,
+        password: String,
+        from: String,
+        to: String,
+    },
+}
+
+/// The credential store, or a stand-in for it in tests.
+pub trait Vault: Send + Sync {
+    fn read(&self, id: &str) -> Result<Option<String>>;
+    fn write(&self, id: &str, secret: &str) -> Result<()>;
+    fn remove(&self, id: &str) -> Result<()>;
+}
+
+struct Keychain;
+
+impl Keychain {
+    fn entry(id: &str) -> Result<keyring::Entry> {
+        if cfg!(test) {
+            return Err("Tests never open the credential store of this computer.".into());
+        }
+        keyring::Entry::new("dev.orchevia.app.alerts", id)
+            .map_err(|_| "The credential store of this computer is not available.".to_string())
+    }
+}
+
+const LOCKED: &str =
+    "The credential store of this computer is locked or not available. Unlock it and try again.";
+
+impl Vault for Keychain {
+    fn read(&self, id: &str) -> Result<Option<String>> {
+        match Self::entry(id)?.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err(LOCKED.into()),
+        }
+    }
+    fn write(&self, id: &str, secret: &str) -> Result<()> {
+        Self::entry(id)?
+            .set_password(secret)
+            .map_err(|_| LOCKED.into())
+    }
+    fn remove(&self, id: &str) -> Result<()> {
+        match Self::entry(id)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(_) => Err(LOCKED.into()),
+        }
+    }
+}
+
+/// One queue for each service.
+type Lines = HashMap<String, tokio::sync::mpsc::Sender<Outgoing>>;
+
+pub struct Alerts {
+    db: Arc<SqliteDb>,
+    vault: Arc<dyn Vault>,
+    /// Read once, so that alerts do not ask to unlock the store again.
+    known: Mutex<HashMap<String, Address>>,
+    /// One change to the stored list at a time.
+    edit: Mutex<()>,
+}
+
+impl Alerts {
+    /// Send what the core announces from now on.
+    pub fn start(db: Arc<SqliteDb>) -> Arc<Self> {
+        let alerts = Arc::new(Self::new(db, Arc::new(Keychain)));
+        let (sender, mut receiver) = tokio::sync::mpsc::channel::<Outgoing>(QUEUE);
+        orchevia_core::notify::set_forwarder(move |event| {
+            let _ = sender.try_send(event);
+        });
+        let worker = Arc::clone(&alerts);
+        tauri::async_runtime::spawn(async move {
+            let mut lines = Lines::new();
+            while let Some(event) = receiver.recv().await {
+                worker.distribute(&mut lines, &event);
+            }
+        });
+        alerts
+    }
+
+    fn new(db: Arc<SqliteDb>, vault: Arc<dyn Vault>) -> Self {
+        Self {
+            db,
+            vault,
+            known: Mutex::default(),
+            edit: Mutex::default(),
+        }
+    }
+
+    pub fn list(&self) -> Result<Vec<Channel>> {
+        let stored = self.db.get_setting(SETTING).map_err(|e| e.to_string())?;
+        stored.map_or(Ok(Vec::new()), |text| {
+            serde_json::from_str(&text).map_err(|_| "The list of alerts cannot be read.".into())
+        })
+    }
+
+    fn change<T>(&self, apply: impl FnOnce(&mut Vec<Channel>) -> Result<T>) -> Result<T> {
+        let _one = self
+            .edit
+            .lock()
+            .map_err(|_| "Restart Orchevia and try again.")?;
+        let mut channels = self.list()?;
+        let result = apply(&mut channels)?;
+        let text = serde_json::to_string(&channels).map_err(|e| e.to_string())?;
+        self.db
+            .set_setting(SETTING, &text)
+            .map_err(|e| e.to_string())?;
+        Ok(result)
+    }
+
+    /// Add or change a service. Without an address, the stored one stays.
+    pub fn save(&self, mut channel: Channel, address: Option<Address>) -> Result<Channel> {
+        channel.name = channel.name.trim().to_string();
+        if channel.name.is_empty() || channel.name.chars().count() > 60 {
+            return Err("Enter a name of up to 60 characters.".into());
+        }
+        let address = address.map(|a| checked(channel.kind, a)).transpose()?;
+        let is_new = channel.id.is_empty();
+        if is_new {
+            if address.is_none() {
+                return Err("Enter the address of the service.".into());
+            }
+            channel.id = uuid::Uuid::new_v4().to_string();
+        }
+        let mut replaced = None;
+        let saved = self.change(|channels| {
+            let index = channels.iter().position(|c| c.id == channel.id);
+            match index.map(|index| &channels[index]) {
+                None if !is_new => return Err("This service was removed. Add it again.".into()),
+                None if channels.len() >= MAX_CHANNELS => {
+                    return Err(format!("Up to {MAX_CHANNELS} services are possible."))
+                }
+                Some(old) if old.kind != channel.kind && address.is_none() => {
+                    return Err("Enter the address of the service.".into())
+                }
+                Some(old) => {
+                    channel.target.clone_from(&old.target);
+                    channel.address_id.clone_from(&old.address_id);
+                    channel.last_error.clone_from(&old.last_error);
+                }
+                None => {}
+            }
+            if let Some(address) = &address {
+                let secret = serde_json::to_string(address).map_err(|e| e.to_string())?;
+                let id = uuid::Uuid::new_v4().to_string();
+                self.vault.write(&id, &secret)?;
+                self.remember(&id, Some(address.clone()));
+                replaced = Some(std::mem::replace(&mut channel.address_id, id));
+                channel.target = shown(address);
+                channel.last_error = None;
+            }
+            match index {
+                Some(index) => channels[index] = channel.clone(),
+                None => channels.push(channel.clone()),
+            }
+            Ok(channel)
+        })?;
+        if let Some(old) = replaced.filter(|id| !id.is_empty()) {
+            let _ = self.vault.remove(&old);
+            self.remember(&old, None);
+        }
+        Ok(saved)
+    }
+
+    pub fn remove(&self, id: &str) -> Result<()> {
+        // The address first: a secret must not stay behind unseen.
+        for channel in self.list()?.iter().filter(|c| c.id == id) {
+            self.vault.remove(&channel.address_id)?;
+            self.remember(&channel.address_id, None);
+        }
+        self.change(|channels| {
+            channels.retain(|c| c.id != id);
+            Ok(())
+        })
+    }
+
+    fn remember(&self, id: &str, address: Option<Address>) {
+        if let Ok(mut known) = self.known.lock() {
+            match address {
+                Some(address) => known.insert(id.to_string(), address),
+                None => known.remove(id),
+            };
+        }
+    }
+
+    async fn address(&self, id: &str) -> Result<Address> {
+        if let Some(address) = self.known.lock().ok().and_then(|k| k.get(id).cloned()) {
+            return Ok(address);
+        }
+        let (vault, key) = (Arc::clone(&self.vault), id.to_string());
+        // The store may wait for the person to unlock it.
+        let secret = tokio::task::spawn_blocking(move || vault.read(&key))
+            .await
+            .map_err(|e| e.to_string())??;
+        let address: Address = secret
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .ok_or("Its address is not stored on this computer. Enter it again.")?;
+        self.remember(id, Some(address.clone()));
+        Ok(address)
+    }
+
+    pub async fn test(&self, id: &str) -> Result<()> {
+        let channel = self
+            .list()?
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or("This service was removed. Add it again.")?;
+        let event = Outgoing {
+            kind: "test".into(),
+            title: "Orchevia is connected".into(),
+            body: "You get a message here when a workflow needs you.".into(),
+            run_id: None,
+        };
+        let result = match self.address(&channel.address_id).await {
+            Ok(address) => send(channel.kind, &address, &event)
+                .await
+                .map_err(|failure| failure.text),
+            Err(error) => Err(error),
+        };
+        self.record(id, result.as_ref().err());
+        result
+    }
+
+    /// Hand an event to every service that is on now. Each has its own queue:
+    /// one that cannot be reached never holds up the others, and a service
+    /// added later gets no older alerts.
+    fn distribute(self: &Arc<Self>, lines: &mut Lines, event: &Outgoing) {
+        let channels = self.list().unwrap_or_default();
+        lines.retain(|id, _| channels.iter().any(|c| c.enabled && &c.id == id));
+        for channel in channels.iter().filter(|channel| channel.enabled) {
+            let line = lines.entry(channel.id.clone()).or_insert_with(|| {
+                let (sender, mut receiver) = tokio::sync::mpsc::channel::<Outgoing>(QUEUE);
+                let (alerts, id) = (Arc::clone(self), channel.id.clone());
+                tokio::spawn(async move {
+                    while let Some(event) = receiver.recv().await {
+                        alerts.deliver(&id, &event).await;
+                    }
+                });
+                sender
+            });
+            if line.try_send(event.clone()).is_err() {
+                self.record(
+                    &channel.id,
+                    Some(&"Too many alerts were waiting, so some were left out.".to_string()),
+                );
+            }
+        }
+    }
+
+    /// The service as it is now, unless it was removed or switched off.
+    fn active(&self, id: &str) -> Option<Channel> {
+        let mut channels = self.list().ok()?.into_iter();
+        channels.find(|channel| channel.id == id && channel.enabled)
+    }
+
+    async fn deliver(&self, id: &str, event: &Outgoing) {
+        let mut waits = RETRIES.iter();
+        let error = loop {
+            let Some(channel) = self.active(id) else {
+                return;
+            };
+            let failure = match self.address(&channel.address_id).await {
+                Ok(address) => match send(channel.kind, &address, event).await {
+                    Ok(()) => break None,
+                    Err(failure) => failure,
+                },
+                Err(text) => Failure {
+                    text,
+                    passing: false,
+                },
+            };
+            match waits.next() {
+                Some(wait) if failure.passing => tokio::time::sleep(*wait).await,
+                _ => break Some(failure.text),
+            }
+        };
+        if self
+            .active(id)
+            .is_some_and(|channel| channel.last_error != error)
+        {
+            self.record(id, error.as_ref());
+        }
+    }
+
+    fn record(&self, id: &str, error: Option<&String>) {
+        let _ = self.change(|channels| {
+            if let Some(channel) = channels.iter_mut().find(|c| c.id == id) {
+                channel.last_error = error.cloned();
+            }
+            Ok(())
+        });
+    }
+}
+
+/// The host of a web address, or the mailbox, for the list.
+fn shown(address: &Address) -> String {
+    match address {
+        Address::Url { url } => reqwest::Url::parse(url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_string))
+            .unwrap_or_default(),
+        // Enough to recognise it. The list is stored outside the credential store.
+        Address::Email { to, .. } => {
+            let bare = to.rsplit('<').next().unwrap_or(to).trim_end_matches('>');
+            let (name, host) = bare.rsplit_once('@').unwrap_or(("", bare));
+            let first: String = name.chars().take(1).collect();
+            format!("{first}…@{host}")
+        }
+    }
+}
+
+/// This computer or the home or office network.
+fn is_near(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        std::net::IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
+            Some(ip) => is_near(ip.into()),
+            // Unique local (fc00::/7) and link local (fe80::/10) addresses.
+            None => {
+                let first = ip.segments()[0];
+                ip.is_loopback() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+            }
+        },
+    }
+}
+
+/// Plain `http` shows the message and the address to the network, so it is
+/// only for a service on this computer or in the home or office network.
+fn is_local(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    match bare.parse::<std::net::IpAddr>() {
+        Ok(ip) => is_near(ip),
+        Err(_) => {
+            host == "localhost"
+                || [".localhost", ".local", ".lan", ".home.arpa", ".internal"]
+                    .iter()
+                    .any(|end| host.ends_with(end))
+        }
+    }
+}
+
+fn checked(kind: ChannelKind, address: Address) -> Result<Address> {
+    match address {
+        Address::Url { url } if kind != ChannelKind::Email => {
+            let url = url.trim();
+            let parsed = reqwest::Url::parse(url)
+                .map_err(|_| "Enter the full address, starting with https://.")?;
+            if parsed.scheme() != "https" && !(parsed.scheme() == "http" && is_local(&parsed)) {
+                return Err("The address must start with https://.".into());
+            }
+            let host = parsed.host_str().unwrap_or_default();
+            let path = parsed.path();
+            let fits = match kind {
+                ChannelKind::Slack => {
+                    matches!(host, "hooks.slack.com" | "hooks.slack-gov.com") && path.len() > 1
+                }
+                ChannelKind::Discord => {
+                    (host == "discord.com"
+                        || host.ends_with(".discord.com")
+                        || host == "discordapp.com")
+                        && path.starts_with("/api/webhooks/")
+                }
+                ChannelKind::Ntfy => {
+                    let topic = path.trim_matches('/');
+                    !topic.is_empty() && !topic.contains('/')
+                }
+                _ => true,
+            };
+            if !fits {
+                return Err(match kind {
+                    ChannelKind::Slack => {
+                        "Paste the incoming webhook address from Slack. It starts with https://hooks.slack.com/."
+                    }
+                    ChannelKind::Discord => {
+                        "Paste the webhook address from Discord. It starts with https://discord.com/api/webhooks/."
+                    }
+                    _ => "Enter the server and one topic, for example https://ntfy.sh/my-topic.",
+                }
+                .into());
+            }
+            Ok(Address::Url { url: url.into() })
+        }
+        Address::Email {
+            host,
+            port,
+            user,
+            password,
+            from,
+            to,
+        } if kind == ChannelKind::Email => {
+            let host = host.trim().to_string();
+            if host.is_empty() || host.contains(['/', ' ', '@']) {
+                return Err("Enter the outgoing mail server, for example smtp.example.com.".into());
+            }
+            let (from, to) = (from.trim().to_string(), to.trim().to_string());
+            for mailbox in [&from, &to] {
+                if mailbox.parse::<lettre::message::Mailbox>().is_err() {
+                    return Err(format!("“{mailbox}” is not an email address."));
+                }
+            }
+            Ok(Address::Email {
+                host,
+                port,
+                user: user.trim().to_string(),
+                password,
+                from,
+                to,
+            })
+        }
+        _ => Err("Enter the address of the service.".into()),
+    }
+}
+
+struct Failure {
+    text: String,
+    /// Another try may work.
+    passing: bool,
+}
+
+async fn send(
+    kind: ChannelKind,
+    address: &Address,
+    event: &Outgoing,
+) -> std::result::Result<(), Failure> {
+    match address {
+        Address::Url { url } => post(kind, url, event).await,
+        Address::Email { .. } => mail(address, event).await,
+    }
+}
+
+fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
+    let Outgoing {
+        title,
+        body,
+        kind: what,
+        run_id,
+    } = event;
+    match kind {
+        ChannelKind::Slack => {
+            // Slack reads these three as markup.
+            let plain = |text: &str| {
+                text.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+            };
+            json!({"text": format!("*{}*\n{}", plain(title), plain(body))})
+        }
+        // A workflow name must not call people in a channel.
+        ChannelKind::Discord => json!({
+            "content": format!("**{title}**\n{body}").chars().take(2000).collect::<String>(),
+            "allowed_mentions": {"parse": []},
+        }),
+        ChannelKind::Teams => json!({
+            "type": "message",
+            "attachments": [{
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "content": {
+                    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                    "type": "AdaptiveCard",
+                    "version": "1.4",
+                    "body": [
+                        {"type": "TextBlock", "text": title, "weight": "Bolder", "wrap": true},
+                        {"type": "TextBlock", "text": body, "wrap": true},
+                    ],
+                },
+            }],
+        }),
+        ChannelKind::Ntfy => json!({
+            "title": title,
+            "message": body,
+            // Four makes a phone ring; the other events can wait.
+            "priority": if matches!(what.as_str(), "approval" | "failure") { 4 } else { 3 },
+        }),
+        ChannelKind::Webhook | ChannelKind::Email => json!({
+            "app": "orchevia",
+            "event": what,
+            "title": title,
+            "body": body,
+            "runId": run_id,
+            "sentAt": chrono::Utc::now().to_rfc3339(),
+        }),
+    }
+}
+
+async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Result<(), Failure> {
+    let wrong = || Failure {
+        text: "The stored address is not valid. Enter it again.".into(),
+        passing: false,
+    };
+    let mut target = reqwest::Url::parse(url).map_err(|_| wrong())?;
+    let mut message = payload(kind, event);
+    if kind == ChannelKind::Ntfy {
+        // JSON goes to the server itself and names the topic.
+        message["topic"] = json!(target.path().trim_matches('/'));
+        target.set_path("/");
+    }
+    let mut client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15));
+    if target.scheme() == "http" {
+        // A local name must also lead to a local address, and to that one only.
+        let host = target.host_str().unwrap_or_default().to_string();
+        let port = target.port_or_known_default().unwrap_or(80);
+        if host.parse::<std::net::IpAddr>().is_err() && !host.starts_with('[') {
+            let found = tokio::net::lookup_host((host.as_str(), port)).await;
+            let near: Vec<_> = found
+                .map(|all| all.filter(|address| is_near(address.ip())).collect())
+                .unwrap_or_default();
+            if near.is_empty() {
+                return Err(Failure {
+                    text: "This name was not found in your own network. Use an https:// address."
+                        .into(),
+                    passing: true,
+                });
+            }
+            client = client.no_proxy().resolve_to_addrs(&host, &near);
+        }
+    }
+    let response = client
+        .build()
+        .map_err(|_| wrong())?
+        .post(target)
+        .header("Content-Type", "application/json")
+        .header("User-Agent", "Orchevia")
+        .body(message.to_string())
+        .send()
+        .await
+        // The error text of the library holds the address.
+        .map_err(|_| Failure {
+            text: "The service could not be reached.".into(),
+            passing: true,
+        })?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let code = status.as_u16();
+    Err(Failure {
+        text: match code {
+            400..=404 | 410 => {
+                format!("The service refused the message ({code}). Check its address.")
+            }
+            429 => "The service asks for fewer messages.".into(),
+            _ => format!("The service answered with an error ({code})."),
+        },
+        passing: code == 408 || code == 429 || code >= 500,
+    })
+}
+
+async fn mail(address: &Address, event: &Outgoing) -> std::result::Result<(), Failure> {
+    use lettre::transport::smtp::authentication::Credentials;
+    use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+    let Address::Email {
+        host,
+        port,
+        user,
+        password,
+        from,
+        to,
+    } = address
+    else {
+        return Err(Failure {
+            text: "Enter the mail server again.".into(),
+            passing: false,
+        });
+    };
+    let lasting = |text: String| Failure {
+        text,
+        passing: false,
+    };
+    let mailbox = |text: &str| {
+        text.parse::<lettre::message::Mailbox>()
+            .map_err(|_| lasting(format!("“{text}” is not an email address.")))
+    };
+    let message = Message::builder()
+        .from(mailbox(from)?)
+        .to(mailbox(to)?)
+        .subject(format!("Orchevia: {}", event.title))
+        .header(lettre::message::header::ContentType::TEXT_PLAIN)
+        .body(event.body.clone())
+        .map_err(|e| lasting(format!("The email could not be written: {e}")))?;
+    // Both are encrypted. A server without it gets no password.
+    let builder = if *port == 465 {
+        AsyncSmtpTransport::<Tokio1Executor>::relay(host)
+    } else {
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host)
+    }
+    .map_err(|_| lasting("The mail server's name is not valid.".into()))?;
+    let mut builder = builder.port(*port).timeout(Some(Duration::from_secs(20)));
+    if !user.is_empty() {
+        builder = builder.credentials(Credentials::new(user.clone(), password.clone()));
+    }
+    builder.build().send(message).await.map_err(|error| {
+        let refused = error.is_permanent();
+        Failure {
+            text: if refused {
+                "The mail server refused the message. Check the user name, password and sender. \
+                 Many providers need an app password."
+                    .into()
+            } else {
+                "The mail server could not be reached. Check its name and port.".into()
+            },
+            passing: !refused,
+        }
+    })?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_alert_channels(alerts: tauri::State<Arc<Alerts>>) -> Result<Vec<Channel>> {
+    alerts.list()
+}
+
+#[tauri::command]
+pub async fn save_alert_channel(
+    alerts: tauri::State<'_, Arc<Alerts>>,
+    channel: Channel,
+    address: Option<Address>,
+) -> Result<Channel> {
+    let alerts = Arc::clone(&alerts);
+    tokio::task::spawn_blocking(move || alerts.save(channel, address))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn delete_alert_channel(alerts: tauri::State<'_, Arc<Alerts>>, id: String) -> Result<()> {
+    let alerts = Arc::clone(&alerts);
+    tokio::task::spawn_blocking(move || alerts.remove(&id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn test_alert_channel(alerts: tauri::State<'_, Arc<Alerts>>, id: String) -> Result<()> {
+    alerts.test(&id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[derive(Default)]
+    struct Memory(Mutex<HashMap<String, String>>);
+
+    impl Vault for Memory {
+        fn read(&self, id: &str) -> Result<Option<String>> {
+            Ok(self.0.lock().unwrap().get(id).cloned())
+        }
+        fn write(&self, id: &str, secret: &str) -> Result<()> {
+            self.0.lock().unwrap().insert(id.into(), secret.into());
+            Ok(())
+        }
+        fn remove(&self, id: &str) -> Result<()> {
+            self.0.lock().unwrap().remove(id);
+            Ok(())
+        }
+    }
+
+    fn alerts() -> (Arc<Memory>, Alerts) {
+        let vault = Arc::new(Memory::default());
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        (Arc::clone(&vault), Alerts::new(db, vault))
+    }
+
+    fn channel(kind: ChannelKind) -> Channel {
+        Channel {
+            id: String::new(),
+            kind,
+            name: "Mine".into(),
+            enabled: true,
+            target: String::new(),
+            address_id: String::new(),
+            last_error: None,
+        }
+    }
+
+    fn url(url: &str) -> Address {
+        Address::Url { url: url.into() }
+    }
+
+    fn event(kind: &str) -> Outgoing {
+        Outgoing {
+            kind: kind.into(),
+            title: "Approval needed".into(),
+            body: "Workflow '<Ship> & @everyone' waits for approval.".into(),
+            run_id: Some("run-1".into()),
+        }
+    }
+
+    /// Answers each request with the next status and keeps what it received.
+    async fn service(answers: Vec<u16>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for status in answers {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut text = String::new();
+                loop {
+                    let mut buffer = [0u8; 4096];
+                    let read = stream.read(&mut buffer).await.unwrap();
+                    text.push_str(&String::from_utf8_lossy(&buffer[..read]));
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                        continue;
+                    };
+                    let length: usize = head
+                        .lines()
+                        .find_map(|line| {
+                            let line = line.to_ascii_lowercase();
+                            line.strip_prefix("content-length: ")?.trim().parse().ok()
+                        })
+                        .unwrap();
+                    if body.len() >= length {
+                        break;
+                    }
+                }
+                requests.push(text);
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                stream.write_all(reply.as_bytes()).await.unwrap();
+            }
+            requests
+        });
+        (address, task)
+    }
+
+    #[test]
+    fn the_address_stays_out_of_the_database() {
+        let (vault, alerts) = alerts();
+        let secret = "https://hooks.slack.com/services/T0/B0/secret-part";
+        let saved = alerts
+            .save(channel(ChannelKind::Slack), Some(url(secret)))
+            .unwrap();
+        assert_eq!(saved.target, "hooks.slack.com");
+        let stored = alerts.db.get_setting(SETTING).unwrap().unwrap();
+        assert!(!stored.contains("secret-part"), "{stored}");
+        assert!(vault
+            .read(&saved.address_id)
+            .unwrap()
+            .unwrap()
+            .contains("secret-part"));
+
+        // A new name keeps the address; the list never needs it again.
+        let mut renamed = saved.clone();
+        renamed.name = " Team ".into();
+        renamed.target = "elsewhere".into();
+        let renamed = alerts.save(renamed, None).unwrap();
+        assert_eq!(
+            (renamed.name.as_str(), renamed.target.as_str()),
+            ("Team", "hooks.slack.com")
+        );
+        let mut other = renamed.clone();
+        other.kind = ChannelKind::Discord;
+        assert!(alerts.save(other, None).is_err());
+
+        alerts.remove(&saved.id).unwrap();
+        assert!(alerts.list().unwrap().is_empty());
+        assert!(vault.0.lock().unwrap().is_empty());
+        assert!(alerts.save(renamed, None).is_err());
+        assert!(alerts.save(channel(ChannelKind::Slack), None).is_err());
+    }
+
+    #[test]
+    fn accepts_only_an_address_that_fits_the_service() {
+        use ChannelKind::{Discord, Email, Ntfy, Slack, Webhook};
+        for (kind, address, fits) in [
+            (Slack, "https://hooks.slack.com/services/a", true),
+            (Slack, "https://hooks.slack-gov.com/services/a", true),
+            (Slack, "https://example.com/services/a", false),
+            (
+                Slack,
+                "https://hooks.slack.com.example.com/services/a",
+                false,
+            ),
+            (Slack, "https://hooks.slackers.com/services/a", false),
+            (Discord, "https://discord.com/api/webhooks/1/a", true),
+            (Discord, "https://discord.com/channels/1", false),
+            (Ntfy, "https://ntfy.sh/my-topic", true),
+            (Ntfy, "http://192.168.1.4:8080/my-topic", true),
+            (Ntfy, "http://nas.local/my-topic", true),
+            (Ntfy, "https://ntfy.sh/", false),
+            (Ntfy, "http://ntfy.sh/my-topic", false),
+            (Webhook, "https://example.com", true),
+            (Webhook, "http://example.com/hook", false),
+            (Webhook, "http://8.8.8.8/hook", false),
+            (Webhook, "ftp://example.com/hook", false),
+            (Webhook, "example.com/hook", false),
+            (Email, "https://example.com", false),
+        ] {
+            assert_eq!(checked(kind, url(address)).is_ok(), fits, "{address}");
+        }
+        let email = |host: &str, to: &str| Address::Email {
+            host: host.into(),
+            port: 587,
+            user: "me".into(),
+            password: "secret".into(),
+            from: "Orchevia <me@example.com>".into(),
+            to: to.into(),
+        };
+        assert!(checked(Email, email("smtp.example.com", "me@example.com")).is_ok());
+        // The list is in the database and in backups: no full address there.
+        for to in ["someone@example.com", "Some One <someone@example.com>"] {
+            assert_eq!(shown(&email("smtp.example.com", to)), "s…@example.com");
+        }
+        assert!(checked(Email, email("smtp.example.com", "me")).is_err());
+        assert!(checked(Email, email("https://smtp.example.com", "me@example.com")).is_err());
+        assert!(checked(Webhook, email("smtp.example.com", "me@example.com")).is_err());
+    }
+
+    #[test]
+    fn a_workflow_name_is_only_text_in_every_service() {
+        let slack = payload(ChannelKind::Slack, &event("approval"));
+        assert_eq!(
+            slack["text"],
+            "*Approval needed*\nWorkflow '&lt;Ship&gt; &amp; @everyone' waits for approval."
+        );
+        let discord = payload(ChannelKind::Discord, &event("approval"));
+        assert_eq!(discord["allowed_mentions"]["parse"], json!([]));
+        let teams = payload(ChannelKind::Teams, &event("approval"));
+        let card = &teams["attachments"][0]["content"];
+        assert_eq!(card["body"][0]["text"], "Approval needed");
+        let webhook = payload(ChannelKind::Webhook, &event("approval"));
+        assert_eq!(
+            (&webhook["event"], &webhook["runId"]),
+            (&json!("approval"), &json!("run-1"))
+        );
+        assert_eq!(
+            payload(ChannelKind::Ntfy, &event("failure"))["priority"],
+            json!(4)
+        );
+        assert_eq!(
+            payload(ChannelKind::Ntfy, &event("findings"))["priority"],
+            json!(3)
+        );
+    }
+
+    #[tokio::test]
+    async fn tries_again_when_a_service_is_busy_and_says_when_it_refuses() {
+        let (_, alerts) = alerts();
+        let (address, busy) = service(vec![503, 429, 200]).await;
+        let mut topic = channel(ChannelKind::Ntfy);
+        topic.name = "Phone".into();
+        let topic = alerts
+            .save(topic, Some(url(&format!("{address}/my-topic"))))
+            .unwrap();
+        alerts.deliver(&topic.id, &event("approval")).await;
+        let requests = busy.await.unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[2].starts_with("POST / HTTP/1.1"));
+        assert!(requests[2].contains(r#""topic":"my-topic""#));
+        assert_eq!(alerts.list().unwrap()[0].last_error, None);
+
+        // A wrong address does not get better, so it is tried once.
+        let (address, gone) = service(vec![404]).await;
+        alerts
+            .save(topic.clone(), Some(url(&format!("{address}/other"))))
+            .unwrap();
+        alerts.deliver(&topic.id, &event("approval")).await;
+        assert_eq!(gone.await.unwrap().len(), 1);
+        let error = alerts.list().unwrap()[0].last_error.clone().unwrap();
+        assert!(error.contains("404"), "{error}");
+
+        // Nothing is sent to a service that is switched off.
+        let mut off = topic.clone();
+        off.enabled = false;
+        alerts.save(off, None).unwrap();
+        alerts.deliver(&topic.id, &event("approval")).await;
+
+        let (address, works) = service(vec![200]).await;
+        alerts
+            .save(topic.clone(), Some(url(&format!("{address}/other"))))
+            .unwrap();
+        alerts.test(&topic.id).await.unwrap();
+        assert!(works.await.unwrap()[0].contains("Orchevia is connected"));
+    }
+
+    /// Needs the internet: proves that both kinds of encryption start. It
+    /// signs in nowhere and sends nothing.
+    #[tokio::test]
+    #[ignore]
+    async fn mail_servers_accept_the_encrypted_connection() {
+        use lettre::{AsyncSmtpTransport, Tokio1Executor};
+        for (port, builder) in [
+            (
+                465,
+                AsyncSmtpTransport::<Tokio1Executor>::relay("smtp.gmail.com"),
+            ),
+            (
+                587,
+                AsyncSmtpTransport::<Tokio1Executor>::starttls_relay("smtp.gmail.com"),
+            ),
+        ] {
+            let transport: AsyncSmtpTransport<Tokio1Executor> = builder.unwrap().port(port).build();
+            assert!(transport.test_connection().await.unwrap(), "{port}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_restored_list_asks_for_the_address_again() {
+        let (vault, alerts) = alerts();
+        let saved = alerts
+            .save(
+                channel(ChannelKind::Webhook),
+                Some(url("https://example.com")),
+            )
+            .unwrap();
+        vault.remove(&saved.address_id).unwrap();
+        alerts.remember(&saved.address_id, None);
+        let error = alerts.test(&saved.id).await.unwrap_err();
+        assert!(error.contains("Enter it again"), "{error}");
+        assert_eq!(alerts.list().unwrap()[0].last_error, Some(error));
+    }
+
+    #[tokio::test]
+    async fn a_restored_list_never_sends_to_an_address_entered_later() {
+        let (_, alerts) = alerts();
+        let (first, _unused) = service(vec![200]).await;
+        let saved = alerts
+            .save(channel(ChannelKind::Webhook), Some(url(&first)))
+            .unwrap();
+        let backup = alerts.db.get_setting(SETTING).unwrap().unwrap();
+        let (second, _also_unused) = service(vec![200]).await;
+        alerts.save(saved.clone(), Some(url(&second))).unwrap();
+        alerts.db.set_setting(SETTING, &backup).unwrap();
+        alerts.deliver(&saved.id, &event("approval")).await;
+        let error = alerts.list().unwrap()[0].last_error.clone().unwrap();
+        assert!(error.contains("Enter it again"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_service_that_hangs_does_not_hold_up_the_others() {
+        let (_, alerts) = alerts();
+        let alerts = Arc::new(alerts);
+        // Accepts the connection and never answers.
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let silent_address = format!("http://{}", silent.local_addr().unwrap());
+        let (address, works) = service(vec![200, 200]).await;
+        let mut lines = Lines::new();
+        for to in [&silent_address, &address] {
+            alerts
+                .save(channel(ChannelKind::Webhook), Some(url(to)))
+                .unwrap();
+        }
+        alerts.distribute(&mut lines, &event("approval"));
+        alerts.distribute(&mut lines, &event("failure"));
+        let received = tokio::time::timeout(Duration::from_secs(5), works)
+            .await
+            .expect("not held up")
+            .unwrap();
+        assert!(received[0].contains("approval") && received[1].contains("failure"));
+        assert_eq!(lines.len(), 2);
+
+        // A service that was removed loses its queue with the next alert.
+        for channel in alerts.list().unwrap() {
+            alerts.remove(&channel.id).unwrap();
+        }
+        alerts.distribute(&mut lines, &event("approval"));
+        assert!(lines.is_empty());
+    }
+
+    #[test]
+    fn plain_http_stays_in_the_own_network() {
+        for (address, near) in [
+            ("127.0.0.1", true),
+            ("192.168.1.4", true),
+            ("169.254.1.1", true),
+            ("8.8.8.8", false),
+            ("::1", true),
+            ("fe80::1", true),
+            ("fd00::1", true),
+            ("::ffff:10.0.0.1", true),
+            ("::ffff:8.8.8.8", false),
+            ("2606:4700::1", false),
+        ] {
+            assert_eq!(is_near(address.parse().unwrap()), near, "{address}");
+        }
+    }
+}

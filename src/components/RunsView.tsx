@@ -724,7 +724,10 @@ export function RunsView(): React.JSX.Element {
   const stale = (run: StoredRun): boolean => !runsCurrent && unfinished(run);
   const activeRun = runs.find((r) => r.id === activeRunId) ?? null;
   const [unavailable, setUnavailable] = useState<string | null>(null);
+  // An older run that is still loading: updates must not take its place.
+  const opening = useRef<string | null>(null);
   const openDetails = async (id: string): Promise<void> => {
+    opening.current = id;
     try {
       // An older run from a search is not in the recent list yet.
       if (runs.some((run) => run.id === id)) await selectRun(id);
@@ -734,6 +737,8 @@ export function RunsView(): React.JSX.Element {
         setUnavailable(id);
         setActionError(errorMessage(err));
       }
+    } finally {
+      if (opening.current === id) opening.current = null;
     }
   };
   const detailsReady =
@@ -907,6 +912,7 @@ export function RunsView(): React.JSX.Element {
           state.runResultStatus[selected] === status &&
           state.runResults[selected] !== undefined;
         if (options?.poll === true && settled) return;
+        if (opening.current !== null) return;
         await selectRun(selected);
       } catch (error: unknown) {
         if (
@@ -1320,7 +1326,13 @@ export function RunsView(): React.JSX.Element {
           >
             Usage & costs <span aria-hidden="true">→</span>
           </button>
-          <button className="btn" onClick={() => void refreshRunData()}>
+          <button
+            className="btn"
+            onClick={() => {
+              search.refresh();
+              void refreshRunData();
+            }}
+          >
             Refresh
           </button>
         </div>

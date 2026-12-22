@@ -12,6 +12,7 @@ import {
   resolveLimits,
   countAgentAttempts,
   DISPATCHED_STATUSES,
+  isDispatchedRecord,
   adapterCapabilities,
   type AdapterCapabilities,
   type RunOptions,
@@ -113,6 +114,7 @@ import {
   type RunFeedback,
 } from './feedback';
 import {
+  comparisonJson,
   resolveRunInputs,
   isMotif,
   validateMotif,
@@ -215,10 +217,12 @@ import {
   resolveAutomationInputs,
   scheduleTrustError,
   validateSchedule,
+  normalizeWatcher,
   validateWatcher,
   validateWatcherScope,
   workflowRisks,
 } from './scheduler';
+import { upcoming } from './schedule-times';
 import {
   allowedExternalUrl,
   webLinkOk,
@@ -229,6 +233,13 @@ import {
   type DesktopInfo,
   type UpdateCheck,
 } from './updates';
+import {
+  keepVersion,
+  type KeptVersion,
+  type ReplaceReason,
+  type WorkflowVersion,
+  type WorkflowVersionContent,
+} from './workflow-history';
 import { KEEP_AWAKE_SETTING, parseKeepAwake } from './keep-awake';
 import type { BackupSummary } from './backup';
 import {
@@ -239,6 +250,7 @@ import {
   type ProjectLink,
   type ProjectSave,
 } from './project-files';
+import type { AlertAddress, AlertChannel } from './alerts';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
@@ -267,6 +279,12 @@ import {
   MAX_ATTEMPTS_LIMIT,
 } from './workflow';
 import type { UsageFilter, UsageProviderDay, UsageSummary } from './usage';
+import {
+  BUDGET_SETTING,
+  countsForBudget,
+  parseBudget,
+  type BudgetStatus,
+} from './budget';
 import type { RunStamp } from './dashboard';
 import {
   MAX_PERSONAL_BYTES,
@@ -279,12 +297,17 @@ import {
 import { WHATS_NEW_SETTING } from './whats-new';
 import {
   emptyUsageSummary,
+  parsePlans,
   recordedPlanProvider,
   emptyUsageCoverage,
   measuredUsage,
   addUsageCoverage,
   validateUsageSetting,
 } from './usage';
+
+/** Mirrors `budget::Spent` by provider. */
+type SpentByProvider = Record<string, { usd: number; unknown: number }>;
+const DELETED_SPENDING = 'usage.budgetDeleted';
 
 export interface Backend {
   workspaceAction(action: WorkspaceAction): Promise<WorkspaceView>;
@@ -316,12 +339,23 @@ export interface Backend {
   saveProjectFile(workflowId: string, folder: string, file: string): Promise<void>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
-  /** `copyOf` names the workflow that this new one was copied from. */
+  /**
+   * `copyOf` names the workflow that this new one was copied from. `reason`
+   * names a change that always keeps the version before it.
+   */
   saveWorkflow(
     workflow: Workflow,
     expectedUpdatedAt?: string,
     copyOf?: string,
+    reason?: ReplaceReason,
   ): Promise<StoredWorkflow>;
+  /** Earlier versions, newest first, without their content. */
+  listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]>;
+  /** Null once a version is no longer kept. */
+  getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null>;
   deleteWorkflow(id: string): Promise<boolean>;
   validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
   detectTools(): Promise<ToolStatus[]>;
@@ -330,10 +364,12 @@ export interface Backend {
     resources: DraftResource[],
   ): Promise<ResourceState[]>;
   inspectAgentExecutable(adapter: AdapterKind, executable: string): Promise<ToolStatus>;
+  /** `updatedAt` names the version to run; another one is refused. */
   runWorkflow(
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }>;
   previewRecovery(runId: string): Promise<RecoveryPlan>;
   recoverRun(
@@ -369,6 +405,8 @@ export interface Backend {
     extension?: number,
   ): Promise<void>;
   usageSummary(filter?: UsageFilter): Promise<UsageSummary>;
+  /** The monthly budget and what this month has cost so far. */
+  budgetStatus(): Promise<BudgetStatus>;
   /**
    * Status and times of every run started at or after `since` (RFC 3339),
    * newest first: Home's figures count the whole window, never the capped
@@ -474,6 +512,15 @@ export interface Backend {
   setSetting(key: string, value: string): Promise<void>;
   /** Tray, platform and install facts for Background mode and Updates. */
   desktopInfo(): Promise<DesktopInfo>;
+  /** Services outside the app that get approvals and failures. */
+  listAlertChannels(): Promise<AlertChannel[]>;
+  /** Add (empty id) or change one; null keeps its stored address. */
+  saveAlertChannel(
+    channel: AlertChannel,
+    address: AlertAddress | null,
+  ): Promise<AlertChannel>;
+  deleteAlertChannel(id: string): Promise<void>;
+  testAlertChannel(id: string): Promise<void>;
   /** Start Orchevia when the person signs in to this computer, or stop. */
   setStartAtLogin(enabled: boolean): Promise<void>;
   /** Quit the app (the only way out of background mode without a tray). */
@@ -670,12 +717,23 @@ class TauriBackend implements Backend {
     workflow: Workflow,
     expectedUpdatedAt?: string,
     copyOf?: string,
+    reason?: ReplaceReason,
   ): Promise<StoredWorkflow> {
     return this.invoke('save_workflow', {
       workflow,
       expectedUpdatedAt,
       ...(copyOf === undefined ? {} : { copyOf }),
+      ...(reason === undefined ? {} : { reason }),
     });
+  }
+  listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]> {
+    return this.invoke('list_workflow_versions', { workflowId });
+  }
+  getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null> {
+    return this.invoke('get_workflow_version', { workflowId, versionId });
   }
   deleteWorkflow(id: string): Promise<boolean> {
     return this.invoke('delete_workflow', { id });
@@ -699,11 +757,13 @@ class TauriBackend implements Backend {
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
     return this.invoke('run_workflow', {
       workflowId,
       inputs: inputs ?? {},
       options: options ?? {},
+      updatedAt: updatedAt ?? null,
     });
   }
   previewRecovery(runId: string): Promise<RecoveryPlan> {
@@ -760,6 +820,9 @@ class TauriBackend implements Backend {
   }
   answerQuestions(runId: string, resultId: number, answers: Answer[]): Promise<void> {
     return this.invoke('answer_step_questions', { runId, resultId, answers });
+  }
+  budgetStatus(): Promise<BudgetStatus> {
+    return this.invoke('budget_status');
   }
   usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
     return this.invoke('usage_summary', { filter: filter ?? null });
@@ -971,6 +1034,21 @@ class TauriBackend implements Backend {
   }
   desktopInfo(): Promise<DesktopInfo> {
     return this.invoke('desktop_info');
+  }
+  listAlertChannels(): Promise<AlertChannel[]> {
+    return this.invoke('list_alert_channels');
+  }
+  saveAlertChannel(
+    channel: AlertChannel,
+    address: AlertAddress | null,
+  ): Promise<AlertChannel> {
+    return this.invoke('save_alert_channel', { channel, address });
+  }
+  deleteAlertChannel(id: string): Promise<void> {
+    return this.invoke('delete_alert_channel', { id });
+  }
+  testAlertChannel(id: string): Promise<void> {
+    return this.invoke('test_alert_channel', { id });
   }
   setStartAtLogin(enabled: boolean): Promise<void> {
     return this.invoke('set_start_at_login', { enabled });
@@ -1282,6 +1360,8 @@ class MockBackend implements Backend {
   private observations = new Map<string, number>();
   private userTemplates = new Map<string, WorkflowTemplate>();
   private workflows = new Map<string, StoredWorkflow>();
+  private versions = new Map<string, KeptVersion[]>();
+  private versionCounter = 1;
   private runs: StoredRun[] = [];
   private results = new Map<string, StoredNodeResult[]>();
   private runWorkflows = new Map<string, Workflow>();
@@ -1386,6 +1466,8 @@ class MockBackend implements Backend {
       if (raw === null) return;
       const data = JSON.parse(raw) as {
         workflows: StoredWorkflow[];
+        versions?: [string, KeptVersion[]][];
+        versionCounter?: number;
         runs?: StoredRun[];
         results?: [string, StoredNodeResult[]][];
         runWorkflows?: [string, Workflow][];
@@ -1414,6 +1496,8 @@ class MockBackend implements Backend {
         projectFiles?: MockProjectData;
       };
       if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
+      this.versions = new Map(data.versions ?? []);
+      this.versionCounter = data.versionCounter ?? 1;
       this.runs = data.runs ?? [];
       this.results = new Map(data.results ?? []);
       this.runWorkflows = new Map(data.runWorkflows ?? []);
@@ -1488,6 +1572,12 @@ class MockBackend implements Backend {
           observations: [...this.observations.entries()],
           templates: [...this.userTemplates.values()],
           workflows: [...this.workflows.values()],
+          ...(this.versions.size === 0
+            ? {}
+            : {
+                versions: [...this.versions.entries()],
+                versionCounter: this.versionCounter,
+              }),
           profiles: [...this.profiles.values()],
           settings: [...this.settings.entries()],
           mcpServers: [...this.mcpServers.values()],
@@ -1524,9 +1614,40 @@ class MockBackend implements Backend {
     return this.workflows.get(id) ?? null;
   }
 
+  async listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]> {
+    return (this.versions.get(workflowId) ?? []).map(({ id, reason, savedAt }) => ({
+      id,
+      reason,
+      savedAt,
+    }));
+  }
+
+  async getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null> {
+    const kept = this.versions.get(workflowId)?.find((v) => v.id === versionId);
+    if (!kept) return null;
+    const { id, reason, savedAt, definition } = kept;
+    return structuredClone({ id, reason, savedAt, definition });
+  }
+
+  /** The snapshot a run stored equals this version of its workflow. */
+  private usedByRun(stored: StoredWorkflow): boolean {
+    const content = comparisonJson(stored.definition);
+    return this.runs.some(
+      (run) =>
+        run.workflowId === stored.id &&
+        run.startedAt >= stored.updatedAt &&
+        comparisonJson(this.runWorkflows.get(run.id)) === content,
+    );
+  }
+
   async saveWorkflow(
     workflow: Workflow,
     expectedUpdatedAt?: string,
+    _copyOf?: string,
+    reason?: ReplaceReason,
   ): Promise<StoredWorkflow> {
     const existing = this.workflows.get(workflow.id);
     if (expectedUpdatedAt && existing?.updatedAt !== expectedUpdatedAt)
@@ -1545,6 +1666,15 @@ class MockBackend implements Backend {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
+    if (existing) {
+      const kept = keepVersion(this.versions.get(workflow.id) ?? [], existing, workflow, {
+        id: this.versionCounter++,
+        reason,
+        ran: this.usedByRun(existing),
+        now,
+      });
+      if (kept.length > 0) this.versions.set(workflow.id, kept);
+    }
     this.workflows.set(workflow.id, stored);
     this.persist();
     return stored;
@@ -1564,13 +1694,16 @@ class MockBackend implements Backend {
     const removed = this.workflows.delete(id);
     if (removed) {
       this.projectFiles.forget(id);
+      this.versions.delete(id);
       // Its schedules and watchers go with it (mirrors the engine).
       for (const [key, schedule] of this.schedules)
         if (schedule.workflowId === id) this.schedules.delete(key);
       for (const [key, watcher] of this.watchers)
         if (watcher.workflowId === id) this.watchers.delete(key);
     }
-    for (const run of this.runs.filter((run) => run.workflowId === id)) {
+    const leaving = this.runs.filter((run) => run.workflowId === id);
+    this.rememberSpending(leaving);
+    for (const run of leaving) {
       this.removeRunHistory(run.id);
     }
     this.runs = this.runs.filter((run) => run.workflowId !== id);
@@ -1640,9 +1773,14 @@ class MockBackend implements Backend {
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
     const wf = this.workflows.get(workflowId);
     if (wf === undefined) throw new Error(`Unknown workflow '${workflowId}'.`);
+    if (updatedAt !== undefined && updatedAt !== wf.updatedAt)
+      throw new Error(
+        'This workflow changed just before the start. Check it, then run it again.',
+      );
     const runOptions = options ?? {};
     validateRunOptions(wf.definition, runOptions);
     const structural = validateWorkflowLocal(wf.definition).filter(
@@ -3177,7 +3315,80 @@ class MockBackend implements Backend {
       }));
   }
 
-  async usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
+  async budgetStatus(): Promise<BudgetStatus> {
+    const month = new Date().toISOString().slice(0, 7);
+    const plans = parsePlans(this.settings.get('usage.plans') ?? null);
+    const budget = parseBudget(this.settings.get(BUDGET_SETTING) ?? '');
+    const status: BudgetStatus = { month, spentUsd: 0, unknownAttempts: 0 };
+    if (budget !== null) status.budget = budget;
+    for (const [provider, spent] of [
+      ...Object.entries(this.spentBy(this.runs, month)),
+      ...Object.entries(this.deletedSpending(month)),
+    ]) {
+      if (!countsForBudget(plans, provider)) continue;
+      status.spentUsd += spent.usd;
+      status.unknownAttempts += spent.unknown;
+    }
+    return status;
+  }
+
+  /** What the attempts of a month cost by provider; mirrors `budget::collect`. */
+  private spentBy(runs: StoredRun[], month: string): SpentByProvider {
+    const all: SpentByProvider = {};
+    for (const row of runs.flatMap((run) => this.results.get(run.id) ?? [])) {
+      const usage = resultMetadata(row).agentUsage;
+      if (
+        !row.startedAt.startsWith(month) ||
+        row.status === 'running' ||
+        !isDispatchedRecord(row) ||
+        typeof usage !== 'object' ||
+        usage === null
+      )
+        continue;
+      const {
+        adapter,
+        planProvider,
+        reported_cost_usd: cost,
+      } = usage as Record<string, unknown>;
+      const provider =
+        recordedPlanProvider(
+          typeof adapter === 'string' ? adapter : 'unknown',
+          planProvider,
+        ) ?? '';
+      const spent = (all[provider] ??= { usd: 0, unknown: 0 });
+      if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0)
+        spent.usd += cost;
+      else spent.unknown += 1;
+    }
+    return all;
+  }
+
+  private deletedSpending(month: string): SpentByProvider {
+    const saved = this.settings.get(DELETED_SPENDING);
+    if (saved === undefined) return {};
+    const deleted = JSON.parse(saved) as { month: string; providers: SpentByProvider };
+    return deleted.month === month ? deleted.providers : {};
+  }
+
+  /** Deleting runs makes no room in the budget; mirrors `remember_deleted`. */
+  private rememberSpending(runs: StoredRun[]): void {
+    const month = new Date().toISOString().slice(0, 7);
+    const leaving = Object.entries(this.spentBy(runs, month));
+    if (leaving.length === 0) return;
+    const providers = this.deletedSpending(month);
+    for (const [provider, spent] of leaving) {
+      const sum = (providers[provider] ??= { usd: 0, unknown: 0 });
+      sum.usd += spent.usd;
+      sum.unknown += spent.unknown;
+    }
+    this.settings.set(DELETED_SPENDING, JSON.stringify({ month, providers }));
+  }
+
+  usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
+    return this.summarizeUsage(filter);
+  }
+
+  private async summarizeUsage(filter?: UsageFilter): Promise<UsageSummary> {
     const summary = emptyUsageSummary();
     const applied = filter ?? {};
     const boundary = (value: string | undefined, name: string): number | undefined => {
@@ -3943,6 +4154,7 @@ class MockBackend implements Backend {
         `Run '${runId}' is still ${run.status}; cancel it before deleting.`,
       );
     }
+    this.rememberSpending([run]);
     this.runs = this.runs.filter((r) => r.id !== runId);
     this.removeRunHistory(runId);
     this.persist();
@@ -3964,6 +4176,7 @@ class MockBackend implements Backend {
     const kept = this.runs.filter((r) => r.status === 'running' || r.status === 'paused');
     const removed = this.runs.length - kept.length;
     const keepIds = new Set(kept.map((r) => r.id));
+    this.rememberSpending(this.runs.filter((r) => !keepIds.has(r.id)));
     for (const id of [...this.results.keys()]) {
       if (!keepIds.has(id)) {
         this.removeRunHistory(id);
@@ -4379,15 +4592,32 @@ class MockBackend implements Backend {
     return started;
   }
 
-  async schedulePreview(): Promise<string[]> {
-    this.automationUnsupported();
+  async schedulePreview(
+    kind: ScheduleKind,
+    timezone: string,
+    count = 3,
+  ): Promise<string[]> {
+    // The probe the desktop command validates (`schedule_preview`).
+    const errors = validateSchedule({
+      id: 'preview',
+      name: 'preview',
+      workflowId: 'preview',
+      kind,
+      timezone,
+      enabled: true,
+      trusted: true,
+      missedPolicy: 'skip',
+    });
+    if (errors.length > 0) throw new Error(errors.join('; '));
+    return upcoming(kind, timezone, new Date(), count).map((slot) => slot.toISOString());
   }
 
   async listWatchers(): Promise<Watcher[]> {
     return [...this.watchers.values()].map((watcher) => ({ ...watcher }));
   }
 
-  async saveWatcher(watcher: Watcher): Promise<Watcher> {
+  async saveWatcher(draft: Watcher): Promise<Watcher> {
+    const watcher = normalizeWatcher(draft);
     const errors = validateWatcher(watcher);
     if (errors.length > 0) throw new Error(`Invalid watcher: ${errors.join('; ')}`);
     if (watcher.enabled && !this.workflows.has(watcher.workflowId))
@@ -4503,6 +4733,7 @@ class MockBackend implements Backend {
         PERMISSION_DEFAULT_SETTING,
         ABILITIES_SETTING,
         'usage.plans',
+        BUDGET_SETTING,
         'usage.planShare',
         WORKSPACE_ROOT_SETTING,
         PERSONAL_SETTING,
@@ -4549,6 +4780,26 @@ class MockBackend implements Backend {
       installKind: 'unknown',
       inPlaceUpdates: false,
     };
+  }
+
+  // The preview has no credential store and sends nothing.
+  async listAlertChannels(): Promise<AlertChannel[]> {
+    return [];
+  }
+
+  async saveAlertChannel(
+    _channel: AlertChannel,
+    _address: AlertAddress | null,
+  ): Promise<AlertChannel> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async deleteAlertChannel(_id: string): Promise<void> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async testAlertChannel(_id: string): Promise<void> {
+    throw new Error('Alerts are available in the desktop app.');
   }
 
   async setStartAtLogin(_enabled: boolean): Promise<void> {

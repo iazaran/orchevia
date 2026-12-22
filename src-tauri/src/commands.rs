@@ -17,6 +17,7 @@ use orchevia_core::{
     prompt::referenced_variables,
     tools::{default_tools, discover_tools, ToolStatus},
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
+    workflow_history::{Change, VersionReason, WorkflowVersion, WorkflowVersionContent},
 };
 use std::sync::Arc;
 use tauri::State;
@@ -187,12 +188,29 @@ pub fn get_workflow(state: State<AppState>, id: String) -> Result<Option<StoredW
     state.db.get_workflow(&id).map_err(|e| e.to_string())
 }
 
+/// `reason` names a change that always keeps the version before it, such as
+/// a restore. Leave it out for ordinary edits.
 #[tauri::command]
 pub async fn save_workflow(
     state: State<'_, AppState>,
     workflow: Workflow,
     expected_updated_at: Option<chrono::DateTime<chrono::Utc>>,
     copy_of: Option<String>,
+    reason: Option<VersionReason>,
+) -> Result<StoredWorkflow, String> {
+    let change = Change {
+        reason: reason.unwrap_or_default(),
+        remote: false,
+    };
+    save_change(state, workflow, expected_updated_at, copy_of, change).await
+}
+
+pub(crate) async fn save_change(
+    state: State<'_, AppState>,
+    workflow: Workflow,
+    expected_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    copy_of: Option<String>,
+    change: Change,
 ) -> Result<StoredWorkflow, String> {
     if workflow.schema_version > CURRENT_SCHEMA_VERSION {
         return Err(format!(
@@ -205,10 +223,34 @@ pub async fn save_workflow(
     }
     let saved = state
         .db
-        .save_workflow_version(&workflow, expected_updated_at)
+        .save_workflow_version(&workflow, expected_updated_at, change)
         .map_err(|e| e.to_string())?;
     state.connector.after_save(&state.db).await;
     Ok(saved)
+}
+
+/// The kept earlier versions of a workflow, newest first, without definitions.
+#[tauri::command]
+pub fn list_workflow_versions(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Vec<WorkflowVersion>, String> {
+    state
+        .db
+        .list_workflow_versions(&workflow_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_workflow_version(
+    state: State<AppState>,
+    workflow_id: String,
+    version_id: i64,
+) -> Result<Option<WorkflowVersionContent>, String> {
+    state
+        .db
+        .get_workflow_version(&workflow_id, version_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -274,6 +316,7 @@ pub async fn run_workflow(
     workflow_id: String,
     inputs: Option<std::collections::HashMap<String, String>>,
     options: Option<orchevia_core::run_controls::RunOptions>,
+    updated_at: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Result<RunStarted, String> {
     state
         .connector
@@ -286,10 +329,24 @@ pub async fn run_workflow(
         .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
     start_saved(
         &state,
-        stored.definition,
+        chosen_version(stored, updated_at)?,
         inputs.unwrap_or_default(),
         options.unwrap_or_default(),
     )
+}
+
+/// Confirming a shared version takes a moment. An undo or another device may
+/// have saved something else since the person chose Run.
+fn chosen_version(
+    stored: orchevia_core::db::StoredWorkflow,
+    updated_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<Workflow, String> {
+    if updated_at.is_some_and(|chosen| chosen != stored.updated_at) {
+        return Err(
+            "This workflow changed just before the start. Check it, then run it again.".into(),
+        );
+    }
+    Ok(stored.definition)
 }
 
 pub(crate) fn start_saved(
@@ -825,12 +882,10 @@ pub fn delete_schedule(state: State<AppState>, id: String) -> Result<bool, Strin
 pub async fn fire_schedule_now(
     state: State<'_, AppState>,
     id: String,
+    // The workflow that was confirmed for this start, if one was.
+    workflow_id: Option<String>,
 ) -> Result<RunStarted, String> {
-    let schedule = state
-        .db
-        .get_schedule(&id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Unknown schedule '{id}'."))?;
+    let schedule = schedule_to_fire(&state.db, &id, workflow_id.as_deref())?;
     let inputs = orchevia_core::scheduler::schedule_inputs(&state.db, &schedule, true)?;
     let starter = EngineStarter {
         db: Arc::clone(&state.db),
@@ -846,6 +901,21 @@ pub async fn fire_schedule_now(
         chrono::Utc::now(),
     );
     Ok(RunStarted { run_id })
+}
+
+fn schedule_to_fire(
+    db: &SqliteDb,
+    id: &str,
+    confirmed: Option<&str>,
+) -> Result<orchevia_core::schedule::Schedule, String> {
+    let schedule = db
+        .get_schedule(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Unknown schedule '{id}'."))?;
+    if confirmed.is_some_and(|workflow| workflow != schedule.workflow_id) {
+        return Err("This schedule now starts another workflow. Refresh and try again.".into());
+    }
+    Ok(schedule)
 }
 
 /// GitHub's answer about the latest release, for the app window and a paired
@@ -1177,15 +1247,15 @@ pub fn save_watcher(
     state: State<AppState>,
     mut watcher: orchevia_core::schedule::Watcher,
 ) -> Result<orchevia_core::schedule::Watcher, String> {
-    // Enabling is the trust opt-in; declared repository bindings must agree.
-    if watcher.enabled {
-        orchevia_core::scheduler::validate_watcher_workflow(&state.db, &watcher)?;
-    }
     let previous = state
         .db
         .get_watcher(&watcher.id)
         .map_err(|e| e.to_string())?;
     watcher.prepare_save(previous.as_ref());
+    // Enabling is the trust opt-in; declared repository bindings must agree.
+    if watcher.enabled {
+        orchevia_core::scheduler::validate_watcher_workflow(&state.db, &watcher)?;
+    }
     state
         .db
         .upsert_watcher(&watcher)
@@ -1201,8 +1271,9 @@ pub fn save_watcher(
 #[tauri::command]
 pub async fn watcher_scope_issues(
     state: State<'_, AppState>,
-    watcher: orchevia_core::schedule::Watcher,
+    mut watcher: orchevia_core::schedule::Watcher,
 ) -> Result<Vec<String>, String> {
+    watcher.normalize();
     let db = Arc::clone(&state.db);
     tokio::task::spawn_blocking(move || {
         match orchevia_core::scheduler::validate_watcher_workflow(&db, &watcher) {
@@ -1331,6 +1402,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::abilities::ABILITIES_SETTING,
     "usage.plans",
     "usage.planShare",
+    orchevia_core::budget::SETTING,
     orchevia_core::workspace::WORKSPACE_ROOT_SETTING,
     orchevia_core::work_signals::PERSONAL_SETTING,
     // The release whose What's new card on Home was closed.
@@ -1413,7 +1485,22 @@ pub fn set_setting(state: State<AppState>, key: String, value: String) -> Result
     if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
         orchevia_core::awake::configure(orchevia_core::awake::KeepAwake::parse(&value)?);
     }
+    if key == orchevia_core::budget::SETTING {
+        orchevia_core::budget::forget_told(&state.db);
+        // The new amount may be used up already.
+        orchevia_core::budget::check(&state.db, chrono::Utc::now());
+        // Schedules may start again.
+        state.scheduler_wake.notify_one();
+    }
     Ok(())
+}
+
+/// The monthly budget for AI steps and what this month has cost so far.
+#[tauri::command]
+pub fn budget_status(
+    state: State<AppState>,
+) -> Result<orchevia_core::budget::BudgetStatus, String> {
+    orchevia_core::budget::status(&state.db, chrono::Utc::now()).map_err(|e| e.to_string())
 }
 
 /// Start Orchevia when the person signs in to this computer, or stop doing so.
@@ -2695,6 +2782,20 @@ pub fn diagnostics_bundle(state: State<AppState>) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_run_starts_only_the_version_the_person_saw() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let mut workflow = orchevia_core::workflow::sample_workflow();
+        let seen = db.upsert_workflow(&workflow).unwrap();
+        assert!(super::chosen_version(seen.clone(), Some(seen.updated_at)).is_ok());
+        workflow.name = "Undone".into();
+        let undone = db.upsert_workflow(&workflow).unwrap();
+        let error = super::chosen_version(undone.clone(), Some(seen.updated_at)).unwrap_err();
+        assert!(error.contains("changed just before"), "{error}");
+        // Clients before 1.1 name no version.
+        assert_eq!(super::chosen_version(undone, None).unwrap().name, "Undone");
+    }
+
+    #[test]
     fn update_check_refusals_say_what_github_answered() {
         assert_eq!(super::release_refusal(200), None);
         assert_eq!(
@@ -2743,6 +2844,28 @@ mod tests {
                 .as_deref(),
             Some("0.6.1")
         );
+    }
+
+    #[test]
+    fn a_confirmed_start_never_starts_another_workflow() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        for id in ["first", "second"] {
+            let mut workflow = orchevia_core::workflow::sample_workflow();
+            workflow.id = id.into();
+            db.upsert_workflow(&workflow).unwrap();
+        }
+        let schedule: orchevia_core::schedule::Schedule = serde_json::from_value(
+            serde_json::json!({"id": "s", "name": "Nightly", "workflowId": "first", "enabled": true, "kind": {"kind": "interval", "everySecs": 3600}}),
+        )
+        .unwrap();
+        db.upsert_schedule(&schedule).unwrap();
+        let start = |confirmed| super::schedule_to_fire(&db, "s", confirmed);
+        assert_eq!(start(None).unwrap().workflow_id, "first");
+        assert!(start(Some("first")).is_ok());
+        assert!(start(Some("second"))
+            .unwrap_err()
+            .contains("another workflow"));
+        assert!(super::schedule_to_fire(&db, "none", None).is_err());
     }
 
     #[test]

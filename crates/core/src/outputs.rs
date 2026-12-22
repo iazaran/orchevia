@@ -69,10 +69,10 @@ const SCRATCH_EXTENSIONS: &[&str] = &[
 /// Files the system writes on its own (compared in lower case).
 const SYSTEM_FILES: &[&str] = &["thumbs.db", "desktop.ini"];
 /// How deep below a run folder files are looked for.
-const MAX_DEPTH: usize = 8;
+pub(crate) const MAX_DEPTH: usize = 8;
 /// Entries visited in each run folder, so a home-folder repository stays
 /// quick and one large folder cannot hide the others.
-const MAX_VISITED: usize = 50_000;
+pub(crate) const MAX_VISITED: usize = 50_000;
 /// Maximum number of verified outputs, newest first.
 const MAX_FILES: usize = 300;
 /// Text shown in a preview.
@@ -220,7 +220,7 @@ fn hidden(name: &std::ffi::OsStr) -> bool {
     name.to_string_lossy().starts_with('.')
 }
 
-fn skipped_dir(name: &std::ffi::OsStr) -> bool {
+pub(crate) fn skipped_dir(name: &std::ffi::OsStr) -> bool {
     hidden(name)
         || SKIPPED_DIRS
             .iter()
@@ -543,7 +543,7 @@ fn output_paths(
 
 /// Never walk a bare repository, including one with no .git suffix, even
 /// when a step's own directory is inside it.
-fn git_storage(path: &Path) -> bool {
+pub(crate) fn git_storage(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().ends_with(".git"))
         || (path.join("HEAD").is_file() && path.join("objects").is_dir())
@@ -633,8 +633,15 @@ fn status_changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
 /// kept an older modification time (`cp -p`, `tar`, `curl -R`); either time
 /// alone suffices, so renaming or opening a file later never hides it.
 fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<SystemTime>) -> bool {
-    let inside = |at: SystemTime| at >= since && until.is_none_or(|end| at <= end);
-    meta.modified().is_ok_and(inside) || status_changed_at(meta).is_some_and(inside)
+    change_times(meta)
+        .into_iter()
+        .flatten()
+        .any(|at| at >= since && until.is_none_or(|end| at <= end))
+}
+
+/// The two times [`changed_within`] looks at: modified and status changed.
+pub(crate) fn change_times(meta: &std::fs::Metadata) -> [Option<SystemTime>; 2] {
+    [meta.modified().ok(), status_changed_at(meta)]
 }
 
 /// An attempt's recorded folder wins. Older runs have the workflow snapshot,
@@ -744,6 +751,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         }
     }
     let mut roots = BTreeSet::new();
+    let mut steps = BTreeSet::new();
     let mut requested = BTreeSet::new();
     let mut candidates = BTreeSet::new();
     let rows = db.list_node_results(run_id).map_err(|e| e.to_string())?;
@@ -822,6 +830,11 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
                 requested.insert(canonical.join(rel));
             }
         }
+        // Without a copy of the workflow as it ran, its folder today may be
+        // another one: only a folder the step recorded is searched for changes.
+        if immutable || metadata.get("outputFolder").is_some() {
+            steps.insert(canonical.clone());
+        }
         roots.insert(canonical);
     }
     let since = SystemTime::from(run.started_at)
@@ -850,7 +863,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
             }
         }
     }
-    let steps: Vec<PathBuf> = roots.iter().cloned().collect();
+    let steps: Vec<PathBuf> = steps.into_iter().collect();
     // Preserve paths relative to the repository in nested step folders.
     // It is a display root only and cannot contribute additional files.
     if let Some(repo) = workflow
@@ -2071,6 +2084,21 @@ mod tests {
             ]
         );
         assert_eq!(listing.missing, ["missing.log"]);
+        // Without a copy of the workflow as it ran, its folder may be another
+        // one by now: nothing else in there is shown.
+        assert!(!changed_names(&db, "legacy").is_empty());
+        db.connection()
+            .unwrap()
+            .execute("UPDATE runs SET workflow_definition = NULL", [])
+            .unwrap();
+        assert!(changed_names(&db, "legacy").is_empty());
+        db.connection()
+            .unwrap()
+            .execute(
+                "UPDATE runs SET workflow_definition = ?1",
+                [serde_json::to_string(&wf).unwrap()],
+            )
+            .unwrap();
         let patch = root.join("requested.patch");
         let path = patch.to_str().unwrap();
         assert_eq!(

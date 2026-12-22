@@ -321,6 +321,20 @@ pub fn list_prs(runner: &GhRunner, cwd: &str, state: &str) -> Result<Vec<PullReq
         .collect())
 }
 
+/// The signed-in person's own open PRs. Drafts count: their checks run too.
+pub fn list_own_prs(runner: &GhRunner, cwd: &str) -> Result<Vec<PullRequest>, String> {
+    let out = runner.run(
+        cwd,
+        &[
+            "pr", "list", "--state", "open", "--author", "@me", "--json", PR_FIELDS, "--limit",
+            "50",
+        ],
+    )?;
+    let values: Vec<serde_json::Value> =
+        serde_json::from_str(&out).map_err(|_| "Cannot parse your open PRs.".to_string())?;
+    Ok(values.iter().filter_map(normalize_pr).collect())
+}
+
 /// GitHub applies the authenticated user's requested-review scope, including
 /// team requests. Scope the query before the result limit so unrelated PRs
 /// cannot hide requested reviews on busy repositories.
@@ -930,6 +944,38 @@ fn api_lines(
         .collect()
 }
 
+/// The commit a branch points to on GitHub.
+pub fn branch_head(runner: &GhRunner, cwd: &str, branch: &str) -> Result<String, String> {
+    // The name goes into an address: `#`, `%` or `{owner}` in it must stay
+    // part of the name.
+    let mut encoded = String::with_capacity(branch.len());
+    for byte in branch.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_./".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    let path = format!("repos/{{owner}}/{{repo}}/git/ref/heads/{encoded}");
+    let out = runner
+        .run(cwd, &["api", &path, "--jq", ".object.sha"])
+        .map_err(|error| {
+            if error.contains("404") {
+                format!("Branch '{branch}' was not found in this repository on GitHub.")
+            } else {
+                error
+            }
+        })?;
+    let sha = out.trim();
+    if commit_sha_ok(sha) {
+        Ok(sha.to_string())
+    } else {
+        Err(format!(
+            "Cannot read the latest commit of branch '{branch}'."
+        ))
+    }
+}
+
 /// The check runs and commit statuses on one commit.
 pub fn commit_ci_checks(runner: &GhRunner, cwd: &str, sha: &str) -> Result<Vec<CiCheck>, String> {
     if !commit_sha_ok(sha) {
@@ -1306,6 +1352,77 @@ pub fn list_issues(
     }
     let out = runner.run(cwd, &args)?;
     serde_json::from_str(out.trim()).map_err(|_| "Cannot parse `gh issue list`.".to_string())
+}
+
+/// The number of the newest issue, open or closed; 0 when there is none.
+pub fn newest_issue(runner: &GhRunner, cwd: &str) -> Result<u64, String> {
+    let out = runner.run(
+        cwd,
+        &[
+            "issue", "list", "--state", "all", "--limit", "1", "--json", "number",
+        ],
+    )?;
+    let values: Vec<serde_json::Value> = serde_json::from_str(out.trim())
+        .map_err(|_| "Cannot parse `gh issue list`.".to_string())?;
+    Ok(values
+        .iter()
+        .filter_map(|issue| issue.get("number")?.as_u64())
+        .max()
+        .unwrap_or(0))
+}
+
+/// An open issue as a watcher needs it. The title and text are left out on
+/// purpose: a workflow reads them itself with an issue step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenIssue {
+    pub number: u64,
+    pub url: String,
+    pub author: String,
+    pub created_at: String,
+}
+
+/// The newest open issues, the oldest of them first.
+pub fn open_issues(
+    runner: &GhRunner,
+    cwd: &str,
+    label: Option<&str>,
+) -> Result<Vec<OpenIssue>, String> {
+    let mut args = vec![
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--limit",
+        "500",
+        "--json",
+        "number,url,author,createdAt",
+    ];
+    if let Some(label) = label {
+        args.extend(["--label", label]);
+    }
+    let out = runner.run(cwd, &args)?;
+    let values: Vec<serde_json::Value> = serde_json::from_str(out.trim())
+        .map_err(|_| "Cannot parse `gh issue list`.".to_string())?;
+    let mut issues: Vec<OpenIssue> = values
+        .iter()
+        .filter_map(|value| {
+            let text = |at: &str| {
+                value
+                    .pointer(at)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+            Some(OpenIssue {
+                number: value.get("number")?.as_u64()?,
+                url: text("/url"),
+                author: text("/author/login"),
+                created_at: text("/createdAt"),
+            })
+        })
+        .collect();
+    issues.sort_by_key(|issue| issue.number);
+    Ok(issues)
 }
 
 pub fn comment_issue(

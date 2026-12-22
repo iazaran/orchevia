@@ -50,6 +50,27 @@ export function shortcutFor(
   return view === undefined ? null : { kind: 'view', view };
 }
 
+/**
+ * Undo and redo in the workflow editor: Ctrl/⌘ + Z, Ctrl/⌘ + Shift + Z, and
+ * Ctrl + Y where that is the custom (on macOS ⌘ + Y belongs to the system).
+ */
+export function undoShortcutFor(
+  event: ShortcutKeyEvent,
+  mac: boolean,
+): 'undo' | 'redo' | null {
+  const mod = mac ? event.metaKey : event.ctrlKey;
+  const other = mac ? event.ctrlKey : event.metaKey;
+  if (!mod || other || event.altKey) return null;
+  // The printed letter counts. Layouts without Latin letters use the place.
+  const letter = /^[a-z]$/i.test(event.key)
+    ? event.key.toLowerCase()
+    : event.key.length === 1 && event.key > '\u007f'
+      ? /^Key([A-Z])$/.exec(event.code ?? '')?.[1]?.toLowerCase()
+      : undefined;
+  if (letter === 'z') return event.shiftKey ? 'redo' : 'undo';
+  return letter === 'y' && !mac && !event.shiftKey ? 'redo' : null;
+}
+
 /** Whether a key press lands in a place that takes text. */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -62,6 +83,11 @@ export function isTypingTarget(target: EventTarget | null): boolean {
     );
   }
   return false;
+}
+
+/** A place where text is written, with its own undo. A list is not one. */
+export function isTextField(target: EventTarget | null): boolean {
+  return isTypingTarget(target) && !(target instanceof HTMLSelectElement);
 }
 
 export interface ShortcutRow {
@@ -85,6 +111,16 @@ export function shortcutRows(mac: boolean): { title: string; rows: ShortcutRow[]
         { keys: [mod, ','], label: 'Settings' },
         { keys: ['?'], label: 'These shortcuts' },
         { keys: ['Esc'], label: 'Close a dialog' },
+      ],
+    },
+    {
+      title: 'In the workflow editor',
+      rows: [
+        { keys: [mod, 'Z'], label: 'Undo the last change' },
+        {
+          keys: [mod, 'Shift', 'Z'],
+          label: mac ? 'Redo' : 'Redo (also Ctrl + Y)',
+        },
       ],
     },
     {

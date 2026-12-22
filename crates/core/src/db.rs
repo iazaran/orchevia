@@ -18,6 +18,7 @@ use crate::ownership::Process;
 use crate::run_controls::{RunExecution, SpendPause};
 use crate::schedule::Schedule;
 use crate::workflow::Workflow;
+use crate::workflow_history::{self, Change};
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -444,8 +445,12 @@ impl SqliteDb {
         conn.execute_batch("CREATE TABLE IF NOT EXISTS recovery_requests (request_id TEXT PRIMARY KEY, source_run_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, choices TEXT NOT NULL); CREATE TABLE IF NOT EXISTS recovery_results (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, node_id TEXT NOT NULL, visit INTEGER NOT NULL, definition TEXT NOT NULL, PRIMARY KEY(run_id,node_id,visit));")?;
         conn.execute_batch(crate::run_requests::TABLE)?;
         conn.execute_batch(crate::project_files::TABLES)?;
+        // Earlier workflow versions (v1.1.0). An older app ignores both.
+        conn.execute_batch(workflow_history::TABLE)?;
         // Milestone 3 columns (idempotent for existing databases).
         for (table, column, ddl) in [
+            // Equals `updated_at` while another device wrote the stored version.
+            ("workflows", "remote_at", "TEXT"),
             ("runs", "inputs", "TEXT NOT NULL DEFAULT '{}'"),
             ("runs", "execution_json", "TEXT NOT NULL DEFAULT '{}'"),
             ("runs", "workflow_definition", "TEXT"),
@@ -874,15 +879,27 @@ impl SqliteDb {
     // -- Workflows ----------------------------------------------------------
 
     pub fn upsert_workflow(&self, workflow: &Workflow) -> DbResult<StoredWorkflow> {
-        self.save_workflow_version(workflow, None)
+        self.save_workflow_version(workflow, None, Change::default())
     }
 
+    /// Save over the version the caller last saw, and keep that version in
+    /// the workflow's history when it should stay reachable.
     pub fn save_workflow_version(
         &self,
         workflow: &Workflow,
         expected: Option<DateTime<Utc>>,
+        change: Change,
     ) -> DbResult<StoredWorkflow> {
-        let now = Utc::now();
+        self.save_workflow_at(workflow, expected, change, Utc::now())
+    }
+
+    pub(crate) fn save_workflow_at(
+        &self,
+        workflow: &Workflow,
+        expected: Option<DateTime<Utc>>,
+        change: Change,
+        now: DateTime<Utc>,
+    ) -> DbResult<StoredWorkflow> {
         let definition = serde_json::to_string(workflow)?;
         let mut conn = self
             .conn
@@ -924,17 +941,19 @@ impl SqliteDb {
                 });
             }
         }
+        workflow_history::keep(&tx, workflow, change, now)?;
         let created_at = existing.map(|r| r.0).unwrap_or_else(|| now.to_rfc3339());
         tx.execute(
-            "INSERT INTO workflows (id, name, definition, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name, definition = excluded.definition, updated_at = excluded.updated_at",
+            "INSERT INTO workflows (id, name, definition, created_at, updated_at, remote_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, definition = excluded.definition, updated_at = excluded.updated_at, remote_at = excluded.remote_at",
             params![
                 workflow.id,
                 workflow.name,
                 definition,
                 created_at,
-                now.to_rfc3339()
+                now.to_rfc3339(),
+                change.remote.then(|| now.to_rfc3339())
             ],
         )?;
         tx.commit()?;
@@ -1038,9 +1057,18 @@ impl SqliteDb {
                 "Workflow '{id}' has running or paused runs; cancel them before deleting."
             )));
         }
+        crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Workflow(id), Utc::now())?;
         let changed = tx.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
         if changed > 0 {
-            // Its schedules and watchers can only fail from now on (v0.5.0).
+            // Its schedules and watchers can only fail from now on (v0.5.0),
+            // and what its watchers remember is of no use.
+            tx.execute(
+                "DELETE FROM settings WHERE key LIKE 'watcher.%' AND EXISTS (
+                    SELECT 1 FROM watchers
+                    WHERE CASE WHEN json_valid(definition) THEN json_extract(definition, '$.workflowId') END = ?1
+                    AND substr(settings.key, 1, length(watchers.id) + 9) = 'watcher.' || watchers.id || '.')",
+                params![id],
+            )?;
             for table in ["schedules", "watchers"] {
                 tx.execute(
                     &format!(
@@ -2082,7 +2110,7 @@ impl SqliteDb {
     /// Delete one finished run and its node results. Running/paused runs are
     /// refused — cancel first, so the engine never writes into a deleted run.
     pub fn delete_run(&self, id: &str) -> DbResult<bool> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
@@ -2102,29 +2130,35 @@ impl SqliteDb {
                 "Run '{id}' is still {status}; cancel it before deleting."
             )));
         }
-        conn.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
-        let changed = conn.execute("DELETE FROM runs WHERE id = ?1", params![id])?;
-        conn.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
+        let tx = conn.transaction()?;
+        crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Run(id), Utc::now())?;
+        tx.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
+        let changed = tx.execute("DELETE FROM runs WHERE id = ?1", params![id])?;
+        tx.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
+        tx.commit()?;
         Ok(changed > 0)
     }
 
     /// Delete all finished runs and their results. Running/paused runs are
     /// kept; returns (removed, kept).
     pub fn clear_finished_runs(&self) -> DbResult<(usize, usize)> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        conn.execute(
+        let tx = conn.transaction()?;
+        crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Finished, Utc::now())?;
+        tx.execute(
             "DELETE FROM node_results WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('running', 'paused'))",
             [],
         )?;
-        let removed = conn.execute(
+        let removed = tx.execute(
             "DELETE FROM runs WHERE status NOT IN ('running', 'paused')",
             [],
         )?;
-        conn.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
-        let kept: i64 = conn.query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))?;
+        tx.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
+        let kept: i64 = tx.query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))?;
+        tx.commit()?;
         Ok((removed, kept as usize))
     }
 
@@ -2862,8 +2896,11 @@ impl SqliteDb {
         self.list_definitions("watchers")
     }
 
+    /// Remove a watcher and what it remembers (file names, revisions).
     pub fn delete_watcher(&self, id: &str) -> DbResult<bool> {
-        self.delete_definition("watchers", id)
+        let removed = self.delete_definition("watchers", id)?;
+        self.delete_settings(&format!("watcher.{id}."))?;
+        Ok(removed)
     }
 
     fn upsert_definition<T: serde::Serialize>(
@@ -3126,6 +3163,34 @@ impl SqliteDb {
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![key, value],
+        )?;
+        Ok(())
+    }
+
+    /// Tests: a run that started and ended earlier than now.
+    #[cfg(test)]
+    pub(crate) fn move_run_back(&self, id: &str, by: chrono::Duration) {
+        let run = self.get_run(id).expect("read").expect("run");
+        let back = |at: DateTime<Utc>| (at - by).to_rfc3339();
+        self.conn
+            .lock()
+            .expect("lock")
+            .execute(
+                "UPDATE runs SET started_at = ?1, finished_at = ?2 WHERE id = ?3",
+                params![back(run.started_at), run.finished_at.map(back), id],
+            )
+            .expect("move");
+    }
+
+    /// Remove every setting whose name starts with `prefix`.
+    pub fn delete_settings(&self, prefix: &str) -> DbResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        conn.execute(
+            "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",
+            params![prefix],
         )?;
         Ok(())
     }
@@ -3706,13 +3771,13 @@ mod tests {
                 &std::collections::HashMap::new(),
             )
             .expect("run");
+            workflow.name = "Saved later".into();
+            db.upsert_workflow(&workflow).expect("edit");
             db.conn
                 .lock()
                 .expect("connection")
                 .execute("ALTER TABLE runs DROP COLUMN workflow_definition", [])
                 .expect("legacy schema");
-            workflow.name = "Saved later".into();
-            db.upsert_workflow(&workflow).expect("edit");
         }
         let db = SqliteDb::open(&path).expect("migrate old database");
         assert_eq!(
@@ -4148,6 +4213,9 @@ mod automation_tests {
             kind: WatcherKind::ReviewRequested,
             repo_dir: "/tmp".into(),
             pr_number: None,
+            branch: None,
+            label: None,
+            pattern: None,
             enabled: false,
             check_interval_secs: 900,
             last_head_sha: None,

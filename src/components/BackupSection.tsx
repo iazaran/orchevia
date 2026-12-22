@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { describeBackup } from '../lib/backup';
 import { errorMessage } from '../lib/errors';
+import { saveOpenEdits } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { Notice, useNoticeMessage } from './Notice';
 
@@ -14,8 +15,15 @@ export function BackupSection(): React.JSX.Element {
     setBusy('save');
     setMessage(null);
     try {
+      const unsaved = await saveOpenEdits();
       const path = await getBackend().saveBackup();
-      if (path !== null) setMessage(`Saved to ${path}`);
+      if (path === null) return;
+      if (unsaved.length === 0) setMessage(`Saved to ${path}`);
+      else
+        setMessage(
+          `Saved to ${path}, without the unsaved edits in ${unsaved.join(', ')}.`,
+          'error',
+        );
     } catch (err) {
       setMessage(errorMessage(err), 'error');
     } finally {
@@ -28,6 +36,11 @@ export function BackupSection(): React.JSX.Element {
     setMessage(null);
     const backend = getBackend();
     try {
+      const unsaved = await saveOpenEdits();
+      if (unsaved.length > 0)
+        throw new Error(
+          `Some edits are not saved yet and would be lost. Open ${unsaved.join(', ')} and save them first.`,
+        );
       const backup = await backend.chooseBackup(automatic);
       if (backup === null) return;
       const ok = await confirmDialog({
@@ -87,15 +100,17 @@ export function BackupSection(): React.JSX.Element {
       <p className="field-hint">
         Orchevia also makes a copy before each update and restore, and keeps the last two.
       </p>
-      <button
-        className="btn btn-ghost"
-        disabled={busy !== null}
-        onClick={() => {
-          void restore(true);
-        }}
-      >
-        Restore an automatic copy
-      </button>
+      <div>
+        <button
+          className="btn btn-ghost"
+          disabled={busy !== null}
+          onClick={() => {
+            void restore(true);
+          }}
+        >
+          Restore an automatic copy
+        </button>
+      </div>
       {message !== null && (
         <Notice
           variant={messageVariant}

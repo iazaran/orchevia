@@ -86,15 +86,22 @@
 
 ## Automation (Milestone 5)
 
-- `schedule.rs`: schedule/watcher types, minimal 5-field cron, explicit-offset
-  timezones, pure `next_run`/`evaluate` over injected `now` (fake clocks in
-  tests), missed-run Skip/RunOnce, disabled-by-default. Each automation
-  stores explicit overrides. Dispatch resolves current defaults and validates
+- `schedule.rs`: schedule/watcher types, minimal 5-field cron, IANA zones
+  (`chrono-tz`) and fixed offsets, pure `next_run`/`evaluate` over injected `now`
+  (fake clocks in tests). `src/lib/schedule-times.ts` is the TypeScript twin and
+  `src/test/schedule-times.json` the fixture both must match. Missed-run
+  Skip/RunOnce, disabled-by-default. Each automation stores explicit overrides. Dispatch resolves current defaults and validates
   inputs, including values supplied by a trigger. [Motif](scheduling.md#motif-change-reports)
   uses the same workflow engine and scheduler.
 - `scheduler.rs`: thin async driver over a `RunStarter` seam — claims due
   schedules (bounded concurrency, fire-time trust re-check), polls watchers
   with SHA/handled-set dedup and bot-loop guards, records notifications.
+- `watch.rs`, `watch_poll.rs`: the failed-checks, new-issue and folder watchers.
+  `watch.rs` holds the state types, the bounded folder walk (same skip rules as
+  `outputs.rs`) and the rules for names from outside; `watch_poll.rs` is one check.
+  The state is a settings row per watcher scope, saved before each start.
+  `src/lib/watch.ts` mirrors the rules and `src/test/watchers.json` is the fixture
+  both must match.
 - `review.rs`: finding model, fenced-block extraction, FNV fingerprints,
   cross-agent dedup, per-run collection.
 - `notify.rs`: preference-gated `emit_event` → Notification Center rows +
@@ -242,7 +249,10 @@ export of Simple JSON.
   `node_results(run_id, node_id, status, exit_code, stdout, stderr, error,
 attempt, duration_ms, structured_json, …)`,
   `agent_profiles(id, name, definition, …)`, `known_folders(path, last_used)`,
-  `run_feedback(run_id, node_id, text, status, …)`.
+  `run_feedback(run_id, node_id, text, status, …)`,
+  `workflow_history(workflow_id, reason, definition JSON, saved_at, …)`.
+- `workflow_history.rs` decides which earlier workflow versions stay. Every write
+  that replaces a workflow calls it in the same transaction.
 - Workflow `definition` is the versioned JSON document (see `workflow-schema.md`,
   currently schema v6). Execution semantics: [execution.md](./execution.md).
 

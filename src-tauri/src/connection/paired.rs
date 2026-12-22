@@ -385,9 +385,8 @@ async fn execute(
             .connector
             .before_remote_start(&state.db, &workflow)
             .await?;
-        if scheduled(&state.db, &request.args)? != workflow {
-            return Err(CONFLICT.into());
-        }
+        // Another device may still change the schedule. Start only this one.
+        request.args["workflowId"] = json!(workflow);
     } else if cmd == "start_form" {
         let workflow = {
             let session = state.connector.inner.lock().await;
@@ -556,18 +555,10 @@ async fn enroll(
         let title = "New browser with Full workspace";
         let body = "Review the browser list in Settings → General → Connected devices.";
         let _ = state.db.push_notification("workspace", title, body, None);
-        if state
-            .db
-            .get_setting("notifications.os")
-            .ok()
-            .flatten()
-            .as_deref()
-            == Some("1")
-        {
-            tauri::async_runtime::spawn_blocking(move || {
-                orchevia_core::notify::dispatch_os(title, body)
-            });
-        }
+        let db = Arc::clone(&state.db);
+        tauri::async_runtime::spawn_blocking(move || {
+            orchevia_core::notify::announce(&db, "workspace", title, body, None);
+        });
     }
     Ok(added)
 }
@@ -925,6 +916,8 @@ mod tests {
             "approve_run",
             "list_runs",
             "save_schedule",
+            "list_workflow_versions",
+            "get_workflow_version",
         ] {
             request.cmd = name.into();
             assert!(authorize(&fixture(false), &request, 90).is_err());

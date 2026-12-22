@@ -3,6 +3,7 @@
 //! with the registered desktop commands.
 use crate::commands::{self, AppState};
 use orchevia_core::connected::Result;
+use orchevia_core::workflow_history::{Change, VersionReason};
 use serde_json::{json, Value};
 use tauri::Manager;
 
@@ -46,15 +47,32 @@ pub(super) async fn dispatch(
         )?),
         "list_workflows" => encode(commands::list_workflows(state)?),
         "get_workflow" => encode(commands::get_workflow(state, arg!("id"))?),
-        "save_workflow" => encode(
-            commands::save_workflow(
-                state,
-                arg!("workflow"),
-                arg!("expectedUpdatedAt"),
-                arg!("copyOf"),
+        "save_workflow" => {
+            let reason: Option<VersionReason> = arg!("reason");
+            let change = Change {
+                reason: reason.unwrap_or_default(),
+                remote: true,
+            };
+            encode(
+                commands::save_change(
+                    state,
+                    arg!("workflow"),
+                    arg!("expectedUpdatedAt"),
+                    arg!("copyOf"),
+                    change,
+                )
+                .await?,
             )
-            .await?,
-        ),
+        }
+        // Whoever may read a workflow in full may read its earlier versions.
+        "list_workflow_versions" => {
+            encode(commands::list_workflow_versions(state, arg!("workflowId"))?)
+        }
+        "get_workflow_version" => encode(commands::get_workflow_version(
+            state,
+            arg!("workflowId"),
+            arg!("versionId"),
+        )?),
         "delete_workflow" => encode(commands::delete_workflow(state, arg!("id")).await?),
         "validate_workflow_cmd" => encode(commands::validate_workflow_cmd(arg!("workflow"))?),
         "detect_tools" => encode(commands::detect_tools().await?),
@@ -110,6 +128,7 @@ pub(super) async fn dispatch(
             arg!("text"),
         )?),
         "list_run_feedback" => encode(commands::list_run_feedback(state, arg!("runId"))?),
+        "budget_status" => encode(commands::budget_status(state)?),
         "usage_summary" => encode(commands::usage_summary(state, arg!("filter"))?),
         "run_stamps" => encode(commands::run_stamps(state, arg!("since"))?),
         "adapter_capabilities" => encode(commands::adapter_capabilities(state)?),
@@ -138,7 +157,9 @@ pub(super) async fn dispatch(
         "list_schedules" => encode(commands::list_schedules(state)?),
         "save_schedule" => encode(commands::save_schedule(state, arg!("schedule"))?),
         "delete_schedule" => encode(commands::delete_schedule(state, arg!("id"))?),
-        "fire_schedule_now" => encode(commands::fire_schedule_now(state, arg!("id")).await?),
+        "fire_schedule_now" => {
+            encode(commands::fire_schedule_now(state, arg!("id"), arg!("workflowId")).await?)
+        }
         "desktop_info" => encode(commands::desktop_info(app.clone(), state)),
         "record_update_notice" => encode(commands::record_update_notice(state, arg!("version"))?),
         "schedule_preview" => encode(commands::schedule_preview(

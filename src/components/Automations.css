@@ -14,6 +14,12 @@
   white-space: nowrap;
 }
 
+.automation-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
 .automation-pair {
   min-width: 0;
 }
@@ -35,4 +41,12 @@
 
 .automation-risks .notice {
   margin: 0;
+}
+
+.weekday-picker {
+  margin-bottom: 8px;
+}
+
+.weekday-picker .chip-toggle[aria-disabled='true'] {
+  cursor: default;
 }

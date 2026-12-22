@@ -31,6 +31,9 @@ import type {
   Workflow,
 } from './lib/workflow';
 import { errorMessage, isSaveConflict } from './lib/errors';
+import { isTextField } from './lib/shortcuts';
+import { recordStep, takeStep, validSteps, type UndoSteps } from './lib/undo';
+import type { ReplaceReason } from './lib/workflow-history';
 import type { UpdateCheck } from './lib/updates';
 import type { TemplateDomain } from './lib/template-domains';
 
@@ -94,6 +97,8 @@ interface AppState {
   selectedNodeId: string | null;
   validation: ValidationIssue[];
   workflowSaveStates: Record<string, WorkflowSaveState>;
+  /** Changes of this session that can be undone, per workflow. */
+  undoSteps: Record<string, UndoSteps>;
   // Null on native desktop. Each change of connection invalidates outstanding
   // reads without changing any saved run, schedule or offline edit.
   pairedConnection: { online: boolean } | null;
@@ -240,13 +245,19 @@ interface AppState {
   refreshRunOverlay: () => Promise<void>;
   showRunOverlay: (runId: string | null) => Promise<void>;
   updateActiveWorkflow: (workflow: Workflow) => void;
+  /** Go one change back or forward, and save the result like any other edit. */
+  undoWorkflow: () => void;
+  redoWorkflow: () => void;
   /**
    * `base` is the revision that `definition` was made from, when the editor
-   * held it for a while. A newer one saved meanwhile is a conflict.
+   * held it for a while. A newer one saved meanwhile is a conflict. With a
+   * `reason`, `definition` replaces the workflow as a whole: edits still
+   * waiting are saved first and that version is kept in its history.
    */
   saveActiveWorkflow: (
     definition?: Workflow,
     base?: string,
+    reason?: ReplaceReason,
   ) => Promise<StoredWorkflow | undefined>;
   deleteWorkflow: (id: string) => Promise<boolean>;
   retryWorkflowSave: (id: string) => Promise<StoredWorkflow | undefined>;
@@ -282,11 +293,44 @@ const workflowSaves = new Map<
 const workflowSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const deletingWorkflows = new Set<string>();
 const resolvingConflicts = new Set<string>();
+/** Separate copies that a failed attempt started, by conflicting workflow. */
+const conflictCopies = new Map<string, { id: string; updatedAt?: string }>();
+/** Revisions that this window's own saves lead through, by workflow. */
+const ownRevisions = new Map<string, Set<string>>();
 /** Same text as the native check, so both are recognized as a conflict. */
 const NEWER_VERSION =
   'A newer workflow was saved. Reload it or keep your edits as a separate copy.';
 const CONFLICT_NOTICE =
   'This workflow was also changed somewhere else. Your edits are kept here. Choose Use newer version or Keep mine as a copy.';
+/** Replacements whose reason has not reached the backend yet. */
+const workflowReplacements = new Map<string, { reason: ReplaceReason }>();
+/** The text field whose typing the newest undo step covers. */
+let typing: { field: Element; workflowId: string } | null = null;
+
+/** Whether this change continues the typing that the newest step covers. */
+function continuesTyping(workflowId: string): boolean {
+  const field = document.activeElement;
+  if (field === null || !isTextField(field)) {
+    typing = null;
+    return false;
+  }
+  if (typing?.field === field && typing.workflowId === workflowId) return true;
+  const started = { field, workflowId };
+  typing = started;
+  field.addEventListener(
+    'blur',
+    () => {
+      if (typing === started) typing = null;
+    },
+    { once: true },
+  );
+  return false;
+}
+
+/** Without the entry of a workflow whose steps or state no longer apply. */
+function without<T>(record: Record<string, T>, id: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([key]) => key !== id));
+}
 export const useAppStore = create<AppState>()((set, get) => ({
   view: 'home',
   workflows: [],
@@ -294,6 +338,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectedNodeId: null,
   validation: [],
   workflowSaveStates: {},
+  undoSteps: {},
   pairedConnection: null,
   pairedLastSeen: 0,
   runsCurrent: true,
@@ -488,6 +533,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const stillExists = workflows.some((w) => w.id === activeWorkflowId);
     set({
       workflows,
+      undoSteps: validSteps(current.undoSteps, current.workflows, workflows),
       activeWorkflowId: stillExists ? activeWorkflowId : (workflows[0]?.id ?? null),
     });
   },
@@ -561,8 +607,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const tools = await backend.detectTools();
       if (request === toolRefreshSequence) set({ tools, checkedExecutables: [] });
     } finally {
-      // A failed check ends the wait too: its error is shown.
-      set({ toolsChecked: true });
+      // A failed check ends the wait too: its error is shown. An older check
+      // says nothing about the one that replaced it.
+      if (request === toolRefreshSequence) set({ toolsChecked: true });
     }
   },
 
@@ -888,68 +935,57 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   updateActiveWorkflow: (workflow) => {
-    if (get().overlayRunId !== null) return;
-    const { workflows, activeWorkflowId } = get();
-    if (
-      deletingWorkflows.has(workflow.id) ||
-      workflow.id !== activeWorkflowId ||
-      !workflows.some((w) => w.id === workflow.id)
-    )
-      return;
-    // Keep collecting edits during a conflict, but do not try to save them
-    // until the person has chosen a version.
-    if (get().workflowSaveStates[workflow.id]?.conflict) {
-      set({
-        workflows: workflows.map((w) =>
-          w.id === workflow.id ? { ...w, name: workflow.name, definition: workflow } : w,
-        ),
-      });
-      return;
-    }
-    set({
-      workflows: workflows.map((w) =>
-        w.id === workflow.id ? { ...w, name: workflow.name, definition: workflow } : w,
-      ),
-      workflowSaveStates: {
-        ...get().workflowSaveStates,
-        [workflow.id]: { status: 'saving', error: null },
-      },
-    });
-    clearTimeout(workflowSaveTimers.get(workflow.id));
-    workflowSaveTimers.set(
-      workflow.id,
-      setTimeout(() => {
-        workflowSaveTimers.delete(workflow.id);
-        void persistWorkflow(workflow.id).catch(() => {});
-      }, 350),
-    );
+    const before = editableWorkflow(workflow.id);
+    if (before === undefined) return;
+    const earlier = get().undoSteps[workflow.id];
+    const continues = continuesTyping(workflow.id);
+    const steps = recordStep(earlier, before.definition, workflow, continues);
+    // A first key that changed nothing made no step for the next to continue.
+    if (!continues && steps === earlier) typing = null;
+    set({ undoSteps: { ...get().undoSteps, [workflow.id]: steps } });
+    replaceDraft(workflow);
   },
 
-  saveActiveWorkflow: async (definition, base) => {
+  undoWorkflow: () => {
+    takeUndoStep('undo');
+  },
+  redoWorkflow: () => {
+    takeUndoStep('redo');
+  },
+
+  saveActiveWorkflow: async (definition, base, reason) => {
     const { activeWorkflowId, overlayRunId } = get();
     if (overlayRunId !== null || activeWorkflowId === null) return;
     if (definition !== undefined) {
       if (definition.id !== activeWorkflowId) return;
-      const current = get().workflows.find((w) => w.id === activeWorkflowId);
-      if (base !== undefined && current !== undefined && current.updatedAt !== base) {
-        // The list already shows the newer version. Saving on top of it would
-        // drop that version without asking.
-        const error = NEWER_VERSION;
-        set((state) => ({
-          workflows: state.workflows.map((w) =>
-            w.id === activeWorkflowId
-              ? { ...w, name: definition.name, definition, updatedAt: base }
-              : w,
-          ),
-          workflowSaveStates: {
-            ...state.workflowSaveStates,
-            [activeWorkflowId]: { status: 'error', error, conflict: true },
-          },
-        }));
-        get().pushUiNotice({ content: CONFLICT_NOTICE, variant: 'error' });
-        throw new Error(error);
+      const id = activeWorkflowId;
+      refuseNewer(definition, base);
+      if (reason !== undefined) {
+        // The edits so far are the version to keep, so they are saved first. A
+        // paired browser queues its saves in order and may be offline: do not
+        // wait for them there. Edits that cannot be saved are not replaced:
+        // they would exist nowhere once the app closes.
+        let from = base;
+        while (
+          workflowSaveTimers.has(id) ||
+          (!pairedBrowser() && get().workflowSaveStates[id]?.status === 'error')
+        ) {
+          const waiting = persistWorkflow(id);
+          if (pairedBrowser()) {
+            waiting.catch(() => undefined);
+            continue;
+          }
+          const saved = await waiting;
+          if (from !== undefined) from = saved?.updatedAt ?? from;
+        }
+        if (editableWorkflow(id) === undefined) return;
+        refuseNewer(definition, from);
+        workflowReplacements.set(id, { reason });
       }
+      // A replacement is one step of its own, also from a focused text field.
+      typing = null;
       get().updateActiveWorkflow(definition);
+      typing = null;
     }
     return persistWorkflow(activeWorkflowId);
   },
@@ -971,14 +1007,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
       workflowRefreshSequence++;
       const current = get();
       const workflows = current.workflows.filter((w) => w.id !== id);
-      const workflowSaveStates = Object.fromEntries(
-        Object.entries(current.workflowSaveStates).filter(
-          ([workflowId]) => workflowId !== id,
-        ),
-      );
+      workflowReplacements.delete(id);
       set({
         workflows,
-        workflowSaveStates,
+        workflowSaveStates: without(current.workflowSaveStates, id),
+        undoSteps: without(current.undoSteps, id),
         ...(current.activeWorkflowId === id
           ? {
               activeWorkflowId: workflows[0]?.id ?? null,
@@ -1013,19 +1046,43 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const backend = getBackend();
     const draft = (): Workflow | undefined =>
       get().workflows.find((w) => w.id === id)?.definition;
+    // Trying again after a failure continues with the same copy, unless
+    // someone has edited that one since: then it stays as it is.
+    const startCopy = async (): Promise<{ id: string; updatedAt?: string }> => {
+      const earlier = conflictCopies.get(id);
+      if (earlier !== undefined) {
+        const found = await backend.getWorkflow(earlier.id);
+        // After a lost answer its revision is unknown. An untouched copy still
+        // has the one it was created with.
+        const expected = earlier.updatedAt ?? found?.createdAt;
+        const edits = get().workflowSaveStates[earlier.id];
+        if (
+          found?.updatedAt === expected &&
+          (edits === undefined || edits.status === 'saved')
+        ) {
+          if (found) earlier.updatedAt = found.updatedAt;
+          return earlier;
+        }
+      }
+      const next = { id: newId('wf') };
+      conflictCopies.set(id, next);
+      return next;
+    };
     let copy: StoredWorkflow | null = null;
     let newer: StoredWorkflow | undefined;
     try {
-      const copyId = newId('wf');
+      const started = choice === 'copy' ? await startCopy() : null;
       let latest: Workflow | undefined;
       do {
         latest = draft();
-        if (choice === 'copy' && latest !== undefined)
+        if (started !== null && latest !== undefined) {
           copy = await backend.saveWorkflow(
-            { ...latest, id: copyId, name: copyName(latest.name) },
-            copy?.updatedAt,
+            { ...latest, id: started.id, name: copyName(latest.name) },
+            started.updatedAt,
             id,
           );
+          started.updatedAt = copy.updatedAt;
+        }
         // The list also tells a paired browser which version it now edits.
         newer = (await backend.listWorkflows()).find((w) => w.id === id);
         // Edits can still arrive during both requests. Keep those too.
@@ -1033,18 +1090,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
     } finally {
       resolvingConflicts.delete(id);
     }
+    conflictCopies.delete(id);
     workflowRefreshSequence++;
     const current = get();
     const open = current.activeWorkflowId === id;
     const workflows = current.workflows.flatMap((w) =>
-      w.id === id ? (newer ? [newer] : []) : [w],
+      w.id === id ? (newer ? [newer] : []) : w.id === copy?.id ? [] : [w],
     );
+    // A refresh after an earlier try may have listed the copy already.
     if (copy) workflows.unshift(copy);
+    workflowReplacements.delete(id);
     set({
       workflows,
-      workflowSaveStates: Object.fromEntries(
-        Object.entries(current.workflowSaveStates).filter(([key]) => key !== id),
-      ),
+      workflowSaveStates: without(current.workflowSaveStates, id),
+      // Undoing further would bring back what the newer version replaced.
+      undoSteps: without(current.undoSteps, id),
     });
     if (open) get().selectWorkflow(copy?.id ?? newer?.id ?? workflows[0]?.id ?? null);
   },
@@ -1119,6 +1179,109 @@ export function selectActiveWorkflow(state: AppState): StoredWorkflow | null {
   return state.workflows.find((w) => w.id === state.activeWorkflowId) ?? null;
 }
 
+/** The open workflow, unless a run is shown or it is being deleted. */
+function editableWorkflow(id: string): StoredWorkflow | undefined {
+  const { overlayRunId, activeWorkflowId, workflows } = useAppStore.getState();
+  if (overlayRunId !== null || id !== activeWorkflowId || deletingWorkflows.has(id))
+    return undefined;
+  return workflows.find((w) => w.id === id);
+}
+
+/**
+ * Keep `definition` as a conflicting draft when the list already shows a
+ * version newer than the one it was made from. Saving on top of that version
+ * would drop it without asking.
+ */
+function refuseNewer(definition: Workflow, base: string | undefined): void {
+  const { id, name } = definition;
+  const state = useAppStore.getState();
+  const current = state.workflows.find((w) => w.id === id);
+  if (base === undefined || current === undefined || current.updatedAt === base) return;
+  const own = ownRevisions.get(id);
+  if (own?.has(base) && own.has(current.updatedAt)) return;
+  useAppStore.setState({
+    workflows: state.workflows.map((w) =>
+      w.id === id ? { ...w, name, definition, updatedAt: base } : w,
+    ),
+    workflowSaveStates: {
+      ...state.workflowSaveStates,
+      [id]: { status: 'error', error: NEWER_VERSION, conflict: true },
+    },
+    // The steps lead to the newer version, not to this draft.
+    undoSteps: without(state.undoSteps, id),
+  });
+  state.pushUiNotice({ content: CONFLICT_NOTICE, variant: 'error' });
+  throw new Error(NEWER_VERSION);
+}
+
+/** Show a changed draft and save it shortly after the last change. */
+function replaceDraft(workflow: Workflow): void {
+  const { id, name } = workflow;
+  const { workflows, workflowSaveStates } = useAppStore.getState();
+  useAppStore.setState({
+    workflows: workflows.map((w) =>
+      w.id === id ? { ...w, name, definition: workflow } : w,
+    ),
+  });
+  // Keep collecting edits during a conflict, but do not try to save them
+  // until the person has chosen a version.
+  if (workflowSaveStates[id]?.conflict) return;
+  useAppStore.setState({
+    workflowSaveStates: {
+      ...workflowSaveStates,
+      [id]: { status: 'saving', error: null },
+    },
+  });
+  clearTimeout(workflowSaveTimers.get(id));
+  workflowSaveTimers.set(
+    id,
+    setTimeout(() => {
+      workflowSaveTimers.delete(id);
+      void persistWorkflow(id).catch(() => {});
+    }, 350),
+  );
+}
+
+/** Save what the editor still holds. Returns the workflows that could not be
+ * saved, such as one that was also changed somewhere else. */
+export async function saveOpenEdits(): Promise<string[]> {
+  const failed: string[] = [];
+  const { workflowSaveStates, workflows } = useAppStore.getState();
+  for (const { id, name } of workflows) {
+    const status = workflowSaveStates[id]?.status;
+    if (status !== 'saving' && status !== 'error') continue;
+    await persistWorkflow(id).catch(() => failed.push(name));
+  }
+  return failed;
+}
+
+function takeUndoStep(direction: 'undo' | 'redo'): void {
+  const state = useAppStore.getState();
+  const id = state.activeWorkflowId;
+  const steps = id === null ? undefined : state.undoSteps[id];
+  const current = id === null ? undefined : editableWorkflow(id);
+  if (id === null || steps === undefined || current === undefined) return;
+  typing = null;
+  const step = takeStep(steps, current.definition, direction);
+  const { selectedNodeId, selectedEdgeId } = state;
+  useAppStore.setState({
+    undoSteps: {
+      ...state.undoSteps,
+      // Only steps without a difference were left in this direction.
+      [id]: step?.steps ?? { ...steps, [direction === 'undo' ? 'past' : 'future']: [] },
+    },
+    ...(step && {
+      selectedNodeId: step.workflow.nodes.some((n) => n.id === selectedNodeId)
+        ? selectedNodeId
+        : null,
+      selectedEdgeId: step.workflow.edges.some((e) => e.id === selectedEdgeId)
+        ? selectedEdgeId
+        : null,
+    }),
+  });
+  if (step) replaceDraft(step.workflow);
+}
+
 /** All editor mutations share this queue, including saves after changing views. */
 async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> {
   if (deletingWorkflows.has(id)) return;
@@ -1130,6 +1293,7 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
   const known = useAppStore.getState().workflowSaveStates[id];
   if (known?.conflict) throw new Error(known.error ?? NEWER_VERSION);
   const workflow = active.definition;
+  const replacement = workflowReplacements.get(id);
   const pending = workflowSaves.get(id);
   if (pending?.definition === workflow) return pending.promise;
   const backend = getBackend();
@@ -1149,19 +1313,26 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
       : await pending?.promise.catch(() => undefined);
     const previous = await backend.getWorkflow(id);
     const before = previous ? structuredClone(previous.definition) : null;
+    // An earlier save in this queue may already have named the replacement.
+    const reason =
+      replacement !== undefined && workflowReplacements.get(id) === replacement
+        ? replacement.reason
+        : undefined;
+    const base = earlier?.updatedAt ?? active.updatedAt;
     const stored = await backend.saveWorkflow(
       workflow,
-      earlier?.updatedAt ?? active.updatedAt,
+      base,
+      ...(reason === undefined ? [] : [undefined, reason]),
     );
-    // Carry a completed save's revision forward even if another keystroke
-    // has already superseded its content.
+    if (workflowReplacements.get(id) === replacement) workflowReplacements.delete(id);
+    const own = ownRevisions.get(id);
+    if (own?.has(base)) own.add(stored.updatedAt);
+    else ownRevisions.set(id, new Set([base, stored.updatedAt]));
+    // Carry a completed save's revision forward at once. The next keystroke
+    // or undo may supersede its content while validation still runs.
     useAppStore.setState((s) => ({
       workflows: s.workflows.map((w) =>
-        w.id === id &&
-        w.definition !== workflow &&
-        w.updatedAt === (earlier?.updatedAt ?? active.updatedAt)
-          ? { ...w, updatedAt: stored.updatedAt }
-          : w,
+        w.id === id && w.updatedAt === base ? { ...w, updatedAt: stored.updatedAt } : w,
       ),
     }));
     const validation = await backend.validateWorkflow(workflow).catch((err: unknown) => {

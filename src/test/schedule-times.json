@@ -1,0 +1,442 @@
+{
+  "validZones": [
+    "utc",
+    "UTC",
+    "local",
+    " Europe/Brussels ",
+    "america/new_york",
+    "America/Argentina/Buenos_Aires",
+    "Asia/Kolkata",
+    "Asia/Calcutta",
+    "US/Pacific",
+    "Etc/GMT+5",
+    "+02:00",
+    "-03:30",
+    "5:30"
+  ],
+  "invalidZones": [
+    "",
+    "EST",
+    "Turkey",
+    "Mars/Olympus",
+    "Europe/",
+    "SystemV/EST5",
+    "posix/Europe/Paris",
+    "+24:00",
+    "+01:60",
+    "+1",
+    "++1:00"
+  ],
+  "slots": [
+    {
+      "name": "Named zone, before the clocks go back",
+      "kind": {
+        "kind": "daily",
+        "hour": 9,
+        "minute": 0
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-10-24T10:00:00Z",
+      "next": ["2026-10-25T08:00:00Z", "2026-10-26T08:00:00Z"]
+    },
+    {
+      "name": "Skipped time runs as the skipped hour ends",
+      "kind": {
+        "kind": "daily",
+        "hour": 2,
+        "minute": 30
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-27T12:00:00Z",
+      "next": ["2026-03-28T01:30:00Z", "2026-03-29T01:00:00Z", "2026-03-30T00:30:00Z"]
+    },
+    {
+      "name": "First skipped minute",
+      "kind": {
+        "kind": "daily",
+        "hour": 2,
+        "minute": 0
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-29T00:00:00Z",
+      "next": ["2026-03-29T01:00:00Z", "2026-03-30T00:00:00Z"]
+    },
+    {
+      "name": "First minute after the skipped hour",
+      "kind": {
+        "kind": "daily",
+        "hour": 3,
+        "minute": 0
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-29T00:00:00Z",
+      "next": ["2026-03-29T01:00:00Z", "2026-03-30T01:00:00Z"]
+    },
+    {
+      "name": "Repeated time runs once, the first time",
+      "kind": {
+        "kind": "daily",
+        "hour": 2,
+        "minute": 30
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-10-24T12:00:00Z",
+      "next": ["2026-10-25T00:30:00Z", "2026-10-26T01:30:00Z"]
+    },
+    {
+      "name": "Asked between the two occurrences",
+      "kind": {
+        "kind": "daily",
+        "hour": 2,
+        "minute": 30
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-10-25T01:00:00Z",
+      "next": ["2026-10-26T01:30:00Z"]
+    },
+    {
+      "name": "Letter case does not matter",
+      "kind": {
+        "kind": "daily",
+        "hour": 9,
+        "minute": 0
+      },
+      "timezone": "europe/BRUSSELS",
+      "now": "2026-07-01T00:00:00Z",
+      "next": ["2026-07-01T07:00:00Z"]
+    },
+    {
+      "name": "New York skips an hour",
+      "kind": {
+        "kind": "daily",
+        "hour": 2,
+        "minute": 30
+      },
+      "timezone": "America/New_York",
+      "now": "2026-03-07T12:00:00Z",
+      "next": ["2026-03-08T07:00:00Z", "2026-03-09T06:30:00Z"]
+    },
+    {
+      "name": "New York repeats an hour",
+      "kind": {
+        "kind": "daily",
+        "hour": 1,
+        "minute": 30
+      },
+      "timezone": "America/New_York",
+      "now": "2026-10-31T12:00:00Z",
+      "next": ["2026-11-01T05:30:00Z", "2026-11-02T06:30:00Z"]
+    },
+    {
+      "name": "Auckland, half a day ahead of UTC",
+      "kind": {
+        "kind": "daily",
+        "hour": 2,
+        "minute": 30
+      },
+      "timezone": "Pacific/Auckland",
+      "now": "2026-09-26T00:00:00Z",
+      "next": ["2026-09-26T14:00:00Z", "2026-09-27T13:30:00Z"]
+    },
+    {
+      "name": "Lord Howe skips only half an hour",
+      "kind": {
+        "kind": "daily",
+        "hour": 2,
+        "minute": 15
+      },
+      "timezone": "Australia/Lord_Howe",
+      "now": "2026-10-03T00:00:00Z",
+      "next": ["2026-10-03T15:30:00Z", "2026-10-04T15:15:00Z"]
+    },
+    {
+      "name": "Lord Howe repeats half an hour",
+      "kind": {
+        "kind": "daily",
+        "hour": 1,
+        "minute": 45
+      },
+      "timezone": "Australia/Lord_Howe",
+      "now": "2026-04-04T00:00:00Z",
+      "next": ["2026-04-04T14:45:00Z", "2026-04-05T15:15:00Z"]
+    },
+    {
+      "name": "Cairo skips the hour after midnight",
+      "kind": {
+        "kind": "daily",
+        "hour": 0,
+        "minute": 30
+      },
+      "timezone": "Africa/Cairo",
+      "now": "2026-04-23T12:00:00Z",
+      "next": ["2026-04-23T22:00:00Z", "2026-04-24T21:30:00Z"]
+    },
+    {
+      "name": "Nuuk skips the hour before midnight",
+      "kind": {
+        "kind": "daily",
+        "hour": 23,
+        "minute": 30
+      },
+      "timezone": "America/Nuuk",
+      "now": "2026-03-28T12:00:00Z",
+      "next": ["2026-03-29T01:00:00Z", "2026-03-30T00:30:00Z"]
+    },
+    {
+      "name": "Half-hour zone",
+      "kind": {
+        "kind": "daily",
+        "hour": 9,
+        "minute": 0
+      },
+      "timezone": "Asia/Kolkata",
+      "now": "2026-03-04T10:00:00Z",
+      "next": ["2026-03-05T03:30:00Z"]
+    },
+    {
+      "name": "Fixed offset never shifts",
+      "kind": {
+        "kind": "daily",
+        "hour": 11,
+        "minute": 0
+      },
+      "timezone": "+02:00",
+      "now": "2026-03-28T10:00:00Z",
+      "next": ["2026-03-29T09:00:00Z", "2026-03-30T09:00:00Z"]
+    },
+    {
+      "name": "Negative offset with minutes",
+      "kind": {
+        "kind": "daily",
+        "hour": 20,
+        "minute": 0
+      },
+      "timezone": "-03:30",
+      "now": "2026-03-04T10:00:00Z",
+      "next": ["2026-03-04T23:30:00Z"]
+    },
+    {
+      "name": "One weekday, as older versions saved it",
+      "kind": {
+        "kind": "weekly",
+        "weekday": "fri",
+        "hour": 9,
+        "minute": 0
+      },
+      "timezone": "utc",
+      "now": "2026-03-04T10:00:00Z",
+      "next": ["2026-03-06T09:00:00Z", "2026-03-13T09:00:00Z"]
+    },
+    {
+      "name": "Three weekdays",
+      "kind": {
+        "kind": "cron",
+        "expr": "0 9 * * 1,3,5"
+      },
+      "timezone": "utc",
+      "now": "2026-03-04T10:00:00Z",
+      "next": [
+        "2026-03-06T09:00:00Z",
+        "2026-03-09T09:00:00Z",
+        "2026-03-11T09:00:00Z",
+        "2026-03-13T09:00:00Z"
+      ]
+    },
+    {
+      "name": "Working days over the weekend of the change",
+      "kind": {
+        "kind": "cron",
+        "expr": "30 8 * * 1,2,3,4,5"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-27T08:00:00Z",
+      "next": ["2026-03-30T06:30:00Z", "2026-03-31T06:30:00Z"]
+    },
+    {
+      "name": "Sunday only, in the skipped hour",
+      "kind": {
+        "kind": "weekly",
+        "weekday": "sun",
+        "hour": 2,
+        "minute": 30
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-28T12:00:00Z",
+      "next": ["2026-03-29T01:00:00Z", "2026-04-05T00:30:00Z"]
+    },
+    {
+      "name": "Saturday and Sunday, in the repeated hour",
+      "kind": {
+        "kind": "cron",
+        "expr": "30 2 * * 6,0"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-10-24T12:00:00Z",
+      "next": ["2026-10-25T00:30:00Z", "2026-10-31T01:30:00Z"]
+    },
+    {
+      "name": "Saturday only, skipped up to Sunday midnight",
+      "kind": {
+        "kind": "weekly",
+        "weekday": "sat",
+        "hour": 23,
+        "minute": 30
+      },
+      "timezone": "America/Nuuk",
+      "now": "2026-03-28T12:00:00Z",
+      "next": ["2026-03-29T01:00:00Z", "2026-04-05T00:30:00Z"]
+    },
+    {
+      "name": "Weekday of the zone, not of UTC",
+      "kind": {
+        "kind": "weekly",
+        "weekday": "sat",
+        "hour": 0,
+        "minute": 30
+      },
+      "timezone": "Asia/Kathmandu",
+      "now": "2026-03-04T10:00:00Z",
+      "next": ["2026-03-06T18:45:00Z"]
+    },
+    {
+      "name": "Cron at a skipped time",
+      "kind": {
+        "kind": "cron",
+        "expr": "30 2 * * *"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-28T12:00:00Z",
+      "next": ["2026-03-29T01:00:00Z", "2026-03-30T00:30:00Z"]
+    },
+    {
+      "name": "Cron with two skipped times runs once",
+      "kind": {
+        "kind": "cron",
+        "expr": "0,30 2 * * *"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-28T12:00:00Z",
+      "next": ["2026-03-29T01:00:00Z", "2026-03-30T00:00:00Z", "2026-03-30T00:30:00Z"]
+    },
+    {
+      "name": "Cron with a skipped time and the next one",
+      "kind": {
+        "kind": "cron",
+        "expr": "0 2,3 * * *"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-28T12:00:00Z",
+      "next": ["2026-03-29T01:00:00Z", "2026-03-30T00:00:00Z", "2026-03-30T01:00:00Z"]
+    },
+    {
+      "name": "Cron at a repeated time runs once",
+      "kind": {
+        "kind": "cron",
+        "expr": "30 2 * * *"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-10-24T12:00:00Z",
+      "next": ["2026-10-25T00:30:00Z", "2026-10-26T01:30:00Z"]
+    },
+    {
+      "name": "Half-hourly cron has no gap in spring",
+      "kind": {
+        "kind": "cron",
+        "expr": "*/30 * * * *"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-29T00:15:00Z",
+      "next": ["2026-03-29T00:30:00Z", "2026-03-29T01:00:00Z", "2026-03-29T01:30:00Z"]
+    },
+    {
+      "name": "Hourly cron runs in both repeated hours",
+      "kind": {
+        "kind": "cron",
+        "expr": "30 * * * *"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-10-25T00:00:00Z",
+      "next": ["2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z", "2026-10-25T02:30:00Z"]
+    },
+    {
+      "name": "Hourly cron on a day without midnight",
+      "kind": {
+        "kind": "cron",
+        "expr": "0 * 24 4 *"
+      },
+      "timezone": "Africa/Cairo",
+      "now": "2026-04-20T00:00:00Z",
+      "next": ["2026-04-23T22:00:00Z", "2026-04-23T23:00:00Z"]
+    },
+    {
+      "name": "Working-day cron",
+      "kind": {
+        "kind": "cron",
+        "expr": "0 9 * * 1-5"
+      },
+      "timezone": "America/New_York",
+      "now": "2026-03-06T15:00:00Z",
+      "next": ["2026-03-09T13:00:00Z", "2026-03-10T13:00:00Z"]
+    },
+    {
+      "name": "Cron with a day and a weekday runs on either",
+      "kind": {
+        "kind": "cron",
+        "expr": "0 9 1 * 1"
+      },
+      "timezone": "utc",
+      "now": "2026-10-22T12:00:00Z",
+      "next": ["2026-10-26T09:00:00Z", "2026-11-01T09:00:00Z", "2026-11-02T09:00:00Z"]
+    },
+    {
+      "name": "Cron on a leap day",
+      "kind": {
+        "kind": "cron",
+        "expr": "0 0 29 2 *"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-10-22T12:00:00Z",
+      "next": ["2028-02-28T23:00:00Z"]
+    },
+    {
+      "name": "Interval on the zone's winter midnight",
+      "kind": {
+        "kind": "interval",
+        "everySecs": 21600
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-07-01T10:00:00Z",
+      "next": ["2026-07-01T11:00:00Z", "2026-07-01T17:00:00Z"]
+    },
+    {
+      "name": "Interval south of the equator",
+      "kind": {
+        "kind": "interval",
+        "everySecs": 86400
+      },
+      "timezone": "Australia/Sydney",
+      "now": "2026-01-05T00:00:00Z",
+      "next": ["2026-01-05T14:00:00Z", "2026-01-06T14:00:00Z"]
+    },
+    {
+      "name": "Interval on a half-hour offset",
+      "kind": {
+        "kind": "interval",
+        "everySecs": 3600
+      },
+      "timezone": "+05:30",
+      "now": "2026-03-04T10:07:00Z",
+      "next": ["2026-03-04T10:30:00Z"]
+    },
+    {
+      "name": "One time",
+      "kind": {
+        "kind": "oneTime",
+        "at": "2026-03-04T10:30:00Z"
+      },
+      "timezone": "Europe/Brussels",
+      "now": "2026-03-04T10:07:00Z",
+      "next": ["2026-03-04T10:30:00Z"]
+    }
+  ]
+}

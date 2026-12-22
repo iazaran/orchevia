@@ -130,10 +130,11 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.0.3** makes the app more dependable. It offers updates again, opens
-without waiting for tool checks, shows PDF previews, lets you keep both versions
-when a workflow was saved in two places, and recovers when Codex loses its connection.
-Install it by hand or with apt once: versions 1.0.0 to 1.0.2 cannot find updates.
+**Version 1.1.0** gives you more control over your work. Undo any change to a
+workflow and go back to earlier versions, get approvals and failures on your phone
+or in Slack, set a monthly budget for AI steps, and save everything to one backup
+file. Schedules know weekdays and time zones, and workflows can start when checks
+fail, an issue is opened or a file arrives in a folder.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.
@@ -328,8 +329,9 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 - **Import and export.** Move workflows and templates as portable JSON or use
   [n8n workflow JSON](./docs/integrations.md#n8n-import-and-export) with conversion notes.
   Inspect commands and prompts for sensitive data before sharing.
-- **Local automation.** Durable schedules, PR review and feedback watchers with bot-loop
-  guards, a notification inbox and opt-in background mode. [Save inputs per
+- **Local automation.** Durable schedules in any time zone, watchers for PRs, failed
+  checks, new issues and folders with loop guards, a notification inbox and opt-in
+  background mode. [Save inputs per
   automation](./docs/scheduling.md#inputs-for-schedules-and-watchers) or follow
   workflow defaults. Write-capable automations require explicit trust.
 - **Workflows in your repository.** Keep a team's workflows as files in the project,

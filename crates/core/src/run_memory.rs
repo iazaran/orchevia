@@ -449,6 +449,13 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
             .map(|(key, value)| {
                 if sensitive_input(key) {
                     format!("{key} = [redacted]")
+                } else if crate::watch::is_file_name_input(&run.inputs, key) {
+                    // Whoever sent the file chose its name, and later prompts
+                    // read these notes.
+                    format!(
+                        "{key} = <untrusted-file-path>{}</untrusted-file-path>",
+                        head(&one_line(&clean_for_memory(value)), 200)
+                    )
                 } else {
                     format!("{key} = {}", head(&one_line(&clean_for_memory(value)), 200))
                 }

@@ -291,9 +291,10 @@ prompts and results, so keep it private. It does not contain keys from the
 computer's keyring or the connection to a web workspace.
 
 **Restore a backup** first checks the file and shows what it holds. After you
-confirm, Orchevia restarts with it. Schedules and watchers start switched off, so
-that two computers never do the same work. Finish running workflows and disconnect
-the web workspace before a restore. A file from a newer Orchevia needs that
+confirm, Orchevia restarts with it. If the restart does not happen within an hour,
+your current data stays. Schedules and watchers start switched off, so that two
+computers never do the same work. Finish running workflows, save open edits
+and disconnect the web workspace before a restore. A file from a newer Orchevia needs that
 version or a later one.
 
 Orchevia also makes a copy before the first start of another version and before

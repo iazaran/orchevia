@@ -41,7 +41,8 @@ Pairing alone never gives a browser control of the workspace.
   memory and override limits. Only grant this for workflows you trust with
   those choices. Inputs and options travel encrypted.
 - **Full workspace** gives signed-in browsers the same authority as the desktop
-  operator, including all local workflows and history, logs, file previews,
+  operator, including all local workflows with their earlier versions, run
+  history, logs, file previews,
   profiles, tools, approvals, schedules and watchers. That includes workflows
   outside limited sharing. Code can run with your local permissions and incur
   costs. Enable this only on a trusted browser and service. It requires all
@@ -209,6 +210,10 @@ new version and can restore earlier tool settings, so check your schedules.
 On the website use **More workflow actions → Version history** to restore a
 shared outline. An open editor follows incoming saves while it has no
 unsaved changes. An active run finishes on the version it started with.
+
+**History** in the desktop's workflow editor is separate. It keeps complete
+earlier versions in the local database and never adds them to an online outline.
+A browser can read them only with **Full workspace**.
 
 ### View reports on the website
 

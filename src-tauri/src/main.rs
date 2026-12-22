@@ -1,5 +1,6 @@
 //! Orchevia desktop entry point.
 
+mod alerts;
 mod commands;
 mod connection;
 mod terminal;
@@ -182,6 +183,7 @@ fn open_app() {
             });
             for note in notes {
                 eprintln!("[backup] {note}");
+                let _ = db.push_notification("update", "Backup", &note, None);
             }
             let db = Arc::new(db);
             // First-run onboarding: seed a safe sample workflow so a fresh
@@ -205,6 +207,7 @@ fn open_app() {
             let tray_available = Arc::clone(&state.tray_available);
             tauri::async_runtime::spawn(Arc::clone(&state.connector).run(Arc::clone(&db)));
             app.manage(state);
+            app.manage(alerts::Alerts::start(Arc::clone(&db)));
             tauri::async_runtime::spawn(connection::paired::serve(app.handle().clone()));
             // The tray probe may wait on the session bus; keep it off the UI
             // thread.
@@ -347,6 +350,8 @@ fn open_app() {
             commands::list_workflows,
             commands::get_workflow,
             commands::save_workflow,
+            commands::list_workflow_versions,
+            commands::get_workflow_version,
             commands::delete_workflow,
             commands::validate_workflow_cmd,
             commands::detect_tools,
@@ -363,6 +368,7 @@ fn open_app() {
             commands::submit_step_feedback,
             commands::list_run_feedback,
             commands::usage_summary,
+            commands::budget_status,
             commands::run_stamps,
             commands::adapter_capabilities,
             commands::approve_run,
@@ -436,6 +442,10 @@ fn open_app() {
             commands::get_setting,
             commands::set_setting,
             commands::set_start_at_login,
+            alerts::list_alert_channels,
+            alerts::save_alert_channel,
+            alerts::delete_alert_channel,
+            alerts::test_alert_channel,
             commands::diagnostics_bundle,
             commands::role_map_default,
             commands::list_templates,
