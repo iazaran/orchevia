@@ -8212,12 +8212,14 @@ details[open] > .gen-summary::after {
   flex: 1;
   min-width: 0;
 }
+.similar-starts,
 .home-for-you-ready {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
+.similar-starts .field-hint,
 .home-for-you-ready .field-hint {
   margin: 0 4px 0 0;
 }

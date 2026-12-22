@@ -17,6 +17,7 @@ pub mod conditions;
 pub mod connected;
 pub mod db;
 pub mod desktop;
+pub mod draft_context;
 pub mod engine;
 pub mod feedback;
 pub mod generation;

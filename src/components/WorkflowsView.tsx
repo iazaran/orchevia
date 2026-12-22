@@ -30,7 +30,9 @@ import {
 } from '../lib/agents';
 import { CopyButton } from './CopyButton';
 import type { McpServerConfig } from '../lib/integrations';
+import { SimilarStarts } from './SimilarStarts';
 import { StepAppPicker } from './StepAppPicker';
+import { StepWorkflowPicker } from './StepWorkflowPicker';
 import { OpenFromProject, SaveToProject } from './ProjectFiles';
 import type { Imported } from './importWorkflow';
 import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
@@ -54,6 +56,8 @@ import {
   resolveAssistanceProfile,
   type AssistanceMode,
   describeGeneratedStep,
+  draftSources,
+  suggestedPicks,
   parseInputDeclarations,
   generationRequest,
   changedReviewedHelpers,
@@ -223,8 +227,21 @@ function DraftStepChoice({
       </div>
     );
   }
-  if (node.type === 'workflow' && node.config.workflowId !== undefined) return null;
-  if (!['ticket', 'mcp', 'workflow'].includes(node.type)) return null;
+  if (node.type === 'workflow')
+    return (
+      <StepWorkflowPicker
+        node={node}
+        draft={preview.workflow}
+        wanted={
+          preview.stepWorkflows && Object.hasOwn(preview.stepWorkflows, node.id)
+            ? preview.stepWorkflows[node.id]
+            : undefined
+        }
+        busy={busy}
+        onChange={(value) => choose(node.id, value)}
+      />
+    );
+  if (!['ticket', 'mcp'].includes(node.type)) return null;
   return (
     <StepAppPicker
       node={node}
@@ -496,26 +513,37 @@ export function WorkflowsView(): React.JSX.Element {
   const [proposal, setPreview] = useState<GenerationPreview | null>(null);
   const [draftedBy, setDraftedBy] = useState<AgentProfile>();
   const [picks, setPicks] = useState(new Map<string, string>());
+  const suggested = useMemo(
+    () =>
+      proposal === null
+        ? new Map<string, string>()
+        : suggestedPicks(proposal, servers, workflows, assistanceBase),
+    [proposal, servers, workflows, assistanceBase],
+  );
+  // An empty choice means "later" where Orchevia suggests something.
   const choose = (nodeId: string, id: string): void =>
     setPicks((before) => {
       const next = new Map(before);
-      if (id === '') next.delete(nodeId);
+      if (id === '' && !suggested.has(nodeId)) next.delete(nodeId);
       else next.set(nodeId, id);
       return next;
     });
+  const resetChoice = (nodeId: string): void =>
+    setPicks((before) => new Map([...before].filter(([id]) => id !== nodeId)));
   const preview = useMemo(
     () =>
       proposal === null
         ? null
         : reviewAssignments(
             proposal,
-            picks,
+            new Map([...suggested, ...picks]),
             draftedBy,
             profiles,
             servers,
             assistanceBase,
+            workflows,
           ),
-    [proposal, picks, draftedBy, profiles, servers, assistanceBase],
+    [proposal, picks, suggested, draftedBy, profiles, servers, assistanceBase, workflows],
   );
   const [appMessage, setAppMessage] = useState<{
     draft: GenerationPreview;
@@ -1253,7 +1281,10 @@ export function WorkflowsView(): React.JSX.Element {
           }
         }
         const bound = preview.workflow.nodes.filter(
-          (n) => (n.type === 'mcp' || n.type === 'ticket') && picks.has(n.id),
+          (n) =>
+            (n.type === 'mcp' || n.type === 'ticket') &&
+            n.config.mcpServerId !== undefined &&
+            !assistanceBase?.nodes.some((old) => old.id === n.id),
         );
         if (bound.length > 0) {
           const current = await backend.listMcpServers();
@@ -2234,6 +2265,15 @@ export function WorkflowsView(): React.JSX.Element {
                 readOnly={generating || acceptingPreview}
                 onChange={(e) => setGoal(e.target.value)}
               />
+              {assistanceBase === null && preview === null && !generating && (
+                <SimilarStarts
+                  goal={goal}
+                  onOpenWorkflow={(id) => {
+                    closeGenerator();
+                    selectWorkflow(id);
+                  }}
+                />
+              )}
               <div className="field generator-drafter">
                 <label className="field-label" htmlFor="gen-drafter">
                   Who drafts it
@@ -2325,7 +2365,7 @@ export function WorkflowsView(): React.JSX.Element {
                   {drafter.kind === 'new'
                     ? `Orchevia creates ${roleProfileLabel(drafter.adapter, drafterRole, tools)} and shows you the draft.`
                     : `${drafterProfile?.name ?? 'This profile'} drafts the workflow for you to review.`}{' '}
-                  Connected apps may be checked for available tools.
+                  {draftSources(servers, workflows)}
                 </p>
               )}
               <p className="field-hint generator-note">
@@ -2695,7 +2735,7 @@ export function WorkflowsView(): React.JSX.Element {
                                   className="btn btn-ghost btn-inline"
                                   disabled={acceptingPreview}
                                   aria-label={`Reset choice for ${n.label ?? n.id}`}
-                                  onClick={() => choose(n.id, '')}
+                                  onClick={() => resetChoice(n.id)}
                                 >
                                   Reset choice
                                 </button>

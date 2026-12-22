@@ -6,6 +6,7 @@
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
@@ -360,6 +361,14 @@ impl SqliteDb {
                definition TEXT NOT NULL,
                created_at TEXT NOT NULL,
                updated_at TEXT NOT NULL
+             );
+             -- The tools an app listed when it was last asked (v1.4.0), so a
+             -- draft need not start it again. Can be lost without harm.
+             CREATE TABLE IF NOT EXISTS mcp_tools (
+               server_id TEXT PRIMARY KEY REFERENCES mcp_servers(id) ON DELETE CASCADE,
+               setup TEXT NOT NULL,
+               tools TEXT NOT NULL,
+               checked_at TEXT NOT NULL
              );
              CREATE TABLE IF NOT EXISTS schedules (
                id TEXT PRIMARY KEY,
@@ -2970,6 +2979,67 @@ impl SqliteDb {
         Ok(changed > 0)
     }
 
+    /// Remember the tools an app just listed with this setup. An app that is
+    /// no longer saved is skipped.
+    pub fn remember_mcp_tools(
+        &self,
+        server: &McpServerConfig,
+        tools: &[crate::draft_context::KnownTool],
+        at: DateTime<Utc>,
+    ) -> DbResult<()> {
+        let tools = serde_json::to_string(tools)?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        conn.execute(
+            "INSERT INTO mcp_tools (server_id, setup, tools, checked_at)
+             SELECT id, ?2, ?3, ?4 FROM mcp_servers WHERE id = ?1
+             ON CONFLICT(server_id) DO UPDATE SET setup = excluded.setup,
+               tools = excluded.tools, checked_at = excluded.checked_at",
+            params![server.id, mcp_setup(server)?, tools, at.to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    /// The remembered tools of these apps, by id. A list from another command
+    /// or other arguments says nothing about the present one.
+    pub fn remembered_mcp_tools(
+        &self,
+        servers: &[McpServerConfig],
+    ) -> DbResult<HashMap<String, crate::draft_context::RememberedTools>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let mut stmt = conn.prepare(
+            "SELECT tools, checked_at FROM mcp_tools WHERE server_id = ?1 AND setup = ?2",
+        )?;
+        let mut out = HashMap::new();
+        for server in servers {
+            let row: Option<(String, String)> = stmt
+                .query_row(params![server.id, mcp_setup(server)?], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .optional()?;
+            let Some((tools, at)) = row else { continue };
+            // A list this version cannot read is asked for again.
+            if let (Ok(tools), Ok(at)) = (
+                serde_json::from_str(&tools),
+                DateTime::parse_from_rfc3339(&at),
+            ) {
+                out.insert(
+                    server.id.clone(),
+                    crate::draft_context::RememberedTools {
+                        tools,
+                        checked_at: at.with_timezone(&Utc),
+                    },
+                );
+            }
+        }
+        Ok(out)
+    }
+
     /// Record a project folder as recently used (local-only, no secrets).
     pub fn touch_known_folder(&self, path: &str) -> DbResult<()> {
         let trimmed = path.trim();
@@ -2998,6 +3068,17 @@ impl SqliteDb {
         let rows = stmt.query_map(params![limit.clamp(1, 100)], |row| row.get::<_, String>(0))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
+}
+
+/// A fingerprint of what decides which tools an app has: its command and
+/// arguments. These can hold a key, so they are not stored a second time.
+fn mcp_setup(server: &McpServerConfig) -> DbResult<String> {
+    use sha2::{Digest, Sha256};
+    let setup = serde_json::to_vec(&(&server.command, &server.args))?;
+    Ok(Sha256::digest(setup)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 /// Whether a SQLite table already has a column (for idempotent migrations).
@@ -4872,5 +4953,63 @@ mod feedback_tests {
             .expect("finish");
         db.delete_run("run-1").expect("delete");
         assert!(db.list_feedback("run-1").expect("list").is_empty());
+    }
+
+    #[test]
+    fn an_app_keeps_its_tools_until_its_setup_changes() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mut server: McpServerConfig = serde_json::from_value(serde_json::json!({
+            "id": "notes", "name": "Notes", "command": "npx",
+            "args": ["notes-mcp", "--key", "s3cret"], "enabled": true
+        }))
+        .unwrap();
+        let tools = vec![crate::draft_context::KnownTool {
+            name: "find".into(),
+            about: "Find a note".into(),
+            required: vec!["query: string".into()],
+        }];
+        let at = DateTime::parse_from_rfc3339("2026-12-22T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        // Not saved yet: nothing to remember it for.
+        db.remember_mcp_tools(&server, &tools, at).unwrap();
+        db.upsert_mcp_server(&server).unwrap();
+        let known = |server: &McpServerConfig| {
+            db.remembered_mcp_tools(std::slice::from_ref(server))
+                .unwrap()
+                .remove("notes")
+        };
+        assert_eq!(known(&server), None);
+
+        db.remember_mcp_tools(&server, &tools, at).unwrap();
+        let expected = crate::draft_context::RememberedTools {
+            tools,
+            checked_at: at,
+        };
+        assert_eq!(known(&server), Some(expected.clone()));
+        let stored: String = db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT setup FROM mcp_tools", [], |row| row.get(0))
+            .unwrap();
+        assert!(!stored.contains("s3cret"));
+
+        // Another name is the same app, other arguments are not.
+        server.name = "My notes".into();
+        db.upsert_mcp_server(&server).unwrap();
+        assert_eq!(known(&server), Some(expected));
+        server.args.push("--space=work".into());
+        db.upsert_mcp_server(&server).unwrap();
+        assert_eq!(known(&server), None);
+
+        db.delete_mcp_server("notes").unwrap();
+        let left: i64 = db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM mcp_tools", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 }

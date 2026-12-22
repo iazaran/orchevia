@@ -40,6 +40,7 @@ import {
 } from '../lib/usage';
 import { NODE_KIND_META, type StoredRun, type Workflow } from '../lib/workflow';
 import { LiveBadge } from './LiveBadge';
+import { SimilarStarts } from './SimilarStarts';
 import {
   PERSONAL_SETTING,
   WORK_ROLES,
@@ -1007,6 +1008,10 @@ export function HomeView(): React.JSX.Element {
                     Draft with your own AI CLI (Ctrl/⌘ + Enter). Review before running.
                   </span>
                 </div>
+                <SimilarStarts
+                  goal={goal}
+                  onOpenWorkflow={(id) => openWorkflow(id, false)}
+                />
               </form>
               <div className="home-examples" role="group" aria-label="Example goals">
                 <span className="field-hint">
