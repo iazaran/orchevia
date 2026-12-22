@@ -379,9 +379,11 @@ fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
     if confirmed.is_none_or(|at| at.elapsed().is_ok_and(|age| age > CONFIRMED_FOR)) {
         return Err("Orchevia did not restart in time. Choose the backup again.".into());
     }
-    let prepared_by = Connection::open(next)
-        .map(|conn| setting(&conn, LAST_VERSION))
-        .map_err(|e| e.to_string())?;
+    // It was checked when it was chosen, but the disk may have failed since.
+    let conn = Connection::open(next).map_err(|e| e.to_string())?;
+    check(&conn)?;
+    let prepared_by = setting(&conn, LAST_VERSION);
+    drop(conn);
     if prepared_by.is_some_and(|by| crate::updates::is_newer(&by, version)) {
         return Err("A newer version of Orchevia prepared it. Update Orchevia first.".into());
     }
@@ -755,6 +757,27 @@ mod tests {
         let notes = on_start(&path, "1.0.9");
         assert!(notes[0].contains("Update Orchevia first"), "{notes:?}");
         assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Theirs"]);
+    }
+
+    #[test]
+    fn a_file_damaged_after_the_choice_does_not_replace_the_data() {
+        use std::io::{Seek, SeekFrom, Write};
+        for (at, bytes) in [(0, &b"not a database"[..]), (100, &b"broken"[..])] {
+            let dir = tempfile::tempdir().unwrap();
+            let (path, open) = confirmed(dir.path());
+            drop(open);
+            let mut file = std::fs::File::options()
+                .write(true)
+                .open(ready(&path))
+                .unwrap();
+            file.seek(SeekFrom::Start(at)).unwrap();
+            file.write_all(bytes).unwrap();
+            drop(file);
+            let notes = on_start(&path, VERSION);
+            assert_eq!(notes.len(), 1, "{notes:?}");
+            assert!(!ready(&path).exists());
+            assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Theirs"]);
+        }
     }
 
     #[test]
