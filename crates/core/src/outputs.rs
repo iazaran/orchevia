@@ -676,9 +676,24 @@ fn step_folder(
         .or_else(|| workspace.map(Path::to_path_buf))
 }
 
-/// The same verified list gates the gallery, preview, open, reveal and save.
+/// A run's outputs, with what a search for its other changes needs.
+struct Collected {
+    outputs: RunFiles,
+    /// Every output found, also those over the listing cap.
+    known: BTreeSet<PathBuf>,
+    inputs: BTreeSet<PathBuf>,
+    /// The canonical folders that steps worked in, nested ones included.
+    steps: Vec<PathBuf>,
+    since: SystemTime,
+    until: Option<SystemTime>,
+}
+
 /// Resolve named results directly, so unrelated files never use its budget.
 pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
+    Ok(collect(db, run_id)?.outputs)
+}
+
+fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
     let run = db
         .get_run(run_id)
         .map_err(|e| e.to_string())?
@@ -695,11 +710,18 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
     // A Motif summary has no file tools. Its neutral cwd must never
     // become a search root, even if a title looks like an output marker.
     if crate::motif::enabled(&workflow) {
-        return Ok(RunFiles {
-            folders: vec![],
-            files: vec![],
-            truncated: false,
-            missing: vec![],
+        return Ok(Collected {
+            outputs: RunFiles {
+                folders: vec![],
+                files: vec![],
+                truncated: false,
+                missing: vec![],
+            },
+            known: BTreeSet::new(),
+            inputs: BTreeSet::new(),
+            steps: vec![],
+            since: SystemTime::UNIX_EPOCH,
+            until: None,
         });
     }
     let profiles = db.list_agent_profiles().unwrap_or_default();
@@ -828,6 +850,7 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
             }
         }
     }
+    let steps: Vec<PathBuf> = roots.iter().cloned().collect();
     // Preserve paths relative to the repository in nested step folders.
     // It is a display root only and cannot contribute additional files.
     if let Some(repo) = workflow
@@ -900,6 +923,150 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
             .cmp(&a.modified_at)
             .then_with(|| a.path.cmp(&b.path))
     });
+    let known = files.iter().map(|f| PathBuf::from(&f.path)).collect();
+    truncated |= files.len() > MAX_FILES;
+    files.truncate(MAX_FILES);
+    Ok(Collected {
+        outputs: RunFiles {
+            folders: folders
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect(),
+            files,
+            truncated,
+            missing,
+        },
+        known,
+        inputs,
+        steps,
+        since,
+        until,
+    })
+}
+
+/// Text formats that are reports rather than logs or code.
+const REPORT_EXTENSIONS: &[&str] = &["csv", "tsv", "txt", "html", "htm", "srt", "vtt"];
+
+/// Whether Git's view of a file keeps it in the other changes. New or changed
+/// files stay. Files that match the last commit go: a checkout touches them
+/// all. Ignored documents, media and reports stay. Without an answer a file
+/// stays.
+fn kept_by_git(file: &RunFile, state: crate::git::FileState) -> bool {
+    use crate::git::FileState;
+    match state {
+        FileState::Changed | FileState::Unknown => true,
+        FileState::Unchanged => false,
+        FileState::Ignored => match file.kind {
+            RunFileKind::Text => {
+                REPORT_EXTENSIONS.contains(&extension(Path::new(&file.path)).as_str())
+            }
+            RunFileKind::Other => false,
+            _ => true,
+        },
+    }
+}
+
+/// Files that changed in the run's step folders while it worked and that no
+/// step named as a result. Read on demand only: this walks shared folders, and
+/// other programs can change files there too.
+pub fn list_changed_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
+    let run = collect(db, run_id)?;
+    let folders = outermost(run.steps.clone());
+    let mut files = Vec::new();
+    let mut truncated = false;
+    for folder in &folders {
+        // A file belongs to the innermost step folder that holds it. That
+        // folder's own `inputs/` and Git rules decide, so a worktree inside
+        // another checkout answers for itself.
+        let mut scopes: Vec<&PathBuf> =
+            run.steps.iter().filter(|s| s.starts_with(folder)).collect();
+        scopes.sort_by_key(|scope| std::cmp::Reverse(scope.components().count()));
+        let mut found: Vec<Vec<(PathBuf, RunFile)>> = scopes.iter().map(|_| vec![]).collect();
+        let mut visited = 0usize;
+        let mut stack = vec![(folder.clone(), 0usize)];
+        'walk: while let Some((dir, depth)) = stack.pop() {
+            if git_storage(&dir) {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                visited += 1;
+                if visited > MAX_VISITED {
+                    truncated = true;
+                    break 'walk;
+                }
+                // `file_type` does not follow links, so a link never leads
+                // outside the folder.
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                let path = entry.path();
+                if kind.is_dir() {
+                    // A step can work inside a folder that is otherwise skipped.
+                    if depth + 1 < MAX_DEPTH
+                        && (!skipped_dir(&entry.file_name())
+                            || run.steps.iter().any(|step| step.starts_with(&path)))
+                    {
+                        stack.push((path, depth + 1));
+                    }
+                    continue;
+                }
+                if !kind.is_file() || run.known.contains(&path) || run.inputs.contains(&path) {
+                    continue;
+                }
+                let Some((group, scope)) = scopes
+                    .iter()
+                    .enumerate()
+                    .find(|(_, scope)| path.starts_with(scope))
+                else {
+                    continue;
+                };
+                if !path.strip_prefix(scope).is_ok_and(listed) || path.to_str().is_none() {
+                    continue;
+                }
+                let Some((meta, modified)) = entry
+                    .metadata()
+                    .ok()
+                    .filter(|m| changed_within(m, run.since, run.until))
+                    .and_then(|m| m.modified().ok().map(|at| (m, at)))
+                else {
+                    continue;
+                };
+                let rel = path.strip_prefix(folder).unwrap_or(&path);
+                let file = RunFile {
+                    kind: kind_of(&path),
+                    path: path.to_string_lossy().into_owned(),
+                    folder: folder.to_string_lossy().into_owned(),
+                    rel_path: rel.to_string_lossy().into_owned(),
+                    size: meta.len(),
+                    modified_at: DateTime::<Utc>::from(modified),
+                };
+                if let Some(group) = found.get_mut(group) {
+                    group.push((path, file));
+                }
+            }
+        }
+        // Git is asked only about what was found.
+        for (scope, group) in scopes.iter().zip(found) {
+            let (paths, group): (Vec<PathBuf>, Vec<RunFile>) = group.into_iter().unzip();
+            match crate::git::file_states(scope, &paths) {
+                Some(states) => files.extend(
+                    group
+                        .into_iter()
+                        .zip(states)
+                        .filter_map(|(file, state)| kept_by_git(&file, state).then_some(file)),
+                ),
+                None => files.extend(group),
+            }
+        }
+    }
+    files.sort_by(|a, b| {
+        b.modified_at
+            .cmp(&a.modified_at)
+            .then_with(|| a.path.cmp(&b.path))
+    });
     truncated |= files.len() > MAX_FILES;
     files.truncate(MAX_FILES);
     Ok(RunFiles {
@@ -909,17 +1076,19 @@ pub fn list_run_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, String> {
             .collect(),
         files,
         truncated,
-        missing,
+        missing: vec![],
     })
 }
 
-/// Resolve only a path in this run’s current deliverables.
+/// Resolve only a path that this run currently lists: an output, or one of the
+/// other changes. This gates preview, open, reveal and save.
 pub fn run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<RunFile, String> {
-    list_run_files(db, run_id)?
-        .files
-        .into_iter()
-        .find(|f| f.path == path)
-        .ok_or_else(|| "This file is no longer an available output of this run.".to_string())
+    let named = |files: RunFiles| files.files.into_iter().find(|f| f.path == path);
+    if let Some(file) = named(list_run_files(db, run_id)?) {
+        return Ok(file);
+    }
+    named(list_changed_files(db, run_id)?)
+        .ok_or_else(|| "This file is no longer available in this run.".to_string())
 }
 
 /// Where an open file really is, as the system reports it: a step still
@@ -1499,6 +1668,156 @@ mod tests {
             .unwrap();
     }
 
+    fn changed_names(db: &SqliteDb, run_id: &str) -> Vec<String> {
+        let mut names: Vec<_> = list_changed_files(db, run_id)
+            .unwrap()
+            .files
+            .into_iter()
+            .map(|f| f.rel_path)
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn other_changes_are_listed_apart_from_named_outputs_and_can_be_read() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(repo.path()).unwrap();
+        std::fs::write(root.join("old.md"), "before the run").unwrap();
+        std::thread::sleep(CLOCK_SLACK + Duration::from_millis(300));
+        let wf = workflow(
+            vec![step("a", NodeKind::Agent, None)],
+            Some(&root.to_string_lossy()),
+        );
+        record_run(&db, &wf, "run-changes");
+        std::fs::write(root.join("early.txt"), "no step ran yet").unwrap();
+        assert!(changed_names(&db, "run-changes").is_empty());
+        result(&db, "run-changes", "a", "Output: post.md");
+        for dir in [
+            "src",
+            "inputs",
+            "node_modules/pkg",
+            "store.git",
+            "outputs/run-changes",
+        ] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for (path, text) in [
+            ("post.md", "# Post"),
+            ("outputs/run-changes/chart.csv", "a,b"),
+            ("src/app.ts", "export {};"),
+            ("inputs/sales.csv", "a,b"),
+            ("node_modules/pkg/index.js", "x"),
+            ("store.git/HEAD", "ref"),
+            (".env", "SECRET=1"),
+            ("pnpm-lock.yaml", "lock"),
+        ] {
+            std::fs::write(root.join(path), text).unwrap();
+        }
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            std::fs::write(outside.path().join("private.txt"), "x").unwrap();
+            std::os::unix::fs::symlink(outside.path(), root.join("linked")).unwrap();
+            std::os::unix::fs::symlink(outside.path().join("private.txt"), root.join("link.txt"))
+                .unwrap();
+        }
+        assert_eq!(
+            changed_names(&db, "run-changes"),
+            ["early.txt", "src/app.ts"]
+        );
+        // The list of results does not grow with them.
+        let named = list_run_files(&db, "run-changes").unwrap();
+        assert_eq!(named.files.len(), 2);
+        let read =
+            |path: &str| read_run_file(&db, "run-changes", &root.join(path).to_string_lossy());
+        assert_eq!(
+            read("src/app.ts").unwrap().text.as_deref(),
+            Some("export {};")
+        );
+        for path in [
+            ".env",
+            "old.md",
+            "inputs/sales.csv",
+            "link.txt",
+            "store.git/HEAD",
+        ] {
+            assert!(
+                read(path).unwrap_err().contains("no longer available"),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn in_a_repository_other_changes_are_what_git_sees_as_new_or_changed() {
+        let has_git = std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !has_git {
+            return;
+        }
+        let repo = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(repo.path()).unwrap();
+        git_in(&root, &["init", "-q", "-b", "main"]);
+        git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
+        git_in(&root, &["config", "user.name", "Orchevia Test"]);
+        std::fs::write(root.join(".gitignore"), "storage/\n*.log\nreports/\nout/\n").unwrap();
+        std::fs::write(root.join("app.php"), "<?php\n").unwrap();
+        std::fs::write(root.join("server.conf"), "listen 80;\n").unwrap();
+        git_in(&root, &["add", "."]);
+        git_in(&root, &["commit", "-q", "-m", "init"]);
+        for dir in ["storage", "reports", "out", "site"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let wf = workflow(
+            vec![
+                step("edit", NodeKind::Command, None),
+                step(
+                    "export",
+                    NodeKind::Command,
+                    Some(&root.join("out").to_string_lossy()),
+                ),
+            ],
+            Some(&root.to_string_lossy()),
+        );
+        let db = SqliteDb::open_in_memory().unwrap();
+        record_run(&db, &wf, "run-git");
+        result(&db, "run-git", "edit", "");
+        result(&db, "run-git", "export", "");
+        // Written again without a change, as a checkout does with every file.
+        std::fs::write(root.join("server.conf"), "listen 80;\n").unwrap();
+        std::fs::write(root.join("app.php"), "<?php echo 1;\n").unwrap();
+        std::fs::write(root.join("review \"final\" résumé.md"), "# Review").unwrap();
+        // Committed by the run: the commit is the record.
+        std::fs::write(root.join("CHANGES.txt"), "done").unwrap();
+        git_in(&root, &["add", "CHANGES.txt"]);
+        git_in(&root, &["commit", "-q", "-m", "run"]);
+        // Ignored caches and logs stay out. Ignored reports stay.
+        std::fs::write(root.join("storage/compiled.php"), "<?php").unwrap();
+        std::fs::write(root.join("test.log"), "ok").unwrap();
+        std::fs::write(root.join("reports/audit.pdf"), "%PDF").unwrap();
+        std::fs::write(root.join("reports/summary.csv"), "a,b").unwrap();
+        // A step that works in an ignored folder: everything there is its own.
+        std::fs::write(root.join("out/results.json"), "{}").unwrap();
+        // Another repository inside: this one does not answer for its files.
+        git_in(&root.join("site"), &["init", "-q"]);
+        std::fs::write(root.join("site/index.md"), "# Site").unwrap();
+        assert_eq!(
+            changed_names(&db, "run-git"),
+            [
+                "app.php",
+                "out/results.json",
+                "reports/audit.pdf",
+                "reports/summary.csv",
+                "review \"final\" résumé.md",
+                "site/index.md",
+            ]
+        );
+    }
+
     #[test]
     fn named_outputs_keep_previews_and_skip_old_or_hidden_files() {
         let db = SqliteDb::open_in_memory().unwrap();
@@ -1568,7 +1887,7 @@ mod tests {
         let outside = elsewhere.path().join("secret.md");
         std::fs::write(&outside, "no").unwrap();
         let err = read_run_file(&db, "run-guard", &outside.to_string_lossy()).unwrap_err();
-        assert!(err.contains("available output"), "{err}");
+        assert!(err.contains("no longer available"), "{err}");
         std::fs::write(repo.path().join(".env"), "SECRET=1").unwrap();
         let err = read_run_file(
             &db,
@@ -1576,7 +1895,7 @@ mod tests {
             &repo.path().join(".env").to_string_lossy(),
         )
         .unwrap_err();
-        assert!(err.contains("available output"), "{err}");
+        assert!(err.contains("no longer available"), "{err}");
         std::fs::create_dir_all(repo.path().join("node_modules")).unwrap();
         std::fs::write(repo.path().join("node_modules/readme.md"), "x").unwrap();
         assert!(read_run_file(
@@ -1592,7 +1911,7 @@ mod tests {
             let link = repo.path().join("link.md");
             std::os::unix::fs::symlink(&outside, &link).unwrap();
             let err = read_run_file(&db, "run-guard", &link.to_string_lossy()).unwrap_err();
-            assert!(err.contains("available output"), "{err}");
+            assert!(err.contains("no longer available"), "{err}");
             let listed = list_run_files(&db, "run-guard").unwrap();
             assert!(listed.files.iter().all(|f| !f.rel_path.contains("link")));
         }
@@ -1898,7 +2217,18 @@ mod tests {
             ["outputs/asked.json"]
         );
         assert!(!listing.truncated);
-        assert!(read_run_file(&db, "live", &root.join("clipboard.png").to_string_lossy()).is_err());
+        // The rest is no result. It stays apart, for those who look for it.
+        assert_eq!(
+            changed_names(&db, "live"),
+            [
+                "change.patch",
+                "clipboard.png",
+                "outputs/screenshot.png",
+                "outputs/trace.json",
+                "queue.json",
+                "running",
+            ]
+        );
         let copy = root.join("copy.json");
         save_run_file(&db, "live", &listing.files[0].path, &copy).unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"result\n");

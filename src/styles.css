@@ -2703,6 +2703,54 @@ details[open] > .gen-summary::after {
   font-size: 11.5px;
   color: var(--text-2);
 }
+/* Files that changed without being named as a result: a plain list. */
+.run-changes {
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.run-files .run-changes {
+  margin: 4px 0 0;
+}
+.run-changes summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--text-1);
+}
+.run-changes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow: auto;
+}
+.run-changes-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.run-changes-list button:hover,
+.run-changes-list button:focus-visible {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.run-changes-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-changes-list .run-file-meta {
+  flex: none;
+}
 .run-file-preview {
   margin: 12px 0;
 }

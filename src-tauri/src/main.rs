@@ -285,6 +285,7 @@ fn main() {
             commands::get_run_results,
             commands::workspace_root,
             commands::list_run_files,
+            commands::list_changed_files,
             commands::read_run_file,
             commands::open_run_file,
             commands::save_run_file,

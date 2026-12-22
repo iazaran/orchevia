@@ -172,8 +172,16 @@ export function RunFilesPanel({
   if (listing === null) return null;
   const count = listing.files.length;
   const missing = listing.missing ?? [];
-  if (count === 0 && missing.length === 0 && !listing.truncated) return null;
   const folders = listing.folders;
+  const changes =
+    folders.length > 0 ? (
+      <ChangedFiles
+        runId={run.id}
+        refreshKey={`${run.status}:${refreshKey}:${String(reload)}`}
+      />
+    ) : null;
+  // Without results, keep only the quiet line that finds other changes.
+  if (count === 0 && missing.length === 0 && !listing.truncated) return changes;
   return (
     <section aria-label="Run files" className="tool-card run-files">
       <div className="run-files-head">
@@ -253,6 +261,7 @@ export function RunFilesPanel({
           );
         })}
       </ul>
+      {changes}
       {open !== null && (
         <RunFileDialog
           key={`${open.path}@${open.modifiedAt}`}
@@ -264,6 +273,100 @@ export function RunFilesPanel({
         />
       )}
     </section>
+  );
+}
+
+/**
+ * Files that changed in the run's folders and that no step named. Finding
+ * them walks those folders, so nothing is read before someone asks.
+ */
+function ChangedFiles({
+  runId,
+  refreshKey,
+}: {
+  runId: string;
+  refreshKey: string;
+}): React.JSX.Element {
+  const [expanded, setExpanded] = useState(false);
+  const [listing, setListing] = useState<RunFiles | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<RunFile | null>(null);
+
+  useEffect(() => {
+    if (!expanded) return;
+    let alive = true;
+    getBackend()
+      .listChangedFiles(runId)
+      .then((next) => {
+        if (!alive) return;
+        setListing(next);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (alive) setError(errorMessage(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [expanded, runId, refreshKey]);
+
+  return (
+    <details
+      className="run-changes"
+      onToggle={(event) => {
+        setExpanded(event.currentTarget.open);
+      }}
+    >
+      <summary>Other changed files</summary>
+      {error !== null ? (
+        <Notice inline variant="warn">
+          Could not list other changed files: {error}
+        </Notice>
+      ) : listing === null ? (
+        <p className="field-hint">Looking through the run’s folders…</p>
+      ) : (
+        <>
+          <p className="field-hint">
+            {listing.files.length === 0
+              ? 'No other files changed in these folders while the run worked.'
+              : 'Changed in these folders while the run worked. Other programs may have changed some of them.'}
+            {listing.truncated && ' There were too many files to list them all.'}
+          </p>
+          {listing.files.length > 0 && (
+            <ul className="run-changes-list" aria-label="Other changed files">
+              {listing.files.map((file) => (
+                <li key={file.path}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(file);
+                    }}
+                    title={file.path}
+                    aria-label={`Preview ${file.relPath}`}
+                  >
+                    <Icon name={KIND_ICON[file.kind]} size={15} />
+                    <span className="run-changes-name">{file.relPath}</span>
+                    <span className="run-file-meta">
+                      {formatBytes(file.size)} · {formatTime(file.modifiedAt)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {open !== null && (
+        <RunFileDialog
+          key={`${open.path}@${open.modifiedAt}`}
+          runId={runId}
+          file={open}
+          onClose={() => {
+            setOpen(null);
+          }}
+        />
+      )}
+    </details>
   );
 }
 

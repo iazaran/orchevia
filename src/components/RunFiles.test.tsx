@@ -175,19 +175,36 @@ it('filters persisted incidental files before thumbnails, read, open or save, an
   const run = await backend.getRun(runId);
   if (run === null) throw new Error('run missing');
   const read = vi.spyOn(backend, 'readRunFile');
-  render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
+  const { rerender } = render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
   const panel = within(await screen.findByRole('region', { name: 'Run files' }));
   expect(panel.getByText('1')).toBeVisible();
   expect(panel.getByText('missing.log')).toBeVisible();
   expect(panel.getByText(/Requested file unavailable/)).toBeVisible();
   expect(panel.queryByRole('button', { name: 'Show all outputs' })).toBeNull();
   expect(read).not.toHaveBeenCalled();
-  const path = other('source.png').path;
-  await expect(backend.readRunFile(runId, path)).rejects.toThrow('available output');
-  await expect(backend.openRunFile(runId, path, true)).rejects.toThrow(
-    'available output',
-  );
-  await expect(backend.saveRunFile(runId, path)).rejects.toThrow('available output');
+  // Files inside Git's own storage are never served.
+  const path = other('nested/repo.git/objects/screenshot.png').path;
+  const refused = 'no longer available';
+  await expect(backend.readRunFile(runId, path)).rejects.toThrow(refused);
+  await expect(backend.openRunFile(runId, path, true)).rejects.toThrow(refused);
+  await expect(backend.saveRunFile(runId, path)).rejects.toThrow(refused);
+  // Other changes stay apart from the results and open on demand.
+  await userEvent.click(panel.getByText('Other changed files'));
+  const list = within(await panel.findByRole('list', { name: 'Other changed files' }));
+  expect(list.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+    'Preview outputs/clipboard.png',
+    'Preview source.png',
+  ]);
+  expect(panel.getByText('1')).toBeVisible();
+  await userEvent.click(list.getByRole('button', { name: 'Preview source.png' }));
+  const dialog = await screen.findByRole('dialog', { name: 'File source.png' });
+  await waitFor(() => {
+    expect(within(dialog).queryByText('Loading…')).toBeNull();
+  });
+  expect(within(dialog).queryByText(/no longer available/)).toBeNull();
+  // A step that finishes meanwhile refreshes the list and keeps the preview.
+  rerender(<RunFilesPanel key={run.id} run={run} refreshKey="2" />);
+  expect(screen.getByRole('dialog', { name: 'File source.png' })).toBeVisible();
 });
 
 it('downloads the complete original when the browser preview is truncated', async () => {
@@ -237,18 +254,21 @@ it('leaves out copies of your own inputs and lock files', async () => {
   expect(within(panel).queryByText('sales.csv')).toBeNull();
 });
 
-it('shows nothing for a finished run that only touched files not worth listing', async () => {
+it('keeps a quiet line when a finished run only touched files not worth listing', async () => {
   const { runId } = await runWritingFiles(
     'Read inputs/talk.mp4 and update package-lock.json.',
   );
   const { getBackend } = await import('../lib/backend');
   const run = await getBackend().getRun(runId);
   if (run === null) throw new Error('run missing');
-  const { container } = render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
-  await waitFor(async () => {
-    expect((await getBackend().listRunFiles(runId)).files).toEqual([]);
-  });
-  expect(container).toBeEmptyDOMElement();
+  const changed = vi.spyOn(getBackend(), 'listChangedFiles');
+  render(<RunFilesPanel key={run.id} run={run} refreshKey="1" />);
+  const line = await screen.findByText('Other changed files');
+  expect(screen.queryByRole('region', { name: 'Run files' })).toBeNull();
+  // Looking through the folders waits until someone asks.
+  expect(changed).not.toHaveBeenCalled();
+  await userEvent.click(line);
+  expect(await screen.findByText(/No other files changed/)).toBeInTheDocument();
 });
 
 it('says so when a finished run’s folders were too large to look through', async () => {
@@ -296,7 +316,7 @@ it('shows nothing for a run that made no files, and refuses other paths', async 
   });
   expect(container).toBeEmptyDOMElement();
   await expect(backend.readRunFile(runId, '/etc/passwd')).rejects.toThrow(
-    'available output',
+    'no longer available',
   );
   await expect(backend.listRunFiles('missing')).rejects.toThrow('Run not found.');
 });

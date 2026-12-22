@@ -361,6 +361,8 @@ export interface Backend {
   workspaceRoot(): Promise<string>;
   /** Verified deliverables, newest first. */
   listRunFiles(runId: string): Promise<RunFiles>;
+  /** Other files that changed in the run's folders while it worked. */
+  listChangedFiles(runId: string): Promise<RunFiles>;
   /** One of the run's files for preview: text, or base64 media. */
   readRunFile(runId: string, path: string): Promise<RunFilePreview>;
   /** Open one of the run's documents or media files, or (`reveal`) its folder. */
@@ -729,6 +731,10 @@ class TauriBackend implements Backend {
   }
   listRunFiles(runId: string): Promise<RunFiles> {
     return this.invoke('list_run_files', { runId });
+  }
+
+  listChangedFiles(runId: string): Promise<RunFiles> {
+    return this.invoke('list_changed_files', { runId });
   }
   readRunFile(runId: string, path: string): Promise<RunFilePreview> {
     return this.invoke('read_run_file', { runId, path });
@@ -3610,8 +3616,9 @@ class MockBackend implements Backend {
   }
 
   /** Rebuild the evidence from each executed step. Previously persisted mock
-   * files include incidental mentions, including read-only source files. */
-  private mockOutputs(runId: string): RunFiles {
+   * files include incidental mentions, including read-only source files.
+   * With `others`, list those files instead: changed, but no named result. */
+  private mockOutputs(runId: string, others = false): RunFiles {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) throw new Error('Run not found.');
     const workflow =
@@ -3691,12 +3698,11 @@ class MockBackend implements Backend {
       )
         continue;
       if (file.path !== `${file.folder}/${file.relPath}`) continue;
-      if (
-        !requested.has(file.path) &&
-        !optional.has(file.path) &&
-        !file.relPath.startsWith(`outputs/${runId}/`)
-      )
-        continue;
+      const named =
+        requested.has(file.path) ||
+        optional.has(file.path) ||
+        file.relPath.startsWith(`outputs/${runId}/`);
+      if (named === others) continue;
       const folder = folders.find((f) => file.path.startsWith(f + '/'));
       if (folder === undefined) continue;
       const relPath = file.path.slice(folder.length + 1);
@@ -3715,7 +3721,7 @@ class MockBackend implements Backend {
       (a, b) => b.modifiedAt.localeCompare(a.modifiedAt) || a.path.localeCompare(b.path),
     );
     const missing: string[] = [];
-    if (['succeeded', 'failed', 'cancelled'].includes(run.status)) {
+    if (!others && ['succeeded', 'failed', 'cancelled'].includes(run.status)) {
       for (const path of requested) {
         const folder = folders.find((f) => path.startsWith(f + '/'));
         if (folder === undefined || inputs.has(path)) continue;
@@ -3736,11 +3742,17 @@ class MockBackend implements Backend {
     return this.mockOutputs(runId);
   }
 
+  async listChangedFiles(runId: string): Promise<RunFiles> {
+    return this.mockOutputs(runId, true);
+  }
+
   private mockRunFile(runId: string, path: string): MockRunFile {
-    const listed = this.mockOutputs(runId).files.find((f) => f.path === path);
+    const listed = [false, true].some((others) =>
+      this.mockOutputs(runId, others).files.some((f) => f.path === path),
+    );
     const file = (this.runFiles.get(runId) ?? []).find((f) => f.path === path);
-    if (listed === undefined || file === undefined)
-      throw new Error('This file is no longer an available output of this run.');
+    if (!listed || file === undefined)
+      throw new Error('This file is no longer available in this run.');
     return file;
   }
 

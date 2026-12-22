@@ -103,6 +103,10 @@ A shared `outputs/` folder or a recent change alone does not identify a result.
 A requested screenshot, JSON file, patch or log follows the same rules as any
 other deliverable.
 
+Files that changed without being named are listed under **Other changed files**
+in the run. Orchevia looks for them only when you open that list, because other
+programs can change files in the same folders.
+
 The app checks that a file changed during this run and still resolves inside
 the step folder. It skips links, hidden entries, Git metadata including bare
 repositories, copied inputs in `inputs/`, package locks, caches, build and

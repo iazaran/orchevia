@@ -74,6 +74,7 @@
   "get_run_results": "read",
   "workspace_root": "read",
   "list_run_files": "read",
+  "list_changed_files": "read",
   "read_run_file": "read",
   "open_run_file": "live",
   "save_run_file": "local",

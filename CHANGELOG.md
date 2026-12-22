@@ -10,6 +10,9 @@ All notable changes are recorded here, following
 
 - Search every run by workflow name, input value or run ID, filter by status and
   workflow, and load runs older than the newest 100.
+- Open **Other changed files** below a run's results to see what else changed in
+  its folders while it worked. In a Git repository, files that match the last
+  commit and ignored caches stay out.
 
 ### Fixed
 

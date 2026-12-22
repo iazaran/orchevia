@@ -173,6 +173,7 @@ pub(super) async fn dispatch(
         "get_run_results" => encode(commands::get_run_results(state, arg!("runId"))?),
         "workspace_root" => encode(commands::workspace_root(state)?),
         "list_run_files" => encode(commands::list_run_files(state, arg!("runId")).await?),
+        "list_changed_files" => encode(commands::list_changed_files(state, arg!("runId")).await?),
         "read_run_file" if args["download"] == true => {
             let run: String = arg!("runId");
             let path: String = arg!("path");

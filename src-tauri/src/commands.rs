@@ -1355,6 +1355,20 @@ pub async fn list_run_files(
     .map_err(|e| e.to_string())?
 }
 
+/// Other files that changed in the run's folders while it worked.
+#[tauri::command]
+pub async fn list_changed_files(
+    state: State<'_, AppState>,
+    run_id: String,
+) -> Result<orchevia_core::outputs::RunFiles, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        orchevia_core::outputs::list_changed_files(&db, &run_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// One of the run's files for preview: text, or base64 media.
 #[tauri::command]
 pub async fn read_run_file(

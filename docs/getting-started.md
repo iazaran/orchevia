@@ -101,7 +101,8 @@ folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Settin
 Open **Runs → Files** and choose a tile to preview a result. **Save a copy**
 keeps the complete file wherever you choose. **Open** uses its usual app.
 For more than 12 results, choose **Show all outputs**. When there are no
-outputs, continue straight to **Activity**.
+outputs, continue straight to **Activity**. **Other changed files** below the
+results lists what else changed in the run's folders while it worked.
 
 For a new workflow, ask the step to create `outputs/{{run.id}}/` in its
 working folder and put only requested files there. This gives each run a
