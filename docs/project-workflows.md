@@ -43,7 +43,9 @@ state:
 | Cannot open           | The file is not a correct workflow            | Read the reason, correct the file and open it again |
 
 Orchevia never replaces your workflow or the file without asking. **Keep mine as a
-copy** first saves your version as a separate workflow.
+copy** also saves your version as a separate workflow. When the file or the workflow
+changes while you read it, Orchevia changes nothing and shows you the new version. The
+version that you replace stays in **History**.
 
 Orchevia looks at the folder only when you open it. A `git pull` changes nothing in
 your workflows, and schedules keep the version that you have.

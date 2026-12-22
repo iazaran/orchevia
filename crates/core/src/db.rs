@@ -902,12 +902,22 @@ impl SqliteDb {
         change: Change,
         now: DateTime<Utc>,
     ) -> DbResult<StoredWorkflow> {
-        let definition = serde_json::to_string(workflow)?;
-        let mut conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let mut conn = self.connection()?;
         let tx = conn.transaction()?;
+        let stored = Self::save_workflow_in(&tx, workflow, expected, change, now)?;
+        tx.commit()?;
+        Ok(stored)
+    }
+
+    /// One of several changes that belong together.
+    pub(crate) fn save_workflow_in(
+        tx: &rusqlite::Transaction<'_>,
+        workflow: &Workflow,
+        expected: Option<DateTime<Utc>>,
+        change: Change,
+        now: DateTime<Utc>,
+    ) -> DbResult<StoredWorkflow> {
+        let definition = serde_json::to_string(workflow)?;
         let existing: Option<(String, String)> = tx
             .query_row(
                 "SELECT created_at,updated_at FROM workflows WHERE id = ?1",
@@ -943,7 +953,7 @@ impl SqliteDb {
                 });
             }
         }
-        workflow_history::keep(&tx, workflow, change, now)?;
+        workflow_history::keep(tx, workflow, change, now)?;
         let created_at = existing.map(|r| r.0).unwrap_or_else(|| now.to_rfc3339());
         tx.execute(
             "INSERT INTO workflows (id, name, definition, created_at, updated_at, remote_at)
@@ -958,7 +968,6 @@ impl SqliteDb {
                 change.remote.then(|| now.to_rfc3339())
             ],
         )?;
-        tx.commit()?;
         Ok(StoredWorkflow {
             id: workflow.id.clone(),
             name: workflow.name.clone(),

@@ -26,6 +26,11 @@ Checks by hand. Use a separate home folder, never your own data.
 - Project folder: save a workflow to a Git repository, commit it and open it on a
   second computer or home folder. Change it on both sides and try **Use newer
   version** and **Keep mine as a copy**. Save again: `git diff` shows only the change.
+- Project folder, with a second person who edits the file at the wrong moment: change it
+  between the list and **Open**, between **Review** and **Use newer version**, and while
+  the save preview is open. Nothing is linked, replaced or copied, and the dialog shows
+  the new version. Change the workflow in a paired browser while the save preview is
+  open: **Save file** refuses and shows the new preview.
 - `orchevia run --file`: refused with a list of steps and a code, then run with
   `--trust=<code>`, then without it. Change the file: it is refused again, also with the
   old code. Try it with the app open too.

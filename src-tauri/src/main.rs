@@ -355,6 +355,7 @@ fn open_app() {
             commands::project_file_link,
             commands::preview_project_save,
             commands::save_project_file,
+            commands::take_project_file,
             commands::list_workflows,
             commands::get_workflow,
             commands::save_workflow,

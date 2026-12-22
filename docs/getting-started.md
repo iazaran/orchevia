@@ -367,8 +367,8 @@ Choose **History** in the menu at the top right of the workflow. Orchevia keeps:
 
 - One version for about every ten minutes of editing, and the last one before a
   longer pause.
-- The version before you apply a refined draft, save a JSON edit, or restore an
-  older version.
+- The version before you apply a refined draft, save a JSON edit, use a newer
+  version from a project folder, or restore an older version.
 - The version before a change from another device.
 - A version that a run used, once you change the workflow.
 

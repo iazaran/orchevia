@@ -61,7 +61,7 @@ export interface Imported {
 
 /**
  * Give a workflow the version in its project folder. With `keepMine`, the
- * version here first becomes a separate workflow, which is then the open one.
+ * version here becomes a separate workflow, which is then the open one.
  */
 export async function takeFromProject(
   workflowId: string,
@@ -81,18 +81,13 @@ export async function takeFromProject(
     session === undefined
       ? await decode(content.text)
       : await decode(content.text, mine.definition, session.nodeIds);
-  const copy = keepMine
-    ? await backend.saveWorkflow(
-        { ...mine.definition, id: newId('wf'), name: copyName(mine.name) },
-        undefined,
-        mine.id,
-      )
-    : null;
-  const stored = await backend.saveWorkflow(
+  const { stored, copy } = await backend.takeProjectFile(
     { ...(session === undefined ? arranged(workflow) : workflow), id: mine.id },
     mine.updatedAt,
+    keepMine ? { ...mine.definition, id: newId('wf'), name: copyName(mine.name) } : null,
+    link,
+    content.stamp,
   );
-  await backend.linkProjectFile(mine.id, link.folder, link.file, content.stamp);
   const intro = `'${stored.name}' now has the version in the project folder.`;
   return copy === null
     ? { stored, intro, notes }

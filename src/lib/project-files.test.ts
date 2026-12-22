@@ -74,6 +74,11 @@ const importFile = async (file: string): Promise<Workflow> => {
   await backend.linkProjectFile(workflow.id, FOLDER, file, stamp);
   return workflow;
 };
+/** Read the preview, then save. */
+const save = async (id: string, file: string): Promise<void> => {
+  const { stamp } = await backend.previewProjectSave(id, FOLDER, file);
+  await backend.saveProjectFile(id, FOLDER, file, stamp);
+};
 const rename = async (id: string, name: string): Promise<void> => {
   const stored = await backend.getWorkflow(id);
   await backend.saveWorkflow({ ...stored!.definition, name });
@@ -108,7 +113,7 @@ it('takes a file through every state', async () => {
   expect((await only()).state).toBe('same');
   await rename(workflow.id, 'My notes');
   expect((await only()).state).toBe('hereChanged');
-  await backend.saveProjectFile(workflow.id, FOLDER, 'notes.json');
+  await save(workflow.id, 'notes.json');
   expect((await only()).state).toBe('same');
 
   // The preview keeps its files over a reload.
@@ -121,7 +126,7 @@ it('takes a file through every state', async () => {
 it('changes only what changed when it saves', async () => {
   write('notes.json', SIMPLE);
   const { id } = await importFile('notes.json');
-  await backend.saveProjectFile(id, FOLDER, 'notes.json');
+  await save(id, 'notes.json');
   const first = (await backend.readProjectFile(FOLDER, 'notes.json')).stamp;
   expect(first).toContain('Their helper');
   expect(first).not.toContain('My helper');
@@ -129,7 +134,7 @@ it('changes only what changed when it saves', async () => {
   expect(first).toContain('"workingDir": "./docs"');
   expect(first.endsWith('}\n')).toBe(true);
   await rename(id, 'Team notes');
-  await backend.saveProjectFile(id, FOLDER, 'notes.json');
+  await save(id, 'notes.json');
   const second = (await backend.readProjectFile(FOLDER, 'notes.json')).stamp;
   expect(second).toBe(first.replace('Weekly notes', 'Team notes'));
 });
@@ -140,14 +145,12 @@ it('never replaces what somebody else wrote', async () => {
   await rename(id, 'Mine');
   const theirs = SIMPLE.replace('Weekly notes', 'Theirs');
   write('notes.json', theirs);
-  await expect(backend.saveProjectFile(id, FOLDER, 'notes.json')).rejects.toThrow(
-    CHANGED_IN_FOLDER,
-  );
+  await expect(save(id, 'notes.json')).rejects.toThrow(CHANGED_IN_FOLDER);
   write('other.json', theirs);
   await expect(backend.previewProjectSave(id, FOLDER, 'other.json')).rejects.toThrow(
     /already in this folder/,
   );
-  await backend.saveProjectFile(id, FOLDER, 'mine.json');
+  await save(id, 'mine.json');
   expect(await backend.projectFileLink(id)).toEqual({
     folder: FOLDER,
     file: 'mine.json',
@@ -157,6 +160,46 @@ it('never replaces what somebody else wrote', async () => {
   await expect(backend.linkProjectFile(id, FOLDER, 'mine.json', stamp)).rejects.toThrow(
     /changed while/,
   );
+});
+
+it('writes only what the preview showed', async () => {
+  write('notes.json', SIMPLE);
+  const { id } = await importFile('notes.json');
+  await rename(id, 'Mine');
+  const { stamp } = await backend.previewProjectSave(id, FOLDER, 'notes.json');
+  await rename(id, 'Changed elsewhere');
+  await expect(backend.saveProjectFile(id, FOLDER, 'notes.json', stamp)).rejects.toThrow(
+    /Read the new preview/,
+  );
+  expect((await backend.readProjectFile(FOLDER, 'notes.json')).stamp).toBe(SIMPLE);
+});
+
+it('takes the newer version completely or not at all', async () => {
+  write('notes.json', SIMPLE);
+  const { id } = await importFile('notes.json');
+  await rename(id, 'Mine');
+  const mine = (await backend.getWorkflow(id))!;
+  const theirs = { ...mine.definition, name: 'Theirs' };
+  const copy = { ...mine.definition, id: 'wf-copy', name: 'Mine (copy)' };
+  const newer = SIMPLE.replace('Weekly notes', 'Theirs');
+  write('notes.json', newer);
+  const link = { folder: FOLDER, file: 'notes.json' };
+  const before = await backend.listWorkflows();
+  await expect(
+    backend.takeProjectFile(theirs, mine.updatedAt, copy, link, SIMPLE),
+  ).rejects.toThrow(/changed while/);
+  await expect(
+    backend.takeProjectFile(theirs, mine.createdAt, copy, link, newer),
+  ).rejects.toThrow(/A newer workflow was saved/);
+  expect(await backend.listWorkflows()).toEqual(before);
+
+  const taken = await backend.takeProjectFile(theirs, mine.updatedAt, copy, link, newer);
+  expect(taken.stored.name).toBe('Theirs');
+  expect(taken.copy?.id).toBe('wf-copy');
+  expect(await only()).toMatchObject({ state: 'same', stamp: newer });
+  // The version here stays in the history.
+  const [kept] = await backend.listWorkflowVersions(id);
+  expect((await backend.getWorkflowVersion(id, kept!.id))?.definition.name).toBe('Mine');
 });
 
 it('warns about keys and folders of this computer', async () => {

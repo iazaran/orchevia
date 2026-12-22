@@ -235,10 +235,14 @@ export of Simple JSON.
 - `workflow_files` links a workflow to one file. It keeps the text of the file and the
   workflow from when both were last the same, so either side can be compared with it.
   Layout, key order and canvas positions are not changes.
-- A review shows one text of the file, and its hash (`stamp`) comes with it. Linking is
-  refused when the file changed since.
+- The list, a review and the preview of a save each come with the hash (`stamp`) of the
+  text they show. Linking, taking the newer version and saving send it back, and are
+  refused when that text changed since.
+- `take_project_file` replaces the workflow, saves the copy, links the file and trusts it
+  in one transaction.
 - A save refuses to replace text that nobody here has seen. It writes a temporary file
-  in the same folder and renames it.
+  in the same folder, reads the old file once more and renames. A new file is created
+  only when there is none by then.
 - `approved_files` holds a hash of the real path and the text of each trusted file.
   `RunTarget::workflow` checks it in the process that runs the file.
 - `orchevia run --file` needs a row in `workflows` for its runs. That row has
