@@ -53,6 +53,19 @@ impl Roster {
             members: BTreeMap::new(),
         }
     }
+    /// A browser that joined, for tests of what comes after that.
+    #[cfg(test)]
+    pub fn with(mut self, id: &str, secret: String) -> Self {
+        let member = Member {
+            answer: "answer".into(),
+            confirmation: None,
+            secret: Some(secret),
+            kind: "computer".into(),
+            created: 0,
+        };
+        self.members.insert(id.into(), member);
+        self
+    }
     pub fn key(&self, id: &str) -> Option<(&str, &str)> {
         let m = self.members.get(id)?;
         Some((m.secret.as_deref()?, &m.answer))
