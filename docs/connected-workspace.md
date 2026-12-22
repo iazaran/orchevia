@@ -64,7 +64,7 @@ after five minutes and are dropped during a pause. New browsers must sign
 in after access resumes. If the OS key store is locked, unlock it and let
 the desktop reconnect automatically. If you close its prompt, the desktop does
 not open it again by itself. Choose **Reconnect** or **Sync now** when you are
-ready. Local work continues in the meantime. **Revoke browser** ends
+ready, or grant new access. Local work continues in the meantime. **Revoke browser** ends
 that browser’s Full access and drops its queued changes. It does not block a
 person who can sign in with a new browser. If you suspect compromise, revoke
 Full workspace, secure your account and review this computer and its credentials.
@@ -85,7 +85,8 @@ offline. A disconnected browser does not stop local work.
 A run started on the computer first asks the service for a newer version of
 the workflow. If the service does not answer within a few seconds, the saved
 local version runs. It stops only for a version conflict that is already
-known. A run started in a browser needs the confirmed latest version.
+known. A run started in a browser, also with **Run now** on a schedule, needs
+the confirmed latest version.
 
 Open **Account & sync** to select the computer. The browser keeps using that
 computer until you change it. Use **Run** to start a workflow without inputs
@@ -163,7 +164,9 @@ connection recovers. Revoking the grant ends both paths.
 
 The desktop normally shares progress about every five seconds. While the
 live connection is active, it refreshes summaries about every 15 seconds.
-If nothing changed, it only checks in about every ten minutes. A change on
+If nothing changed, it only checks in about every ten minutes. It keeps the
+usual pace while a workflow allows remote checks or starts, because those need
+fresh permission. A change on
 the computer is still sent within about 15 seconds, and the service tells
 the computer at once about a request, draft or permission from the web.
 When the service cannot be reached, the desktop waits longer between

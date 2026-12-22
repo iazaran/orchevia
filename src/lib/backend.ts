@@ -286,7 +286,12 @@ export interface Backend {
   ): Promise<Workflow>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
-  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow>;
+  /** `copyOf` names the workflow that this new one was copied from. */
+  saveWorkflow(
+    workflow: Workflow,
+    expectedUpdatedAt?: string,
+    copyOf?: string,
+  ): Promise<StoredWorkflow>;
   deleteWorkflow(id: string): Promise<boolean>;
   validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
   detectTools(): Promise<ToolStatus[]>;
@@ -591,8 +596,16 @@ class TauriBackend implements Backend {
   getWorkflow(id: string): Promise<StoredWorkflow | null> {
     return this.invoke('get_workflow', { id });
   }
-  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow> {
-    return this.invoke('save_workflow', { workflow, expectedUpdatedAt });
+  saveWorkflow(
+    workflow: Workflow,
+    expectedUpdatedAt?: string,
+    copyOf?: string,
+  ): Promise<StoredWorkflow> {
+    return this.invoke('save_workflow', {
+      workflow,
+      expectedUpdatedAt,
+      ...(copyOf === undefined ? {} : { copyOf }),
+    });
   }
   deleteWorkflow(id: string): Promise<boolean> {
     return this.invoke('delete_workflow', { id });

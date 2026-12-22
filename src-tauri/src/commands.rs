@@ -134,12 +134,16 @@ pub async fn save_workflow(
     state: State<'_, AppState>,
     workflow: Workflow,
     expected_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    copy_of: Option<String>,
 ) -> Result<StoredWorkflow, String> {
     if workflow.schema_version > CURRENT_SCHEMA_VERSION {
         return Err(format!(
             "Unsupported schema version {}.",
             workflow.schema_version
         ));
+    }
+    if let Some(source) = copy_of {
+        orchevia_core::connected::copy_display(&state.db, &source, &workflow.id)?;
     }
     let saved = state
         .db
