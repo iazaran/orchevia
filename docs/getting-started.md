@@ -113,7 +113,9 @@ See [Run outputs](./workflow-schema.md#run-outputs) for an example.
 
 When a run has a report, read the outcome and check the linked evidence.
 **Raw** shows the original text. Choose **Open full report** for a larger view
-or **Save as .md…** to keep a Markdown copy. A completed step alone cannot
+or **Save as .md…** to keep a Markdown copy. With a connected computer, **Share
+report link** lets others [read it in a browser](./connected-workspace.md#share-one-report-with-a-link).
+A completed step alone cannot
 confirm that a draft, review or other external action was submitted.
 
 ![A Product Launch Kit report with the five files returned by the workflow](./images/run-files.webp)

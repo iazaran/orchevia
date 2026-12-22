@@ -103,6 +103,34 @@ pub fn workspace_preview(
     orchevia_core::connected::preview(&state.db, &workflow_id)
 }
 
+/// The active report links of this computer, and why no new one can be made.
+#[tauri::command]
+pub async fn list_shared_reports(
+    state: State<'_, AppState>,
+) -> Result<crate::connection::share::Links, String> {
+    state.connector.shared_reports(&state.db).await
+}
+
+/// Make a link to a finished run's report that anyone with the link can read.
+#[tauri::command]
+pub async fn share_run_report(
+    state: State<'_, AppState>,
+    run_id: String,
+    result_id: i64,
+    days: u32,
+) -> Result<crate::connection::share::Link, String> {
+    state
+        .connector
+        .share_report(&state.db, run_id, result_id, days)
+        .await
+}
+
+/// Delete the online copy of a report before its time.
+#[tauri::command]
+pub async fn delete_shared_report(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.connector.delete_shared_report(&state.db, id).await
+}
+
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunStarted {

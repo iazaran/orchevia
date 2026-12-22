@@ -229,6 +229,30 @@ batch has a separate size limit. Intermediate logs and error streams remain
 local. Stop sharing reports to remove them on the next sync. Previously
 downloaded or decrypted copies cannot be recalled.
 
+### Share one report with a link
+
+To show a report to somebody without an account, open the finished run in
+**Runs** and choose **Share report link**. The dialog shows the exact text that
+will be shared. Check it for private details, choose 1, 7 or 30 days and select
+**Create link**. Copy the link and send it yourself.
+
+- Anyone who has the link can read the report, so treat it like the report itself.
+  The reader sees the name of the workflow, when the run finished and the text.
+  Files, logs and other steps are not included.
+- Your computer encrypts the report with a new key for every link. The key is
+  only in the link and on your computer. Orchevia stores the encrypted report and
+  its end date.
+- **Delete** ends a link early. You find the links of a run in the same dialog and
+  all links in Settings under **Report links**, below Connected devices. A reader may
+  have kept a copy.
+- An account can have 20 active links. A report can have up to about 149,000
+  characters, less with many accents or emoji. Save a longer one as a file.
+- The link stays the same report. Create another link after a new run.
+- The computer has to be connected to create or delete a link. It can be off while
+  others read. Disconnecting the computer deletes its links.
+
+### Transfer your setup
+
 For runnable configuration, use **Transfer setup to another computer**.
 Select workflows and choose **Create encrypted copy**. These point-in-time
 copies contain commands, prompts, defaults and paths as entered. Remove

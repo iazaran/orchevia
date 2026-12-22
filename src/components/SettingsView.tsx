@@ -17,6 +17,7 @@ import { UpdatesSection } from './Updates';
 import { BackupSection } from './BackupSection';
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
+import { SharedReports } from './SharedReports';
 import { Notice, useNoticeMessage } from './Notice';
 import { ThemeToggle } from './ThemeToggle';
 import type { ThemeChoice } from '../lib/theme';
@@ -295,6 +296,7 @@ export function GeneralSettings({
         </div>
 
         <ConnectedWorkspace />
+        <SharedReports />
         <section className="settings-card" aria-labelledby="settings-work-title">
           <div className="settings-card-head">
             <h2 id="settings-work-title" className="section-title">

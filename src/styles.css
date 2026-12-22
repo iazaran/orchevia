@@ -2829,6 +2829,36 @@ details[open] > .gen-summary::after {
   padding-top: 10px;
   border-top: 1px solid var(--border-soft);
 }
+.shared-reports {
+  display: grid;
+  gap: 14px;
+  margin: 10px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.shared-reports li {
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.shared-reports .input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.share-report h3 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+}
+.share-report .log-block {
+  margin-top: 8px;
+}
+.share-report-days {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  white-space: nowrap;
+}
 .report-fields {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

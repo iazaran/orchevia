@@ -437,6 +437,9 @@ impl State {
                 .map_err(storage)?;
             tx.execute("DELETE FROM workspace_checks", [])
                 .map_err(storage)?;
+            // The service removes a disconnected computer's report links.
+            tx.execute("DELETE FROM shared_reports", [])
+                .map_err(storage)?;
             tx.commit().map_err(storage)?;
         } else {
             let encoded = serde_json::to_string(self).map_err(storage)?;

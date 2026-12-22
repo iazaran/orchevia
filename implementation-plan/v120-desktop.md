@@ -22,3 +22,8 @@ Checks by hand. Use a separate home folder, never your own data.
 - `orchevia run --file`: refused with a list of steps, then run with `--trust`, then
   without it. Change the file: it is refused again. Try it with the app open too.
 - A paired browser has no **project folder** entries in **More**.
+- **Share report link** on a finished run: without a connected computer it says how to
+  connect. With one, create a link for 1 day and open it on a phone and in a private
+  window, in light and dark, and print it. Change one character after `#`: one clear
+  sentence. Delete the link and reload: the report is gone. Create another link and
+  disconnect the computer: that link stops working too.
