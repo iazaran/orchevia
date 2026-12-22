@@ -11,6 +11,8 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::db::{DbResult, SqliteDb};
+use crate::project_files::{FileRun, Helpers};
+use crate::workflow::Workflow;
 
 /// Raised when an older app could misread a request.
 const VERSION: u32 = 1;
@@ -28,6 +30,32 @@ pub(crate) const TABLE: &str = "CREATE TABLE IF NOT EXISTS run_requests (
 pub enum RunTarget {
     /// A workflow of this Orchevia.
     Saved { id: String },
+    /// The content of a workflow file, as the command read and checked it.
+    File { path: String, text: String },
+}
+
+impl RunTarget {
+    /// The workflow to run. The process that runs it asks for it, so a file
+    /// is checked where it counts: only approved content gets through.
+    pub fn workflow(&self, db: &SqliteDb) -> Result<Workflow, String> {
+        let failed = |e: crate::db::DbError| e.to_string();
+        match self {
+            Self::Saved { id } => Ok(db
+                .get_workflow(id)
+                .map_err(failed)?
+                .ok_or("This workflow is no longer in Orchevia.")?
+                .definition),
+            Self::File { path, text } => {
+                let helpers = Helpers::of(db).map_err(failed)?;
+                let run = FileRun::new(path.into(), text.clone(), &helpers)?;
+                if !run.is_approved(db).map_err(failed)? {
+                    return Err("This workflow file is not trusted yet.".into());
+                }
+                run.register(db).map_err(failed)?;
+                Ok(run.workflow)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

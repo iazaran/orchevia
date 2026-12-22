@@ -20,9 +20,11 @@ use tokio::time::Instant;
 use crate::db::{RunStatus, SqliteDb, StoredWorkflow};
 use crate::engine::{CancellationRegistry, Engine};
 use crate::ownership;
+use crate::project_files::{self, FileRun, Helpers};
+use crate::run_memory::strip_controls;
 use crate::run_requests::{RequestState, RunRequest, RunTarget};
 use crate::workflow::Workflow;
-use args::{Invocation, RunArgs};
+use args::{Invocation, RunArgs, Source};
 use summary::{Progress, RunSummary};
 
 pub const SUCCEEDED: i32 = 0;
@@ -97,13 +99,14 @@ pub fn data_dir() -> Option<PathBuf> {
 }
 
 impl Terminal<'_> {
-    // A closed pipe (`orchevia list | head`) is no reason to stop a run.
+    // A closed pipe (`orchevia list | head`) is no reason to stop a run. Names
+    // and output may come from others and must not control the terminal.
     fn say(&mut self, line: &str) {
-        let _ = writeln!(self.err, "{line}");
+        let _ = writeln!(self.err, "{}", strip_controls(line));
     }
 
     fn print(&mut self, text: &str) {
-        let _ = writeln!(self.out, "{text}");
+        let _ = writeln!(self.out, "{}", strip_controls(text));
         let _ = self.out.flush();
     }
 
@@ -221,22 +224,31 @@ impl Terminal<'_> {
     }
 
     async fn run(&mut self, args: RunArgs) -> Outcome {
-        if !self.db_path.is_file() {
+        let saved = matches!(args.source, Source::Saved(_));
+        if saved && !self.db_path.is_file() {
             return Err(Failure::from(
                 "There are no workflows yet. Open Orchevia to make one.".to_string(),
             ));
         }
         let db = Arc::new(self.open()?);
-        let stored = find_workflow(db.list_workflows()?, &args.workflow)?;
-        let inputs = prepare_inputs(&stored.definition, &args.inputs)?;
-        let target = RunTarget::Saved {
-            id: stored.id.clone(),
+        let (target, workflow) = match &args.source {
+            Source::Saved(wanted) => {
+                let workflow = find_workflow(db.list_workflows()?, wanted)?.definition;
+                let id = workflow.id.clone();
+                (RunTarget::Saved { id }, workflow)
+            }
+            Source::File(path) => {
+                // The helper for a role depends on the CLIs that are here.
+                in_background(self.prepare, &db).await;
+                self.trusted_file(&db, path, args.trust)?
+            }
         };
+        let inputs = prepare_inputs(&workflow, &args.inputs)?;
         let deadline = args.timeout.map(|limit| Instant::now() + limit);
 
         if ownership::app_is_open(&self.db_path) {
             let request = RunRequest {
-                target,
+                target: target.clone(),
                 inputs: inputs.clone(),
             };
             match self.ask_the_app(&db, &request).await? {
@@ -244,11 +256,11 @@ impl Terminal<'_> {
                     return self.watch(&db, &run_id, deadline, args.json).await;
                 }
                 Asked::Started(run_id) => {
-                    self.say(&format!("Orchevia runs '{}'.", stored.name));
+                    self.say(&format!("Orchevia runs '{}'.", workflow.name));
                     if args.json {
                         self.print_json(&serde_json::json!({
-                            "runId": run_id, "workflowId": stored.id,
-                            "workflowName": stored.name, "status": "running",
+                            "runId": run_id, "workflowId": workflow.id,
+                            "workflowName": workflow.name, "status": "running",
                         }));
                     } else {
                         self.print(&run_id);
@@ -263,9 +275,43 @@ impl Terminal<'_> {
                 "Orchevia is not open, so nothing could continue the run after this command. Open Orchevia first, or leave out --no-wait.".to_string(),
             ));
         }
-        (self.check)(&db, &stored.id)?;
-        self.run_here(db, stored.definition, inputs, deadline, args.json)
+        if saved {
+            (self.check)(&db, &workflow.id)?;
+            in_background(self.prepare, &db).await;
+        }
+        let workflow = target.workflow(&db)?;
+        self.run_here(db, workflow, inputs, deadline, args.json)
             .await
+    }
+
+    /// A file may come from a repository that others write to. It runs only
+    /// when the person approved exactly this content of it.
+    fn trusted_file(
+        &mut self,
+        db: &SqliteDb,
+        path: &str,
+        trust: bool,
+    ) -> Result<(RunTarget, Workflow), Failure> {
+        let path = person_is_in().unwrap_or_default().join(path);
+        let (path, text) = project_files::open_to_run(&path)?;
+        let helpers = Helpers::of(db)?;
+        let run = FileRun::new(path, text, &helpers)?;
+        if trust {
+            run.approve(db)?;
+        } else if !run.is_approved(db)? {
+            for line in summary::review(&run, &project_files::risks(&run.workflow, &helpers)) {
+                self.say(&line);
+            }
+            return Err(Failure::from(
+                "You have not trusted this version of the file yet. Read it, then run the command again with --trust."
+                    .to_string(),
+            ));
+        }
+        let target = RunTarget::File {
+            path: run.path.display().to_string(),
+            text: run.text,
+        };
+        Ok((target, run.workflow))
     }
 
     /// Hand the run to the open app.
@@ -399,8 +445,6 @@ impl Terminal<'_> {
         deadline: Option<Instant>,
         json: bool,
     ) -> Outcome {
-        let (prepare, shared) = (self.prepare, Arc::clone(&db));
-        let _ = tokio::task::spawn_blocking(move || prepare(&shared)).await;
         // A run that a stopped process left behind may block its workflow.
         ownership::close_stopped_runs(&db);
 
@@ -502,6 +546,11 @@ impl Terminal<'_> {
         }
         Ok(code)
     }
+}
+
+async fn in_background(work: fn(&SqliteDb), db: &Arc<SqliteDb>) {
+    let db = Arc::clone(db);
+    let _ = tokio::task::spawn_blocking(move || work(&db)).await;
 }
 
 fn continues(run_id: &str) -> String {

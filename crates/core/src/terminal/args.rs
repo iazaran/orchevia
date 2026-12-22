@@ -10,6 +10,7 @@ Orchevia runs your workflows on this computer.
 Usage:
   orchevia                          Open the app
   orchevia run <workflow>           Run a saved workflow, by name or id
+  orchevia run --file <path>        Run a workflow file without importing it
   orchevia list                     List your workflows
   orchevia status <run id>          Show how a run is doing
 
@@ -19,6 +20,8 @@ Options for run:
   --no-wait                         Only start it. Orchevia has to be open
   --timeout <minutes>               Cancel the run when it takes longer
   --json                            Print the result as JSON (also for list and status)
+  --trust                           With --file: you read this version of the file
+                                    and trust it
 
 Other options:
   -h, --help                        Show this help
@@ -51,9 +54,18 @@ pub enum Invocation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// A saved workflow's name or id.
+    Saved(String),
+    /// The path of a workflow file.
+    File(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunArgs {
-    /// A workflow's name or id.
-    pub workflow: String,
+    pub source: Source,
+    /// The person has read the file.
+    pub trust: bool,
     /// In the order given; each name once.
     pub inputs: Vec<(String, String)>,
     pub wait: bool,
@@ -170,6 +182,8 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
     let mut workflow: Option<String> = None;
     let mut inputs: Vec<(String, String)> = Vec::new();
     let mut wait: Option<bool> = None;
+    let mut file: Option<String> = None;
+    let mut trust = false;
     let mut timeout = None;
     let mut json = false;
     while let Some(word) = words.next() {
@@ -185,6 +199,11 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
                     return Err(format!("The input '{name}' is there twice."));
                 }
                 inputs.push((name.to_string(), value.to_string()));
+            }
+            "--file" => {
+                if file.replace(words.value(word)?.to_string()).is_some() {
+                    return Err("Give one --file.".into());
+                }
             }
             "--timeout" => {
                 let minutes = words
@@ -202,6 +221,7 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
                 }
             }
             "--json" => json = true,
+            "--trust" => trust = true,
             other if other.starts_with('-') => return Err(format!("Unknown option {other}.")),
             other if workflow.is_none() => workflow = Some(other.to_string()),
             _ => return Err("Put a workflow name with spaces in quotes.".into()),
@@ -211,8 +231,18 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
     if !wait && timeout.is_some() {
         return Err("--timeout needs --wait.".into());
     }
+    if trust && file.is_none() {
+        return Err("--trust needs --file.".into());
+    }
+    let source = match (workflow, file) {
+        (Some(_), Some(_)) => return Err("Give a workflow or --file, not both.".into()),
+        (Some(workflow), None) => Source::Saved(workflow),
+        (None, Some(file)) => Source::File(file),
+        (None, None) => return Err("Give the name or id of a workflow. See orchevia list.".into()),
+    };
     Ok(RunArgs {
-        workflow: workflow.ok_or("Give the name or id of a workflow. See orchevia list.")?,
+        source,
+        trust,
         inputs,
         wait,
         timeout,
@@ -296,7 +326,8 @@ mod tests {
                 "1.5",
             ]),
             Ok(RunArgs {
-                workflow: "Weekly notes".into(),
+                source: Source::Saved("Weekly notes".into()),
+                trust: false,
                 inputs: vec![("topic".into(), "a=b".into()), ("empty".into(), "".into())],
                 wait: true,
                 timeout: Some(Duration::from_secs(90)),
@@ -304,6 +335,11 @@ mod tests {
             })
         );
         assert!(!run(&["w", "--no-wait"]).unwrap().wait);
+        let file = run(&["--file", "a b.json", "--trust"]).unwrap();
+        assert_eq!(
+            (file.source, file.trust),
+            (Source::File("a b.json".into()), true)
+        );
         // A value may look like an option.
         assert_eq!(
             run(&["w", "--input", "--x=--y"]).unwrap().inputs,
@@ -322,6 +358,9 @@ mod tests {
             (vec!["w", "--input", "a=1", "--input", "a=2"], "twice"),
             (vec!["w", "--wait", "--no-wait"], "not both"),
             (vec!["w", "--no-wait", "--timeout", "5"], "needs --wait"),
+            (vec!["w", "--trust"], "needs --file"),
+            (vec!["w", "--file", "a.json"], "not both"),
+            (vec!["--file"], "--file needs a value"),
             (vec!["w", "--timeout", "0"], "minutes"),
             (vec!["w", "--timeout", "NaN"], "minutes"),
             (vec!["w", "--timeout", "inf"], "minutes"),

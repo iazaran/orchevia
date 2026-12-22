@@ -28,19 +28,23 @@ alias orchevia='/Applications/Orchevia.app/Contents/MacOS/orchevia'
 
 - `orchevia run <workflow>` runs a saved workflow. Give its name or its id. Put a
   name with spaces in quotes. When two workflows have the same name, use the id.
+- `orchevia run --file <path>` runs a workflow file without importing it, for example
+  one that a team keeps in its project. You have to
+  [trust the file first](./project-workflows.md#run-a-file-without-importing-it).
 - `orchevia list` shows your workflows with their ids and inputs.
 - `orchevia status <run id>` shows how a run is doing.
 - `orchevia --help` and `orchevia --version`.
 
 Options for `run`:
 
-| Option                   | Meaning                                                      |
-| ------------------------ | ------------------------------------------------------------ |
-| `--input <name>=<value>` | Set an input. Repeat it for more inputs                      |
-| `--wait`                 | Wait until the run ends. This is the default                 |
-| `--no-wait`              | Only start the run and print its id. Orchevia has to be open |
-| `--timeout <minutes>`    | Cancel the run when it takes longer                          |
-| `--json`                 | Print one JSON object, also for `list` and `status`          |
+| Option                   | Meaning                                                       |
+| ------------------------ | ------------------------------------------------------------- |
+| `--input <name>=<value>` | Set an input. Repeat it for more inputs                       |
+| `--wait`                 | Wait until the run ends. This is the default                  |
+| `--no-wait`              | Only start the run and print its id. Orchevia has to be open  |
+| `--timeout <minutes>`    | Cancel the run when it takes longer                           |
+| `--trust`                | With `--file`: you read this version of the file and trust it |
+| `--json`                 | Print one JSON object, also for `list` and `status`           |
 
 An input that you leave out has its default value. A file or folder may be
 relative to the folder you are in. Do not pass passwords or keys as an input:
@@ -94,7 +98,7 @@ in the app also cancels a run of a command. The app starts no second copy.
 
 The same rules apply as for **Run** in the app: the workflow is checked first,
 required inputs must be there, and AI steps have the permissions of their
-profiles. The command uses your login shell's `PATH`, also in cron.
+profiles. A workflow file runs only after you trusted this version of it. The command uses your login shell's `PATH`, also in cron.
 
 Good to know:
 

@@ -130,8 +130,13 @@ fn serve(db: Arc<SqliteDb>) -> tokio::task::JoinHandle<()> {
             cancel_requested(&db, &engine);
             while let Ok(Some((id, request))) = db.take_run_request() {
                 let request = request.expect("same version");
-                let RunTarget::Saved { id: workflow } = request.target;
-                let workflow = db.get_workflow(&workflow).unwrap().unwrap().definition;
+                let workflow = match request.target.workflow(&db) {
+                    Ok(workflow) => workflow,
+                    Err(reason) => {
+                        db.answer_run_request(&id, &Err(reason)).unwrap();
+                        continue;
+                    }
+                };
                 let run_id = format!("run-app-{id}");
                 let engine = Engine::new(Arc::clone(&db), registry.clone());
                 let answer = engine
@@ -457,6 +462,91 @@ async fn a_run_ends_as_failed_when_the_app_that_did_it_is_gone() {
     let done = task.await.unwrap();
     assert_eq!(done.code, FAILED);
     assert!(done.out.contains("The run failed."), "{}", done.out);
+}
+
+fn team_file(home: &Home) -> String {
+    let folder = home.dir.path().join("repo/.orchevia/workflows");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("team.json");
+    let text = json!({
+        "version": 1, "name": "Team check \u{1b}[31m",
+        "inputs": [{"name": "who"}],
+        "defaults": {"repoDir": "."},
+        "nodes": [
+            {"key": "start", "type": "start", "config": {}},
+            {"key": "where", "type": "command", "label": "Where",
+             "config": {"executable": "sh", "args": ["-c", "basename \"$PWD\"; echo {{input.who}}"]}},
+            {"key": "end", "type": "end", "config": {}}
+        ],
+        "edges": [{"from": "start", "to": "where"}, {"from": "where", "to": "end"}]
+    });
+    std::fs::write(&path, text.to_string()).unwrap();
+    path.display().to_string()
+}
+
+#[tokio::test]
+async fn a_file_runs_only_after_the_person_trusts_it() {
+    let home = Home::new();
+    let file = team_file(&home);
+    // A computer without any Orchevia data, as in CI.
+    let refused = home.call(&["run", "--file", &file]).await;
+    assert_eq!(refused.code, NOT_STARTED);
+    assert!(refused.err.contains("Where: runs sh -c basename"));
+    assert!(refused
+        .err
+        .contains("It can: Read repository; Modify local files"));
+    assert!(refused.err.contains("--trust"));
+    assert!(!refused.err.contains('\u{1b}'));
+    assert!(home.db().list_runs(5).unwrap().is_empty());
+
+    let line = ["run", "--file", &file, "--input", "who=me", "--trust"];
+    let done = home.call(&line).await;
+    assert_eq!((done.code, done.out.as_str()), (SUCCEEDED, "repo\nme\n"));
+    // The same content needs no second answer, a new one does.
+    assert_eq!(home.call(&line[..3]).await.code, SUCCEEDED);
+    let changed = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("basename", "ls");
+    std::fs::write(&file, changed).unwrap();
+    assert_eq!(home.call(&line[..3]).await.code, NOT_STARTED);
+
+    let db = home.db();
+    assert!(db.list_workflows().unwrap().is_empty());
+    let runs = db.list_runs(5).unwrap();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].workflow_id, runs[1].workflow_id);
+    let from = runs[0].execution.file.clone().unwrap();
+    assert!(from.path.ends_with("team.json") && from.name.starts_with("Team check"));
+}
+
+#[tokio::test]
+async fn the_open_app_checks_the_trust_itself() {
+    let home = Home::new();
+    let file = team_file(&home);
+    let app = home.app();
+    let serving = serve(Arc::clone(&app));
+    let request = RunRequest {
+        target: RunTarget::File {
+            path: file.clone(),
+            text: std::fs::read_to_string(&file).unwrap(),
+        },
+        inputs: HashMap::new(),
+    };
+    let id = home
+        .db_as_command()
+        .ask_for_run(&request, Duration::from_secs(5))
+        .unwrap();
+    let mut state = RequestState::Waiting;
+    while matches!(state, RequestState::Waiting | RequestState::Taken) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        state = app.run_request_state(&id).unwrap();
+    }
+    let refused = "This workflow file is not trusted yet.".to_string();
+    assert_eq!(state, RequestState::Refused(refused));
+    let done = home.call(&["run", "--file", &file, "--trust"]).await;
+    assert_eq!(done.code, SUCCEEDED, "{}", done.err);
+    assert!(app.list_runs(1).unwrap()[0].id.starts_with("run-app-"));
+    serving.abort();
 }
 
 #[test]

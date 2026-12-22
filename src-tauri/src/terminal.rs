@@ -132,16 +132,12 @@ pub async fn serve(app: tauri::AppHandle) {
 
 /// The same steps as Run in the app.
 async fn start(state: &AppState, request: RunRequest) -> Result<String, String> {
-    let RunTarget::Saved { id } = request.target;
-    state.connector.before_start(&state.db, &id).await?;
-    let stored = state
-        .db
-        .get_workflow(&id)
-        .map_err(|e| e.to_string())?
-        .ok_or("This workflow is no longer in Orchevia.")?;
+    if let RunTarget::Saved { id } = &request.target {
+        state.connector.before_start(&state.db, id).await?;
+    }
     commands::start_saved(
         state,
-        stored.definition,
+        request.target.workflow(&state.db)?,
         request.inputs,
         orchevia_core::run_controls::RunOptions::default(),
     )

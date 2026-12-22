@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::db::{DbResult, RunStatus, SqliteDb, StepState, StoredRun};
+use crate::project_files::FileRun;
 use crate::run_memory::without_secrets;
+use crate::trust::RiskCategory;
 use crate::workflow::{NodeKind, Workflow};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -216,6 +218,40 @@ pub fn duration(ms: u64) -> String {
         seconds @ 1..=59 => format!("{seconds} s"),
         seconds => format!("{} min {} s", seconds / 60, seconds % 60),
     }
+}
+
+/// What a file does, for the person who decides whether to trust it.
+pub fn review(run: &FileRun, risks: &[RiskCategory]) -> Vec<String> {
+    let mut lines = vec![
+        format!("'{}' in {}", run.workflow.name, run.path.display()),
+        "Its steps:".to_string(),
+    ];
+    for node in &run.workflow.nodes {
+        let config = &node.config;
+        let command = || {
+            let program = config.executable.iter().chain(&config.script_file);
+            let words: Vec<_> = program.chain(&config.args).map(String::as_str).collect();
+            words.join(" ")
+        };
+        let what = match node.kind {
+            NodeKind::Start | NodeKind::End | NodeKind::Condition => continue,
+            NodeKind::Command => format!("runs {}", command()),
+            NodeKind::Agent => "asks an AI helper".into(),
+            NodeKind::Approval => "asks you".into(),
+            NodeKind::Git => "uses Git".into(),
+            NodeKind::GitHub => "uses GitHub".into(),
+            NodeKind::Ticket => "reads a ticket".into(),
+            NodeKind::Mcp => format!(
+                "uses the tool {}",
+                config.mcp_tool.as_deref().unwrap_or("of an MCP server")
+            ),
+        };
+        let what = without_secrets(&what, &HashMap::new()).replace('\n', "\n      ");
+        lines.push(format!("  {}: {what}", step_name(&run.workflow, &node.id)));
+    }
+    let labels: Vec<_> = risks.iter().map(|risk| risk.label()).collect();
+    lines.push(format!("It can: {}.", labels.join("; ")));
+    lines
 }
 
 /// Prints each step once when it starts and once when it ends.
