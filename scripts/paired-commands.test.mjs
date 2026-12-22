@@ -8,9 +8,17 @@ test('every desktop command has an explicit paired browser policy and route', ()
   const native = readFileSync('src-tauri/src/connection/dispatch.rs', 'utf8');
   const ui = [...source.matchAll(/this\.invoke\(\s*'(\w+)'/g)].map((m) => m[1]);
   const routes = [...native.matchAll(/"(\w+)"\s*=>/g)].map((m) => m[1]);
-  const special = ['run_workflow', 'run_form', 'start_form'];
+  // About the browser that asks. paired.rs answers them itself, and the app
+  // never sends them.
+  const own = [
+    'browser_access',
+    'browser_alerts',
+    'save_browser_alerts',
+    'test_browser_alerts',
+  ];
+  const special = ['run_workflow', 'run_form', 'start_form', ...own];
   assert.deepEqual(
-    new Set([...ui, 'browse_folder', 'run_form', 'start_form']),
+    new Set([...ui, 'browse_folder', 'run_form', 'start_form', ...own]),
     new Set(Object.keys(commands)),
   );
   assert.deepEqual(

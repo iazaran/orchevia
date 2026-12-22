@@ -134,6 +134,9 @@ fn write_backup(source: &Path, target: &Path, version: &str, leaves: bool) -> Re
         "shared_reports",
         // The person approved these files on this computer.
         "approved_files",
+        // Both are about the browsers of this pairing and stay here.
+        "browser_activity",
+        "browser_seen",
     ] {
         conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))
             .map_err(|e| e.to_string())?;
@@ -607,7 +610,9 @@ mod tests {
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS paired_workspace(singleton INTEGER, state TEXT);
                  INSERT INTO paired_workspace VALUES(1, 'identity-of-this-computer');
-                 INSERT INTO shared_reports VALUES('id', 'key-of-a-report-link', 'run', 'T', 'pc', 1, 2);",
+                 INSERT INTO shared_reports VALUES('id', 'key-of-a-report-link', 'run', 'T', 'pc', 1, 2);
+                 INSERT INTO browser_activity (at, browser, name, action, detail, ok)
+                 VALUES (1, 'phone', 'the-name-of-my-phone', 'approve_run', '', 1);",
             )
             .unwrap();
         // The app keeps the database open, with changes outside the main file.
@@ -615,7 +620,11 @@ mod tests {
         std::fs::write(&file, "an older backup").unwrap();
         save(&path, &file, VERSION).unwrap();
         let bytes = std::fs::read(&file).unwrap();
-        for secret in [&b"identity-of-this-computer"[..], b"key-of-a-report-link"] {
+        for secret in [
+            &b"identity-of-this-computer"[..],
+            b"key-of-a-report-link",
+            b"the-name-of-my-phone",
+        ] {
             assert!(!bytes.windows(secret.len()).any(|part| part == secret));
         }
         #[cfg(unix)]
