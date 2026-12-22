@@ -864,7 +864,10 @@ pub async fn mcp_check_server(
             std::time::Duration::from_secs(45),
             &cancel,
         );
-        remember_tools(&db, &server, &report.tools);
+        // A check that failed says nothing about the tools it had before.
+        if !report.tools.is_empty() {
+            remember_tools(&db, &server, &report.tools);
+        }
         report
     })
     .await
@@ -2518,7 +2521,7 @@ pub async fn generate_workflow(
             let cancel = guard.flag.clone();
             let db = state.db.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                let tools = orchevia_core::mcp::list_tools(
+                let (tools, _) = orchevia_core::mcp::read_tools(
                     &server,
                     std::time::Duration::from_secs(12),
                     &cancel,
@@ -2550,8 +2553,10 @@ pub async fn generate_workflow(
     };
     let compose = |max_chars: usize| {
         let mut context = profile_context.clone();
-        context.push_str(&draft_context::describe_apps(goal.trim(), &apps, max_chars));
-        if !arrange {
+        if max_chars > 0 {
+            context.push_str(&draft_context::describe_apps(goal.trim(), &apps, max_chars));
+        }
+        if !arrange && max_chars > 0 {
             context.push_str(&draft_context::describe_workflows(
                 goal.trim(),
                 &saved,
@@ -2584,7 +2589,7 @@ pub async fn generate_workflow(
     let mut prompt = compose(if base.is_some() { 12_000 } else { 24_000 });
     // What the person has is a help. It must never be the reason that a goal
     // does not fit.
-    for max_chars in [6_000, 1_000] {
+    for max_chars in [6_000, 1_000, 0] {
         if prompt.len() <= orchevia_core::generation::MAX_PROMPT_BYTES {
             break;
         }
@@ -2779,28 +2784,29 @@ fn better_draft(corrected: &Drafted, first: &Drafted) -> bool {
         Ok((_, Ok(preview))) => (0, preview.draft_errors().len()),
     };
     // Fewer mistakes because a step is gone is no better draft, and an
-    // approval must not become another step.
-    let count = |drafted: &Drafted, kind: Option<&str>| match drafted {
-        Ok((proposal, _)) => proposal
-            .nodes
-            .iter()
-            .filter(|node| kind.map_or(true, |kind| node.kind.trim().eq_ignore_ascii_case(kind)))
-            .count(),
-        Err(_) => 0,
+    // approval must stay that approval.
+    let complete = match (corrected, first) {
+        (Ok((new, _)), Ok((old, _))) => {
+            old.approvals().is_subset(&new.approvals())
+                && new.step_keys().len() >= old.step_keys().len()
+        }
+        _ => true,
     };
-    rank(corrected) < rank(first)
-        && [None, Some("approval")]
-            .into_iter()
-            .all(|kind| count(corrected, kind) >= count(first, kind))
+    complete && rank(corrected) < rank(first)
 }
 
-/// An answer that is no proposal can be any message of the CLI, so keys and
-/// passwords in it do not reach the history.
-fn unreadable_for_history(text: &str) -> String {
-    let start: String = text.chars().take(20_000).collect();
-    orchevia_core::run_memory::scrub_secrets(&orchevia_core::run_memory::strip_url_credentials(
-        &start,
-    ))
+/// What the history keeps of an answer that is no proposal. Only an attempt
+/// at one is worth reading again. Anything else can be a message of the CLI
+/// about this computer.
+fn unreadable_for_history(output: &str) -> String {
+    use orchevia_core::run_memory::{scrub_secrets, strip_url_credentials};
+    match orchevia_core::generation::proposal_attempt(output) {
+        Some(json) => {
+            let start: String = json.chars().take(20_000).collect();
+            scrub_secrets(&strip_url_credentials(&start))
+        }
+        None => r#"{"note":"The answer was not a workflow, so it was not kept."}"#.into(),
+    }
 }
 
 /// PATH/file check (exec bit included) shared by generator + test flows (no spawning).
@@ -3549,8 +3555,35 @@ mod draft_tests {
         assert!(draft_problem(&asks).is_some());
         assert_eq!(draft_problem(&asks_no_more), None);
         assert!(!better_draft(&asks_no_more, &asks));
+        // Two steps with one key cannot both stay.
+        let twice = drafted(
+            r#"{"name":"A","nodes":[{"key":"start","type":"start"},{"key":"end","type":"end"},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"end"}]}"#,
+        );
+        assert!(matches!(twice, Ok((_, Err(_)))));
+        assert!(better_draft(&good, &twice));
+        // Another word for an approval is an approval too.
+        let pause = drafted(
+            r#"{"name":"A","nodes":[{"key":"start","type":"start"},{"key":"ok","type":"Pause"},{"key":"run","type":"command","config":{}},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"ok"},{"from":"ok","to":"run"},{"from":"run","to":"end"}]}"#,
+        );
+        assert!(draft_problem(&pause).is_some());
+        assert!(!better_draft(&asks_no_more, &pause));
         assert!(better_draft(&incomplete, &unreadable));
         assert!(!better_draft(&unreadable, &incomplete));
         assert!(!better_draft(&incomplete, &incomplete));
+    }
+
+    #[test]
+    fn the_history_keeps_only_an_attempt_at_a_draft() {
+        let kept = unreadable_for_history(
+            r#"{"nodes":[{"key":1}],"x":"https://me:pw@example.com ghp_abcdefghijklmnopqrstuvwx1234"}"#,
+        );
+        assert!(
+            kept.contains("example.com") && kept.contains("nodes"),
+            "{kept}"
+        );
+        assert!(!kept.contains("pw@") && !kept.contains("ghp_"), "{kept}");
+        for other in ["Failed: password=abc", r#"{"error":"no","token":"abc"}"#] {
+            assert!(!unreadable_for_history(other).contains("abc"));
+        }
     }
 }

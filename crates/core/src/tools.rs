@@ -207,8 +207,9 @@ pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
         .into_iter()
         .zip(definitions)
         .map(|(tool, def)| {
-            let borrowed =
-                shares(&tool, def) && real_path(&tool).is_some_and(|path| own.contains(&path));
+            let borrowed = shares(&tool, def)
+                && real_path(&tool)
+                    .is_some_and(|path| own.iter().any(|other| same_program(other, &path)));
             if borrowed {
                 missing_tool(def)
             } else {
@@ -231,6 +232,7 @@ pub(crate) fn wrong_program(exe: &str) -> Option<String> {
 }
 
 fn wrong_program_with(exe: &str, find: impl Fn(&str) -> Option<PathBuf>) -> Option<String> {
+    let exe = exe.trim();
     let presets = cli_presets();
     let preset = presets
         .iter()
@@ -247,12 +249,42 @@ fn wrong_program_with(exe: &str, find: impl Fn(&str) -> Option<PathBuf>) -> Opti
     let other = presets.iter().find(|other| {
         other.id != preset.id
             && other.alternatives.is_empty()
-            && real(&other.executable).as_ref() == Some(&path)
+            && real(&other.executable).is_some_and(|other| same_program(&other, &path))
     })?;
     Some(format!(
         "'{exe}' starts {} on this computer, not {}. Write '{}' or '{}' as the executable of this profile in Settings → AI agents, for the one you want.",
         other.name, preset.name, other.executable, preset.executable
     ))
+}
+
+/// Version managers link every tool to one starter, which goes by the name it
+/// was started with.
+const SHARED_STARTERS: [&str; 6] = ["mise", "rtx", "asdf", "volta-shim", "proto-shim", "shim"];
+
+/// Two real paths of one program: the same file, or two small starters with the
+/// same text, as npm writes them on Windows.
+fn same_program(one: &Path, two: &Path) -> bool {
+    const STARTER: u64 = 64 * 1024;
+    if one == two {
+        let name = one.file_stem().map(|name| name.to_string_lossy());
+        return !name.is_some_and(|name| SHARED_STARTERS.contains(&name.as_ref()));
+    }
+    let size = |path: &Path| path.metadata().map(|m| m.len()).ok();
+    let (Some(a), Some(b)) = (size(one), size(two)) else {
+        return false;
+    };
+    if a != b || a == 0 || a > STARTER {
+        return false;
+    }
+    let (Ok(one), Ok(two)) = (std::fs::read(one), std::fs::read(two)) else {
+        return false;
+    };
+    // The same text can still go by its own name.
+    let text = String::from_utf8_lossy(&one);
+    one == two
+        && !["basename \"$0\"", "${0##", "%~n0"]
+            .iter()
+            .any(|own| text.contains(own))
 }
 
 fn real_path(tool: &ToolStatus) -> Option<PathBuf> {
@@ -1274,7 +1306,7 @@ mod tests {
         };
         assert_eq!(installed(), [false, true]);
         // Cursor's own program is here too.
-        write_executable(&at("cursor-agent"), "#!/bin/sh\n");
+        write_executable(&at("cursor-agent"), "#!/bin/sh\nexec cursor\n");
         assert_eq!(installed(), [true, true]);
         // An older install of Cursor alone, under the name `agent`.
         std::fs::remove_file(at("grok")).expect("remove");
@@ -1290,10 +1322,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let at = |name: &str| dir.path().join(name);
         let find = |name: &str| Some(at(name)).filter(|path| path.exists());
-        write_executable(&at("grok"), "#!/bin/sh\n");
+        write_executable(&at("grok"), "#!/bin/sh\nexec grok-build\n");
         // Cursor's own older program.
-        write_executable(&at("agent"), "#!/bin/sh\n");
+        write_executable(&at("agent"), "#!/bin/sh\nexec cursor\n");
         assert_eq!(wrong_program_with("agent", find), None);
+        // A copy of the script that starts Grok, and spaces in the profile.
+        write_executable(&at("agent"), "#!/bin/sh\nexec grok-build\n");
+        assert!(wrong_program_with(" agent ", find).is_some());
         std::fs::remove_file(at("agent")).expect("remove");
         std::os::unix::fs::symlink(at("grok"), at("agent")).expect("link");
         let problem = wrong_program_with("agent", find).expect("found");
@@ -1304,6 +1339,13 @@ mod tests {
         for own in ["grok", "cursor-agent", "claude"] {
             assert_eq!(wrong_program_with(own, find), None);
         }
+        // A version manager starts the right one by its name.
+        write_executable(&at("mise"), "#!/bin/sh\n");
+        for name in ["grok", "agent"] {
+            std::fs::remove_file(at(name)).expect("remove");
+            std::os::unix::fs::symlink(at("mise"), at(name)).expect("link");
+        }
+        assert_eq!(wrong_program_with("agent", find), None);
     }
 
     #[cfg(unix)]

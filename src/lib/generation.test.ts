@@ -763,8 +763,19 @@ describe('suggestedPicks', () => {
       definition: { ...a.definition, inputs: [{ name: 'to', required: true }] },
     };
     expect(changedReviewedWorkflows(draft, [a], [structuredClone(a)])).toEqual([]);
-    expect(changedReviewedWorkflows(draft, [a], [edited])).toEqual(['one']);
-    expect(changedReviewedWorkflows(draft, [a], [])).toEqual(['one']);
+    expect(changedReviewedWorkflows(draft, [a], [edited])).toEqual([
+      { id: 'one', step: 'one', gone: false },
+    ]);
+    expect(changedReviewedWorkflows(draft, [a], [])).toEqual([
+      { id: 'one', step: 'one', gone: true },
+    ]);
+    // The same for a workflow that the chosen one runs.
+    const outer = stored('Outer', 'outer', 'a');
+    const runsOuter = { ...draft, nodes: [run('one', 'outer')] };
+    expect(changedReviewedWorkflows(runsOuter, [outer, a], [outer, a])).toEqual([]);
+    expect(changedReviewedWorkflows(runsOuter, [outer, a], [outer, edited])).toHaveLength(
+      1,
+    );
     // A step that was there before is not part of this review.
     expect(changedReviewedWorkflows(draft, [a], [edited], draft)).toEqual([]);
   });

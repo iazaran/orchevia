@@ -82,12 +82,30 @@ pub fn server_command_available(config: &McpServerConfig) -> bool {
     crate::tools::find_executable(&config.command).is_some()
 }
 
-/// List tools (handshake + `tools/list`), bounded by `timeout`.
+/// List tools (handshake + `tools/list`), bounded by `timeout`. A server
+/// without any tool is an error, as there is nothing to choose from.
 pub fn list_tools(
     config: &McpServerConfig,
     timeout: Duration,
     cancel: &Arc<AtomicBool>,
 ) -> Result<Vec<McpToolInfo>, String> {
+    let (tools, stderr) = read_tools(config, timeout, cancel)?;
+    if tools.is_empty() {
+        return Err(format!(
+            "Server '{}' listed no tools (it started, but tools/list came back empty). Server stderr: {stderr}",
+            config.name
+        ));
+    }
+    Ok(tools)
+}
+
+/// The same, where no tools at all is an answer too. Also returns what the
+/// server wrote to its error output when there are none.
+pub fn read_tools(
+    config: &McpServerConfig,
+    timeout: Duration,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(Vec<McpToolInfo>, String), String> {
     if cancel.load(Ordering::SeqCst) {
         return Err("Cancelled.".to_string());
     }
@@ -103,13 +121,13 @@ pub fn list_tools(
     });
     shutdown(child, group);
     match result {
-        Err(e) => Err(format!("{} Server stderr: {}", e, stderr_tail_wait(&stderr_log))),
-        Ok(tools) if tools.is_empty() => Err(format!(
-            "Server '{}' listed no tools (it started, but tools/list came back empty). Server stderr: {}",
-            config.name,
+        Err(e) => Err(format!(
+            "{} Server stderr: {}",
+            e,
             stderr_tail_wait(&stderr_log)
         )),
-        Ok(tools) => Ok(tools),
+        Ok(tools) if tools.is_empty() => Ok((tools, stderr_tail_wait(&stderr_log))),
+        Ok(tools) => Ok((tools, String::new())),
     }
 }
 

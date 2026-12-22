@@ -353,6 +353,50 @@ fn visible_or_new(home: &Path, workspace: Option<&Path>, path: &Path) -> bool {
     false
 }
 
+/// The folders in which the command steps of these workflows look for a
+/// relative path.
+fn folders(workflow: &Workflow, tree: &Tree, root: Option<&Path>) -> BTreeSet<PathBuf> {
+    let mut found = BTreeSet::new();
+    for workflow in tree.values().chain([workflow]) {
+        let filled = |dir: Option<&str>| {
+            let dir = dir.map(str::trim).filter(|dir| !dir.is_empty());
+            dir.map(PathBuf::from)
+        };
+        let project = workflow.defaults.as_ref();
+        let project = filled(project.and_then(|defaults| defaults.repo_dir.as_deref()));
+        let own =
+            || root.map(|root| workspace::workflow_folder(root, &workflow.name, &workflow.id));
+        let commands = workflow.nodes.iter();
+        for node in commands.filter(|node| node.kind == NodeKind::Command) {
+            let folder = filled(node.config.working_dir.as_deref());
+            found.extend(folder.or_else(|| project.clone()).or_else(own));
+        }
+    }
+    found
+}
+
+/// A relative path that stays in the folder of its step, also through a link,
+/// and names nothing hidden there.
+fn stays_inside(folder: &Path, path: &Path) -> bool {
+    let plain = path.components().all(|part| match part {
+        Component::CurDir => true,
+        Component::Normal(name) => !hidden(&name.to_string_lossy()),
+        _ => false,
+    });
+    // A folder that is not there has no links yet.
+    let Ok(real) = folder.canonicalize() else {
+        return plain;
+    };
+    let target = folder.join(path);
+    let there = target
+        .ancestors()
+        .find(|above| std::fs::symlink_metadata(above).is_ok());
+    plain
+        && there
+            .and_then(|above| above.canonicalize().ok())
+            .is_some_and(|above| above.starts_with(&real))
+}
+
 /// Refuse values that need full control. What the workflow itself saved as the
 /// default is always fine: the person chose it on this computer. `tree` has the
 /// workflows that its steps run.
@@ -364,6 +408,7 @@ pub fn check(
     root: Option<&Path>,
 ) -> Result<(), String> {
     let uses = uses_below(workflow, tree);
+    let folders = folders(workflow, tree, root);
     for input in &workflow.inputs {
         let Some(value) = inputs.get(&input.name) else {
             continue;
@@ -396,7 +441,9 @@ pub fn check(
             if path.is_absolute() {
                 visible_or_new(home, root, &path)
             } else {
-                !path.components().any(|part| part == Component::ParentDir)
+                // Without any folder the path itself still has to be plain.
+                stays_inside(Path::new(""), &path)
+                    && folders.iter().all(|folder| stays_inside(folder, &path))
             }
         };
         if uses.paths.contains(&input.name) && !parts.iter().all(allowed) {
@@ -650,9 +697,20 @@ mod tests {
         assert!(!check(&at(&home, ".key")));
         assert!(!check(&at(&away, "b.md")));
         assert!(!check("../../secret"));
+        assert!(!check(".env"));
+        assert!(!check("docs/.key"));
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(away.path(), home.path().join("link")).expect("link");
+            // The same through a link in the folder of the step.
+            let mut inside = w.clone();
+            inside.nodes[0].config.working_dir = Some(home.path().display().to_string());
+            let relative = |value: &str| {
+                let values = fill(&[("doc", value)]);
+                super::check(&inside, &Tree::new(), &values, home.path(), None).is_ok()
+            };
+            assert!(relative("a.md") && relative("./new/out.md"));
+            assert!(!relative("link/b.md") && !relative("link/new.md"));
             assert!(!check(&at(&home, "link/b.md")));
             assert!(!check(&at(&home, "link/new.md")));
         }

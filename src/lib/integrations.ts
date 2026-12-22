@@ -2532,6 +2532,41 @@ export function matchMcpPreset(
   });
 }
 
+/** What an app runs: its package, image, host or key variable. Options and folders say nothing. */
+function serviceOf(server: Pick<McpServerConfig, 'args'>): string[] {
+  return server.args
+    .map((arg) => {
+      const host = /^https?:\/\/([^/?#]+)/i.exec(arg)?.[1];
+      return (host ?? withoutVersion(arg.trim())).toLowerCase();
+    })
+    .filter(
+      (arg) =>
+        arg !== '' &&
+        !/^(-|\/|~|\.|[a-z]:[\\/])/.test(arg) &&
+        !['run', 'mcp', 'mcp-remote', 'stdio', 'fastmcp'].includes(arg),
+    );
+}
+
+/**
+ * Whether two apps may be two accounts of one service: they run the same
+ * thing, or share a word in their names.
+ */
+export function mayBeSameService(a: McpServerConfig, b: McpServerConfig): boolean {
+  const [one, two] = [serviceOf(a), serviceOf(b)];
+  if (one.some((arg) => two.includes(arg))) return true;
+  if (one.length === 0 && two.length === 0 && a.command.trim() === b.command.trim())
+    return true;
+  const words = (name: string): string[] =>
+    name
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(
+        (word) => word.length >= 3 && !['mcp', 'server', 'the', 'app'].includes(word),
+      );
+  const names = words(b.name);
+  return words(a.name).some((word) => names.includes(word));
+}
+
 /** Each preset already set up, with the names of the saved servers made from it. */
 export function presetsInUse(servers: McpServerConfig[]): Map<string, string[]> {
   const used = new Map<string, string[]>();

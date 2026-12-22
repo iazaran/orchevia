@@ -293,18 +293,21 @@ can read the configuration, including any embedded secrets.
   of their inputs, programs found on the search path, and for a chosen folder its project
   type, script names, top-level names, Git branch and the hosts of its remotes. It leaves
   out ids, addresses, arguments, environment values, the choices of an input and file
-  contents. Descriptions are written by the app: words that look like an address, an
+  contents. Descriptions are written by the app: words that look like an address, a path, an
   account or a key are removed from them, which can miss an unusual one. Names from apps
   and folders are cut to one line, so they cannot add instructions of their own on new
   lines. The AI may read the chosen folder itself.
-- **Correction of a draft.** The AI gets its own answer back only when it was a proposal.
-  Any other answer can be a message of the CLI about this computer, so it is not sent. It
-  is kept in the local history of drafts without the keys that Orchevia recognizes.
+  When you refine a workflow, the prompt has that workflow itself, with the choices of its
+  inputs.
+- **Correction of a draft.** The AI gets its own answer back only when it tried to be a
+  workflow. Any other answer can be a message of the CLI about this computer, so it is
+  neither sent nor kept in the history of drafts.
 - **Remembered tools.** The names, short descriptions and argument names of an app's tools
   are stored in the local database with a fingerprint (SHA-256) of its command and
   arguments, not the arguments themselves. A changed setup is asked again.
 - **The right program.** Two AI tools can install a program with the same name. A profile
-  that asks for Cursor by its old name `agent` does not run when that name starts Grok.
+  that asks for Cursor by its old name `agent` does not run when that name is a link to
+  Grok or a copy of its starter. Your own script with that name is not recognized.
 - **Memory hygiene.** Preferences hold role/profile names and booleans —
   never tokens. Import scans for credential-like values; export is
   human-readable JSON you can audit before sharing.
@@ -350,7 +353,8 @@ request or when you come back to it.
   value, or takes a number or one of the choices that you gave the input. In a usual
   `git` or `gh` command it can also be a plain name, such as a branch. A text that comes
   after a shell script, which reads it as `$1`, can be anything. A file or folder has to
-  be a visible one inside your home or workspace. The same counts for an input that a
+  be a visible one inside your home or workspace. A relative one has to stay in the
+  folder of the step, also when a link is on the way. The same counts for an input that a
   **Run a workflow** step hands on, also as an item of its list, and for one that a
   command step prints when a later command uses that output. An AI step still reads
   what the browser wrote, with the permissions that its agent has, and a command can

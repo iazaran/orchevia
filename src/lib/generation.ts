@@ -11,8 +11,9 @@ import {
 } from './agents';
 import type { Backend } from './backend';
 import { READER_ROLE } from './first-result';
-import { TICKET_TOOLS, type McpServerConfig } from './integrations';
-import { nestedSaveProblem } from './nested';
+import { TICKET_TOOLS, mayBeSameService, type McpServerConfig } from './integrations';
+import { nestedBelow, nestedSaveProblem } from './nested';
+import { trimLikeRust } from './trim';
 import {
   commandArgv,
   comparisonJson,
@@ -147,33 +148,12 @@ export function workflowsNamed(
   name: string,
   workflows: readonly StoredWorkflow[],
 ): StoredWorkflow[] {
-  const key = (text: string): string => text.trim().replace(/\s+/g, ' ').toLowerCase();
+  const key = (text: string): string =>
+    trimLikeRust(text)
+      .replace(/\p{White_Space}+/gu, ' ')
+      .replace(/\p{Cc}/gu, '')
+      .toLowerCase();
   return workflows.filter((w) => key(w.name) === key(name));
-}
-
-/** Words of a command that name no service. */
-const SETUP_WORDS = new Set(
-  'mcp server servers remote latest http https com org net npx uvx docker run stdio www api sse header authorization bearer allow'.split(
-    ' ',
-  ),
-);
-
-/**
- * Whether two apps may be two accounts or two setups of one service: they
- * share a word in their name or arguments. Only the same program is likely to
- * offer a tool with exactly the same name.
- */
-function mayBeSameService(a: McpServerConfig, b: McpServerConfig): boolean {
-  const words = (app: McpServerConfig): Set<string> =>
-    new Set(
-      [app.name, ...app.args]
-        .join(' ')
-        .toLowerCase()
-        .split(/[^\p{L}\p{N}]+/u)
-        .filter((word) => word.length >= 3 && !SETUP_WORDS.has(word)),
-    );
-  const others = words(b);
-  return Array.from(words(a)).some((word) => others.has(word));
 }
 
 /**
@@ -643,31 +623,36 @@ export function changedReviewedHelpers(
 }
 
 /**
- * The new steps whose saved workflow is not the reviewed one any more. The
- * review warns about what that workflow does and needs.
+ * The new steps whose saved workflow is not the reviewed one any more, or is
+ * gone. The review warns about what that workflow does and needs.
  */
 export function changedReviewedWorkflows(
   workflow: Workflow,
   reviewed: readonly StoredWorkflow[],
   current: readonly StoredWorkflow[],
   base: Workflow | null = null,
-): string[] {
+): { id: string; step: string; gone: boolean }[] {
   const content = (
     saved: readonly StoredWorkflow[],
     id: string,
   ): string | null | undefined => {
-    const found = saved.find((w) => w.id === id);
-    return found === undefined ? null : comparisonJson(found.definition);
+    const find = (wanted: string): Workflow | undefined =>
+      saved.find((w) => w.id === wanted)?.definition;
+    const found = find(id);
+    if (found === undefined) return null;
+    // Also what runs below it.
+    const below = [...nestedBelow(found, find)].sort(([a], [b]) => (a < b ? -1 : 1));
+    return comparisonJson([found, below]);
   };
   const before = new Set(base?.nodes.map((n) => n.id));
-  return workflow.nodes
-    .filter((node) => {
-      const id = node.config.workflowId;
-      if (node.type !== 'workflow' || !id || before.has(node.id)) return false;
-      const now = content(current, id);
-      return now === null || now !== content(reviewed, id);
-    })
-    .map((node) => node.label ?? node.id);
+  return workflow.nodes.flatMap((node) => {
+    const id = node.config.workflowId;
+    if (node.type !== 'workflow' || !id || before.has(node.id)) return [];
+    const now = content(current, id);
+    return now !== null && now === content(reviewed, id)
+      ? []
+      : [{ id: node.id, step: node.label ?? node.id, gone: now === null }];
+  });
 }
 
 /** Keep the review grounded in the proposed workflow, including its exact settings. */

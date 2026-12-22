@@ -216,9 +216,14 @@ async fn listed_models(adapter: AdapterKind, program: &str) -> ModelCatalog {
         // plugins stay off.
         let refused = args.contains(&"--pure")
             && result.exit_code != Some(0)
-            && [&result.stdout, &result.stderr]
-                .iter()
-                .any(|text| text.contains("pure"));
+            && [&result.stdout, &result.stderr].iter().any(|text| {
+                text.lines().map(str::to_lowercase).any(|line| {
+                    line.contains("pure")
+                        && ["unknown", "unrecognized", "unexpected"]
+                            .iter()
+                            .any(|word| line.contains(word))
+                })
+            });
         if result.timed_out || (result.exit_code != Some(0) && !refused) {
             break;
         }

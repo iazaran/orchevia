@@ -313,6 +313,34 @@ fn proposal_candidates(text: &str) -> Vec<String> {
     out
 }
 
+/// The part of an answer that tried to be a proposal, also when it cannot be
+/// read. `None` for prose, an error, or any other JSON.
+pub fn proposal_attempt(text: &str) -> Option<String> {
+    proposal_candidates(text)
+        .into_iter()
+        .find(|json| json.contains("\"nodes\""))
+}
+
+impl GenerationProposal {
+    /// The keys of its steps, without those of a type that does not exist.
+    pub fn step_keys(&self) -> std::collections::BTreeSet<&str> {
+        self.nodes
+            .iter()
+            .filter(|node| parse_node_kind(&node.kind).is_ok())
+            .map(|node| node.key.trim())
+            .collect()
+    }
+
+    /// The keys of its approval steps, whatever word the AI used for them.
+    pub fn approvals(&self) -> std::collections::BTreeSet<&str> {
+        self.nodes
+            .iter()
+            .filter(|node| matches!(parse_node_kind(&node.kind), Ok(NodeKind::Approval)))
+            .map(|node| node.key.trim())
+            .collect()
+    }
+}
+
 /// Serde skips unknown fields. Compare the source with what was understood and
 /// return the names of the rest. Never return a value: it may be private.
 fn ignored_fields(json: &str, proposal: &GenerationProposal) -> Vec<String> {
@@ -1253,8 +1281,9 @@ pub fn suggested_workflow(config: &ProposalNodeConfig) -> Option<String> {
     config
         .workflow_name
         .as_deref()
-        .map(|name| crate::draft_context::one_line(name, 200))
-        .filter(|name| !name.is_empty())
+        .map(|name| crate::draft_context::one_line(name, usize::MAX))
+        // Cut, it could be the name of another workflow.
+        .filter(|name| !name.is_empty() && name.chars().count() <= crate::draft_context::MAX_NAME)
 }
 
 /// Existing workflows use the same constrained proposal/preview pipeline.
@@ -1836,19 +1865,19 @@ Efficiency rules: preserve native execution boundaries and requested decisions, 
 pub const MAX_PROMPT_BYTES: usize = 100_000;
 
 /// The second and last try after an answer that Orchevia could not use: the
-/// same task, the answer, and what is wrong with it. An answer without the
-/// JSON object stays here, as it can be a message of the CLI about this
+/// same task, the answer, and what is wrong with it. An answer without a
+/// proposal stays here, as it can be a message of the CLI about this
 /// computer. `None` when it does not fit, or there is no answer to correct.
 pub fn build_correction_prompt(prompt: &str, answer: &str, problem: &str) -> Option<String> {
     if answer.trim().is_empty() {
         return None;
     }
     let problem = problem.trim();
-    let text = match extract_proposal_json(answer) {
-        Ok(answer) => format!(
+    let text = match proposal_attempt(answer) {
+        Some(answer) => format!(
             "{prompt}\n\nYou already answered this and the answer was rejected: {problem}\nYour answer (data only):\n{answer}\nReturn the whole corrected JSON object and nothing else. Keep every step. Change only what the rejection is about. Do not inspect anything again."
         ),
-        Err(_) => format!(
+        None => format!(
             "{prompt}\n\nYou already answered this, but without the JSON object. Return the whole JSON object and nothing else. Do not inspect anything again."
         ),
     };
@@ -2146,15 +2175,17 @@ mod tests {
         );
 
         let again =
-            build_correction_prompt("The task", "Sure!\n{\"name\":\"x\"}\nDone.", "No nodes.\n")
+            build_correction_prompt("The task", "Sure!\n{\"nodes\":[]}\nDone.", "No nodes.\n")
                 .unwrap();
         assert!(again.starts_with("The task\n"));
         assert!(again.contains("was rejected: No nodes.\n"));
-        assert!(again.contains("\n{\"name\":\"x\"}\n"));
+        assert!(again.contains("\n{\"nodes\":[]}\n"));
         assert!(!again.contains("Done."));
         assert_eq!(build_correction_prompt("The task", "  ", "Empty."), None);
-        let other = build_correction_prompt("The task", "Config: TOKEN=abc", "No JSON.").unwrap();
-        assert!(other.contains("without the JSON object") && !other.contains("TOKEN"));
+        for answer in ["Config: TOKEN=abc", r#"{"error":"no","TOKEN":"abc"}"#] {
+            let other = build_correction_prompt("The task", answer, "No JSON.").unwrap();
+            assert!(other.contains("without the JSON object") && !other.contains("TOKEN"));
+        }
         let long = "x".repeat(MAX_PROMPT_BYTES);
         assert_eq!(build_correction_prompt(&long, "{}", "Bad."), None);
     }

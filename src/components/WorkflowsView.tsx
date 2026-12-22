@@ -1305,6 +1305,20 @@ export function WorkflowsView(): React.JSX.Element {
           }
         }
         if (workflow.nodes.some((n) => n.type === 'workflow' && n.config.workflowId)) {
+          // The list here may hold edits that are not saved, but a run uses the
+          // saved workflow.
+          const states = useAppStore.getState().workflowSaveStates;
+          const unsaved = workflows.find(
+            (w) =>
+              ['saving', 'error'].includes(states[w.id]?.status ?? '') &&
+              workflow.nodes.some(
+                (n) => n.type === 'workflow' && n.config.workflowId === w.id,
+              ),
+          );
+          if (unsaved)
+            throw new Error(
+              `“${unsaved.name}” has changes that are not saved yet. Save it first, then accept this draft.`,
+            );
           const changed = changedReviewedWorkflows(
             workflow,
             workflows,
@@ -1312,9 +1326,10 @@ export function WorkflowsView(): React.JSX.Element {
             assistanceBase,
           );
           if (changed.length > 0) {
+            for (const { id, gone } of changed) if (gone) choose(id, '');
             await refreshWorkflows();
             throw new Error(
-              `The workflow to run changed for ${changed.map((step) => `“${step}”`).join(', ')}. Review your choices again.`,
+              `The workflow to run changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Review your choices again.`,
             );
           }
         }
