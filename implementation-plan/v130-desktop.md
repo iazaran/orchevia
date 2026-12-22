@@ -27,6 +27,7 @@
   step to the inner one. The next slot must not start and must say why. Open the
   schedule, check the list and save: it runs again.
 - Older version: open the exported workflow with 1.1.0. It must be refused with a
-  message, and an existing data folder must still open.
+  message. A copy of a 1.3.0 data folder must still open there: the workflow is not in
+  the list, and it is back when 1.3.0 opens the folder again.
 - Paired browser and website: with Full workspace, open the outer run and approve an
   inner step. With limited access the outer workflow can only be followed, not edited.

@@ -312,7 +312,8 @@ exemptions.
 - Cancellation sets a flag checked between nodes and kills an in-flight child.
 
 The `workflow` node (1.3.0) keeps schema version 6: versions before 1.3.0 refuse a
-file with a step type they do not know, and never run a part of it.
+file with a step type they do not know, and never run a part of it. In a data folder
+that such a version opens, the workflow is left out of the list and is not changed.
 
 ## Migrations
 
