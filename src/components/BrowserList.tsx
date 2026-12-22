@@ -12,6 +12,7 @@ import { errorMessage } from '../lib/errors';
 import { formatTime } from '../lib/time';
 import { confirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
+import { QrCode } from './QrCode';
 import { Notice } from './Notice';
 
 type Act = (action: WorkspaceAction) => Promise<void>;
@@ -281,11 +282,16 @@ export function BrowserList({
   grant,
   busy,
   act,
+  link = null,
+  account = '',
 }: {
   members: NonNullable<WorkspaceView['members']>;
   grant: string;
   busy: boolean;
   act: Act;
+  /** The page of this computer on the website, to open on another device. */
+  link?: string | null;
+  account?: string;
 }): React.JSX.Element {
   const waiting = members.browsers.filter((browser) => browser.level === null);
   const approved = members.browsers.flatMap((browser) =>
@@ -354,6 +360,22 @@ export function BrowserList({
               ? 'Sign in to Orchevia Web on your phone or another computer. It then appears here for your approval.'
               : 'Allow new browsers before signing in on another device.'}
           </p>
+        )}
+        {members.accepting && link !== null && (
+          <details className="add-browser">
+            <summary>Add a phone or another computer</summary>
+            <div className="pair-qr">
+              <QrCode
+                text={link}
+                label="Link to this computer for the camera of a phone"
+              />
+              <p>
+                Scan this with the camera of the phone and sign in as <bdi>{account}</bdi>
+                . The phone shows a code and waits here until you approve it. On another
+                computer, open <bdi>{new URL(link).host}</bdi> and sign in.
+              </p>
+            </div>
+          </details>
         )}
         <Activity browsers={members.browsers} />
       </div>

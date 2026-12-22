@@ -9695,3 +9695,30 @@ textarea.textarea,
 .access-note {
   margin: 12px 24px 0;
 }
+.device-alerts h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+.device-alerts .row {
+  flex-wrap: wrap;
+}
+/* A code for a phone camera, with what to do next to it. */
+.pair-qr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0;
+}
+.pair-qr p {
+  flex: 1 1 220px;
+  margin: 0;
+}
+.qr-code {
+  width: 168px;
+  height: 168px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}

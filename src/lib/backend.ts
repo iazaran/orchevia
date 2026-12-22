@@ -648,8 +648,26 @@ export interface BrowserAlerts {
   lastError: string | null;
 }
 
+/** Alerts that the computer sends to this browser itself. */
+export interface DeviceAlertState {
+  enabled: boolean;
+  /** Why the last alert did not arrive. */
+  lastError?: string | null;
+  /** Why this browser cannot show alerts now, and what to do about it. */
+  blocked?: string;
+}
+export interface DeviceAlerts {
+  read: () => Promise<DeviceAlertState>;
+  /** Call it directly from a click: browsers only then ask the person. */
+  turnOn: () => Promise<DeviceAlertState>;
+  turnOff: () => Promise<DeviceAlertState>;
+  /** The computer sends a sample approval to this browser. */
+  test: () => Promise<void>;
+}
 export interface PairedBrowser {
   email: string;
+  /** Missing when the computer is too old to send alerts to a browser. */
+  alerts?: DeviceAlerts;
   /** What this browser may do. Older computers know only full control. */
   level?: AccessLevel;
   invoke: (

@@ -1,0 +1,72 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { DeviceAlerts } from '../lib/backend';
+import { AlertsOffer, AlertsOnDevice } from './DeviceAlerts';
+
+function device(first: Awaited<ReturnType<DeviceAlerts['read']>>): DeviceAlerts {
+  return {
+    read: vi.fn(() => Promise.resolve(first)),
+    turnOn: vi.fn(() => Promise.resolve({ enabled: true })),
+    turnOff: vi.fn(() => Promise.resolve({ enabled: false })),
+    test: vi.fn(() => Promise.resolve()),
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+it('turns alerts on and off on this device and sends a sample', async () => {
+  const alerts = device({ enabled: false });
+  const user = userEvent.setup();
+  render(<AlertsOnDevice alerts={alerts} />);
+  await user.click(await screen.findByRole('button', { name: 'Turn on alerts' }));
+  await user.click(await screen.findByRole('button', { name: 'Send a sample approval' }));
+  expect(await screen.findByText(/Open the notification on this device/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Turn off' }));
+  expect(await screen.findByRole('button', { name: 'Turn on alerts' })).toBeEnabled();
+  expect(alerts.turnOff).toHaveBeenCalledOnce();
+});
+
+it('says why alerts are not possible, and why the last one did not arrive', async () => {
+  const blocked = 'Add Orchevia to your Home Screen first.';
+  const { unmount } = render(
+    <AlertsOnDevice alerts={device({ enabled: false, blocked })} />,
+  );
+  expect(await screen.findByText(blocked)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Turn on alerts' })).toBeNull();
+  unmount();
+  const alerts = device({ enabled: true, lastError: 'No connection.' });
+  vi.mocked(alerts.test).mockRejectedValue(new Error('The computer is offline.'));
+  render(<AlertsOnDevice alerts={alerts} />);
+  expect(await screen.findByText(/did not arrive. No connection/)).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Send a sample approval' }));
+  expect(await screen.findByText('The computer is offline.')).toBeVisible();
+});
+
+it('offers alerts once, keeps the sample at hand and stays closed', async () => {
+  const user = userEvent.setup();
+  const first = render(<AlertsOffer alerts={device({ enabled: false })} />);
+  await user.click(await screen.findByRole('button', { name: 'Turn on alerts' }));
+  expect(await screen.findByRole('heading', { name: 'Alerts are on' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Send a sample approval' })).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'Close the alerts offer' }));
+  expect(first.container).toBeEmptyDOMElement();
+  first.unmount();
+  const alerts = device({ enabled: false });
+  const second = render(<AlertsOffer alerts={alerts} />);
+  await vi.waitFor(() => {
+    expect(alerts.read).toHaveBeenCalled();
+  });
+  expect(second.container).toBeEmptyDOMElement();
+});
+
+it('does not offer alerts that are already on', async () => {
+  const alerts = device({ enabled: true });
+  const { container } = render(<AlertsOffer alerts={alerts} />);
+  await vi.waitFor(() => {
+    expect(alerts.read).toHaveBeenCalled();
+  });
+  expect(container).toBeEmptyDOMElement();
+});

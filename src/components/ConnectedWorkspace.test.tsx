@@ -690,3 +690,32 @@ it('keeps reports independent and restores limited choices without rearming temp
   expect(screen.getByText('Temporary actions · Off')).toBeInTheDocument();
   expect(screen.getByText('Encrypted reports · On')).toBeVisible();
 });
+it('gives a paired phone what the person chose while pairing', async () => {
+  const backend = __setMockBackendForTests();
+  const actions = vi.spyOn(backend, 'workspaceAction');
+  const user = userEvent.setup();
+  render(
+    <>
+      <ConnectedWorkspace />
+      <ConfirmHost />
+    </>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Connect this computer' }));
+  await user.click(await screen.findByRole('button', { name: 'Simulate entering code' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm pairing' });
+  expect(confirm).toBeDisabled();
+  await user.click(screen.getByRole('radio', { name: /Run and approve/ }));
+  expect(screen.getByText(/The paired browser gets “Run and approve” now/)).toBeVisible();
+  // More than progress needs every category, so the answer no longer counts.
+  await user.click(screen.getByRole('radio', { name: 'Custom' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Theme and sidebar layout' }));
+  expect(screen.getByRole('radio', { name: /Run and approve/ })).toBeDisabled();
+  expect(screen.getByRole('radio', { name: /Follow progress/ })).toBeChecked();
+  await user.click(screen.getByRole('radio', { name: 'Sync everything' }));
+  await user.click(confirm);
+  await screen.findByText(/Full workspace · On/);
+  const granted = actions.mock.calls.flatMap(([a]) =>
+    a.type === 'browserAccess' ? [a] : [],
+  );
+  expect(granted).toMatchObject([{ full: true, enabled: true, level: 'operate' }]);
+});

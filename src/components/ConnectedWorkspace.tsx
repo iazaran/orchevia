@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { pairedBrowser, getBackend, type PairedBrowser } from '../lib/backend';
-import { accessLabel, type AccessLevel } from '../lib/access';
+import { ACCESS_LEVELS, accessLabel, type AccessLevel } from '../lib/access';
 import type {
   Automatic,
   StartChoice,
@@ -19,9 +19,11 @@ import { useAppStore } from '../store';
 import { BrowserList, LevelChoice } from './BrowserList';
 import { confirmDialog } from './ConfirmDialog';
 import { CopyButton } from './CopyButton';
+import { AlertsOffer, AlertsOnDevice } from './DeviceAlerts';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+import { QrCode } from './QrCode';
 
 function connectionLabel(view: WorkspaceView, delayed: boolean): string {
   if (view.code) return 'Pairing';
@@ -160,8 +162,8 @@ function BrowserStatus({
           Account & sync
         </button>
         <p className="field-hint">
-          Full workspace · Run workflows with inputs, decide approvals, cancel runs and
-          manage schedules. Change access and encrypted report sharing on the computer.
+          {accessLabel(browser.level ?? 'full')} · Change the access of this browser and
+          encrypted report sharing on the computer.
         </p>
         {failed && (
           <div className="row">
@@ -184,36 +186,40 @@ function BrowserStatus({
             </button>
           </div>
         )}
+        {browser.alerts && <AlertsOnDevice alerts={browser.alerts} />}
       </section>
     );
   if (home)
     return (
-      <section className="home-workspace" aria-label="Account and sync">
-        <Icon name={offline ? 'clock' : 'checkCircle'} />
-        <div>
-          <strong>
-            <bdi>{browser.device}</bdi>
-          </strong>
-          <span className="field-hint" role="status">
-            {status}
-            {lastSeen && (
-              <>
-                {' '}
-                · Last contact{' '}
-                <time dateTime={lastSeen} title={lastSeen}>
-                  {formatTime(lastSeen)}
-                </time>
-              </>
-            )}
-          </span>
-        </div>
-        <div className="browser-account">
-          <bdi>{browser.email}</bdi>
-          <button className="btn" onClick={browser.devices} aria-haspopup="dialog">
-            <Icon name="users" size={15} /> Account & sync
-          </button>
-        </div>
-      </section>
+      <>
+        <section className="home-workspace" aria-label="Account and sync">
+          <Icon name={offline ? 'clock' : 'checkCircle'} />
+          <div>
+            <strong>
+              <bdi>{browser.device}</bdi>
+            </strong>
+            <span className="field-hint" role="status">
+              {status}
+              {lastSeen && (
+                <>
+                  {' '}
+                  · Last contact{' '}
+                  <time dateTime={lastSeen} title={lastSeen}>
+                    {formatTime(lastSeen)}
+                  </time>
+                </>
+              )}
+            </span>
+          </div>
+          <div className="browser-account">
+            <bdi>{browser.email}</bdi>
+            <button className="btn" onClick={browser.devices} aria-haspopup="dialog">
+              <Icon name="users" size={15} /> Account & sync
+            </button>
+          </div>
+        </section>
+        {browser.alerts && <AlertsOffer alerts={browser.alerts} />}
+      </>
     );
   return (
     <button
@@ -487,6 +493,55 @@ function progressHint(view: WorkspaceView, delayed: boolean): string {
   return 'Keep Orchevia open. It sends progress for new runs about every 5 seconds. Short runs may first appear as completed.';
 }
 
+/** The one question about access when a browser or phone is paired. */
+function PairedAccess({
+  value,
+  possible,
+  disabled,
+  onChange,
+}: {
+  value: AccessLevel | 'progress' | null;
+  /** False while a sync category is off that the workspace needs. */
+  possible: boolean;
+  disabled: boolean;
+  onChange: (value: AccessLevel | 'progress') => void;
+}): React.JSX.Element {
+  const group = useId();
+  const choices = [
+    {
+      value: 'progress' as const,
+      label: 'Follow progress',
+      hint: 'See the names, steps and progress of runs. Nothing on this computer opens.',
+    },
+    ...ACCESS_LEVELS,
+  ];
+  return (
+    <fieldset className="level-choice" disabled={disabled}>
+      <legend>What may this browser do?</legend>
+      {choices.map((item) => (
+        <label key={item.value}>
+          <input
+            type="radio"
+            name={group}
+            checked={value === item.value}
+            disabled={!possible && item.value !== 'progress'}
+            onChange={() => {
+              onChange(item.value);
+            }}
+          />
+          <span>
+            <strong>{item.label}</strong>
+            <span className="field-hint">{item.hint}</span>
+          </span>
+        </label>
+      ))}
+      {!possible && (
+        <p className="field-hint">More than progress needs all four sync categories.</p>
+      )}
+    </fieldset>
+  );
+}
+
 function describeChanges(before: SharedGraph, after: SharedGraph): string {
   const edits: string[] = [];
   if (before.name !== after.name) edits.push('Workflow renamed');
@@ -556,6 +611,24 @@ const everything: Automatic = {
   scope: { workflows: true, runs: true, schedules: true, preferences: true },
   only: null,
 };
+/** The address behind the QR code of a page, or null where there is no website. */
+function siteLink(view: WorkspaceView, path: string): string | null {
+  return view.endpoint?.startsWith('http') === true ? view.endpoint + path : null;
+}
+
+/** Whether the computer can give the paired browser access to the workspace. */
+function canOpen(view: WorkspaceView): boolean {
+  const { browserId, allowed } = view.workspace;
+  return (
+    view.connected &&
+    view.controlsAvailable === true &&
+    view.accountBrowsers === true &&
+    Boolean(browserId) &&
+    allowed != null &&
+    Object.values(allowed).every(Boolean)
+  );
+}
+
 const manual: Automatic = {
   scope: { workflows: false, runs: false, schedules: false, preferences: false },
   only: null,
@@ -738,6 +811,8 @@ function LocalWorkspace(): React.JSX.Element {
   const [shareReports, setShareReports] = useState(false);
   const [editing, setEditing] = useState(false);
   const [level, setLevel] = useState<AccessLevel>('full');
+  /** The answer to what the browser that pairs now may do. */
+  const [pairLevel, setPairLevel] = useState<AccessLevel | 'progress' | null>(null);
   const [view, setView] = useState<WorkspaceView | null>(null);
   const [checkedAt, setCheckedAt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -814,6 +889,7 @@ function LocalWorkspace(): React.JSX.Element {
         setRemote([]);
         setStarts([]);
         setMatched('');
+        setPairLevel(null);
         setShareReports(false);
       }
       showConnection(result);
@@ -996,6 +1072,12 @@ function LocalWorkspace(): React.JSX.Element {
     if (accepted?.connected) await run({ type: 'sync' });
   };
   const options = choices ?? everything;
+  const everyCategory = linked
+    ? !!data.allowed && Object.values(data.allowed).every(Boolean)
+    : Object.values(options.scope).every(Boolean);
+  // An older service cannot open the workspace, so there is nothing to ask.
+  const limitedPairing = !everyCategory || pairLevel === 'progress';
+  const asksLevel = view?.controlsAvailable === true;
   const selectable = workflows.filter(
     (w) =>
       options.scope.workflows &&
@@ -1005,11 +1087,11 @@ function LocalWorkspace(): React.JSX.Element {
   const approved = Object.keys(data?.starts ?? {});
   const fullAccess = data?.accountAccess ?? data?.workspaceAccess;
   const grant = data?.accountAccess;
-  const fullWarning =
+  const fullWarning = (chosen: AccessLevel): string =>
     'The paired browser gets “' +
-    accessLabel(level) +
+    accessLabel(chosen) +
     '” now. Every other browser that signs in to ' +
-    (data?.account ?? 'your account') +
+    (view?.claim ?? data?.account ?? 'your account') +
     ' waits until you compare its code here and choose what it may do. A browser with full control can run commands with your permissions even when you are away, and read and change private workflows, history, files, settings and automations. The workspace service delivers the page in your browser, so allow this only if you trust it.';
   const allowFull = async (): Promise<void> => {
     if (
@@ -1018,8 +1100,8 @@ function LocalWorkspace(): React.JSX.Element {
         title: fullAccess ? 'Include other browsers?' : 'Allow full workspace?',
         message: fullAccess
           ? 'This replaces the original browser grant and discards its queued edits. Sync any pending changes first. ' +
-            fullWarning
-          : fullWarning,
+            fullWarning(level)
+          : fullWarning(level),
         confirmLabel: 'Allow access',
         danger: true,
       }))
@@ -1040,7 +1122,35 @@ function LocalWorkspace(): React.JSX.Element {
     const unlock = 'enabled' in action && action.enabled;
     if (updated?.connected) await run({ type: 'sync', unlock });
   };
+  /** Give the browser that was just paired what the person chose for it. */
+  const openTo = async (chosen: AccessLevel, first?: WorkspaceView): Promise<void> => {
+    let latest = first;
+    setBusy(true);
+    // The service reports what it supports a moment after the pairing.
+    for (let i = 0; i < 8 && latest !== undefined && !canOpen(latest); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      latest = await getBackend()
+        .workspaceAction({ type: 'status' })
+        .catch(() => undefined);
+    }
+    setBusy(false);
+    if (latest === undefined || !canOpen(latest)) {
+      setNote(
+        'The browser is paired. Choose Allow next to Full workspace to let it use this workspace.',
+      );
+      return;
+    }
+    await changeAccess({
+      type: 'browserAccess',
+      device: latest.workspace.deviceId,
+      browser: latest.workspace.browserId ?? '',
+      full: true,
+      enabled: true,
+      level: chosen,
+    });
+  };
   const configure = async (): Promise<void> => {
+    const chosen = view?.claim && everyCategory ? pairLevel : null;
     const next = choices ?? (linked ? (data.automatic ?? manual) : everything);
     const accepted = await run(
       view?.claim
@@ -1061,11 +1171,14 @@ function LocalWorkspace(): React.JSX.Element {
         : { type: 'configure', automatic: next, expectedDevice: data?.deviceId ?? '' },
     );
     if (accepted?.connected) {
-      await run({ type: 'sync' });
+      const synced = await run({ type: 'sync' });
+      if (chosen !== null && chosen !== 'progress') await openTo(chosen, synced);
       if (accepted.workspace.deviceId && view?.claim)
         useAppStore.getState().setPendingSettingsSection('settings-connected');
     }
   };
+  const pairLink =
+    view?.code && !view.claim ? siteLink(view, '/app#pair=' + view.code) : null;
   const message = issue && (
     <Notice variant="error" onDismiss={() => setIssue('')}>
       {issue}
@@ -1165,9 +1278,21 @@ function LocalWorkspace(): React.JSX.Element {
         <>
           {!view.claim && (
             <>
+              {pairLink !== null && (
+                <div className="pair-qr">
+                  <QrCode
+                    text={pairLink}
+                    label="Pairing link for the camera of a phone"
+                  />
+                  <p>
+                    <strong>Pair a phone:</strong> scan this with its camera and sign in.
+                    Then compare the numbers here.
+                  </p>
+                </div>
+              )}
               <p>
-                Enter this code in the website’s <strong>Connected devices</strong>. Keep
-                it private.
+                {pairLink === null ? 'Enter' : 'Or enter'} this code in the website’s{' '}
+                <strong>Connected devices</strong>. Keep it private.
               </p>
               <div className="settings-row">
                 <code className="workspace-code">{view.code}</code>
@@ -1210,6 +1335,19 @@ function LocalWorkspace(): React.JSX.Element {
                   </span>
                 </label>
               )}
+              {asksLevel && (
+                <PairedAccess
+                  value={everyCategory ? pairLevel : 'progress'}
+                  possible={everyCategory}
+                  disabled={busy}
+                  onChange={setPairLevel}
+                />
+              )}
+              {asksLevel && everyCategory && (pairLevel ?? 'progress') !== 'progress' && (
+                <Notice inline variant="warn">
+                  {fullWarning(pairLevel as AccessLevel)}
+                </Notice>
+              )}
               {linked ? (
                 <p>
                   This browser will replace the previous one for reports and web runs.
@@ -1218,7 +1356,7 @@ function LocalWorkspace(): React.JSX.Element {
               ) : (
                 <>
                   <SyncChoices options={options} onChange={setChoices} disabled={busy} />
-                  {options.scope.runs && (
+                  {options.scope.runs && (!asksLevel || limitedPairing) && (
                     <fieldset className="sync-options" disabled={busy}>
                       <legend>Browser access · optional</legend>
                       <label className="workspace-choice">
@@ -1282,7 +1420,9 @@ function LocalWorkspace(): React.JSX.Element {
               <button
                 className="btn btn-primary"
                 disabled={
-                  busy || (!simulation && (!matched || matched !== view.verification))
+                  busy ||
+                  (!simulation && (!matched || matched !== view.verification)) ||
+                  (asksLevel && everyCategory && pairLevel === null)
                 }
                 onClick={() => void configure()}
               >
@@ -1521,6 +1661,11 @@ function LocalWorkspace(): React.JSX.Element {
                     grant={grant}
                     busy={busy}
                     act={changeAccess}
+                    link={siteLink(
+                      view,
+                      '/app?computer=' + encodeURIComponent(data.deviceId),
+                    )}
+                    account={data.account}
                   />
                 )}
                 {!fullAccess && (

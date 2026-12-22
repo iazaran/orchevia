@@ -223,15 +223,21 @@ it('opens pairing from Home and keeps the account and sync state in the sidebar'
   await sidebar.findByText('Pairing');
   const { code } = await actOnWorkspace({ type: 'status' });
   expect(sidebar.queryByText(code ?? '')).toBeNull();
+  // The camera of a phone opens the same pairing with the code filled in.
+  expect(home.getByRole('img', { name: /Pairing link/ })).toBeVisible();
   await user.click(home.getByRole('button', { name: 'Copy code' }));
   expect(await navigator.clipboard.readText()).toBe(code);
   await user.click(await home.findByRole('button', { name: 'Check pairing' }));
   const confirm = await home.findByRole('button', { name: 'Confirm pairing' });
   expect(confirm).toBeDisabled();
+  await user.click(home.getByRole('checkbox', { name: /These numbers match/ }));
+  // Nothing about access is chosen for the person.
+  expect(confirm).toBeDisabled();
+  expect(home.queryByRole('checkbox', { name: 'Share encrypted reports' })).toBeNull();
+  await user.click(home.getByRole('radio', { name: /Follow progress/ }));
   expect(
     home.getByRole('checkbox', { name: 'Share encrypted reports' }),
   ).not.toBeChecked();
-  await user.click(home.getByRole('checkbox', { name: /These numbers match/ }));
   await user.click(confirm);
   const account = (await actOnWorkspace({ type: 'status' })).workspace.account;
   await sidebar.findByText(account);
