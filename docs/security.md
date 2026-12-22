@@ -334,9 +334,10 @@ request or when you come back to it.
   `git` or `gh` command it can also be a plain name, such as a branch. A text that comes
   after a shell script, which reads it as `$1`, can be anything. A file or folder has to
   be a visible one inside your home or workspace. The same counts for an input that a
-  **Run a workflow** step hands on, also as an item of its list. An AI step still reads
-  what the browser wrote, with the permissions that its agent has, so give
-  this level only to browsers you trust.
+  **Run a workflow** step hands on, also as an item of its list, and for one that a
+  command step prints when a later command uses that output. An AI step still reads
+  what the browser wrote, with the permissions that its agent has, and a command can
+  use its reply, so give this level only to browsers you trust.
 - Browsers and grants from before 1.2.0 keep full control until you change it.
 
 End-to-end encryption protects stored messages, but the page in the browser comes

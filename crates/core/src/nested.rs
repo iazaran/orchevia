@@ -144,14 +144,14 @@ pub fn progress_of(row: &StoredNodeResult) -> Option<Progress> {
 
 /// The steps of a workflow that run another one, with its id (may be blank).
 pub fn steps(workflow: &Workflow) -> impl Iterator<Item = (&Node, &str)> {
-    workflow
-        .nodes
-        .iter()
-        .filter(|node| node.kind == NodeKind::Workflow)
-        .map(|node| {
-            let id = node.config.workflow_id.as_deref().unwrap_or("").trim();
-            (node, id)
-        })
+    let nodes = workflow.nodes.iter();
+    nodes.filter_map(|node| target(node).map(|id| (node, id)))
+}
+
+/// The id of the workflow a step runs (may be blank), when it runs one.
+pub(crate) fn target(node: &Node) -> Option<&str> {
+    (node.kind == NodeKind::Workflow)
+        .then(|| node.config.workflow_id.as_deref().unwrap_or("").trim())
 }
 
 // -- The workflows below a workflow -----------------------------------------

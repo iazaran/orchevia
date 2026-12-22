@@ -77,11 +77,13 @@ struct Uses {
     names: BTreeSet<String>,
     /// Name a file or a folder.
     paths: BTreeSet<String>,
+    /// In what a step prints, so a later step can get them from there.
+    printed: BTreeSet<String>,
 }
 
 impl Uses {
     fn count(&self) -> usize {
-        self.commands.len() + self.names.len() + self.paths.len()
+        self.commands.len() + self.names.len() + self.paths.len() + self.printed.len()
     }
 }
 
@@ -89,6 +91,22 @@ impl Uses {
 fn inputs_of(text: &str) -> impl Iterator<Item = String> {
     let names = referenced_variables(text).into_iter();
     names.filter_map(|name| name.strip_prefix("input.").map(str::to_owned))
+}
+
+/// The inputs that each step can print, by the step's id. An AI step is not
+/// here: its reply is its own text, and a browser may change what it is told.
+type Printed = HashMap<String, BTreeSet<String>>;
+
+/// [`inputs_of`], with the inputs that a text gets from what steps printed.
+fn reaching(text: &str, printed: &Printed) -> BTreeSet<String> {
+    let mut found: BTreeSet<String> = inputs_of(text).collect();
+    for name in referenced_variables(text) {
+        // `{{node.step}}` is short for `{{node.step.output}}`.
+        let step = name.strip_prefix("node.").unwrap_or("");
+        let step = step.strip_suffix(".output").unwrap_or(step);
+        found.extend(printed.get(step).into_iter().flatten().cloned());
+    }
+    found
 }
 
 /// `python3` for `/usr/bin/python3.12`, without its version: `python`.
@@ -108,102 +126,124 @@ fn is_assignment(word: &str) -> bool {
 /// Which inputs a browser may change is decided from what is known to be safe:
 /// in `sh -c 'echo "$1"' sh "{{input.a}}"` a text stays a text, and in
 /// `git push origin {{input.a}}` it is a name. Every other place is a command.
-fn uses(workflow: &Workflow) -> Uses {
-    let files = workflow.inputs.iter().filter(|i| i.path_kind().is_some());
-    let mut found = Uses {
-        paths: files.map(|input| input.name.clone()).collect(),
-        ..Uses::default()
+/// Adds what one more look finds; `printed` is what the steps can print so far.
+fn command_uses(node: &Node, printed: &Printed, found: &mut Uses) -> BTreeSet<String> {
+    let program_of_step = node.config.executable.as_deref().unwrap_or("");
+    let mut out = reaching(program_of_step, printed);
+    found.commands.extend(out.iter().cloned());
+    if node.config.script_file.is_some() {
+        // The arguments come after the script.
+        out.extend(node.config.args.iter().flat_map(|a| reaching(a, printed)));
+        return out;
+    }
+    let mut words: Vec<&str> = vec![program_of_step];
+    words.extend(node.config.args.iter().map(String::as_str));
+    if program(words[0]) == "env" {
+        let set = words[1..].iter();
+        let set = set.take_while(|word| is_assignment(word) && reaching(word, printed).is_empty());
+        let count = set.count();
+        words.drain(..=count);
+    }
+    let Some((first, rest)) = words.split_first() else {
+        return out;
     };
-    for node in &workflow.nodes {
-        if node.kind != NodeKind::Command {
-            continue;
-        }
-        let program_of_step = node.config.executable.as_deref().unwrap_or("");
-        found.commands.extend(inputs_of(program_of_step));
-        if node.config.script_file.is_some() {
-            // The arguments come after the script.
-            continue;
-        }
-        let mut words: Vec<&str> = vec![program_of_step];
-        words.extend(node.config.args.iter().map(String::as_str));
-        if program(words[0]) == "env" {
-            let set = words[1..].iter();
-            let set =
-                set.take_while(|word| is_assignment(word) && inputs_of(word).next().is_none());
-            let count = set.count();
-            words.drain(..=count);
-        }
-        let Some((first, rest)) = words.split_first() else {
-            continue;
-        };
-        found.commands.extend(inputs_of(first));
-        let first = program(first);
-        // After `-c` and the script, a shell only hands the words on.
-        let data = SHELLS.contains(&first.as_str()).then(|| {
-            let options = rest.iter().take_while(|word| word.starts_with('-'));
-            let options: Vec<_> = options.collect();
-            let script = options.last().is_some_and(|last| {
-                last.ends_with('c') && last[1..].chars().all(|c| c.is_ascii_alphabetic())
-            });
-            script.then_some(options.len() + 1)
+    found.commands.extend(reaching(first, printed));
+    let first = program(first);
+    // After `-c` and the script, a shell only hands the words on.
+    let data = SHELLS.contains(&first.as_str()).then(|| {
+        let options = rest.iter().take_while(|word| word.starts_with('-'));
+        let options: Vec<_> = options.collect();
+        let script = options.last().is_some_and(|last| {
+            last.ends_with('c') && last[1..].chars().all(|c| c.is_ascii_alphabetic())
         });
-        let data = data.flatten().unwrap_or(usize::MAX);
-        let git = first == "git" && rest.first().is_some_and(|word| GIT.contains(word))
-            || first == "gh" && matches!(rest.first(), Some(&"pr" | &"issue"));
-        let runs = SHELLS.contains(&first.as_str())
-            || std::iter::once(first.as_str())
-                .chain(rest.iter().copied())
-                .any(|word| {
-                    let name = program(word);
-                    SHELLS.contains(&name.as_str()) || RUNNERS.contains(&name.as_str())
-                });
-        for (index, word) in rest.iter().enumerate() {
+        script.then_some(options.len() + 1)
+    });
+    let data = data.flatten().unwrap_or(usize::MAX);
+    let git = first == "git" && rest.first().is_some_and(|word| GIT.contains(word))
+        || first == "gh" && matches!(rest.first(), Some(&"pr" | &"issue"));
+    let runs = SHELLS.contains(&first.as_str())
+        || std::iter::once(first.as_str())
+            .chain(rest.iter().copied())
+            .any(|word| {
+                let name = program(word);
+                SHELLS.contains(&name.as_str()) || RUNNERS.contains(&name.as_str())
+            });
+    for (index, word) in rest.iter().enumerate() {
+        let after_option = index > 0 && rest[index - 1].starts_with("--");
+        let whole = word.trim_start().starts_with("{{")
+            && word.trim_end().ends_with("}}")
+            && referenced_variables(word).len() == 1;
+        for input in reaching(word, printed) {
             if index >= data {
-                break;
-            }
-            let after_option = index > 0 && rest[index - 1].starts_with("--");
-            for input in inputs_of(word) {
-                let whole = word.trim_start().starts_with("{{")
-                    && word.trim_end().ends_with("}}")
-                    && referenced_variables(word).len() == 1;
-                if git && whole && index > 0 && !after_option {
-                    found.names.insert(input);
-                } else if !(whole && !runs && found.paths.contains(&input)) {
+                out.insert(input);
+            } else if git && whole && index > 0 && !after_option {
+                // Git prints what is in the project, never a text of its own.
+                found.names.insert(input);
+            } else {
+                out.insert(input.clone());
+                if !(whole && !runs && found.paths.contains(&input)) {
                     found.commands.insert(input);
                 }
             }
         }
     }
-    found
+    out
 }
 
-/// [`uses`], with the inputs that reach such a place in a workflow that one of
-/// the steps runs.
+/// Where the steps of a workflow put its inputs, directly or in what they
+/// print. `below` has the same for the workflows that its steps run.
+fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
+    let files = workflow.inputs.iter().filter(|i| i.path_kind().is_some());
+    let mut found = Uses {
+        paths: files.map(|input| input.name.clone()).collect(),
+        ..Uses::default()
+    };
+    let mut printed = Printed::new();
+    // A step can use what a later one printed, when the workflow goes back.
+    loop {
+        let before = (found.count(), printed.values().map(BTreeSet::len).sum());
+        for node in &workflow.nodes {
+            let out = if node.kind == NodeKind::Command {
+                command_uses(node, &printed, &mut found)
+            } else if let Some(inner) =
+                crate::nested::target(node).and_then(|target| below.get(target))
+            {
+                let passed = |inputs| passed_on(node, inputs, &printed);
+                found.commands.extend(passed(&inner.commands));
+                found.names.extend(passed(&inner.names));
+                found.paths.extend(passed(&inner.paths));
+                passed(&inner.printed)
+            } else {
+                continue;
+            };
+            printed.entry(node.id.clone()).or_default().extend(out);
+        }
+        found.printed = printed.values().flatten().cloned().collect();
+        if before
+            == (
+                found.count(),
+                printed.values().map(BTreeSet::len).sum::<usize>(),
+            )
+        {
+            return found;
+        }
+    }
+}
+
+/// [`uses`] of a workflow, with the inputs that reach such a place in a
+/// workflow that one of its steps runs.
 fn uses_below(workflow: &Workflow, tree: &Tree) -> Uses {
     let known = tree.iter().map(|(id, workflow)| (id.as_str(), workflow));
     let workflows: Vec<_> = known.chain([(workflow.id.as_str(), workflow)]).collect();
-    let own = workflows.iter().map(|(id, workflow)| (*id, uses(workflow)));
-    let mut all: HashMap<&str, Uses> = own.collect();
+    let mut all: HashMap<&str, Uses> = HashMap::new();
     // Each round goes one level up, until nothing is new. This also ends for
     // workflows that run each other.
     loop {
-        let mut changed = false;
+        let before = all.clone();
         for (id, workflow) in &workflows {
-            for (node, target) in crate::nested::steps(workflow) {
-                let Some(below) = all.get(target).cloned() else {
-                    continue;
-                };
-                let Some(own) = all.get_mut(id) else {
-                    continue;
-                };
-                let before = own.count();
-                own.commands.extend(passed_on(node, &below.commands));
-                own.names.extend(passed_on(node, &below.names));
-                own.paths.extend(passed_on(node, &below.paths));
-                changed |= before != own.count();
-            }
+            all.insert(id, uses(workflow, &before));
         }
-        if !changed {
+        if all == before {
             return all.remove(workflow.id.as_str()).unwrap_or_default();
         }
     }
@@ -211,16 +251,17 @@ fn uses_below(workflow: &Workflow, tree: &Tree) -> Uses {
 
 /// The inputs that a step puts into one of these inputs of its workflow, also
 /// as an item of its list.
-fn passed_on(node: &Node, below: &BTreeSet<String>) -> BTreeSet<String> {
+fn passed_on(node: &Node, below: &BTreeSet<String>, printed: &Printed) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for (_, value) in (node.config.workflow_inputs.iter().flatten()).filter(|v| below.contains(v.0))
     {
-        found.extend(inputs_of(value));
+        found.extend(reaching(value, printed));
         if referenced_variables(value)
             .iter()
             .any(|name| name == "item")
         {
-            found.extend(inputs_of(node.config.for_each.as_deref().unwrap_or("")));
+            let list = node.config.for_each.as_deref().unwrap_or("");
+            found.extend(reaching(list, printed));
         }
     }
     found
@@ -397,7 +438,7 @@ mod tests {
     fn finds_inputs_that_a_step_puts_into_a_command() {
         let found = |steps: &[(&str, &[&str])]| {
             let inputs = json!([{"name": "file", "kind": "file"}]);
-            let uses = uses(&workflow(steps, inputs));
+            let uses = uses(&workflow(steps, inputs), &HashMap::new());
             let list = |set: BTreeSet<String>| set.into_iter().collect::<Vec<_>>().join(" ");
             (list(uses.commands), list(uses.names))
         };
@@ -477,6 +518,83 @@ mod tests {
         }
         assert!(ok("count", "3") && ok("count", "2026-12-22") && ok("task", "lint"));
         assert!(!ok("count", "3; ls") && !ok("count", "-1") && !ok("task", "deploy"));
+    }
+
+    #[test]
+    fn a_text_cannot_reach_a_command_through_what_a_step_printed() {
+        let home = tempfile::tempdir().expect("home");
+        let steps = |script: &str| {
+            workflow(
+                &[
+                    ("echo", &["{{input.all}}"]),
+                    ("sh", &["-c", "printf %s \"$1\"", "sh", "{{input.text}}"]),
+                    ("sh", &["-c", "cat", "sh", "{{node.n1}}"]),
+                    ("git", &["log", "{{input.branch}}"]),
+                    ("sh", &["-c", script]),
+                ],
+                json!([{"name": "all"}, {"name": "text"}, {"name": "branch"}]),
+            )
+        };
+        let ok = |w: &Workflow, tree: &Tree, name: &str, value: &str| {
+            super::check(w, tree, &fill(&[(name, value)]), home.path(), None).is_ok()
+        };
+        let none = Tree::new();
+        assert!(ok(&steps("true"), &none, "text", "a b; c"));
+        for script in [
+            "{{node.n1.output}}",
+            "echo {{node.n2.output}}",
+            "{{ node.n1 }}",
+        ] {
+            assert!(!ok(&steps(script), &none, "text", "a b; c"), "{script}");
+        }
+        assert!(ok(&steps("{{node.n1.status}}"), &none, "text", "a b; c"));
+        // What Git prints is not the name it got.
+        assert!(ok(&steps("{{node.n3.output}}"), &none, "branch", "v1.2"));
+
+        // An AI step replies with a text of its own.
+        let asked = |kind: &str| -> Workflow {
+            serde_json::from_value(json!({"schemaVersion": 1, "id": "w", "name": "W",
+                "inputs": [{"name": "text"}], "edges": [], "nodes": [
+                    {"id": "say", "type": kind, "position": {"x": 0, "y": 0}, "config":
+                        {"prompt": "{{input.text}}", "executable": "echo", "args": ["{{input.text}}"]}},
+                    {"id": "do", "type": "command", "position": {"x": 0, "y": 0},
+                        "config": {"executable": "sh", "args": ["-c", "{{node.say.output}}"]}}]}))
+            .expect("workflow")
+        };
+        assert!(!ok(&asked("command"), &none, "text", "ls"));
+        assert!(ok(&asked("agent"), &none, "text", "ls"));
+
+        // Into, and out of, a workflow that a step runs.
+        let mut inner = workflow(
+            &[
+                ("sh", &["-c", "{{input.run}}"]),
+                ("sh", &["-c", "echo \"$1\"", "sh", "{{input.say}}"]),
+            ],
+            json!([{"name": "run"}, {"name": "say"}]),
+        );
+        inner.id = "inner".into();
+        let outer = |inputs: serde_json::Value, list: Option<&str>, script: &str| {
+            let mut outer = steps(script);
+            let mut step = calls("x", "inner", json!({"workflowInputs": inputs}), &[]);
+            step.nodes[0].config.for_each = list.map(String::from);
+            outer.nodes.insert(4, step.nodes.remove(0));
+            outer
+        };
+        let tree: Tree = [("inner".to_string(), inner)].into();
+        let through = outer(json!({"run": "{{node.n1.output}}"}), None, "true");
+        assert!(!ok(&through, &tree, "text", "ls -a"));
+        let listed = outer(
+            json!({"run": "{{item}}"}),
+            Some("{{node.n1.output}}"),
+            "true",
+        );
+        assert!(!ok(&listed, &tree, "text", "ls -a"));
+        let said = json!({"say": "{{input.text}}"});
+        let back = outer(said.clone(), None, "{{node.s.output}}");
+        assert!(!ok(&back, &tree, "text", "ls -a"));
+        assert!(ok(&outer(said, None, "true"), &tree, "text", "ls -a"));
+        let unused = outer(json!({"say": "fixed"}), None, "{{node.s.output}}");
+        assert!(ok(&unused, &tree, "text", "ls -a"));
     }
 
     #[test]
