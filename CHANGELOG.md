@@ -4,7 +4,7 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.3] - 2026-12-22
 
 ### Fixed
 
@@ -2084,7 +2084,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/iazaran/orchevia/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/iazaran/orchevia/compare/v1.0.0...v1.0.2
 [1.0.0]: https://github.com/iazaran/orchevia/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/iazaran/orchevia/compare/v0.7.6...v0.8.0

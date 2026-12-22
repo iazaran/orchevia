@@ -130,9 +130,10 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.0.2** makes long workflows easier to read in narrow windows
-and paired browsers. [Jump to any step](./docs/getting-started.md#workflows-on-small-screens)
-and open its details without losing your place on the graph.
+**Version 1.0.3** makes the app more dependable. It offers updates again, opens
+without waiting for tool checks, shows PDF previews, lets you keep both versions
+when a workflow was saved in two places, and recovers when Codex loses its connection.
+Install it by hand or with apt once: versions 1.0.0 to 1.0.2 cannot find updates.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.
