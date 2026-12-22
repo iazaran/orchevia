@@ -565,6 +565,67 @@ pub(crate) fn git_storage(path: &Path) -> bool {
         || (path.join("HEAD").is_file() && path.join("objects").is_dir())
 }
 
+/// Whether nothing on the way from `folder` to `path` is a file or a folder
+/// that Windows hides. Names that start with a dot are [`listed`]'s part.
+fn shown(folder: &Path, path: &Path) -> bool {
+    !path
+        .ancestors()
+        .take_while(|above| *above != folder)
+        .any(crate::paths::is_hidden_by_system)
+}
+
+/// The place in the step folder that a step named as its result, or `None`
+/// for one outside. `folder` is what the step was given, `canonical` where it is.
+fn named_result(folder: &Path, canonical: &Path, name: &str) -> Option<PathBuf> {
+    let path = crate::paths::from_output(name);
+    let rel = if crate::paths::is_relative(&path) {
+        &path
+    } else {
+        path.strip_prefix(folder)
+            .or_else(|_| path.strip_prefix(canonical))
+            .ok()
+            .or_else(|| below_other_spelling(&path, folder, canonical))?
+    };
+    // `COM1` is a device in every folder.
+    let device = |part: std::path::Component<'_>| {
+        matches!(part, std::path::Component::Normal(name)
+            if name.to_str().is_none_or(crate::paths::unusable_on_windows))
+    };
+    if cfg!(windows) && rel.components().any(device) {
+        return None;
+    }
+    listed(rel).then(|| spelled(canonical.join(rel)))
+}
+
+/// Windows accepts several spellings of the step folder, and only a look at the
+/// disk tells. The path comes from a program, so another computer is never asked
+/// about it, except the one that has the step folder.
+fn below_other_spelling<'a>(path: &'a Path, folder: &Path, canonical: &Path) -> Option<&'a Path> {
+    let root = |path: &Path| {
+        let first = path.components().next();
+        first.map(|part| part.as_os_str().to_string_lossy().replace('/', "\\"))
+    };
+    let here = |known: &Path| matches!((root(path), root(known)), (Some(a), Some(b)) if a.eq_ignore_ascii_case(&b));
+    let elsewhere = crate::paths::is_elsewhere(&path.to_string_lossy());
+    if !cfg!(windows) || (elsewhere && !here(folder) && !here(canonical)) {
+        return None;
+    }
+    let mut above = path.ancestors().skip(1);
+    let same = above.find(|above| crate::paths::real(above).is_ok_and(|real| real == canonical))?;
+    path.strip_prefix(same).ok()
+}
+
+/// The path with its names as they are on the disk: Windows finds `Report.pdf`
+/// also as `report.pdf`. A link keeps its own name, and is refused later.
+fn spelled(path: PathBuf) -> PathBuf {
+    let plain = |path: &Path| crate::paths::with_slashes(path).to_lowercase();
+    let real = || crate::paths::real(&path).ok();
+    let found = cfg!(windows).then(real).flatten();
+    found
+        .filter(|real| plain(real) == plain(&path))
+        .unwrap_or(path)
+}
+
 /// Only a run-specific subtree can contribute unnamed files. Never walk
 /// shared workspaces or shared outputs/ looking for recent changes.
 fn owned_paths(folder: &Path, run_id: &str, candidates: &mut BTreeSet<PathBuf>) -> bool {
@@ -576,7 +637,7 @@ fn owned_paths(folder: &Path, run_id: &str, candidates: &mut BTreeSet<PathBuf>) 
         return false;
     }
     let owned = folder.join("outputs").join(run_id);
-    if crate::paths::real(&owned).as_ref().ok() != Some(&owned) {
+    if crate::paths::real(&owned).as_ref().ok() != Some(&owned) || !shown(folder, &owned) {
         return false;
     }
     let mut stack = vec![(owned, 0)];
@@ -596,6 +657,9 @@ fn owned_paths(folder: &Path, run_id: &str, candidates: &mut BTreeSet<PathBuf>) 
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
+            if crate::paths::is_hidden_by_system(&entry.path()) {
+                continue;
+            }
             if kind.is_dir() && depth + 1 < MAX_DEPTH && !skipped_dir(&entry.file_name()) {
                 stack.push((entry.path(), depth + 1));
             } else if kind.is_file() && listed(Path::new(&entry.file_name())) {
@@ -648,9 +712,16 @@ fn status_changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
 /// Whether a file changed in `[since, until]`: its modification time, or its
 /// status change time, falls inside. The status time catches a copy that
 /// kept an older modification time (`cp -p`, `tar`, `curl -R`); either time
-/// alone suffices, so renaming or opening a file later never hides it.
+/// alone suffices, so renaming or opening a file later never hides it. On
+/// Windows the second time is the one it was made, which also stays when
+/// somebody edits the file after the run: then its content is not the run's.
 fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<SystemTime>) -> bool {
-    change_times(meta)
+    let times = change_times(meta);
+    let edited_later = || times[0].zip(until).is_some_and(|(at, end)| at > end);
+    if cfg!(windows) && edited_later() {
+        return false;
+    }
+    times
         .into_iter()
         .flatten()
         .any(|at| at >= since && until.is_none_or(|end| at <= end))
@@ -831,35 +902,18 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
                 candidates.extend(
                     creator_series(prompt, count)
                         .iter()
-                        .map(|name| canonical.join(name)),
+                        .map(|name| canonical.join(name))
+                        .filter(|path| shown(&canonical, path)),
                 );
             }
             output_paths(node, row, &metadata, &vars)
         } else {
             returned_paths(&row.stdout, &metadata, false)
         };
-        for path in paths {
-            let path = crate::paths::from_output(&path);
-            // Windows accepts several spellings of one path.
-            let found = cfg!(windows)
-                .then(|| crate::paths::real(&path).ok())
-                .flatten();
-            let rel = if path.is_absolute() {
-                let Some(rel) = path
-                    .strip_prefix(&folder)
-                    .or_else(|_| path.strip_prefix(&canonical))
-                    .ok()
-                    .or_else(|| found.as_ref()?.strip_prefix(&canonical).ok())
-                else {
-                    continue;
-                };
-                rel
-            } else {
-                &path
-            };
-            if listed(rel) {
-                requested.insert(canonical.join(rel));
-            }
+        for name in paths {
+            requested.extend(
+                named_result(&folder, &canonical, &name).filter(|path| shown(&canonical, path)),
+            );
         }
         // Without a copy of the workflow as it ran, its folder today may be
         // another one: only a folder the step recorded is searched for changes.
@@ -1050,7 +1104,8 @@ pub fn list_changed_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, Strin
                 if kind.is_dir() {
                     // A step can work inside a folder that is otherwise skipped.
                     if depth + 1 < MAX_DEPTH
-                        && (!skipped_dir(&entry.file_name())
+                        && (!(skipped_dir(&entry.file_name())
+                            || crate::paths::is_hidden_by_system(&path))
                             || run.steps.iter().any(|step| step.starts_with(&path)))
                     {
                         stack.push((path, depth + 1));
@@ -1073,7 +1128,7 @@ pub fn list_changed_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, Strin
                 let Some((meta, modified)) = entry
                     .metadata()
                     .ok()
-                    .filter(|m| changed_within(m, run.since, run.until))
+                    .filter(|m| changed_within(m, run.since, run.until) && shown(scope, &path))
                     .and_then(|m| m.modified().ok().map(|at| (m, at)))
                 else {
                     continue;
@@ -1186,16 +1241,8 @@ pub fn save_run_file(
     }
     let temp =
         destination.with_file_name(format!(".orchevia-{}.tmp", uuid::Uuid::new_v4().simple()));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut output = options
-        .open(&temp)
-        .map_err(|e| format!("Could not save the file: {e}"))?;
+    let mut output =
+        crate::private_file::create(&temp).map_err(|e| format!("Could not save the file: {e}"))?;
     let written =
         std::io::copy(&mut source.by_ref().take(file.size), &mut output).and_then(|size| {
             let meta = source.metadata()?;
@@ -1981,8 +2028,10 @@ mod tests {
         let preview = read_run_file(&db, "run-ws", &big.to_string_lossy()).unwrap();
         assert!(preview.truncated);
         assert_eq!(preview.text.unwrap().len(), MAX_TEXT_BYTES as usize);
-        let copy = folder.join("copy.txt");
+        let open = crate::private_file::tests::open_folder();
+        let copy = open.path().join("copy.txt");
         save_run_file(&db, "run-ws", big.to_str().unwrap(), &copy).unwrap();
+        crate::private_file::tests::assert_private(&copy);
         assert_eq!(std::fs::read(&copy).unwrap(), std::fs::read(&big).unwrap());
         assert_eq!(
             download_run_file(&db, "run-ws", big.to_str().unwrap()).unwrap(),
@@ -2017,6 +2066,127 @@ mod tests {
             since,
             None
         ));
+    }
+
+    #[test]
+    fn an_edit_after_the_run_is_not_part_of_it() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        let wf = workflow(vec![step("c", NodeKind::Command, None)], root.to_str());
+        record_run(&db, &wf, "run-over");
+        result(&db, "run-over", "c", "Output: report.md");
+        for name in ["report.md", "notes.txt", "kept.txt"] {
+            std::fs::write(root.join(name), "from the run").unwrap();
+        }
+        db.finish_run("run-over", crate::db::RunStatus::Succeeded)
+            .unwrap();
+        assert_eq!(changed_names(&db, "run-over"), ["kept.txt", "notes.txt"]);
+        std::thread::sleep(Duration::from_millis(300));
+        for name in ["report.md", "notes.txt"] {
+            std::fs::write(root.join(name), "private, and written later").unwrap();
+        }
+        assert_eq!(changed_names(&db, "run-over"), ["kept.txt"]);
+        let named = list_run_files(&db, "run-over").unwrap();
+        assert!(named.files.is_empty() && named.missing.is_empty());
+        let notes = root.join("notes.txt");
+        assert!(read_run_file(&db, "run-over", notes.to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_result_is_named_inside_the_step_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        std::fs::create_dir(root.join("out")).unwrap();
+        std::fs::write(root.join("out/Report.pdf"), "x").unwrap();
+        let named = |name: &str| named_result(dir.path(), &root, name);
+        let report = root.join("out").join("Report.pdf");
+        assert_eq!(named("out/Report.pdf"), Some(report.clone()));
+        assert_eq!(named("./out/new.pdf"), Some(root.join("out/new.pdf")));
+        let full = dir.path().join("out").join("Report.pdf");
+        assert_eq!(named(full.to_str().unwrap()), Some(report.clone()));
+        let outside = std::env::temp_dir().join("a.pdf");
+        for name in ["../a.pdf", outside.to_str().unwrap()] {
+            assert_eq!(named(name), None, "{name}");
+        }
+        #[cfg(windows)]
+        {
+            // The names on the disk count, however the step wrote them.
+            let shouted = full.to_str().unwrap().to_uppercase();
+            for name in ["OUT\\report.PDF", shouted.as_str()] {
+                let found = named(name).unwrap();
+                assert_eq!(found.as_os_str(), report.as_os_str(), "{name}");
+            }
+            // Another computer or a device is not even asked.
+            let started = std::time::Instant::now();
+            for name in [
+                r"\\203.0.113.7\share\report.pdf",
+                "//203.0.113.7/share/report.pdf",
+                r"\\.\PhysicalDrive0",
+                r"\\?\UNC\203.0.113.7\share\report.pdf",
+                "COM1",
+                "out/nul",
+            ] {
+                assert_eq!(named(name), None, "{name}");
+            }
+            assert!(started.elapsed() < Duration::from_secs(2));
+            // A step folder on another computer keeps its results.
+            let share = Path::new(r"\\203.0.113.7\share\work");
+            assert!(
+                below_other_spelling(Path::new(r"\\203.0.113.7\other\a"), share, share).is_none()
+            );
+        }
+    }
+
+    /// Hidden by its attribute, not by a dot in front.
+    #[cfg(windows)]
+    #[test]
+    fn what_windows_hides_is_no_result() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        let hide = |path: &Path| {
+            let mut attrib = std::process::Command::new("attrib");
+            assert!(attrib.arg("+h").arg(path).status().unwrap().success());
+        };
+        let wf = workflow(vec![step("c", NodeKind::Command, None)], root.to_str());
+        record_run(&db, &wf, "run-hidden");
+        result(
+            &db,
+            "run-hidden",
+            "c",
+            "Output: report.txt\nOutput: private/a.txt\nOutput: shown.txt",
+        );
+        let own = root.join("outputs/run-hidden");
+        for folder in [root.join("private"), own.clone()] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        for name in [
+            "report.txt",
+            "private/a.txt",
+            "shown.txt",
+            "other.txt",
+            "notes.txt",
+        ] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        std::fs::write(own.join("one.txt"), "x").unwrap();
+        std::fs::write(own.join("two.txt"), "x").unwrap();
+        for path in [
+            "report.txt",
+            "private",
+            "other.txt",
+            "outputs/run-hidden/two.txt",
+        ] {
+            hide(&root.join(path));
+        }
+        let named = list_run_files(&db, "run-hidden").unwrap();
+        let mut names: Vec<_> = named.files.iter().map(|f| f.rel_path.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["outputs/run-hidden/one.txt", "shown.txt"]);
+        assert_eq!(changed_names(&db, "run-hidden"), ["notes.txt"]);
+        let hidden = root.join("report.txt");
+        assert!(read_run_file(&db, "run-hidden", hidden.to_str().unwrap()).is_err());
     }
 
     #[test]

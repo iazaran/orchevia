@@ -80,14 +80,7 @@ fn setting(conn: &Connection, key: &str) -> Option<String> {
 /// Copy a database, with the changes that are still in its companion files,
 /// into a new file that only this person can read.
 fn copy(source: &Connection, target: &Path) -> Result<Connection, String> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(target).map_err(|e| e.to_string())?;
+    drop(crate::private_file::create(target).map_err(|e| e.to_string())?);
     // SQLite fills a file that exists only while it is empty.
     source
         .execute("VACUUM INTO ?1", [target.to_string_lossy()])
@@ -97,6 +90,12 @@ fn copy(source: &Connection, target: &Path) -> Result<Connection, String> {
     // One file: no companions once it is closed.
     conn.pragma_update(None, "journal_mode", "DELETE")
         .map_err(|e| e.to_string())?;
+    // On Windows a journal beside the file would get the permissions of the
+    // folder. This copy needs none: it is thrown away when anything fails.
+    if cfg!(windows) {
+        conn.pragma_update(None, "journal_mode", "OFF")
+            .map_err(|e| e.to_string())?;
+    }
     Ok(conn)
 }
 
@@ -630,7 +629,8 @@ mod tests {
             )
             .unwrap();
         // The app keeps the database open, with changes outside the main file.
-        let file = dir.path().join("My backup.orchevia-backup");
+        let shared = crate::private_file::tests::open_folder();
+        let file = shared.path().join("My backup.orchevia-backup");
         std::fs::write(&file, "an older backup").unwrap();
         save(&path, &file, VERSION).unwrap();
         let bytes = std::fs::read(&file).unwrap();
@@ -641,12 +641,7 @@ mod tests {
         ] {
             assert!(!bytes.windows(secret.len()).any(|part| part == secret));
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
+        crate::private_file::tests::assert_private(&file);
 
         let (other, open) = workspace(&dir.path().join("b"), "Theirs");
         let summary = prepare(&other, &file, VERSION).unwrap();

@@ -33,6 +33,7 @@ pub mod outputs;
 pub mod ownership;
 pub mod paths;
 pub mod permissions;
+mod private_file;
 pub mod process;
 pub mod project_detect;
 pub mod project_files;
