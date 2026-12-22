@@ -168,6 +168,7 @@ fn main() {
             // Manual controls and automation must address the same active runs.
             let starter: Arc<dyn orchevia_core::scheduler::RunStarter> =
                 Arc::new(state.scheduler_starter());
+            let engine = orchevia_core::engine::Engine::new(Arc::clone(&db), state.cancel.clone());
             let scheduler_wake = Arc::clone(&state.scheduler_wake);
             let tray_available = Arc::clone(&state.tray_available);
             tauri::async_runtime::spawn(Arc::clone(&state.connector).run(Arc::clone(&db)));
@@ -194,6 +195,8 @@ fn main() {
                 let mut previous: Option<(chrono::DateTime<chrono::Utc>, std::time::Instant)> =
                     None;
                 loop {
+                    // Runs whose own run got its answer just before a quit.
+                    engine.resume_waiting_parents();
                     // Evaluate persisted due slots before advancing them. This
                     // also checks enabled watchers immediately on launch/save.
                     // Slots that came due since the previous check run even if

@@ -76,6 +76,10 @@ const CONFIG_KEYS: &[&str] = &[
     "mcpServerId",
     "mcpTool",
     "mcpArgs",
+    "workflowId",
+    "workflowInputs",
+    "forEach",
+    "onItemFailure",
     "publishes",
     "includeMemory",
     "askQuestions",
@@ -562,7 +566,7 @@ mod tests {
             }
         }
         let profile:AgentProfile=serde_json::from_value(serde_json::json!({"id":"p","name":"Exact reviewer","adapter":"codex","role":"deepReview"})).unwrap();
-        let config:NodeConfig=serde_json::from_value(serde_json::json!({"executable":"sh","args":["-c","echo {{node.start.output}}"],"workingDir":"/tmp","scriptFile":"scripts/run.sh","message":"literal node.start.output","prompt":"Read {{node.start.output}}","inputRefs":["start"],"agentProfileId":"p","timeoutSecs":3600,"extendOnOutput":true,"retry":{"maxAttempts":3,"delayMs":10,"backoff":true},"maxVisits":2,"requiredTools":["mcp__jira","Bash(git status *)"],"condition":{"logic":"and","clauses":[{"left":"node.start.output","op":"equals","right":"yes"}]},"gitOp":{"op":"checkout","name":"branch","allowDirty":true},"githubOp":{"op":"createPr","title":"Title","body":"Body","base":"main","head":"branch","draft":true},"ticketKey":"KEY-1","mcpServerId":"server","mcpTool":"tool","mcpArgs":{"query":"{{node.start.output}}"}})).unwrap();
+        let config:NodeConfig=serde_json::from_value(serde_json::json!({"executable":"sh","args":["-c","echo {{node.start.output}}"],"workingDir":"/tmp","scriptFile":"scripts/run.sh","message":"literal node.start.output","prompt":"Read {{node.start.output}}","inputRefs":["start"],"agentProfileId":"p","timeoutSecs":3600,"extendOnOutput":true,"retry":{"maxAttempts":3,"delayMs":10,"backoff":true},"maxVisits":2,"requiredTools":["mcp__jira","Bash(git status *)"],"condition":{"logic":"and","clauses":[{"left":"node.start.output","op":"equals","right":"yes"}]},"gitOp":{"op":"checkout","name":"branch","allowDirty":true},"githubOp":{"op":"createPr","title":"Title","body":"Body","base":"main","head":"branch","draft":true},"ticketKey":"KEY-1","mcpServerId":"server","mcpTool":"tool","mcpArgs":{"query":"{{node.start.output}}"},"workflowId":"wf-2","workflowInputs":{"topic":"{{item}} {{node.start.output}}"},"forEach":"{{node.start.output}}","onItemFailure":"continue"})).unwrap();
         for (i, kind) in [
             NodeKind::Start,
             NodeKind::Command,
@@ -573,6 +577,7 @@ mod tests {
             NodeKind::GitHub,
             NodeKind::Ticket,
             NodeKind::Mcp,
+            NodeKind::Workflow,
             NodeKind::End,
         ]
         .iter()

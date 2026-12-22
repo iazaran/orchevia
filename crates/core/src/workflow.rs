@@ -263,7 +263,7 @@ pub struct Node {
 }
 
 /// Supported node kinds: Start/Command/Approval/End (M1), Agent (M2),
-/// Condition (M3), Git/GitHub/Ticket/Mcp integrations (M4).
+/// Condition (M3), Git/GitHub/Ticket/Mcp integrations (M4), Workflow (v1.3.0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NodeKind {
@@ -279,7 +279,20 @@ pub enum NodeKind {
     GitHub,
     Ticket,
     Mcp,
+    /// Runs another workflow, once or for each item of a list (`nested.rs`).
+    Workflow,
     End,
+}
+
+/// What a step that runs a workflow for each item does when an item fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemFailure {
+    /// The step fails and the items after it do not start.
+    #[default]
+    Stop,
+    /// The next items still run; the result says which ones failed.
+    Continue,
 }
 
 /// Canvas position. Execution never depends on this.
@@ -401,6 +414,22 @@ pub struct NodeConfig {
     /// Needs `ask_questions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_question_rounds: Option<u32>,
+    // -- Run a workflow (v1.3.0) -----------------------------------------
+    /// The id of the workflow this step runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_id: Option<String>,
+    /// Values for that workflow's inputs, by input name (`{{…}}` templates).
+    /// An input left out keeps its default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_inputs: Option<std::collections::BTreeMap<String, String>>,
+    /// The list to go through (a `{{…}}` template): the workflow runs once
+    /// for each item, one after another, with `{{item}}` and `{{itemIndex}}`
+    /// in its inputs. Absent runs it once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_each: Option<String>,
+    /// Only with `for_each`; absent stops at the first item that fails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_item_failure: Option<ItemFailure>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -790,6 +819,11 @@ pub const VALIDATION_CODES: &[&str] = &[
     "ticket-server-required",
     "mcp-server-required",
     "mcp-tool-required",
+    "nested-workflow-required",
+    "nested-workflow-loop",
+    "nested-list-required",
+    "nested-variable-unknown",
+    "nested-settings-misplaced",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -818,6 +852,8 @@ pub fn publishes(node: &Node) -> bool {
                     NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Approval
                 )
         }
+        // Another workflow can publish anything, so feedback is handled first.
+        None if node.kind == NodeKind::Workflow => true,
         None => {
             node.kind == NodeKind::GitHub
                 && matches!(
@@ -928,6 +964,7 @@ pub const SETUP_ISSUE_CODES: &[&str] = &[
     "command-script-dir-required",
     "ticket-server-required",
     "mcp-server-required",
+    "nested-workflow-required",
 ];
 
 /// Whether a script path names its own root (`/…` or `~/…`) instead of
@@ -983,7 +1020,14 @@ impl Workflow {
 
     /// Parse from JSON, applying migrations for older schema versions.
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        let mut wf: Workflow = serde_json::from_str(json)?;
+        let mut wf: Workflow = serde_json::from_str(json).map_err(|e| {
+            // A step type from a newer version names itself instead of
+            // leaving the reader with serde's list of the known ones.
+            match unknown_step_type(json) {
+                Some(message) => serde::de::Error::custom(message),
+                None => e,
+            }
+        })?;
         migrate_workflow(&mut wf);
         Ok(wf)
     }
@@ -991,6 +1035,23 @@ impl Workflow {
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
     }
+}
+
+/// A message for the first step whose type this version does not have.
+/// Mirrored by `unknownStepType` in `src/lib/workflow.ts`.
+fn unknown_step_type(json: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    value.get("nodes")?.as_array()?.iter().find_map(|node| {
+        let kind = node.get("type")?;
+        let name = kind.as_str()?;
+        serde_json::from_value::<NodeKind>(kind.clone())
+            .is_err()
+            .then(|| {
+                format!(
+                    "This workflow has a step of a type this version of Orchevia does not know ('{name}'). Update Orchevia to use it."
+                )
+            })
+    })
 }
 
 /// Apply forward migrations so older persisted workflows load.
@@ -1823,6 +1884,24 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 }
                 validate_max_visits(node, &mut issues);
             }
+            NodeKind::Workflow => {
+                validate_workflow_step(wf, node, &node_ids, &mut issues);
+                validate_max_visits(node, &mut issues);
+            }
+        }
+        if node.kind != NodeKind::Workflow
+            && (node.config.workflow_id.is_some()
+                || node.config.workflow_inputs.is_some()
+                || node.config.for_each.is_some()
+                || node.config.on_item_failure.is_some())
+        {
+            push_error(
+                &mut issues,
+                "nested-settings-misplaced",
+                "Only a \"Run a workflow\" step can choose a workflow, its inputs or a list."
+                    .to_string(),
+                Some(node.id.clone()),
+            );
         }
         // Usage allowances only apply to AI Agent nodes: anywhere else they
         // would be silently ignored, so they are rejected instead of dropped.
@@ -1861,7 +1940,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             push_error(
                 &mut issues,
                 "publish-misplaced",
-                "Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP) can publish.".to_string(),
+                "Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, other workflows) can publish.".to_string(),
                 Some(node.id.clone()),
             );
         }
@@ -2402,6 +2481,68 @@ fn validate_max_visits(node: &Node, issues: &mut Vec<ValidationIssue>) {
                 "Node max visits must be between 1 and 100.".to_string(),
                 Some(node.id.clone()),
             );
+        }
+    }
+}
+
+/// A step that runs another workflow, as far as this workflow alone can tell.
+/// What needs the other workflows is checked in `nested::check`.
+fn validate_workflow_step(
+    wf: &Workflow,
+    node: &Node,
+    node_ids: &std::collections::HashSet<&str>,
+    issues: &mut Vec<ValidationIssue>,
+) {
+    let config = &node.config;
+    let target = config.workflow_id.as_deref().unwrap_or("").trim();
+    if target.is_empty() {
+        push_error(
+            issues,
+            "nested-workflow-required",
+            "Choose the workflow this step runs.".to_string(),
+            Some(node.id.clone()),
+        );
+    } else if target == wf.id {
+        push_error(
+            issues,
+            "nested-workflow-loop",
+            "A workflow cannot run itself.".to_string(),
+            Some(node.id.clone()),
+        );
+    }
+    if let Some(list) = config.for_each.as_deref() {
+        if list.trim().is_empty() {
+            push_error(
+                issues,
+                "nested-list-required",
+                "Choose the list this step goes through.".to_string(),
+                Some(node.id.clone()),
+            );
+        }
+        for name in crate::prompt::referenced_variables(list) {
+            if let Err(message) = check_variable_ref(wf, &name, node_ids) {
+                push_error(
+                    issues,
+                    "nested-variable-unknown",
+                    format!("The list uses an unknown variable: {message}"),
+                    Some(node.id.clone()),
+                );
+            }
+        }
+    }
+    for (input, template) in config.workflow_inputs.iter().flatten() {
+        for name in crate::prompt::referenced_variables(template) {
+            if config.for_each.is_some() && matches!(name.as_str(), "item" | "itemIndex") {
+                continue;
+            }
+            if let Err(message) = check_variable_ref(wf, &name, node_ids) {
+                push_error(
+                    issues,
+                    "nested-variable-unknown",
+                    format!("The value for '{input}' uses an unknown variable: {message}"),
+                    Some(node.id.clone()),
+                );
+            }
         }
     }
 }

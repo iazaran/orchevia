@@ -170,14 +170,17 @@ pub fn forget_told(db: &SqliteDb) {
 }
 
 /// Whether a schedule or watcher has to wait with this workflow now. A
-/// workflow without AI steps never has to.
+/// workflow without AI steps, its own or in the workflows it runs, never has to.
 pub fn holds(db: &SqliteDb, workflow_id: &str, now: DateTime<Utc>) -> bool {
     if !stored(db).is_some_and(|budget| budget.hold_automations) {
         return false;
     }
     let workflow = db.get_workflow(workflow_id).ok().flatten();
     let uses_ai = workflow.is_some_and(|stored| {
-        let mut nodes = stored.definition.nodes.iter();
+        let below = crate::nested::below(db, &stored.definition);
+        let mut nodes = std::iter::once(&stored.definition)
+            .chain(below.values())
+            .flat_map(|workflow| &workflow.nodes);
         nodes.any(|node| node.kind == crate::workflow::NodeKind::Agent)
     });
     uses_ai
@@ -325,6 +328,12 @@ mod tests {
             .retain(|node| node.kind != crate::workflow::NodeKind::Agent);
         db.upsert_workflow(&plain).unwrap();
         db.upsert_workflow(&with_ai).unwrap();
+        // AI steps of a workflow that a step runs count as its own.
+        let mut above = plain.clone();
+        above.id = "above".into();
+        above.nodes[0].kind = crate::workflow::NodeKind::Workflow;
+        above.nodes[0].config.workflow_id = Some("with-ai".into());
+        db.upsert_workflow(&above).unwrap();
         for (budget, held) in [
             (r#"{"monthlyUsd":10,"holdAutomations":true}"#, true),
             (r#"{"monthlyUsd":10,"holdAutomations":false}"#, false),
@@ -333,6 +342,7 @@ mod tests {
         ] {
             db.set_setting(SETTING, budget).unwrap();
             assert_eq!(holds(&db, "with-ai", now), held, "{budget}");
+            assert_eq!(holds(&db, "above", now), held, "{budget}");
             assert!(!holds(&db, &plain.id, now));
         }
     }

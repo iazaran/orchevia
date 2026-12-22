@@ -138,6 +138,13 @@ pub struct ProposalNodeConfig {
     /// String arguments for MCP tool calls (values can be workflow templates).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_args: Option<HashMap<String, String>>,
+    /// Steps that run another workflow (the person picks it after preview).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_inputs: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_each: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_item_failure: Option<crate::workflow::ItemFailure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -653,6 +660,7 @@ fn compile_proposal_inner(
                     | NodeKind::Git
                     | NodeKind::GitHub
                     | NodeKind::Mcp
+                    | NodeKind::Workflow
             )
         })
         .map(|n| n.label.clone().unwrap_or_else(|| n.id.clone()))
@@ -846,11 +854,12 @@ fn parse_node_kind(kind: &str) -> Result<NodeKind, String> {
         "github" | "gh" | "pr" => Ok(NodeKind::GitHub),
         "ticket" | "jira" => Ok(NodeKind::Ticket),
         "mcp" | "tool" => Ok(NodeKind::Mcp),
+        "workflow" | "subworkflow" => Ok(NodeKind::Workflow),
         "end" => Ok(NodeKind::End),
         // Reject everything else: the generator must not invent executable
         // node types (no shell, no scheduler, no triggers from generation).
         other => Err(format!(
-            "Unknown node type '{other}'. Allowed: start, command, approval, agent, condition, git, github, ticket, mcp, end."
+            "Unknown node type '{other}'. Allowed: start, command, approval, agent, condition, git, github, ticket, mcp, workflow, end."
         )),
     }
 }
@@ -1110,6 +1119,18 @@ fn compile_node_config(
                 "'{label}': MCP node kept — pick the server and verify tool arguments in the inspector."
             ));
         }
+        NodeKind::Workflow => {
+            // Which workflow is the person's choice, never the draft's: ids
+            // are not known to it, and a wrong one would run something else.
+            out.workflow_inputs = config.workflow_inputs.clone();
+            out.for_each = config.for_each.clone();
+            out.on_item_failure = config.on_item_failure.filter(|_| out.for_each.is_some());
+            if !saved {
+                repairs.push(format!(
+                    "'{label}': runs another workflow. Choose which one in the step's settings and check its inputs."
+                ));
+            }
+        }
         NodeKind::Start | NodeKind::End => {}
     }
     if kind != NodeKind::Command {
@@ -1342,6 +1363,7 @@ pub fn compile_assistance_proposal(
                     node.config.max_question_rounds = None;
                 }
                 node.config.mcp_server_id = old.config.mcp_server_id.clone();
+                node.config.workflow_id = old.config.workflow_id.clone();
                 // Allowances are user-side settings, never proposal content:
                 // an omitted generated field must not erase them.
                 node.config.max_tool_calls = old.config.max_tool_calls;
@@ -1600,6 +1622,7 @@ Rules (violations are rejected, be precise):
 - Choose among available Agent, Git, GitHub, Ticket, MCP Tool, Condition, Human Approval, and Command nodes according to the goal. Prefer native nodes for supported deterministic Git/GitHub/Ticket/MCP operations, Condition decisions, and Human Approval gates where compatible with explicit restrictions. Keep these execution boundaries visible; never bury supported operations, decisions or approval gates inside Agent prompts to reduce node count. Use Command for concrete unsupported operations and project tests; Agent is for reasoning, implementation and review. Native wrappers use local CLIs internally and provide predictable configuration and structured outputs.
 - Use Agent nodes for AI planning, implementation, review, and answering unless the goal explicitly excludes them. Agent Profiles supply the CLI invocation; the prompt is the task, not CLI flags. Use Ticket for a known ticket key, MCP Tool for a named server tool, Condition for true/false decisions, and Human Approval for a human gate.
 - Ticket example: {{{{"type":"ticket","config":{{"ticketKey":"{{{{input.ticket}}}}"}}}}}}. MCP Tool nodes need "mcpTool" and optional "mcpArgs". Only use MCP tool names listed in the discovered capabilities below; never copy a name from an example or invent one. Supply required named mcpArgs as string values when the discovered input contract supports them; never invent argument names. The user selects the machine-local MCP server and checks tool arguments after preview. Use the BARE tool name, never a Claude-style mcp__server__tool prefix.
+- A workflow step runs another workflow that the person already saved, once or for each item of a list. Use it only when the goal asks to run an existing workflow, never to split up your own plan. Config: "workflowInputs" ({{"<its input>":"text with variables"}}); for a list also "forEach" (a text with a JSON list or one item per line, such as {{{{node.<key>.output}}}}, at most 50 items), then {{{{item}}}} and {{{{itemIndex}}}} work in workflowInputs, and "onItemFailure" "stop" (default) or "continue". The person chooses the workflow after preview: never give an id, name the workflow in the label. Its result is {{{{node.<key>.output}}}}; with forEach that is a JSON list of item, status and output or error.
 - Native Git nodes need config.gitOp with an existing tagged operation. Examples: {{"op":"status"}}, {{"op":"diffSummary"}}, {{"op":"branchCreate","name":"feature/x"}}, {{"op":"checkout","name":"feature/x"}}, {{"op":"stage","paths":["src/main.rs"]}}, {{"op":"commit","message":"Implement feature x"}}, {{"op":"worktreeAdd","path":"/tmp/feature-x","branch":"feature/x"}}, {{"op":"worktreeRemove","path":"/tmp/feature-x"}}, {{"op":"worktreeList"}}, {{"op":"remotes"}}. Never give a Git node an empty config or rely on its label as the operation.
 - Native GitHub nodes need config.githubOp with an existing tagged operation. Examples: {{"op":"prStatus"}}, {{"op":"listPrs","state":"open"}}, {{"op":"prDetails","number":12}}, {{"op":"prFiles","number":12}}, {{"op":"prChecks","number":12}}, {{"op":"createPr","title":"Feature x","base":"main","head":"feature/x","draft":true}}, {{"op":"postComment","number":12,"body":"Review note"}}, {{"op":"waitChecks","number":0}}, {{"op":"runWorkflow","workflow":"build.yml","ref":"main","inputs":{{"track":"internal"}},"artifactsDir":"artifacts"}}, {{"op":"issueDetails","number":0}}, {{"op":"listIssues","state":"open","label":"bug"}}, {{"op":"commentIssue","number":7,"body":"Fixed"}}. Include required branches, number, and title for the chosen operation.
 - CI, builds and releases: after a push, a GitHub waitChecks step (number 0: the prNumber input, else the pushed commit) waits for CI and fails with the failed logs as its output; give it a failure edge to a fix step that reads {{{{node.<key>.output}}}}, then push and wait again in a bounded loop. A runWorkflow step starts a workflow_dispatch GitHub Actions workflow (a build, a mobile app build, a store upload), waits for it and can download its artifacts into a repository folder. GitHub issues work as tickets: issueDetails (number 0: the issueNumber input) fills {{{{ticket.key}}}}, {{{{ticket.title}}}} and {{{{ticket.description}}}}. Local release tools (fastlane, eas submit, firebase deploy, netlify deploy, npx cap build) are Command steps marked as publishing and placed after a Human Approval.
@@ -1895,6 +1918,45 @@ mod tests {
             "{:?}",
             preview.blocking_errors()
         );
+    }
+
+    #[test]
+    fn drafts_never_choose_the_workflow_a_step_runs() {
+        let text = r#"{"name":"Batch","inputs":[{"name":"files"}],"nodes":[{"key":"start","type":"start"},{"key":"each","type":"workflow","label":"Translate each file","config":{"workflowId":"wf-guess","workflowInputs":{"file":"{{item}}"},"forEach":"{{input.files}}","onItemFailure":"continue"}},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"each"},{"from":"each","to":"end"}]}"#;
+        let proposal = parse_proposal(text).unwrap();
+        let draft = compile_proposal(&proposal, &role_map(), "saved", None).unwrap();
+        let config = &draft.workflow.nodes[1].config;
+        assert_eq!(config.workflow_id, None);
+        assert_eq!(config.for_each.as_deref(), Some("{{input.files}}"));
+        assert_eq!(
+            config.on_item_failure,
+            Some(crate::workflow::ItemFailure::Continue)
+        );
+        // The person chooses it, so this is setup and does not block the draft.
+        assert!(draft.blocking_errors().is_empty(), "{:?}", draft.issues);
+        assert_eq!(draft.setup_needed, ["Choose the workflow this step runs."]);
+        assert!(draft
+            .risky_nodes
+            .contains(&"Translate each file".to_string()));
+
+        // Refine may change the values, never the choice.
+        let mut base = draft.workflow;
+        base.nodes[1].config.workflow_id = Some("wf-mine".into());
+        let mut edit = proposal.clone();
+        edit.nodes[1].config = serde_json::from_value(serde_json::json!({
+            "workflowId": "wf-other",
+            "workflowInputs": {"file": "{{item}}", "tone": "short"},
+        }))
+        .unwrap();
+        for (mode, inputs) in [(AssistanceMode::Optimize, 2), (AssistanceMode::Arrange, 1)] {
+            let refined =
+                compile_assistance_proposal(&edit, &base, mode, &role_map(), &[]).unwrap();
+            let config = &refined.workflow.nodes[1].config;
+            assert_eq!(config.workflow_id.as_deref(), Some("wf-mine"));
+            assert_eq!(config.workflow_inputs.as_ref().unwrap().len(), inputs);
+            assert_eq!(config.for_each.as_deref(), Some("{{input.files}}"));
+            assert!(config.on_item_failure.is_some());
+        }
     }
 
     #[test]

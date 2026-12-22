@@ -74,7 +74,9 @@ pub(super) async fn dispatch(
             arg!("versionId"),
         )?),
         "delete_workflow" => encode(commands::delete_workflow(state, arg!("id")).await?),
-        "validate_workflow_cmd" => encode(commands::validate_workflow_cmd(arg!("workflow"))?),
+        "validate_workflow_cmd" => {
+            encode(commands::validate_workflow_cmd(state, arg!("workflow"))?)
+        }
         "detect_tools" => encode(commands::detect_tools().await?),
         "inspect_agent_executable" => {
             encode(commands::inspect_agent_executable(arg!("adapter"), arg!("executable")).await?)

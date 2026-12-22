@@ -142,6 +142,13 @@ impl Graph {
         self.validate()
     }
     pub fn validate(&self) -> Result<()> {
+        // The other side would not know what the step does, and could not
+        // show or keep it.
+        if self.steps.iter().any(|s| s.kind == NodeKind::Workflow) {
+            return Err(
+                "A step that runs another workflow can only be edited on this computer.".into(),
+            );
+        }
         let mut ids = HashSet::new();
         let mut keys = HashSet::new();
         if !safe_text(&self.name, 80)

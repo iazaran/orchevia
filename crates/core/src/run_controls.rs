@@ -94,6 +94,13 @@ pub struct RunExecution {
     /// Answering resumes the run; approving cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub questions_pause: Option<QuestionsPause>,
+    /// The step of another run that started this one (v1.3.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nested: Option<crate::nested::Origin>,
+    /// Paused because a run this one started waits for the person. It goes on
+    /// by itself after that; approving or answering here cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_pause: Option<crate::nested::ChildPause>,
 }
 /// When a run paused for answers (see `RunExecution::questions_pause`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -300,6 +307,7 @@ pub fn effectful(kind: NodeKind) -> bool {
             | NodeKind::GitHub
             | NodeKind::Ticket
             | NodeKind::Mcp
+            | NodeKind::Workflow
     )
 }
 
@@ -617,29 +625,33 @@ pub fn reported_spend(
             .nodes
             .iter()
             .any(|n| n.id == row.node_id && n.kind == NodeKind::Agent)
-            || row.status == "running"
-            || row.status == "paused"
-            || row.status == "skipped"
-            || row.status == crate::questions::ANSWERED
         {
             continue;
         }
-        let metadata: serde_json::Value =
-            serde_json::from_str(&row.structured_json).unwrap_or_default();
-        if metadata.get("reusedFrom").is_some() || metadata["simulated"] == true {
-            continue;
-        }
-        if let Some(cost) = metadata["agentUsage"]["reported_cost_usd"]
-            .as_f64()
-            .filter(|n| n.is_finite() && *n >= 0.0)
-        {
-            result.reported_usd += cost;
-            result.reported_attempts += 1;
-        } else {
-            result.unknown_attempts += 1;
+        match reported_cost(&row.status, &row.structured_json) {
+            Some(Some(cost)) => {
+                result.reported_usd += cost;
+                result.reported_attempts += 1;
+            }
+            Some(None) => result.unknown_attempts += 1,
+            None => {}
         }
     }
     result
+}
+
+/// What an AI step's row reported: `None` when it is no finished attempt of
+/// this run, `Some(None)` when it named no amount.
+pub(crate) fn reported_cost(status: &str, structured_json: &str) -> Option<Option<f64>> {
+    if matches!(status, "running" | "paused" | "skipped") || status == crate::questions::ANSWERED {
+        return None;
+    }
+    let metadata: serde_json::Value = serde_json::from_str(structured_json).unwrap_or_default();
+    if metadata.get("reusedFrom").is_some() || metadata["simulated"] == true {
+        return None;
+    }
+    let cost = metadata["agentUsage"]["reported_cost_usd"].as_f64();
+    Some(cost.filter(|n| n.is_finite() && *n >= 0.0))
 }
 
 #[cfg(test)]

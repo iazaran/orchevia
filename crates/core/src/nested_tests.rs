@@ -1,0 +1,1228 @@
+//! Runs started by a step, with real engines, temporary folders and scripted
+//! tools. Nothing here uses the network, a paid tool or the real database.
+
+use crate::agents::AgentProfile;
+use crate::db::{RunFilter, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
+use crate::engine::{CancellationRegistry, Engine};
+use crate::nested::{self, progress_of, Progress};
+use crate::run_controls::{RecoveryChoice, RunOptions};
+use crate::schedule::{MissedPolicy, Schedule, ScheduleKind, Watcher, WatcherKind};
+use crate::scheduler::{
+    save_schedule, schedule_inputs, validate_watcher_workflow, RunStarter, Scheduler,
+};
+use crate::trust::RiskCategory;
+use crate::workflow::Workflow;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+struct Bench {
+    dir: tempfile::TempDir,
+    db: Arc<SqliteDb>,
+    cancel: CancellationRegistry,
+}
+
+/// A step that notes `text` in the log and prints it.
+fn note(id: &str, text: &str) -> Value {
+    script(id, "echo \"$1\" >> log; echo \"did $1\"", text)
+}
+
+fn script(id: &str, body: &str, text: &str) -> Value {
+    json!({"id": id, "type": "command",
+        "config": {"executable": "sh", "args": ["-c", body, "sh", text]}})
+}
+
+fn approval(id: &str) -> Value {
+    json!({"id": id, "type": "approval", "config": {"message": "Go on?"}})
+}
+
+fn runs(id: &str, workflow: &str, config: Value) -> Value {
+    let mut config = config;
+    config["workflowId"] = json!(workflow);
+    json!({"id": id, "type": "workflow", "config": config})
+}
+
+fn each(list: &str) -> Value {
+    json!({"forEach": list, "workflowInputs": {"topic": "{{item}}"}})
+}
+
+impl Bench {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("dir");
+        let db = SqliteDb::open(&dir.path().join("db.sqlite")).expect("db");
+        let root = dir.path().join("work").to_string_lossy().into_owned();
+        db.set_setting(crate::workspace::WORKSPACE_ROOT_SETTING, &root)
+            .expect("root");
+        Self {
+            dir,
+            db: Arc::new(db),
+            cancel: CancellationRegistry::default(),
+        }
+    }
+
+    fn engine(&self) -> Engine {
+        Engine::new(Arc::clone(&self.db), self.cancel.clone())
+    }
+
+    /// A workflow with its steps one after another, working in the bench's
+    /// folder, with a `topic` input.
+    fn flow(&self, id: &str, steps: Vec<Value>) -> Workflow {
+        let mut nodes = vec![json!({"id": "start", "type": "start"})];
+        nodes.extend(steps);
+        nodes.push(json!({"id": "end", "type": "end"}));
+        for node in &mut nodes {
+            node["position"] = json!({"x": 0, "y": 0});
+            if node["config"].is_null() {
+                node["config"] = json!({});
+            }
+        }
+        let edges: Vec<Value> = nodes
+            .windows(2)
+            .enumerate()
+            .map(|(i, pair)| json!({"id": format!("e{i}"), "source": pair[0]["id"], "target": pair[1]["id"]}))
+            .collect();
+        let workflow = json!({
+            "schemaVersion": 6, "id": id, "name": id.to_uppercase(),
+            "inputs": [{"name": "topic", "default": "-"}],
+            "defaults": {"repoDir": self.dir.path()},
+            "nodes": nodes, "edges": edges,
+        });
+        serde_json::from_value(workflow).expect("workflow")
+    }
+
+    fn save(&self, workflow: &Workflow) {
+        self.db.upsert_workflow(workflow).expect("save");
+    }
+
+    fn saved(&self, id: &str, steps: Vec<Value>) -> Workflow {
+        let workflow = self.flow(id, steps);
+        self.save(&workflow);
+        workflow
+    }
+
+    fn start(&self, workflow: &Workflow, topic: &str) -> Result<(), String> {
+        let inputs = HashMap::from([("topic".to_string(), topic.to_string())]);
+        self.engine()
+            .start_run(workflow, "top", &inputs)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Run a workflow to its end or its next stop.
+    async fn run(&self, workflow: &Workflow, topic: &str) -> StoredRun {
+        self.start(workflow, topic).expect("start");
+        self.engine().execute(workflow.clone(), "top".into()).await;
+        self.get("top")
+    }
+
+    fn get(&self, id: &str) -> StoredRun {
+        self.db.get_run(id).expect("read").expect("run")
+    }
+
+    fn row(&self, run: &str, node: &str) -> StoredNodeResult {
+        let rows = self.db.list_node_results(run).expect("rows");
+        rows.into_iter()
+            .rev()
+            .find(|row| row.node_id == node)
+            .unwrap_or_else(|| panic!("no result of {node}"))
+    }
+
+    fn progress(&self, run: &str, node: &str) -> Progress {
+        progress_of(&self.row(run, node)).expect("progress")
+    }
+
+    /// The runs below a run, in the order they started.
+    fn children(&self, run: &str) -> Vec<StoredRun> {
+        let mut runs = self.db.list_all_runs().expect("runs");
+        runs.retain(|r| {
+            r.execution
+                .nested
+                .as_ref()
+                .is_some_and(|n| n.parent_run_id == run)
+        });
+        runs.sort_by_key(|r| (r.started_at, r.id.clone()));
+        runs
+    }
+
+    fn log(&self) -> Vec<String> {
+        let text = std::fs::read_to_string(self.dir.path().join("log")).unwrap_or_default();
+        text.lines().map(String::from).collect()
+    }
+
+    async fn until(&self, what: &str, test: impl Fn(&Self) -> bool) {
+        for _ in 0..400 {
+            if test(self) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let rows = self.db.list_node_results("top").expect("rows");
+        panic!("never: {what}\n{rows:#?}");
+    }
+
+    async fn ended(&self, id: &str) -> StoredRun {
+        self.until(&format!("{id} ends"), |bench| {
+            !matches!(bench.get(id).status, RunStatus::Running | RunStatus::Paused)
+        })
+        .await;
+        self.get(id)
+    }
+
+    async fn decide(&self, run: &str, approved: bool) {
+        let engine = self.engine();
+        let workflow = self.db.get_run_workflow(run).expect("read").expect("one");
+        let next = engine
+            .claim_approval(run, approved, None, None, workflow)
+            .expect("decided");
+        if let Some(workflow) = next {
+            let run = run.to_string();
+            tokio::spawn(async move { engine.execute(workflow, run).await });
+        }
+    }
+
+    /// An AI tool that prints `reply` and says it cost 2 dollars.
+    fn helper(&self, reply: &str) -> AgentProfile {
+        let cli: PathBuf = self.dir.path().join("claude");
+        let event = json!({"type": "result", "is_error": false, "result": reply,
+            "total_cost_usd": 2, "usage": {"input_tokens": 1, "output_tokens": 1}});
+        std::fs::write(self.dir.path().join("reply"), format!("{event}\n")).expect("reply");
+        let body = format!(
+            "#!/bin/sh\ncat > /dev/null\ncat '{}'\n",
+            self.dir.path().join("reply").display()
+        );
+        std::fs::write(&cli, body).expect("cli");
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let profile: AgentProfile = serde_json::from_value(json!({
+            "id": "helper", "name": "Helper", "adapter": "claude", "executable": cli,
+        }))
+        .expect("profile");
+        self.db.upsert_agent_profile(&profile).expect("saved");
+        profile
+    }
+}
+
+fn ask(id: &str, config: Value) -> Value {
+    let mut config = config;
+    config["agentProfileId"] = json!("helper");
+    config["prompt"] = json!("Work on {{input.topic}}");
+    json!({"id": id, "type": "agent", "config": config})
+}
+
+fn statuses(progress: &Progress) -> Vec<&str> {
+    progress.results.iter().map(|r| r.status.as_str()).collect()
+}
+
+#[tokio::test]
+async fn one_run_takes_values_and_gives_its_result_to_the_next_step() {
+    let bench = Bench::new();
+    bench.saved("child", vec![note("work", "{{input.topic}}")]);
+    let top = bench.saved(
+        "parent",
+        vec![
+            runs(
+                "call",
+                "child",
+                json!({"workflowInputs": {"topic": "about {{input.topic}}"}}),
+            ),
+            note("after", "{{node.call.output}}"),
+        ],
+    );
+    let run = bench.run(&top, "tea").await;
+    assert_eq!(run.status, RunStatus::Succeeded);
+    assert_eq!(bench.row("top", "call").stdout, "did about tea");
+    assert_eq!(bench.log(), ["about tea", "did about tea"]);
+
+    // An ordinary run, linked to the step, and shown there only.
+    let children = bench.children("top");
+    let [child] = children.as_slice() else {
+        panic!("{children:?}");
+    };
+    assert_eq!(child.workflow_id, "child");
+    let origin = child.execution.nested.as_ref().expect("origin");
+    assert_eq!(
+        (origin.node_id.as_str(), origin.index, origin.total),
+        ("call", 0, 1)
+    );
+    assert_eq!(origin.item, None);
+    let listed = bench.db.list_runs(50).expect("runs");
+    assert_eq!(
+        listed.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["top"]
+    );
+    let since = chrono::Utc::now() - chrono::Duration::hours(1);
+    assert_eq!(bench.db.list_run_stamps(since).expect("stamps").len(), 1);
+    let found = |filter: RunFilter| bench.db.search_runs(&filter).expect("search").len();
+    assert_eq!(found(RunFilter::default()), 1);
+    assert_eq!(
+        found(RunFilter {
+            workflow_id: "child".into(),
+            ..RunFilter::default()
+        }),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_list_runs_one_item_after_another_and_keeps_the_order() {
+    let bench = Bench::new();
+    bench.saved("child", vec![note("work", "{{input.topic}}")]);
+    let mut call = each("- red\n\n* green\n• blue");
+    call["workflowInputs"] = json!({"topic": "{{itemIndex}} {{item}}"});
+    let top = bench.saved(
+        "parent",
+        vec![
+            runs("call", "child", call),
+            note("after", "{{node.call.output}}"),
+        ],
+    );
+    let run = bench.run(&top, "").await;
+    assert_eq!(run.status, RunStatus::Succeeded);
+    let output: Value = serde_json::from_str(&bench.row("top", "call").stdout).expect("json");
+    assert_eq!(
+        output,
+        json!([
+            {"item": "red", "status": "succeeded", "output": "did 1 red"},
+            {"item": "green", "status": "succeeded", "output": "did 2 green"},
+            {"item": "blue", "status": "succeeded", "output": "did 3 blue"},
+        ])
+    );
+    assert_eq!(bench.log()[..3], ["1 red", "2 green", "3 blue"]);
+    let children = bench.children("top");
+    assert_eq!(children.len(), 3);
+    for pair in children.windows(2) {
+        assert!(pair[0].finished_at.expect("ended") <= pair[1].started_at);
+    }
+    // One row for the step, however many items it had.
+    let rows = bench.db.list_node_results("top").expect("rows");
+    assert_eq!(rows.iter().filter(|r| r.node_id == "call").count(), 1);
+}
+
+#[tokio::test]
+async fn an_empty_list_succeeds_and_a_bad_one_fails_with_the_reason() {
+    let bench = Bench::new();
+    bench.saved("child", vec![note("work", "{{input.topic}}")]);
+    let top = bench.saved(
+        "parent",
+        vec![runs("call", "child", each("{{input.topic}}"))],
+    );
+    bench.run(&top, "[]").await;
+    assert_eq!(bench.row("top", "call").stdout, "[]");
+    assert_eq!(bench.get("top").status, RunStatus::Succeeded);
+
+    for (list, why) in [
+        ("[1, 2", "cannot be read"),
+        ("{\"a\": 1}", "single JSON object"),
+        (&"x\n".repeat(51), "at most 50"),
+    ] {
+        let bench = Bench::new();
+        bench.saved("child", vec![note("work", "{{input.topic}}")]);
+        let top = bench.saved(
+            "parent",
+            vec![runs("call", "child", each("{{input.topic}}"))],
+        );
+        let list = if list.starts_with("[1") {
+            "[1, 2,]"
+        } else {
+            list
+        };
+        assert_eq!(bench.run(&top, list).await.status, RunStatus::Failed);
+        let error = bench.row("top", "call").error.unwrap_or_default();
+        assert!(error.contains(why), "{error}");
+        assert!(bench.children("top").is_empty());
+    }
+}
+
+const FAILS_ON_B: &str =
+    "echo \"$1\" >> log; test \"$1\" != b || { echo broken >&2; exit 3; }; echo \"did $1\"";
+
+#[tokio::test]
+async fn a_failed_item_stops_the_step_or_is_reported_at_the_end() {
+    let bench = Bench::new();
+    bench.saved("child", vec![script("work", FAILS_ON_B, "{{input.topic}}")]);
+    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb\nc\nd"))]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    assert_eq!(bench.log(), ["a", "b"]);
+    let row = bench.row("top", "call");
+    let error = row.error.clone().unwrap_or_default();
+    assert!(error.starts_with("Item 2 of 4 failed:"), "{error}");
+    assert!(
+        error.contains("The 2 items after it did not start."),
+        "{error}"
+    );
+    assert_eq!(
+        statuses(&bench.progress("top", "call")),
+        ["succeeded", "failed"]
+    );
+
+    let bench = Bench::new();
+    bench.saved("child", vec![script("work", FAILS_ON_B, "{{input.topic}}")]);
+    let mut call = each("a\nb\nc");
+    call["onItemFailure"] = json!("continue");
+    let top = bench.saved("parent", vec![runs("call", "child", call)]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["a", "b", "c"]);
+    let output: Value = serde_json::from_str(&bench.row("top", "call").stdout).expect("json");
+    assert_eq!(output[1]["status"], "failed");
+    assert!(output[1]["error"].as_str().is_some_and(|e| !e.is_empty()));
+    assert_eq!(output[2]["output"], "did c");
+
+    // Nothing worked: later steps must not go on as if it had.
+    let bench = Bench::new();
+    bench.saved("child", vec![script("work", "exit 1", "")]);
+    let mut call = each("a\nb");
+    call["onItemFailure"] = json!("continue");
+    let top = bench.saved("parent", vec![runs("call", "child", call)]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    let error = bench.row("top", "call").error;
+    assert_eq!(error.as_deref(), Some("All 2 items failed."));
+}
+
+#[tokio::test]
+async fn loops_and_depth_are_refused_when_saving_and_always_when_starting() {
+    let bench = Bench::new();
+    let itself = bench.flow("a", vec![runs("call", "a", json!({}))]);
+    assert!(nested::save_problem(&bench.db, &itself).is_some_and(|m| m.contains("itself")));
+    bench.save(&itself);
+    assert!(bench
+        .start(&itself, "")
+        .expect_err("loop")
+        .contains("itself"));
+
+    // Each was fine alone when it was written, by an import for example.
+    bench.saved("a", vec![note("work", "x")]);
+    bench.saved("b", vec![runs("call", "a", json!({}))]);
+    bench.saved("c", vec![runs("call", "b", json!({}))]);
+    let closing = bench.flow("a", vec![runs("call", "c", json!({}))]);
+    let problem = nested::save_problem(&bench.db, &closing).expect("loop");
+    assert!(problem.contains("never end"), "{problem}");
+    bench.save(&closing);
+    assert!(bench
+        .start(&closing, "")
+        .expect_err("loop")
+        .contains("never end"));
+
+    let bench = Bench::new();
+    bench.saved("w0", vec![note("work", "deep")]);
+    for level in 1..=3 {
+        bench.saved(
+            &format!("w{level}"),
+            vec![runs("call", &format!("w{}", level - 1), json!({}))],
+        );
+    }
+    let deepest = bench.saved("ok", vec![runs("call", "w2", json!({}))]);
+    assert_eq!(nested::save_problem(&bench.db, &deepest), None);
+    let deeper = bench.flow("no", vec![runs("call", "w3", json!({}))]);
+    let problem = nested::save_problem(&bench.db, &deeper).expect("depth");
+    assert!(problem.contains("At most 3"), "{problem}");
+    bench.save(&deeper);
+    assert!(bench.start(&deeper, "").is_err());
+    assert_eq!(bench.run(&deepest, "").await.status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["deep"]);
+    assert_eq!(bench.row("top", "call").stdout, "did deep");
+}
+
+#[tokio::test]
+async fn a_start_is_refused_when_a_workflow_below_cannot_run() {
+    let bench = Bench::new();
+    let top = bench.saved("parent", vec![runs("call", "gone", json!({}))]);
+    let error = bench.start(&top, "").expect_err("missing");
+    assert!(error.contains("Choose another one"), "{error}");
+    // An unfinished step or a tool this computer lacks, found before anything ran.
+    bench.saved(
+        "gone",
+        vec![json!({"id": "x", "type": "command", "config": {}})],
+    );
+    let error = bench.start(&top, "").expect_err("unfinished");
+    assert!(error.contains("'GONE' is not ready to run"), "{error}");
+    bench.saved("gone", vec![ask("ai", json!({}))]);
+    let error = bench.start(&top, "").expect_err("no helper");
+    assert!(error.contains("'GONE': Unknown Agent Profile"), "{error}");
+    assert!(bench.db.list_all_runs().expect("runs").is_empty());
+}
+
+#[tokio::test]
+async fn an_approval_in_a_run_below_holds_the_run_above_until_it_is_given() {
+    let bench = Bench::new();
+    bench.saved(
+        "child",
+        vec![approval("ok"), note("work", "{{input.topic}}")],
+    );
+    let middle = bench.flow("middle", vec![runs("call", "child", each("a\nb"))]);
+    bench.save(&middle);
+    let top = bench.saved(
+        "parent",
+        vec![runs("call", "middle", json!({})), note("after", "end")],
+    );
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Paused);
+    let middle = bench.children("top").remove(0).id;
+    let first = bench.children(&middle).remove(0);
+    for (run, below) in [("top", &middle), (middle.as_str(), &first.id)] {
+        let run = bench.get(run);
+        assert_eq!(run.status, RunStatus::Paused);
+        assert_eq!(&run.execution.child_pause.expect("why").run_id, below);
+    }
+    assert_eq!(statuses(&bench.progress(&middle, "call")), ["paused"]);
+
+    // The runs above have nothing to approve; the person is told once.
+    assert_eq!(bench.db.pending_approval_id("top").expect("read"), None);
+    let engine = bench.engine();
+    assert!(engine
+        .claim_approval("top", true, None, None, top.clone())
+        .is_err());
+    let notes = bench.db.list_notifications(50, false).expect("inbox");
+    let about: Vec<_> = notes.iter().filter_map(|n| n.run_id.as_deref()).collect();
+    assert!(about.iter().all(|run| *run == first.id), "{about:?}");
+
+    bench.decide(&first.id, true).await;
+    bench
+        .until("the second item waits", |bench| {
+            bench.children(&middle).len() == 2 && bench.get("top").status == RunStatus::Paused
+        })
+        .await;
+    assert_eq!(bench.log(), ["a"]);
+    let second = bench.children(&middle).remove(1).id;
+    bench.decide(&second, true).await;
+    assert_eq!(bench.ended("top").await.status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["a", "b", "end"]);
+    assert_eq!(bench.children(&middle).len(), 2);
+    assert_eq!(bench.get("top").execution.child_pause, None);
+}
+
+#[tokio::test]
+async fn a_rejection_below_fails_its_item_and_the_run_above_goes_on() {
+    let bench = Bench::new();
+    bench.saved(
+        "child",
+        vec![approval("ok"), note("work", "{{input.topic}}")],
+    );
+    let mut call = each("a\nb");
+    call["onItemFailure"] = json!("continue");
+    let top = bench.saved("parent", vec![runs("call", "child", call)]);
+    bench.run(&top, "").await;
+    let first = bench.children("top").remove(0).id;
+    bench.decide(&first, false).await;
+    bench
+        .until("the next item", |b| b.children("top").len() == 2)
+        .await;
+    let second = bench.children("top").remove(1).id;
+    bench
+        .until("it waits", |b| b.get(&second).status == RunStatus::Paused)
+        .await;
+    bench.decide(&second, true).await;
+    assert_eq!(bench.ended("top").await.status, RunStatus::Succeeded);
+    assert_eq!(
+        statuses(&bench.progress("top", "call")),
+        ["failed", "succeeded"]
+    );
+    assert_eq!(bench.log(), ["b"]);
+}
+
+#[tokio::test]
+async fn questions_below_are_answered_there_and_hold_the_run_above() {
+    let bench = Bench::new();
+    bench.helper(
+        "```orchevia-questions\n{\"questions\":[{\"id\":\"tone\",\"question\":\"Tone?\",\"options\":[\"Warm\",\"Dry\"]}]}\n```",
+    );
+    bench.saved("child", vec![ask("ai", json!({"askQuestions": true}))]);
+    let top = bench.saved("parent", vec![runs("call", "child", json!({}))]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Paused);
+    let child = bench.children("top").remove(0);
+    assert!(child.execution.questions_pause.is_some());
+    let row = bench.row(&child.id, "ai");
+    bench.helper("A warm text.");
+    let answers = [crate::questions::Answer {
+        id: "tone".into(),
+        choices: vec!["Warm".into()],
+        text: String::new(),
+    }];
+    bench
+        .engine()
+        .answer_questions(&child.id, row.id, &answers)
+        .await
+        .expect("answered");
+    assert_eq!(bench.ended("top").await.status, RunStatus::Succeeded);
+    assert_eq!(bench.row("top", "call").stdout, "A warm text.");
+}
+
+#[tokio::test]
+async fn cancelling_ends_everything_below_and_starts_nothing_more() {
+    let bench = Bench::new();
+    let wait = "echo \"$1\" >> log; sleep 30";
+    bench.saved("child", vec![script("work", wait, "{{input.topic}}")]);
+    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb\nc"))]);
+    bench.start(&top, "").expect("start");
+    let engine = bench.engine();
+    let running = tokio::spawn(async move { engine.execute(top, "top".into()).await });
+    bench
+        .until("the first item works", |b| b.log() == ["a"])
+        .await;
+    let child = bench.children("top").remove(0).id;
+    assert!(bench.engine().cancel_run("top").expect("cancel"));
+    running.await.expect("ended");
+    assert_eq!(bench.get("top").status, RunStatus::Cancelled);
+    assert_eq!(bench.get(&child).status, RunStatus::Cancelled);
+    assert_eq!(bench.children("top").len(), 1);
+    assert_eq!(bench.row("top", "call").status, "cancelled");
+
+    // Also while it waits for the person.
+    let bench = Bench::new();
+    bench.saved("child", vec![approval("ok"), note("work", "x")]);
+    let top = bench.saved("parent", vec![runs("call", "child", json!({}))]);
+    bench.run(&top, "").await;
+    let child = bench.children("top").remove(0).id;
+    assert!(bench.engine().cancel_run("top").expect("cancel"));
+    assert_eq!(bench.get("top").status, RunStatus::Cancelled);
+    assert_eq!(bench.get(&child).status, RunStatus::Cancelled);
+    assert_eq!(bench.row("top", "call").status, "cancelled");
+}
+
+#[tokio::test]
+async fn cancelling_one_run_below_fails_its_item_only() {
+    let bench = Bench::new();
+    bench.saved("child", vec![approval("ok")]);
+    let mut call = each("a\nb");
+    call["onItemFailure"] = json!("continue");
+    let top = bench.saved("parent", vec![runs("call", "child", call)]);
+    bench.run(&top, "").await;
+    let first = bench.children("top").remove(0).id;
+    assert!(bench.engine().cancel_run(&first).expect("cancel"));
+    bench
+        .until("the next item", |b| b.children("top").len() == 2)
+        .await;
+    let second = bench.children("top").remove(1).id;
+    bench
+        .until("it waits", |b| b.get(&second).status == RunStatus::Paused)
+        .await;
+    bench.decide(&second, true).await;
+    assert_eq!(bench.ended("top").await.status, RunStatus::Succeeded);
+    let progress = bench.progress("top", "call");
+    assert_eq!(statuses(&progress), ["failed", "succeeded"]);
+    assert_eq!(
+        progress.results[0].error.as_deref(),
+        Some("The run was cancelled.")
+    );
+}
+
+/// Both use their own workspace folder, and only one run may be active: a
+/// parent never waits for a place, or for a folder, that it holds itself.
+#[tokio::test]
+async fn a_parent_never_blocks_itself() {
+    let bench = Bench::new();
+    let mut child = bench.flow("child", vec![note("work", "{{input.topic}}")]);
+    child.defaults = None;
+    bench.save(&child);
+    let mut top = bench.flow(
+        "parent",
+        vec![runs("call", "child", each("a\nb")), note("own", "x")],
+    );
+    top.defaults = None;
+    bench.save(&top);
+    bench.start(&top, "").expect("start");
+    let mut scheduler = Scheduler::new(Arc::clone(&bench.db));
+    scheduler.max_concurrent_runs = 2;
+    let engine = bench.engine();
+    engine.execute(top.clone(), "top".into()).await;
+    assert_eq!(bench.get("top").status, RunStatus::Succeeded);
+    // Two folders, one for each workflow.
+    let folders = std::fs::read_dir(bench.dir.path().join("work")).expect("work");
+    assert_eq!(folders.count(), 2);
+
+    // A run and the one it started take one place.
+    let bench = Bench::new();
+    bench.saved("child", vec![approval("ok")]);
+    let top = bench.saved("parent", vec![runs("call", "child", json!({}))]);
+    bench.run(&top, "").await;
+    assert_eq!(bench.db.list_active_runs().expect("active").len(), 2);
+    let mut scheduler = Scheduler::new(Arc::clone(&bench.db));
+    scheduler.max_concurrent_runs = 2;
+    let mut places = 2;
+    assert!(scheduler.refresh_budget(&mut places).expect("places"));
+    assert_eq!(places, 1);
+}
+
+#[tokio::test]
+async fn a_folder_in_use_is_waited_for_but_never_behind_a_question() {
+    let bench = Bench::new();
+    let mut child = bench.flow(
+        "child",
+        vec![script(
+            "work",
+            "sleep 1; echo \"$1\" >> ../../log",
+            "{{input.topic}}",
+        )],
+    );
+    child.defaults = None;
+    bench.save(&child);
+    let top = bench.saved(
+        "parent",
+        vec![runs(
+            "call",
+            "child",
+            json!({"workflowInputs": {"topic": "second"}}),
+        )],
+    );
+    let engine = bench.engine();
+    let inputs = HashMap::from([("topic".to_string(), "first".to_string())]);
+    engine.start_run(&child, "by-hand", &inputs).expect("start");
+    let by_hand = tokio::spawn(async move { engine.execute(child, "by-hand".into()).await });
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Succeeded);
+    by_hand.await.expect("ended");
+    assert_eq!(bench.log(), ["first", "second"]);
+
+    let bench = Bench::new();
+    let mut child = bench.flow("child", vec![approval("ok"), note("work", "x")]);
+    child.defaults = None;
+    bench.save(&child);
+    let top = bench.saved("parent", vec![runs("call", "child", json!({}))]);
+    let engine = bench.engine();
+    engine
+        .start_run(&child, "by-hand", &HashMap::new())
+        .expect("start");
+    engine.execute(child, "by-hand".into()).await;
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    let error = bench.row("top", "call").error.unwrap_or_default();
+    assert!(
+        error.contains("waits for you and keeps its folder"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn limits_of_a_run_cover_the_runs_below_and_count_each_once() {
+    let bench = Bench::new();
+    bench.helper("done");
+    bench.saved("child", vec![ask("ai", json!({}))]);
+    let mut top = bench.flow("parent", vec![runs("call", "child", each("a\nb\nc"))]);
+    top.limits = serde_json::from_value(json!({"maxAgentAttempts": 2})).expect("limits");
+    bench.save(&top);
+    let run = bench.run(&top, "").await;
+    assert_eq!(run.status, RunStatus::Paused);
+    let pause = run.execution.usage_pause.expect("limit reached");
+    assert_eq!((pause.consumed_attempts, pause.limit_attempts), (2, 2));
+    assert_eq!(
+        statuses(&bench.progress("top", "call")),
+        ["succeeded", "succeeded"]
+    );
+    let limits: Vec<_> = bench
+        .children("top")
+        .iter()
+        .map(|r| r.execution.resolved_limits.max_agent_attempts)
+        .collect();
+    assert_eq!(limits, [Some(2), Some(1)]);
+
+    // The month counts what each run used, and nothing for the one above.
+    let month = crate::budget::status(&bench.db, chrono::Utc::now()).expect("status");
+    assert_eq!(month.spent_usd, 4.0);
+
+    // Dollars: 2 for each item, 3 allowed. The third item has to wait.
+    let bench = Bench::new();
+    bench.helper("done");
+    bench.saved("child", vec![ask("ai", json!({}))]);
+    let mut top = bench.flow("parent", vec![runs("call", "child", each("a\nb\nc"))]);
+    top.limits = serde_json::from_value(json!({"spendLimitUsd": 3.0})).expect("limits");
+    bench.save(&top);
+    let run = bench.run(&top, "").await;
+    assert_eq!(run.status, RunStatus::Paused);
+    assert!(run.execution.spend_pause.is_some(), "{:?}", run.execution);
+    assert_eq!(bench.children("top").len(), 2);
+    let left: Vec<_> = bench
+        .children("top")
+        .iter()
+        .map(|r| r.execution.resolved_limits.spend_limit_usd)
+        .collect();
+    assert_eq!(left, [Some(3.0), Some(1.0)]);
+}
+
+#[tokio::test]
+async fn a_restart_in_the_middle_of_a_list_starts_no_item_twice() {
+    let bench = Bench::new();
+    // The second item works until `go` is there.
+    let wait = "echo \"$1\" >> log; test \"$1\" != b || test -e go || sleep 30; echo \"did $1\"";
+    bench.saved("child", vec![script("work", wait, "{{input.topic}}")]);
+    let top = bench.saved(
+        "parent",
+        vec![runs("call", "child", each("a\nb\nc")), note("after", "end")],
+    );
+    bench.start(&top, "").expect("start");
+    let engine = bench.engine();
+    let running = tokio::spawn(async move { engine.execute(top, "top".into()).await });
+    bench
+        .until("the second item works", |b| b.log() == ["a", "b"])
+        .await;
+    // The app is gone: nothing goes on, and nothing is written any more.
+    running.abort();
+    let _ = running.await;
+
+    let bench = Bench {
+        db: Arc::new(SqliteDb::open(&bench.dir.path().join("db.sqlite")).expect("again")),
+        cancel: CancellationRegistry::default(),
+        dir: bench.dir,
+    };
+    let closed = bench.db.close_interrupted_runs().expect("closed");
+    assert_eq!(closed.len(), 2);
+    bench.engine().resume_waiting_parents();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(bench.get("top").status, RunStatus::Failed);
+    assert_eq!(bench.log(), ["a", "b"]);
+    let interrupted = bench.children("top").remove(1).id;
+    assert_eq!(bench.get(&interrupted).status, RunStatus::Failed);
+    // The run below is part of the one above: only that one is recovered.
+    let error = bench
+        .engine()
+        .preview_recovery(&interrupted)
+        .expect_err("below");
+    assert!(error.to_string().contains("Recover that run"), "{error}");
+
+    std::fs::write(bench.dir.path().join("go"), "").expect("go");
+    let engine = bench.engine();
+    let plan = engine.preview_recovery("top").expect("plan");
+    let choices: HashMap<String, RecoveryChoice> = plan
+        .nodes
+        .iter()
+        .map(|node| (node.node_id.clone(), RecoveryChoice::Replay))
+        .collect();
+    engine
+        .recover_run("top", "again", &choices, &plan.fingerprint, "request-1")
+        .expect("recover");
+    let workflow = bench
+        .db
+        .get_run_workflow("again")
+        .expect("read")
+        .expect("one");
+    engine.execute(workflow, "again".into()).await;
+    assert_eq!(bench.get("again").status, RunStatus::Succeeded);
+    // The first item keeps its result; the interrupted one ran again because
+    // the person asked for it.
+    assert_eq!(bench.log(), ["a", "b", "b", "c", "end"]);
+    let progress = bench.progress("again", "call");
+    let reused: Vec<_> = progress.results.iter().map(|r| r.reused).collect();
+    assert_eq!(reused, [true, false, false]);
+    let output: Value = serde_json::from_str(&bench.row("again", "call").stdout).expect("json");
+    assert_eq!(output[0]["output"], "did a");
+    assert_eq!(output[2]["output"], "did c");
+}
+
+#[tokio::test]
+async fn a_run_waiting_below_survives_a_restart_and_goes_on_after_it() {
+    let bench = Bench::new();
+    bench.saved(
+        "child",
+        vec![approval("ok"), note("work", "{{input.topic}}")],
+    );
+    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb"))]);
+    bench.run(&top, "").await;
+    let bench = Bench {
+        db: Arc::new(SqliteDb::open(&bench.dir.path().join("db.sqlite")).expect("again")),
+        cancel: CancellationRegistry::default(),
+        dir: bench.dir,
+    };
+    assert!(bench
+        .db
+        .close_interrupted_runs()
+        .expect("closed")
+        .is_empty());
+    assert_eq!(bench.get("top").status, RunStatus::Paused);
+    let first = bench.children("top").remove(0).id;
+    // Decided, and the app quits before the run above took notice.
+    let flow = bench
+        .db
+        .get_run_workflow(&first)
+        .expect("read")
+        .expect("one");
+    let engine = bench.engine();
+    let next = engine
+        .claim_approval(&first, true, None, None, flow)
+        .expect("ok");
+    assert!(next.is_some());
+    bench.db.close_interrupted_runs().expect("closed");
+    assert_eq!(bench.get(&first).status, RunStatus::Failed);
+    assert_eq!(bench.get("top").status, RunStatus::Paused);
+    bench.engine().resume_waiting_parents();
+    let run = bench.ended("top").await;
+    assert_eq!(run.status, RunStatus::Failed);
+    let error = bench.row("top", "call").error.unwrap_or_default();
+    assert!(error.starts_with("Item 1 of 2 failed:"), "{error}");
+    assert_eq!(bench.children("top").len(), 1);
+}
+
+#[tokio::test]
+async fn a_run_below_an_interrupted_one_no_longer_waits_for_anybody() {
+    let bench = Bench::new();
+    bench.saved("child", vec![approval("ok")]);
+    let top = bench.saved("parent", vec![runs("call", "child", json!({}))]);
+    bench.run(&top, "").await;
+    let child = bench.children("top").remove(0).id;
+    // Another branch still worked when the app went away.
+    bench
+        .db
+        .finish_run("top", RunStatus::Running)
+        .expect("running");
+    bench.db.close_interrupted_runs().expect("closed");
+    assert_eq!(bench.get("top").status, RunStatus::Failed);
+    assert_eq!(bench.get(&child).status, RunStatus::Cancelled);
+}
+
+#[test]
+fn an_item_has_one_run_whatever_happens() {
+    let bench = Bench::new();
+    let child = bench.saved("child", vec![note("work", "x")]);
+    let top = bench.saved("parent", vec![runs("call", "child", json!({}))]);
+    bench.start(&top, "").expect("start");
+    let origin = nested::Origin {
+        parent_run_id: "top".into(),
+        node_id: "call".into(),
+        result_id: 7,
+        index: 0,
+        total: 1,
+        item: None,
+    };
+    let start = |id: &str| {
+        let from = (origin.clone(), Default::default());
+        let options = RunOptions::default();
+        bench
+            .engine()
+            .start_nested(&child, id, &HashMap::new(), &options, from)
+    };
+    start("one").expect("first");
+    assert!(start("two").is_err());
+    assert_eq!(bench.children("top").len(), 1);
+}
+
+#[tokio::test]
+async fn items_use_the_workflow_as_it_was_when_the_run_started() {
+    let bench = Bench::new();
+    bench.saved(
+        "child",
+        vec![approval("ok"), note("work", "old {{input.topic}}")],
+    );
+    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb"))]);
+    bench.run(&top, "").await;
+    bench.saved("child", vec![note("work", "new {{input.topic}}")]);
+    let first = bench.children("top").remove(0).id;
+    bench.decide(&first, true).await;
+    bench
+        .until("the next item", |b| b.children("top").len() == 2)
+        .await;
+    let second = bench.children("top").remove(1).id;
+    bench
+        .until("it waits too", |b| {
+            b.get(&second).status == RunStatus::Paused
+        })
+        .await;
+    bench.decide(&second, true).await;
+    bench.ended("top").await;
+    assert_eq!(bench.log(), ["old a", "old b"]);
+}
+
+#[tokio::test]
+async fn a_dry_run_goes_through_the_other_workflow_and_starts_nothing() {
+    let bench = Bench::new();
+    bench.saved("deep", vec![note("work", "deep")]);
+    bench.saved(
+        "child",
+        vec![
+            approval("ok"),
+            runs("call", "deep", json!({})),
+            note("work", "{{input.topic}}"),
+        ],
+    );
+    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb"))]);
+    let options = RunOptions {
+        dry_run: true,
+        ..RunOptions::default()
+    };
+    let engine = bench.engine();
+    engine
+        .start_run_with_options(&top, "top", &HashMap::new(), &options)
+        .expect("start");
+    engine.execute(top, "top".into()).await;
+    let run = bench.get("top");
+    assert_eq!(run.status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), Vec::<String>::new());
+    let children = bench.children("top");
+    assert_eq!(children.len(), 2);
+    for child in &children {
+        assert_eq!(child.status, RunStatus::Succeeded);
+        assert!(child.execution.options.dry_run);
+        assert_eq!(bench.children(&child.id).len(), 1);
+    }
+    let output = bench.row("top", "call").stdout;
+    assert!(output.contains("Simulated result"), "{output}");
+}
+
+#[tokio::test]
+async fn other_steps_go_on_while_a_run_below_waits_and_such_steps_take_turns() {
+    let bench = Bench::new();
+    bench.saved("asks", vec![approval("ok"), note("work", "asked")]);
+    bench.saved("plain", vec![note("work", "plain")]);
+    let mut top = bench.flow(
+        "parent",
+        vec![
+            runs("one", "asks", json!({})),
+            runs("two", "plain", json!({})),
+            note("side", "side"),
+        ],
+    );
+    // All three start together and lead to the end.
+    for (edge, (from, to)) in top.edges.iter_mut().zip([
+        ("start", "one"),
+        ("start", "two"),
+        ("start", "side"),
+        ("one", "end"),
+    ]) {
+        edge.source = from.into();
+        edge.target = to.into();
+    }
+    for from in ["two", "side"] {
+        let mut edge = top.edges[0].clone();
+        edge.id = format!("x-{from}");
+        edge.source = from.into();
+        edge.target = "end".into();
+        top.edges.push(edge);
+    }
+    bench.save(&top);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Paused);
+    // One workflow at a time: the second one waits for the first.
+    assert_eq!(bench.log(), ["side"]);
+    let children = bench.children("top");
+    assert_eq!(children.len(), 1);
+    bench.decide(&children[0].id, true).await;
+    assert_eq!(bench.ended("top").await.status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["side", "asked", "plain"]);
+}
+
+#[tokio::test]
+async fn a_repeated_step_runs_its_list_again_and_a_failure_follows_its_route() {
+    let bench = Bench::new();
+    bench.saved("child", vec![note("work", "{{input.topic}}")]);
+    let mut call = each("a\nb");
+    call["maxVisits"] = json!(2);
+    let check = json!({"id": "more", "type": "condition", "config": {"maxVisits": 2,
+        "condition": {"logic": "and", "clauses": [{"left": "node.count.output", "op": "contains", "right": "2"}]}}});
+    let count = json!({"id": "count", "type": "command", "config": {"maxVisits": 2, "executable": "sh",
+        "args": ["-c", "echo x >> count; wc -l < count"]}});
+    let mut top = bench.flow("parent", vec![runs("call", "child", call), count, check]);
+    top.edges[3].label = Some("true".into());
+    let mut back = top.edges[3].clone();
+    back.id = "back".into();
+    back.target = "call".into();
+    back.label = Some("false".into());
+    top.edges.push(back);
+    bench.save(&top);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["a", "b", "a", "b"]);
+    assert_eq!(bench.children("top").len(), 4);
+
+    let bench = Bench::new();
+    bench.saved("child", vec![script("work", "exit 4", "")]);
+    let mut top = bench.flow(
+        "parent",
+        vec![runs("call", "child", json!({})), note("fix", "fixing")],
+    );
+    top.edges[1].label = Some("failure".into());
+    bench.save(&top);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["fixing"]);
+    let error = bench.row("top", "call").error.unwrap_or_default();
+    assert!(error.starts_with("'CHILD' did not succeed:"), "{error}");
+}
+
+fn schedule(workflow: &str, approved: Vec<RiskCategory>) -> Schedule {
+    Schedule {
+        id: "s".into(),
+        name: "Nightly".into(),
+        workflow_id: workflow.into(),
+        inputs: HashMap::new(),
+        kind: ScheduleKind::Interval { every_secs: 3600 },
+        timezone: "utc".into(),
+        enabled: true,
+        trusted: true,
+        approved_risks: approved,
+        missed_policy: MissedPolicy::Skip,
+        last_run_at: None,
+        next_run_at: None,
+        last_status: None,
+        deferred_slot: None,
+    }
+}
+
+struct Refuses;
+impl RunStarter for Refuses {
+    fn start_workflow_run(&self, _: &str, _: &HashMap<String, String>) -> Result<String, String> {
+        panic!("nothing may start");
+    }
+}
+
+#[tokio::test]
+async fn an_approved_automation_never_does_more_through_a_workflow_below() {
+    let bench = Bench::new();
+    bench.saved(
+        "deep",
+        vec![json!({"id": "x", "type": "git", "config": {"gitOp": {"op": "status"}}})],
+    );
+    bench.saved("child", vec![runs("call", "deep", json!({}))]);
+    let top = bench.saved("parent", vec![runs("call", "child", json!({}))]);
+    let now = chrono::Utc::now();
+    // Reading only: nothing to approve.
+    let reading = Schedule {
+        trusted: false,
+        ..schedule("parent", Vec::new())
+    };
+    save_schedule(&bench.db, &reading, now).expect("reading");
+
+    // Two levels down, a step now writes files.
+    bench.saved("deep", vec![note("x", "wrote")]);
+    let error = save_schedule(&bench.db, &reading, now).expect_err("needs trust");
+    assert!(error.contains("Modify local files"), "{error}");
+    let error = save_schedule(&bench.db, &schedule("parent", Vec::new()), now).expect_err("shown");
+    assert!(error.contains("review it and save it again"), "{error}");
+    let mut approved = schedule("parent", vec![RiskCategory::LocalWrite]);
+    approved = save_schedule(&bench.db, &approved, now).expect("approved");
+    let inputs = schedule_inputs(&bench.db, &approved, false).expect("may run");
+
+    // Later the workflow below also pushes. The schedule stops, and says why.
+    bench.saved(
+        "deep",
+        vec![json!({"id": "x", "type": "command", "config": {"executable": "git", "args": ["push"]}})],
+    );
+    assert!(schedule_inputs(&bench.db, &approved, true).is_err());
+    let error = bench
+        .engine()
+        .start_run(&top, "top", &inputs)
+        .expect_err("pinned");
+    assert!(error.to_string().contains("Push / create"), "{error}");
+    approved.next_run_at = Some(now - chrono::Duration::seconds(1));
+    bench.db.upsert_schedule(&approved).expect("due");
+    let starter: Arc<dyn RunStarter> = Arc::new(Refuses);
+    Scheduler::new(Arc::clone(&bench.db))
+        .tick_once(&starter, now)
+        .await;
+    let status = bench
+        .db
+        .get_schedule("s")
+        .expect("read")
+        .expect("one")
+        .last_status;
+    let status = status.unwrap_or_default();
+    assert!(
+        status.starts_with("blocked: The workflows its steps run"),
+        "{status}"
+    );
+    assert_eq!(
+        bench.db.list_notifications(10, false).expect("inbox").len(),
+        1
+    );
+
+    let watcher = |approved_risks| Watcher {
+        approved_risks,
+        id: "w".into(),
+        name: "Watch".into(),
+        workflow_id: "parent".into(),
+        inputs: HashMap::new(),
+        kind: WatcherKind::FolderChanged,
+        repo_dir: bench.dir.path().to_string_lossy().into_owned(),
+        pr_number: None,
+        branch: None,
+        label: None,
+        pattern: None,
+        enabled: true,
+        check_interval_secs: 60,
+        last_head_sha: None,
+        last_checked_at: None,
+        last_result: None,
+    };
+    let old = vec![RiskCategory::LocalWrite];
+    let error = validate_watcher_workflow(&bench.db, &watcher(old)).expect_err("widened");
+    assert!(error.contains("Push / create"), "{error}");
+    let both = vec![RiskCategory::LocalWrite, RiskCategory::RemoteWrite];
+    if let Err(error) = validate_watcher_workflow(&bench.db, &watcher(both)) {
+        assert!(!error.contains("Push / create"), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn deleting_keeps_what_an_open_run_needs_and_a_family_together() {
+    let bench = Bench::new();
+    bench.saved("deep", vec![approval("ok")]);
+    bench.saved("child", vec![runs("call", "deep", json!({}))]);
+    let top = bench.saved("parent", vec![runs("call", "child", json!({}))]);
+    bench.run(&top, "").await;
+    let error = bench.db.delete_workflow("deep").expect_err("needed");
+    assert!(error.to_string().contains("cancel"), "{error}");
+    let child = bench.children("top").remove(0).id;
+    bench.db.clear_finished_runs().expect("clear");
+    assert_eq!(bench.db.list_all_runs().expect("runs").len(), 3);
+    bench.engine().cancel_run("top").expect("cancel");
+    let error = bench.db.delete_run(&child).expect_err("part of a run");
+    assert!(error.to_string().contains("Delete that run"), "{error}");
+    assert!(bench.db.delete_run("top").expect("delete"));
+    assert!(bench.db.list_all_runs().expect("runs").is_empty());
+    assert!(bench.db.delete_workflow("deep").expect("delete"));
+}
+
+#[test]
+fn an_unknown_step_is_named_and_refused() {
+    let bench = Bench::new();
+    let known = bench
+        .flow("a", vec![note("x", "y")])
+        .to_json()
+        .expect("json");
+    let error = Workflow::from_json(&known.replace("\"command\"", "\"teleport\""))
+        .expect_err("unknown")
+        .to_string();
+    assert!(error.contains("'teleport'"), "{error}");
+    assert!(error.contains("Update Orchevia"), "{error}");
+}
+
+/// One file for both sides: `src/lib/nested.test.ts` reads it too.
+#[test]
+fn lists_and_checks_match_the_ui() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../src/test/nested-parity.json")).expect("json");
+    for case in fixture["lists"].as_array().expect("lists") {
+        let text = case["text"].as_str().expect("text");
+        let text = match case["repeat"].as_u64() {
+            Some(times) => text.repeat(times as usize),
+            None => text.to_string(),
+        };
+        let found = match nested::list_items(&text) {
+            Ok(items) => json!({ "items": items }),
+            Err(error) => json!({ "error": error }),
+        };
+        let mut expected = json!({});
+        for key in ["items", "error"] {
+            if let Some(value) = case.get(key) {
+                expected[key] = value.clone();
+            }
+        }
+        assert_eq!(found, expected, "{text}");
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for case in fixture["checks"].as_array().expect("checks") {
+        let parse = |value: &Value| -> Workflow {
+            serde_json::from_value(value.clone()).expect("workflow")
+        };
+        let others: BTreeMap<String, Workflow> = case["others"]
+            .as_array()
+            .expect("others")
+            .iter()
+            .map(|value| {
+                let workflow = parse(value);
+                (workflow.id.clone(), workflow)
+            })
+            .collect();
+        let (_, issues) = nested::check(&parse(&case["workflow"]), &|id| others.get(id).cloned());
+        let found: Vec<Value> = issues
+            .iter()
+            .map(|i| json!({"code": i.code, "message": i.message, "nodeId": i.node_id}))
+            .collect();
+        assert_eq!(json!(found), case["issues"], "{}", case["name"]);
+        seen.extend(issues.into_iter().map(|issue| issue.code));
+    }
+    let codes: std::collections::BTreeSet<String> =
+        nested::CODES.iter().map(|code| code.to_string()).collect();
+    assert_eq!(seen, codes, "every code needs a case");
+    assert_eq!(fixture["codes"], json!(nested::CODES));
+}

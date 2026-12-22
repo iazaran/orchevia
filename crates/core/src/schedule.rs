@@ -38,6 +38,10 @@ pub struct Schedule {
     /// User opt-in for write-capable workflows (see trust.rs).
     #[serde(default)]
     pub trusted: bool,
+    /// What the person was shown and approved; the workflows run by its steps
+    /// may do no more than this (see `trust::may_run_nested`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approved_risks: Vec<crate::trust::RiskCategory>,
     #[serde(default)]
     pub missed_policy: MissedPolicy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1036,6 +1040,7 @@ mod tests {
     fn one_time_fires_once_then_retires() {
         let at = utc(2026, 3, 4, 10, 0);
         let schedule = Schedule {
+            approved_risks: Vec::new(),
             id: "s".into(),
             name: "S".into(),
             workflow_id: "w".into(),
@@ -1070,6 +1075,7 @@ mod tests {
     fn completed_one_time_schedule_never_refires() {
         let now = utc(2026, 3, 4, 10, 0);
         let schedule = Schedule {
+            approved_risks: Vec::new(),
             id: "once".into(),
             name: "Once".into(),
             workflow_id: "wf".into(),
@@ -1093,6 +1099,7 @@ mod tests {
     #[test]
     fn stale_interval_skips_without_storm() {
         let schedule = Schedule {
+            approved_risks: Vec::new(),
             id: "s".into(),
             name: "S".into(),
             workflow_id: "w".into(),
@@ -1115,6 +1122,7 @@ mod tests {
     #[test]
     fn disabled_never_fires() {
         let schedule = Schedule {
+            approved_risks: Vec::new(),
             id: "s".into(),
             name: "S".into(),
             workflow_id: "w".into(),
@@ -1138,6 +1146,7 @@ mod tests {
     #[test]
     fn validation_bounds_intervals_and_cron() {
         let mut schedule = Schedule {
+            approved_risks: Vec::new(),
             id: "s".into(),
             name: "S".into(),
             workflow_id: "w".into(),
@@ -1346,6 +1355,7 @@ mod tests {
 
     fn interval(every_secs: u64, next_run_at: Option<DateTime<Utc>>) -> Schedule {
         Schedule {
+            approved_risks: Vec::new(),
             id: "s".into(),
             name: "Review PRs".into(),
             workflow_id: "w".into(),
@@ -1529,6 +1539,10 @@ pub struct Watcher {
     pub pattern: Option<String>,
     #[serde(default)]
     pub enabled: bool,
+    /// What the person was shown and approved; the workflows run by its steps
+    /// may do no more than this (see `trust::may_run_nested`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approved_risks: Vec<crate::trust::RiskCategory>,
     /// Poll interval, at least [`WatcherKind::min_interval_secs`].
     #[serde(default = "default_check_interval")]
     pub check_interval_secs: u64,

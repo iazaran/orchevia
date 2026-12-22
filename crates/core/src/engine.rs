@@ -239,8 +239,11 @@ enum TaskOutcome {
     /// Required work did not complete; stop without releasing failure edges.
     Incomplete,
     /// An AI step asked the person questions (v0.5.3). Its visit goes on once
-    /// they answer; until then it neither finishes nor runs again.
+    /// they answer; until then it neither finishes nor runs again. Also a step
+    /// whose own run waits for the person (v1.3.0).
     Asking,
+    /// A step that runs a workflow for each item goes on with the next one.
+    NextItem,
 }
 
 /// Terminal row statuses: they complete a node visit. `retrying` and `paused`
@@ -545,6 +548,11 @@ impl Engine {
                 "Only failed runs can be recovered.".into(),
             ));
         }
+        if run.execution.nested.is_some() {
+            return Err(EngineError::Validation(
+                "A step of another run started this one. Recover that run: it keeps the items that succeeded.".into(),
+            ));
+        }
         let workflow = self.db.get_run_snapshot(run_id)?.ok_or_else(|| {
             EngineError::Validation(
                 "Original run snapshot is unavailable; this legacy run cannot be recovered.".into(),
@@ -667,6 +675,8 @@ impl Engine {
             consumed_agent_attempts: 0,
             usage_pause: None,
             questions_pause: None,
+            nested: None,
+            child_pause: None,
             // A new run: its own cutoff and rounds. Unhandled feedback of
             // the failed run is carried over as pending. A reused publishing
             // step stands for what the failed run already published, so a
@@ -854,6 +864,25 @@ impl Engine {
         Ok(Some(workflow))
     }
 
+    /// Take back a run that waited for one it started (`nested.rs`), with an
+    /// engine to execute it; `None` when an update installs or it is taken.
+    pub(crate) fn claim_released_parent(
+        &self,
+        run_id: &str,
+    ) -> Result<Option<(Engine, Workflow)>, EngineError> {
+        let workflow = self
+            .db
+            .get_run_workflow(run_id)?
+            .ok_or_else(|| EngineError::UnknownRun(run_id.into()))?;
+        let mut flags = self.cancel.flags();
+        if self.cancel.admit().is_err() || !self.db.claim_released_parent(run_id)? {
+            return Ok(None);
+        }
+        flags.insert(run_id.into(), Arc::new(AtomicBool::new(false)));
+        let engine = Engine::new(Arc::clone(&self.db), self.cancel.clone());
+        Ok(Some((engine, workflow)))
+    }
+
     /// Answer and, when that resumes the run, execute it to its next stop.
     pub async fn answer_questions(
         &self,
@@ -894,14 +923,25 @@ impl Engine {
         }
     }
 
+    pub(crate) fn db(&self) -> &SqliteDb {
+        &self.db
+    }
+
     pub fn cancel_run(&self, run_id: &str) -> Result<bool, EngineError> {
         // Use the same lifecycle lock as finalization and pause continuation.
-        let flags = self.cancel.flags();
-        let paused = self.db.cancel_paused_run(run_id)?;
-        let active = flags.get(run_id).is_some_and(|flag| {
-            flag.store(true, Ordering::SeqCst);
-            true
-        });
+        let (paused, active) = {
+            let flags = self.cancel.flags();
+            let paused = self.db.cancel_paused_run(run_id)?;
+            let active = flags.get(run_id).is_some_and(|flag| {
+                flag.store(true, Ordering::SeqCst);
+                true
+            });
+            (paused, active)
+        };
+        if paused {
+            self.end_nested(run_id)?;
+            self.resume_waiting_parents();
+        }
         Ok(active || paused)
     }
 
@@ -1068,6 +1108,29 @@ impl Engine {
         inputs: &HashMap<String, String>,
         options: &RunOptions,
     ) -> Result<(), EngineError> {
+        self.start(workflow, run_id, inputs, options, None)
+    }
+
+    /// Start a run for a step of another one, within the limits it has left.
+    pub(crate) fn start_nested(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        options: &RunOptions,
+        from: (crate::nested::Origin, run_controls::ResolvedLimits),
+    ) -> Result<(), EngineError> {
+        self.start(workflow, run_id, inputs, options, Some(from))
+    }
+
+    fn start(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        options: &RunOptions,
+        from: Option<(crate::nested::Origin, run_controls::ResolvedLimits)>,
+    ) -> Result<(), EngineError> {
         options
             .validate(workflow)
             .map_err(EngineError::Validation)?;
@@ -1075,6 +1138,14 @@ impl Engine {
             Self::resolve_run_inputs(workflow.inputs.iter(), inputs, options.dry_run);
         let mut issues = validate_workflow(workflow);
         issues.extend(input_issues);
+        // The workflows its steps run, checked and kept as they are now. A
+        // run started by a step uses those its first run kept.
+        let mut below = crate::nested::Tree::new();
+        if from.is_none() {
+            let (tree, nested_issues) = crate::nested::check_saved(&self.db, workflow);
+            issues.extend(nested_issues);
+            below = tree;
+        }
         let motif = crate::motif::enabled(workflow);
         if motif {
             crate::motif::validate(workflow, &merged).map_err(EngineError::Validation)?;
@@ -1223,6 +1294,14 @@ impl Engine {
                 .collect();
             return Err(EngineError::Validation(msgs.join("; ")));
         }
+        if !options.dry_run {
+            let missing = crate::nested::unavailable(&self.db, &below)?;
+            if !missing.is_empty() {
+                return Err(EngineError::Validation(missing.join("; ")));
+            }
+            crate::scheduler::check_nested_approval(&self.db, inputs, &below)
+                .map_err(EngineError::Validation)?;
+        }
         let workspace = if options.dry_run {
             None
         } else {
@@ -1248,22 +1327,41 @@ impl Engine {
             )
             .map_err(EngineError::Validation)?
         };
-        self.db.create_run_with_execution(
+        // Core start path resolves saved workflow limits with the
+        // per-run overrides for manual, scheduled and watcher runs
+        // alike; UI-only resolution would leave those paths raw.
+        let (nested, resolved_limits) = match from {
+            Some((origin, limits)) => (Some(origin), limits),
+            None => (
+                None,
+                run_controls::resolve_limits(workflow.limits.as_ref(), options),
+            ),
+        };
+        self.db.create_run_with_nested(
             run_id,
             workflow,
             &merged,
             &RunExecution {
                 options: options.clone(),
-                // Core start path resolves saved workflow limits with the
-                // per-run overrides for manual, scheduled and watcher runs
-                // alike; UI-only resolution would leave those paths raw.
-                resolved_limits: run_controls::resolve_limits(workflow.limits.as_ref(), options),
+                resolved_limits,
                 workspace,
                 memory,
+                nested,
                 ..RunExecution::default()
             },
+            &below,
         )?;
         Ok(())
+    }
+
+    /// [`Self::execute`] for a run that a step started. The boxed type lets a
+    /// run contain the execution of another one.
+    pub(crate) fn execute_nested(
+        &self,
+        workflow: Workflow,
+        run_id: String,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(self.execute(workflow, run_id))
     }
 
     /// Execute (or resume) a run to a terminal state. Durable + cancellable.
@@ -1274,13 +1372,13 @@ impl Engine {
         let flag = self.cancel.flag_for(&run_id);
         // Until this run ends or waits for a person.
         let awake = crate::awake::running();
-        let simulated = self
-            .db
-            .get_run(&run_id)
-            .ok()
-            .flatten()
-            .map(|r| r.execution.options.dry_run)
-            .unwrap_or(true);
+        let run = self.db.get_run(&run_id).ok().flatten();
+        let nested = run.as_ref().is_some_and(|r| r.execution.nested.is_some());
+        let simulated = run.map(|r| r.execution.options.dry_run).unwrap_or(true);
+        // It no longer waits: neither does the run that started it.
+        if nested {
+            self.resume_waiting_parents();
+        }
         let result = loop {
             let result = self.execute_inner(&workflow, &run_id, &flag).await;
             // Publishing a pause, removing this execution's flag, and cancellation
@@ -1361,13 +1459,22 @@ impl Engine {
             }
             break result;
         };
+        if matches!(result, Ok(RunOutcome::Finished(_)) | Err(_)) {
+            if let Err(e) = self.end_nested(&run_id) {
+                eprintln!("[orchevia] could not end what run {run_id} started: {e}");
+            }
+            if nested {
+                self.resume_waiting_parents();
+            }
+        }
         drop(awake);
         if !simulated {
             crate::budget::check(&self.db, chrono::Utc::now());
         }
         match result {
             Ok(RunOutcome::Finished(status)) => {
-                if !simulated {
+                // The run that started it tells how it all ended.
+                if !simulated && !nested {
                     self.emit_terminal(&workflow, &run_id, &workflow_name, scheduled, status);
                 }
             }
@@ -1378,7 +1485,12 @@ impl Engine {
                 | RunOutcome::FeedbackPaused(_)
                 | RunOutcome::QuestionsPaused { .. }),
             ) => {
-                if !simulated {
+                // Waiting for a run it started: that one told the person.
+                let told = matches!(outcome, RunOutcome::QuestionsPaused { .. })
+                    && self.db.get_run(&run_id).ok().flatten().is_some_and(|r| {
+                        r.execution.child_pause.is_some() && r.execution.questions_pause.is_none()
+                    });
+                if !simulated && !told {
                     use crate::notify::PauseReason;
                     let reason = match outcome {
                         RunOutcome::SpendPaused(_) => PauseReason::SpendLimit,
@@ -1398,7 +1510,7 @@ impl Engine {
                 }
             }
             Err(_) => {
-                if !simulated {
+                if !simulated && !nested {
                     crate::notify::emit_event(
                         &self.db,
                         &crate::notify::NotifyEvent::WorkflowFailed {
@@ -1566,8 +1678,9 @@ impl Engine {
             }
         }
 
-        // Steps whose latest row asked a question wait for the answers.
-        state.asking = crate::questions::open_questions(&rows);
+        // Steps whose latest row asked a question wait for the answers, and
+        // steps whose own run waits for the person wait with it.
+        state.asking = self.waiting_steps(workflow, run_id, &rows)?;
         let mut seen_rows = rows.iter().map(|r| r.id).max().unwrap_or(0);
 
         // Validation deliberately permits unreachable nodes as warnings.
@@ -1587,6 +1700,7 @@ impl Engine {
             }
         }
 
+        let nested_ai = crate::nested::steps_with_ai(&self.db, workflow, run_id)?;
         let mut in_flight: HashSet<String> = HashSet::new();
         let mut set: JoinSet<(String, TaskOutcome)> = JoinSet::new();
         let mut fail_fast: Option<FailFast> = None;
@@ -1599,7 +1713,7 @@ impl Engine {
             // ready again on the next tick.
             if !state.asking.is_empty() {
                 let rows = self.db.list_node_results(run_id)?;
-                state.asking = crate::questions::open_questions(&rows);
+                state.asking = self.waiting_steps(workflow, run_id, &rows)?;
                 seen_rows = rows.iter().map(|r| r.id).max().unwrap_or(seen_rows);
             }
             // Ready nodes in definition order (deterministic scheduling).
@@ -1620,8 +1734,11 @@ impl Engine {
             ready.sort_by_key(|id| graph.def_order.get(id).copied().unwrap_or(usize::MAX));
 
             let tick_rows = self.db.list_node_results(run_id)?;
-            let spend =
+            let mut spend =
                 run_controls::reported_spend(workflow, &tick_rows, run.execution.options.dry_run);
+            // The runs its steps started count for this run's limits too.
+            let nested = crate::nested::Tick::read(&self.db, workflow, run_id, &tick_rows)?;
+            spend.reported_usd += nested.spent_usd;
             // A recovered run's reuse and skip choices stop applying to a step
             // once a feedback correction reruns it.
             let superseded = run_controls::corrected_steps(&tick_rows);
@@ -1642,6 +1759,7 @@ impl Engine {
                 let executable_work = ready.iter().any(|id| {
                     graph.nodes.get(id).is_some_and(|n| {
                         run_controls::effectful(n.kind)
+                            && !nested.collecting.contains(id)
                             && !matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -1654,6 +1772,7 @@ impl Engine {
                 ready.retain(|id| {
                     graph.nodes.get(id).is_some_and(|n| {
                         !run_controls::effectful(n.kind)
+                            || nested.collecting.contains(id)
                             || matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -1673,13 +1792,15 @@ impl Engine {
             let dry = run.execution.options.dry_run;
             if !dry {
                 let rows = self.db.list_node_results(run_id)?;
-                let consumed = run_controls::count_agent_attempts(workflow, &rows);
+                let consumed =
+                    run_controls::count_agent_attempts(workflow, &rows) + nested.attempts;
                 // Reconcile reservations that never spawned too. The
                 // persisted counter may have changed since this run snapshot.
                 let _ = self.db.record_consumed_attempts(run_id, consumed);
                 let is_agent_dispatch = |id: &String| {
                     graph.nodes.get(id).is_some_and(|n| {
-                        n.kind == NodeKind::Agent
+                        (n.kind == NodeKind::Agent
+                            || (nested_ai.contains(id) && !nested.collecting.contains(id)))
                             && !matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -1869,6 +1990,24 @@ impl Engine {
                     if kind == Some(NodeKind::Approval) {
                         continue; // waits for the drain above
                     }
+                    // Steps that run workflows take turns. With an attempt
+                    // limit AI steps wait for them as well, and they for AI
+                    // steps: both would count on the same attempts.
+                    let busy = |other: NodeKind| {
+                        in_flight.iter().chain(&nested.held).any(|step| {
+                            step != id && graph.nodes.get(step).is_some_and(|n| n.kind == other)
+                        })
+                    };
+                    let limited = usage_max.is_some() && !dry;
+                    if match kind {
+                        Some(NodeKind::Workflow) => {
+                            busy(NodeKind::Workflow) || (limited && busy(NodeKind::Agent))
+                        }
+                        Some(NodeKind::Agent) => limited && busy(NodeKind::Workflow),
+                        _ => false,
+                    } {
+                        continue;
+                    }
                     if kind == Some(NodeKind::Agent)
                         && !dry
                         && !matches!(
@@ -1877,7 +2016,9 @@ impl Engine {
                         )
                         && usage_max.is_some_and(|max| {
                             let rows = self.db.list_node_results(run_id).unwrap_or_default();
-                            run_controls::count_agent_attempts(workflow, &rows) + usage_reserved
+                            run_controls::count_agent_attempts(workflow, &rows)
+                                + nested.attempts
+                                + usage_reserved
                                 >= max
                         })
                     {
@@ -1922,6 +2063,7 @@ impl Engine {
                     let workspace_dir = task_workspace(&self.db, workflow, &node, &run.execution);
                     let final_step = final_steps.contains(&node.id);
                     let owned = TaskInput {
+                        cancel: self.cancel.clone(),
                         motif,
                         session_locks: Arc::clone(&session_locks),
                         final_step,
@@ -2031,7 +2173,12 @@ impl Engine {
                         Ok(completed) => break completed,
                         Err(_)
                             if flag.load(Ordering::SeqCst)
-                                || self.db.last_result_id(run_id)? > seen_rows =>
+                                || self.db.last_result_id(run_id)? > seen_rows
+                                || nested.held
+                                    != crate::nested::Tick::read(
+                                        &self.db, workflow, run_id, &tick_rows,
+                                    )?
+                                    .held =>
                         {
                             continue 'schedule;
                         }
@@ -2055,7 +2202,10 @@ impl Engine {
             // tick-top gate pauses the run once siblings drain. This is
             // never a success marker: reviews, publishes and approvals
             // downstream cannot treat it as completed work.
-            if matches!(task_outcome, TaskOutcome::UsageExhausted) {
+            if matches!(
+                task_outcome,
+                TaskOutcome::UsageExhausted | TaskOutcome::NextItem
+            ) {
                 continue;
             }
             if matches!(task_outcome, TaskOutcome::Asking) {
@@ -2079,6 +2229,7 @@ impl Engine {
                 TaskOutcome::UsageExhausted => continue,
                 TaskOutcome::Incomplete => continue,
                 TaskOutcome::Asking => continue,
+                TaskOutcome::NextItem => continue,
             };
             // Record the visit for real executions (tasks already wrote rows).
             if outcome == NodeOutcome::Succeeded || outcome == NodeOutcome::Failed {
@@ -3079,6 +3230,7 @@ impl Engine {
                 .unwrap_or_else(|| "(no result yet)".into())
         };
         let task = TaskInput {
+            cancel: self.cancel.clone(),
             motif: crate::motif::enabled(workflow),
             session_locks: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             // A feedback check answers a question; it is not the run's result.
@@ -3185,7 +3337,8 @@ impl Engine {
                 })
             }
             TaskOutcome::UsageExhausted => {
-                let consumed = run_controls::count_agent_attempts(workflow, &rows);
+                let consumed = run_controls::count_agent_attempts(workflow, &rows)
+                    + crate::nested::Tick::read(&self.db, workflow, run_id, &rows)?.attempts;
                 return Ok(CheckResult::Stopped {
                     pending_again: FeedbackStep::UsagePaused {
                         consumed,
@@ -3295,7 +3448,23 @@ impl Engine {
         )? {
             return Err(EngineError::NotPaused(run_id.to_string()));
         }
+        if !approved {
+            self.end_nested(run_id)?;
+            self.resume_waiting_parents();
+        }
         Ok(approved.then_some(workflow))
+    }
+
+    /// Steps that wait for the person: for answers, or in a run they started.
+    fn waiting_steps(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        rows: &[StoredNodeResult],
+    ) -> Result<HashSet<String>, EngineError> {
+        let mut steps = crate::questions::open_questions(rows);
+        steps.extend(crate::nested::Tick::read(&self.db, workflow, run_id, rows)?.held);
+        Ok(steps)
     }
 }
 
@@ -3327,7 +3496,8 @@ enum RunOutcome {
     },
     /// Feedback needs the person before a checkpoint.
     FeedbackPaused(String),
-    /// Nothing else can run while AI steps wait for answers (v0.5.3).
+    /// Nothing else can run while AI steps wait for answers (v0.5.3), or
+    /// steps for a run they started that waits for the person (v1.3.0).
     /// `seen` is the newest result row the scheduler read: answers recorded
     /// after it are new and keep the run going.
     QuestionsPaused {
@@ -3345,6 +3515,7 @@ static WORKSPACE_STARTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Owned inputs for a spawned node task.
 struct TaskInput {
+    cancel: CancellationRegistry,
     motif: bool,
     session_locks: SessionLocks,
     execution: RunExecution,
@@ -3682,7 +3853,12 @@ async fn execute_node_task(
                 return execute_reused_task(&db, &task);
             }
         }
-        if task.execution.options.dry_run {
+        // Without a result of its own, a step that runs a workflow goes
+        // through it, as a dry run too.
+        if task.execution.options.dry_run
+            && (task.node.kind != NodeKind::Workflow
+                || task.execution.options.fixtures.contains_key(&node_id))
+        {
             return execute_fixture_task(&db, &task, &flag).await;
         }
     }
@@ -3713,6 +3889,7 @@ async fn execute_node_task(
         NodeKind::GitHub => execute_github_task(&db, &task, &node_id, &flag).await,
         NodeKind::Ticket => execute_ticket_task(&db, &task, &node_id, &flag).await,
         NodeKind::Mcp => execute_mcp_task(&db, &task, &node_id, &flag).await,
+        NodeKind::Workflow => execute_workflow_task(&db, &task, &flag).await,
         NodeKind::Command => {
             let invocation = build_vars(
                 &db,
@@ -3775,6 +3952,51 @@ async fn execute_node_task(
             .await
         }
         NodeKind::Agent => execute_agent_task(&db, &task, &node_id, &flag).await,
+    }
+}
+
+/// Run another workflow (`nested.rs`), up to the end of its current item.
+async fn execute_workflow_task(
+    db: &Arc<SqliteDb>,
+    task: &TaskInput,
+    flag: &Arc<AtomicBool>,
+) -> TaskOutcome {
+    use crate::nested::{run_step, Step, StepOutcome};
+    let engine = Engine::new(Arc::clone(db), task.cancel.clone());
+    let outcome = match build_vars(
+        db,
+        &task.workflow_id,
+        &task.workflow_name,
+        &task.run_id,
+        &task.inputs,
+    ) {
+        Ok(vars) => {
+            let step = Step {
+                run_id: &task.run_id,
+                node: &task.node,
+                execution: &task.execution,
+                vars,
+            };
+            run_step(&engine, step, flag).await
+        }
+        Err(error) => Err(error),
+    };
+    match outcome {
+        Ok(StepOutcome::Next) => TaskOutcome::NextItem,
+        Ok(StepOutcome::Waiting) => TaskOutcome::Asking,
+        Ok(StepOutcome::Succeeded) => TaskOutcome::Succeeded,
+        Ok(StepOutcome::Failed) => TaskOutcome::Failed,
+        Ok(StepOutcome::Cancelled) => TaskOutcome::Cancelled,
+        Err(error) => {
+            let _ = db.record_node_result(NewNodeResult::simple(
+                &task.run_id,
+                &task.node.id,
+                "failed",
+                None,
+                Some(&error.to_string()),
+            ));
+            TaskOutcome::Failed
+        }
     }
 }
 
@@ -7339,7 +7561,7 @@ fn stamp_agent_meta(metadata: &mut serde_json::Value, profile: Option<&AgentProf
 }
 
 /// Check an executable name/path (exec bit included) without spawning it.
-fn is_executable_available(exe: &str) -> bool {
+pub(crate) fn is_executable_available(exe: &str) -> bool {
     crate::tools::find_executable(exe).is_some()
 }
 
@@ -7536,6 +7758,7 @@ mod tests {
 
     fn task_with_defaults(node: Node, defaults: Option<WorkflowDefaults>) -> TaskInput {
         TaskInput {
+            cancel: CancellationRegistry::default(),
             motif: false,
             execution: RunExecution::default(),
             session_locks: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
@@ -12915,6 +13138,7 @@ mod integration_tests {
         use crate::schedule::{MissedPolicy, Schedule, ScheduleKind};
         let now = chrono::Utc::now();
         let schedule = Schedule {
+            approved_risks: Vec::new(),
             id: "hourly".into(),
             name: "Changes".into(),
             workflow_id: wf.id.clone(),

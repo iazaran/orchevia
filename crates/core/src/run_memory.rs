@@ -411,6 +411,7 @@ fn kind_label(kind: NodeKind) -> &'static str {
         NodeKind::GitHub => "GitHub",
         NodeKind::Ticket => "ticket",
         NodeKind::Mcp => "MCP tool",
+        NodeKind::Workflow => "workflow",
         NodeKind::Start => "start",
         NodeKind::End => "end",
     }

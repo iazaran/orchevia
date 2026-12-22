@@ -24,6 +24,7 @@ pub mod login_start;
 pub mod mcp;
 pub mod memory;
 mod motif;
+pub mod nested;
 pub mod notify;
 pub mod outputs;
 pub mod permissions;

@@ -62,6 +62,7 @@ impl Bench {
         db.upsert_workflow(&workflow_reading(input))
             .expect("workflow");
         let mut watcher = Watcher {
+            approved_risks: Vec::new(),
             id: "w".into(),
             name: "Watch".into(),
             workflow_id: "wf".into(),

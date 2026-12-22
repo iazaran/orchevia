@@ -6,6 +6,7 @@
 //! opt-in. Imported/created schedules start disabled regardless.
 
 use crate::agents::AgentProfile;
+use crate::nested::Tree;
 use crate::workflow::{NodeKind, Workflow};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -49,7 +50,12 @@ pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
     let mut risks = BTreeSet::from([RiskCategory::ReadOnly]);
     for node in &workflow.nodes {
         match node.kind {
-            NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Approval => {}
+            // What the other workflow does counts with it: `nested_risks`.
+            NodeKind::Start
+            | NodeKind::End
+            | NodeKind::Condition
+            | NodeKind::Approval
+            | NodeKind::Workflow => {}
             NodeKind::Command => {
                 risks.insert(RiskCategory::LocalWrite);
                 if node.config.executable.as_deref() == Some("git")
@@ -144,15 +150,48 @@ pub fn workflow_risks_with_profiles(
     risks
 }
 
+/// What the workflows below one can do, apart from reading (v1.3.0).
+pub fn nested_risks(below: &Tree, profiles: &[AgentProfile]) -> BTreeSet<RiskCategory> {
+    below
+        .values()
+        .flat_map(|workflow| workflow_risks_with_profiles(workflow, profiles))
+        .filter(|risk| *risk != RiskCategory::ReadOnly)
+        .collect()
+}
+
+/// A person approves an automation with what its workflow does and what the
+/// workflows below it do. Those can change later in their own editor, where
+/// nothing shows that an automation uses them: anything they can do now that
+/// was not approved then stops the automation until it is reviewed.
+pub fn may_run_nested(
+    below: &Tree,
+    profiles: &[AgentProfile],
+    approved: &[RiskCategory],
+) -> Result<(), String> {
+    let mut added = nested_risks(below, profiles);
+    added.retain(|risk| !approved.contains(risk));
+    if added.is_empty() {
+        return Ok(());
+    }
+    let labels: Vec<&str> = added.into_iter().map(RiskCategory::label).collect();
+    Err(format!(
+        "The workflows its steps run can now also do this: {}. Open the automation, review it and save it again.",
+        labels.join(", ")
+    ))
+}
+
 /// Whether a schedule may be enabled: read-only always; anything else needs
 /// the explicit trusted opt-in. Profiles decide whether an Agent node runs
-/// with full access, which is listed as its own risk.
+/// with full access, which is listed as its own risk. The workflows that its
+/// steps run (`below`) count too.
 pub fn may_enable_schedule(
     workflow: &Workflow,
+    below: &Tree,
     profiles: &[AgentProfile],
     trusted: bool,
 ) -> Result<(), String> {
-    let risks = workflow_risks_with_profiles(workflow, profiles);
+    let mut risks = workflow_risks_with_profiles(workflow, profiles);
+    risks.extend(nested_risks(below, profiles));
     let write = risks.iter().any(|r| *r != RiskCategory::ReadOnly);
     if write && !trusted {
         let labels: Vec<&str> = risks
@@ -199,14 +238,14 @@ mod tests {
     #[test]
     fn read_only_workflow_needs_no_trust() {
         let wf = workflow_with(vec![node("a", NodeKind::Start), node("b", NodeKind::End)]);
-        assert!(may_enable_schedule(&wf, &[], false).is_ok());
+        assert!(may_enable_schedule(&wf, &Tree::new(), &[], false).is_ok());
     }
 
     #[test]
     fn command_workflow_requires_trust() {
         let wf = workflow_with(vec![node("a", NodeKind::Command)]);
-        assert!(may_enable_schedule(&wf, &[], false).is_err());
-        assert!(may_enable_schedule(&wf, &[], true).is_ok());
+        assert!(may_enable_schedule(&wf, &Tree::new(), &[], false).is_err());
+        assert!(may_enable_schedule(&wf, &Tree::new(), &[], true).is_ok());
     }
 
     #[test]
@@ -223,7 +262,7 @@ mod tests {
         let mut n = node("g", NodeKind::Git);
         n.config.git_op = Some(GitOp::Status);
         let wf = workflow_with(vec![n]);
-        assert!(may_enable_schedule(&wf, &[], false).is_ok());
+        assert!(may_enable_schedule(&wf, &Tree::new(), &[], false).is_ok());
     }
 
     #[test]
@@ -245,7 +284,7 @@ mod tests {
         let risks = workflow_risks(&wf);
         assert!(risks.contains(&RiskCategory::RepositoryMutation));
         assert!(risks.contains(&RiskCategory::RemoteWrite));
-        assert!(may_enable_schedule(&wf, &[], false).is_err());
+        assert!(may_enable_schedule(&wf, &Tree::new(), &[], false).is_err());
     }
 
     fn profile(id: &str, role: &str, level: crate::agents::PermissionLevel) -> AgentProfile {
@@ -270,12 +309,12 @@ mod tests {
         ];
         let risks = workflow_risks_with_profiles(&wf, &profiles);
         assert!(risks.contains(&RiskCategory::FullAccessAgent));
-        let err = may_enable_schedule(&wf, &profiles, false).unwrap_err();
+        let err = may_enable_schedule(&wf, &Tree::new(), &profiles, false).unwrap_err();
         assert!(
             err.contains("Run AI CLI with full access (permission checks bypassed)"),
             "{err}"
         );
-        assert!(may_enable_schedule(&wf, &profiles, true).is_ok());
+        assert!(may_enable_schedule(&wf, &Tree::new(), &profiles, true).is_ok());
 
         // The same node on a profile that keeps the CLI's own settings or a
         // tool list is the ordinary agent risk.
@@ -314,7 +353,7 @@ mod tests {
         .expect("profile");
         let risks = workflow_risks_with_profiles(&wf, std::slice::from_ref(&profile));
         assert!(risks.contains(&RiskCategory::BrowserAgent));
-        let err = may_enable_schedule(&wf, &[profile], false).unwrap_err();
+        let err = may_enable_schedule(&wf, &Tree::new(), &[profile], false).unwrap_err();
         assert!(
             err.contains("Use your browser and its signed-in sites"),
             "{err}"

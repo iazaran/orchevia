@@ -160,6 +160,9 @@ pub(crate) async fn save_change(
             workflow.schema_version
         ));
     }
+    if let Some(problem) = orchevia_core::nested::save_problem(&state.db, &workflow) {
+        return Err(problem);
+    }
     if let Some(source) = copy_of {
         orchevia_core::connected::copy_display(&state.db, &source, &workflow.id)?;
     }
@@ -204,9 +207,12 @@ pub async fn delete_workflow(state: State<'_, AppState>, id: String) -> Result<b
 
 #[tauri::command]
 pub fn validate_workflow_cmd(
+    state: State<AppState>,
     workflow: Workflow,
 ) -> Result<Vec<orchevia_core::workflow::ValidationIssue>, String> {
-    Ok(validate_workflow(&workflow))
+    let mut issues = validate_workflow(&workflow);
+    issues.extend(orchevia_core::nested::check_saved(&state.db, &workflow).1);
+    Ok(issues)
 }
 
 // -- Environment -------------------------------------------------------------
@@ -475,6 +481,9 @@ pub fn adapter_capabilities(
 
 #[tauri::command]
 pub fn cancel_run(state: State<AppState>, run_id: String) -> Result<bool, String> {
+    // A run that waited for this one goes on in the background.
+    let runtime = tauri::async_runtime::handle();
+    let _entered = runtime.inner().enter();
     state.engine.cancel_run(&run_id).map_err(|e| e.to_string())
 }
 
@@ -956,13 +965,7 @@ pub async fn install_update(
 }
 
 fn no_running_runs(state: &State<'_, AppState>) -> Result<(), String> {
-    let running = state
-        .db
-        .list_active_runs()
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .filter(|run| run.status == orchevia_core::db::RunStatus::Running)
-        .count();
+    let running = orchevia_core::nested::running_runs(&state.db).map_err(|e| e.to_string())?;
     if running == 0 {
         return Ok(());
     }
@@ -1083,13 +1086,7 @@ pub fn quit_app(app: tauri::AppHandle) {
 
 /// Runs whose processes a quit would stop (paused runs wait safely).
 pub fn running_run_count(db: &SqliteDb) -> usize {
-    db.list_active_runs()
-        .map(|runs| {
-            runs.iter()
-                .filter(|run| run.status == orchevia_core::db::RunStatus::Running)
-                .count()
-        })
-        .unwrap_or(0)
+    orchevia_core::nested::running_runs(db).unwrap_or(0)
 }
 
 /// The app asked to quit while runs were running: drop the pending quit so
@@ -1128,6 +1125,7 @@ pub fn schedule_preview(
 ) -> Result<Vec<String>, String> {
     // Reuse the same validators the save path uses.
     let probe = orchevia_core::schedule::Schedule {
+        approved_risks: Vec::new(),
         id: "preview".into(),
         name: "preview".into(),
         workflow_id: "preview".into(),
@@ -1221,11 +1219,10 @@ pub fn workflow_risks(
         .db
         .list_effective_agent_profiles()
         .map_err(|e| e.to_string())?;
-    Ok(
-        orchevia_core::trust::workflow_risks_with_profiles(&workflow, &profiles)
-            .into_iter()
-            .collect(),
-    )
+    let mut risks = orchevia_core::trust::workflow_risks_with_profiles(&workflow, &profiles);
+    let below = orchevia_core::nested::below(&state.db, &workflow);
+    risks.extend(orchevia_core::trust::nested_risks(&below, &profiles));
+    Ok(risks.into_iter().collect())
 }
 
 #[tauri::command]
@@ -2334,6 +2331,7 @@ pub async fn generate_workflow(
             "github",
             "ticket",
             "mcp",
+            "workflow",
             "end",
         ],
         repo.as_ref(),

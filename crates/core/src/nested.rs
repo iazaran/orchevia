@@ -1,0 +1,1488 @@
+//! A step that runs another workflow, once or for each item of a list (v1.3.0).
+//!
+//! Each run of the other workflow is an ordinary run in the same tables, with
+//! its own steps, limits, approvals and questions. It is linked to the result
+//! row of the step that started it, one run for one item: a unique index makes
+//! sure that no item can start twice. The step goes through its items one after
+//! another and gives control back to the engine between them, so the parent's
+//! limits, feedback and cancellation count there as for any other step.
+//!
+//! A run that waits for the person holds the run that started it. That one
+//! pauses with [`ChildPause`] once nothing else in it can run, and goes on by
+//! itself ([`Engine::resume_waiting_parents`]) when the person has decided.
+//!
+//! The definitions of all workflows below a run are stored when it starts, so
+//! an edit or an approval given meanwhile never changes what later items do.
+//!
+//! [`check`] and [`list_items`] are mirrored in `src/lib/nested.ts`;
+//! `src/test/nested-parity.json` pins both to the same answers.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::db::{DbResult, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
+use crate::engine::{Engine, EngineError, WORKSPACE_BUSY};
+use crate::run_controls::{self, FixtureResult, ResolvedLimits, RunExecution, RunOptions};
+use crate::workflow::{
+    validate_workflow, ItemFailure, Node, NodeKind, ValidationIssue, ValidationSeverity, Workflow,
+};
+
+/// Workflows below the first one: A runs B, B runs C, C runs D.
+pub const MAX_DEPTH: usize = 3;
+/// Items one step goes through.
+pub const MAX_ITEMS: usize = 50;
+/// Runs one run can start, with the runs that those start.
+pub const MAX_RUNS: usize = 200;
+/// How often a step looks at a run that something else continues, or for a
+/// workspace folder that is in use.
+const POLL: Duration = Duration::from_millis(250);
+/// The step's result stays below what the engine keeps of any output.
+const MAX_OUTPUT_CHARS: usize = 190_000;
+/// How much of an item its run keeps as a name.
+const MAX_LABEL_CHARS: usize = 120;
+
+/// What only the other workflows can tell, on top of
+/// [`crate::workflow::VALIDATION_CODES`].
+pub const CODES: &[&str] = &[
+    "nested-workflow-missing",
+    "nested-workflow-loop",
+    "nested-workflow-depth",
+    "nested-workflow-invalid",
+    "nested-input-missing",
+    "nested-input-unknown",
+];
+
+/// The step a run was started by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Origin {
+    pub parent_run_id: String,
+    pub node_id: String,
+    /// The step's result row: one visit of the step.
+    pub result_id: i64,
+    /// 0-based place in the list.
+    pub index: u32,
+    pub total: u32,
+    /// The start of the item's text; absent when the step has no list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+}
+
+/// Why a run waits: a run it started waits for the person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChildPause {
+    pub run_id: String,
+    pub since: String,
+}
+
+/// One item (or the only run) of a step, in its row's metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    /// `running`, `paused`, `succeeded` or `failed`.
+    pub status: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Kept from the run this one recovers; nothing ran again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reused: bool,
+}
+
+impl ItemResult {
+    fn active(&self) -> bool {
+        matches!(self.status.as_str(), "running" | "paused")
+    }
+}
+
+/// Where a step is, kept as `nested` in its row's metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub workflow_id: String,
+    pub workflow_name: String,
+    /// The list as it was when the step started; absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<String>>,
+    #[serde(default)]
+    pub on_item_failure: ItemFailure,
+    #[serde(default)]
+    pub results: Vec<ItemResult>,
+}
+
+impl Progress {
+    fn total(&self) -> usize {
+        self.items.as_ref().map_or(1, Vec::len)
+    }
+
+    /// The last item, when its run has not ended yet.
+    fn active(&self) -> Option<&ItemResult> {
+        self.results.last().filter(|item| item.active())
+    }
+
+    fn failed(&self) -> usize {
+        let failed = self.results.iter().filter(|item| item.status == "failed");
+        failed.count()
+    }
+}
+
+pub fn progress_of(row: &StoredNodeResult) -> Option<Progress> {
+    let value: serde_json::Value = serde_json::from_str(&row.structured_json).ok()?;
+    serde_json::from_value(value.get("nested")?.clone()).ok()
+}
+
+/// The steps of a workflow that run another one, with its id (may be blank).
+pub fn steps(workflow: &Workflow) -> impl Iterator<Item = (&Node, &str)> {
+    workflow
+        .nodes
+        .iter()
+        .filter(|node| node.kind == NodeKind::Workflow)
+        .map(|node| {
+            let id = node.config.workflow_id.as_deref().unwrap_or("").trim();
+            (node, id)
+        })
+}
+
+// -- The workflows below a workflow -----------------------------------------
+
+/// Every workflow below one, by id.
+pub type Tree = BTreeMap<String, Workflow>;
+
+fn issue(code: &str, message: String, node: &Node) -> ValidationIssue {
+    debug_assert!(CODES.contains(&code), "unlisted code {code}");
+    ValidationIssue {
+        code: code.to_string(),
+        message,
+        severity: ValidationSeverity::Error,
+        node_id: Some(node.id.clone()),
+        edge_id: None,
+    }
+}
+
+/// Load what `workflow` runs, directly or through others. A workflow that is
+/// not there is left out.
+fn load(workflow: &Workflow, lookup: &dyn Fn(&str) -> Option<Workflow>) -> Tree {
+    let mut tree = Tree::new();
+    let mut missing = BTreeSet::new();
+    let mut open: Vec<String> = steps(workflow).map(|(_, id)| id.to_string()).collect();
+    while let Some(id) = open.pop() {
+        if id.is_empty() || id == workflow.id || tree.contains_key(&id) || missing.contains(&id) {
+            continue;
+        }
+        match lookup(&id) {
+            Some(found) => {
+                open.extend(steps(&found).map(|(_, id)| id.to_string()));
+                tree.insert(id, found);
+            }
+            None => {
+                missing.insert(id);
+            }
+        }
+    }
+    tree
+}
+
+/// Levels from `id` down, counting itself; `Err` with the workflow that comes
+/// back to one above it.
+fn levels(
+    id: &str,
+    first: &Workflow,
+    tree: &Tree,
+    above: &mut Vec<String>,
+    known: &mut HashMap<String, usize>,
+) -> Result<usize, String> {
+    if id == first.id || above.iter().any(|parent| parent == id) {
+        return Err(above.last().cloned().unwrap_or_default());
+    }
+    if let Some(levels) = known.get(id) {
+        return Ok(*levels);
+    }
+    let Some(workflow) = tree.get(id) else {
+        return Ok(0);
+    };
+    above.push(id.to_string());
+    let mut below = 0;
+    for (_, next) in steps(workflow) {
+        below = below.max(levels(next, first, tree, above, known)?);
+    }
+    above.pop();
+    known.insert(id.to_string(), below + 1);
+    Ok(below + 1)
+}
+
+/// What the values of a step leave open or name wrongly for `target`.
+fn input_issues(node: &Node, target: &Workflow) -> Vec<ValidationIssue> {
+    let values = node.config.workflow_inputs.as_ref();
+    let value = |name: &str| values.and_then(|v| v.get(name)).map_or("", |v| v.trim());
+    let mut issues = Vec::new();
+    for input in &target.inputs {
+        let has_default = input
+            .default
+            .as_deref()
+            .is_some_and(|default| !default.trim().is_empty());
+        if input.required && !has_default && value(&input.name).is_empty() {
+            issues.push(issue(
+                "nested-input-missing",
+                format!("'{}' needs a value for '{}'.", target.name, input.name),
+                node,
+            ));
+        }
+    }
+    for name in values.into_iter().flat_map(BTreeMap::keys) {
+        if !value(name).is_empty() && !target.inputs.iter().any(|input| input.name == *name) {
+            issues.push(issue(
+                "nested-input-unknown",
+                format!(
+                    "'{}' has no input '{name}'. Remove this value.",
+                    target.name
+                ),
+                node,
+            ));
+        }
+    }
+    issues
+}
+
+/// Why a workflow below cannot run, or `None` when it and those below it can.
+fn not_ready(workflow: &Workflow, tree: &Tree, seen: &mut HashSet<String>) -> Option<String> {
+    if !seen.insert(workflow.id.clone()) {
+        return None;
+    }
+    let own = validate_workflow(workflow)
+        .into_iter()
+        .find(|issue| issue.severity == ValidationSeverity::Error)
+        .map(|issue| issue.message);
+    let problem = own.or_else(|| {
+        steps(workflow).find_map(|(node, id)| match tree.get(id) {
+            None => Some("A step runs a workflow that is not there.".to_string()),
+            Some(target) => input_issues(node, target)
+                .into_iter()
+                .next()
+                .map(|issue| issue.message),
+        })
+    });
+    if let Some(problem) = problem {
+        return Some(format!(
+            "'{}' is not ready to run: {problem}",
+            workflow.name
+        ));
+    }
+    steps(workflow).find_map(|(_, id)| not_ready(tree.get(id)?, tree, seen))
+}
+
+/// Check the steps that run other workflows, with those workflows at hand, and
+/// return them. Blank steps and a step that names its own workflow are left to
+/// [`validate_workflow`].
+pub fn check(
+    workflow: &Workflow,
+    lookup: &dyn Fn(&str) -> Option<Workflow>,
+) -> (Tree, Vec<ValidationIssue>) {
+    let tree = load(workflow, lookup);
+    let mut issues = Vec::new();
+    for (node, id) in steps(workflow) {
+        if id.is_empty() || id == workflow.id {
+            continue;
+        }
+        let Some(target) = tree.get(id) else {
+            issues.push(issue(
+                "nested-workflow-missing",
+                "The workflow this step runs is not there any more. Choose another one."
+                    .to_string(),
+                node,
+            ));
+            continue;
+        };
+        match levels(id, workflow, &tree, &mut Vec::new(), &mut HashMap::new()) {
+            Err(last) => {
+                let last = tree.get(&last).map_or(target, |workflow| workflow);
+                issues.push(issue(
+                    "nested-workflow-loop",
+                    format!(
+                        "This would never end: '{}' runs a workflow that it was started by.",
+                        last.name
+                    ),
+                    node,
+                ));
+                continue;
+            }
+            Ok(levels) if levels > MAX_DEPTH => {
+                issues.push(issue(
+                    "nested-workflow-depth",
+                    format!(
+                        "'{}' runs workflows that run workflows, {levels} levels deep. At most {MAX_DEPTH} are allowed.",
+                        target.name
+                    ),
+                    node,
+                ));
+                continue;
+            }
+            Ok(_) => {}
+        }
+        issues.extend(input_issues(node, target));
+        if let Some(message) = not_ready(target, &tree, &mut HashSet::new()) {
+            issues.push(issue("nested-workflow-invalid", message, node));
+        }
+    }
+    (tree, issues)
+}
+
+/// [`check`] against the saved workflows.
+pub fn check_saved(db: &SqliteDb, workflow: &Workflow) -> (Tree, Vec<ValidationIssue>) {
+    if steps(workflow).next().is_none() {
+        return (Tree::new(), Vec::new());
+    }
+    check(workflow, &|id| {
+        let stored = db.get_workflow(id).ok().flatten();
+        stored.map(|stored| stored.definition)
+    })
+}
+
+/// Every saved workflow below this one.
+pub fn below(db: &SqliteDb, workflow: &Workflow) -> Tree {
+    load(workflow, &|id| {
+        let stored = db.get_workflow(id).ok().flatten();
+        stored.map(|stored| stored.definition)
+    })
+}
+
+/// Why this workflow cannot be saved: it would run itself through others, or
+/// too many of them. Everything else can be finished later.
+pub fn save_problem(db: &SqliteDb, workflow: &Workflow) -> Option<String> {
+    if steps(workflow).any(|(_, id)| !id.is_empty() && id == workflow.id) {
+        return Some("A workflow cannot run itself.".to_string());
+    }
+    let (_, issues) = check_saved(db, workflow);
+    issues
+        .into_iter()
+        .find(|issue| {
+            matches!(
+                issue.code.as_str(),
+                "nested-workflow-loop" | "nested-workflow-depth"
+            )
+        })
+        .map(|issue| issue.message)
+}
+
+/// Runs that work now. One with the runs that its steps started counts once.
+pub fn running_runs(db: &SqliteDb) -> DbResult<usize> {
+    let mut runs = db.list_active_runs()?;
+    runs.retain(|run| run.status == RunStatus::Running);
+    let first = runs.iter().filter(|run| run.execution.nested.is_none());
+    Ok(first.count().max(usize::from(!runs.is_empty())))
+}
+
+/// What this computer lacks to run the workflows below, one message each.
+pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree) -> DbResult<Vec<String>> {
+    let mut messages = Vec::new();
+    for workflow in tree.values() {
+        let mut say = |problem: String| messages.push(format!("'{}': {problem}", workflow.name));
+        for node in &workflow.nodes {
+            let config = &node.config;
+            match node.kind {
+                NodeKind::Agent => {
+                    let id = config.agent_profile_id.as_deref().unwrap_or("");
+                    match db.get_effective_agent_profile(id)? {
+                        None => say(format!("Unknown Agent Profile '{id}'.")),
+                        Some(profile) => {
+                            let program = profile.effective_executable();
+                            if !crate::engine::is_executable_available(&program) {
+                                say(format!(
+                                    "Agent Profile '{}' needs '{program}', which was not found.",
+                                    profile.name
+                                ));
+                            }
+                        }
+                    }
+                }
+                NodeKind::Mcp | NodeKind::Ticket => {
+                    let id = config.mcp_server_id.as_deref().unwrap_or("");
+                    match db.get_mcp_server(id)? {
+                        None => say(format!("Unknown MCP server '{id}'.")),
+                        Some(server) if !server.enabled => {
+                            say(format!("MCP server '{}' is disabled.", server.name));
+                        }
+                        Some(_) => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    messages.dedup();
+    Ok(messages)
+}
+
+// -- The list ----------------------------------------------------------------
+
+fn json_items(text: &str) -> Option<Vec<String>> {
+    let serde_json::Value::Array(values) = serde_json::from_str(text).ok()? else {
+        return None;
+    };
+    let items = values.into_iter().map(|value| match value {
+        serde_json::Value::String(text) => text,
+        other => other.to_string(),
+    });
+    Some(items.collect())
+}
+
+/// The insides of the text's ``` blocks.
+fn code_blocks(text: &str) -> Vec<String> {
+    let mut blocks = Vec::new();
+    let mut open: Option<Vec<&str>> = None;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            match open.take() {
+                Some(lines) => blocks.push(lines.join("\n")),
+                None => open = Some(Vec::new()),
+            }
+        } else if let Some(lines) = open.as_mut() {
+            lines.push(line);
+        }
+    }
+    blocks
+}
+
+/// The items of a list: a JSON list, alone or in a code block (the last one
+/// counts, as AI steps put it at the end), or else one item for each line.
+pub fn list_items(text: &str) -> Result<Vec<String>, String> {
+    let text = text.trim();
+    let blocks = code_blocks(text);
+    let json = json_items(text).or_else(|| blocks.iter().rev().find_map(|b| json_items(b.trim())));
+    let items = match json {
+        Some(items) => items,
+        None => {
+            // A text that is one code block is read without its marks.
+            let whole = text.starts_with("```") && text.ends_with("```") && blocks.len() == 1;
+            let text = match blocks.first() {
+                Some(block) if whole => block.trim(),
+                _ => text,
+            };
+            if text.starts_with('[') && text.ends_with(']') {
+                return Err("The list starts like a JSON list but cannot be read as one.".into());
+            }
+            if serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.is_object()) {
+                return Err(
+                    "The list is a single JSON object. Give a JSON list, or one item for each line."
+                        .into(),
+                );
+            }
+            let lines = text.lines().map(str::trim).map(|line| {
+                let bullet = ["- ", "* ", "• "].iter().find_map(|b| line.strip_prefix(b));
+                bullet.unwrap_or(line).trim()
+            });
+            lines
+                .filter(|line| !line.is_empty())
+                .map(String::from)
+                .collect()
+        }
+    };
+    if items.len() > MAX_ITEMS {
+        return Err(format!(
+            "The list has {} items. A step goes through at most {MAX_ITEMS}.",
+            items.len()
+        ));
+    }
+    Ok(items)
+}
+
+fn shortened(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
+}
+
+// -- What a run gives back ---------------------------------------------------
+
+/// The steps an End step follows, looking past conditions and approvals.
+/// Mirrored by `reportResult` in `src/lib/run-report.ts`.
+pub fn final_steps(workflow: &Workflow) -> HashSet<&str> {
+    let kinds: HashMap<&str, NodeKind> = workflow
+        .nodes
+        .iter()
+        .map(|node| (node.id.as_str(), node.kind))
+        .collect();
+    let ends = workflow.nodes.iter().filter(|n| n.kind == NodeKind::End);
+    let mut queue: Vec<&str> = ends.map(|n| n.id.as_str()).collect();
+    let mut seen = HashSet::new();
+    let mut finals = HashSet::new();
+    while let Some(target) = queue.pop() {
+        if !seen.insert(target) {
+            continue;
+        }
+        for edge in workflow.edges.iter().filter(|edge| edge.target == target) {
+            match kinds.get(edge.source.as_str()) {
+                Some(kind) if routing(*kind) => queue.push(&edge.source),
+                Some(_) => {
+                    finals.insert(edge.source.as_str());
+                }
+                None => {}
+            }
+        }
+    }
+    finals
+}
+
+/// Kinds whose output is a decision, never a result.
+fn routing(kind: NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Start | NodeKind::Condition | NodeKind::Approval | NodeKind::End
+    )
+}
+
+/// The text a finished run gives to the step that started it: what Runs shows
+/// as its report. That is the last step that leads to an End, else the last AI
+/// reply, else the last output.
+pub fn result_text(workflow: &Workflow, rows: &[StoredNodeResult]) -> String {
+    let finals = final_steps(workflow);
+    let kinds: HashMap<&str, NodeKind> = workflow
+        .nodes
+        .iter()
+        .map(|node| (node.id.as_str(), node.kind))
+        .collect();
+    let printed: Vec<(&StoredNodeResult, NodeKind)> = rows
+        .iter()
+        .rev()
+        .filter(|row| row.status == "succeeded" && !row.stdout.trim().is_empty())
+        .filter_map(|row| Some((row, *kinds.get(row.node_id.as_str())?)))
+        .filter(|(_, kind)| !routing(*kind))
+        .collect();
+    let row = printed
+        .iter()
+        .find(|(row, _)| finals.contains(row.node_id.as_str()))
+        .or_else(|| printed.iter().find(|(_, kind)| *kind == NodeKind::Agent))
+        .or(printed.first());
+    row.map(|(row, _)| row.stdout.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// Why a run failed, from its last failed step.
+fn failure_text(rows: &[StoredNodeResult]) -> Option<String> {
+    let error = |row: &StoredNodeResult| row.error.clone().filter(|e| !e.trim().is_empty());
+    let failed = || {
+        rows.iter()
+            .rev()
+            .filter(|row| matches!(row.status.as_str(), "failed" | "rejected"))
+    };
+    failed()
+        .filter(|row| row.node_id != "run")
+        .find_map(error)
+        .or_else(|| failed().find_map(error))
+        .map(|text| shortened(text.trim(), 600))
+}
+
+/// Results in the order of the list, for later steps: a JSON list with the
+/// item, its status and its output or error.
+fn list_output(progress: &Progress) -> String {
+    let items = progress.items.as_deref().unwrap_or_default();
+    let mut cap = MAX_OUTPUT_CHARS;
+    loop {
+        let entries: Vec<serde_json::Value> = progress
+            .results
+            .iter()
+            .enumerate()
+            .map(|(index, result)| {
+                let mut entry = serde_json::json!({
+                    "item": items.get(index).map(|item| shortened(item, cap)),
+                    "status": result.status,
+                });
+                match &result.error {
+                    Some(error) => entry["error"] = serde_json::json!(error),
+                    None => entry["output"] = serde_json::json!(shortened(&result.output, cap)),
+                }
+                entry
+            })
+            .collect();
+        let text = serde_json::Value::Array(entries).to_string();
+        if cap < 100 || text.chars().count() <= MAX_OUTPUT_CHARS {
+            return text;
+        }
+        cap /= 2;
+    }
+}
+
+// -- Limits and what the engine looks at between steps -----------------------
+
+const BELOW: &str = "WITH RECURSIVE below(id) AS (
+    SELECT id FROM runs WHERE parent_run_id = ?1
+    UNION ALL SELECT r.id FROM runs r JOIN below ON r.parent_run_id = below.id)";
+
+/// What the runs below a run reported so far, in USD.
+fn spent_below(conn: &Connection, run_id: &str) -> rusqlite::Result<f64> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "{BELOW} SELECT n.status, n.structured_json FROM node_results n
+         JOIN below ON n.run_id = below.id
+         WHERE n.structured_json LIKE '%\"reported_cost_usd\"%'"
+    ))?;
+    let mut rows = stmt.query([run_id])?;
+    let mut total = 0.0;
+    while let Some(row) = rows.next()? {
+        let (status, metadata): (String, String) = (row.get(0)?, row.get(1)?);
+        total += run_controls::reported_cost(&status, &metadata)
+            .flatten()
+            .unwrap_or(0.0);
+    }
+    Ok(total)
+}
+
+/// AI attempts of the runs a run started. Each of those counts its own the
+/// same way, so all levels are in.
+pub(crate) fn attempts_below(conn: &Connection, run_id: &str) -> rusqlite::Result<u32> {
+    conn.query_row(
+        "SELECT COALESCE(SUM(json_extract(execution_json, '$.consumedAgentAttempts')), 0)
+         FROM runs WHERE parent_run_id = ?1",
+        [run_id],
+        |row| row.get(0),
+    )
+}
+
+/// The steps that run other workflows, as the engine sees them on one tick.
+#[derive(Debug, Default)]
+pub(crate) struct Tick {
+    /// Spent and used by the runs below: they count for this run too.
+    pub spent_usd: f64,
+    pub attempts: u32,
+    /// Steps with a run that has not ended for them yet: going on with one
+    /// starts nothing new, so no limit holds it back.
+    pub collecting: HashSet<String>,
+    /// Steps whose run waits for the person.
+    pub held: HashSet<String>,
+}
+
+impl Tick {
+    pub fn read(
+        db: &SqliteDb,
+        workflow: &Workflow,
+        run_id: &str,
+        rows: &[StoredNodeResult],
+    ) -> DbResult<Self> {
+        let mut tick = Self::default();
+        if steps(workflow).next().is_none() {
+            return Ok(tick);
+        }
+        for (node, _) in steps(workflow) {
+            let progress = open_row(rows, &node.id).and_then(progress_of);
+            let Some(child) = progress.and_then(|p| p.active().and_then(|i| i.run_id.clone()))
+            else {
+                continue;
+            };
+            tick.collecting.insert(node.id.clone());
+            if db.run_status(&child)? == Some(RunStatus::Paused) {
+                tick.held.insert(node.id.clone());
+            }
+        }
+        let conn = db.connection()?;
+        tick.spent_usd = spent_below(&conn, run_id)?;
+        tick.attempts = attempts_below(&conn, run_id)?;
+        Ok(tick)
+    }
+}
+
+/// Steps that can use AI in the workflows they run.
+pub(crate) fn steps_with_ai(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    run_id: &str,
+) -> DbResult<HashSet<String>> {
+    let mut with_ai = HashSet::new();
+    for (node, id) in steps(workflow) {
+        let mut open = vec![id.to_string()];
+        let mut seen = HashSet::new();
+        while let Some(id) = open.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let Some(target) = db.nested_definition(run_id, &id)? else {
+                continue;
+            };
+            if target.nodes.iter().any(|n| n.kind == NodeKind::Agent) {
+                with_ai.insert(node.id.clone());
+                break;
+            }
+            open.extend(steps(&target).map(|(_, id)| id.to_string()));
+        }
+    }
+    Ok(with_ai)
+}
+
+fn smaller<T: PartialOrd + Copy>(own: Option<T>, left: Option<T>) -> Option<T> {
+    match (own, left) {
+        (Some(own), Some(left)) if left < own => Some(left),
+        (own, left) => own.or(left),
+    }
+}
+
+/// The limits of a run started by `parent`: its own saved ones, and never more
+/// than the parent has left. Both limits count what already ran below.
+fn child_limits(db: &SqliteDb, parent: &StoredRun, target: &Workflow) -> DbResult<ResolvedLimits> {
+    let own = run_controls::resolve_limits(target.limits.as_ref(), &RunOptions::default());
+    let limits = &parent.execution.resolved_limits;
+    if parent.execution.options.dry_run {
+        return Ok(own);
+    }
+    let workflow = db.get_run_workflow(&parent.id)?;
+    let rows = db.list_node_results(&parent.id)?;
+    let (spent, used) = {
+        let conn = db.connection()?;
+        (
+            spent_below(&conn, &parent.id)?,
+            attempts_below(&conn, &parent.id)?,
+        )
+    };
+    let (spent, used) = workflow.map_or((spent, used), |workflow| {
+        (
+            spent + run_controls::reported_spend(&workflow, &rows, false).reported_usd,
+            used + run_controls::count_agent_attempts(&workflow, &rows),
+        )
+    });
+    let attempts_left = limits.max_agent_attempts.map(|n| n.saturating_sub(used));
+    let usd_left = limits.spend_limit_usd.map(|usd| (usd - spent).max(0.0));
+    Ok(ResolvedLimits {
+        max_agent_attempts: smaller(own.max_agent_attempts, attempts_left),
+        spend_limit_usd: smaller(own.spend_limit_usd, usd_left),
+        max_tool_calls: smaller(own.max_tool_calls, limits.max_tool_calls),
+        max_subagents: smaller(own.max_subagents, limits.max_subagents),
+        max_correction_rounds: own.max_correction_rounds,
+    })
+}
+
+/// A dry run goes through the other workflow too. Its steps succeed with a
+/// made-up result and its approvals are given, so nothing real starts and
+/// nothing waits.
+fn simulated(workflow: &Workflow) -> HashMap<String, Vec<FixtureResult>> {
+    let nodes = workflow.nodes.iter().filter(|node| {
+        node.kind == NodeKind::Approval
+            || (run_controls::effectful(node.kind) && node.kind != NodeKind::Workflow)
+    });
+    nodes
+        .map(|node| {
+            let approval = node.kind == NodeKind::Approval;
+            let label = node.label.as_deref().unwrap_or(&node.id);
+            let result = FixtureResult {
+                status: if approval { "approved" } else { "succeeded" }.into(),
+                stdout: if approval {
+                    String::new()
+                } else {
+                    format!("Simulated result of '{label}'.")
+                },
+                stderr: String::new(),
+                exit_code: None,
+                structured: serde_json::Value::Null,
+            };
+            let visits = node.config.max_visits.unwrap_or(1).clamp(1, 100) as usize;
+            (node.id.clone(), vec![result; visits])
+        })
+        .collect()
+}
+
+// -- Storage -----------------------------------------------------------------
+
+/// The step's row while its visit is not over.
+fn open_row<'a>(rows: &'a [StoredNodeResult], node_id: &str) -> Option<&'a StoredNodeResult> {
+    let last = rows.iter().rev().find(|row| row.node_id == node_id);
+    last.filter(|row| row.status == "running")
+}
+
+impl SqliteDb {
+    pub fn run_status(&self, id: &str) -> DbResult<Option<RunStatus>> {
+        let status: Option<String> = self
+            .connection()?
+            .query_row("SELECT status FROM runs WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(status.map(|status| RunStatus::parse_status(&status)))
+    }
+
+    /// The first run above this one, or the run itself.
+    fn first_run(&self, id: &str) -> DbResult<String> {
+        Ok(self.connection()?.query_row(
+            "WITH RECURSIVE above(id, parent) AS (
+               SELECT id, parent_run_id FROM runs WHERE id = ?1
+               UNION ALL SELECT r.id, r.parent_run_id FROM runs r JOIN above ON r.id = above.parent)
+             SELECT id FROM above WHERE parent IS NULL",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// A workflow as it was when the first run above `run_id` started.
+    pub(crate) fn nested_definition(
+        &self,
+        run_id: &str,
+        workflow_id: &str,
+    ) -> DbResult<Option<Workflow>> {
+        let first = self.first_run(run_id)?;
+        let definition: Option<String> = self
+            .connection()?
+            .query_row(
+                "SELECT entry.value FROM runs, json_each(runs.nested_definitions) AS entry
+                 WHERE runs.id = ?1 AND entry.key = ?2",
+                [&first, workflow_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        definition
+            .map(|json| Workflow::from_json(&json).map_err(Into::into))
+            .transpose()
+    }
+
+    /// Runs below the first run of this one's tree.
+    fn nested_runs(&self, run_id: &str) -> DbResult<usize> {
+        let first = self.first_run(run_id)?;
+        let count: i64 = self.connection()?.query_row(
+            &format!("{BELOW} SELECT COUNT(*) FROM below"),
+            [first],
+            |row| row.get(0),
+        )?;
+        Ok(count as usize)
+    }
+
+    /// The run of one item, if it was started.
+    fn nested_run(&self, result_id: i64, index: usize) -> DbResult<Option<String>> {
+        Ok(self
+            .connection()?
+            .query_row(
+                "SELECT id FROM runs WHERE parent_result_id = ?1 AND item_index = ?2",
+                params![result_id, index as i64],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Runs a run started that have not ended.
+    fn open_children(&self, run_id: &str) -> DbResult<Vec<String>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT id FROM runs WHERE parent_run_id = ?1 AND status IN ('running', 'paused')",
+        )?;
+        let ids = stmt.query_map([run_id], |row| row.get(0))?;
+        Ok(ids.collect::<Result<_, _>>()?)
+    }
+
+    /// Paused runs whose own run no longer waits for the person.
+    fn released_parents(&self) -> DbResult<Vec<String>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT p.id FROM runs p WHERE p.status = 'paused'
+               AND json_extract(p.execution_json, '$.childPause') IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.parent_run_id = p.id AND c.status = 'paused')",
+        )?;
+        let ids = stmt.query_map([], |row| row.get(0))?;
+        Ok(ids.collect::<Result<_, _>>()?)
+    }
+
+    /// Take a released run back to running; `false` when something else did,
+    /// or it waits again.
+    pub(crate) fn claim_released_parent(&self, run_id: &str) -> DbResult<bool> {
+        let changed = self.connection()?.execute(
+            "UPDATE runs SET status = 'running', finished_at = NULL,
+               execution_json = json_remove(execution_json, '$.childPause', '$.questionsPause')
+             WHERE id = ?1 AND status = 'paused'
+               AND json_extract(execution_json, '$.childPause') IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.parent_run_id = runs.id AND c.status = 'paused')",
+            [run_id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Start a visit of a step: one insert, so the row always says what it
+    /// goes through.
+    fn start_nested_row(
+        &self,
+        run_id: &str,
+        node_id: &str,
+        progress: &Progress,
+    ) -> DbResult<StoredNodeResult> {
+        let id = {
+            let conn = self.connection()?;
+            conn.execute(
+                "INSERT INTO node_results (run_id, node_id, status, started_at, attempt, structured_json)
+                 VALUES (?1, ?2, 'running', ?3, 1, ?4)",
+                params![
+                    run_id,
+                    node_id,
+                    chrono::Utc::now().to_rfc3339(),
+                    serde_json::json!({ "nested": progress }).to_string()
+                ],
+            )?;
+            conn.last_insert_rowid()
+        };
+        let rows = self.list_node_results(run_id)?;
+        rows.into_iter()
+            .find(|row| row.id == id)
+            .ok_or_else(|| crate::db::DbError::NotFound(format!("node result {id}")))
+    }
+
+    /// The rows a run that ended left behind for steps it did not finish.
+    fn close_nested_rows(&self, run_id: &str) -> DbResult<()> {
+        self.connection()?.execute(
+            "UPDATE node_results SET status = 'cancelled', finished_at = ?2,
+               error = 'The run ended before this step did.'
+             WHERE run_id = ?1 AND status = 'running'
+               AND CASE WHEN json_valid(structured_json)
+                        THEN json_extract(structured_json, '$.nested') END IS NOT NULL",
+            [run_id, &chrono::Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    /// After a restart: runs that wait for the person, but whose first run was
+    /// interrupted, have nothing left to go on with.
+    pub(crate) fn close_orphaned_runs(&self) -> DbResult<()> {
+        loop {
+            let orphans: Vec<String> = {
+                let conn = self.connection()?;
+                let mut stmt = conn.prepare(
+                    "SELECT c.id FROM runs c JOIN runs p ON p.id = c.parent_run_id
+                     WHERE c.status = 'paused' AND p.status NOT IN ('running', 'paused')",
+                )?;
+                let ids = stmt.query_map([], |row| row.get(0))?;
+                ids.collect::<Result<_, _>>()?
+            };
+            if orphans.is_empty() {
+                return Ok(());
+            }
+            for id in orphans {
+                self.close_nested_rows(&id)?;
+                self.cancel_paused_run(&id)?;
+            }
+        }
+    }
+}
+
+// -- Running the step --------------------------------------------------------
+
+/// What the engine hands over for one dispatch of the step.
+pub(crate) struct Step<'a> {
+    pub run_id: &'a str,
+    pub node: &'a Node,
+    pub execution: &'a RunExecution,
+    pub vars: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StepOutcome {
+    /// One item ended and more follow: dispatch the step again.
+    Next,
+    /// The item's run waits for the person.
+    Waiting,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+struct Open {
+    row: StoredNodeResult,
+    progress: Progress,
+}
+
+/// How an item came to its run, or did not.
+enum Started {
+    Run(String, Workflow),
+    Kept(ItemResult),
+    Failed(String),
+    Cancelled,
+}
+
+/// Go on with a step until its current item ended or waits for the person.
+/// Everything it needs to know is in the database, so it does not matter
+/// whether it was dispatched before, by this app process or an earlier one.
+pub(crate) async fn run_step(
+    engine: &Engine,
+    step: Step<'_>,
+    flag: &Arc<AtomicBool>,
+) -> Result<StepOutcome, EngineError> {
+    let db = engine.db();
+    let rows = db.list_node_results(step.run_id)?;
+    let found = open_row(&rows, &step.node.id)
+        .and_then(|row| progress_of(row).map(|progress| (row.clone(), progress)));
+    let mut open = match found {
+        Some((row, progress)) => Open { row, progress },
+        None => match begin(db, &step)? {
+            Ok(open) => open,
+            Err(message) => {
+                db.record_node_result(NewNodeResult::simple(
+                    step.run_id,
+                    &step.node.id,
+                    "failed",
+                    None,
+                    Some(&message),
+                ))?;
+                return Ok(StepOutcome::Failed);
+            }
+        },
+    };
+    if open.progress.active().is_none() {
+        let index = open.progress.results.len();
+        if index >= open.progress.total() {
+            return finish(db, &step, &mut open);
+        }
+        if flag.load(Ordering::SeqCst) {
+            return cancelled(db, &step, &open);
+        }
+        match start_item(engine, &step, &open, index, flag).await? {
+            Started::Run(run_id, target) => {
+                open.progress.results.push(ItemResult {
+                    run_id: Some(run_id.clone()),
+                    status: "running".into(),
+                    output: String::new(),
+                    error: None,
+                    reused: false,
+                });
+                save(db, &open)?;
+                let running = engine.execute_nested(target, run_id.clone());
+                tokio::pin!(running);
+                while tokio::time::timeout(POLL, &mut running).await.is_err() {
+                    if flag.load(Ordering::SeqCst) {
+                        engine.cancel_run(&run_id)?;
+                    }
+                }
+            }
+            Started::Kept(result) => open.progress.results.push(result),
+            Started::Failed(error) => open.progress.results.push(ItemResult {
+                run_id: None,
+                status: "failed".into(),
+                output: String::new(),
+                error: Some(error),
+                reused: false,
+            }),
+            Started::Cancelled => return cancelled(db, &step, &open),
+        }
+    }
+    if let Some(run_id) = open.progress.active().and_then(|item| item.run_id.clone()) {
+        let result = follow(engine, &run_id, flag).await?;
+        let waiting = result.status == "paused";
+        let share = MAX_OUTPUT_CHARS / open.progress.total().max(1) * 2;
+        if let Some(last) = open.progress.results.last_mut() {
+            *last = ItemResult {
+                output: shortened(&result.output, share.min(MAX_OUTPUT_CHARS)),
+                ..result
+            };
+        }
+        if waiting {
+            save(db, &open)?;
+            return Ok(StepOutcome::Waiting);
+        }
+    }
+    if flag.load(Ordering::SeqCst) {
+        return cancelled(db, &step, &open);
+    }
+    let failed = open
+        .progress
+        .results
+        .last()
+        .is_some_and(|item| item.status == "failed");
+    if (failed && open.progress.on_item_failure == ItemFailure::Stop)
+        || open.progress.results.len() >= open.progress.total()
+    {
+        return finish(db, &step, &mut open);
+    }
+    save(db, &open)?;
+    Ok(StepOutcome::Next)
+}
+
+fn save(db: &SqliteDb, open: &Open) -> Result<(), EngineError> {
+    db.merge_result_metadata(open.row.id, "nested", &serde_json::json!(open.progress))?;
+    Ok(())
+}
+
+/// Read the list and record the step as started.
+fn begin(db: &SqliteDb, step: &Step<'_>) -> Result<Result<Open, String>, EngineError> {
+    let config = &step.node.config;
+    let id = config.workflow_id.as_deref().unwrap_or("").trim();
+    let Some(target) = db.nested_definition(step.run_id, id)? else {
+        return Ok(Err(
+            "The workflow this step runs is not there any more. Choose another one.".into(),
+        ));
+    };
+    let items = match config.for_each.as_deref() {
+        None => None,
+        Some(template) => {
+            let (text, missing) = crate::prompt::render_prompt(template, &step.vars);
+            if !missing.is_empty() {
+                return Ok(Err(format!(
+                    "The list has no value for: {}.",
+                    missing.join(", ")
+                )));
+            }
+            match list_items(&text) {
+                Ok(items) => Some(items),
+                Err(message) => return Ok(Err(message)),
+            }
+        }
+    };
+    let progress = Progress {
+        workflow_id: target.id,
+        workflow_name: target.name,
+        items,
+        on_item_failure: config.on_item_failure.unwrap_or_default(),
+        results: Vec::new(),
+    };
+    let row = db.start_nested_row(step.run_id, &step.node.id, &progress)?;
+    Ok(Ok(Open { row, progress }))
+}
+
+/// Start the run of one item, or say why it cannot. A folder in use by a run
+/// that goes on is waited for; one that waits for the person is not.
+async fn start_item(
+    engine: &Engine,
+    step: &Step<'_>,
+    open: &Open,
+    index: usize,
+    flag: &Arc<AtomicBool>,
+) -> Result<Started, EngineError> {
+    let db = engine.db();
+    let progress = &open.progress;
+    let Some(target) = db.nested_definition(step.run_id, &progress.workflow_id)? else {
+        return Ok(Started::Failed(
+            "The workflow is not there any more.".into(),
+        ));
+    };
+    // Started before, but the step did not get to note it.
+    if let Some(run_id) = db.nested_run(open.row.id, index)? {
+        return Ok(Started::Run(run_id, target));
+    }
+    if db.get_workflow(&target.id)?.is_none() {
+        return Ok(Started::Failed(format!(
+            "'{}' was deleted, so it cannot run.",
+            target.name
+        )));
+    }
+    let item = progress.items.as_ref().and_then(|items| items.get(index));
+    let mut vars = step.vars.clone();
+    if let Some(item) = item {
+        vars.insert("item".into(), item.clone());
+        vars.insert("itemIndex".into(), (index + 1).to_string());
+    }
+    let mut inputs = HashMap::new();
+    for (name, template) in step.node.config.workflow_inputs.iter().flatten() {
+        if template.trim().is_empty() {
+            continue;
+        }
+        let (value, missing) = crate::prompt::render_prompt(template, &vars);
+        if !missing.is_empty() {
+            return Ok(Started::Failed(format!(
+                "The input '{name}' has no value for: {}.",
+                missing.join(", ")
+            )));
+        }
+        inputs.insert(name.clone(), value);
+    }
+    let dry_run = step.execution.options.dry_run;
+    if let Some(kept) = kept_result(db, step, open, index, &target, &inputs)? {
+        return Ok(Started::Kept(kept));
+    }
+    let Some(parent) = db.get_run(step.run_id)? else {
+        return Err(EngineError::UnknownRun(step.run_id.to_string()));
+    };
+    if db.nested_runs(step.run_id)? >= MAX_RUNS {
+        return Ok(Started::Failed(format!(
+            "This run already started {MAX_RUNS} runs of other workflows, the most it can."
+        )));
+    }
+    let options = RunOptions {
+        dry_run,
+        fixtures: if dry_run {
+            simulated(&target)
+        } else {
+            HashMap::new()
+        },
+        ..RunOptions::default()
+    };
+    let origin = Origin {
+        parent_run_id: step.run_id.to_string(),
+        node_id: step.node.id.clone(),
+        result_id: open.row.id,
+        index: index as u32,
+        total: progress.total() as u32,
+        item: item.map(|item| shortened(item, MAX_LABEL_CHARS)),
+    };
+    let limits = child_limits(db, &parent, &target)?;
+    // Like its parent, so notices know whether somebody started it by hand.
+    let prefix = if step.run_id.starts_with("run-sched-") {
+        "run-sched"
+    } else {
+        "run"
+    };
+    let run_id = format!("{prefix}-step-{}-{index}", open.row.id);
+    let run_id = format!("{run_id}-{}", chrono::Utc::now().timestamp_millis());
+    loop {
+        if flag.load(Ordering::SeqCst) {
+            return Ok(Started::Cancelled);
+        }
+        let started = engine.start_nested(
+            &target,
+            &run_id,
+            &inputs,
+            &options,
+            (origin.clone(), limits.clone()),
+        );
+        match started {
+            Ok(()) => return Ok(Started::Run(run_id, target)),
+            // An update that is about to install finds this run and gives up.
+            Err(EngineError::Updating) => {}
+            Err(EngineError::Validation(message)) if message.contains(WORKSPACE_BUSY) => {
+                let waits = db.list_active_runs()?.into_iter().any(|run| {
+                    run.workflow_id == target.id
+                        && run.status == RunStatus::Paused
+                        && !run.execution.options.dry_run
+                });
+                if waits {
+                    return Ok(Started::Failed(format!(
+                        "Another run of '{}' waits for you and keeps its folder. Finish or cancel that run first.",
+                        target.name
+                    )));
+                }
+            }
+            Err(error) => return Ok(Started::Failed(error.to_string())),
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// In a run that recovers a failed one: the result this item already has
+/// there, when the item and every value it got are still the same.
+fn kept_result(
+    db: &SqliteDb,
+    step: &Step<'_>,
+    open: &Open,
+    index: usize,
+    target: &Workflow,
+    inputs: &HashMap<String, String>,
+) -> Result<Option<ItemResult>, EngineError> {
+    let Some(source) = step.execution.recovered_from.as_deref() else {
+        return Ok(None);
+    };
+    // Only the first visit continues the failed run; a loop starts afresh.
+    let rows = db.list_node_results(step.run_id)?;
+    if rows
+        .iter()
+        .any(|row| row.node_id == step.node.id && row.id < open.row.id)
+    {
+        return Ok(None);
+    }
+    let before = db.list_node_results(source)?;
+    let Some(earlier) = before
+        .iter()
+        .rev()
+        .find(|row| row.node_id == step.node.id)
+        .and_then(progress_of)
+    else {
+        return Ok(None);
+    };
+    let item = |progress: &Progress| {
+        let items = progress.items.as_ref()?;
+        items.get(index).cloned()
+    };
+    if earlier.workflow_id != target.id || item(&earlier) != item(&open.progress) {
+        return Ok(None);
+    }
+    let Some(run_id) = earlier.results.get(index).and_then(|r| r.run_id.clone()) else {
+        return Ok(None);
+    };
+    let Some(run) = db.get_run(&run_id)? else {
+        return Ok(None);
+    };
+    let (values, _) =
+        Engine::resolve_run_inputs(target.inputs.iter(), inputs, step.execution.options.dry_run);
+    if run.status != RunStatus::Succeeded || run.inputs != values {
+        return Ok(None);
+    }
+    let rows = db.list_node_results(&run_id)?;
+    Ok(Some(ItemResult {
+        run_id: Some(run_id),
+        status: "succeeded".into(),
+        output: result_text(target, &rows),
+        error: None,
+        reused: true,
+    }))
+}
+
+/// Wait until a run ended or waits for the person, and read how it went.
+async fn follow(
+    engine: &Engine,
+    run_id: &str,
+    flag: &Arc<AtomicBool>,
+) -> Result<ItemResult, EngineError> {
+    let db = engine.db();
+    let mut result = ItemResult {
+        run_id: Some(run_id.to_string()),
+        status: "failed".into(),
+        output: String::new(),
+        error: None,
+        reused: false,
+    };
+    loop {
+        let status = db.run_status(run_id)?;
+        if matches!(status, Some(RunStatus::Running | RunStatus::Paused))
+            && flag.load(Ordering::SeqCst)
+        {
+            engine.cancel_run(run_id)?;
+        }
+        match status {
+            Some(RunStatus::Running | RunStatus::Pending) => tokio::time::sleep(POLL).await,
+            Some(RunStatus::Paused) if flag.load(Ordering::SeqCst) => {}
+            Some(RunStatus::Paused) => {
+                result.status = "paused".into();
+                return Ok(result);
+            }
+            Some(RunStatus::Succeeded) => {
+                let workflow = db.get_run_workflow(run_id)?;
+                let rows = db.list_node_results(run_id)?;
+                result.status = "succeeded".into();
+                result.output = workflow.map_or(String::new(), |w| result_text(&w, &rows));
+                return Ok(result);
+            }
+            Some(RunStatus::Cancelled) => {
+                result.error = Some("The run was cancelled.".into());
+                return Ok(result);
+            }
+            Some(RunStatus::Failed) => {
+                let error = failure_text(&db.list_node_results(run_id)?);
+                result.error = Some(error.unwrap_or_else(|| "The run failed.".into()));
+                return Ok(result);
+            }
+            None => {
+                result.error = Some("The run is not there any more.".into());
+                return Ok(result);
+            }
+        }
+    }
+}
+
+fn close(
+    db: &SqliteDb,
+    step: &Step<'_>,
+    open: &Open,
+    status: &str,
+    stdout: &str,
+    error: Option<&str>,
+) -> Result<(), EngineError> {
+    save(db, open)?;
+    let took = chrono::Utc::now() - open.row.started_at;
+    let mut metadata = serde_json::json!({ "nested": open.progress });
+    if step.execution.options.dry_run {
+        metadata["simulated"] = serde_json::json!(true);
+    }
+    db.finish_node_result(
+        open.row.id,
+        NewNodeResult {
+            run_id: step.run_id,
+            node_id: &step.node.id,
+            status,
+            exit_code: (status == "succeeded").then_some(0),
+            stdout,
+            stderr: "",
+            error,
+            attempt: open.row.attempt,
+            duration_ms: took.num_milliseconds().max(0) as u64,
+            structured_json: &metadata.to_string(),
+        },
+    )?;
+    Ok(())
+}
+
+fn cancelled(db: &SqliteDb, step: &Step<'_>, open: &Open) -> Result<StepOutcome, EngineError> {
+    close(db, step, open, "cancelled", "", Some("Cancelled by user."))?;
+    Ok(StepOutcome::Cancelled)
+}
+
+/// All items ended, or one failed and the step stops there.
+fn finish(db: &SqliteDb, step: &Step<'_>, open: &mut Open) -> Result<StepOutcome, EngineError> {
+    let progress = &open.progress;
+    let name = &progress.workflow_name;
+    let (output, error) = if progress.items.is_none() {
+        let only = progress.results.first();
+        let error = only.and_then(|item| item.error.clone());
+        (
+            only.map(|item| shortened(&item.output, MAX_OUTPUT_CHARS))
+                .unwrap_or_default(),
+            error.map(|error| format!("'{name}' did not succeed: {error}")),
+        )
+    } else {
+        let (failed, total) = (progress.failed(), progress.total());
+        let stopped = failed > 0 && progress.on_item_failure == ItemFailure::Stop;
+        let error = if stopped {
+            let last = progress.results.last().and_then(|item| item.error.clone());
+            let left = total - progress.results.len();
+            let rest = match left {
+                0 => String::new(),
+                1 => " The item after it did not start.".to_string(),
+                left => format!(" The {left} items after it did not start."),
+            };
+            Some(format!(
+                "Item {} of {total} failed: {}{rest}",
+                progress.results.len(),
+                last.unwrap_or_default()
+            ))
+        } else if failed > 0 && failed == total {
+            Some(format!("All {total} items failed."))
+        } else {
+            None
+        };
+        (list_output(progress), error)
+    };
+    // The outputs are in the step's result now; keep the row small.
+    if open.progress.items.is_some() {
+        for item in &mut open.progress.results {
+            item.output.clear();
+        }
+    }
+    let status = if error.is_some() {
+        "failed"
+    } else {
+        "succeeded"
+    };
+    close(db, step, open, status, &output, error.as_deref())?;
+    Ok(if error.is_some() {
+        StepOutcome::Failed
+    } else {
+        StepOutcome::Succeeded
+    })
+}
+
+impl Engine {
+    /// A run ended. What it started ends with it, and so does the row of a
+    /// step that still waited for one.
+    pub(crate) fn end_nested(&self, run_id: &str) -> Result<(), EngineError> {
+        for child in self.db().open_children(run_id)? {
+            self.cancel_run(&child)?;
+        }
+        self.db().close_nested_rows(run_id)?;
+        Ok(())
+    }
+
+    /// Go on with every run that waited for the person in a run it started,
+    /// once that one no longer waits. Safe to call at any time; it needs a
+    /// Tokio runtime and does nothing without one.
+    pub fn resume_waiting_parents(&self) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        for run_id in self.db().released_parents().unwrap_or_default() {
+            match self.claim_released_parent(&run_id) {
+                Ok(Some((engine, workflow))) => {
+                    runtime.spawn(async move { engine.execute(workflow, run_id).await });
+                }
+                // An update installs, or another call took it.
+                Ok(None) => {}
+                Err(e) => eprintln!("[orchevia] could not continue run {run_id}: {e}"),
+            }
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "nested_tests.rs"]
+mod tests;

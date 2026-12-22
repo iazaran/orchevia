@@ -201,7 +201,9 @@ fn schedule_inputs_for_definition(
     let profiles = db
         .list_effective_agent_profiles()
         .map_err(|e| e.to_string())?;
-    crate::trust::may_enable_schedule(workflow, &profiles, schedule.trusted)?;
+    let below = crate::nested::below(db, workflow);
+    crate::trust::may_enable_schedule(workflow, &below, &profiles, schedule.trusted)?;
+    crate::trust::may_run_nested(&below, &profiles, &schedule.approved_risks)?;
     automation_inputs(
         workflow,
         &schedule.inputs,
@@ -267,6 +269,35 @@ pub fn validate_dispatch_inputs(
         );
     }
     Ok(())
+}
+
+/// The last look at the workflows below, on the copies the run keeps: one of
+/// them may have been saved since [`validate_dispatch_inputs`].
+pub(crate) fn check_nested_approval(
+    db: &SqliteDb,
+    inputs: &HashMap<String, String>,
+    below: &crate::nested::Tree,
+) -> Result<(), String> {
+    let (Some(kind), Some(id)) = (inputs.get("automationKind"), inputs.get("automationId")) else {
+        return Ok(());
+    };
+    if below.is_empty() {
+        return Ok(());
+    }
+    let approved = match kind.as_str() {
+        "schedule" => db.get_schedule(id).map(|s| s.map(|s| s.approved_risks)),
+        "watcher" => db.get_watcher(id).map(|w| w.map(|w| w.approved_risks)),
+        _ => return Ok(()),
+    }
+    .map_err(|e| e.to_string())?;
+    let profiles = db
+        .list_effective_agent_profiles()
+        .map_err(|e| e.to_string())?;
+    match approved {
+        Some(approved) => crate::trust::may_run_nested(below, &profiles, &approved),
+        // Started by hand with a value of that name.
+        None => Ok(()),
+    }
 }
 
 /// Save a schedule from the editor or a card switch. It is normalized against
@@ -382,11 +413,7 @@ impl Scheduler {
         window: CheckWindow,
     ) -> Vec<String> {
         let mut notes = Vec::new();
-        let mut budget = self
-            .db
-            .list_active_runs()
-            .map(|runs| self.max_concurrent_runs.saturating_sub(runs.len()))
-            .unwrap_or(0);
+        let mut budget = self.free_places().unwrap_or(0);
         notes.extend(self.tick_schedules(starter, now, window, &mut budget).await);
         notes.extend(self.tick_watchers(starter, now, &mut budget).await);
         notes
@@ -896,11 +923,16 @@ impl Scheduler {
     }
 
     pub(crate) fn refresh_budget(&self, budget: &mut usize) -> Result<bool, String> {
-        let available = self
-            .max_concurrent_runs
-            .saturating_sub(self.db.list_active_runs().map_err(|e| e.to_string())?.len());
-        *budget = (*budget).min(available);
+        *budget = (*budget).min(self.free_places()?);
         Ok(*budget > 0)
+    }
+
+    /// A run and the runs its steps started take one place together: they
+    /// work one after another, and none may wait for a place its parent has.
+    fn free_places(&self) -> Result<usize, String> {
+        let runs = self.db.list_active_runs().map_err(|e| e.to_string())?;
+        let active = runs.iter().filter(|run| run.execution.nested.is_none());
+        Ok(self.max_concurrent_runs.saturating_sub(active.count()))
     }
 
     pub(crate) fn watcher_current(&self, watcher: &Watcher) -> Result<bool, String> {
@@ -1093,6 +1125,13 @@ pub fn validate_watcher_definition(
 ) -> Result<(), String> {
     use crate::agents::WorkingDirMode;
     use crate::workflow::NodeKind;
+    let below = crate::nested::below(db, workflow);
+    if !below.is_empty() {
+        let effective = db
+            .list_effective_agent_profiles()
+            .map_err(|e| e.to_string())?;
+        crate::trust::may_run_nested(&below, &effective, &watcher.approved_risks)?;
+    }
     // A folder of files is not a repository: the workflow's steps work where
     // they are set up to work.
     if watcher.kind == WatcherKind::FolderChanged {
@@ -1110,7 +1149,10 @@ pub fn validate_watcher_definition(
     };
     let expected = scope(&watcher.repo_dir)?;
     let profiles = db.list_agent_profiles().map_err(|e| e.to_string())?;
-    for node in &workflow.nodes {
+    let nodes = std::iter::once(workflow)
+        .chain(below.values())
+        .flat_map(|workflow| workflow.nodes.iter().map(move |node| (workflow, node)));
+    for (workflow, node) in nodes {
         let explicit = node
             .config
             .working_dir
@@ -1298,6 +1340,9 @@ pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, inpu
                 NodeKind::Agent => serde_json::to_value(&config.prompt),
                 NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
                 NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
+                NodeKind::Workflow => {
+                    serde_json::to_value((&config.workflow_inputs, &config.for_each))
+                }
                 NodeKind::Git if !matches!(config.git_op, Some(GitOp::Stage { .. })) => {
                     serde_json::to_value(&config.git_op)
                 }
@@ -1401,6 +1446,7 @@ mod tests {
         use crate::schedule::{Watcher, WatcherKind};
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
         let watcher = Watcher {
+            approved_risks: Vec::new(),
             id: "w".into(),
             name: "W".into(),
             workflow_id: "wf".into(),
@@ -1597,6 +1643,7 @@ mod tick_tests {
         db.upsert_workflow(&linear_workflow("wf-1")).expect("wf");
         let now = Utc::now();
         db.upsert_schedule(&Schedule {
+            approved_risks: Vec::new(),
             id: "s1".into(),
             name: "S".into(),
             workflow_id: "wf-1".into(),
@@ -1627,6 +1674,7 @@ mod tick_tests {
 
     fn skip_schedule(id: &str, next_run_at: DateTime<Utc>) -> Schedule {
         Schedule {
+            approved_risks: Vec::new(),
             id: id.into(),
             name: "Review PRs".into(),
             workflow_id: "wf-1".into(),
@@ -1721,6 +1769,7 @@ mod tick_tests {
     fn next_wait_counts_watcher_polls() {
         let now = Utc::now();
         let watcher = Watcher {
+            approved_risks: Vec::new(),
             id: "w".into(),
             name: "W".into(),
             workflow_id: "wf-1".into(),
@@ -1769,6 +1818,7 @@ mod tick_tests {
         db.upsert_workflow(&wf).expect("wf");
         let now = Utc::now();
         db.upsert_schedule(&Schedule {
+            approved_risks: Vec::new(),
             id: "s2".into(),
             name: "Risky".into(),
             workflow_id: "wf-risky".into(),
@@ -1851,6 +1901,7 @@ fi
         let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
         db.upsert_watcher(&Watcher {
+            approved_risks: Vec::new(),
             id: "feedback-retry".into(),
             name: "Feedback retry".into(),
             workflow_id: "wf".into(),
@@ -1915,6 +1966,7 @@ fi
         // Point ORCHEVIA_GH_BIN at a missing binary so auth fails fast.
         std::env::set_var("ORCHEVIA_GH_BIN", "orchevia-definitely-missing-gh-xyz");
         db.upsert_watcher(&Watcher {
+            approved_risks: Vec::new(),
             id: "w1".into(),
             name: "W".into(),
             workflow_id: "wf-w".into(),
@@ -2009,6 +2061,7 @@ fi
         }
         db.upsert_workflow(&wf).expect("wf");
         let watcher = Watcher {
+            approved_risks: Vec::new(),
             id: "requested".into(),
             name: "Requested".into(),
             workflow_id: "wf".into(),
@@ -2082,6 +2135,7 @@ fi
         }
         let now = Utc::now();
         db.upsert_schedule(&Schedule {
+            approved_risks: Vec::new(),
             id: "capacity".into(),
             name: "Due".into(),
             workflow_id: wf.id,
@@ -2183,6 +2237,7 @@ fi
 
     fn due_schedule(id: &str, workflow_id: &str, slot: DateTime<Utc>) -> Schedule {
         Schedule {
+            approved_risks: Vec::new(),
             id: id.into(),
             name: "Due".into(),
             workflow_id: workflow_id.into(),
@@ -2517,6 +2572,7 @@ fi
         db.upsert_workflow(&sample_workflow()).expect("workflow");
         let now = Utc::now();
         db.upsert_schedule(&Schedule {
+            approved_risks: Vec::new(),
             id: "delete-me".into(),
             name: "Once".into(),
             workflow_id: sample_workflow().id,
