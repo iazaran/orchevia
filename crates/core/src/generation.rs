@@ -866,8 +866,9 @@ fn parse_node_kind(kind: &str) -> Result<NodeKind, String> {
 }
 
 /// A new step that compares a whole AI reply with PASS or FAIL means a
-/// decision, so any other reply must stop it. Saved steps keep their
-/// comparison, and so does a search inside a longer reply.
+/// decision, so any other reply must stop it. The result of one run of another
+/// workflow counts as such a reply. Saved steps keep their comparison, and so
+/// does a search inside a longer reply.
 fn use_strict_verdicts(
     workflow: &mut Workflow,
     saved: &std::collections::HashSet<String>,
@@ -877,7 +878,10 @@ fn use_strict_verdicts(
     let replies: std::collections::HashSet<String> = workflow
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Agent)
+        .filter(|n| {
+            n.kind == NodeKind::Agent
+                || (n.kind == NodeKind::Workflow && n.config.for_each.is_none())
+        })
         .flat_map(|n| [format!("node.{}", n.id), format!("node.{}.output", n.id)])
         .collect();
     for node in &mut workflow.nodes {
@@ -2494,6 +2498,17 @@ Good luck!"#;
         use_strict_verdicts(&mut kept, &saved, &mut repairs);
         assert_eq!(clauses(&kept)[0].0, Equals);
         assert!(repairs.is_empty());
+
+        // So does the result of one run of another workflow, not of a list.
+        let review = kept.nodes.iter().position(|n| n.id == "rev").expect("step");
+        kept.nodes[review].kind = NodeKind::Workflow;
+        let mut list = kept.clone();
+        list.nodes[review].config.for_each = Some("a".into());
+        let none = std::collections::HashSet::new();
+        use_strict_verdicts(&mut kept, &none, &mut repairs);
+        assert_eq!(clauses(&kept)[0].0, VerdictIs);
+        use_strict_verdicts(&mut list, &none, &mut repairs);
+        assert_eq!(clauses(&list)[0].0, Equals);
     }
 
     #[test]
