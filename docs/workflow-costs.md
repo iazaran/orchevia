@@ -202,10 +202,13 @@ An incomplete or budget-limited review is neither approval nor evidence of
 cleanliness: guard-paused nodes record no success marker, contribute no
 findings, and release no dependent approvals, publications or side effects
 until the required work actually runs.
-Known structured provider-limit errors and missing terminal responses stop the
+Reaching a limit set for one step (turns, budget or output length) and missing
+terminal responses stop the
 graph without taking ordinary failure routes. Prompt-only allowances still depend
 on the agent following the guidance; Orchevia does not infer completion or reliable
 dollar balances from arbitrary prose.
+A limit of your account, such as a used-up Claude or Codex plan, ends the step as
+failed. Its failure route still runs, for example with a step on another AI.
 Explicit local process timeouts retain configured retries and failure recovery.
 
 ### Control coverage

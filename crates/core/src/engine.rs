@@ -9263,6 +9263,69 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn explicit_cli_failures_take_the_recovery_route_but_truncation_stops() {
+        use crate::agents::AdapterKind::{Claude, Codex};
+        for (adapter, events, recoverable) in [
+            (
+                Claude,
+                r#"printf '%s\n' '{"type":"result","is_error":true,"result":"offline"}'"#,
+                true,
+            ),
+            (
+                Codex,
+                r#"printf '%s\n' '{"type":"turn.failed","error":{"message":"offline"}}'; exit 1"#,
+                true,
+            ),
+            (
+                Codex,
+                r#"printf '%s\n' '{"type":"error","message":"offline"}'"#,
+                true,
+            ),
+            (
+                Codex,
+                r#"printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"partial"}}'"#,
+                false,
+            ),
+            // Cut off while Codex was still trying to reach its service.
+            (
+                Codex,
+                r#"printf '%s\n' '{"type":"error","message":"Reconnecting... 1/5"}'"#,
+                false,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (db, engine) = harness();
+            let profile = structured_profile(dir.path(), adapter, Some(events));
+            db.upsert_agent_profile(&profile).unwrap();
+            let mut wf = agent_workflow(&profile.id);
+            wf.nodes
+                .push(command_node("recover", "echo", &["recovered"], 150.0));
+            wf.edges = vec![
+                edge("1", "start", "agent1", None),
+                edge("2", "agent1", "end", None),
+                edge("3", "agent1", "recover", Some("failure")),
+                edge("4", "recover", "end", None),
+            ];
+            run_to_end(&db, &engine, wf, "offline").await;
+            let rows = db.list_node_results("offline").unwrap();
+            assert!(rows
+                .iter()
+                .any(|r| r.node_id == "agent1" && r.status == "failed"));
+            assert_eq!(
+                rows.iter()
+                    .any(|r| r.node_id == "recover" && r.status == "succeeded"),
+                recoverable,
+                "{events}"
+            );
+            assert_eq!(
+                db.get_run("offline").unwrap().unwrap().status == RunStatus::Succeeded,
+                recoverable
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn refused_tools_fail_the_agent_node_without_retrying() {
         // Claude reports refused tools only on its final result, which still
         // says success: the node must fail and name the rules that would help.
