@@ -346,9 +346,10 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   timeouts and typed workflow inputs.
 - **Agent profiles.** Model, working directory and setup checks per profile for Claude
   Code, Codex, Gemini CLI, Google Antigravity CLI, OpenCode and Muse Code, plus
-  one-click Custom CLI setups for twenty-six more, including GitHub Copilot CLI, Cursor
+  one-click Custom CLI setups for thirty more, including GitHub Copilot CLI, Cursor
   CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI, Ollama, Auggie, Cline, Junie, Rovo Dev,
-  Qoder, Kilo, Continue, Letta Code, Pi, Hermes, Devin and OpenClaw. + New profile
+  Qoder, Kilo, Letta Code, Pi, Hermes, Devin, OpenClaw, CodeBuddy Code, Command Code,
+  Deep Agents Code, gptme and MiMo Code. + New profile
   offers the CLIs found on this computer. Claude Code
   and Codex also support managed sessions and structured run activity.
   [Supported CLI capabilities](./docs/agents.md#supported-clis)
@@ -377,7 +378,8 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   MarkItDown, Zapier, Airtable, Miro, Perplexity, PostHog, Grafana, Obsidian, ClickUp,
   Trello, Calendly, Granola, Fireflies, Excel, Attio, Pipedrive, Klaviyo, Google
   Analytics, Square, Xero, Kiwi.com flights, Airbnb search, Open-Meteo, Strava,
-  YouTube transcripts, DuckDuckGo, Apify, Microsoft Learn and OpenAI Docs. Use **Check server**
+  YouTube transcripts, DuckDuckGo, Apify, Microsoft Learn, OpenAI Docs, HubSpot, Asana,
+  Box, n8n, Datadog, BigQuery and Kubernetes. Use **Check server**
   to test one before a workflow depends on it. Steps that push, open pull requests,
   comment, deploy or upload to an app store are marked as publishing.
 - **Import and export.** Move workflows and templates as portable JSON or use
@@ -385,7 +387,8 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   Inspect commands and prompts for sensitive data before sharing.
 - **Local automation.** Durable schedules in any time zone, watchers for PRs, failed
   checks, new issues and folders with loop guards, a notification inbox and opt-in
-  background mode. [Save inputs per
+  background mode. Get approvals and failures through ntfy, Slack, Discord, Microsoft
+  Teams, email or a webhook. [Save inputs per
   automation](./docs/scheduling.md#inputs-for-schedules-and-watchers) or follow
   workflow defaults. Write-capable automations require explicit trust.
 - **Workflows in your repository.** Keep a team's workflows as files in the project,
@@ -394,7 +397,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 - **Command line.** `orchevia run "Weekly notes"` starts a workflow from a terminal,
   a script or cron, with clear exit codes and JSON output. It works without a
   display. [Commands and exit codes](./docs/command-line.md)
-- **Templates and Playbooks.** Thirty-six built-in templates for code, business and
+- **Templates and Playbooks.** Thirty-nine built-in templates for code, business and
   daily work, content, research, media and data (three use MCP), searchable by kind, versioned JSON import
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,
@@ -405,7 +408,8 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   profile can compact older runs automatically. Edit or delete any of it on the
   Memory page.
 - **Run controls.** Dry runs with fixtures, agent-attempt budgets, an optional guard on
-  CLI-reported spend, and recovery of failed runs from their original inputs.
+  CLI-reported spend, and recovery of failed runs from their original inputs. A monthly
+  budget for AI steps can hold schedules and watchers until the next month.
 
 ## Workflow recipes
 
