@@ -251,8 +251,7 @@ pub async fn inspect_models(mut tool: crate::tools::ToolStatus) -> crate::tools:
     };
     let env = crate::tools::search_environment();
     let catalog = if adapter.supports_profile_controls() {
-        let command = crate::process::command(program, &[]).into();
-        tokio::time::timeout(Duration::from_secs(8), initialize(adapter, None, command))
+        tokio::time::timeout(Duration::from_secs(8), initialize(adapter, None, program))
             .await
             .ok()
             .flatten()
@@ -331,11 +330,12 @@ fn codex_available(account: &Value, catalog: &Value, model: &str) -> bool {
 async fn initialize(
     adapter: AdapterKind,
     model: Option<&str>,
-    mut command: tokio::process::Command,
+    program: &str,
 ) -> Option<(Value, Value)> {
+    let mut args = Vec::new();
     let requests = match adapter {
         AdapterKind::Claude => {
-            command.args([
+            args.extend([
                 "-p",
                 "--safe-mode",
                 "--no-session-persistence",
@@ -351,14 +351,14 @@ async fn initialize(
                 r#"{"mcpServers":{}}"#,
             ]);
             if let Some(model) = model {
-                command.args(["--model", model]);
-                command.args(AgentSpeed::Fast.arguments(adapter)?);
+                args.extend(["--model", model]);
+                args.extend(AgentSpeed::Fast.arguments(adapter)?);
             }
             r#"{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
 "#
         }
         AdapterKind::Codex => {
-            command.args(["app-server", "--stdio"]);
+            args.extend(["app-server", "--stdio"]);
             r#"{"id":0,"method":"initialize","params":{"clientInfo":{"name":"orchevia","title":"Orchevia","version":"1"}}}
 {"method":"initialized","params":{}}
 {"id":1,"method":"account/read","params":{"refreshToken":false}}
@@ -367,6 +367,8 @@ async fn initialize(
         }
         _ => return None,
     };
+    let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+    let mut command = tokio::process::Command::from(crate::process::command(program, &args));
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -404,12 +406,8 @@ async fn initialize(
     None
 }
 
-async fn check(
-    adapter: AdapterKind,
-    model: &str,
-    command: tokio::process::Command,
-) -> Option<bool> {
-    let (account, catalog) = initialize(adapter, Some(model), command).await?;
+async fn check(adapter: AdapterKind, model: &str, program: &str) -> Option<bool> {
+    let (account, catalog) = initialize(adapter, Some(model), program).await?;
     Some(if adapter == AdapterKind::Claude {
         claude_available(&catalog, model)
     } else {
@@ -422,8 +420,8 @@ pub async fn verify_agent_speed(adapter: AdapterKind, model: &str) -> Result<(),
         return Err(UNAVAILABLE.into());
     }
     let program = crate::tools::find_executable(adapter.default_executable()).ok_or(UNKNOWN)?;
-    let command = crate::process::command(&program.to_string_lossy(), &[]).into();
-    match tokio::time::timeout(Duration::from_secs(12), check(adapter, model, command)).await {
+    let program = program.to_string_lossy();
+    match tokio::time::timeout(Duration::from_secs(12), check(adapter, model, &program)).await {
         Ok(Some(true)) => Ok(()),
         Ok(Some(false)) => Err(UNAVAILABLE.into()),
         _ => Err(UNKNOWN.into()),
@@ -488,15 +486,30 @@ mod tests {
     #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn speed_probe_reads_initialization_only_and_handles_out_of_order_replies() {
-        use crate::process::test_support::program;
-        let claude = program("sh", &["-c", r#"
+        use crate::process::test_support::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = |name: &str, script: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let claude = program(
+            "claude",
+            r#"
             case "$*" in *'--model opus'*'--settings {"fastMode":true}'*) ;; *) exit 1;; esac
             read -r init
             case "$init" in *'"subtype":"initialize"'*) ;; *) exit 1;; esac
             echo '{"type":"control_response","response":{"request_id":"1","response":{"fast_mode_state":"on","account":{"apiProvider":"firstParty","subscriptionType":"max"},"models":[{"value":"opus","supportsFastMode":true}]}}}'
-        "#, "claude"]).into();
-        assert_eq!(check(AdapterKind::Claude, "opus", claude).await, Some(true));
-        let codex = program("sh", &["-c", r#"
+        "#,
+        );
+        assert_eq!(
+            check(AdapterKind::Claude, "opus", &claude).await,
+            Some(true)
+        );
+        let codex = program(
+            "codex",
+            r#"
             test "$*" = 'app-server --stdio' || exit 1
             for method in initialize initialized account/read model/list; do
                 read -r line
@@ -504,8 +517,9 @@ mod tests {
             done
             echo '{"id":2,"result":{"data":[{"model":"gpt","hidden":false,"serviceTiers":[{"id":"priority"}]}]}}'
             echo '{"id":1,"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}}'
-        "#, "codex"]).into();
-        assert_eq!(check(AdapterKind::Codex, "gpt", codex).await, Some(true));
+        "#,
+        );
+        assert_eq!(check(AdapterKind::Codex, "gpt", &codex).await, Some(true));
     }
 
     #[test]

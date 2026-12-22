@@ -3572,7 +3572,8 @@ done
                     let worktree = db.get_run(&run_id).unwrap().unwrap().execution.worktree;
                     let worktree = worktree.unwrap();
                     assert!(Path::new(&worktree.path).starts_with(workspace.join("Worktrees")));
-                    assert!(worktree.path.contains("/DEV-1234-"), "{}", worktree.path);
+                    let name = Path::new(&worktree.path).file_name().unwrap();
+                    assert!(name.to_string_lossy().starts_with("DEV-1234-"), "{name:?}");
                     assert_eq!(
                         worktree.removed.unwrap().branch.as_deref(),
                         Some("dev-1234-cart")

@@ -323,7 +323,10 @@ mod tests {
             vec![crate::process::test_support::full("/home/me/notes.json").as_str()],
             vec!["file:///home/me/notes.json", "run", "w"],
             vec!["orchevia://open", "--help"],
-            vec!["--background", "/home/me"],
+            vec![
+                "--background",
+                &crate::process::test_support::full("/home/me"),
+            ],
         ] {
             assert_eq!(read(&line), Ok(Invocation::Open), "{line:?}");
         }

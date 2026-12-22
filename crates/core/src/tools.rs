@@ -589,7 +589,7 @@ fn nvm_bin(home: &Path) -> Option<PathBuf> {
     nvm_default_bin(&root)
 }
 
-#[cfg(any(not(windows), test))]
+#[cfg(not(windows))]
 fn nvm_default_bin(root: &Path) -> Option<PathBuf> {
     let mut versions: Vec<(Vec<u64>, PathBuf)> = std::fs::read_dir(root.join("versions/node"))
         .ok()?

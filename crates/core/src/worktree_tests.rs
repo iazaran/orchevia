@@ -517,11 +517,10 @@ async fn a_project_folder_inside_the_repository_maps_to_the_same_folder() {
     wf.nodes[1].config.script_file = Some(format!("{}/app/b.txt", b.dir()));
     wf.nodes[2].config.working_dir = Some(outside.clone());
     let bound = bind(&wf, Some(&worktree));
-    assert_eq!(bound.defaults.unwrap().repo_dir.as_deref(), Some("/w/app"));
-    assert_eq!(
-        bound.nodes[1].config.script_file.as_deref(),
-        Some("/w/app/b.txt")
-    );
+    let moved = |path: PathBuf| Some(path.to_string_lossy().into_owned());
+    let app = Path::new("/w").join("app");
+    assert_eq!(bound.defaults.unwrap().repo_dir, moved(app.clone()));
+    assert_eq!(bound.nodes[1].config.script_file, moved(app.join("b.txt")));
     assert_eq!(bound.nodes[2].config.working_dir, Some(outside));
 
     std::fs::create_dir(b.project.path().join("draft")).unwrap();

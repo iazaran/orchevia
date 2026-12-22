@@ -1321,6 +1321,7 @@ impl Repo {
             .filter_map(|line| line.split_once(' '))
             .map(|(item, dir)| {
                 let dir = crate::process::test_support::printed_folder(dir);
+                let dir = crate::paths::real(&dir).unwrap_or(dir);
                 (item.to_string(), dir)
             })
             .collect()
