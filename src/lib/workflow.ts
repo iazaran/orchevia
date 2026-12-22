@@ -799,6 +799,11 @@ export function comparisonJson(value: unknown): string | undefined {
   });
 }
 
+/** The same settings, whatever the order of their keys. */
+export function sameContent(a: unknown, b: unknown): boolean {
+  return a === b || comparisonJson(a) === comparisonJson(b);
+}
+
 /** "Name (copy)", within the length a shared workflow name may have. */
 export function copyName(name: string): string {
   return (

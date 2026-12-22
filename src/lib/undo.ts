@@ -1,4 +1,4 @@
-import { comparisonJson, type StoredWorkflow, type Workflow } from './workflow';
+import { sameContent, type StoredWorkflow, type Workflow } from './workflow';
 
 /** The most changes of one workflow that can be undone. */
 export const MAX_UNDO_STEPS = 100;
@@ -8,9 +8,6 @@ export interface UndoSteps {
   past: readonly Workflow[];
   future: readonly Workflow[];
 }
-
-const same = (a: Workflow | undefined, b: Workflow | undefined): boolean =>
-  a === b || comparisonJson(a) === comparisonJson(b);
 
 /**
  * Remember the workflow before a change. `continues` is true while the person
@@ -39,7 +36,7 @@ export function takeStep(
   const to = direction === 'undo' ? steps.future : steps.past;
   let workflow = from.pop();
   // Typing a letter and deleting it again leaves a step that changes nothing.
-  while (workflow !== undefined && same(workflow, current)) workflow = from.pop();
+  while (workflow !== undefined && sameContent(workflow, current)) workflow = from.pop();
   if (workflow === undefined) return null;
   const reached = [...to, current];
   return {
@@ -68,7 +65,7 @@ export function validSteps(
       return (
         old !== undefined &&
         next !== undefined &&
-        (old.updatedAt === next.updatedAt || same(old.definition, next.definition))
+        (old.updatedAt === next.updatedAt || sameContent(old.definition, next.definition))
       );
     }),
   );
