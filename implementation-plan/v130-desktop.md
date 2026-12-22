@@ -21,6 +21,8 @@ What changed, and what to check by hand on a real computer.
 - Remembered setup check: check a profile, restart Orchevia, and expect the result with
   its time. Change the model, update the CLI, or sign in with another account: the row
   must say **Check again** and what changed. Put the model back: the result returns.
+  Sign in with another account in a terminal, then check without a refresh: the result
+  must stay after a refresh and must not say that the account changed.
 - Example routes: generate a workflow with a review and a loop. The review must list
   **Example routes** for the normal run, a failed step, an unclear verdict and the loop,
   and the same steps must follow in a dry run. No CLI may start while the review is open.

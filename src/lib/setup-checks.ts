@@ -48,7 +48,8 @@ function code(text: string): string {
   return [b, a].map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('');
 }
 
-/** What a check of this profile depends on now. */
+/** What a check of this profile depends on now. `tools` starts with the ones in
+ * the usual places: one that was looked at by its path can have the same id. */
 export function currentSetup(
   profile: AgentProfile,
   tools: readonly ToolStatus[],
@@ -129,18 +130,38 @@ export const useSetupCheckStore = create<{
   last: Record<string, LastCheck>;
 }>(() => ({ busy: false, session: {}, last: {} }));
 
-/** Check profiles one at a time and remember how each one ended. */
+/** The parts that were the same before and after a check. The CLI can update
+ * itself, or the person can sign in elsewhere, while the check runs. */
+function steady(before?: CheckedSetup, after?: CheckedSetup): Partial<CheckedSetup> {
+  const found: Partial<CheckedSetup> = {};
+  if (before?.cli !== undefined && before.cli === after?.cli) found.cli = before.cli;
+  if (before?.account !== undefined && before.account === after?.account)
+    found.account = before.account;
+  return found;
+}
+
+/**
+ * Check profiles one at a time and remember how each one ended. `look` finds
+ * the CLI and the account of each profile again: what an earlier look found may
+ * be old, and a result must not be kept under another account.
+ */
 export async function runSetupChecks(
   items: readonly { id: string; setup: CheckedSetup }[],
   known: readonly string[],
+  look: () => Promise<ReadonlyMap<string, CheckedSetup>>,
 ): Promise<void> {
   const { getState, setState } = useSetupCheckStore;
   if (getState().busy) return;
   const show = (id: string, profile: string, state: Running): void => {
     setState((s) => ({ session: { ...s.session, [id]: { profile, state } } }));
   };
+  // Not known is not a reason to skip the check.
+  const find = (): ReturnType<typeof look> => look().catch(() => new Map());
   setState({ busy: true });
   try {
+    const [first] = items;
+    if (first !== undefined) show(first.id, first.setup.profile, { kind: 'running' });
+    let before = await find();
     for (const { id, setup } of items) {
       show(id, setup.profile, { kind: 'running' });
       let state: Running;
@@ -149,7 +170,11 @@ export async function runSetupChecks(
       } catch (error) {
         state = { kind: 'error', message: errorMessage(error) };
       }
-      show(id, setup.profile, state);
+      const after = await find();
+      const { profile } = setup;
+      const checked = { profile, ...steady(before.get(id), after.get(id)) };
+      before = after;
+      show(id, profile, state);
       const others = Object.entries(getState().last).filter(
         ([key]) => key !== id && known.includes(key),
       );
@@ -160,7 +185,11 @@ export async function runSetupChecks(
               ...others,
               [
                 id,
-                { setup, time: new Date().toISOString(), status: state.report.status },
+                {
+                  setup: checked,
+                  time: new Date().toISOString(),
+                  status: state.report.status,
+                },
               ],
             ]
           : others,
