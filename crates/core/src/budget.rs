@@ -7,8 +7,10 @@
 //! has started; each run has its own spend limit for that.
 
 use chrono::{DateTime, Datelike, Utc};
-use rusqlite::params;
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 use crate::db::{DbResult, SqliteDb};
 use crate::notify::NotifyEvent;
@@ -16,6 +18,10 @@ use crate::notify::NotifyEvent;
 pub const SETTING: &str = "usage.budget";
 /// The month and the highest level the person was told about: `2026-12:80`.
 const TOLD: &str = "usage.budgetTold";
+/// See [`Deleted`].
+const DELETED: &str = "usage.budgetDeleted";
+/// Two runs can end at the same moment: one of them tells.
+static TELLING: Mutex<()> = Mutex::new(());
 const MAX_USD: f64 = 100_000.0;
 const WARN_PERCENT: u32 = 80;
 
@@ -74,20 +80,26 @@ fn covered(db: &SqliteDb) -> Vec<String> {
         .collect()
 }
 
-fn spent(db: &SqliteDb, now: DateTime<Utc>) -> DbResult<(f64, u32)> {
-    let covered = covered(db);
+/// What the attempts of one provider cost, and how many reported no amount.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+struct Spent {
+    usd: f64,
+    unknown: u32,
+}
+type ByProvider = BTreeMap<String, Spent>;
+
+/// This month's attempts in the runs that `filter` selects.
+fn collect(conn: &Connection, now: DateTime<Utc>, filter: &str, id: &str) -> DbResult<ByProvider> {
     let start = format!("{}-01T00:00:00", month(now));
-    // A run that waited for an answer may have started a while ago.
-    let runs_from = (now - chrono::Duration::days(62)).to_rfc3339();
-    let conn = db.connection()?;
-    let mut stmt = conn.prepare_cached(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT n.status, n.structured_json FROM runs r
          JOIN node_results n ON n.run_id = r.id
-         WHERE r.started_at >= ?1 AND n.started_at >= ?2
-           AND n.structured_json LIKE '%\"agentUsage\"%'",
-    )?;
-    let mut rows = stmt.query(params![runs_from, start])?;
-    let (mut usd, mut unknown) = (0.0, 0);
+         WHERE (r.finished_at IS NULL OR r.finished_at >= ?1
+                OR r.status IN ('pending', 'running', 'paused'))
+           AND n.started_at >= ?1 AND n.structured_json LIKE '%\"agentUsage\"%' AND {filter}"
+    ))?;
+    let mut rows = stmt.query(params![start, id])?;
+    let mut all = ByProvider::new();
     while let Some(row) = rows.next()? {
         let (status, json): (String, String) = (row.get(0)?, row.get(1)?);
         if status == "running" || !crate::run_controls::is_dispatched_record(&status, &json) {
@@ -99,15 +111,88 @@ fn spent(db: &SqliteDb, now: DateTime<Utc>) -> DbResult<(f64, u32)> {
             Some("custom") | None => usage["planProvider"].as_str().unwrap_or_default(),
             Some(adapter) => adapter,
         };
-        if covered.iter().any(|known| known == provider) {
-            continue;
-        }
+        let spent = all.entry(provider.to_string()).or_default();
         match usage["reported_cost_usd"]
             .as_f64()
             .filter(|n| n.is_finite() && *n >= 0.0)
         {
-            Some(cost) => usd += cost,
-            None => unknown += 1,
+            Some(cost) => spent.usd += cost,
+            None => spent.unknown += 1,
+        }
+    }
+    Ok(all)
+}
+
+/// What deleted runs cost this month, so that tidying up does not make room
+/// for more.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Deleted {
+    month: String,
+    providers: ByProvider,
+}
+
+fn deleted(conn: &Connection, now: DateTime<Utc>) -> Deleted {
+    conn.query_row(
+        "SELECT value FROM settings WHERE key = ?1",
+        [DELETED],
+        |row| row.get::<_, String>(0),
+    )
+    .ok()
+    .and_then(|text| serde_json::from_str::<Deleted>(&text).ok())
+    .filter(|deleted| deleted.month == month(now))
+    .unwrap_or_else(|| Deleted {
+        month: month(now),
+        providers: ByProvider::new(),
+    })
+}
+
+/// Which runs are about to be deleted.
+pub(crate) enum Leaving<'a> {
+    Run(&'a str),
+    Workflow(&'a str),
+    Finished,
+}
+
+/// Call before runs are deleted, in the same transaction.
+pub(crate) fn remember_deleted(
+    conn: &Connection,
+    leaving: &Leaving<'_>,
+    now: DateTime<Utc>,
+) -> DbResult<()> {
+    let (filter, id) = match leaving {
+        Leaving::Run(id) => ("r.id = ?2", *id),
+        Leaving::Workflow(id) => ("r.workflow_id = ?2", *id),
+        Leaving::Finished => ("r.status NOT IN ('running', 'paused') AND ?2 = ''", ""),
+    };
+    let leaving = collect(conn, now, filter, id)?;
+    if leaving.is_empty() {
+        return Ok(());
+    }
+    let mut total = deleted(conn, now);
+    for (provider, spent) in leaving {
+        let sum = total.providers.entry(provider).or_default();
+        sum.usd += spent.usd;
+        sum.unknown += spent.unknown;
+    }
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES(?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![DELETED, serde_json::to_string(&total)?],
+    )?;
+    Ok(())
+}
+
+fn spent(db: &SqliteDb, now: DateTime<Utc>) -> DbResult<(f64, u32)> {
+    let covered = covered(db);
+    let conn = db.connection()?;
+    let (mut usd, mut unknown) = (0.0, 0);
+    for (provider, spent) in collect(&conn, now, "?2 = ''", "")?
+        .into_iter()
+        .chain(deleted(&conn, now).providers)
+    {
+        if !covered.contains(&provider) {
+            usd += spent.usd;
+            unknown += spent.unknown;
         }
     }
     Ok((usd, unknown))
@@ -126,6 +211,9 @@ pub fn status(db: &SqliteDb, now: DateTime<Utc>) -> DbResult<BudgetStatus> {
 /// Call when a run stops. Tells the person once per level and month.
 pub fn check(db: &SqliteDb, now: DateTime<Utc>) {
     let Some(budget) = stored(db) else { return };
+    let _one = TELLING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Ok((spent_usd, _)) = spent(db, now) else {
         return;
     };
@@ -351,5 +439,73 @@ mod tests {
         ] {
             assert!(parse(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn deleting_history_makes_no_room_in_the_budget() {
+        let db = database();
+        let now = Utc::now();
+        let today = now.to_rfc3339();
+        for run in ["one", "two", "three"] {
+            attempt(&db, run, &today, "succeeded", cost("claude", 2.0));
+            let unknown = serde_json::json!({"agentUsage": {"adapter": "codex"}});
+            attempt(&db, run, &today, "failed", unknown);
+        }
+        // Last month is over either way.
+        let earlier = "2025-01-05T10:00:00+00:00";
+        attempt(&db, "old", earlier, "succeeded", cost("claude", 50.0));
+        let total = || {
+            let status = status(&db, now).unwrap();
+            (status.spent_usd, status.unknown_attempts)
+        };
+        assert_eq!(total(), (6.0, 3));
+        assert!(db.delete_run("one").unwrap());
+        assert_eq!(total(), (6.0, 3));
+        db.clear_finished_runs().unwrap();
+        assert_eq!(total(), (6.0, 3));
+        attempt(&db, "four", &today, "succeeded", cost("claude", 1.0));
+        let workflow = db.list_workflows().unwrap().remove(0);
+        assert!(db.delete_workflow(&workflow.id).unwrap());
+        assert_eq!(total(), (7.0, 3));
+        // A plan chosen later still leaves its provider out.
+        db.set_setting("usage.plans", r#"{"claude":{"billing":"free"}}"#)
+            .unwrap();
+        assert_eq!(total(), (0.0, 3));
+        let next = now + chrono::Duration::days(40);
+        assert_eq!(status(&db, next).unwrap().spent_usd, 0.0);
+    }
+
+    #[test]
+    fn counts_the_steps_of_a_run_that_started_months_ago() {
+        let db = database();
+        let now = at("2026-12-22T10:00:00Z");
+        attempt(
+            &db,
+            "long",
+            "2026-08-01T10:00:00+00:00",
+            "succeeded",
+            cost("claude", 1.0),
+        );
+        attempt(
+            &db,
+            "long",
+            "2026-12-02T10:00:00+00:00",
+            "succeeded",
+            cost("claude", 3.0),
+        );
+        let finish = |status: &str, at: &str| {
+            db.connection()
+                .unwrap()
+                .execute(
+                    "UPDATE runs SET status = ?1, finished_at = ?2 WHERE id = 'long'",
+                    [status, at],
+                )
+                .unwrap();
+        };
+        // Waiting since the autumn, then answered in December.
+        finish("paused", "2026-09-01T10:00:00+00:00");
+        assert_eq!(status(&db, now).unwrap().spent_usd, 3.0);
+        finish("succeeded", "2026-12-02T11:00:00+00:00");
+        assert_eq!(status(&db, now).unwrap().spent_usd, 3.0);
     }
 }

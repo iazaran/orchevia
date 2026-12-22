@@ -1013,6 +1013,7 @@ impl SqliteDb {
                 "Workflow '{id}' has running or paused runs; cancel them before deleting."
             )));
         }
+        crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Workflow(id), Utc::now())?;
         let changed = tx.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
         if changed > 0 {
             // Its schedules and watchers can only fail from now on (v0.5.0),
@@ -2040,7 +2041,7 @@ impl SqliteDb {
     /// Delete one finished run and its node results. Running/paused runs are
     /// refused — cancel first, so the engine never writes into a deleted run.
     pub fn delete_run(&self, id: &str) -> DbResult<bool> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
@@ -2060,27 +2061,33 @@ impl SqliteDb {
                 "Run '{id}' is still {status}; cancel it before deleting."
             )));
         }
-        conn.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
-        let changed = conn.execute("DELETE FROM runs WHERE id = ?1", params![id])?;
+        let tx = conn.transaction()?;
+        crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Run(id), Utc::now())?;
+        tx.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
+        let changed = tx.execute("DELETE FROM runs WHERE id = ?1", params![id])?;
+        tx.commit()?;
         Ok(changed > 0)
     }
 
     /// Delete all finished runs and their results. Running/paused runs are
     /// kept; returns (removed, kept).
     pub fn clear_finished_runs(&self) -> DbResult<(usize, usize)> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        conn.execute(
+        let tx = conn.transaction()?;
+        crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Finished, Utc::now())?;
+        tx.execute(
             "DELETE FROM node_results WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('running', 'paused'))",
             [],
         )?;
-        let removed = conn.execute(
+        let removed = tx.execute(
             "DELETE FROM runs WHERE status NOT IN ('running', 'paused')",
             [],
         )?;
-        let kept: i64 = conn.query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))?;
+        let kept: i64 = tx.query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))?;
+        tx.commit()?;
         Ok((removed, kept as usize))
     }
 

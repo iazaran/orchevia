@@ -12,6 +12,7 @@ import {
   resolveLimits,
   countAgentAttempts,
   DISPATCHED_STATUSES,
+  isDispatchedRecord,
   adapterCapabilities,
   type AdapterCapabilities,
   type RunOptions,
@@ -296,6 +297,10 @@ import {
   validateUsageSetting,
 } from './usage';
 
+/** Mirrors `budget::Spent` by provider. */
+type SpentByProvider = Record<string, { usd: number; unknown: number }>;
+const DELETED_SPENDING = 'usage.budgetDeleted';
+
 export interface Backend {
   workspaceAction(action: WorkspaceAction): Promise<WorkspaceView>;
   workspacePreview(workflowId: string): Promise<SharePreview>;
@@ -332,10 +337,12 @@ export interface Backend {
     resources: DraftResource[],
   ): Promise<ResourceState[]>;
   inspectAgentExecutable(adapter: AdapterKind, executable: string): Promise<ToolStatus>;
+  /** `updatedAt` names the version to run; another one is refused. */
   runWorkflow(
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }>;
   previewRecovery(runId: string): Promise<RecoveryPlan>;
   recoverRun(
@@ -696,11 +703,13 @@ class TauriBackend implements Backend {
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
     return this.invoke('run_workflow', {
       workflowId,
       inputs: inputs ?? {},
       options: options ?? {},
+      updatedAt: updatedAt ?? null,
     });
   }
   previewRecovery(runId: string): Promise<RecoveryPlan> {
@@ -1598,7 +1607,9 @@ class MockBackend implements Backend {
       for (const [key, watcher] of this.watchers)
         if (watcher.workflowId === id) this.watchers.delete(key);
     }
-    for (const run of this.runs.filter((run) => run.workflowId === id)) {
+    const leaving = this.runs.filter((run) => run.workflowId === id);
+    this.rememberSpending(leaving);
+    for (const run of leaving) {
       this.removeRunHistory(run.id);
     }
     this.runs = this.runs.filter((run) => run.workflowId !== id);
@@ -1668,9 +1679,14 @@ class MockBackend implements Backend {
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
     const wf = this.workflows.get(workflowId);
     if (wf === undefined) throw new Error(`Unknown workflow '${workflowId}'.`);
+    if (updatedAt !== undefined && updatedAt !== wf.updatedAt)
+      throw new Error(
+        'This workflow changed just before the start. Check it, then run it again.',
+      );
     const runOptions = options ?? {};
     validateRunOptions(wf.definition, runOptions);
     const structural = validateWorkflowLocal(wf.definition).filter(
@@ -3207,19 +3223,71 @@ class MockBackend implements Backend {
 
   async budgetStatus(): Promise<BudgetStatus> {
     const month = new Date().toISOString().slice(0, 7);
-    const { providerDays } = await this.summarizeUsage({
-      from: `${month}-01T00:00:00Z`,
-    });
-    const plans = parsePlans(await this.getSetting('usage.plans'));
-    const budget = parseBudget((await this.getSetting(BUDGET_SETTING)) ?? '');
+    const plans = parsePlans(this.settings.get('usage.plans') ?? null);
+    const budget = parseBudget(this.settings.get(BUDGET_SETTING) ?? '');
     const status: BudgetStatus = { month, spentUsd: 0, unknownAttempts: 0 };
     if (budget !== null) status.budget = budget;
-    for (const day of providerDays) {
-      if (!countsForBudget(plans, day.planProvider)) continue;
-      status.spentUsd += day.reportedUsd;
-      status.unknownAttempts += day.agentAttempts - day.reportedUsdAttempts;
+    for (const [provider, spent] of [
+      ...Object.entries(this.spentBy(this.runs, month)),
+      ...Object.entries(this.deletedSpending(month)),
+    ]) {
+      if (!countsForBudget(plans, provider)) continue;
+      status.spentUsd += spent.usd;
+      status.unknownAttempts += spent.unknown;
     }
     return status;
+  }
+
+  /** What the attempts of a month cost by provider; mirrors `budget::collect`. */
+  private spentBy(runs: StoredRun[], month: string): SpentByProvider {
+    const all: SpentByProvider = {};
+    for (const row of runs.flatMap((run) => this.results.get(run.id) ?? [])) {
+      const usage = resultMetadata(row).agentUsage;
+      if (
+        !row.startedAt.startsWith(month) ||
+        row.status === 'running' ||
+        !isDispatchedRecord(row) ||
+        typeof usage !== 'object' ||
+        usage === null
+      )
+        continue;
+      const {
+        adapter,
+        planProvider,
+        reported_cost_usd: cost,
+      } = usage as Record<string, unknown>;
+      const provider =
+        recordedPlanProvider(
+          typeof adapter === 'string' ? adapter : 'unknown',
+          planProvider,
+        ) ?? '';
+      const spent = (all[provider] ??= { usd: 0, unknown: 0 });
+      if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0)
+        spent.usd += cost;
+      else spent.unknown += 1;
+    }
+    return all;
+  }
+
+  private deletedSpending(month: string): SpentByProvider {
+    const saved = this.settings.get(DELETED_SPENDING);
+    if (saved === undefined) return {};
+    const deleted = JSON.parse(saved) as { month: string; providers: SpentByProvider };
+    return deleted.month === month ? deleted.providers : {};
+  }
+
+  /** Deleting runs makes no room in the budget; mirrors `remember_deleted`. */
+  private rememberSpending(runs: StoredRun[]): void {
+    const month = new Date().toISOString().slice(0, 7);
+    const leaving = Object.entries(this.spentBy(runs, month));
+    if (leaving.length === 0) return;
+    const providers = this.deletedSpending(month);
+    for (const [provider, spent] of leaving) {
+      const sum = (providers[provider] ??= { usd: 0, unknown: 0 });
+      sum.usd += spent.usd;
+      sum.unknown += spent.unknown;
+    }
+    this.settings.set(DELETED_SPENDING, JSON.stringify({ month, providers }));
   }
 
   usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
@@ -3992,6 +4060,7 @@ class MockBackend implements Backend {
         `Run '${runId}' is still ${run.status}; cancel it before deleting.`,
       );
     }
+    this.rememberSpending([run]);
     this.runs = this.runs.filter((r) => r.id !== runId);
     this.removeRunHistory(runId);
     this.persist();
@@ -4013,6 +4082,7 @@ class MockBackend implements Backend {
     const kept = this.runs.filter((r) => r.status === 'running' || r.status === 'paused');
     const removed = this.runs.length - kept.length;
     const keepIds = new Set(kept.map((r) => r.id));
+    this.rememberSpending(this.runs.filter((r) => !keepIds.has(r.id)));
     for (const id of [...this.results.keys()]) {
       if (!keepIds.has(id)) {
         this.removeRunHistory(id);

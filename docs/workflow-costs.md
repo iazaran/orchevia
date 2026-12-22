@@ -261,7 +261,8 @@ entry, and sends your alerts, at 80 and at 100 percent, once each month. With
 **Hold schedules and watchers** on, automations with AI steps skip their starts from
 100 percent until the next month or a higher budget. Runs that have started continue,
 and you can still start workflows yourself. Steps without a reported amount are counted
-and shown, so a budget is a guide and not a billing limit.
+and shown, so a budget is a guide and not a billing limit. Deleting runs does not
+lower the amount of the month.
 
 **Estimated cost** follows **Your plans**. In **Settings → AI agents**,
 choose **Plan & usage** on an agent's card, or open **Usage & costs → Your plans**.
