@@ -73,9 +73,16 @@ impl AppState {
 #[tauri::command]
 pub async fn workspace_action(
     state: State<'_, AppState>,
+    alerts: State<'_, Arc<crate::alerts::Alerts>>,
     action: crate::connection::Action,
 ) -> Result<crate::connection::View, String> {
-    state.connector.act(&state.db, action).await
+    let read = matches!(action, crate::connection::Action::Status);
+    let view = state.connector.act(&state.db, action).await;
+    if !read {
+        // A browser that lost its access gets no more alerts either.
+        alerts.drop_browsers().await;
+    }
+    view
 }
 #[tauri::command]
 pub fn workspace_preview(

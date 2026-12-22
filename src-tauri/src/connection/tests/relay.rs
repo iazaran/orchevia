@@ -945,8 +945,15 @@ async fn a_computer_that_shares_only_outlines_rests_while_nothing_changes() {
         data.account_access = None;
         session.update(&db, data).unwrap();
     }
+    // The answer to its own upload counts as news from the web.
+    let quiet = || async {
+        for _ in 0..4 {
+            connector.tick(&db).await;
+        }
+        connector.inner.lock().await.stirred = None;
+    };
+    quiet().await;
     settle(&connector, &db).await;
-    connector.inner.lock().await.stirred = None;
     // It asked every five seconds before, which is 720 times.
     let hour = count(&pass_time(&connector, &db, &relay, 3600).await, "sync");
     assert!((85..=120).contains(&hour), "{hour}");
@@ -961,7 +968,7 @@ async fn a_computer_that_shares_only_outlines_rests_while_nothing_changes() {
         .lock()
         .await
         .due(&db, std::time::Instant::now(), wall()));
-    settle(&connector, &db).await;
+    quiet().await;
     // Someone at work on the web gets quick answers for a while.
     connector.inner.lock().await.stirred = Some(std::time::Instant::now());
     let minute = count(&pass_time(&connector, &db, &relay, 60).await, "sync");

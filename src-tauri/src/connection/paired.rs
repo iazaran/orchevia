@@ -9,7 +9,10 @@ use super::{
     pace::{self, Channel},
     post, Connector, Result, Scope, Session, Value,
 };
-use crate::commands::{self, AppState};
+use crate::{
+    alerts::{self, Alerts, Standing},
+    commands::{self, AppState},
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use chrono::Utc;
 use orchevia_core::connected::{digest, State};
@@ -138,6 +141,11 @@ impl Access {
                 ..now
             } == *self
         })
+    }
+    /// How the lists on this computer call the browser.
+    fn title(&self, session: &Session) -> String {
+        let roster = session.roster.as_deref().filter(|_| self.multi);
+        roster.map_or_else(|| "Paired browser".into(), |r| r.title(&self.browser))
     }
     fn cipher(&self, direction: &str, id: &str) -> Result<(LessSafeKey, Aad<String>)> {
         self.cipher_at(
@@ -515,8 +523,7 @@ async fn execute(
     let now = Utc::now().timestamp_millis();
     let name = {
         let session = state.connector.inner.lock().await;
-        let roster = session.roster.as_deref().filter(|_| access.multi);
-        roster.map_or_else(|| "Paired browser".into(), |r| r.title(&access.browser))
+        access.title(&session)
     };
     let _ =
         state
@@ -672,11 +679,15 @@ async fn perform(
         }
     }
     access.check(&*state.connector.inner.lock().await)?;
-    let result = trimmed(
-        access,
-        cmd,
-        dispatch::dispatch(app, cmd, args, progress).await?,
-    );
+    let result = if cmd.ends_with("browser_alerts") {
+        own_alerts(app, access, cmd, args).await?
+    } else {
+        trimmed(
+            access,
+            cmd,
+            dispatch::dispatch(app, cmd, args, progress).await?,
+        )
+    };
     let revision = if edited {
         let _ = app.emit("orchevia://workspace-changed", cmd);
         let saved = "Saved, but could not read the new version. Refresh before editing again.";
@@ -697,6 +708,83 @@ async fn perform(
         None
     };
     Ok(json!({"value":result,"revision":revision}))
+}
+
+/// Tells the alerts which browsers still have access.
+pub(crate) struct Browsers {
+    pub connector: Arc<Connector>,
+    pub db: Arc<orchevia_core::db::SqliteDb>,
+}
+impl alerts::Access for Browsers {
+    fn standing<'a>(&'a self, browser: &'a str) -> alerts::Answer<'a> {
+        Box::pin(async move {
+            let mut session = self.connector.inner.lock().await;
+            match session.read(&self.db) {
+                Ok(data) => may_alert(&data, session.roster.as_deref(), browser),
+                Err(_) => Standing::Later,
+            }
+        })
+    }
+}
+fn may_alert(data: &State, roster: Option<&members::Roster>, browser: &str) -> Standing {
+    let known = match (&data.account_access, &data.workspace_access) {
+        (Some(grant), _) => match roster.filter(|r| &r.grant == grant) {
+            Some(roster) => roster.level(browser).is_some(),
+            None => return Standing::Later,
+        },
+        (None, Some(_)) => data.browser_id.as_deref() == Some(browser),
+        (None, None) => false,
+    };
+    match (known, grant(data)) {
+        (false, _) => Standing::Gone,
+        (true, Some((_, true))) => Standing::Allowed(data.device_id.clone()),
+        (true, _) => Standing::Later,
+    }
+}
+
+/// A browser manages only its own alerts.
+async fn own_alerts(
+    app: &tauri::AppHandle,
+    access: &Access,
+    cmd: &str,
+    args: &Value,
+) -> Result<Value> {
+    let alerts = Arc::clone(&app.state::<Arc<Alerts>>());
+    let own = alerts.of_browser(&access.browser)?;
+    match cmd {
+        "save_browser_alerts" if args["subscription"].is_null() => {
+            if let Some(channel) = &own {
+                alerts.forget(channel).await?;
+            }
+            Ok(json!({"enabled":false,"lastError":null}))
+        }
+        "save_browser_alerts" => {
+            let subscription =
+                serde_json::from_value(args["subscription"].clone()).map_err(|_| INVALID)?;
+            let name = {
+                let state = app.state::<AppState>();
+                let session = state.connector.inner.lock().await;
+                access.title(&session)
+            };
+            let browser = access.browser.clone();
+            let saved = tokio::task::spawn_blocking(move || {
+                alerts.subscribe(&browser, &name, subscription)
+            });
+            saved.await.map_err(|e| e.to_string())??;
+            Ok(json!({"enabled":true,"lastError":null}))
+        }
+        "test_browser_alerts" => {
+            let channel = own.ok_or("Alerts are off in this browser. Turn them on first.")?;
+            alerts.test(&channel.id).await.map(|()| Value::Null)
+        }
+        _ => {
+            let on = own.as_ref().filter(|c| c.enabled);
+            Ok(json!({
+                "enabled": on.is_some(),
+                "lastError": on.and_then(|c| c.last_error.as_deref()),
+            }))
+        }
+    }
 }
 
 /// A browser asks for access, or got it because its codes were compared.
@@ -1197,6 +1285,30 @@ mod tests {
         let limited = fixture(false);
         assert!(authorize(&limited, &asking("run_form"), 90).is_ok());
         assert!(authorize(&limited, &asking("browser_access"), 90).is_err());
+    }
+
+    #[test]
+    fn alerts_follow_the_access_of_each_browser() {
+        let (connector, access, id) = waiting();
+        let session = connector.inner.into_inner();
+        let mut data = session.data.unwrap();
+        let mut roster = session.roster.as_deref().unwrap().clone();
+        assert_eq!(may_alert(&data, Some(&roster), &id), Standing::Gone);
+        roster.allow(&id, Level::View).unwrap();
+        let allowed = Standing::Allowed(access.device);
+        assert_eq!(may_alert(&data, Some(&roster), &id), allowed);
+        assert_eq!(may_alert(&data, Some(&roster), "other"), Standing::Gone);
+        // The credential store is still closed.
+        assert_eq!(may_alert(&data, None, &id), Standing::Later);
+        data.paused = true;
+        assert_eq!(may_alert(&data, Some(&roster), &id), Standing::Later);
+        data.paused = false;
+        data.account_access = None;
+        assert_eq!(may_alert(&data, None, &id), Standing::Gone);
+        // The older kind of access belongs to one browser.
+        data.workspace_access = Some("old".into());
+        assert_eq!(may_alert(&data, None, "verified"), allowed);
+        assert_eq!(may_alert(&data, None, &id), Standing::Gone);
     }
 
     #[test]

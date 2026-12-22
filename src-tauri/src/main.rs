@@ -3,6 +3,7 @@
 mod alerts;
 mod commands;
 mod connection;
+mod push;
 mod terminal;
 
 use commands::AppState;
@@ -206,8 +207,12 @@ fn open_app() {
             let scheduler_wake = Arc::clone(&state.scheduler_wake);
             let tray_available = Arc::clone(&state.tray_available);
             tauri::async_runtime::spawn(Arc::clone(&state.connector).run(Arc::clone(&db)));
+            let browsers = Arc::new(connection::paired::Browsers {
+                connector: Arc::clone(&state.connector),
+                db: Arc::clone(&db),
+            });
             app.manage(state);
-            app.manage(alerts::Alerts::start(Arc::clone(&db)));
+            app.manage(alerts::Alerts::start(Arc::clone(&db), browsers));
             tauri::async_runtime::spawn(connection::paired::serve(app.handle().clone()));
             // The tray probe may wait on the session bus; keep it off the UI
             // thread.

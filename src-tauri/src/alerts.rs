@@ -1,5 +1,5 @@
-//! Alerts outside this computer: chat services, phone alerts through ntfy,
-//! email, or any other webhook.
+//! Alerts outside this computer: chat services, paired phones and browsers,
+//! ntfy, email, or any other webhook.
 //!
 //! The same events that reach the Inbox and the desktop notifications are sent,
 //! straight from this computer to the service the person chose. An address is
@@ -19,6 +19,8 @@ type Result<T> = std::result::Result<T, String>;
 
 const SETTING: &str = "alerts.channels";
 const MAX_CHANNELS: usize = 10;
+/// Paired phones and browsers, on top of the services.
+const MAX_BROWSERS: usize = 16;
 /// Waiting alerts. More than this at once is a flood, not news.
 const QUEUE: usize = 50;
 /// Pauses before another try when a service cannot be reached.
@@ -36,6 +38,8 @@ pub enum ChannelKind {
     Ntfy,
     Email,
     Webhook,
+    /// A paired phone or browser. It adds and removes itself.
+    Browser,
 }
 
 /// What the list shows. Never the address itself.
@@ -57,6 +61,9 @@ pub struct Channel {
     /// Why the last alert did not arrive; absent when it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
+    /// The paired browser that gets these alerts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<String>,
 }
 
 /// Kept in the credential store.
@@ -74,6 +81,7 @@ pub enum Address {
         from: String,
         to: String,
     },
+    Browser(crate::push::Subscription),
 }
 
 /// The credential store, or a stand-in for it in tests.
@@ -122,8 +130,24 @@ impl Vault for Keychain {
 /// One queue for each service.
 type Lines = HashMap<String, tokio::sync::mpsc::Sender<Outgoing>>;
 
+/// Whether a paired browser may get alerts now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    /// With the id of this computer, for the address that an alert opens.
+    Allowed(String),
+    /// Web access is paused, or the credential store is not open yet.
+    Later,
+    /// It lost its access.
+    Gone,
+}
+pub type Answer<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Standing> + Send + 'a>>;
+pub trait Access: Send + Sync {
+    fn standing<'a>(&'a self, browser: &'a str) -> Answer<'a>;
+}
+
 pub struct Alerts {
     db: Arc<SqliteDb>,
+    access: Arc<dyn Access>,
     vault: Arc<dyn Vault>,
     /// Read once, so that alerts do not ask to unlock the store again.
     known: Mutex<HashMap<String, Address>>,
@@ -133,8 +157,8 @@ pub struct Alerts {
 
 impl Alerts {
     /// Send what the core announces from now on.
-    pub fn start(db: Arc<SqliteDb>) -> Arc<Self> {
-        let alerts = Arc::new(Self::new(db, Arc::new(Keychain)));
+    pub fn start(db: Arc<SqliteDb>, access: Arc<dyn Access>) -> Arc<Self> {
+        let alerts = Arc::new(Self::new(db, Arc::new(Keychain), access));
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<Outgoing>(QUEUE);
         orchevia_core::notify::set_forwarder(move |event| {
             let _ = sender.try_send(event);
@@ -149,9 +173,10 @@ impl Alerts {
         alerts
     }
 
-    fn new(db: Arc<SqliteDb>, vault: Arc<dyn Vault>) -> Self {
+    fn new(db: Arc<SqliteDb>, vault: Arc<dyn Vault>, access: Arc<dyn Access>) -> Self {
         Self {
             db,
+            access,
             vault,
             known: Mutex::default(),
             edit: Mutex::default(),
@@ -181,6 +206,10 @@ impl Alerts {
 
     /// Add or change a service. Without an address, the stored one stays.
     pub fn save(&self, mut channel: Channel, address: Option<Address>) -> Result<Channel> {
+        let own = matches!(address, Some(Address::Browser(_)));
+        if own != (channel.kind == ChannelKind::Browser && address.is_some()) {
+            return Err("Turn on alerts on the phone or browser itself.".into());
+        }
         channel.name = channel.name.trim().to_string();
         if channel.name.is_empty() || channel.name.chars().count() > 60 {
             return Err("Enter a name of up to 60 characters.".into());
@@ -198,7 +227,18 @@ impl Alerts {
             let index = channels.iter().position(|c| c.id == channel.id);
             match index.map(|index| &channels[index]) {
                 None if !is_new => return Err("This service was removed. Add it again.".into()),
-                None if channels.len() >= MAX_CHANNELS => {
+                None if own => {
+                    let others = channels.iter().filter(|c| c.kind == ChannelKind::Browser);
+                    if others.count() >= MAX_BROWSERS {
+                        return Err(format!("Up to {MAX_BROWSERS} browsers can get alerts."));
+                    }
+                }
+                None if channels
+                    .iter()
+                    .filter(|c| c.kind != ChannelKind::Browser)
+                    .count()
+                    >= MAX_CHANNELS =>
+                {
                     return Err(format!("Up to {MAX_CHANNELS} services are possible."))
                 }
                 Some(old) if old.kind != channel.kind && address.is_none() => {
@@ -208,6 +248,7 @@ impl Alerts {
                     channel.target.clone_from(&old.target);
                     channel.address_id.clone_from(&old.address_id);
                     channel.last_error.clone_from(&old.last_error);
+                    channel.browser.clone_from(&old.browser);
                 }
                 None => {}
             }
@@ -245,6 +286,58 @@ impl Alerts {
         })
     }
 
+    /// The alerts of one paired browser.
+    pub fn of_browser(&self, browser: &str) -> Result<Option<Channel>> {
+        let mut channels = self.list()?.into_iter();
+        Ok(channels.find(|c| c.browser.as_deref() == Some(browser)))
+    }
+
+    /// A paired browser turned its own alerts on, or gave a new address.
+    pub fn subscribe(
+        &self,
+        browser: &str,
+        name: &str,
+        address: crate::push::Subscription,
+    ) -> Result<Channel> {
+        let prior = self.of_browser(browser)?;
+        let channel = Channel {
+            id: prior.map(|c| c.id).unwrap_or_default(),
+            kind: ChannelKind::Browser,
+            name: name.chars().take(60).collect(),
+            enabled: true,
+            target: String::new(),
+            address_id: String::new(),
+            last_error: None,
+            browser: Some(browser.to_string()),
+        };
+        self.save(channel, Some(Address::Browser(address)))
+    }
+
+    /// Forget the addresses of browsers that lost their access.
+    pub async fn drop_browsers(&self) {
+        for channel in self.list().unwrap_or_default() {
+            let Some(browser) = &channel.browser else {
+                continue;
+            };
+            if self.access.standing(browser).await == Standing::Gone {
+                let _ = self.forget(&channel).await;
+            }
+        }
+    }
+
+    /// Like `remove`, without holding up other work while the store is closed.
+    pub async fn forget(&self, channel: &Channel) -> Result<()> {
+        let (vault, key) = (Arc::clone(&self.vault), channel.address_id.clone());
+        tokio::task::spawn_blocking(move || vault.remove(&key))
+            .await
+            .map_err(|e| e.to_string())??;
+        self.remember(&channel.address_id, None);
+        self.change(|channels| {
+            channels.retain(|c| c.id != channel.id);
+            Ok(())
+        })
+    }
+
     fn remember(&self, id: &str, address: Option<Address>) {
         if let Ok(mut known) = self.known.lock() {
             match address {
@@ -276,20 +369,35 @@ impl Alerts {
             .into_iter()
             .find(|c| c.id == id)
             .ok_or("This service was removed. Add it again.")?;
-        let event = Outgoing {
-            kind: "test".into(),
-            title: "Orchevia is connected".into(),
-            body: "You get a message here when a workflow needs you.".into(),
-            run_id: None,
+        let event = if channel.kind == ChannelKind::Browser {
+            Outgoing {
+                kind: "sample".into(),
+                title: "Sample: approval needed".into(),
+                body: "This is how a workflow asks for you. Tap to see it.".into(),
+                run_id: None,
+            }
+        } else {
+            Outgoing {
+                kind: "test".into(),
+                title: "Orchevia is connected".into(),
+                body: "You get a message here when a workflow needs you.".into(),
+                run_id: None,
+            }
         };
-        let result = match self.address(&channel.address_id).await {
-            Ok(address) => send(channel.kind, &address, &event)
-                .await
-                .map_err(|failure| failure.text),
-            Err(error) => Err(error),
-        };
-        self.record(id, result.as_ref().err());
-        result
+        match self.send(&channel, &event).await {
+            Ok(()) => {
+                self.record(id, None);
+                Ok(())
+            }
+            Err(failure) => {
+                if failure.gone {
+                    let _ = self.forget(&channel).await;
+                } else {
+                    self.record(id, Some(&failure.text));
+                }
+                Err(failure.text)
+            }
+        }
     }
 
     /// Hand an event to every service that is on now. Each has its own queue:
@@ -330,15 +438,13 @@ impl Alerts {
             let Some(channel) = self.active(id) else {
                 return;
             };
-            let failure = match self.address(&channel.address_id).await {
-                Ok(address) => match send(channel.kind, &address, event).await {
-                    Ok(()) => break None,
-                    Err(failure) => failure,
-                },
-                Err(text) => Failure {
-                    text,
-                    passing: false,
-                },
+            let failure = match self.send(&channel, event).await {
+                Ok(()) => break None,
+                Err(failure) if failure.gone => {
+                    let _ = self.forget(&channel).await;
+                    return;
+                }
+                Err(failure) => failure,
             };
             match waits.next() {
                 Some(wait) if failure.passing => tokio::time::sleep(*wait).await,
@@ -350,6 +456,38 @@ impl Alerts {
             .is_some_and(|channel| channel.last_error != error)
         {
             self.record(id, error.as_ref());
+        }
+    }
+
+    async fn send(&self, channel: &Channel, event: &Outgoing) -> std::result::Result<(), Failure> {
+        let mut computer = String::new();
+        if let Some(browser) = &channel.browser {
+            computer = match self.access.standing(browser).await {
+                Standing::Allowed(id) => id,
+                Standing::Later => {
+                    return Err(Failure {
+                        text: "Web access was paused or not ready on this computer.".into(),
+                        passing: true,
+                        ..Failure::default()
+                    })
+                }
+                Standing::Gone => {
+                    return Err(Failure {
+                        text: "This browser no longer has access.".into(),
+                        gone: true,
+                        ..Failure::default()
+                    })
+                }
+            };
+        }
+        let address = self.address(&channel.address_id).await;
+        match address.map_err(|text| Failure {
+            text,
+            ..Failure::default()
+        })? {
+            Address::Url { url } => post(channel.kind, &url, event).await,
+            address @ Address::Email { .. } => mail(&address, event).await,
+            Address::Browser(browser) => push(&browser, event, &computer).await,
         }
     }
 
@@ -377,6 +515,8 @@ fn shown(address: &Address) -> String {
             let first: String = name.chars().take(1).collect();
             format!("{first}…@{host}")
         }
+        // The address itself would let others use up its allowance.
+        Address::Browser(_) => String::new(),
     }
 }
 
@@ -413,7 +553,10 @@ fn is_local(url: &reqwest::Url) -> bool {
 
 fn checked(kind: ChannelKind, address: Address) -> Result<Address> {
     match address {
-        Address::Url { url } if kind != ChannelKind::Email => {
+        Address::Browser(address) if kind == ChannelKind::Browser => {
+            address.checked().map(Address::Browser)
+        }
+        Address::Url { url } if !matches!(kind, ChannelKind::Email | ChannelKind::Browser) => {
             let url = url.trim();
             let parsed = reqwest::Url::parse(url)
                 .map_err(|_| "Enter the full address, starting with https://.")?;
@@ -483,21 +626,13 @@ fn checked(kind: ChannelKind, address: Address) -> Result<Address> {
     }
 }
 
+#[derive(Default)]
 struct Failure {
     text: String,
     /// Another try may work.
     passing: bool,
-}
-
-async fn send(
-    kind: ChannelKind,
-    address: &Address,
-    event: &Outgoing,
-) -> std::result::Result<(), Failure> {
-    match address {
-        Address::Url { url } => post(kind, url, event).await,
-        Address::Email { .. } => mail(address, event).await,
-    }
+    /// This address will never work again.
+    gone: bool,
 }
 
 fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
@@ -543,7 +678,7 @@ fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
             // Four makes a phone ring; the other events can wait.
             "priority": if matches!(what.as_str(), "approval" | "failure") { 4 } else { 3 },
         }),
-        ChannelKind::Webhook | ChannelKind::Email => json!({
+        ChannelKind::Webhook | ChannelKind::Email | ChannelKind::Browser => json!({
             "app": "orchevia",
             "event": what,
             "title": title,
@@ -557,7 +692,7 @@ fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
 async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Result<(), Failure> {
     let wrong = || Failure {
         text: "The stored address is not valid. Enter it again.".into(),
-        passing: false,
+        ..Failure::default()
     };
     let mut target = reqwest::Url::parse(url).map_err(|_| wrong())?;
     let mut message = payload(kind, event);
@@ -583,6 +718,7 @@ async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Re
                     text: "This name was not found in your own network. Use an https:// address."
                         .into(),
                     passing: true,
+                    ..Failure::default()
                 });
             }
             client = client.no_proxy().resolve_to_addrs(&host, &near);
@@ -601,6 +737,7 @@ async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Re
         .map_err(|_| Failure {
             text: "The service could not be reached.".into(),
             passing: true,
+            ..Failure::default()
         })?;
     let status = response.status();
     if status.is_success() {
@@ -616,7 +753,46 @@ async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Re
             _ => format!("The service answered with an error ({code})."),
         },
         passing: code == 408 || code == 429 || code >= 500,
+        ..Failure::default()
     })
+}
+
+async fn push(
+    browser: &crate::push::Subscription,
+    event: &Outgoing,
+    computer: &str,
+) -> std::result::Result<(), Failure> {
+    let failure = |text: String| Failure {
+        text,
+        ..Failure::default()
+    };
+    let request = browser
+        .request(event, computer, chrono::Utc::now().timestamp())
+        .map_err(failure)?;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|_| failure("Alerts are unavailable on this computer.".into()))?;
+    let response = request.build(&client).send().await.map_err(|_| Failure {
+        text: "The browser's push service could not be reached.".into(),
+        passing: true,
+        ..Failure::default()
+    })?;
+    match response.status().as_u16() {
+        200..=299 => Ok(()),
+        // The answer of RFC 8030 for a subscription that ended.
+        404 | 410 => Err(Failure {
+            text: "Alerts are off in this browser. Turn them on again there.".into(),
+            passing: false,
+            gone: true,
+        }),
+        code => Err(Failure {
+            text: format!("The browser's push service answered with an error ({code})."),
+            passing: code == 408 || code == 429 || code >= 500,
+            ..Failure::default()
+        }),
+    }
 }
 
 async fn mail(address: &Address, event: &Outgoing) -> std::result::Result<(), Failure> {
@@ -633,12 +809,12 @@ async fn mail(address: &Address, event: &Outgoing) -> std::result::Result<(), Fa
     else {
         return Err(Failure {
             text: "Enter the mail server again.".into(),
-            passing: false,
+            ..Failure::default()
         });
     };
     let lasting = |text: String| Failure {
         text,
-        passing: false,
+        ..Failure::default()
     };
     let mailbox = |text: &str| {
         text.parse::<lettre::message::Mailbox>()
@@ -673,6 +849,7 @@ async fn mail(address: &Address, event: &Outgoing) -> std::result::Result<(), Fa
                 "The mail server could not be reached. Check its name and port.".into()
             },
             passing: !refused,
+            ..Failure::default()
         }
     })?;
     Ok(())
@@ -689,6 +866,9 @@ pub async fn save_alert_channel(
     channel: Channel,
     address: Option<Address>,
 ) -> Result<Channel> {
+    if matches!(address, Some(Address::Browser(_))) {
+        return Err("Turn on alerts on the phone or browser itself.".into());
+    }
     let alerts = Arc::clone(&alerts);
     tokio::task::spawn_blocking(move || alerts.save(channel, address))
         .await
@@ -730,10 +910,19 @@ mod tests {
         }
     }
 
+    /// What the list of paired browsers says about every one of them.
+    struct Browsers(Mutex<Standing>);
+    impl Access for Browsers {
+        fn standing<'a>(&'a self, _: &'a str) -> Answer<'a> {
+            Box::pin(async { self.0.lock().unwrap().clone() })
+        }
+    }
+
     fn alerts() -> (Arc<Memory>, Alerts) {
         let vault = Arc::new(Memory::default());
         let db = Arc::new(SqliteDb::open_in_memory().unwrap());
-        (Arc::clone(&vault), Alerts::new(db, vault))
+        let nobody = Arc::new(Browsers(Mutex::new(Standing::Gone)));
+        (Arc::clone(&vault), Alerts::new(db, vault, nobody))
     }
 
     fn channel(kind: ChannelKind) -> Channel {
@@ -745,6 +934,7 @@ mod tests {
             target: String::new(),
             address_id: String::new(),
             last_error: None,
+            browser: None,
         }
     }
 
@@ -947,6 +1137,58 @@ mod tests {
             .unwrap();
         alerts.test(&topic.id).await.unwrap();
         assert!(works.await.unwrap()[0].contains("Orchevia is connected"));
+    }
+
+    #[tokio::test]
+    async fn a_browser_gets_alerts_only_while_it_has_access() {
+        let (vault, mut alerts) = alerts();
+        let access = Arc::new(Browsers(Mutex::new(Standing::Later)));
+        alerts.access = Arc::clone(&access) as _;
+        let (subscription, _) = crate::push::tests::browser("https://fcm.googleapis.com/send/a");
+        let saved = alerts
+            .subscribe("phone", "Safari on iPhone", subscription.clone())
+            .unwrap();
+        assert_eq!((saved.enabled, saved.target.as_str()), (true, ""));
+        let stored = alerts.db.get_setting(SETTING).unwrap().unwrap();
+        assert!(!stored.contains("fcm.googleapis.com"), "{stored}");
+        // Read back from the credential store after a restart.
+        alerts.remember(&saved.address_id, None);
+        assert!(
+            matches!(alerts.address(&saved.address_id).await, Ok(Address::Browser(a)) if a == subscription)
+        );
+        // A new address replaces the old one.
+        alerts
+            .subscribe("phone", "Safari on iPhone", subscription.clone())
+            .unwrap();
+        assert_eq!(alerts.list().unwrap().len(), 1);
+        assert_eq!(vault.0.lock().unwrap().len(), 1);
+        // Paused access waits. It neither sends nor forgets.
+        alerts.deliver(&saved.id, &event("approval")).await;
+        let error = alerts.of_browser("phone").unwrap().unwrap().last_error;
+        assert!(error.unwrap().contains("paused"));
+        alerts.drop_browsers().await;
+        assert_eq!(alerts.list().unwrap().len(), 1);
+        // A browser that lost its access leaves nothing behind.
+        *access.0.lock().unwrap() = Standing::Gone;
+        alerts.deliver(&saved.id, &event("approval")).await;
+        assert!(alerts.list().unwrap().is_empty());
+        assert!(vault.0.lock().unwrap().is_empty());
+        alerts
+            .subscribe("phone", "Safari on iPhone", subscription.clone())
+            .unwrap();
+        alerts.drop_browsers().await;
+        assert!(alerts.list().unwrap().is_empty());
+        // Nobody else can add a browser, or point a service at its address.
+        let browser = || Some(Address::Browser(subscription.clone()));
+        assert!(alerts
+            .save(channel(ChannelKind::Webhook), browser())
+            .is_err());
+        assert!(alerts
+            .save(
+                channel(ChannelKind::Browser),
+                Some(url("https://example.com"))
+            )
+            .is_err());
     }
 
     /// Needs the internet: proves that both kinds of encryption start. It
