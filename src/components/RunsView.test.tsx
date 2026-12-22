@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { __setMockBackendForTests, type Backend } from '../lib/backend';
+import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
 import { useAppStore } from '../store';
 import type { GroupedFinding } from '../lib/scheduler';
@@ -1419,7 +1419,7 @@ it('names a rejected approval as the step a run stopped at', async () => {
 
 async function renderRunWith(
   status: RunStatus,
-  rows: { nodeId: string; status: string }[],
+  rows: { nodeId: string; status: string; stdout?: string }[],
   nodes: Workflow['nodes'],
 ): Promise<void> {
   const backend = __setMockBackendForTests();
@@ -1435,7 +1435,7 @@ async function renderRunWith(
     runId: run.id,
     nodeId: r.nodeId,
     status: r.status,
-    stdout: '',
+    stdout: r.stdout ?? '',
     stderr: '',
     startedAt: run.startedAt,
   }));
@@ -1468,6 +1468,63 @@ function node(
 ): Workflow['nodes'][number] {
   return { id, type, label: id, position: { x: 0, y: 0 }, config: {} };
 }
+
+it.each(['', '{"source":"private log"}'])(
+  'reports how each step ended for quiet or machine output (%s)',
+  async (stdout) => {
+    await renderRunWith(
+      'succeeded',
+      [
+        { nodeId: 'start', status: 'succeeded' },
+        { nodeId: 'test', status: 'failed' },
+        { nodeId: 'test', status: 'succeeded', stdout },
+        { nodeId: 'approval', status: 'approved' },
+        { nodeId: 'skip', status: 'skipped' },
+        { nodeId: 'end', status: 'succeeded' },
+      ],
+      [
+        node('start', 'start'),
+        { ...node('test', 'command'), label: 'Build | [check](https://example.org)' },
+        node('approval', 'approval'),
+        node('skip', 'command'),
+        node('end', 'end'),
+      ],
+    );
+    const report = within(await screen.findByRole('region', { name: 'Run report' }));
+    const table = report.getByRole('table');
+    expect(table).toHaveTextContent('Build | [check](https://example.org)');
+    expect(table).toHaveTextContent('approved');
+    expect(table).toHaveTextContent('skipped');
+    expect(table).not.toHaveTextContent('failed');
+    expect(within(table).queryByRole('link')).toBeNull();
+    expect(report.queryByText(/private log/)).toBeNull();
+    const user = userEvent.setup();
+    const saved = vi.spyOn(getBackend(), 'saveTextAs').mockResolvedValue(null);
+    await user.click(report.getByRole('button', { name: 'Save as .md…' }));
+    expect(saved.mock.calls[0]?.[0]).toBe('W-report.md');
+    expect(saved.mock.calls[0]?.[1]).toContain('| `approval` | approved |');
+    expect(saved.mock.calls[0]?.[1]).toContain(stdout);
+    await user.click(report.getByRole('button', { name: 'Open full report' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('approved');
+    expect(dialog.textContent).toContain(stdout);
+  },
+);
+
+it('keeps the last text a step wrote below the outcomes of a quiet ending', async () => {
+  await renderRunWith(
+    'succeeded',
+    [
+      { nodeId: 'write', status: 'succeeded', stdout: 'The brief is ready.' },
+      { nodeId: 'send', status: 'succeeded' },
+    ],
+    [node('start', 'start'), node('write', 'agent'), node('send', 'command')],
+  );
+  const report = await screen.findByRole('region', { name: 'Run report' });
+  expect(within(report).getByRole('table')).toHaveTextContent('send');
+  expect(report).toHaveTextContent('Last text output, from step 1 · write');
+  expect(report).toHaveTextContent('The brief is ready.');
+});
 
 it('calls a step stopped by a cancel cancelled, not failed', async () => {
   await renderRunWith(

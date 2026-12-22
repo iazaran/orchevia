@@ -156,6 +156,13 @@ step), falling back to the last agent output. Leading `Key: value` and
 failed run's report names the step it stopped at, or the approval that was
 rejected. Condition and approval steps never supply the report themselves.
 
+When a run succeeds but its last working step printed nothing, or only a test log, PASS
+or FAIL, or data such as JSON, the report is a table with the last result of each step.
+It comes from the recorded results: no AI writes or checks it. Text from an earlier step
+stays below the table, because it cannot confirm what the final step did. **Open full
+report**, **Copy** and **Save as .md…** include the table and the full text. The report
+of a dry run says that its results are simulated.
+
 Open **Raw** for the original text, **Open full report** for the expanded view
 or **Save as .md…** for a Markdown copy. Check links and receipts before treating
 an external action as confirmed. A successful process exit alone cannot prove it.

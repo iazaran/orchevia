@@ -26,6 +26,9 @@ All notable changes are recorded here, following
   goes well, when a step fails, when a review gives no clear PASS or FAIL, and when a loop
   never ends. No step runs for this. The review also shows the most AI attempts of a run,
   and warns when a branch looks for PASS or FAIL in free text.
+- A finished run always has a report. When its last step printed nothing, or only a test
+  log, PASS or FAIL, or data, the report lists how each step ended. Orchevia builds this
+  list from the run’s own records, without AI.
 
 ### Changed
 

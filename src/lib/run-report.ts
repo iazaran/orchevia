@@ -1,3 +1,4 @@
+import { parseTestCounts } from './step-summary';
 import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 
 /** Kinds whose output is a routing decision ("true", an approval), never a report. */
@@ -157,6 +158,91 @@ export function resultSection(text: string): string | null {
     .join('\n')
     .trim();
   return body === '' ? null : body;
+}
+
+const VERDICT = /^(?:PASS|FAIL)$/i;
+
+/**
+ * How each step ended, as a Markdown table built from the recorded results
+ * alone: no AI writes or checks it. A step that ran more than once shows its
+ * last result. Labels are code, so nothing in them becomes a link.
+ */
+export function stepOutcomeReport(
+  workflow: Workflow,
+  results: StoredNodeResult[],
+  dryRun: boolean,
+): string | null {
+  const nodes = new Map(workflow.nodes.map((node) => [node.id, node]));
+  const latest = new Map<string, StoredNodeResult>();
+  for (const row of results) {
+    const type = nodes.get(row.nodeId)?.type;
+    if (type === undefined || type === 'start' || type === 'end' || isBookkeeping(row))
+      continue;
+    latest.set(row.nodeId, row);
+  }
+  if (latest.size === 0) return null;
+  const rows = [...latest].map(([id, row]) => {
+    const node = nodes.get(id);
+    const label = stepLabel(id, node?.label)
+      .replace(/\s+/g, ' ')
+      .replaceAll('`', '’')
+      .replaceAll('|', '\\|');
+    const ran = row.status !== 'skipped' && !dryRun;
+    const tests =
+      ran && node?.type === 'command'
+        ? parseTestCounts(`${row.stdout}\n${row.stderr}`)
+        : null;
+    const said = ran && VERDICT.test(row.stdout.trim()) ? row.stdout.trim() : null;
+    const detail =
+      tests === null
+        ? said
+        : `${String(tests.passed)} passed, ${String(tests.failed)} failed, ${String(tests.skipped)} skipped`;
+    const outcome = stepStatusText(row.status);
+    return `| \`${label}\` | ${detail === null ? outcome : `${outcome} · ${detail}`} |`;
+  });
+  return [
+    dryRun
+      ? '**Dry run. These results are simulated.**'
+      : '**How each step ended, from the run’s own records**',
+    '',
+    '| Step | Outcome |',
+    '| --- | --- |',
+    ...rows,
+  ].join('\n');
+}
+
+/**
+ * Whether the step outcomes belong in the report of a finished run: `only`
+ * when no step wrote text a person would read, `first` when the last text is
+ * from before the final action, which it cannot confirm.
+ */
+export function outcomePlace(
+  output: StoredNodeResult | undefined,
+  workflow: Workflow,
+  results: StoredNodeResult[],
+): 'hide' | 'first' | 'only' {
+  if (output === undefined) return 'only';
+  const types = new Map(workflow.nodes.map((node) => [node.id, node.type]));
+  const text = output.stdout;
+  if (
+    rawReport(text) ||
+    VERDICT.test(text.trim()) ||
+    (types.get(output.nodeId) === 'command' &&
+      parseTestCounts(`${text}\n${output.stderr}`) !== null)
+  )
+    return 'only';
+  const quietAfter = results
+    .slice(results.findIndex((row) => row.id === output.id) + 1)
+    .some((row) => {
+      const type = types.get(row.nodeId);
+      return (
+        type !== undefined &&
+        !ROUTING.has(type) &&
+        !isBookkeeping(row) &&
+        row.status !== 'skipped'
+      );
+    });
+  return quietAfter ? 'first' : 'hide';
 }
 
 export interface ReportField {
