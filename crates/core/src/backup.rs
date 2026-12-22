@@ -111,6 +111,32 @@ fn check(conn: &Connection) -> Result<(), String> {
     }
 }
 
+/// Without the identity, a copy on another computer cannot act as this one.
+const ONLY_HERE: [&str; 6] = [
+    "paired_workspace",
+    "workspace_versions",
+    "workspace_checks",
+    // Holds the keys of report links, which work only from this pairing.
+    "shared_reports",
+    // Both are about the browsers of this pairing and stay here.
+    "browser_activity",
+    "browser_seen",
+];
+
+/// What commands asked for, and the files the person trusted on this computer.
+/// A file from somebody else must not start a run or bring its own approvals,
+/// so these are also taken out of a backup that comes in.
+const NEVER_RESTORED: [&str; 2] = ["run_requests", "approved_files"];
+
+/// They come back empty when the database is opened.
+fn drop_tables(conn: &Connection, tables: &[&str]) -> Result<(), String> {
+    for table in tables {
+        conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// A copy that stays in this folder is made at start, before the window, so it
 /// skips the second pass over the file.
 fn write_backup(source: &Path, target: &Path, version: &str, leaves: bool) -> Result<(), String> {
@@ -124,23 +150,8 @@ fn write_backup(source: &Path, target: &Path, version: &str, leaves: bool) -> Re
         .map_err(|e| e.to_string())?;
     let conn = copy(&source, target)?;
     drop(source);
-    // Without the identity, a copy on another computer cannot act as this one.
-    for table in [
-        "paired_workspace",
-        "workspace_versions",
-        "workspace_checks",
-        "run_requests",
-        // Holds the keys of report links, which work only from this pairing.
-        "shared_reports",
-        // The person approved these files on this computer.
-        "approved_files",
-        // Both are about the browsers of this pairing and stay here.
-        "browser_activity",
-        "browser_seen",
-    ] {
-        conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))
-            .map_err(|e| e.to_string())?;
-    }
+    drop_tables(&conn, &ONLY_HERE)?;
+    drop_tables(&conn, &NEVER_RESTORED)?;
     for (key, value) in [
         (BACKUP_VERSION, version),
         (BACKUP_CREATED, &chrono::Utc::now().to_rfc3339()),
@@ -244,6 +255,7 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
     let failed = |e: String| format!("Could not read the backup: {e}");
     let conn = copy(&original, next).map_err(failed)?;
     drop(original);
+    drop_tables(&conn, &NEVER_RESTORED).map_err(failed)?;
     conn.execute(
         "DELETE FROM settings WHERE key IN (?1, ?2)",
         [BACKUP_VERSION, BACKUP_CREATED],
@@ -660,6 +672,37 @@ mod tests {
         confirm(&other).unwrap();
         assert!(on_start(&other, VERSION).is_empty());
         assert_eq!(names(&SqliteDb::open(&other).unwrap()), ["Theirs"]);
+    }
+
+    #[test]
+    fn a_restored_file_starts_nothing_and_trusts_no_file() {
+        use crate::run_requests::{RunRequest, RunTarget};
+        let dir = tempfile::tempdir().unwrap();
+        // Not a backup that Orchevia wrote: a database as it is.
+        let (file, db) = workspace(&dir.path().join("a"), "Mine");
+        let request = RunRequest {
+            target: RunTarget::File {
+                path: "/x.json".into(),
+                text: "{}".into(),
+            },
+            inputs: Default::default(),
+        };
+        db.ask_for_run(&request, CONFIRMED_FOR).unwrap();
+        let approve = "INSERT INTO approved_files VALUES ('key', '2026-01-01')";
+        db.connection().unwrap().execute_batch(approve).unwrap();
+        drop(db);
+        let (other, open) = workspace(&dir.path().join("b"), "Theirs");
+        prepare(&other, &file, VERSION).unwrap();
+        confirm(&other).unwrap();
+        drop(open);
+        assert!(on_start(&other, VERSION).is_empty());
+        let restored = SqliteDb::open(&other).unwrap();
+        assert_eq!(names(&restored), ["Mine"]);
+        assert!(restored.take_run_request().unwrap().is_none());
+        let count = "SELECT count(*) FROM approved_files";
+        let conn = restored.connection().unwrap();
+        let trusted: i64 = conn.query_row(count, [], |row| row.get(0)).unwrap();
+        assert_eq!(trusted, 0);
     }
 
     #[test]
