@@ -163,6 +163,19 @@ it('flags stale browser progress and clears the warning after a successful sync'
   expect(connection).toHaveTextContent('Sync delayed');
   expect(row).toHaveTextContent('Progress delayed');
   expect(progress).toHaveTextContent('older run status');
+  // An unchanged computer does not need to send anything for minutes.
+  const quiet = {
+    ...view,
+    upToDateAt: Date.now() - 1_000,
+    workspace: { ...view.workspace, lastSync: Date.now() - 500_000 },
+  };
+  action.mockResolvedValue(quiet);
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(connection).toHaveTextContent('Connected');
+  expect(row).toHaveTextContent('Progress on');
+  action.mockResolvedValue({ ...quiet, upToDateAt: Date.now() - 60_000 });
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(connection).toHaveTextContent('Sync delayed');
   action.mockResolvedValue(view);
   await user.click(screen.getByRole('button', { name: 'Sync now' }));
   expect(connection).toHaveTextContent('Connected');

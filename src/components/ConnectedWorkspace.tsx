@@ -31,8 +31,14 @@ function connectionLabel(view: WorkspaceView, delayed: boolean): string {
   return view.issue ? 'Check sync' : 'Connected';
 }
 
+/** An unchanged computer stays in sync without sending anything. */
+function inSyncAt(view: WorkspaceView): number | null {
+  const { lastSync } = view.workspace;
+  return lastSync === null ? null : Math.max(lastSync, view.upToDateAt ?? 0);
+}
+
 function syncDelayed(view: WorkspaceView | null, now: number): boolean {
-  const last = view?.workspace.lastSync;
+  const last = view && inSyncAt(view);
   return (
     !!view?.connected &&
     view.endpoint !== 'simulation' &&
@@ -42,7 +48,7 @@ function syncDelayed(view: WorkspaceView | null, now: number): boolean {
 }
 
 function showConnection(view: WorkspaceView): void {
-  const { deviceId, account, lastSync, applied } = view.workspace;
+  const { deviceId, account, applied } = view.workspace;
   const store = useAppStore.getState();
   if (applied && store.workspaceSummary?.applied !== applied) {
     void store
@@ -82,7 +88,7 @@ function showConnection(view: WorkspaceView): void {
                 : status === 'Paused'
                   ? 'Sync paused'
                   : status,
-            lastSync: deviceId ? lastSync : null,
+            lastSync: deviceId ? inSyncAt(view) : null,
             appearance:
               view.connected &&
               view.workspace.allowed?.preferences &&
@@ -860,6 +866,7 @@ function LocalWorkspace(): React.JSX.Element {
     </button>
   );
   const delayed = syncDelayed(view, checkedAt);
+  const lastSync = view && inSyncAt(view);
   const warning = linked && (!view?.connected || !!view.issue || delayed);
   const prior = data?.links.find((l) => l.localId === workflowId);
   const eligibleLinks =
@@ -1275,10 +1282,10 @@ function LocalWorkspace(): React.JSX.Element {
             <div className="workspace-identity">
               <p className="workspace-account">
                 <bdi>{data.account}</bdi>
-                {data.lastSync !== null ? (
-                  <span title={new Date(data.lastSync).toISOString()}>
+                {lastSync !== null ? (
+                  <span title={new Date(lastSync).toISOString()}>
                     {' '}
-                    · Last sync {formatTime(new Date(data.lastSync).toISOString())}
+                    · Last sync {formatTime(new Date(lastSync).toISOString())}
                   </span>
                 ) : (
                   ' · No sync yet'

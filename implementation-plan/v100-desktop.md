@@ -3,6 +3,15 @@
 - For 1.0.3, use an installed package, not `pnpm dev`: the browser preview has
   no content policy, which is how the update check broke unnoticed. Open
   Settings → General → Updates, choose Check now and expect an answer.
+- The live socket opens with `?idle=1`. A relay that supports it answers
+  `idle:<seconds>` (used between 60 and 900), sends `wake` for new mail and
+  `sync` for other changes on the web. The desktop then sends `ping` every 30
+  seconds, expects `pong` within 30 more, and contacts the relay only for a
+  hint, a change of its own or once per period. Older relays ignore the query
+  and keep the 1.0.2 pace. Check a paired computer with Full workspace: leave
+  it unchanged for 15 minutes, expect **Connected**, then rename a workflow on
+  each side and start a run from the browser. Turn off the network and expect
+  the browser to show the computer as offline within about a minute.
 - For 1.0.2, check a 40+ step workflow at phone, tablet and desktop widths.
   Jump to a late step, edit its details, return to the graph, fit the full
   workflow and refocus. Check that read-only snapshots stay read-only and

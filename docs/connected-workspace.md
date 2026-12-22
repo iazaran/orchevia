@@ -155,6 +155,11 @@ connection recovers. Revoking the grant ends both paths.
 
 The desktop normally shares progress about every five seconds. While the
 live connection is active, it refreshes summaries about every 15 seconds.
+If nothing changed, it only checks in about every ten minutes. A change on
+the computer is still sent within about 15 seconds, and the service tells
+the computer at once about a request, draft or permission from the web.
+When the service cannot be reached, the desktop waits longer between
+attempts, up to a minute, or five minutes after too many requests.
 The browser checks separately, so updates can take a few more seconds. The first
 automatic sync can take up to 20 seconds if the desktop was idle. A short run
 may first appear as completed. Each sync covers up to 16 runs across selected
@@ -164,10 +169,10 @@ up to 64 step summaries.
 
 Check **Connected devices** for the last successful sync and each workflow's
 progress setting. **Progress pending** means the first sync for that version
-has yet to finish. After a minute without a fresh sync, **Sync delayed** warns
-that the browser may show an older status. The desktop keeps trying when
-the network or credential store becomes available. **Resume sharing** is
-only needed after an explicit pause.
+has yet to finish. **Sync delayed** appears when the desktop could not
+confirm for a minute that everything was sent, so the browser may show an
+older status. The desktop keeps trying when the network or credential store
+becomes available. **Resume sharing** is only needed after an explicit pause.
 
 ## Work on another computer
 

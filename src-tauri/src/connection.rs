@@ -4,6 +4,7 @@ mod browser;
 mod controls;
 mod dispatch;
 mod members;
+mod pace;
 pub(crate) mod paired;
 mod reports;
 mod setup;
@@ -13,6 +14,7 @@ use orchevia_core::{
     connected::{self, Appearance, Automatic, Draft, Incoming, Result, Scope, Selection},
     db::SqliteDb,
 };
+use pace::Channel;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -126,6 +128,9 @@ pub struct View {
     controls_available: bool,
     account_browsers: bool,
     members: Option<Value>,
+    /// The relay has everything as of this moment. Later than the last sync
+    /// when nothing changed since.
+    up_to_date_at: Option<i64>,
 }
 #[derive(Default)]
 pub struct Connector {
@@ -134,10 +139,27 @@ pub struct Connector {
     poll: Mutex<()>,
     pairing: Mutex<()>,
     enrollment: Mutex<()>,
+    /// Wakes the sync loop early: the relay sent a hint or the socket closed.
+    nudge: tokio::sync::Notify,
+}
+/// What the relay last accepted, to tell whether anything new needs sending.
+struct Accepted {
+    basis: String,
+    at: std::time::Instant,
+    random: f64,
 }
 #[derive(Default)]
 struct Session {
+    /// The grant of the open live socket, and the idle period it announced.
     live: Option<String>,
+    idle: Option<Duration>,
+    /// The relay said something changed since the last sync started.
+    changed: bool,
+    accepted: Option<Accepted>,
+    /// When a local check last found nothing to send, in Unix milliseconds.
+    up_to_date_at: Option<i64>,
+    failures: u32,
+    limited: bool,
     browser: Option<Arc<String>>,
     roster: Option<Arc<members::Roster>>,
     roster_load: Option<tokio::sync::oneshot::Receiver<Result<members::Roster>>>,
@@ -201,6 +223,10 @@ fn allowed_origin(origin: &str, dev: bool) -> bool {
         || (dev && origin == "http://127.0.0.1:8787")
 }
 fn origin() -> Option<&'static str> {
+    #[cfg(test)]
+    if let Some(url) = tests::relay::origin() {
+        return Some(url);
+    }
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
         return None;
     }
@@ -261,14 +287,28 @@ const MISSING: &str = "The remembered draft no longer exists.";
 const UNCONFIRMED: &str = "The service did not confirm the setup copy.";
 const DRAFT_REFUSED: &str = "The service declined this draft. Review it and share again.";
 const REVOKED: &str = "Pairing expired or access revoked. Connect again.";
-async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value) -> Result<T> {
-    let base = origin().ok_or("This build has no workspace service configured.")?;
+const LIMITED: &str = "Too many requests. Try again later.";
+/// Hints that arrive close together become one more sync.
+const HINT_GAP: Duration = Duration::from_secs(2);
+/// One client for every relay request, so check-ins reuse an open connection
+/// instead of repeating the TLS handshake.
+fn client() -> Result<reqwest::Client> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
+        // Drop a quiet connection before routers and sleeping computers do.
+        .pool_idle_timeout(Duration::from_secs(30))
         .build()
         .map_err(|_| "Network unavailable.")?;
-    let response = client
+    Ok(CLIENT.get_or_init(|| client).clone())
+}
+async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value) -> Result<T> {
+    let base = origin().ok_or("This build has no workspace service configured.")?;
+    let response = client()?
         .post(format!("{base}/api/device/{path}"))
         .bearer_auth(key)
         .header("content-type", "application/json")
@@ -305,9 +345,9 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
             {
                 return Err(TOO_LARGE.into());
             }
-            return Err("Too many requests. Try again later.".into());
+            return Err(LIMITED.into());
         }
-        429 => return Err("Too many requests. Try again later.".into()),
+        429 => return Err(LIMITED.into()),
         500..=599 if path == "backup" => return Err(UNCONFIRMED.into()),
         _ => return Err("The service declined this request.".into()),
     }
@@ -346,15 +386,24 @@ impl Session {
                 .read(db)
                 .is_ok_and(|s| !s.device_id.is_empty() && !s.paused)
     }
-    fn poll_delay(&self) -> Duration {
-        let seconds = if self.pending.is_some() || self.active.is_none() {
-            3
-        } else if self.live.is_some()
+    fn channel(&self) -> Channel {
+        let open = self.live.is_some()
             && self
                 .data
                 .as_ref()
-                .is_some_and(|d| d.account_access == self.live)
-        {
+                .is_some_and(|d| d.account_access == self.live);
+        match self.idle {
+            _ if !open => Channel::Closed,
+            None => Channel::Open,
+            Some(period) => Channel::Idle(period),
+        }
+    }
+    /// How often to check for something to send. While the relay sends hints,
+    /// `due` keeps most of these checks on this computer.
+    fn poll_delay(&self) -> Duration {
+        let seconds = if self.pending.is_some() || self.active.is_none() {
+            return Duration::from_secs(3);
+        } else if self.channel() != Channel::Closed {
             // Active Full workspace readers get immediate encrypted responses.
             // Keep a slower heartbeat for outlines, policy and offline recovery.
             15
@@ -368,7 +417,69 @@ impl Session {
         } else {
             20
         };
-        Duration::from_secs(seconds)
+        pace::retry(
+            Duration::from_secs(seconds),
+            self.failures,
+            self.limited,
+            Duration::from_secs(60),
+        )
+    }
+    /// Whether to contact the relay now. Without an announced idle period
+    /// every check does, like 1.0.2.
+    fn due(&mut self, db: &SqliteDb, now: std::time::Instant) -> bool {
+        let Channel::Idle(period) = self.channel() else {
+            return true;
+        };
+        if self.pending.is_some() || self.active.is_none() || self.changed || self.failures > 0 {
+            return true;
+        }
+        let Ok((basis, fresh)) = self.next_sync(db) else {
+            return true;
+        };
+        let unchanged = !fresh
+            && self.accepted.as_ref().is_some_and(|last| {
+                last.basis == basis
+                    && now.saturating_duration_since(last.at) < pace::spread(period, last.random)
+            });
+        if unchanged {
+            self.up_to_date_at = Some(Utc::now().timestamp_millis());
+        }
+        !unchanged
+    }
+    /// Prepare the next sync without sending or saving anything. Returns its
+    /// basis and whether it relies on a fresh challenge or upload.
+    fn next_sync(&mut self, db: &SqliteDb) -> Result<(String, bool)> {
+        let mut data = self.read(db)?;
+        let payload = data.outgoing(db, Utc::now().timestamp_millis(), "")?;
+        self.refresh_keys(&data);
+        let fresh = data.pending().is_some()
+            || data.links.iter().any(|l| l.grant.can_check)
+            || self
+                .controls
+                .as_ref()
+                .map_or(self.controls_available && !data.starts.is_empty(), |c| {
+                    c.offers(db, &data, &payload)
+                });
+        Ok((self.basis(db, &data, &payload)?, fresh))
+    }
+    /// Identifies what a sync tells the relay. It leaves out what changes on
+    /// its own: the nonce, the controls challenge and a sealed report's bytes.
+    fn basis(&self, db: &SqliteDb, data: &connected::State, payload: &Value) -> Result<String> {
+        let mut payload = payload.clone();
+        payload["nonce"] = Value::Null;
+        let appearance = data
+            .sync_scope()
+            .is_some_and(|s| s.preferences)
+            .then(|| Appearance::from_local(db, 0))
+            .transpose()?;
+        connected::digest(&(
+            payload,
+            appearance,
+            (&data.browser_id, self.browser.is_some()),
+            (paired::grant(data), self.roster.is_some()),
+            (data.reports, &data.report_salt),
+            self.controls.as_ref().and_then(|c| c.receipt.as_ref()),
+        ))
     }
     fn read(&mut self, db: &SqliteDb) -> Result<connected::State> {
         if self.data.is_none() {
@@ -502,6 +613,11 @@ impl Session {
         self.retry_keys = Some(std::time::Instant::now() + Duration::from_secs(30));
     }
     fn stop(&mut self) {
+        self.changed = false;
+        self.accepted = None;
+        self.up_to_date_at = None;
+        self.failures = 0;
+        self.limited = false;
         self.roster_load = None;
         self.retry_keys = None;
         self.account_browsers = false;
@@ -573,6 +689,7 @@ impl Connector {
                 .filter(|v| *v > Utc::now().timestamp_millis()),
             controls_available: offer.map_or(local.controls_available, |p| p.controls),
             account_browsers: local.account_browsers,
+            up_to_date_at: local.up_to_date_at,
         })
     }
     pub async fn act(&self, db: &SqliteDb, action: Action) -> Result<View> {
@@ -1286,9 +1403,15 @@ impl Connector {
         let mut local = self.inner.lock().await;
         if local.generation == generation {
             match result {
-                Ok(issue) => local.issue = issue,
+                Ok(issue) => {
+                    local.failures = 0;
+                    local.limited = false;
+                    local.issue = issue
+                }
                 Err(e) => {
                     local.challenge = None;
+                    local.failures = local.failures.saturating_add(1);
+                    local.limited = e == LIMITED;
                     if e == REVOKED {
                         local.stop()
                     }
@@ -1310,9 +1433,12 @@ impl Connector {
             if generation != l.generation {
                 return Ok(None);
             }
+            // A hint that arrives from here on asks for another sync.
+            l.changed = false;
             (l.read(db)?, l.challenge.take())
         };
         let mut issue = None;
+        let mut complete = true;
         if let Some(scope) = data
             .sync_scope()
             .or_else(|| data.browser_id.as_ref().map(|_| Scope::NONE))
@@ -1362,6 +1488,7 @@ impl Connector {
                         return Err(error);
                     }
                     issue = Some(format!("Appearance sync delayed. {error}"));
+                    complete = false;
                 }
             }
         }
@@ -1397,6 +1524,7 @@ impl Connector {
             l.data = Some(data.clone());
             payload = data.outgoing(db, Utc::now().timestamp_millis(), &nonce)?;
         }
+        let basis;
         {
             let mut session = self.inner.lock().await;
             if session.generation != generation {
@@ -1407,6 +1535,7 @@ impl Connector {
                 session.controls = None;
             }
             session.refresh_keys(&data);
+            basis = session.basis(db, &data, &payload)?;
             if let Some(id) = &data.browser_id {
                 payload["browserId"] = json!(id);
                 if session.browser.is_none() {
@@ -1453,6 +1582,7 @@ impl Connector {
                     }
                     if let Err(error) = session.reports.attach(db, &data, &mut payload) {
                         issue = Some(error);
+                        complete = false;
                     }
                 }
             }
@@ -1489,6 +1619,11 @@ impl Connector {
         }
         l.data = Some(data);
         l.challenge = Some((nonce, now));
+        l.accepted = complete.then(|| Accepted {
+            basis,
+            at: std::time::Instant::now(),
+            random: pace::random(),
+        });
         // A refused outline is a local warning. The sync itself succeeded,
         // so unrelated checks must retain their fresh challenge.
         Ok(issue)
@@ -1559,15 +1694,61 @@ impl Connector {
                 }
             }
             retry = Duration::from_secs(3);
-            self.tick(&db).await;
+            let started = std::time::Instant::now();
+            if self.inner.lock().await.due(&db, started) {
+                self.tick(&db).await;
+            }
             let delay = self.inner.lock().await.poll_delay();
-            tokio::time::sleep(delay).await;
+            tokio::select! {
+                () = tokio::time::sleep(delay) => (),
+                () = self.nudge.notified() => {
+                    tokio::time::sleep(HINT_GAP.saturating_sub(started.elapsed())).await;
+                }
+            }
         }
+    }
+    /// The live socket is open. It has not announced an idle period yet.
+    async fn live_opened(&self, root: &paired::Access) -> Result<()> {
+        let mut session = self.inner.lock().await;
+        root.check(&session)?;
+        session.live = Some(root.grant.clone());
+        session.idle = None;
+        // The relay answers again, so do not wait for the next slow retry.
+        if std::mem::take(&mut session.failures) > 0 {
+            self.nudge.notify_one();
+        }
+        Ok(())
+    }
+    /// The relay sent `sync` or `idle:<seconds>` on the open socket.
+    async fn live_hint(&self, hint: pace::Hint) {
+        let mut session = self.inner.lock().await;
+        match hint {
+            pace::Hint::Sync => session.changed = true,
+            pace::Hint::Idle(period) => {
+                // A hint may have been lost while the socket was closed.
+                session.changed |= session.idle.replace(period).is_none();
+            }
+            pace::Hint::Wake => return,
+        }
+        drop(session);
+        self.nudge.notify_one();
+    }
+    /// Return to the pace without a socket at once. Tells whether it was open.
+    async fn live_closed(&self) -> bool {
+        let mut session = self.inner.lock().await;
+        session.idle = None;
+        let was_open = session.live.take().is_some();
+        drop(session);
+        if was_open {
+            self.nudge.notify_one();
+        }
+        was_open
     }
 }
 
 #[cfg(test)]
 mod tests {
+    pub(super) mod relay;
     use super::*;
     use orchevia_core::db::{NewNodeResult, RunStatus};
 

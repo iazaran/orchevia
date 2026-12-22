@@ -1,8 +1,12 @@
 //! A paired browser uses the same commands as the desktop renderer. Only
 //! explicit local grants reach this channel. Neither device credentials nor
 //! limited outline sharing confer workspace access.
-mod live;
-use super::{browser, connected, dispatch, members, origin, post, Result, Scope, Session, Value};
+pub(super) mod live;
+use super::{
+    browser, connected, dispatch, members, origin,
+    pace::{self, Channel},
+    post, Result, Scope, Session, Value,
+};
 use crate::commands::{self, AppState};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use chrono::Utc;
@@ -16,7 +20,7 @@ use serde_json::json;
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager};
 use tokio::sync::{mpsc, Mutex};
@@ -43,10 +47,10 @@ pub(super) fn grant(data: &State) -> Option<(&str, bool)> {
 }
 
 #[derive(Clone, PartialEq)]
-struct Access {
+pub(super) struct Access {
     device: String,
     browser: String,
-    grant: String,
+    pub(super) grant: String,
     full: bool,
     multi: bool,
     answer: Option<String>,
@@ -99,7 +103,7 @@ impl Access {
             digest(&(&self.grant, id))
         }
     }
-    fn check(&self, session: &Session) -> Result<()> {
+    pub(super) fn check(&self, session: &Session) -> Result<()> {
         let root = Self::current(session).ok_or(LOCKED)?;
         let expected = if self.answer.is_some() {
             root.channel(session, Some(&self.browser))
@@ -496,9 +500,14 @@ async fn execute(
     Ok(json!({"value":result,"revision":revision}))
 }
 
-async fn enroll(state: &AppState, access: &Access, requests: Vec<members::Request>) -> Result<()> {
+/// Returns whether a browser was added.
+async fn enroll(
+    state: &AppState,
+    access: &Access,
+    requests: Vec<members::Request>,
+) -> Result<bool> {
     if !access.multi || requests.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let _lock = state.connector.enrollment.lock().await;
     let mut roster = {
@@ -534,7 +543,7 @@ async fn enroll(state: &AppState, access: &Access, requests: Vec<members::Reques
             });
         }
     }
-    Ok(())
+    Ok(added)
 }
 
 // Use a separate poll from outline sync. A run's before_start may itself
@@ -551,7 +560,8 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
     let mut current = None;
     let mut active: HashMap<String, String> = HashMap::new();
     let mut replies = vec![];
-    let mut warm = 0;
+    let mut pace = pace::Mail::new(Instant::now());
+    let mut channel = Channel::Closed;
     let mut single_reply = false;
     let mut enrollment: Option<tokio::task::JoinHandle<()>> = None;
     let mut sent_roster: Option<Arc<members::Roster>> = None;
@@ -562,7 +572,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             active.clear();
             sent_roster = None;
             replies.clear();
-            warm = 0;
+            pace = pace::Mail::new(Instant::now());
         }
         let Some(access) = access else {
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -652,8 +662,19 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
         if let Ok(mail) = result {
             // An interrupted relay update may have lost a public answer.
             // Republish known answers and tombstones without re-keying.
-            sent_roster = roster.filter(|r| !mail.requests.iter().any(|req| r.knows(req)));
+            let lost_answer = roster
+                .as_ref()
+                .is_some_and(|r| mail.requests.iter().any(|req| r.knows(req)));
+            sent_roster = roster.clone().filter(|_| !lost_answer);
             single_reply = false;
+            if lost_answer {
+                pace.failed(false);
+            } else {
+                pace.succeeded();
+            }
+            if count > 0 {
+                pace.activity(Instant::now());
+            }
             for reply in replies.drain(..count) {
                 if reply["progress"] == true {
                     continue;
@@ -663,7 +684,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 }
             }
             if !mail.messages.is_empty() {
-                warm = 60
+                pace.request(Instant::now());
             }
             for message in mail.messages {
                 let Some(access) = access.channel(
@@ -718,7 +739,13 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 let signal = signal.clone();
                 enrollment = Some(tokio::spawn(async move {
                     let state = app.state::<AppState>();
-                    if enroll(&state, &access, mail.requests).await.is_err() {
+                    let added = enroll(&state, &access, mail.requests).await;
+                    // Nothing to publish: a request this computer declines stays
+                    // at the relay until it expires. Do not ask for it again now.
+                    if added == Ok(false) {
+                        return;
+                    }
+                    if added.is_err() {
                         {
                             let mut session = state.connector.inner.lock().await;
                             if access.check(&session).is_err() {
@@ -732,7 +759,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 }));
             }
         } else {
-            warm = 0;
+            pace.failed(result.as_ref().is_err_and(|e| e == super::LIMITED));
             // Split an over-quota batch before replacing the rejected file
             // with a small encrypted receipt. Network outages keep replies.
             if result.as_ref().is_err_and(|e| e == super::TOO_LARGE) {
@@ -755,30 +782,28 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 }
             }
         }
-        let streaming =
-            access.multi && state.connector.inner.lock().await.live.as_ref() == Some(&access.grant);
-        let delay = if streaming && active.is_empty() && replies.is_empty() {
-            warm = 0;
-            18000 + u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 10
-        } else if warm > 0 {
-            warm -= 1;
-            250
-        } else {
-            2000
-        };
+        let now = Instant::now();
+        let current_channel = state.connector.inner.lock().await.channel();
+        if channel != current_channel {
+            channel = current_channel;
+            pace.activity(now);
+        }
+        let busy = !active.is_empty() || !replies.is_empty();
+        let delay = pace.delay(now, channel, busy, pace::random());
         tokio::select! {
             Some(())=wake.recv()=>{},
             Some((grant,item))=rx.recv()=>if grant==access.grant{replies.push(item);tokio::time::sleep(Duration::from_millis(25)).await;},
-            _=tokio::time::sleep(Duration::from_millis(delay))=>{},
+            _=tokio::time::sleep(delay)=>{},
             // A pause or a desktop revocation must also interrupt the idle poll.
+            // Compare with this round's list: a failed upload waits its turn.
             _=async {
                 loop {
                     tokio::time::sleep(Duration::from_millis(500)).await;
                     let session=state.connector.inner.lock().await;
                     if Access::current(&session)!=current || session.roster.as_ref().is_some_and(|r|
-                        !sent_roster.as_ref().is_some_and(|s|Arc::ptr_eq(s,r))) {break;}
+                        !roster.as_ref().is_some_and(|s|Arc::ptr_eq(s,r))) {break;}
                 }
-            },if streaming=>{}
+            }=>{}
         }
     }
 }

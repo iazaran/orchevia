@@ -122,6 +122,8 @@ export interface WorkspaceView {
   controlUntil?: number | null;
   controlsAvailable?: boolean;
   accountBrowsers?: boolean;
+  /** Later than `lastSync` while nothing changed since that sync. */
+  upToDateAt?: number | null;
   endpoint: string | null;
   connected: boolean;
   code: string | null;
