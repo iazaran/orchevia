@@ -3,6 +3,7 @@
  * `orchevia-core/src/conditions.rs`). Keep the grammar in sync:
  * `<variable> <operator> <literal> [and|or ...]` with double-quoted literals.
  */
+import { trimLikeRust } from './trim';
 
 export type ConditionLogic = 'and' | 'or';
 
@@ -248,7 +249,7 @@ export function evalCondition(
       case 'equals':
         return left === right;
       case 'verdictIs': {
-        const verdict = left.trim();
+        const verdict = trimLikeRust(left);
         if (!isVerdict(verdict) || !isVerdict(right))
           throw new Error(
             `Expected exactly PASS or FAIL from '${clause.left}'. Check the reply of that step before you continue.`,

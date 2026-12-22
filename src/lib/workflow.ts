@@ -11,6 +11,7 @@ import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './age
 import { clauseOp, isVerdict } from './conditions';
 import { errorMessage } from './errors';
 import { validateToolRules } from './permissions';
+import { trimLikeRust } from './trim';
 
 export const CURRENT_SCHEMA_VERSION = 6;
 
@@ -135,14 +136,6 @@ export interface WorkflowInput {
 /** The kinds an input may name (Rust `INPUT_KINDS`). */
 export const INPUT_KINDS = ['file', 'folder'] as const;
 export type InputPathKind = (typeof INPUT_KINDS)[number];
-
-/**
- * Rust's `str::trim`: Unicode White_Space only. JavaScript's `trim` also
- * removes U+FEFF and keeps U+0085, so paths and kinds use this instead.
- */
-function trimLikeRust(text: string): string {
-  return text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
-}
 
 /** `file` or `folder` when the input names a path (Rust `path_kind`). */
 export function inputPathKind(input: WorkflowInput): InputPathKind | null {
