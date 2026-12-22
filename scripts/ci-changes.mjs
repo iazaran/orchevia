@@ -15,6 +15,7 @@ export function classifyChanges(paths) {
     if (
       path === '.github/workflows/pages.yml' ||
       path === 'scripts/build-apt-repo.sh' ||
+      path === 'scripts/install.sh' ||
       path === 'scripts/pages-redirect.html' ||
       (path.startsWith('docs/') && !path.endsWith('.md'))
     ) {

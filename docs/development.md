@@ -356,6 +356,13 @@ new version reaches `apt upgrade` within minutes. To rebuild by hand:
 gh workflow run pages.yml --ref main
 ```
 
+The same deployment serves `scripts/install.sh` at
+`https://iazaran.github.io/orchevia/install.sh`. The script adds this repository and
+installs the package. `scripts/install.test.mjs` runs a copy with fake `curl`, `sudo`
+and `apt-get` commands in a temporary folder. Never run it from a test directly. The
+README's manual commands and the script write the same two files, so change both
+together.
+
 GitHub sometimes lists a freshly uploaded Pages artifact seconds late, so the deploy
 step waits briefly and tries up to three times; each run attempt uploads under its own
 name, so **Re-run jobs** works as well. If a release's Pages run still fails, apt keeps

@@ -99,7 +99,11 @@ test('shared contracts, locks, and delivery scripts validate both stacks', () =>
 });
 
 test('Pages workflow changes validate the site; dependency scheduling avoids compilers', () => {
-  for (const path of ['.github/workflows/pages.yml', 'scripts/build-apt-repo.sh']) {
+  for (const path of [
+    '.github/workflows/pages.yml',
+    'scripts/build-apt-repo.sh',
+    'scripts/install.sh',
+  ]) {
     assert.deepEqual(classifyChanges([path]), { ...none, site: true, workflows: true });
   }
   assert.deepEqual(classifyChanges(['.github/dependabot.yml']), none);

@@ -12,6 +12,7 @@ on:
       - '.github/workflows/pages.yml'
       - 'scripts/ci-changes.mjs'
       - 'scripts/build-apt-repo.sh'
+      - 'scripts/install.sh'
       - 'scripts/pages-redirect.html'
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - '.github/workflows/pages.yml'
       - 'scripts/ci-changes.mjs'
       - 'scripts/build-apt-repo.sh'
+      - 'scripts/install.sh'
       - 'scripts/pages-redirect.html'
   workflow_dispatch:
 
@@ -55,6 +57,9 @@ jobs:
           for asset in Orchevia-macos-{arm64,x86_64}.dmg Orchevia-linux-x86_64.{AppImage,deb} SHA256SUMS; do
             grep -Fq "/releases/latest/download/$asset" README.md
           done
+      # Its behavior is covered by scripts/install.test.mjs in CI.
+      - name: Check the syntax of the install script
+        run: sh -n scripts/install.sh
       # Hosted runners can start without package indexes for apt-utils.
       - name: Install APT tools for validation
         run: |
@@ -115,6 +120,7 @@ jobs:
           mkdir -p _site
           cp -R docs/. _site/
           cp scripts/pages-redirect.html _site/index.html
+          cp scripts/install.sh _site/install.sh
           scripts/build-apt-repo.sh _site/apt
       # deploy-pages refuses a run holding two artifacts of the same name, so
       # each attempt uploads its own and "Re-run jobs" works.
