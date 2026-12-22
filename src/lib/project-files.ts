@@ -340,10 +340,10 @@ export class MockProjectFiles {
         } else state = fileChanged ? 'fileChanged' : hereChanged ? 'hereChanged' : 'same';
       }
       const workflowId = (mine ?? twin)?.stored.id;
-      let missing = false;
+      const missing: string[] = [];
       const below = nestedBelow(workflow, (id) => {
         const found = find(id);
-        missing ||= found === undefined;
+        if (found === undefined) missing.push(id);
         return found;
       });
       return {
@@ -353,7 +353,7 @@ export class MockProjectFiles {
         steps: workflow.nodes.filter((n) => n.type !== 'start' && n.type !== 'end')
           .length,
         risks: workflowRisks(workflow, profiles, below.values()),
-        ...(missing ? { missingWorkflow: true } : {}),
+        ...(missing.length > 0 ? { missingWorkflow: true } : {}),
         stamp: text,
         ...(workflowId === undefined ? {} : { workflowId }),
       };

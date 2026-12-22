@@ -261,11 +261,9 @@ export function OpenFromProject({
                   <strong>{file.name}</strong>
                   <span className="field-hint">
                     {file.problem ??
-                      [
-                        file.file,
-                        steps(file.steps),
-                        ...projectFileRisks(file),
-                      ].join(' · ')}
+                      [file.file, steps(file.steps), ...projectFileRisks(file)].join(
+                        ' · ',
+                      )}
                   </span>
                 </div>
                 {file.problem === undefined ? (
