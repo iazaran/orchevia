@@ -5,6 +5,21 @@ import { createEmptyWorkflow } from '../lib/workflow';
 import type { GenerationPreview } from '../lib/generation';
 import { DraftChecks } from './DraftChecks';
 
+const preview: GenerationPreview = {
+  workflow: createEmptyWorkflow('Report'),
+  generationId: 'a',
+  proposalName: 'report',
+  explanation: '',
+  blocking: [],
+  setupNeeded: [],
+  unavailable: [],
+  issues: [],
+  riskLabels: [],
+  riskyNodes: [],
+  repairs: [],
+  unmappedRoles: [],
+};
+
 it('drops stale resource replies, reports missing files and flags old exports', async () => {
   const backend = __setMockBackendForTests();
   let deliver: () => void = () => {};
@@ -18,20 +33,6 @@ it('drops stale resource replies, reports missing files and flags old exports', 
     )
     .mockResolvedValueOnce(['missing'])
     .mockResolvedValue(['found']);
-  const preview: GenerationPreview = {
-    workflow: createEmptyWorkflow('Report'),
-    generationId: 'a',
-    proposalName: 'report',
-    explanation: '',
-    blocking: [],
-    setupNeeded: [],
-    unavailable: [],
-    issues: [],
-    riskLabels: [],
-    riskyNodes: [],
-    repairs: [],
-    unmappedRoles: [],
-  };
   const first = preview.workflow.nodes[0]?.id ?? '';
   const draft = (name: string): GenerationPreview => ({
     ...preview,
@@ -59,4 +60,30 @@ it('drops stale resource replies, reports missing files and flags old exports', 
   rerender(<DraftChecks preview={draft('ready.md')} repoDir="/repo" />);
   expect(await screen.findByText('Unattended checks passed')).toBeVisible();
   expect(check).toHaveBeenCalledTimes(4);
+});
+
+it('lists example routes with the way each one ends', async () => {
+  const backend = __setMockBackendForTests();
+  vi.spyOn(backend, 'checkDraftResources').mockResolvedValue(['missing']);
+  const steps = createEmptyWorkflow('Build');
+  steps.nodes.push({
+    id: 'build',
+    type: 'command',
+    label: 'Build',
+    config: { executable: 'make' },
+    position: { x: 0, y: 0 },
+  });
+  const [begin, end] = [
+    steps.nodes.find((n) => n.type === 'start')!.id,
+    steps.nodes.find((n) => n.type === 'end')!.id,
+  ];
+  steps.edges = [
+    { id: 'a', source: begin, target: 'build', label: 'success' },
+    { id: 'b', source: 'build', target: end, label: 'success' },
+  ];
+  render(<DraftChecks preview={{ ...preview, workflow: steps }} repoDir="/repo" />);
+  await screen.findByText('Not ready for unattended use');
+  const routes = screen.getByText('Example routes').closest('details')!;
+  expect(routes).toHaveTextContent('Every step works. The run reaches End.Build → End');
+  expect(routes).toHaveTextContent('“Build” fails. The run stops there as failed.Build');
 });

@@ -20,6 +20,27 @@ All notable changes are recorded here, following
   waits for it and then goes on by itself.
 - Limits, cancelling and dry runs include the runs that a step starts. Recovering
   a failed run keeps the items that are already done.
+- Give each run its own Git worktree: turn it on below the project folder in a
+  workflow's settings. The run then works in a separate folder with the last commit,
+  so your own checkout stays as it is and several tickets can run at once. After the
+  run, Orchevia removes the folder only when Git has all of the work. A failed run
+  keeps it, so you can recover the run.
+- Let an AI review decide with a strict condition: **is exactly PASS or FAIL**. Any
+  other reply fails the step instead of picking a branch. New AI drafts use it for
+  such decisions. Conditions you already have do not change.
+- See the most AI attempts a run can make before you start it, counting every branch,
+  loop, retry and round of questions. After three attempts with a reported cost on
+  each model, the form also shows a cost range. The **Usage limits** dialog shows the
+  same line while you set a limit.
+- Orchevia remembers the last **Check setup** of each AI profile, with its time. It says
+  **Check again** when the profile, its CLI or the signed-in account changed since.
+- The review of a generated workflow lists example routes: the steps a run takes when all
+  goes well, when a step fails, when a review gives no clear PASS or FAIL, and when a loop
+  never ends. No step runs for this. The review also shows the most AI attempts of a run,
+  and warns when a branch looks for PASS or FAIL in free text.
+- A successful run always has a report. When its last step printed nothing, or only a test
+  log, PASS or FAIL, or data, the report lists how each step ended. Orchevia builds this
+  list from the run’s own records, without AI.
 
 ### Changed
 
@@ -29,6 +50,12 @@ All notable changes are recorded here, following
   schedule or watcher stops until you review and save it again.
 - A workflow file with a step type that this version does not know is refused with
   a message to update Orchevia.
+- The **Ticket to Draft PR** template now gives each run its own worktree, and asks
+  for an optional setup command such as `npm ci`. Workflows you already made stay as
+  they are.
+- **Your plans** suggests the current plan names: Claude Pro, Max, Ultra, Team and
+  Enterprise, and also ChatGPT Go. Names you saved stay as they are. The cost guide now
+  says how Claude steps are billed when you sign in and when you use an API key.
 
 ## [1.1.0] - 2026-12-22
 

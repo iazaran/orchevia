@@ -7,6 +7,7 @@ import {
   type StoredWorkflow,
   type Workflow,
 } from './workflow';
+import { clauseOp } from './conditions';
 import { readLocal, writeLocal } from './storage';
 
 export interface SharedGraph {
@@ -228,7 +229,8 @@ function outline(w: Workflow): Pick<SharePreview, 'graph' | 'eligible'> {
     const input = rule?.left.startsWith('input.') ? rule.left.slice(6) : '';
     const condition =
       rules.length === 1 &&
-      rule?.op === 'equals' &&
+      rule !== undefined &&
+      clauseOp(rule) === 'equals' &&
       inputs.some((item) => item.name === input && item.options.includes(rule.right))
         ? { input, equals: rule.right }
         : null;

@@ -159,6 +159,41 @@ it('rejects duplicate keys, malformed config and dangling references', () => {
     ),
   ).toThrow('Unknown config');
 });
+it('reads a verdict condition as a strict comparison', () => {
+  const clause = (value: Record<string, unknown>): unknown => {
+    const text = JSON.stringify({
+      version: 1,
+      name: 'Gate',
+      nodes: [
+        { key: 'start', type: 'start', config: {} },
+        {
+          key: 'gate',
+          type: 'condition',
+          config: { condition: { logic: 'and', clauses: [value] } },
+        },
+        { key: 'end', type: 'end', config: {} },
+      ],
+      edges: [
+        { from: 'start', to: 'gate' },
+        { from: 'gate', to: 'end', label: 'true' },
+        { from: 'gate', to: 'end', label: 'false' },
+      ],
+    });
+    return decodeDocument(text, [], {}).nodes.find((n) => n.type === 'condition')?.config
+      .condition?.clauses[0];
+  };
+  const strict = { left: 'workflow.name', op: 'equals', right: 'PASS', strict: true };
+  expect(clause({ left: 'workflow.name', op: 'verdictIs', right: 'PASS' })).toEqual(
+    strict,
+  );
+  expect(clause(strict)).toEqual(strict);
+  expect(clause({ ...strict, op: 'contains' })).toEqual({
+    left: 'workflow.name',
+    op: 'contains',
+    right: 'PASS',
+  });
+});
+
 it('imports legacy JSON without changing its definition', () => {
   const wf = createEmptyWorkflow('Old');
   expect(decodeDocument(JSON.stringify(wf), [], {})).toEqual(wf);

@@ -714,6 +714,12 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "Run not found.".to_string())?,
     };
+    let worktree = run.execution.worktree.as_ref();
+    let workflow = crate::worktree::bind(&workflow, worktree);
+    // The files of a removed worktree are in Git; nothing there is missing.
+    let gone = worktree
+        .filter(|w| w.removed.is_some())
+        .map(|w| PathBuf::from(&w.path));
     // A Motif summary has no file tools. Its neutral cwd must never
     // become a search root, even if a title looks like an output marker.
     if crate::motif::enabled(&workflow) {
@@ -789,7 +795,9 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         if metadata.get("outputFolder").is_some() && canonical != folder {
             continue;
         }
-        if canonical.ancestors().any(git_storage) {
+        if canonical.ancestors().any(git_storage)
+            || gone.as_ref().is_some_and(|dir| canonical.starts_with(dir))
+        {
             continue;
         }
         // A workflow edited since a pre-snapshot run must never be able to
@@ -1648,7 +1656,7 @@ mod tests {
             defaults: repo.map(|r| WorkflowDefaults {
                 repo_dir: Some(r.into()),
                 branch: None,
-                memory: None,
+                ..Default::default()
             }),
             limits: None,
             nodes,

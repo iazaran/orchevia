@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '../store';
+import { AttemptEstimate } from './AttemptEstimate';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import type { GenerationPreview } from '../lib/generation';
@@ -85,6 +86,7 @@ export function DraftChecks({
     );
   return (
     <section className="preview-section draft-checks" aria-label="Unattended checks">
+      <AttemptEstimate workflow={preview.workflow} />
       <strong role="status">
         {pending
           ? 'Checking prerequisites…'
@@ -93,8 +95,8 @@ export function DraftChecks({
             : 'Unattended checks passed'}
       </strong>
       <p className="field-hint">
-        Simulated routes only. No steps ran. A file check cannot confirm contents or
-        freshness.
+        No steps ran. The example routes use sample answers, and a file check cannot
+        confirm contents or freshness.
       </p>
       {risks.length > 0 && (
         <ul className="preview-checklist draft-warning">
@@ -102,6 +104,24 @@ export function DraftChecks({
             <li key={i}>{r}</li>
           ))}
         </ul>
+      )}
+      {review.routes.length > 0 && (
+        <details className="preview-details">
+          <summary>Example routes</summary>
+          <ul className="preview-checklist example-routes">
+            {review.routes.map((route) => (
+              <li key={route.kind}>
+                <strong>{route.when}.</strong> {route.outcome}
+                {route.published.length > 0 &&
+                  ` It publishes at ${route.published.join(', ')}.`}
+                <br />
+                {route.steps
+                  .map((s) => (s.times > 1 ? `${s.label} ×${String(s.times)}` : s.label))
+                  .join(' → ')}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       <details className="preview-details">
         <summary>Files, tools and failure paths</summary>

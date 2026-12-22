@@ -128,7 +128,7 @@ A missing USD report stays unknown; it is never converted to zero.
 Claude's `total_cost_usd` is preserved as `agentUsage.reported_cost_usd`. It is the
 **API value**: what pay-as-you-go API pricing would charge for the same tokens, not a
 subscription charge. Claude documents that its session dollar figure is computed from
-token pricing and is not relevant to billing for Pro and Max subscriptions. Codex
+token pricing and is not relevant to billing for Pro, Max and Ultra plans. Codex
 reports tokens but no dollar figure. API users should check their billing console for
 authoritative charges. Orchevia cannot see subscription limits or the remaining
 five-hour quota; check the provider's usage page or interactive CLI usage view for
@@ -233,6 +233,19 @@ has no verified equivalent flags. Killing a process after a streamed tool event
 never un-runs that tool. No SDK, provider or gateway layer is introduced to
 manufacture enforcement that does not exist.
 
+### The most AI attempts of a run (v1.3.0)
+
+The start form and the **Usage limits** dialog show how many AI attempts a run can make
+at most. Each AI step counts its visits, times its attempts per visit, times one plus
+its rounds of questions. All branches are added up, so most runs need far fewer.
+Corrections after your feedback come on top.
+
+After three attempts with a reported cost on each model of the workflow, the form also
+shows a cost range. It uses the middle half of the costs that the CLI reported for this
+workflow and multiplies them by the attempts, or by the limit when that is lower. This
+is an API value, not a bill: a subscription may not charge it. The range needs a named
+model in every AI profile. CLIs that report no cost, such as Codex, give no range.
+
 ## Usage & costs page
 
 **Settings → Usage & costs** aggregates run history in the backend over
@@ -296,6 +309,13 @@ estimated cost column. Each finished run's header shows its own part of the
 day's fee the same way (**Cost on your plans**). For example, a day with
 USD 62.88 of API value on USD 120 + USD 24 monthly plans in a 31-day month
 costs about USD 4.65 when Orchevia was the only user that day.
+
+Claude steps run `claude -p`. Signed in with a Claude plan, they use that plan's limits,
+like your own work in the CLI, so choose **Monthly plan**. With an API key from a Console
+organization linked to a Max, Ultra or Team plan, they use the plan's monthly API credits
+first. Orchevia cannot see those credits, so **Pay per use** shows the full API value,
+which is more than you pay until the credits run out. See
+[Use the Agent SDK with your Claude plan](https://support.claude.com/en/articles/15036540-use-the-agent-sdk-with-your-claude-plan).
 
 These figures are an allocation of what you already pay, not a quota meter:
 a plan's limits depend on the provider's own accounting. The API-equivalent

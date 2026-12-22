@@ -137,6 +137,40 @@ it('sends explicit limit overrides and can clear saved limits for one run', asyn
   );
 });
 
+it('shows the most AI attempts a live run can make, with its limit', async () => {
+  const profile = createDefaultProfile('claude');
+  useAppStore.setState({ profiles: [profile], agentPermissionDefault: 'fullAccess' });
+  const workflow = createEmptyWorkflow('Attempts');
+  workflow.limits = { maxAgentAttempts: 5 };
+  workflow.nodes.push({
+    id: 'a',
+    type: 'agent',
+    position: { x: 0, y: 0 },
+    config: { agentProfileId: profile.id, prompt: 'Work', maxVisits: 8 },
+  });
+  render(
+    <StartRunDialog
+      workflow={workflow}
+      initialDryRun={false}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText('Up to 8 AI attempts')).toBeInTheDocument();
+  expect(screen.getByText(/pauses the run after 5/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+    target: { value: '3' },
+  });
+  expect(screen.getByText(/pauses the run after 3/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+    target: { value: '' },
+  });
+  fireEvent.click(screen.getByText(/Run without saved limits/));
+  expect(screen.queryByText(/pauses the run after/)).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Dry run/ }));
+  expect(screen.queryByText('Up to 8 AI attempts')).toBeNull();
+});
+
 it('prevents duplicate starts while the first start is still busy', async () => {
   let release!: () => void;
   const pending = new Promise<void>((resolve) => {

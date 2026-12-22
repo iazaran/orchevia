@@ -8,6 +8,7 @@ import type { RunExecution } from './run-controls';
  */
 
 import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
+import { clauseOp, isVerdict } from './conditions';
 import { errorMessage } from './errors';
 import { validateToolRules } from './permissions';
 
@@ -54,6 +55,8 @@ export interface ConditionClause {
   left: string;
   op: ConditionOp;
   right: string;
+  /** With `equals`: exactly PASS or FAIL, any other text fails the step. */
+  strict?: boolean;
 }
 
 export interface ConditionConfig {
@@ -461,6 +464,11 @@ export interface WorkflowDefaults {
    * May use `{{input.…}}` and `{{workflow.name}}`, e.g. `Epic {{input.epic}}`.
    */
   memory?: string;
+  /**
+   * Each run works in its own Git worktree of the project folder's repository
+   * (v1.3.0). Absent means off.
+   */
+  worktree?: boolean;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -522,6 +530,8 @@ export interface CliModel {
 
 export interface ModelCatalog {
   signedIn: boolean;
+  /** Changes with the signed-in account, without naming it. */
+  accountTag?: string;
   models: CliModel[];
 }
 
@@ -747,7 +757,15 @@ export function setWorkflowDefaults(
     ...(workflow.defaults?.memory === undefined
       ? {}
       : { memory: workflow.defaults.memory }),
+    ...(workflow.defaults?.worktree === true ? { worktree: true } : {}),
   });
+}
+
+/** Turn a separate Git worktree for each run on or off. */
+export function setWorkflowWorktree(workflow: Workflow, worktree: boolean): Workflow {
+  const { worktree: _previous, ...rest } = workflow.defaults ?? {};
+  void _previous;
+  return withDefaults(workflow, { ...rest, ...(worktree ? { worktree } : {}) });
 }
 
 /** Set (or clear, when blank) the memory a workflow's runs continue. */
@@ -1089,6 +1107,7 @@ export const VALIDATION_CODES = [
   'prompt-unknown-variable',
   'condition-required',
   'condition-unknown-ref',
+  'condition-verdict-invalid',
   'condition-branches-required',
   'git-op-required',
   'motif-invalid',
@@ -1098,6 +1117,7 @@ export const VALIDATION_CODES = [
   'git-paths-required',
   'git-message-required',
   'git-path-required',
+  'git-worktree-managed',
   'github-op-required',
   'github-title-required',
   'github-branches-required',
@@ -1983,6 +2003,12 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
               `Condition references unknown variable: ${problem}`,
               at,
             );
+          if (clauseOp(clause) === 'verdictIs' && !isVerdict(clause.right))
+            error(
+              'condition-verdict-invalid',
+              'A strict condition compares with PASS or FAIL.',
+              at,
+            );
         }
         const outs = wf.edges.filter((e) => e.source === node.id);
         const hasTrue = outs.some((e) => classifyEdgeLabel(e.label) === 'true');
@@ -1998,9 +2024,19 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       case 'git':
         if (config.gitOp === undefined)
           error('git-op-required', 'Git node requires an operation.', at);
-        else
+        else {
           for (const [code, message] of gitOpIssues(config.gitOp, defaultBranch))
             error(code, message, at);
+          if (
+            wf.defaults?.worktree === true &&
+            ['worktreeAdd', 'worktreeRemove'].includes(config.gitOp.op)
+          )
+            error(
+              'git-worktree-managed',
+              "Each run already gets its own worktree. Remove this step, or turn off the separate worktree in the workflow's settings.",
+              at,
+            );
+        }
         if (needsDir(node))
           error(
             'git-dir-required',

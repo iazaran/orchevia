@@ -3,6 +3,7 @@ import fixture from '../test/final-result.json';
 import {
   answersSentText,
   FINAL_RESULT_SECTION,
+  outcomePlace,
   reportFields,
   reportPreview,
   reportResult,
@@ -11,6 +12,7 @@ import {
   runProgress,
   stepCounts,
   stepLabel,
+  stepOutcomeReport,
   timelineBarStatus,
 } from './run-report';
 import { createEmptyWorkflow, type StoredNodeResult, type Workflow } from './workflow';
@@ -47,6 +49,46 @@ function ticketWorkflow(): Workflow {
   ];
   return workflow;
 }
+
+describe('step outcomes', () => {
+  const workflow = ticketWorkflow();
+  const review = row(1, 'review', 'Ready to publish');
+  const quiet = row(2, 'summary', '');
+  const tests = row(3, 'summary', 'Tests  1 failed | 12 passed | 2 skipped (15)');
+
+  it('come first after a quiet final action, alone without readable text', () => {
+    expect(outcomePlace(review, workflow, [review])).toBe('hide');
+    expect(outcomePlace(review, workflow, [review, quiet])).toBe('first');
+    expect(
+      outcomePlace(review, workflow, [review, row(2, 'summary', '', 'skipped')]),
+    ).toBe('hide');
+    expect(outcomePlace(undefined, workflow, [quiet])).toBe('only');
+    expect(outcomePlace(tests, workflow, [review, tests])).toBe('only');
+    for (const text of ['PASS', '{"ok":true}'])
+      expect(outcomePlace(row(4, 'review', text), workflow, [])).toBe('only');
+  });
+
+  it('list the last recorded result of each step, and nothing else', () => {
+    const rows = [row(0, 'review', '', 'failed'), review, quiet, tests];
+    expect(stepOutcomeReport(workflow, rows, false)).toBe(
+      [
+        '**How each step ended, from the run’s own records**',
+        '',
+        '| Step | Outcome |',
+        '| --- | --- |',
+        '| `review` | succeeded |',
+        '| `summary` | succeeded · 12 passed, 1 failed, 2 skipped |',
+      ].join('\n'),
+    );
+    const dry = stepOutcomeReport(workflow, rows, true);
+    expect(dry).toContain('simulated');
+    expect(dry).not.toContain('12 passed');
+    expect(stepOutcomeReport(workflow, [row(4, 'review', 'FAIL\n')], false)).toContain(
+      'succeeded · FAIL',
+    );
+    expect(stepOutcomeReport(workflow, [row(5, '__spend_guard', '')], false)).toBeNull();
+  });
+});
 
 describe('run report', () => {
   it('reports the step that leads to End, not the last agent check', () => {

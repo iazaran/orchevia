@@ -50,6 +50,7 @@ pub mod work_signals;
 pub mod workflow;
 pub mod workflow_history;
 pub mod workspace;
+pub mod worktree;
 
 pub use agents::AgentProfile;
 pub use db::SqliteDb;

@@ -124,6 +124,21 @@ files too large to preview. **Open** uses the default app for supported
 documents and media. **Show in folder** reveals the original. Orchevia
 checks the output again for each action.
 
+### Strict PASS or FAIL conditions (v1.3.0)
+
+A clause with `"op": "equals"` and `"strict": true` accepts only `PASS` or `FAIL`
+from its variable. Spaces and line breaks around the word do not count; any other text
+fails the step. `right` must be `PASS` or `FAIL` (`condition-verdict-invalid`).
+
+```json
+{ "left": "node.review.output", "op": "equals", "right": "PASS", "strict": true }
+```
+
+The text form is `node.review.output verdict PASS`. Imports and AI drafts may also
+write `"op": "verdictIs"`. Versions before 1.3.0 ignore `strict` and compare the text.
+Generated workflows use it for new steps that compare a whole AI reply with `PASS` or
+`FAIL`. Conditions you already have do not change.
+
 ### Script files
 
 A Command step can run a script file instead of a long `bash -c '…'` argument:
@@ -178,6 +193,18 @@ the selected server and argument names need inspection on the canvas. Generation
 prefers Agent Profiles for AI work but honors a goal that explicitly excludes
 Agent nodes. Such a Command bypasses Agent Profiles and is flagged in preview.
 Accepting a generated workflow saves it for editing; it never runs the graph.
+
+## A worktree for each run (v1.3.0)
+
+- `defaults.worktree` (optional boolean, off when absent): each run works in its own
+  Git worktree of the project folder's repository. The saved workflow and the run's
+  snapshot keep the original folders. The run records its folder in
+  `execution.worktree` (`repo`, `path`, `owner`, then `note`, `kept` or `removed`).
+- Validation refuses `worktreeAdd` and `worktreeRemove` steps in such a workflow
+  (`git-worktree-managed`).
+- No schema bump: older versions ignore the field and run in the project folder.
+
+See [a worktree for each run](./integrations.md#a-worktree-for-each-run-v130).
 
 ## Memory (v0.5.0)
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { evalCondition, parseCondition, renderCondition } from './conditions';
+import {
+  clauseOp,
+  evalCondition,
+  parseCondition,
+  renderCondition,
+  withClauseOp,
+} from './conditions';
 
 describe('condition expressions', () => {
   it('parses and evaluates contains', () => {
@@ -68,4 +74,31 @@ describe('rendering round-trips every value', () => {
 it('reads not contains like the core does', () => {
   expect(parseCondition('input.a not contains "P0"').clauses[0]?.op).toBe('notContains');
   expect(() => parseCondition('input.a "not" "contains" x')).toThrow();
+});
+
+it('takes a verdict only from exactly PASS or FAIL', () => {
+  const pass = parseCondition('node.review.output verdict PASS');
+  expect(pass.clauses).toEqual([
+    { left: 'node.review.output', op: 'equals', right: 'PASS', strict: true },
+  ]);
+  expect(renderCondition(pass)).toBe('node.review.output verdict PASS');
+  const reply = (output: string): boolean =>
+    evalCondition(pass, { 'node.review.output': output });
+  expect(reply('PASS\n')).toBe(true);
+  expect(reply('FAIL')).toBe(false);
+  for (const other of ['', 'pass', 'Verdict: PASS', 'BYPASS', 'PASS\nFAIL'])
+    expect(() => reply(other)).toThrow('Expected exactly PASS or FAIL');
+});
+
+it('switches a clause to and from a verdict without a leftover', () => {
+  const clause = { left: 'a', op: 'contains' as const, right: 'P0' };
+  const strict = withClauseOp(clause, 'verdictIs');
+  expect(strict).toEqual({ left: 'a', op: 'equals', right: 'PASS', strict: true });
+  expect(clauseOp(strict)).toBe('verdictIs');
+  expect(withClauseOp({ ...strict, right: 'FAIL' }, 'verdictIs').right).toBe('FAIL');
+  expect(withClauseOp(strict, 'equals')).toEqual({
+    left: 'a',
+    op: 'equals',
+    right: 'PASS',
+  });
 });

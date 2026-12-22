@@ -26,7 +26,39 @@ Safety rules enforced by the adapter (not just the UI):
   is inside the repository (as git resolves it) and `~/` is your home folder.
 - Branch names are validated; conflicts block branch creation.
 
-## Isolated worktrees (optional)
+## A worktree for each run (v1.3.0)
+
+Select the canvas background and turn on **Give each run its own Git worktree** below
+the project folder. It is off unless you choose it, or create a workflow from the
+**Ticket to Draft PR** template.
+
+- Each run works in its own folder:
+  `<workspace>/Worktrees/<project>-<code>/<ticket or workflow>-<run>`. Your checkout
+  does not change, and runs of the same workflow do not wait for each other.
+- The folder starts at the project's last commit, without a branch. A
+  **Branch create** step makes the branch there. Changes you have not committed are not
+  in it, and neither are files that Git ignores, such as `node_modules` or `.env`. Add
+  a step that installs what the run needs.
+- Every step that works in the project folder, or in a folder inside it, uses the
+  worktree. Folders elsewhere stay as they are.
+- Approvals, questions, limits and a restart of Orchevia change nothing: the run
+  continues in the same folder. A recovery continues there too.
+- After a run succeeds or is cancelled, Orchevia removes the folder only when nothing
+  is uncommitted, every commit is on a branch, a tag or a remote, and no ignored file
+  would be lost, apart from ones that tools make again, such as `node_modules` or
+  `target`. Otherwise it stays, and the run says why.
+- A failed run keeps its folder. Remove it from the run's page once you do not need
+  it. Orchevia never forces a removal and never deletes a branch.
+- If the project folder is not in a Git repository, the run works in the project
+  folder itself and says so. If the repository has no commit yet, or the workspace
+  folder is inside a repository, the run does not start.
+- An AI profile that always works in its own folder cannot work in the repository of
+  such a workflow, because it would leave the worktree.
+
+## Worktree steps
+
+Use these steps to manage a worktree yourself. A workflow that gives each run its own
+worktree cannot have them (`git-worktree-managed`).
 
 A workflow can `worktreeAdd` (named `wt-<branch>` by convention, stored wherever
 you choose, e.g. `/tmp/orchevia-wt-*`), run agent implementation inside it, then

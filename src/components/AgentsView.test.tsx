@@ -4,6 +4,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
+import { useSetupCheckStore } from '../lib/setup-checks';
 import { AgentsView } from './AgentsView';
 import { ConfirmHost } from './ConfirmDialog';
 import { createDefaultProfile, WELL_KNOWN_ROLES, roleLabel } from '../lib/agents';
@@ -506,6 +507,48 @@ describe('agent setup check', () => {
     expect(items).toHaveLength(4);
     expect(items[3]).toHaveTextContent('Limited');
     expect(within(items[3]!).getByText('Full access').tagName).toBe('CODE');
+  });
+});
+
+describe('remembered setup check', () => {
+  it('shows the last check after a restart and marks it when something changed', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const profile = await backend.saveAgentProfile({
+      ...createDefaultProfile('claude'),
+      name: 'Remembered',
+    });
+    backend.checkAgentSetup = (id) =>
+      Promise.resolve({
+        profileId: id,
+        profileName: 'Remembered',
+        status: 'passed',
+        durationMs: 1,
+        items: [],
+      });
+    useAppStore.setState({
+      profiles: [profile],
+      adapters: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+    });
+    const user = userEvent.setup();
+    const first = render(<AgentsView />);
+    expect(screen.getByText('Setup unchecked')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Check setup' }));
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+    first.unmount();
+
+    useSetupCheckStore.setState({ session: {}, last: {} });
+    render(<AgentsView />);
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+    expect(screen.getByText(/^Checked just now$/)).toBeInTheDocument();
+    act(() => {
+      useAppStore.setState({ profiles: [{ ...profile, model: 'opus' }] });
+    });
+    expect(screen.getByText('Check again')).toBeInTheDocument();
+    expect(screen.getByText(/the profile changed since/)).toBeInTheDocument();
+    expect(screen.queryByText('Ready')).toBeNull();
   });
 });
 

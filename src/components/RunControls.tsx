@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+import { AttemptEstimate } from './AttemptEstimate';
 import { ToolGrantNotice } from './ToolGrantNotice';
 import { errorMessage } from '../lib/errors';
 import { getBackend } from '../lib/backend';
@@ -221,7 +222,19 @@ export function StartRunDialog({
         Dry run (simulated fixtures; never measures real usage)
       </label>
       {!limited && !dryRun && (
-        <ToolGrantNotice workflow={everyStep} style={{ marginBottom: 12 }} />
+        <>
+          <ToolGrantNotice workflow={everyStep} style={{ marginBottom: 12 }} />
+          <AttemptEstimate
+            workflow={workflow}
+            limit={
+              attempts.trim() !== ''
+                ? Number(attempts)
+                : ignoreSaved
+                  ? undefined
+                  : saved.maxAgentAttempts
+            }
+          />
+        </>
       )}
       {dryRun && (
         <p className="field-hint">
@@ -556,6 +569,10 @@ export function UsageLimitsDialog({
           siblings reserve capacity before dispatch. Exhaustion pauses the run durably;
           extend or cancel explicitly. Reused and simulated results are never charged.
         </p>
+        <AttemptEstimate
+          workflow={workflow}
+          limit={attempts.trim() === '' ? undefined : Number(attempts)}
+        />
       </div>
       <div className="field">
         <label className="field-label" htmlFor="limits-tools">

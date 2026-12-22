@@ -1,6 +1,14 @@
-import { useState } from 'react';
-import { getBackend } from '../lib/backend';
-import { errorMessage } from '../lib/errors';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  currentSetup,
+  readLastChecks,
+  runSetupChecks,
+  setupChange,
+  useSetupCheckStore,
+  type SetupChange,
+} from '../lib/setup-checks';
+import { formatRelative, formatTime } from '../lib/time';
+import { useAppStore } from '../store';
 import {
   setupCheckSummary,
   type AgentProfile,
@@ -79,36 +87,72 @@ export function SetupCheckResult({
 
 export type SetupCheckState =
   | { kind: 'running' }
-  | { kind: 'done'; report: SetupCheckReport }
+  | { kind: 'done'; report: SetupCheckReport; time?: string; changed?: SetupChange }
+  /** From an earlier start of Orchevia: only the outcome is kept. */
+  | { kind: 'previous'; status: SetupCheckStatus; time: string; changed?: SetupChange }
   | { kind: 'error'; message: string };
 
-/** Run checks one profile at a time and keep each result by profile id. */
-export function useSetupChecks(): {
-  checks: Record<string, SetupCheckState>;
+/** This session's checks and the last ones before it, by profile id. */
+export function useSetupChecks(profiles: readonly AgentProfile[]): {
+  checks: Map<string, SetupCheckState>;
   run: (profileIds: string[]) => Promise<void>;
   busy: boolean;
 } {
-  const [checks, setChecks] = useState<Record<string, SetupCheckState>>({});
-  const [busy, setBusy] = useState(false);
-  const run = async (profileIds: string[]): Promise<void> => {
-    setBusy(true);
-    try {
-      for (const id of profileIds) {
-        setChecks((prev) => ({ ...prev, [id]: { kind: 'running' } }));
-        let next: SetupCheckState;
-        try {
-          next = { kind: 'done', report: await getBackend().checkAgentSetup(id) };
-        } catch (err: unknown) {
-          next = { kind: 'error', message: errorMessage(err) };
-        }
-        setChecks((prev) => ({ ...prev, [id]: next }));
-      }
-    } finally {
-      setBusy(false);
+  const tools = useAppStore((s) => s.tools);
+  const checked = useAppStore((s) => s.checkedExecutables);
+  const permissions = useAppStore((s) => s.agentPermissionDefault);
+  const abilities = useAppStore((s) => s.agentAbilities);
+  const { busy, session, last } = useSetupCheckStore();
+  useEffect(() => {
+    if (!useSetupCheckStore.getState().busy)
+      useSetupCheckStore.setState({ last: readLastChecks() });
+  }, []);
+  const setups = useMemo(
+    () =>
+      new Map(
+        profiles.map((profile) => [
+          profile.id,
+          currentSetup(profile, [...checked, ...tools], permissions, abilities),
+        ]),
+      ),
+    [profiles, tools, checked, permissions, abilities],
+  );
+  const checks = new Map<string, SetupCheckState>();
+  for (const [id, setup] of setups) {
+    const now = session[id];
+    const saved = last[id];
+    // An error is about the settings it ran with; other results stay, marked.
+    if (now && now.state.kind !== 'done') {
+      if (now.state.kind === 'running' || now.profile === setup.profile)
+        checks.set(id, now.state);
+      continue;
     }
-  };
+    if (saved === undefined) continue;
+    const changed = setupChange(saved.setup, setup);
+    const mark = { time: saved.time, ...(changed === null ? {} : { changed }) };
+    checks.set(
+      id,
+      now?.state.kind === 'done'
+        ? { ...now.state, ...mark }
+        : { kind: 'previous', status: saved.status, ...mark },
+    );
+  }
+  const run = (ids: string[]): Promise<void> =>
+    runSetupChecks(
+      ids.flatMap((id) => {
+        const setup = setups.get(id);
+        return setup === undefined ? [] : [{ id, setup }];
+      }),
+      [...setups.keys()],
+    );
   return { checks, run, busy };
 }
+
+const CHANGED: Record<SetupChange, string> = {
+  profile: 'the profile changed since',
+  cli: 'its CLI changed since',
+  account: 'the signed-in account changed since',
+};
 
 /** A compact line for one check: what it means, or that it is running. */
 export function SetupCheckStatusLine({
@@ -128,10 +172,21 @@ export function SetupCheckStatusLine({
         Check failed
       </span>
     );
+  const status = state.kind === 'done' ? state.report.status : state.status;
   return (
-    <span className={`status-pill ${PILL[state.report.status]}`}>
-      {setupCheckSummary(state.report.status)}
-    </span>
+    <>
+      {state.changed === undefined ? (
+        <span className={`status-pill ${PILL[status]}`}>{setupCheckSummary(status)}</span>
+      ) : (
+        <span className="status-pill status-paused">Check again</span>
+      )}
+      {state.time !== undefined && (
+        <span className="field-hint setup-check-time" title={formatTime(state.time)}>
+          Checked {formatRelative(state.time)}
+          {state.changed !== undefined && ` · ${CHANGED[state.changed]}`}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -144,7 +199,10 @@ export function SetupCheckPanel({
 }: {
   profiles: AgentProfile[];
 }): React.JSX.Element {
-  const { checks, run, busy } = useSetupChecks();
+  const { checks, run, busy } = useSetupChecks(profiles);
+  // Each profile's own row shows its last check; this list is the answer to
+  // the button.
+  const [asked, setAsked] = useState(false);
   if (profiles.length === 0)
     return (
       <p className="field-hint">
@@ -162,14 +220,17 @@ export function SetupCheckPanel({
         <button
           className="btn"
           disabled={busy}
-          onClick={() => void run(profiles.map((p) => p.id))}
+          onClick={() => {
+            setAsked(true);
+            void run(profiles.map((p) => p.id));
+          }}
         >
           {busy ? 'Checking…' : 'Check every profile'}
         </button>
       </div>
       <ul className="setup-check-profiles">
-        {profiles.map((profile) => {
-          const state = checks[profile.id];
+        {(asked ? profiles : []).map((profile) => {
+          const state = checks.get(profile.id);
           if (state === undefined) return null;
           return (
             <li key={profile.id}>

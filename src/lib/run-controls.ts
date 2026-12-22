@@ -74,6 +74,8 @@ export interface RunExecution {
   feedback?: FeedbackState;
   /** The workspace folder recorded when the run started (v0.4.0). */
   workspace?: string;
+  /** The run's own Git worktree, when the workflow asks for one (v1.3.0). */
+  worktree?: RunWorktree;
   /** The memory this run continues, as it read when the run started. */
   memory?: RunMemory;
   /** Paused because AI steps wait for the person's answers (v0.5.3). */
@@ -82,6 +84,28 @@ export interface RunExecution {
   nested?: NestedOrigin;
   /** Paused because a run that a step started waits for the person (v1.3.0). */
   childPause?: ChildPause;
+}
+/** Mirrors `RunWorktree` in `crates/core/src/worktree.rs`. */
+export interface RunWorktree {
+  /** The repository the worktree belongs to. */
+  repo?: string;
+  /** The folder the run works in. Absent when it uses the project folder. */
+  path?: string;
+  /** The run it was made for. */
+  owner?: string;
+  created?: boolean;
+  /** Why this run works in the project folder itself. */
+  note?: string;
+  /** Why the folder stayed after the run. */
+  kept?: string;
+  removed?: { at: string; branch?: string; commit?: string };
+}
+/** Mirrors `WorktreeRemoval`. */
+export interface WorktreeRemoval {
+  removed: boolean;
+  reason?: string;
+  /** Only these ignored files are in the way. */
+  ignored?: string[];
 }
 /** Mirrors `QuestionsPause`. */
 export interface QuestionsPause {

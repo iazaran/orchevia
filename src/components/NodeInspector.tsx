@@ -8,13 +8,20 @@ import {
   profilesForRole,
   referencedVariables,
 } from '../lib/agents';
-import { parseCondition, renderCondition, type ConditionOp } from '../lib/conditions';
+import {
+  clauseOp,
+  parseCondition,
+  renderCondition,
+  withClauseOp,
+  type ClauseOp,
+} from '../lib/conditions';
 import {
   NODE_KIND_META,
   commandArgv,
   commandWorkingFolder,
   scriptPathFromPicked,
   setWorkflowDefaults,
+  setWorkflowWorktree,
   setWorkflowMemory,
   memoryNameProblem,
   commandModeBlocker,
@@ -60,8 +67,9 @@ function withoutPublishes(config: NodeConfig): NodeConfig {
   return copy;
 }
 
-const CONDITION_OPS: { value: ConditionOp; label: string }[] = [
+const CONDITION_OPS: { value: ClauseOp; label: string }[] = [
   { value: 'equals', label: '== equals' },
+  { value: 'verdictIs', label: 'is exactly PASS or FAIL' },
   { value: 'notEquals', label: '!= not equals' },
   { value: 'contains', label: 'contains' },
   { value: 'notContains', label: 'not contains' },
@@ -799,6 +807,13 @@ export function ConditionEditor({
     });
   };
 
+  const setRight = (index: number, right: string): void => {
+    setCondition({
+      ...condition,
+      clauses: condition.clauses.map((c, i) => (i === index ? { ...c, right } : c)),
+    });
+  };
+
   return (
     <>
       {condition.clauses.map((clause, index) => (
@@ -823,10 +838,10 @@ export function ConditionEditor({
             <select
               className="input"
               aria-label={`Clause ${String(index + 1)} operator`}
-              value={clause.op}
+              value={clauseOp(clause)}
               onChange={(e) => {
                 const clauses = condition.clauses.map((c, i) =>
-                  i === index ? { ...c, op: e.target.value as ConditionOp } : c,
+                  i === index ? withClauseOp(c, e.target.value as ClauseOp) : c,
                 );
                 setCondition({ ...condition, clauses });
               }}
@@ -837,19 +852,41 @@ export function ConditionEditor({
                 </option>
               ))}
             </select>
-            <input
-              className="input"
-              aria-label={`Clause ${String(index + 1)} value`}
-              placeholder="P0"
-              value={clause.right}
-              onChange={(e) => {
-                const clauses = condition.clauses.map((c, i) =>
-                  i === index ? { ...c, right: e.target.value } : c,
-                );
-                setCondition({ ...condition, clauses });
-              }}
-            />
+            {clauseOp(clause) === 'verdictIs' ? (
+              <select
+                className="input"
+                aria-label={`Clause ${String(index + 1)} value`}
+                aria-describedby={`clause-verdict-${String(index)}`}
+                value={clause.right}
+                onChange={(e) => {
+                  setRight(index, e.target.value);
+                }}
+              >
+                {['PASS', 'FAIL', clause.right]
+                  .filter((value, i, all) => all.indexOf(value) === i)
+                  .map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <input
+                className="input"
+                aria-label={`Clause ${String(index + 1)} value`}
+                placeholder="P0"
+                value={clause.right}
+                onChange={(e) => {
+                  setRight(index, e.target.value);
+                }}
+              />
+            )}
           </div>
+          {clauseOp(clause) === 'verdictIs' && (
+            <span className="field-hint" id={`clause-verdict-${String(index)}`}>
+              Any other reply fails this step instead of picking a branch.
+            </span>
+          )}
           <button
             className="btn btn-ghost"
             onClick={() => {
@@ -1270,6 +1307,28 @@ export function NodeInspector(): React.JSX.Element | null {
             }
           />
         </div>
+        {((workflow.defaults?.repoDir ?? '').trim() !== '' ||
+          workflow.defaults?.worktree === true) && (
+          <div className="field">
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={workflow.defaults?.worktree === true}
+                aria-describedby="wf-worktree-hint"
+                onChange={(e) => {
+                  updateActiveWorkflow(setWorkflowWorktree(workflow, e.target.checked));
+                }}
+              />
+              Give each run its own Git worktree
+            </label>
+            <span className="field-hint" id="wf-worktree-hint">
+              A run works in a separate folder with the last commit, so your own checkout
+              stays as it is. Changes you have not committed and files Git ignores, such
+              as installed packages, are not in that folder. Orchevia removes it after the
+              run once Git has all of the work.
+            </span>
+          </div>
+        )}
         <WorkflowMemoryField workflow={workflow} onChange={updateActiveWorkflow} />
         <div className="field">
           <span className="field-label">Nodes</span>

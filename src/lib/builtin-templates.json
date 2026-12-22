@@ -1503,7 +1503,7 @@
     "id": "ticket-to-pr",
     "version": 1,
     "name": "Ticket to Draft PR",
-    "description": "Implement a Jira ticket, run tests and compare both reviewers’ findings across fix rounds. Approve before Orchevia commits, pushes and opens a draft PR.",
+    "description": "Implement a Jira ticket, run tests and compare both reviewers’ findings across fix rounds. Approve before Orchevia commits, pushes and opens a draft PR. Each run works in its own Git worktree, so your checkout stays as it is.",
     "category": "feature",
     "workflow": {
       "schemaVersion": 6,
@@ -1555,11 +1555,25 @@
           "label": "Create branch"
         },
         {
+          "id": "setup",
+          "type": "command",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "executable": "sh",
+            "args": ["-c", "{{input.setupCommand}}"],
+            "extendOnOutput": false
+          },
+          "label": "Set up the project"
+        },
+        {
           "id": "impl",
           "type": "agent",
           "position": {
             "x": 80.0,
-            "y": 360.0
+            "y": 480.0
           },
           "config": {
             "args": [],
@@ -1579,7 +1593,7 @@
           "type": "command",
           "position": {
             "x": 80.0,
-            "y": 480.0
+            "y": 600.0
           },
           "config": {
             "executable": "sh",
@@ -1594,7 +1608,7 @@
           "type": "agent",
           "position": {
             "x": -200.0,
-            "y": 600.0
+            "y": 720.0
           },
           "config": {
             "args": [],
@@ -1612,7 +1626,7 @@
           "type": "agent",
           "position": {
             "x": 360.0,
-            "y": 600.0
+            "y": 720.0
           },
           "config": {
             "args": [],
@@ -1630,7 +1644,7 @@
           "type": "condition",
           "position": {
             "x": 80.0,
-            "y": 720.0
+            "y": 840.0
           },
           "config": {
             "args": [],
@@ -1669,7 +1683,7 @@
           "type": "agent",
           "position": {
             "x": -460.0,
-            "y": 720.0
+            "y": 840.0
           },
           "config": {
             "args": [],
@@ -1690,7 +1704,7 @@
           "type": "approval",
           "position": {
             "x": 80.0,
-            "y": 840.0
+            "y": 960.0
           },
           "config": {
             "args": [],
@@ -1704,7 +1718,7 @@
           "type": "git",
           "position": {
             "x": 80.0,
-            "y": 960.0
+            "y": 1080.0
           },
           "config": {
             "args": [],
@@ -1721,7 +1735,7 @@
           "type": "git",
           "position": {
             "x": 80.0,
-            "y": 1080.0
+            "y": 1200.0
           },
           "config": {
             "args": [],
@@ -1738,7 +1752,7 @@
           "type": "command",
           "position": {
             "x": 80.0,
-            "y": 1200.0
+            "y": 1320.0
           },
           "config": {
             "executable": "env",
@@ -1760,7 +1774,7 @@
           "type": "github",
           "position": {
             "x": 80.0,
-            "y": 1320.0
+            "y": 1440.0
           },
           "config": {
             "args": [],
@@ -1781,7 +1795,7 @@
           "type": "end",
           "position": {
             "x": 80.0,
-            "y": 1440.0
+            "y": 1560.0
           },
           "config": {
             "args": [],
@@ -1804,72 +1818,77 @@
         {
           "id": "e2",
           "source": "branch",
-          "target": "impl"
+          "target": "setup"
         },
         {
           "id": "e3",
+          "source": "setup",
+          "target": "impl"
+        },
+        {
+          "id": "e4",
           "source": "impl",
           "target": "tests"
         },
         {
-          "id": "e4",
+          "id": "e5",
           "source": "tests",
           "target": "rev_fast"
         },
         {
-          "id": "e5",
+          "id": "e6",
           "source": "tests",
           "target": "rev_deep"
         },
         {
-          "id": "e6",
+          "id": "e7",
           "source": "rev_fast",
           "target": "gate"
         },
         {
-          "id": "e7",
+          "id": "e8",
           "source": "rev_deep",
           "target": "gate"
         },
         {
-          "id": "e8",
+          "id": "e9",
           "source": "gate",
           "target": "fix",
           "label": "true"
         },
         {
-          "id": "e9",
+          "id": "e10",
           "source": "gate",
           "target": "approve",
           "label": "false"
         },
         {
-          "id": "e10",
+          "id": "e11",
           "source": "fix",
           "target": "tests"
         },
         {
-          "id": "e11",
+          "id": "e12",
           "source": "approve",
           "target": "stage"
         },
         {
-          "id": "e12",
+          "id": "e13",
           "source": "stage",
           "target": "commit"
         },
         {
-          "id": "e13",
+          "id": "e14",
           "source": "commit",
           "target": "push"
         },
         {
-          "id": "e14",
+          "id": "e15",
           "source": "push",
           "target": "pr"
         },
         {
-          "id": "e15",
+          "id": "e16",
           "source": "pr",
           "target": "end"
         }
@@ -1886,6 +1905,13 @@
           "required": true
         },
         {
+          "name": "setupCommand",
+          "label": "Setup command (e.g. npm ci, pnpm install)",
+          "default": "",
+          "required": false,
+          "description": "Each run starts from a fresh copy of the last commit, without installed packages. Leave it blank when nothing needs to be installed."
+        },
+        {
           "name": "testCommand",
           "label": "Test command (e.g. npm test, cargo test, make test)",
           "required": true
@@ -1896,7 +1922,10 @@
           "default": "main",
           "required": false
         }
-      ]
+      ],
+      "defaults": {
+        "worktree": true
+      }
     }
   },
   {
@@ -1935,8 +1964,8 @@
             "extendOnOutput": false,
             "mcpTool": "fetch",
             "mcpArgs": {
-              "max_length": "20000",
-              "url": "{{input.url}}"
+              "url": "{{input.url}}",
+              "max_length": "20000"
             }
           },
           "label": "Fetch the page"
@@ -2138,8 +2167,8 @@
             "extendOnOutput": false,
             "mcpTool": "conversations_history",
             "mcpArgs": {
-              "channel_id": "{{input.channel}}",
-              "limit": "{{input.period}}"
+              "limit": "{{input.period}}",
+              "channel_id": "{{input.channel}}"
             }
           },
           "label": "Read the channel"

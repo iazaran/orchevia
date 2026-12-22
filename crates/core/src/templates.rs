@@ -2662,10 +2662,21 @@ fn ticket_to_pr() -> Template {
         "ticket-to-pr",
         "Ticket to Draft PR",
         "feature",
-        "Implement a Jira ticket, run tests and compare both reviewers’ findings across fix rounds. Approve before Orchevia commits, pushes and opens a draft PR.",
+        "Implement a Jira ticket, run tests and compare both reviewers’ findings across fix rounds. Approve before Orchevia commits, pushes and opens a draft PR. Each run works in its own Git worktree, so your checkout stays as it is.",
         vec![
             input("ticket", "Jira ticket key or URL (e.g. DEV-1234)", None),
             input("branch", "New branch name (e.g. dev-1234-short-title)", None),
+            crate::workflow::WorkflowInput {
+                description: Some(
+                    "Each run starts from a fresh copy of the last commit, without installed packages. Leave it blank when nothing needs to be installed."
+                        .into(),
+                ),
+                ..input(
+                    "setupCommand",
+                    "Setup command (e.g. npm ci, pnpm install)",
+                    Some(""),
+                )
+            },
             test_input(),
             base_input(),
         ],
@@ -2690,18 +2701,30 @@ fn ticket_to_pr() -> Template {
                     name: "{{input.branch}}".into(),
                 },
             ),
+            node(
+                "setup",
+                NodeKind::Command,
+                MAIN,
+                row(3),
+                "Set up the project",
+                NodeConfig {
+                    executable: Some("sh".into()),
+                    args: vec!["-c".into(), "{{input.setupCommand}}".into()],
+                    ..NodeConfig::default()
+                },
+            ),
             implementer(
                 "impl",
                 MAIN,
-                row(3),
+                row(4),
                 "Implement",
                 "Implement {{ticket.key}}: {{ticket.title}} using the ticket details above. Keep the change focused and add or update tests.",
                 &["ticket"],
             ),
-            run_tests("tests", row(4), "Run tests"),
+            run_tests("tests", row(5), "Run tests"),
             reviewer(
                 "rev_fast",
-                (LEFT, row(5)),
+                (LEFT, row(6)),
                 "Fast review",
                 "fastReview",
                 "Review the uncommitted changes for {{ticket.key}} (run `git diff`) against the ticket above.",
@@ -2710,18 +2733,18 @@ fn ticket_to_pr() -> Template {
             ),
             reviewer(
                 "rev_deep",
-                (RIGHT, row(5)),
+                (RIGHT, row(6)),
                 "Deep review",
                 "deepReview",
                 "Deep review of the uncommitted changes for {{ticket.key}} (run `git diff`): correctness, security and missing tests.",
                 &["ticket", "tests"],
                 12000,
             ),
-            severity_gate("gate", row(6), &["rev_fast", "rev_deep"]),
+            severity_gate("gate", row(7), &["rev_fast", "rev_deep"]),
             implementer(
                 "fix",
                 LEFT - 260.0,
-                row(6),
+                row(7),
                 "Fix findings",
                 "Verify the current P0/P1 findings for {{ticket.key}} against the ticket and the diff. Fix the findings that hold up. Explain any you could not confirm or chose to leave open so the next reviewer can check the resulting code independently.",
                 &["rev_fast", "rev_deep", "ticket"],
@@ -2729,13 +2752,13 @@ fn ticket_to_pr() -> Template {
             approval(
                 "approve",
                 MAIN,
-                row(7),
+                row(8),
                 "Human review",
                 "Check the change and the review findings. Approving commits the change, pushes the branch and opens a draft pull request.",
             ),
             git(
                 "stage",
-                row(8),
+                row(9),
                 "Stage changes",
                 GitOp::Stage {
                     paths: vec![".".into()],
@@ -2743,16 +2766,16 @@ fn ticket_to_pr() -> Template {
             ),
             git(
                 "commit",
-                row(9),
+                row(10),
                 "Commit",
                 GitOp::Commit {
                     message: "{{ticket.key}}: {{ticket.title}}".into(),
                 },
             ),
-            push_branch(row(10)),
+            push_branch(row(11)),
             github(
                 "pr",
-                row(11),
+                row(12),
                 "Open draft PR",
                 GitHubOp::CreatePr {
                     title: "{{ticket.key}}: {{ticket.title}}".into(),
@@ -2762,12 +2785,13 @@ fn ticket_to_pr() -> Template {
                     draft: true,
                 },
             ),
-            end(row(12)),
+            end(row(13)),
         ],
         edges(&[
             ("start", "ticket", None),
             ("ticket", "branch", None),
-            ("branch", "impl", None),
+            ("branch", "setup", None),
+            ("setup", "impl", None),
             ("impl", "tests", None),
             ("tests", "rev_fast", None),
             ("tests", "rev_deep", None),
@@ -2783,6 +2807,10 @@ fn ticket_to_pr() -> Template {
             ("pr", "end", None),
         ]),
     );
+    template.workflow.defaults = Some(crate::workflow::WorkflowDefaults {
+        worktree: true,
+        ..Default::default()
+    });
     for node in &mut template.workflow.nodes {
         if node.id == "impl" || node.id == "fix" {
             node.config.session_group = Some("implementation-{{input.ticket}}".into());
@@ -3112,6 +3140,12 @@ done
 
         let db = Arc::new(SqliteDb::open_in_memory().unwrap());
         let engine = Engine::new(Arc::clone(&db), CancellationRegistry::default());
+        let workspace = root.join("workspace");
+        db.set_setting(
+            crate::workspace::WORKSPACE_ROOT_SETTING,
+            &workspace.to_string_lossy(),
+        )
+        .unwrap();
         let profile: crate::agents::AgentProfile = serde_json::from_value(serde_json::json!({
             "id": "stub", "name": "Stub Claude", "adapter": "claude", "executable": claude,
             "extraArgs": [], "workingDirMode": "node", "defaultTimeoutSecs": 60
@@ -3159,11 +3193,8 @@ done
 
             // What "Use template" does: repository default, MCP server pick.
             let mut workflow = instantiate(&template, &roles, false).unwrap().workflow;
-            workflow.defaults = Some(crate::workflow::WorkflowDefaults {
-                repo_dir: Some(repo.to_string_lossy().into_owned()),
-                branch: None,
-                memory: None,
-            });
+            let defaults = workflow.defaults.get_or_insert_with(Default::default);
+            defaults.repo_dir = Some(repo.to_string_lossy().into_owned());
             for node in &mut workflow.nodes {
                 if node.kind == NodeKind::Ticket || node.kind == NodeKind::Mcp {
                     node.config.mcp_server_id = Some("jira".into());
@@ -3305,10 +3336,13 @@ done
                 .iter()
                 .filter(|r| r.status == "succeeded" && agents.contains(&r.node_id.as_str()))
             {
+                let worktree = db.get_run(&run_id).unwrap().unwrap().execution.worktree;
                 let expected = if template.id == "motif-briefing" {
-                    Path::new(std::path::MAIN_SEPARATOR_STR)
+                    Path::new(std::path::MAIN_SEPARATOR_STR).to_path_buf()
+                } else if let Some(worktree) = worktree {
+                    Path::new(&worktree.path).to_path_buf()
                 } else {
-                    repo.as_path()
+                    repo.clone()
                 };
                 assert!(
                     row.stdout.lines().next()
@@ -3377,6 +3411,18 @@ done
                     );
                 }
                 "ticket-to-pr" => {
+                    // The whole ticket ran beside the project's own checkout,
+                    // and the pushed branch let its worktree go.
+                    assert_eq!(git(&repo, &["branch", "--show-current"]), "main");
+                    assert!(git(&repo, &["status", "--porcelain"]).is_empty());
+                    let worktree = db.get_run(&run_id).unwrap().unwrap().execution.worktree;
+                    let worktree = worktree.unwrap();
+                    assert!(Path::new(&worktree.path).starts_with(workspace.join("Worktrees")));
+                    assert!(worktree.path.contains("/DEV-1234-"), "{}", worktree.path);
+                    assert_eq!(
+                        worktree.removed.unwrap().branch.as_deref(),
+                        Some("dev-1234-cart")
+                    );
                     let prompts = std::fs::read_to_string(state.join("prompts")).unwrap();
                     assert!(
                         prompts.contains("Implement DEV-1234: Cart bug"),

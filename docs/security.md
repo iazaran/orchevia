@@ -204,7 +204,9 @@ can read the configuration, including any embedded secrets.
   pass through explicit nodes, never auto-fire.
 - **Untrusted repositories.** Cloned content (hooks, branch names, file paths)
   is treated as data: branch names are validated, paths are explicit, and
-  worktree execution is opt-in isolation, not a sandbox.
+  worktree execution is opt-in isolation, not a sandbox. A run's own worktree has a
+  mark in Git's data with the run's id. Orchevia works in it, and removes it, only
+  while that mark is there.
 - **Secret handling.** `gh` tokens stay inside `gh`; MCP servers inherit the
   environment but Orchevia stores only command+args (no env values, no tokens).
   GitHub CLI error messages scrub token-shaped runs. This is not a general

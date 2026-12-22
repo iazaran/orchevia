@@ -58,7 +58,12 @@ behavior; they are distinguished from unexpected missing terminal responses.
 
 Small deterministic formulas: `<variable> <operator> <literal>`, joined by one
 logic (`and` / `or`; mixing is rejected). Operators: `==`, `!=`, `contains`,
-`not contains`, `>`, `<`, `>=`, `<=`. No scripting, no function calls, no eval.
+`not contains`, `verdict`, `>`, `<`, `>=`, `<=`. No scripting, no function calls, no eval.
+
+**is exactly PASS or FAIL** is for an AI review that decides. Ask the reviewer to
+reply with `PASS` or `FAIL` and nothing else. `PASS` and `FAIL` pick a branch. Any
+other reply, such as `Verdict: PASS`, fails the step, so an unclear answer never
+continues as a decision. Connect a failure edge to handle that case.
 
 Conditions can use `workflow.name`, `workflow.id`, `run.id`, `input.<name>` (declared workflow
 inputs), `node.<id>`, `node.<id>.output`, `node.<id>.status`,
@@ -207,6 +212,13 @@ step), falling back to the last agent output. Leading `Key: value` and
 `KEY=value` lines show as a two-column list; the rest is formatted text. A
 failed run's report names the step it stopped at, or the approval that was
 rejected. Condition and approval steps never supply the report themselves.
+
+When a run succeeds but its last working step printed nothing, or only a test log, PASS
+or FAIL, or data such as JSON, the report is a table with the last result of each step.
+It comes from the recorded results: no AI writes or checks it. Text from an earlier step
+stays below the table, because it cannot confirm what the final step did. **Open full
+report**, **Copy** and **Save as .md…** include the table and the full text. The report
+of a dry run says that its results are simulated.
 
 Open **Raw** for the original text, **Open full report** for the expanded view
 or **Save as .md…** for a Markdown copy. Check links and receipts before treating
