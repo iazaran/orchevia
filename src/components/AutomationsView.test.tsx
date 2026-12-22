@@ -325,7 +325,13 @@ it('shows and edits a one-time schedule in local time', async () => {
   // The date is typed in the time of this device, whatever zone is chosen.
   expect(screen.queryByLabelText('Time zone')).toBeNull();
   await user.click(screen.getByRole('radio', { name: 'Daily' }));
-  expect(screen.getByLabelText('Time zone')).toBeInTheDocument();
+  const zone = screen.getByLabelText('Time zone');
+  // Half a city name must not block a schedule that does not show the field.
+  await user.clear(zone);
+  await user.type(zone, 'Bru');
+  await user.click(screen.getByRole('radio', { name: 'Once' }));
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
 it('shows only the preview of the settings on the screen', async () => {
