@@ -164,6 +164,11 @@ fn main() {
             if !cfg!(debug_assertions) {
                 orchevia_core::login_start::refresh();
             }
+            // Runs whose end this app did not see to the last step.
+            let worktree_db = Arc::clone(&db);
+            tauri::async_runtime::spawn_blocking(move || {
+                orchevia_core::worktree::release_unfinished(&worktree_db);
+            });
             let state = AppState::new(Arc::clone(&db));
             // Manual controls and automation must address the same active runs.
             let starter: Arc<dyn orchevia_core::scheduler::RunStarter> =
@@ -341,6 +346,8 @@ fn main() {
             commands::read_run_file,
             commands::open_run_file,
             commands::save_run_file,
+            commands::remove_run_worktree,
+            commands::open_run_worktree,
             commands::delete_run,
             commands::clear_finished_runs,
             commands::preview_command,

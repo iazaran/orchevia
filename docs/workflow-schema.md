@@ -178,6 +178,18 @@ prefers Agent Profiles for AI work but honors a goal that explicitly excludes
 Agent nodes. Such a Command bypasses Agent Profiles and is flagged in preview.
 Accepting a generated workflow saves it for editing; it never runs the graph.
 
+## A worktree for each run (v1.3.0)
+
+- `defaults.worktree` (optional boolean, off when absent): each run works in its own
+  Git worktree of the project folder's repository. The saved workflow and the run's
+  snapshot keep the original folders. The run records its folder in
+  `execution.worktree` (`repo`, `path`, `owner`, then `note`, `kept` or `removed`).
+- Validation refuses `worktreeAdd` and `worktreeRemove` steps in such a workflow
+  (`git-worktree-managed`).
+- No schema bump: older versions ignore the field and run in the project folder.
+
+See [a worktree for each run](./integrations.md#a-worktree-for-each-run-v130).
+
 ## Memory (v0.5.0)
 
 - `defaults.memory` (optional string): the memory runs continue unless the start

@@ -6,6 +6,20 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- Give each run its own Git worktree: turn it on below the project folder in a
+  workflow's settings. The run then works in a separate folder with the last commit,
+  so your own checkout stays as it is and several tickets can run at once. After the
+  run, Orchevia removes the folder only when Git has all of the work. A failed run
+  keeps it, so you can recover the run.
+
+### Changed
+
+- The **Ticket to Draft PR** template now gives each run its own worktree, and asks
+  for an optional setup command such as `npm ci`. Workflows you already made stay as
+  they are.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

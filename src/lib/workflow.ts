@@ -443,6 +443,11 @@ export interface WorkflowDefaults {
    * May use `{{input.…}}` and `{{workflow.name}}`, e.g. `Epic {{input.epic}}`.
    */
   memory?: string;
+  /**
+   * Each run works in its own Git worktree of the project folder's repository
+   * (v1.3.0). Absent means off.
+   */
+  worktree?: boolean;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -729,7 +734,15 @@ export function setWorkflowDefaults(
     ...(workflow.defaults?.memory === undefined
       ? {}
       : { memory: workflow.defaults.memory }),
+    ...(workflow.defaults?.worktree === true ? { worktree: true } : {}),
   });
+}
+
+/** Turn a separate Git worktree for each run on or off. */
+export function setWorkflowWorktree(workflow: Workflow, worktree: boolean): Workflow {
+  const { worktree: _previous, ...rest } = workflow.defaults ?? {};
+  void _previous;
+  return withDefaults(workflow, { ...rest, ...(worktree ? { worktree } : {}) });
 }
 
 /** Set (or clear, when blank) the memory a workflow's runs continue. */
@@ -1047,6 +1060,7 @@ export const VALIDATION_CODES = [
   'git-paths-required',
   'git-message-required',
   'git-path-required',
+  'git-worktree-managed',
   'github-op-required',
   'github-title-required',
   'github-branches-required',
@@ -1898,9 +1912,19 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       case 'git':
         if (config.gitOp === undefined)
           error('git-op-required', 'Git node requires an operation.', at);
-        else
+        else {
           for (const [code, message] of gitOpIssues(config.gitOp, defaultBranch))
             error(code, message, at);
+          if (
+            wf.defaults?.worktree === true &&
+            ['worktreeAdd', 'worktreeRemove'].includes(config.gitOp.op)
+          )
+            error(
+              'git-worktree-managed',
+              "Each run already gets its own worktree. Remove this step, or turn off the separate worktree in the workflow's settings.",
+              at,
+            );
+        }
         if (needsDir(node))
           error(
             'git-dir-required',

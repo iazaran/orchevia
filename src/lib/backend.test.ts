@@ -6,6 +6,7 @@ import { createEmptyWorkflow } from './workflow';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
 import type { StoredNodeResult, StoredRun } from './workflow';
 import type { RunFilter } from './run-search';
+import type { RunWorktree } from './run-controls';
 import type { Schedule } from './scheduler';
 import { FINAL_RESULT_SECTION, resultSection } from './run-report';
 
@@ -1610,6 +1611,83 @@ it('runs the built-in ticket implementation with simulated ticket aliases', asyn
   )!;
   expect(result.stdout).toContain('Implement DEV-1:');
   expect(result.stdout).toContain('Mock ticket DEV-1');
+});
+
+it('gives each run its own worktree, keeps it after a failure and lets it go', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Fix a bug');
+  workflow.defaults = { repoDir: '/code/app', worktree: true };
+  const branch = {
+    id: 'branch',
+    type: 'git' as const,
+    position: { x: 0, y: 0 },
+    config: { gitOp: { op: 'branchCreate' as const, name: '{{input.branch}}' } },
+  };
+  const check = {
+    id: 'check',
+    type: 'approval' as const,
+    position: { x: 0, y: 0 },
+    config: {},
+  };
+  const [start, end] = [
+    workflow.nodes.find((n) => n.type === 'start')!,
+    workflow.nodes.find((n) => n.type === 'end')!,
+  ];
+  workflow.nodes = [start, branch, check, end];
+  workflow.edges = [
+    { id: '1', source: start.id, target: 'branch' },
+    { id: '2', source: 'branch', target: 'check' },
+    { id: '3', source: 'check', target: end.id },
+  ];
+  workflow.inputs = [{ name: 'branch' }, { name: 'ticket' }];
+  await backend.saveWorkflow(workflow);
+  const paused = async (): Promise<string> => {
+    const { runId } = await backend.runWorkflow(workflow.id, {
+      ticket: 'dev-7',
+      branch: 'fix/a',
+    });
+    await vi.waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).toBe('paused'),
+    );
+    return runId;
+  };
+  const worktree = async (id: string): Promise<RunWorktree | undefined> =>
+    (await backend.getRun(id))?.execution?.worktree;
+
+  const first = await paused();
+  const second = await paused();
+  expect((await worktree(first))?.path).toContain('/Worktrees/app/DEV-7-');
+  expect((await worktree(first))?.path).not.toBe((await worktree(second))?.path);
+  await expect(backend.removeRunWorktree(first, false)).rejects.toThrow('still works');
+
+  await backend.approveRun(first, true);
+  await vi.waitFor(async () =>
+    expect((await worktree(first))?.removed?.branch).toBe('fix/a'),
+  );
+
+  await backend.approveRun(second, false);
+  expect((await worktree(second))?.removed).toBeUndefined();
+  await expect(backend.removeRunWorktree(second, false)).resolves.toEqual({
+    removed: true,
+  });
+  await expect(backend.removeRunWorktree(second, false)).rejects.toThrow('no worktree');
+  const plan = await backend.previewRecovery(second);
+  await expect(
+    backend.recoverRun(
+      second,
+      Object.fromEntries(plan.nodes.map((n) => [n.nodeId, 'replay'])),
+      plan.fingerprint,
+      'again',
+    ),
+  ).rejects.toThrow('was removed');
+
+  const dry = await backend.runWorkflow(
+    workflow.id,
+    { ticket: 'dev-7', branch: 'fix/a' },
+    { dryRun: true },
+  );
+  expect(await worktree(dry.runId)).toBeUndefined();
 });
 
 it('enforces the mock attempt budget and continues only with an explicit extension', async () => {

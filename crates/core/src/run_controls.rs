@@ -87,6 +87,9 @@ pub struct RunExecution {
     /// waiting, and its Files still look in the right place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
+    /// The run's own Git worktree (v1.3.0), when the workflow asks for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::worktree::RunWorktree>,
     /// The memory this run continues, as it read when the run started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<crate::run_memory::RunMemory>,

@@ -264,6 +264,7 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
     stringField(defaults, 'repoDir');
     stringField(defaults, 'branch');
     stringField(defaults, 'memory');
+    boolField(defaults, 'worktree');
   }
   if (value.limits === null) delete value.limits;
   if (value.limits !== undefined) {

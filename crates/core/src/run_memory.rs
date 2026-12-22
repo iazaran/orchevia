@@ -1925,6 +1925,7 @@ mod tests {
             repo_dir: None,
             branch: None,
             memory: Some("Task {{input.title}}".into()),
+            ..Default::default()
         });
         let inputs: HashMap<String, String> =
             [("title".to_string(), "Fix {{user}}\u{7} now".to_string())].into();

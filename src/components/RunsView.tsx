@@ -3,6 +3,8 @@ import { RunTimeline } from './RunTimeline';
 import { unfinished } from '../lib/dashboard';
 import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
+import { hasWorktree } from '../lib/worktree';
+import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
 import { resultMetadata, type SpendPause, type UsagePause } from '../lib/run-controls';
@@ -1190,7 +1192,11 @@ export function RunsView(): React.JSX.Element {
   const removeRun = (runId: string): void => {
     void confirmDialog({
       title: 'Delete this run?',
-      message: 'Its history and node results are removed. The workflow is kept.',
+      message: `Its history and node results are removed. The workflow is kept.${
+        hasWorktree(runs.find((r) => r.id === runId)?.execution?.worktree)
+          ? ' Its worktree goes too when Git has everything in it. Otherwise the folder stays.'
+          : ''
+      }`,
       confirmLabel: 'Delete',
       danger: true,
     }).then((ok) => {
@@ -1214,8 +1220,11 @@ export function RunsView(): React.JSX.Element {
     const activeIsKept = activeStatus === 'running' || activeStatus === 'paused';
     void confirmDialog({
       title: 'Clear finished runs?',
-      message:
-        'Every finished run and its node results are removed. Running or paused runs are kept.',
+      message: `Every finished run and its node results are removed. Running or paused runs are kept.${
+        runs.some((r) => hasWorktree(r.execution?.worktree))
+          ? ' Worktrees go too when Git has everything in them. Other worktree folders stay.'
+          : ''
+      }`,
       confirmLabel: 'Clear finished',
       danger: true,
     }).then((ok) => {
@@ -1545,6 +1554,13 @@ export function RunsView(): React.JSX.Element {
                     workflow={runWorkflow}
                     state={activeRun.execution?.feedback}
                     live={activeRun.status === 'running' || activeRun.status === 'paused'}
+                  />
+                  <RunWorktree
+                    run={activeRun}
+                    onMessage={setMessage}
+                    onChanged={() => {
+                      void refreshRuns();
+                    }}
                   />
                   <p className="field-hint run-header-id">{activeRun.id}</p>
                   {activeRun.execution?.options.dryRun && (

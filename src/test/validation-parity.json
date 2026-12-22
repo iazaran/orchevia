@@ -46,6 +46,7 @@
     "git-paths-required",
     "git-message-required",
     "git-path-required",
+    "git-worktree-managed",
     "github-op-required",
     "github-title-required",
     "github-branches-required",
@@ -1690,6 +1691,41 @@
           "severity": "error",
           "nodeId": "remove"
         }
+      ]
+    },
+    {
+      "name": "a run with its own worktree leaves no worktree to a step",
+      "workflow": {
+        "defaults": { "repoDir": "/repo", "worktree": true },
+        "nodes": [
+          { "id": "s", "type": "start" },
+          {
+            "id": "add",
+            "type": "git",
+            "config": { "gitOp": { "op": "worktreeAdd", "path": "../wt" } }
+          },
+          {
+            "id": "remove",
+            "type": "git",
+            "config": { "gitOp": { "op": "worktreeRemove", "path": "../wt" } }
+          },
+          {
+            "id": "list",
+            "type": "git",
+            "config": { "gitOp": { "op": "worktreeList" } }
+          },
+          { "id": "e", "type": "end" }
+        ],
+        "edges": [
+          { "id": "1", "source": "s", "target": "add" },
+          { "id": "2", "source": "add", "target": "remove" },
+          { "id": "3", "source": "remove", "target": "list" },
+          { "id": "4", "source": "list", "target": "e" }
+        ]
+      },
+      "issues": [
+        { "code": "git-worktree-managed", "severity": "error", "nodeId": "add" },
+        { "code": "git-worktree-managed", "severity": "error", "nodeId": "remove" }
       ]
     },
     {

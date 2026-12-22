@@ -18,6 +18,8 @@ import {
   type RecoveryChoice,
   type RecoveryPlan,
   type RunExecution,
+  type RunWorktree,
+  type WorktreeRemoval,
 } from './run-controls';
 import { reportedSeverity } from './severity';
 import { shellQuote } from './n8n';
@@ -244,6 +246,7 @@ import type { BackupSummary } from './backup';
 import type { AlertAddress, AlertChannel } from './alerts';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
+import { bindWorktree, hasWorktree, previewWorktree } from './worktree';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
 import type {
   GroupedFinding,
@@ -407,6 +410,13 @@ export interface Backend {
   openRunFile(runId: string, path: string, reveal: boolean): Promise<void>;
   /** Save the complete output to a user-chosen file, or null on cancellation. */
   saveRunFile(runId: string, path: string): Promise<string | null>;
+  /**
+   * Remove a finished run's own worktree when Git has everything in it.
+   * Ignored files keep it until `ignoredToo`.
+   */
+  removeRunWorktree(runId: string, ignoredToo: boolean): Promise<WorktreeRemoval>;
+  /** Show a run's own worktree in the file manager. */
+  openRunWorktree(runId: string): Promise<void>;
   deleteRun(runId: string): Promise<boolean>;
   clearFinishedRuns(): Promise<{ removed: number; kept: number }>;
   previewCommand(executable: string, args: string[]): Promise<string>;
@@ -824,6 +834,12 @@ class TauriBackend implements Backend {
     return this.invoke('save_run_file', { runId, path });
   }
 
+  removeRunWorktree(runId: string, ignoredToo: boolean): Promise<WorktreeRemoval> {
+    return this.invoke('remove_run_worktree', { runId, ignoredToo });
+  }
+  openRunWorktree(runId: string): Promise<void> {
+    return this.invoke('open_run_worktree', { runId });
+  }
   deleteRun(runId: string): Promise<boolean> {
     return this.invoke('delete_run', { runId });
   }
@@ -1741,6 +1757,20 @@ class MockBackend implements Backend {
       }
     }
     const runId = `run-mock-${String(this.counter++)}`;
+    const worktree =
+      runOptions.dryRun === true || motif
+        ? undefined
+        : previewWorktree(
+            wf.definition,
+            runId,
+            mockTicketKey(
+              effectiveInputs.ticket ??
+                effectiveInputs.ticketKey ??
+                effectiveInputs.ticket_key ??
+                '',
+            ),
+            await this.workspaceRoot(),
+          );
     const run: StoredRun = {
       id: runId,
       workflowId,
@@ -1751,6 +1781,7 @@ class MockBackend implements Backend {
         resolvedLimits: resolveLimits(wf.definition.limits, runOptions),
         consumedAgentAttempts: 0,
         ...(workspace === null ? {} : { workspace }),
+        ...(worktree === undefined ? {} : { worktree }),
         ...(memory === null ? {} : { memory }),
       },
       status: 'running',
@@ -1791,6 +1822,7 @@ class MockBackend implements Backend {
         );
       // A finished run adds its notes to the memory it continued.
       if (status === 'succeeded' || status === 'failed') this.recordMockRunMemory(runId);
+      this.releaseMockWorktree(runId);
       this.persist();
     }
   }
@@ -2590,11 +2622,22 @@ class MockBackend implements Backend {
       (isMotif(workflow) && !source.execution?.options.dryRun)
     )
       this.ensureMockWorkspaceFree(source.workflowId, workflow.name);
+    // The same worktree, with the files of the steps it reuses.
+    const worktree = source.execution?.worktree;
+    if (worktree?.removed !== undefined)
+      throw new Error(
+        'The worktree of this run was removed, so the run cannot continue in it. Start a new run instead.',
+      );
+    if (worktree?.path !== undefined && this.worktreeInUse(worktree.path))
+      throw new Error(
+        'Another run still works in the worktree of this run. Let it finish, or cancel it first.',
+      );
     const execution = {
       options: structuredClone(source.execution?.options ?? {}),
       recoveredFrom: runId,
       recoveryChoices: { ...choices },
       ...(workspace === undefined ? {} : { workspace }),
+      ...(worktree === undefined ? {} : { worktree: structuredClone(worktree) }),
       // The same memory text: a recovery continues what the failed run knew.
       ...(source.execution?.memory === undefined
         ? {}
@@ -3592,6 +3635,7 @@ class MockBackend implements Backend {
       runId,
       'The run was cancelled before this feedback was handled.',
     );
+    this.releaseMockWorktree(runId);
     this.persist();
     return true;
   }
@@ -3692,7 +3736,12 @@ class MockBackend implements Backend {
   ): void {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) return;
-    const folder = this.mockStepFolder(workflow, node, run.execution?.workspace);
+    const bound = bindWorktree(workflow, run.execution?.worktree);
+    const folder = this.mockStepFolder(
+      bound,
+      bound.nodes.find((n) => n.id === node.id) ?? node,
+      run.execution?.workspace,
+    );
     row.structuredJson = JSON.stringify({ ...resultMetadata(row), outputFolder: folder });
     if (folder === null) return;
     const series = creatorSeries(
@@ -3803,8 +3852,13 @@ class MockBackend implements Backend {
   private mockOutputs(runId: string, others = false): RunFiles {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) throw new Error('Run not found.');
-    const workflow =
+    const worktree = run.execution?.worktree;
+    const snapshot =
       this.runWorkflows.get(runId) ?? this.workflows.get(run.workflowId)?.definition;
+    const workflow =
+      snapshot === undefined ? undefined : bindWorktree(snapshot, worktree);
+    // The files of a removed worktree are in Git; nothing there is missing.
+    const gone = worktree?.removed === undefined ? undefined : worktree.path;
     if (
       workflow === undefined ||
       isMotif(workflow) ||
@@ -3836,6 +3890,7 @@ class MockBackend implements Backend {
           : this.mockStepFolder(workflow, node, run.execution?.workspace);
       if (typeof folder !== 'string' || /(?:^|\/)[^/]*\.git(?:\/|$)/i.test(folder))
         continue;
+      if (gone !== undefined && `${folder}/`.startsWith(`${gone}/`)) continue;
       roots.add(folder);
       for (const input of workflow.inputs ?? []) {
         const value = run.inputs?.[input.name];
@@ -3982,6 +4037,75 @@ class MockBackend implements Backend {
         'Orchevia opens documents, images, audio and video only. Use Show in folder for other files.',
       );
     throw new Error('Opening files is available in the desktop app.');
+  }
+
+  private endedWorktree(runId: string): RunWorktree {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) throw new Error('Run not found.');
+    const worktree = run.execution?.worktree;
+    if (worktree === undefined || !hasWorktree(worktree))
+      throw new Error('This run has no worktree.');
+    return worktree;
+  }
+
+  private worktreeInUse(path: string | undefined): boolean {
+    return this.runs.some(
+      (r) =>
+        r.execution?.worktree?.path === path &&
+        (r.status === 'running' || r.status === 'paused'),
+    );
+  }
+
+  /** The preview has no files, so Git always has everything in a worktree. */
+  private removeMockWorktree(worktree: RunWorktree): void {
+    const runs = this.runs.filter((r) => r.execution?.worktree?.path === worktree.path);
+    const owner = runs.find((r) => r.id === worktree.owner) ?? runs[0];
+    const branch = this.runWorkflows
+      .get(owner?.id ?? '')
+      ?.nodes.flatMap(({ config: { gitOp } }) =>
+        gitOp?.op === 'branchCreate' ? [gitOp.name] : [],
+      )
+      .pop()
+      ?.replace(
+        /\{\{input\.(\w+)\}\}/g,
+        (_, name: string) => owner?.inputs?.[name] ?? '',
+      );
+    const removed = {
+      at: new Date().toISOString(),
+      commit: 'mock',
+      ...(branch === undefined || branch === '' ? {} : { branch }),
+    };
+    for (const { execution } of runs)
+      if (execution?.worktree) execution.worktree = { ...worktree, removed };
+  }
+
+  /** Mirrors `worktree::release`: a failed run keeps it for its recovery. */
+  private releaseMockWorktree(runId: string): void {
+    const run = this.runs.find((r) => r.id === runId);
+    const worktree = run?.execution?.worktree;
+    if (
+      worktree !== undefined &&
+      hasWorktree(worktree) &&
+      (run?.status === 'succeeded' || run?.status === 'cancelled') &&
+      !this.worktreeInUse(worktree.path)
+    )
+      this.removeMockWorktree(worktree);
+  }
+
+  async removeRunWorktree(runId: string, _ignoredToo: boolean): Promise<WorktreeRemoval> {
+    const worktree = this.endedWorktree(runId);
+    if (this.worktreeInUse(worktree.path))
+      throw new Error(
+        'A run still works in this worktree. Let it finish, or cancel it first.',
+      );
+    this.removeMockWorktree(worktree);
+    this.persist();
+    return { removed: true };
+  }
+
+  async openRunWorktree(runId: string): Promise<void> {
+    this.endedWorktree(runId);
+    throw new Error('Opening folders is available in the desktop app.');
   }
 
   async deleteRun(runId: string): Promise<boolean> {

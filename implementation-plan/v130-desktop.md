@@ -1,0 +1,13 @@
+# Desktop 1.3.0
+
+What changed, and what to check by hand on a real computer.
+
+## Manual checks
+
+- A worktree for each run: create **Ticket to Draft PR** for a test repository and
+  start it for two tickets at once. Both runs must work in their own folder below
+  `Worktrees` in the workspace, and `git status` in your checkout must stay the same.
+  Quit Orchevia while one run waits for approval, start it again and approve: the run
+  continues in the same folder. After the push, the folder is gone and the run names
+  the branch. Fail a run with an uncommitted file, recover it, and check that the
+  file is still there. Then use **Remove worktree…** and expect the reason why it stays.

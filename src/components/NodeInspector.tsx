@@ -15,6 +15,7 @@ import {
   commandWorkingFolder,
   scriptPathFromPicked,
   setWorkflowDefaults,
+  setWorkflowWorktree,
   setWorkflowMemory,
   memoryNameProblem,
   commandModeBlocker,
@@ -1261,6 +1262,28 @@ export function NodeInspector(): React.JSX.Element | null {
             }
           />
         </div>
+        {((workflow.defaults?.repoDir ?? '').trim() !== '' ||
+          workflow.defaults?.worktree === true) && (
+          <div className="field">
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={workflow.defaults?.worktree === true}
+                aria-describedby="wf-worktree-hint"
+                onChange={(e) => {
+                  updateActiveWorkflow(setWorkflowWorktree(workflow, e.target.checked));
+                }}
+              />
+              Give each run its own Git worktree
+            </label>
+            <span className="field-hint" id="wf-worktree-hint">
+              A run works in a separate folder with the last commit, so your own checkout
+              stays as it is. Changes you have not committed and files Git ignores, such
+              as installed packages, are not in that folder. Orchevia removes it after the
+              run once Git has all of the work.
+            </span>
+          </div>
+        )}
         <WorkflowMemoryField workflow={workflow} onChange={updateActiveWorkflow} />
         <div className="field">
           <span className="field-label">Nodes</span>

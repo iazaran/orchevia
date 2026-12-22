@@ -2541,6 +2541,23 @@ details[open] > .gen-summary::after {
 .run-header-title h2 {
   margin: 0;
 }
+.run-worktree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 8px 0 6px;
+}
+.run-worktree .field-hint {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.run-worktree-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
 .run-header-id {
   margin: 0;
   font-family: var(--font-mono);

@@ -1624,10 +1624,50 @@ pub async fn save_run_file(
     .map_err(|e| e.to_string())?
 }
 
+/// Remove a finished run's own worktree when Git has everything in it.
+/// Ignored files keep it until the person agrees to lose them.
+#[tauri::command]
+pub async fn remove_run_worktree(
+    state: State<'_, AppState>,
+    run_id: String,
+    ignored_too: bool,
+) -> Result<orchevia_core::worktree::WorktreeRemoval, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        orchevia_core::worktree::remove_for_run(&db, &run_id, ignored_too)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Show a run's own worktree in the file manager.
+#[tauri::command]
+pub async fn open_run_worktree(state: State<'_, AppState>, run_id: String) -> Result<(), String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        orchevia_core::worktree::open_for_run(&db, &run_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Delete one finished run and its node results. Running/paused runs are
 /// refused — cancel first, so the engine never writes into a deleted run.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_run(state: State<AppState>, run_id: String) -> Result<bool, String> {
+    let finished = state
+        .db
+        .get_run(&run_id)
+        .map_err(|e| e.to_string())?
+        .is_some_and(|run| {
+            !matches!(
+                run.status,
+                orchevia_core::db::RunStatus::Running | orchevia_core::db::RunStatus::Paused
+            )
+        });
+    if finished {
+        orchevia_core::worktree::release_deleted(&state.db, Some(&run_id));
+    }
     state.db.delete_run(&run_id).map_err(|e| e.to_string())
 }
 
@@ -1639,8 +1679,9 @@ pub struct ClearedRuns {
 }
 
 /// Delete all finished runs and their results. Running/paused runs are kept.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_finished_runs(state: State<AppState>) -> Result<ClearedRuns, String> {
+    orchevia_core::worktree::release_deleted(&state.db, None);
     let (removed, kept) = state.db.clear_finished_runs().map_err(|e| e.to_string())?;
     Ok(ClearedRuns { removed, kept })
 }
@@ -2378,7 +2419,7 @@ pub async fn generate_workflow(
     let defaults = repo.map(|r| orchevia_core::workflow::WorkflowDefaults {
         repo_dir: Some(r.dir),
         branch: r.branch,
-        memory: None,
+        ..Default::default()
     });
     let compiled = if let (Some(workflow), Some(request)) = (&base, &assistance) {
         orchevia_core::generation::compile_assistance_proposal(

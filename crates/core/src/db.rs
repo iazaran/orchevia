@@ -1147,6 +1147,45 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// Record what happened to a run's worktree; the rest of its execution
+    /// state stays as it is.
+    pub(crate) fn set_run_worktree(
+        &self,
+        id: &str,
+        worktree: &crate::worktree::RunWorktree,
+    ) -> DbResult<()> {
+        self.connection()?.execute(
+            "UPDATE runs SET execution_json = json_set(execution_json, '$.worktree', json(?1)) WHERE id = ?2",
+            params![serde_json::to_string(worktree)?, id],
+        )?;
+        Ok(())
+    }
+
+    /// Every run that asked for a worktree, with its status.
+    pub(crate) fn runs_with_worktree(
+        &self,
+    ) -> DbResult<Vec<(String, RunStatus, crate::worktree::RunWorktree)>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, status, json_extract(execution_json, '$.worktree') FROM runs \
+             WHERE execution_json LIKE '%\"worktree\"%' \
+             AND json_extract(execution_json, '$.worktree') IS NOT NULL",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            // A record another version wrote differently is not ours to touch.
+            if let Ok(worktree) = serde_json::from_str(&row.get::<_, String>(2)?) {
+                out.push((
+                    row.get(0)?,
+                    RunStatus::parse_status(&row.get::<_, String>(1)?),
+                    worktree,
+                ));
+            }
+        }
+        Ok(out)
+    }
+
     /// Identify the exact approval without reading or exporting any step output.
     pub fn pending_approval_id(&self, id: &str) -> DbResult<Option<i64>> {
         self.connection()?.query_row("SELECT n.id FROM node_results n JOIN runs r ON r.id=n.run_id WHERE n.run_id=?1 AND n.status='paused' AND r.status='paused' AND json_extract(r.execution_json,'$.spendPause') IS NULL AND json_extract(r.execution_json,'$.usagePause') IS NULL AND json_extract(r.execution_json,'$.feedback.pause') IS NULL AND json_extract(r.execution_json,'$.questionsPause') IS NULL ORDER BY n.id DESC LIMIT 1",[id],|r|r.get(0)).optional().map_err(DbError::from)

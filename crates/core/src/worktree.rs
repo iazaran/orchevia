@@ -1,0 +1,906 @@
+//! A Git worktree for one run (v1.3.0). A workflow can ask for it with
+//! `defaults.worktree`: each run then works in its own checkout of the
+//! project's repository, so it never touches the branch, the files or the
+//! uncommitted changes of the person's own checkout, and two tickets can run
+//! at the same time.
+//!
+//! The saved workflow and the run's snapshot keep the project folder. The run
+//! records its worktree in `RunExecution`, and `bind` points the steps there
+//! whenever the run starts, resumes or lists its files. A file inside Git's
+//! own folder for the worktree names its owner. Nothing here ever passes
+//! `--force`: a worktree that holds work Git does not have elsewhere stays.
+
+use crate::agents::{AgentProfile, WorkingDirMode};
+use crate::db::{RunStatus, SqliteDb};
+use crate::git::git;
+use crate::run_controls::RunExecution;
+use crate::workflow::{Node, NodeKind, Workflow};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+/// The folder under the workspace folder that holds every run's worktree.
+const PARENT: &str = "Worktrees";
+/// Names the owner, in Git's folder for the worktree (never in the checkout).
+const OWNER_FILE: &str = "orchevia-run";
+/// A large repository takes a while to check out.
+const CHECKOUT_SECS: u64 = 900;
+const STATUS_SECS: u64 = 120;
+
+/// Ignored files and folders that tools make again: they never keep a
+/// worktree. Everything else that Git ignores (`.env`, reports) does.
+const REBUILDABLE: &[&str] = &[
+    "node_modules",
+    "bower_components",
+    "vendor",
+    "target",
+    "dist",
+    "build",
+    "coverage",
+    "htmlcov",
+    "venv",
+    ".venv",
+    ".tox",
+    ".gradle",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+    ".turbo",
+    ".cache",
+    ".parcel-cache",
+    ".vite",
+    ".angular",
+    ".dart_tool",
+    ".build",
+    ".eslintcache",
+    ".stylelintcache",
+    ".phpunit.result.cache",
+    ".phpunit.cache",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".nyc_output",
+    ".DS_Store",
+    "Thumbs.db",
+    "Pods",
+    "DerivedData",
+    "__pycache__",
+];
+
+/// The worktree of a run, kept in `RunExecution`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunWorktree {
+    /// The repository the worktree belongs to.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub repo: String,
+    /// The folder the run works in. Blank when it uses the project folder.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
+    /// The run it was made for. A recovery continues in the same folder.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub owner: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub created: bool,
+    /// Why this run works in the project folder itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Why the folder stayed after the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<RemovedWorktree>,
+}
+
+/// Where the work is once the folder is gone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedWorktree {
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+}
+
+/// What a request to remove a worktree did.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeRemoval {
+    pub removed: bool,
+    /// Why nothing was removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Only these ignored files are in the way: the person may agree to
+    /// lose them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ignored: Vec<String>,
+}
+
+impl RunWorktree {
+    fn fallback(note: String) -> Self {
+        Self {
+            note: Some(note),
+            ..Self::default()
+        }
+    }
+
+    /// The run has a folder of its own, made or still to make.
+    fn isolated(&self) -> bool {
+        !self.path.is_empty() && self.removed.is_none()
+    }
+
+    /// The folder exists as far as the run knows.
+    fn present(&self) -> bool {
+        self.isolated() && self.created
+    }
+}
+
+/// Whether the workflow asks for a worktree for each run.
+pub fn enabled(workflow: &Workflow) -> bool {
+    workflow.defaults.as_ref().is_some_and(|d| d.worktree)
+}
+
+/// A Git step that adds or removes worktrees itself, in a workflow that
+/// already gives each run one: the two would work against each other.
+pub(crate) const OWN_WORKTREE_STEP: &str = "Each run already gets its own worktree. Remove this step, or turn off the separate worktree in the workflow's settings.";
+
+fn works_in_project(kind: NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Agent | NodeKind::Command | NodeKind::Git | NodeKind::GitHub
+    )
+}
+
+fn filled(dir: Option<&str>) -> Option<&str> {
+    dir.map(str::trim).filter(|d| !d.is_empty())
+}
+
+fn project_folder(workflow: &Workflow) -> Option<&str> {
+    filled(
+        workflow
+            .defaults
+            .as_ref()
+            .and_then(|d| d.repo_dir.as_deref()),
+    )
+    .or_else(|| {
+        workflow
+            .nodes
+            .iter()
+            .filter(|n| works_in_project(n.kind))
+            .find_map(|n| filled(n.config.working_dir.as_deref()))
+    })
+}
+
+/// Where `dir` is inside the worktree, when it is part of the repository.
+fn moved(worktree: &RunWorktree, dir: &str) -> Option<String> {
+    let dir = Path::new(dir.trim());
+    let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let rel = real.strip_prefix(&worktree.repo).ok()?;
+    let target = if rel.as_os_str().is_empty() {
+        PathBuf::from(&worktree.path)
+    } else {
+        Path::new(&worktree.path).join(rel)
+    };
+    Some(target.to_string_lossy().into_owned())
+}
+
+/// The workflow with every folder of the repository replaced by the same
+/// folder in the run's worktree. Folders elsewhere stay as they are.
+pub fn bind(workflow: &Workflow, worktree: Option<&RunWorktree>) -> Workflow {
+    let mut bound = workflow.clone();
+    let Some(worktree) = worktree.filter(|w| !w.path.is_empty()) else {
+        return bound;
+    };
+    if let Some(defaults) = &mut bound.defaults {
+        if let Some(dir) = filled(defaults.repo_dir.as_deref()).and_then(|dir| moved(worktree, dir))
+        {
+            defaults.repo_dir = Some(dir);
+        }
+    }
+    for node in &mut bound.nodes {
+        let config = &mut node.config;
+        if let Some(dir) =
+            filled(config.working_dir.as_deref()).and_then(|dir| moved(worktree, dir))
+        {
+            config.working_dir = Some(dir);
+        }
+        // A script often finds its project from its own place, so the main
+        // checkout's copy would work on the main checkout.
+        if let Some(script) = filled(config.script_file.as_deref())
+            .filter(|s| Path::new(s).is_absolute())
+            .and_then(|script| moved(worktree, script))
+        {
+            config.script_file = Some(script);
+        }
+    }
+    bound
+}
+
+/// Letters, digits, `-`, `_` and `.` of a name, short enough for a folder.
+fn slug(name: &str, max: usize) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if out.len() >= max {
+            break;
+        }
+        if c.is_ascii_alphanumeric() || matches!(c, '_' | '.') {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_matches(['-', '.']).to_string()
+}
+
+/// The run's ticket, for the folder name only.
+fn ticket(workflow: &Workflow, inputs: &HashMap<String, String>) -> Option<String> {
+    let vars: HashMap<String, String> = inputs
+        .iter()
+        .map(|(name, value)| (format!("input.{name}"), value.clone()))
+        .collect();
+    let from_step = workflow
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Ticket)
+        .filter_map(|n| n.config.ticket_key.as_deref())
+        .find_map(|template| crate::prompt::render_prompt_strict(template, &vars).ok());
+    let value = from_step.or_else(|| {
+        ["ticket", "ticketKey", "ticket_key"]
+            .iter()
+            .find_map(|name| inputs.get(*name).cloned())
+    })?;
+    if let Some(story) = crate::ticket::shortcut_story_id(&value) {
+        return Some(format!("SC-{story}"));
+    }
+    let key = crate::ticket::ticket_key(&value).to_ascii_uppercase();
+    let (project, number) = key.split_once('-')?;
+    let valid = key.len() <= 60
+        && project.starts_with(|c: char| c.is_ascii_uppercase())
+        && project
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        && !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit());
+    valid.then_some(key)
+}
+
+/// `<workspace>/Worktrees/<repository>-<hash>/<ticket or workflow>-<run>`.
+fn new_path(
+    db: &SqliteDb,
+    repo: &Path,
+    workflow: &Workflow,
+    run_id: &str,
+    inputs: &HashMap<String, String>,
+) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let root = crate::workspace::root(db)
+        .ok_or("Choose a workspace folder in Settings → Tools & folders first.")?;
+    let hash: String = Sha256::digest(repo.as_os_str().as_encoded_bytes())[..4]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let name = repo
+        .file_name()
+        .map(|n| slug(&n.to_string_lossy(), 40))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "repository".into());
+    let parent = root.join(PARENT).join(format!("{name}-{hash}"));
+    let existing = parent
+        .ancestors()
+        .find(|dir| dir.exists())
+        .ok_or("The workspace folder does not exist.")?;
+    if crate::git::inside_repository(existing) {
+        return Err(format!(
+            "The workspace folder {} is inside a Git repository. Choose another one in Settings → Tools & folders to give each run its own worktree.",
+            root.display()
+        ));
+    }
+    std::fs::create_dir_all(&parent)
+        .map_err(|e| format!("Could not create the folder {}: {e}", parent.display()))?;
+    let parent = parent.canonicalize().map_err(|e| e.to_string())?;
+    let label = ticket(workflow, inputs)
+        .or_else(|| Some(slug(&workflow.name, 40)).filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| "run".into());
+    let id: Vec<char> = run_id
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let id: String = id[id.len().saturating_sub(6)..].iter().collect();
+    for attempt in 1..100 {
+        let name = if attempt == 1 {
+            format!("{label}-{id}")
+        } else {
+            format!("{label}-{id}-{attempt}")
+        };
+        let path = parent.join(name);
+        if path.symlink_metadata().is_err() {
+            return path
+                .to_str()
+                .map(str::to_string)
+                .ok_or_else(|| "The worktree folder name is not valid UTF-8.".into());
+        }
+    }
+    Err(format!(
+        "Too many worktree folders for this run in {}.",
+        parent.display()
+    ))
+}
+
+/// The steps that would work in the repository must follow the step's folder.
+fn check_profile(profile: &AgentProfile) -> Result<(), String> {
+    if profile.working_dir_mode == WorkingDirMode::Node {
+        return Ok(());
+    }
+    Err(format!(
+        "AI agent '{}' uses a folder of its own, so it would not work in this run's worktree. Set its working folder to the step's folder, or turn off the separate worktree for this workflow.",
+        profile.name
+    ))
+}
+
+/// Decide where a new run works. Makes nothing yet, except the parent folder.
+/// `None` when the workflow does not ask for a worktree.
+pub fn plan(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    run_id: &str,
+    inputs: &HashMap<String, String>,
+) -> Result<Option<RunWorktree>, String> {
+    if !enabled(workflow) {
+        return Ok(None);
+    }
+    let Some(project) = project_folder(workflow) else {
+        return Ok(Some(RunWorktree::fallback(
+            "This workflow has no project folder, so the run has no worktree of its own.".into(),
+        )));
+    };
+    if !crate::engine::is_executable_available("git") {
+        return Ok(Some(RunWorktree::fallback(format!(
+            "Git was not found, so this run works in {project} itself."
+        ))));
+    }
+    let Some(root) = crate::git::discover_root(project) else {
+        return Ok(Some(RunWorktree::fallback(format!(
+            "{project} is not a Git repository, so this run works in that folder itself."
+        ))));
+    };
+    let repo = Path::new(&root)
+        .canonicalize()
+        .map_err(|e| format!("Could not open the repository {root}: {e}"))?;
+    let mut worktree = RunWorktree {
+        repo: repo
+            .to_str()
+            .ok_or("The repository folder name is not valid UTF-8.")?
+            .to_string(),
+        owner: run_id.to_string(),
+        ..RunWorktree::default()
+    };
+    if git(&root, &["rev-parse", "--verify", "HEAD^{commit}"], 10).is_err() {
+        return Err(format!(
+            "{root} has no commit yet, so this run cannot get its own worktree. Make a first commit, or turn off the separate worktree for this workflow."
+        ));
+    }
+    // Any path will do to see which steps work in the repository.
+    worktree.path.clone_from(&worktree.repo);
+    let project_dir = workflow
+        .defaults
+        .as_ref()
+        .and_then(|d| d.repo_dir.as_deref());
+    for node in workflow.nodes.iter().filter(|n| n.kind == NodeKind::Agent) {
+        let dir = filled(node.config.working_dir.as_deref()).or(filled(project_dir));
+        if dir.and_then(|dir| moved(&worktree, dir)).is_none() {
+            continue;
+        }
+        if let Some(id) = node.config.agent_profile_id.as_deref() {
+            if let Some(profile) = db
+                .get_effective_agent_profile(id)
+                .map_err(|e| e.to_string())?
+            {
+                check_profile(&profile)?;
+            }
+        }
+    }
+    worktree.path = new_path(db, &repo, workflow, run_id, inputs)?;
+    Ok(Some(worktree))
+}
+
+/// Git's own folder for a worktree, read without running Git.
+fn admin_dir(path: &Path) -> Option<PathBuf> {
+    if path.canonicalize().ok()?.as_path() != path {
+        return None;
+    }
+    let link = path.join(".git");
+    let text = std::fs::read_to_string(&link).ok()?;
+    let admin = path
+        .join(text.trim().strip_prefix("gitdir:")?.trim())
+        .canonicalize()
+        .ok()?;
+    let back = std::fs::read_to_string(admin.join("gitdir")).ok()?;
+    let back = admin.join(back.trim()).canonicalize().ok()?;
+    (back == link.canonicalize().ok()?).then_some(admin)
+}
+
+/// The folder is still the worktree Orchevia made for this run.
+fn verify(worktree: &RunWorktree) -> Result<(), String> {
+    let owner = admin_dir(Path::new(&worktree.path))
+        .and_then(|admin| std::fs::read_to_string(admin.join(OWNER_FILE)).ok());
+    if owner.as_deref() == Some(worktree.owner.as_str()) {
+        return Ok(());
+    }
+    Err(format!(
+        "The worktree of this run is missing or was replaced: {}. Nothing more was done there. Start a new run.",
+        worktree.path
+    ))
+}
+
+fn create(worktree: &RunWorktree) -> Result<(), String> {
+    if Path::new(&worktree.path).symlink_metadata().is_ok() {
+        return Err(format!("{} already exists.", worktree.path));
+    }
+    // Detached: the project's own checkout may be on the branch, and a branch
+    // step makes the run's branch here.
+    git(
+        &worktree.repo,
+        &["worktree", "add", "--detach", &worktree.path, "HEAD"],
+        CHECKOUT_SECS,
+    )
+    .map_err(|e| format!("Git could not make the worktree for this run: {e}"))?;
+    let admin = admin_dir(Path::new(&worktree.path))
+        .ok_or_else(|| format!("Git made no worktree at {}.", worktree.path))?;
+    std::fs::write(admin.join(OWNER_FILE), &worktree.owner)
+        .map_err(|e| format!("Could not mark the worktree at {}: {e}", worktree.path))
+}
+
+/// Every project folder of the workflow must exist in the new checkout.
+fn check_folders(bound: &Workflow, worktree: &RunWorktree) -> Result<(), String> {
+    let dirs = bound
+        .nodes
+        .iter()
+        .filter(|n| works_in_project(n.kind))
+        .filter_map(|n| n.config.working_dir.as_deref())
+        .chain(bound.defaults.iter().filter_map(|d| d.repo_dir.as_deref()));
+    for dir in dirs {
+        let dir = Path::new(dir.trim());
+        if let Ok(rel) = dir.strip_prefix(&worktree.path) {
+            if !dir.is_dir() {
+                return Err(format!(
+                    "The folder '{}' is not in the last commit of {}, so it is missing in this run's worktree. Commit it first, or turn off the separate worktree for this workflow.",
+                    rel.display(),
+                    worktree.repo
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Make the run's worktree, or check it when the run comes back, and return
+/// the workflow bound to it. `None` when the run works in its usual folders.
+pub(crate) async fn enter(
+    db: &Arc<SqliteDb>,
+    run_id: &str,
+    workflow: &Workflow,
+    execution: &mut RunExecution,
+    cancelled: &AtomicBool,
+) -> Result<Option<Workflow>, String> {
+    let Some(worktree) = execution.worktree.as_mut().filter(|w| !w.path.is_empty()) else {
+        return Ok(None);
+    };
+    // A run cancelled before its first step needs no checkout.
+    if !worktree.created && cancelled.load(Ordering::SeqCst) {
+        return Ok(None);
+    }
+    let mut entered = worktree.clone();
+    let db = Arc::clone(db);
+    let run = run_id.to_string();
+    let source = workflow.clone();
+    let (entered, bound) = tokio::task::spawn_blocking(move || {
+        if entered.removed.is_some() {
+            return Err("The worktree of this run was removed. Start a new run.".to_string());
+        }
+        if !entered.created {
+            create(&entered)?;
+            entered.created = true;
+            db.set_run_worktree(&run, &entered)
+                .map_err(|e| e.to_string())?;
+        }
+        verify(&entered)?;
+        let bound = bind(&source, Some(&entered));
+        check_folders(&bound, &entered)?;
+        Ok((entered, bound))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    *worktree = entered;
+    Ok(Some(bound))
+}
+
+/// Before a step works in the run's worktree: it is still there, and the AI
+/// agent still follows the step's folder (its settings can change while a run
+/// waits). `dir` is the folder the step would use.
+pub(crate) fn check_step(
+    db: &SqliteDb,
+    execution: &RunExecution,
+    node: &Node,
+    dir: Option<&str>,
+) -> Result<(), String> {
+    let Some(worktree) = execution.worktree.as_ref().filter(|w| !w.path.is_empty()) else {
+        return Ok(());
+    };
+    if !works_in_project(node.kind)
+        || !dir.is_some_and(|dir| Path::new(dir).starts_with(&worktree.path))
+    {
+        return Ok(());
+    }
+    verify(worktree)?;
+    if node.kind == NodeKind::Agent {
+        let id = node.config.agent_profile_id.as_deref().unwrap_or("");
+        if let Ok(Some(profile)) = db.get_effective_agent_profile(id) {
+            check_profile(&profile)?;
+        }
+    }
+    Ok(())
+}
+
+/// The worktree a recovery of `source` works in: the same folder, with the
+/// files of the steps it reuses.
+pub(crate) fn for_recovery(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    source: &crate::db::StoredRun,
+    new_id: &str,
+) -> Result<Option<RunWorktree>, String> {
+    let Some(worktree) = source.execution.worktree.as_ref() else {
+        return Ok(None);
+    };
+    if worktree.path.is_empty() {
+        return Ok(Some(worktree.clone()));
+    }
+    if worktree.removed.is_some() {
+        return Err(
+            "The worktree of this run was removed, so the run cannot continue in it. Start a new run instead."
+                .into(),
+        );
+    }
+    if !worktree.created {
+        return plan(db, workflow, new_id, &source.inputs);
+    }
+    verify(worktree)?;
+    if in_use(db, &worktree.path)? {
+        return Err("Another run still works in the worktree of this run. Let it finish, or cancel it first.".into());
+    }
+    Ok(Some(RunWorktree {
+        kept: None,
+        ..worktree.clone()
+    }))
+}
+
+/// Whether a running or paused run works in the folder.
+fn in_use(db: &SqliteDb, path: &str) -> Result<bool, String> {
+    Ok(db
+        .runs_with_worktree()
+        .map_err(|e| e.to_string())?
+        .iter()
+        .any(|(_, status, worktree)| {
+            worktree.path == path && matches!(status, RunStatus::Running | RunStatus::Paused)
+        }))
+}
+
+/// What is in a worktree that Git has nowhere else.
+#[derive(Debug, Default)]
+struct Leftovers {
+    branch: Option<String>,
+    commit: String,
+    changes: Vec<String>,
+    /// Commits that no branch, tag or remote branch holds.
+    loose_commits: bool,
+    ignored: Vec<String>,
+}
+
+impl Leftovers {
+    /// Why the folder must stay whatever the person says.
+    fn unsaved(&self) -> Option<String> {
+        if !self.changes.is_empty() {
+            Some(format!(
+                "It has changes that are not committed: {}.",
+                names(&self.changes)
+            ))
+        } else if self.loose_commits {
+            Some("It has commits that are not on any branch.".into())
+        } else {
+            None
+        }
+    }
+
+    fn reason(&self) -> Option<String> {
+        self.unsaved().or_else(|| {
+            (!self.ignored.is_empty()).then(|| {
+                format!(
+                    "It has files that Git ignores, so they exist only there: {}.",
+                    names(&self.ignored)
+                )
+            })
+        })
+    }
+}
+
+fn names(files: &[String]) -> String {
+    let shown = files
+        .iter()
+        .take(3)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    match files.len() {
+        0..=3 => shown,
+        more => format!("{shown} and {} more", more - 3),
+    }
+}
+
+fn rebuildable(path: &str) -> bool {
+    path.split('/').any(|part| REBUILDABLE.contains(&part))
+        || [".pyc", ".pyo", ".tsbuildinfo", ".swp", ".class", ".o"]
+            .iter()
+            .any(|end| path.ends_with(end))
+}
+
+fn look(worktree: &RunWorktree) -> Result<Leftovers, String> {
+    let path = &worktree.path;
+    // Explicit options: the person's Git settings may hide untracked files.
+    let status = git(
+        path,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "--untracked-files=normal",
+            "--ignored=traditional",
+            "--ignore-submodules=none",
+        ],
+        STATUS_SECS,
+    )?;
+    let mut found = Leftovers::default();
+    for entry in status.split('\0').filter(|e| !e.trim().is_empty()) {
+        let (code, file) = entry.split_at_checked(3).unwrap_or(("", entry));
+        let file = file.to_string();
+        if code.starts_with("!!") {
+            if !rebuildable(&file) {
+                found.ignored.push(file);
+            }
+        } else {
+            found.changes.push(file);
+        }
+    }
+    found.commit = crate::git::head_sha(path)?;
+    found.branch = crate::git::current_branch(path)
+        .ok()
+        .filter(|name| name != "HEAD");
+    // Commits left behind when the run switched from no branch to another one
+    // are only in this worktree's own log, which goes with it.
+    let log = git(
+        path,
+        &["log", "--walk-reflogs", "--format=%gs", "HEAD"],
+        STATUS_SECS,
+    )
+    .unwrap_or_default();
+    let mut commits = vec![found.commit.clone()];
+    commits.extend(
+        log.lines()
+            .filter_map(|line| line.strip_prefix("checkout: moving from "))
+            .filter_map(|line| line.split(' ').next())
+            .filter(|name| name.len() >= 40 && name.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(str::to_string),
+    );
+    commits.sort();
+    commits.dedup();
+    let mut args = vec!["rev-list", "--max-count=1"];
+    args.extend(commits.iter().map(String::as_str));
+    args.extend(["--not", "--branches", "--tags", "--remotes"]);
+    // The project's own checkout may be on a commit without a branch.
+    let project = crate::git::head_sha(&worktree.repo).ok();
+    args.extend(project.as_deref());
+    found.loose_commits = !git(path, &args, STATUS_SECS)?.trim().is_empty();
+    Ok(found)
+}
+
+/// Remove a worktree nobody works in. Git checks again and refuses a folder
+/// with changes; it is never forced.
+fn remove(worktree: &RunWorktree, found: &Leftovers) -> Result<RemovedWorktree, String> {
+    git(
+        &worktree.repo,
+        &[
+            "-c",
+            "status.showUntrackedFiles=normal",
+            "worktree",
+            "remove",
+            &worktree.path,
+        ],
+        CHECKOUT_SECS,
+    )?;
+    if let Some(parent) = Path::new(&worktree.path).parent() {
+        // Only when it was the last one: a folder with content stays.
+        let _ = std::fs::remove_dir(parent);
+    }
+    Ok(RemovedWorktree {
+        at: chrono::Utc::now().to_rfc3339(),
+        branch: found.branch.clone(),
+        commit: Some(found.commit.clone()),
+    })
+}
+
+/// Remove the worktree when Git has everything in it. Records the outcome on
+/// every run that shares the folder. `Ok(None)` when it was removed, else the
+/// reason it stayed and, when only ignored files are in the way, their names.
+fn clean_up(
+    db: &SqliteDb,
+    worktree: &RunWorktree,
+    ignored_too: bool,
+) -> Result<Option<(String, Vec<String>)>, String> {
+    let mut next = worktree.clone();
+    let outcome = if Path::new(&worktree.path).symlink_metadata().is_err() {
+        next.removed = Some(RemovedWorktree {
+            at: chrono::Utc::now().to_rfc3339(),
+            ..RemovedWorktree::default()
+        });
+        None
+    } else {
+        verify(worktree)?;
+        let found = look(worktree)?;
+        let reason = if ignored_too {
+            found.unsaved()
+        } else {
+            found.reason()
+        };
+        match reason {
+            Some(reason) => {
+                let ignored = if found.unsaved().is_none() {
+                    found.ignored
+                } else {
+                    vec![]
+                };
+                Some((reason, ignored))
+            }
+            None => match remove(worktree, &found) {
+                Ok(removed) => {
+                    next.removed = Some(removed);
+                    None
+                }
+                Err(error) => Some((format!("Git did not remove it: {error}"), vec![])),
+            },
+        }
+    };
+    next.kept = outcome.as_ref().map(|(reason, _)| reason.clone());
+    for (id, _, shared) in db.runs_with_worktree().map_err(|e| e.to_string())? {
+        if shared.path == worktree.path {
+            db.set_run_worktree(&id, &next).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(outcome)
+}
+
+/// After a run ended: remove its worktree when nothing in it would be lost.
+/// A failed run keeps it, because a recovery continues there.
+pub fn release(db: &SqliteDb, run_id: &str) {
+    let Ok(Some(run)) = db.get_run(run_id) else {
+        return;
+    };
+    if !matches!(run.status, RunStatus::Succeeded | RunStatus::Cancelled) {
+        return;
+    }
+    let Some(worktree) = run.execution.worktree.filter(RunWorktree::present) else {
+        return;
+    };
+    if in_use(db, &worktree.path).unwrap_or(true) {
+        return;
+    }
+    if let Err(error) = clean_up(db, &worktree, false) {
+        eprintln!("[orchevia] kept the worktree of run {run_id}: {error}");
+        let _ = db.set_run_worktree(
+            run_id,
+            &RunWorktree {
+                kept: Some(error),
+                ..worktree
+            },
+        );
+    }
+}
+
+/// `release` off the caller's thread, for commands that must answer at once.
+pub(crate) fn release_soon(db: &Arc<SqliteDb>, run_id: &str) {
+    let db = Arc::clone(db);
+    let run_id = run_id.to_string();
+    std::thread::spawn(move || release(&db, &run_id));
+}
+
+/// Runs that ended while Orchevia could not look at their worktree any more
+/// (it was closed at that moment). One it looked at and kept is left alone:
+/// the person may work there now.
+pub fn release_unfinished(db: &SqliteDb) {
+    for (id, _, worktree) in db.runs_with_worktree().unwrap_or_default() {
+        if worktree.present() && worktree.kept.is_none() {
+            release(db, &id);
+        }
+    }
+}
+
+fn ended_worktree(db: &SqliteDb, run_id: &str) -> Result<RunWorktree, String> {
+    let run = db
+        .get_run(run_id)
+        .map_err(|e| e.to_string())?
+        .ok_or("Run not found.")?;
+    run.execution
+        .worktree
+        .filter(RunWorktree::present)
+        .ok_or_else(|| "This run has no worktree.".into())
+}
+
+/// The person asked to remove a run's worktree. Changes and commits that Git
+/// has nowhere else always keep it; ignored files only until they agree.
+pub fn remove_for_run(
+    db: &SqliteDb,
+    run_id: &str,
+    ignored_too: bool,
+) -> Result<WorktreeRemoval, String> {
+    let worktree = ended_worktree(db, run_id)?;
+    if in_use(db, &worktree.path)? {
+        return Err(
+            "A run still works in this worktree. Let it finish, or cancel it first.".into(),
+        );
+    }
+    Ok(match clean_up(db, &worktree, ignored_too)? {
+        None => WorktreeRemoval {
+            removed: true,
+            ..WorktreeRemoval::default()
+        },
+        Some((reason, ignored)) => WorktreeRemoval {
+            removed: false,
+            reason: Some(reason),
+            ignored,
+        },
+    })
+}
+
+/// Show the run's worktree in the file manager.
+pub fn open_for_run(db: &SqliteDb, run_id: &str) -> Result<(), String> {
+    let worktree = ended_worktree(db, run_id)?;
+    verify(&worktree)?;
+    crate::desktop::open_path(Path::new(&worktree.path))
+}
+
+/// Before finished runs leave the history: remove their worktrees when Git
+/// has everything in them. Others stay on disk. A folder that a run outside
+/// `leaving` still needs is not touched.
+pub fn release_deleted(db: &SqliteDb, leaving: Option<&str>) {
+    let runs = db.runs_with_worktree().unwrap_or_default();
+    let stays = |id: &str, status: RunStatus| match leaving {
+        Some(leaving) => id != leaving,
+        None => matches!(status, RunStatus::Running | RunStatus::Paused),
+    };
+    for (id, status, worktree) in &runs {
+        if stays(id, *status)
+            || !worktree.present()
+            || runs
+                .iter()
+                .any(|(other, status, w)| w.path == worktree.path && stays(other, *status))
+        {
+            continue;
+        }
+        // Another run in this list may have shared it and be done already.
+        let current = db.get_run(id).ok().flatten();
+        if let Some(worktree) = current
+            .and_then(|run| run.execution.worktree)
+            .filter(RunWorktree::present)
+        {
+            let _ = clean_up(db, &worktree, false);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "worktree_tests.rs"]
+mod tests;
