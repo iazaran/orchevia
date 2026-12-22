@@ -527,15 +527,41 @@ async fn named_result(app: &tauri::AppHandle, args: &Value) -> Result<()> {
             .into(),
     )
 }
+const UNKNOWN_OUTCOME: &str = "Outcome unknown. Check the computer before trying again.";
+
 /// A refused change stays refused, also when the same message comes again after
-/// the browser got more access.
-fn refuse(db: &orchevia_core::db::SqliteDb, access: &Access, id: &str, request: &Request) {
+/// the browser got more access. When it came before, it may have been carried
+/// out while the browser had more access, and only its answer was lost.
+fn refuse(
+    db: &orchevia_core::db::SqliteDb,
+    access: &Access,
+    id: &str,
+    request: &Request,
+    why: String,
+) -> String {
     let now = Utc::now().timestamp_millis();
     if class(&request.cmd).is_ok_and(|kind| kind != "read") {
         if let Ok(receipt) = access.receipt(id) {
             let until = request.expires.clamp(now, now + 8 * DAY);
-            let _ = db.claim_browser_request(&receipt, until, now);
+            if let Ok(false) = db.claim_browser_request(&receipt, until, now) {
+                return UNKNOWN_OUTCOME.into();
+            }
         }
+    }
+    why
+}
+/// Take the result of a request. One whose browser got another level in the
+/// meantime has no answer, so its message is free to come again.
+fn take_answer(
+    item: Value,
+    replies: &mut Vec<Value>,
+    active: &mut HashMap<String, (String, Option<Level>)>,
+) {
+    match item["forget"].as_str() {
+        Some(id) => {
+            active.remove(id);
+        }
+        None => replies.push(item),
     }
 }
 fn empty_channel() -> tauri::ipc::Channel<&'static str> {
@@ -552,14 +578,14 @@ async fn execute(
     let state = app.state::<AppState>();
     access.check(&*state.connector.inner.lock().await)?;
     let request = access.open(message)?;
-    let kind = authorize(access, &request, Utc::now().timestamp_millis());
+    let mut kind = authorize(access, &request, Utc::now().timestamp_millis());
     if request.cmd == "browser_access" {
         kind?;
         let (connector, args) = (&state.connector, &request.args);
         return standing(connector, &state.db, access, args, PATIENCE).await;
     }
-    if kind.is_err() {
-        refuse(&state.db, access, &message.id, &request);
+    if let Err(why) = kind {
+        kind = Err(refuse(&state.db, access, &message.id, &request, why));
     }
     // A name that is no command comes from no page of ours.
     let unknown = kind.is_err() && class(&request.cmd).is_err();
@@ -655,7 +681,7 @@ async fn perform(
             )
             .map_err(|_| "Cannot record browser request.")?
     {
-        return Err("Outcome unknown. Check the computer before trying again.".into());
+        return Err(UNKNOWN_OUTCOME.into());
     }
     if cmd == "start_form" || cmd == "run_form" || cmd == "run_workflow" {
         let w = if cmd == "run_workflow" {
@@ -700,7 +726,9 @@ async fn perform(
         )
         .map_err(|_| "Invalid run options.")?
         .unwrap_or_default();
-        if access.level != Some(Level::Full) && !options.dry_run {
+        // Limited sharing has no levels: there the person chose the workflows
+        // that take inputs from the browser.
+        if access.level.is_some_and(|level| level != Level::Full) && !options.dry_run {
             let home = app
                 .path()
                 .home_dir()
@@ -981,7 +1009,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
     let mut current = None;
     // The browser and the level that each open message had.
     let mut active: HashMap<String, (String, Option<Level>)> = HashMap::new();
-    let mut replies = vec![];
+    let mut replies: Vec<Value> = vec![];
     let mut pace = pace::Mail::new(Instant::now());
     let mut channel = Channel::Closed;
     let mut single_reply = false;
@@ -1005,12 +1033,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             if grant != access.grant {
                 continue;
             }
-            match item["forget"].as_str() {
-                Some(id) => {
-                    active.remove(id);
-                }
-                None => replies.push(item),
-            }
+            take_answer(item, &mut replies, &mut active);
         }
         let roster = state.connector.inner.lock().await.roster.clone();
         let changed = roster
@@ -1285,7 +1308,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 }
                 Some((grant, item)) = rx.recv() => {
                     if grant == access.grant {
-                        replies.push(item);
+                        take_answer(item, &mut replies, &mut active);
                         answered = true;
                     }
                     if !held {
@@ -1422,6 +1445,41 @@ mod tests {
         let limited = fixture(false);
         assert!(authorize(&limited, &asking("run_form"), 90).is_ok());
         assert!(authorize(&limited, &asking("browser_access"), 90).is_err());
+    }
+
+    #[test]
+    fn a_change_that_may_have_been_made_is_not_called_refused() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let mut access = fixture(true);
+        access.multi = true;
+        access.level = Some(Level::View);
+        let why = || "This browser is set to “View only”.".to_string();
+        let mut save = asking("save_workflow");
+        save.expires = Utc::now().timestamp_millis() + DAY;
+        let answer = |id: &str, request: &Request| refuse(&db, &access, id, request, why());
+        assert_eq!(answer("new", &save), why());
+        // Carried out at a higher level, and then only its answer was lost.
+        let receipt = access.receipt("done").unwrap();
+        db.claim_browser_request(&receipt, save.expires, save.expires - DAY)
+            .unwrap();
+        assert_eq!(answer("done", &save), UNKNOWN_OUTCOME);
+        let read = asking("list_runs");
+        assert_eq!(answer("read", &read), why());
+        assert_eq!(answer("read", &read), why());
+    }
+
+    #[test]
+    fn a_dropped_answer_frees_its_message_and_is_not_sent() {
+        let mut active = HashMap::from([
+            ("a".to_string(), ("browser".to_string(), Some(Level::Full))),
+            ("b".to_string(), ("browser".to_string(), Some(Level::Full))),
+        ]);
+        let mut replies = vec![];
+        take_answer(json!({"forget":"a"}), &mut replies, &mut active);
+        assert!(replies.is_empty() && !active.contains_key("a"));
+        take_answer(json!({"id":"b","box":"x"}), &mut replies, &mut active);
+        assert_eq!(replies.len(), 1);
+        assert!(active.contains_key("b"));
     }
 
     #[test]

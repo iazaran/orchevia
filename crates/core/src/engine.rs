@@ -68,7 +68,8 @@ pub const UPDATE_INSTALLING: &str =
     "Orchevia restarts in a moment; start this run after the restart.";
 
 /// Why a start was refused: another process took too long to start its run.
-pub const STARTS_BUSY: &str = "Orchevia is busy starting another run. Try again.";
+pub const STARTS_BUSY: &str =
+    "Orchevia is busy with another start or a copy of its data. Try again in a moment.";
 
 /// Registry of cancellation flags for in-flight runs. Its lock also admits
 /// new runs and continuations, so an update can stop admitting them and then

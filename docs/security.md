@@ -322,9 +322,12 @@ request or when you come back to it.
   files it can open those that a step named as a result.
 - **Run and approve** also sees the other files that changed in the folders of a
   run while it worked. Someone else may have changed them. It starts the workflows
-  that exist, with inputs that the browser chooses. An input that a step runs as a
-  command (such as `sh -c "{{input.testCommand}}"`) keeps its saved value, and a file
-  or folder has to be a visible one inside your home or workspace. An AI step still
+  that exist, with inputs that the browser chooses. An input that a command step uses
+  (such as `sh -c "{{input.testCommand}}"` or `make {{input.target}}`) keeps its saved
+  value, or takes a number or one of the choices that you gave the input. In a usual
+  `git` or `gh` command it can also be a plain name, such as a branch. A text that comes
+  after a shell script, which reads it as `$1`, can be anything. A file or folder has to
+  be a visible one inside your home or workspace. An AI step still
   reads what the browser wrote, with the permissions that its agent has, so give
   this level only to browsers you trust.
 - Browsers and grants from before 1.2.0 keep full control until you change it.
