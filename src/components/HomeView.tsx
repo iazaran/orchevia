@@ -8,7 +8,7 @@ import {
   templateDomain,
   type TemplateDomain,
 } from '../lib/template-domains';
-import { getBackend } from '../lib/backend';
+import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { runProgress, type RunProgress } from '../lib/run-report';
 import {
@@ -740,7 +740,7 @@ export function HomeView(): React.JSX.Element {
     void (async () => {
       try {
         const opened = await openRunInRuns(runId);
-        if (opened && notificationId !== undefined) {
+        if (opened && notificationId !== undefined && mayRun()) {
           await getBackend().markNotificationRead(notificationId);
           await useAppStore.getState().refreshNotifications();
         }
@@ -916,7 +916,9 @@ export function HomeView(): React.JSX.Element {
                   day: 'numeric',
                 })}
               </p>
-              <h2 id="home-goal-title">{greeting(today)}. What do you want done?</h2>
+              <h2 id="home-goal-title">
+                {greeting(today)}.{mayEdit() && ' What do you want done?'}
+              </h2>
             </div>
             <ul className="home-pulse" aria-label="Right now">
               {pulse.map((item) => (
@@ -927,73 +929,79 @@ export function HomeView(): React.JSX.Element {
               ))}
             </ul>
           </div>
-          <form
-            className="home-goal"
-            onSubmit={(event) => {
-              event.preventDefault();
-              draft(goal);
-            }}
-          >
-            <label className="sr-only" htmlFor="home-goal">
-              Describe what you want done
-            </label>
-            <textarea
-              id="home-goal"
-              ref={goalInput}
-              className="textarea"
-              rows={2}
-              value={goal}
-              placeholder="Review my branch for regressions and suggest tests, or describe any other goal…"
-              onChange={(e) => {
-                setGoal(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
+          {mayEdit() && (
+            <>
+              <form
+                className="home-goal"
+                onSubmit={(event) => {
+                  event.preventDefault();
                   draft(goal);
-                }
-              }}
-            />
-            <div className="home-goal-actions">
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={goal.trim() === ''}
-              >
-                <Icon name="sparkle" size={15} /> Draft a workflow
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setTemplateQuery('');
-                  setTemplateDomain('all');
-                  setView('templates');
                 }}
               >
-                Browse templates
-              </button>
-              <span className="field-hint home-shortcut">
-                Draft with your own AI CLI (Ctrl/⌘ + Enter). Review before running.
-              </span>
-            </div>
-          </form>
-          <div className="home-examples" role="group" aria-label="Example goals">
-            <span className="field-hint">Try an example or describe your own idea</span>
-            {EXAMPLE_GOALS.map(([label, example]) => (
-              <button
-                key={example}
-                type="button"
-                className="filter-chip"
-                onClick={() => {
-                  setGoal(example);
-                  goalInput.current?.focus();
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+                <label className="sr-only" htmlFor="home-goal">
+                  Describe what you want done
+                </label>
+                <textarea
+                  id="home-goal"
+                  ref={goalInput}
+                  className="textarea"
+                  rows={2}
+                  value={goal}
+                  placeholder="Review my branch for regressions and suggest tests, or describe any other goal…"
+                  onChange={(e) => {
+                    setGoal(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                      e.preventDefault();
+                      draft(goal);
+                    }
+                  }}
+                />
+                <div className="home-goal-actions">
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={goal.trim() === ''}
+                  >
+                    <Icon name="sparkle" size={15} /> Draft a workflow
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setTemplateQuery('');
+                      setTemplateDomain('all');
+                      setView('templates');
+                    }}
+                  >
+                    Browse templates
+                  </button>
+                  <span className="field-hint home-shortcut">
+                    Draft with your own AI CLI (Ctrl/⌘ + Enter). Review before running.
+                  </span>
+                </div>
+              </form>
+              <div className="home-examples" role="group" aria-label="Example goals">
+                <span className="field-hint">
+                  Try an example or describe your own idea
+                </span>
+                {EXAMPLE_GOALS.map(([label, example]) => (
+                  <button
+                    key={example}
+                    type="button"
+                    className="filter-chip"
+                    onClick={() => {
+                      setGoal(example);
+                      goalInput.current?.focus();
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </section>
 
         {runs.length > 0 && (
@@ -1088,11 +1096,14 @@ export function HomeView(): React.JSX.Element {
           </section>
         )}
 
-        <WhatsNew />
+        {mayEdit() && (
+          <>
+            <WhatsNew />
+            <ForYou onDraft={draft} />
+          </>
+        )}
 
-        <ForYou onDraft={draft} />
-
-        {setupLeft > 0 && (
+        {mayEdit() && setupLeft > 0 && (
           <section className="home-card home-setup" aria-labelledby="home-setup-title">
             <div className="home-card-head">
               <h2 id="home-setup-title" className="section-title">
@@ -1470,16 +1481,18 @@ export function HomeView(): React.JSX.Element {
                   All workflows ({workflows.length}) <Icon name="arrowRight" size={14} />
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => {
-                  setPendingIntent({ kind: 'new' });
-                  setView('workflows');
-                }}
-              >
-                <Icon name="plus" size={14} /> New
-              </button>
+              {mayEdit() && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setPendingIntent({ kind: 'new' });
+                    setView('workflows');
+                  }}
+                >
+                  <Icon name="plus" size={14} /> New
+                </button>
+              )}
             </div>
           </div>
           {recentWorkflows.length === 0 ? (
@@ -1546,16 +1559,18 @@ export function HomeView(): React.JSX.Element {
                         <Icon name="arrowRight" size={13} />
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="btn home-workflow-run"
-                      aria-label={`Run ${workflow.name}`}
-                      onClick={() => {
-                        openWorkflow(workflow.id, true);
-                      }}
-                    >
-                      <Icon name="play" size={14} /> Run
-                    </button>
+                    {mayRun() && (
+                      <button
+                        type="button"
+                        className="btn home-workflow-run"
+                        aria-label={`Run ${workflow.name}`}
+                        onClick={() => {
+                          openWorkflow(workflow.id, true);
+                        }}
+                      >
+                        <Icon name="play" size={14} /> Run
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -1563,39 +1578,41 @@ export function HomeView(): React.JSX.Element {
           )}
         </section>
 
-        <section aria-labelledby="home-kinds-title">
-          <h2 id="home-kinds-title" className="section-title">
-            Start from a kind of work
-          </h2>
-          <div className="home-kinds">
-            {TEMPLATE_DOMAINS.filter((d) => d.id !== 'start').map((domain) => {
-              const count = builtinTemplates.filter(
-                (t) => templateDomain(t.category) === domain.id,
-              ).length;
-              return (
-                <button
-                  key={domain.id}
-                  type="button"
-                  className={`home-kind kind-${domain.id}`}
-                  onClick={() => {
-                    setTemplateQuery('');
-                    setTemplateDomain(domain.id);
-                    setView('templates');
-                  }}
-                >
-                  <span className="home-kind-icon" aria-hidden="true">
-                    <Icon name={DOMAIN_ICON[domain.id]} size={20} />
-                  </span>
-                  <span className="home-kind-label">{domain.label}</span>
-                  <span className="home-kind-blurb">{domain.blurb}</span>
-                  <span className="home-kind-count">
-                    {String(count)} template{count === 1 ? '' : 's'} →
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        {mayEdit() && (
+          <section aria-labelledby="home-kinds-title">
+            <h2 id="home-kinds-title" className="section-title">
+              Start from a kind of work
+            </h2>
+            <div className="home-kinds">
+              {TEMPLATE_DOMAINS.filter((d) => d.id !== 'start').map((domain) => {
+                const count = builtinTemplates.filter(
+                  (t) => templateDomain(t.category) === domain.id,
+                ).length;
+                return (
+                  <button
+                    key={domain.id}
+                    type="button"
+                    className={`home-kind kind-${domain.id}`}
+                    onClick={() => {
+                      setTemplateQuery('');
+                      setTemplateDomain(domain.id);
+                      setView('templates');
+                    }}
+                  >
+                    <span className="home-kind-icon" aria-hidden="true">
+                      <Icon name={DOMAIN_ICON[domain.id]} size={20} />
+                    </span>
+                    <span className="home-kind-label">{domain.label}</span>
+                    <span className="home-kind-blurb">{domain.blurb}</span>
+                    <span className="home-kind-count">
+                      {String(count)} template{count === 1 ? '' : 's'} →
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
     </>
   );

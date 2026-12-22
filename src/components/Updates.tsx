@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { formatTime } from '../lib/time';
 import {
@@ -203,7 +203,7 @@ export function UpdatesSection(): React.JSX.Element {
           label="Check for updates automatically"
           onText="Automatic checks on"
           offText="Automatic checks off"
-          disabled={auto === null}
+          disabled={auto === null || !mayEdit()}
         />
       </div>
       <p className="field-hint" style={{ margin: '8px 0 0' }}>

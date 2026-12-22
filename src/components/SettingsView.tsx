@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useAppStore, type View } from '../store';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { useAppStore, viewAllowed, type View } from '../store';
+import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
   PERSONAL_SETTING,
@@ -115,7 +115,7 @@ export function SettingsHeader({
         <h1>Settings</h1>
       </div>
       <nav className="settings-tabs" aria-label="Settings sections">
-        {SETTINGS_SECTIONS.map((item) => (
+        {SETTINGS_SECTIONS.filter((item) => viewAllowed(item.id)).map((item) => (
           <button
             key={item.id}
             type="button"
@@ -251,14 +251,16 @@ export function GeneralSettings({
               Your CLIs and connected apps may send data to their providers.
             </p>
             <div className="settings-row">
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  setWizardOpen(true);
-                }}
-              >
-                Run setup again
-              </button>
+              {mayEdit() && (
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setWizardOpen(true);
+                  }}
+                >
+                  Run setup again
+                </button>
+              )}
               <button
                 className="btn"
                 onClick={() => {
@@ -298,14 +300,16 @@ export function GeneralSettings({
             <h2 id="settings-work-title" className="section-title">
               Your work
             </h2>
-            <button
-              className="btn"
-              onClick={() => {
-                setWizardOpen(true);
-              }}
-            >
-              {kinds.length > 0 ? 'Change' : 'Personalize'}
-            </button>
+            {mayEdit() && (
+              <button
+                className="btn"
+                onClick={() => {
+                  setWizardOpen(true);
+                }}
+              >
+                {kinds.length > 0 ? 'Change' : 'Personalize'}
+              </button>
+            )}
           </div>
           {profile === undefined ? (
             <WorkspaceLoader>Reading your profile…</WorkspaceLoader>

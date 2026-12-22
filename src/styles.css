@@ -9687,3 +9687,11 @@ textarea.textarea,
     min-width: 0;
   }
 }
+
+/* Settings that a paired browser may read but not change. */
+.edit-only {
+  display: contents;
+}
+.access-note {
+  margin: 12px 24px 0;
+}

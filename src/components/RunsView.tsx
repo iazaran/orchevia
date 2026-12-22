@@ -16,7 +16,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
 import { isMarkdown } from '../lib/markdown';
 import { formatTime } from '../lib/time';
@@ -1311,14 +1311,16 @@ export function RunsView(): React.JSX.Element {
         <h1>Runs</h1>
         <span className="topbar-sub">History of explicit workflow executions.</span>
         <div className="topbar-actions">
-          <button
-            className="btn btn-ghost danger-hover"
-            disabled={offline || runs.length === 0}
-            title="Delete every finished run (running or paused runs are kept)"
-            onClick={clearFinished}
-          >
-            Clear finished
-          </button>
+          {mayEdit() && (
+            <button
+              className="btn btn-ghost danger-hover"
+              disabled={offline || runs.length === 0}
+              title="Delete every finished run (running or paused runs are kept)"
+              onClick={clearFinished}
+            >
+              Clear finished
+            </button>
+          )}
           <button
             className="btn btn-ghost"
             title="Aggregated usage, your plans and estimated cost"
@@ -1445,21 +1447,23 @@ export function RunsView(): React.JSX.Element {
                     </span>
                   </span>
                 </button>
-                <CloseButton
-                  variant="card"
-                  label={`Delete run '${run.id}'`}
-                  title={
-                    offline
-                      ? 'Reconnect before deleting a run'
-                      : run.status === 'running' || run.status === 'paused'
-                        ? `Cannot delete while ${run.status} — cancel first`
-                        : `Delete run '${run.id}'`
-                  }
-                  disabled={
-                    offline || run.status === 'running' || run.status === 'paused'
-                  }
-                  onClose={() => removeRun(run.id)}
-                />
+                {mayEdit() && (
+                  <CloseButton
+                    variant="card"
+                    label={`Delete run '${run.id}'`}
+                    title={
+                      offline
+                        ? 'Reconnect before deleting a run'
+                        : run.status === 'running' || run.status === 'paused'
+                          ? `Cannot delete while ${run.status} — cancel first`
+                          : `Delete run '${run.id}'`
+                    }
+                    disabled={
+                      offline || run.status === 'running' || run.status === 'paused'
+                    }
+                    onClose={() => removeRun(run.id)}
+                  />
+                )}
               </div>
             ))}
             <RunSearchFooter search={search} />
@@ -1578,7 +1582,7 @@ export function RunsView(): React.JSX.Element {
                   )}
                 </header>
                 <div id="run-questions" tabIndex={-1}>
-                  {waitingQuestions.map((pending) => {
+                  {(mayRun() ? waitingQuestions : []).map((pending) => {
                     const step = nodesById.get(pending.nodeId);
                     return (
                       <QuestionsPanel
@@ -1605,19 +1609,20 @@ export function RunsView(): React.JSX.Element {
                   })}
                 </div>
                 <div id="run-actions" tabIndex={-1} className="run-actions">
-                  {(activeRun.status === 'running' || activeRun.status === 'paused') && (
-                    <button
-                      className="btn"
-                      disabled={
-                        pendingRuns.includes(`cancel:${activeRun.id}`) ||
-                        (activeRun.status === 'paused' &&
-                          pendingRuns.includes(`decision:${activeRun.id}`))
-                      }
-                      onClick={() => void cancel(activeRun.id)}
-                    >
-                      Cancel run
-                    </button>
-                  )}
+                  {mayRun() &&
+                    (activeRun.status === 'running' || activeRun.status === 'paused') && (
+                      <button
+                        className="btn"
+                        disabled={
+                          pendingRuns.includes(`cancel:${activeRun.id}`) ||
+                          (activeRun.status === 'paused' &&
+                            pendingRuns.includes(`decision:${activeRun.id}`))
+                        }
+                        onClick={() => void cancel(activeRun.id)}
+                      >
+                        Cancel run
+                      </button>
+                    )}
                   <button
                     className="btn btn-ghost"
                     onClick={() => {
@@ -1628,29 +1633,34 @@ export function RunsView(): React.JSX.Element {
                   >
                     Show on canvas
                   </button>
-                  {activeRun.status === 'failed' && (
+                  {mayRun() && activeRun.status === 'failed' && (
                     <button className="btn" onClick={() => setRecoveryId(activeRun.id)}>
                       Recover failed run
                     </button>
                   )}
-                  <RememberRunButton
-                    run={activeRun}
-                    onMessage={(text, variant) => {
-                      setMessage(text, variant);
-                    }}
-                  />
-                  {activeRun.status === 'paused' && activeRun.execution?.spendPause && (
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => {
-                        const pause = activeRun.execution?.spendPause;
-                        if (pause) setSpendDecision({ runId: activeRun.id, pause });
+                  {mayEdit() && (
+                    <RememberRunButton
+                      run={activeRun}
+                      onMessage={(text, variant) => {
+                        setMessage(text, variant);
                       }}
-                    >
-                      Review spend pause
-                    </button>
+                    />
                   )}
-                  {activeRun.status === 'paused' &&
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
+                    activeRun.execution?.spendPause && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const pause = activeRun.execution?.spendPause;
+                          if (pause) setSpendDecision({ runId: activeRun.id, pause });
+                        }}
+                      >
+                        Review spend pause
+                      </button>
+                    )}
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
                     activeRun.execution?.feedback?.pause && (
                       <button
                         className="btn btn-primary"
@@ -1659,18 +1669,20 @@ export function RunsView(): React.JSX.Element {
                         Review feedback pause
                       </button>
                     )}
-                  {activeRun.status === 'paused' && activeRun.execution?.usagePause && (
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => {
-                        const pause = activeRun.execution?.usagePause;
-                        if (pause) setUsageDecision({ runId: activeRun.id, pause });
-                      }}
-                    >
-                      Review usage pause
-                    </button>
-                  )}
-                  {activeRun.status === 'paused' && questionsPaused && (
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
+                    activeRun.execution?.usagePause && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const pause = activeRun.execution?.usagePause;
+                          if (pause) setUsageDecision({ runId: activeRun.id, pause });
+                        }}
+                      >
+                        Review usage pause
+                      </button>
+                    )}
+                  {mayRun() && activeRun.status === 'paused' && questionsPaused && (
                     <button
                       className="btn btn-primary"
                       disabled={waitingQuestions.length === 0}
@@ -1687,7 +1699,8 @@ export function RunsView(): React.JSX.Element {
                       Answer questions
                     </button>
                   )}
-                  {activeRun.status === 'paused' &&
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
                     activeRun.execution?.spendPause === undefined &&
                     activeRun.execution?.usagePause === undefined &&
                     activeRun.execution?.feedback?.pause === undefined &&
@@ -1716,7 +1729,8 @@ export function RunsView(): React.JSX.Element {
                       </>
                     )}
                 </div>
-                {activeRun.status === 'paused' &&
+                {mayRun() &&
+                  activeRun.status === 'paused' &&
                   activeRun.execution?.spendPause === undefined &&
                   activeRun.execution?.usagePause === undefined &&
                   activeRun.execution?.feedback?.pause === undefined &&
@@ -1969,6 +1983,7 @@ export function RunsView(): React.JSX.Element {
                         ? recordedCommand
                         : null;
                     const playbook =
+                      mayEdit() &&
                       activeRun.status === 'succeeded' &&
                       node?.type === 'command' &&
                       suggestedField !== null &&
@@ -2065,6 +2080,7 @@ export function RunsView(): React.JSX.Element {
                     // run is live, and listed on the result it was written on.
                     const latestForStep = lastWorkingResult.get(r.nodeId) === r.id;
                     const canFeedback =
+                      mayRun() &&
                       (activeRun.status === 'running' || activeRun.status === 'paused') &&
                       latestForStep &&
                       !isBookkeeping(r) &&

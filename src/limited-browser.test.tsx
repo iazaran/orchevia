@@ -1,0 +1,229 @@
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from './App';
+import { levelAllows, type AccessLevel } from './lib/access';
+import {
+  __setMockBackendForTests,
+  getBackend,
+  usePairedComputer as pairWith,
+  type PairedBrowser,
+} from './lib/backend';
+import commands from './lib/paired-commands.json';
+import { createEmptyWorkflow } from './lib/workflow';
+import { useAppStore, viewAllowed, type View } from './store';
+
+const kinds = commands as Record<string, string>;
+const PAGES: View[] = [
+  'home',
+  'workflows',
+  'runs',
+  'automations',
+  'inbox',
+  'settings',
+  'usage',
+];
+const START = /^(▶ Run|Run(?! time)|Dry run|Cancel run|Approve|Reject|Mark)\b/;
+const CHANGE =
+  /^(\+|New|Create|Save|Edit|Delete|Remove|Import|Generate|Refine|Remember|Clear finished|Personalize|Run setup|Draft|Browse templates|Set budget|Restore|Undo|Redo|Quit)\b/;
+
+/** A paired browser of the web app; its level changes between tests. */
+const browser: PairedBrowser = {
+  email: 'me@example.com',
+  device: 'Office PC',
+  scope: 'a',
+  invoke: () => Promise.reject(new Error('The mock backend answers instead.')),
+  devices: () => undefined,
+  recover: () => Promise.resolve(),
+  dismiss: () => Promise.resolve(),
+  status: () => 'Connected',
+  subscribe: () => () => undefined,
+};
+
+/** Calls that the computer would refuse at the level under test. */
+let refused: string[] = [];
+
+/** The mock backend, with a note of every call this browser may not make. */
+function watch(level: AccessLevel): void {
+  const backend = getBackend();
+  for (
+    let proto = Object.getPrototypeOf(backend) as object;
+    proto !== Object.prototype;
+    proto = Object.getPrototypeOf(proto) as object
+  )
+    for (const name of Object.getOwnPropertyNames(proto)) {
+      const command = name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+      if (kinds[command] === undefined || levelAllows(level, command)) continue;
+      const target = backend as unknown as Record<
+        string,
+        (...args: unknown[]) => unknown
+      >;
+      const real = target[name]?.bind(backend);
+      if (real === undefined) continue;
+      target[name] = (...args) => {
+        refused.push(command);
+        return real(...args);
+      };
+    }
+}
+
+function actions(): string[] {
+  return screen
+    .queryAllByRole('button')
+    .filter((button) => !(button as HTMLButtonElement).matches(':disabled'))
+    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+}
+
+beforeEach(async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  browser.level = 'full';
+  refused = [];
+  pairWith(browser);
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Nightly checks');
+  const [start, end] = workflow.nodes;
+  if (start === undefined || end === undefined) throw new Error('No steps');
+  workflow.nodes.push({
+    id: 'ok',
+    type: 'approval',
+    label: 'Release?',
+    position: { x: 0, y: 100 },
+    config: { prompt: 'Release it?' },
+  });
+  workflow.edges = [
+    { id: 'a', source: start.id, target: 'ok' },
+    { id: 'b', source: 'ok', target: end.id },
+  ];
+  await backend.saveWorkflow(workflow);
+  // One run that waits for a decision, and one that was cancelled.
+  const { runId: done } = await backend.runWorkflow(workflow.id);
+  await vi.waitFor(async () => {
+    expect((await backend.getRun(done))?.status).toBe('paused');
+  });
+  await backend.cancelRun(done);
+  const { runId: waiting } = await backend.runWorkflow(workflow.id);
+  await vi.waitFor(async () => {
+    expect((await backend.getRun(waiting))?.status).toBe('paused');
+  });
+  await backend.saveSchedule({
+    id: 'night',
+    name: 'Every night',
+    workflowId: workflow.id,
+    kind: { kind: 'daily', hour: 2, minute: 0 },
+    enabled: true,
+    trusted: false,
+    missedPolicy: 'skip',
+    timezone: 'UTC',
+  });
+  await backend.saveWatcher({
+    id: 'prs',
+    name: 'Pull requests',
+    workflowId: workflow.id,
+    kind: 'reviewRequested',
+    repoDir: '/home/me/project',
+    enabled: false,
+    checkIntervalSecs: 900,
+  });
+  useAppStore.setState({ view: 'home', uiNotices: [], activeWorkflowId: null });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level) => {
+  it('sees every page it may use, without actions it may not take', async () => {
+    browser.level = level;
+    watch(level);
+    render(<App />);
+    const menu = await screen.findByRole('navigation', { name: 'Primary' });
+    expect(within(menu).queryByRole('button', { name: 'Templates' })).toBeNull();
+    // The setup wizard is for the computer.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    for (const view of PAGES) {
+      act(() => {
+        useAppStore.getState().setView(view);
+      });
+      await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
+      if (view === 'workflows') {
+        const id = useAppStore.getState().workflows[0]?.id ?? '';
+        act(() => {
+          useAppStore.getState().selectWorkflow(id);
+          useAppStore.getState().selectNode('ok');
+        });
+        // The settings of a step are there to read.
+        expect(
+          await screen.findByLabelText('Label', {}, { timeout: 10_000 }),
+        ).toBeDisabled();
+      }
+      if (view === 'runs') {
+        await act(() =>
+          useAppStore.getState().selectRun(useAppStore.getState().runs[0]?.id ?? ''),
+        );
+        const approve = screen.queryByRole('button', { name: 'Approve & continue' });
+        if (level === 'view') expect(approve).toBeNull();
+        else expect(approve).toBeEnabled();
+      }
+      const offered = actions();
+      expect(offered.length, view).toBeGreaterThan(5);
+      expect(
+        offered.filter((name) => CHANGE.test(name)),
+        view,
+      ).toEqual([]);
+      if (level === 'view')
+        expect(
+          offered.filter((name) => START.test(name)),
+          view,
+        ).toEqual([]);
+      for (const control of screen.queryAllByRole('switch'))
+        expect(control, view).toBeDisabled();
+    }
+    expect(refused).toEqual([]);
+  }, 30_000);
+
+  it('is told why when a shortcut leads to a page it may not use', async () => {
+    browser.level = level;
+    render(<App />);
+    expect(viewAllowed('templates')).toBe(false);
+    act(() => {
+      useAppStore.getState().setView('templates');
+    });
+    expect(useAppStore.getState().view).toBe('home');
+    expect(
+      await screen.findByText(/access of this browser does not include this/),
+    ).toBeVisible();
+  });
+});
+
+it('shows a run-and-approve browser how to run a workflow, but not how to change it', async () => {
+  browser.level = 'operate';
+  watch('operate');
+  const user = userEvent.setup();
+  render(<App />);
+  act(() => {
+    useAppStore.getState().setView('workflows');
+  });
+  expect(await screen.findByRole('button', { name: '▶ Run' })).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent.trim())).toEqual([
+    'Run options…',
+    'History',
+  ]);
+});
+
+it('keeps every action for a browser with full control', async () => {
+  render(<App />);
+  act(() => {
+    useAppStore.getState().setView('automations');
+  });
+  expect(await screen.findByRole('button', { name: '+ New schedule' })).toBeEnabled();
+  expect(screen.queryByText(/Give it more access on the computer/)).toBeNull();
+});

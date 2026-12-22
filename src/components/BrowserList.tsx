@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  accessLabel,
   ACCESS_LEVELS,
   activityLabel,
   groupedCode,
@@ -360,11 +359,4 @@ export function BrowserList({
       </div>
     </>
   );
-}
-
-/** What a paired browser sees about its own access. */
-export function levelNote(level: AccessLevel): string {
-  return level === 'view'
-    ? `${accessLabel(level)}: this browser can look at everything here, but not start or change anything.`
-    : `${accessLabel(level)}: this browser can start, cancel and approve runs, but not change workflows or settings.`;
 }

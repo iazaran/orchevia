@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getBackend } from '../lib/backend';
+import { getBackend, mayEdit } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { assistanceChanges } from '../lib/generation';
 import { formatRelative, formatTime } from '../lib/time';
@@ -79,28 +79,30 @@ function VersionDetail({
           which version to keep first.
         </p>
       )}
-      <div className="history-actions">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={same || conflict || copying}
-          onClick={onRestore}
-        >
-          Restore
-        </button>
-        <button
-          type="button"
-          className="btn"
-          disabled={copying}
-          title="Keep this version as a separate workflow"
-          onClick={() => {
-            setCopying(true);
-            void onCopy().finally(() => setCopying(false));
-          }}
-        >
-          {copying ? 'Saving…' : 'Save as copy'}
-        </button>
-      </div>
+      {mayEdit() && (
+        <div className="history-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={same || conflict || copying}
+            onClick={onRestore}
+          >
+            Restore
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={copying}
+            title="Keep this version as a separate workflow"
+            onClick={() => {
+              setCopying(true);
+              void onCopy().finally(() => setCopying(false));
+            }}
+          >
+            {copying ? 'Saving…' : 'Save as copy'}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

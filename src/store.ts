@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { copyName, newId } from './lib/workflow';
 import { commandEdits } from './lib/memory';
 import { create } from 'zustand';
-import { getBackend, pairedBrowser } from './lib/backend';
+import { getBackend, mayEdit, mayRun, pairedBrowser } from './lib/backend';
 import {
   PERMISSION_DEFAULT_SETTING,
   readPermissionDefault,
@@ -397,11 +397,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {
+    const { kind } = pendingIntent ?? {};
+    if (kind === 'run' ? !mayRun() : kind !== undefined && !mayEdit()) {
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
     set({ pendingIntent });
   },
   wizardOpen: false,
   setWizardOpen: (wizardOpen) => {
-    set({ wizardOpen });
+    set({ wizardOpen: wizardOpen && mayEdit() });
   },
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => {
@@ -470,6 +475,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   setView: (view) => {
+    if (!viewAllowed(view)) {
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
     navigationSequence++;
     // A search the palette filled in lasts for that visit to Templates.
     set(
@@ -1182,8 +1191,26 @@ export function selectActiveWorkflow(state: AppState): StoredWorkflow | null {
   return state.workflows.find((w) => w.id === state.activeWorkflowId) ?? null;
 }
 
+const NOT_INCLUDED =
+  'The access of this browser does not include this. Change it on the computer, in Connected devices.';
+/** Pages that show something without changing it. */
+const SHOWN: readonly View[] = [
+  'home',
+  'workflows',
+  'runs',
+  'automations',
+  'inbox',
+  'settings',
+  'usage',
+];
+/** Whether this window offers a page. A paired browser may have less access. */
+export function viewAllowed(view: View): boolean {
+  return mayEdit() || SHOWN.includes(view);
+}
+
 /** The open workflow, unless a run is shown or it is being deleted. */
 function editableWorkflow(id: string): StoredWorkflow | undefined {
+  if (!mayEdit()) return undefined;
   const { overlayRunId, activeWorkflowId, workflows } = useAppStore.getState();
   if (overlayRunId !== null || id !== activeWorkflowId || deletingWorkflows.has(id))
     return undefined;

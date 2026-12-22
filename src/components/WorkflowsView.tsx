@@ -33,7 +33,8 @@ import type { McpServerConfig } from '../lib/integrations';
 import { StepAppPicker } from './StepAppPicker';
 import { OpenFromProject, SaveToProject } from './ProjectFiles';
 import type { Imported } from './importWorkflow';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
+import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
 import {
   DRAFTER_STORAGE_KEY,
@@ -230,6 +231,12 @@ function DraftStepChoice({
       onChange={(value) => choose(node.id, value)}
     />
   );
+}
+
+/** Whether the access of this window includes an entry of the workflow menu. */
+function allowedAction({ id }: MenuItem): boolean {
+  if (mayEdit() || id === 'history') return true;
+  return mayRun() && (id === 'dry' || id === 'run-options');
 }
 
 export function WorkflowsView(): React.JSX.Element {
@@ -1740,7 +1747,8 @@ export function WorkflowsView(): React.JSX.Element {
       setRunMessage(errorMessage(err), 'error');
     }
   };
-  const editing = active !== null && overlayRunId === null && version === null;
+  const editing =
+    active !== null && overlayRunId === null && version === null && mayEdit();
   const canUndo = editing && (undoSteps?.past.length ?? 0) > 0;
   const canRedo = editing && (undoSteps?.future.length ?? 0) > 0;
   const mac = /mac/i.test(navigator.platform);
@@ -1831,7 +1839,7 @@ export function WorkflowsView(): React.JSX.Element {
           disabled={overlayRunId !== null || version !== null}
         >
           <div className="btn-group" role="group" aria-label="Create">
-            {!compact && (
+            {!compact && mayEdit() && (
               <button className="btn" onClick={createWorkflow}>
                 + New
               </button>
@@ -1873,7 +1881,7 @@ export function WorkflowsView(): React.JSX.Element {
                   Retry save
                 </button>
               )}
-            {!compact && (
+            {!compact && mayEdit() && (
               <button
                 className="btn"
                 title="Draft a workflow from a goal using your own local AI CLI"
@@ -1883,7 +1891,7 @@ export function WorkflowsView(): React.JSX.Element {
               </button>
             )}
           </div>
-          {!compact && (
+          {!compact && mayEdit() && (
             <div className="btn-group" role="group" aria-label="Edit">
               <button
                 className="btn btn-icon"
@@ -1913,35 +1921,38 @@ export function WorkflowsView(): React.JSX.Element {
               </button>
             </div>
           )}
-          <div className="btn-group" role="group" aria-label="Run">
-            {!compact && (
+          {mayRun() && (
+            <div className="btn-group" role="group" aria-label="Run">
+              {!compact && (
+                <button
+                  className="btn"
+                  disabled={active === null || starting}
+                  onClick={() => openStartForm('dry')}
+                >
+                  Dry run
+                </button>
+              )}
               <button
-                className="btn"
+                className="btn btn-primary"
+                onClick={() => {
+                  if (active && !active.definition.inputs?.length) {
+                    void startFromDialog({}, {}).catch((error: unknown) => {
+                      useAppStore
+                        .getState()
+                        .pushUiNotice({ content: errorMessage(error), variant: 'error' });
+                    });
+                  } else openStartForm('live');
+                }}
                 disabled={active === null || starting}
-                onClick={() => openStartForm('dry')}
               >
-                Dry run
+                {starting ? 'Starting…' : '▶ Run'}
               </button>
-            )}
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                if (active && !active.definition.inputs?.length) {
-                  void startFromDialog({}, {}).catch((error: unknown) => {
-                    useAppStore
-                      .getState()
-                      .pushUiNotice({ content: errorMessage(error), variant: 'error' });
-                  });
-                } else openStartForm('live');
-              }}
-              disabled={active === null || starting}
-            >
-              {starting ? 'Starting…' : '▶ Run'}
-            </button>
-          </div>
+            </div>
+          )}
           <MenuButton
             label="More workflow actions"
             className="btn btn-ghost btn-icon"
+            allowed={allowedAction}
             items={[
               ...compactActions,
               {
@@ -2918,7 +2929,12 @@ export function WorkflowsView(): React.JSX.Element {
             {...canvasProps}
           />
         ) : active !== null ? (
-          <WorkflowCanvas key={active.id} workflow={active.definition} {...canvasProps} />
+          <WorkflowCanvas
+            key={active.id}
+            workflow={active.definition}
+            readOnly={!mayEdit()}
+            {...canvasProps}
+          />
         ) : (
           <div className="canvas-wrap">
             <div className="empty-state">
@@ -2983,7 +2999,9 @@ export function WorkflowsView(): React.JSX.Element {
             }}
           />
         ) : (
-          <NodeInspector />
+          <EditOnly>
+            <NodeInspector />
+          </EditOnly>
         )}
       </div>
       {jsonModal && active !== null && (

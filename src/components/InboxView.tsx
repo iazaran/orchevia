@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Notice } from './Notice';
 import { errorMessage } from '../lib/errors';
-import { getBackend } from '../lib/backend';
+import { getBackend, mayRun } from '../lib/backend';
 import { formatRelative, formatTime } from '../lib/time';
 import { useAppStore } from '../store';
 
@@ -32,7 +32,7 @@ export function InboxView(): React.JSX.Element {
       try {
         // Mark read only after successful committed navigation; a late or
         // failed request leaves the notification unread.
-        if (await openRunInRuns(runId)) {
+        if ((await openRunInRuns(runId)) && mayRun()) {
           await getBackend().markNotificationRead(notificationId);
           await refreshNotifications();
         }
@@ -93,13 +93,15 @@ export function InboxView(): React.JSX.Element {
           <button className="btn" onClick={() => setShowRead(!showRead)}>
             {showRead ? 'Show unread' : 'Show read history'}
           </button>
-          <button
-            className="btn"
-            disabled={markingAll || unread === 0}
-            onClick={markAllRead}
-          >
-            {markingAll ? 'Marking…' : 'Mark all read'}
-          </button>
+          {mayRun() && (
+            <button
+              className="btn"
+              disabled={markingAll || unread === 0}
+              onClick={markAllRead}
+            >
+              {markingAll ? 'Marking…' : 'Mark all read'}
+            </button>
+          )}
           <button
             className="btn btn-ghost"
             onClick={() => {
@@ -167,7 +169,7 @@ export function InboxView(): React.JSX.Element {
                       {busy ? 'Opening…' : 'Open run'}
                     </button>
                   )}
-                  {!n.read && (
+                  {!n.read && mayRun() && (
                     <button
                       className="btn btn-ghost"
                       disabled={busy}

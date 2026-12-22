@@ -2,7 +2,8 @@ import { useId, useMemo, useState } from 'react';
 import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
 import { errorMessage } from '../lib/errors';
-import { useAppStore, type View } from '../store';
+import { mayEdit, mayRun } from '../lib/backend';
+import { useAppStore, viewAllowed, type View } from '../store';
 import { Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 
@@ -82,8 +83,8 @@ export function CommandPalette({
       store().setView(view);
     };
     const names = new Map(workflows.map((w) => [w.id, w.name]));
-    return [
-      ...PALETTE_VIEWS.map((view) => ({
+    const all: (PaletteCommand | false)[] = [
+      ...PALETTE_VIEWS.filter((view) => viewAllowed(view.id)).map((view) => ({
         id: `view-${view.id}`,
         label: view.label,
         group: 'Go to',
@@ -93,7 +94,7 @@ export function CommandPalette({
           go(view.id);
         },
       })),
-      {
+      mayEdit() && {
         id: 'action-new',
         label: 'New workflow',
         group: 'Action',
@@ -114,7 +115,7 @@ export function CommandPalette({
           store().setShortcutsOpen(true);
         },
       },
-      {
+      mayEdit() && {
         id: 'action-wizard',
         label: 'Open setup (your work, your AI)',
         group: 'Action',
@@ -134,7 +135,7 @@ export function CommandPalette({
             go('workflows');
           },
         },
-        {
+        mayRun() && {
           id: `run-${workflow.id}`,
           label: `Run ${workflow.name}`,
           group: 'Workflow',
@@ -147,7 +148,7 @@ export function CommandPalette({
           },
         },
       ]),
-      ...[...builtinTemplates, ...userTemplates].map((template) => ({
+      ...(mayEdit() ? [...builtinTemplates, ...userTemplates] : []).map((template) => ({
         id: `template-${template.id}`,
         label: template.name,
         group: 'Template',
@@ -180,6 +181,7 @@ export function CommandPalette({
           },
         })),
     ];
+    return all.filter((command) => command !== false);
   }, [
     workflows,
     runs,
@@ -196,7 +198,7 @@ export function CommandPalette({
     // With nothing typed, show places and actions, not every workflow twice.
     const shown = trimmed === '' ? found.filter((c) => c.group !== 'Template') : found;
     const draft: PaletteCommand[] =
-      trimmed.length >= 8
+      trimmed.length >= 8 && mayEdit()
         ? [
             {
               id: 'action-draft',
