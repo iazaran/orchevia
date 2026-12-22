@@ -5,6 +5,7 @@ import {
   type StoredRun,
   type Workflow,
 } from '../lib/workflow';
+import { heldBy } from '../lib/nested';
 import { reportedSpend, timelineEntries } from '../lib/run-controls';
 import { CLI_COST_EXPLANATION, formatDurationMs } from '../lib/usage';
 import { stepLabel, stepStatusText, timelineBarStatus } from '../lib/run-report';
@@ -47,7 +48,7 @@ export function RunTimeline({
   for (const entry of entries) latest.set(entry.nodeId, entry.id);
   const active: string[] = [];
   for (const entry of entries) {
-    if (live && entry.status === 'running')
+    if (live && entry.status === 'running' && heldBy(run) === null)
       active.push(stepLabel(entry.nodeId, nodes.get(entry.nodeId)?.label));
   }
   const waiting =
@@ -136,7 +137,13 @@ export function RunTimeline({
             <a href="#run-questions">Answer questions</a>
           )}
           {run.status === 'paused' && !run.execution?.questionsPause && (
-            <a href="#run-actions">{waiting ? 'Review pause' : 'Review approval'}</a>
+            <a href="#run-actions">
+              {heldBy(run) !== null
+                ? 'A run it started waits for you'
+                : waiting
+                  ? 'Review pause'
+                  : 'Review approval'}
+            </a>
           )}
           {active.length > 0 && (
             <span>
@@ -162,6 +169,11 @@ export function RunTimeline({
           </p>
         </details>
       ) : null}
+      {workflow.nodes.some((node) => node.type === 'workflow') && (
+        <p className="field-hint">
+          Runs started by a step show their own AI attempts and cost.
+        </p>
+      )}
       {entries.length === 0 ? (
         <p className="field-hint">No step timing yet.</p>
       ) : (

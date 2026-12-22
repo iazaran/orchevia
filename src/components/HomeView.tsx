@@ -10,6 +10,7 @@ import {
 } from '../lib/template-domains';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { heldBy, isNestedRun } from '../lib/nested';
 import { runProgress, type RunProgress } from '../lib/run-report';
 import {
   activityByDay,
@@ -616,7 +617,8 @@ export function HomeView(): React.JSX.Element {
     if (!runsCurrent) return runs.filter((run) => !unfinished(run));
     return mergeActiveRuns(runs, activeRuns);
   }, [runs, activeRuns, runsCurrent]);
-  const running = current.filter((r) => r.status === 'running');
+  // A run counts once, with the runs its steps start.
+  const running = current.filter((r) => r.status === 'running' && !isNestedRun(r));
   const live = running.length > 0;
   // The app refreshes runs every 5 s; this clock decides "today" and "the
   // last 7 days", and ticks every second while something runs so its elapsed
@@ -653,7 +655,7 @@ export function HomeView(): React.JSX.Element {
   }, [workflows]);
   const liveRuns = running.slice(0, LIVE_LIMIT);
   const progress = useLiveProgress(liveRuns.map((r) => r.id));
-  const waiting = current.filter((r) => r.status === 'paused');
+  const waiting = current.filter((r) => r.status === 'paused' && heldBy(r) === null);
   const attention = attentionItems(
     current,
     runsCurrent ? notifications : notifications.filter((n) => !n.runId),

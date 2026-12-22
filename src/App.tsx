@@ -24,6 +24,7 @@ import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
+import { isNestedRun } from './lib/nested';
 import { errorMessage } from './lib/errors';
 import { readLocal, writeLocal } from './lib/storage';
 import { getBackend, pairedBrowser } from './lib/backend';
@@ -53,7 +54,11 @@ export function App(): React.JSX.Element {
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
   const running = useMemo(
-    () => mergeActiveRuns(runs, activeRuns).filter((run) => run.status === 'running'),
+    () =>
+      mergeActiveRuns(runs, activeRuns).filter(
+        // A run counts once, with the runs its steps start.
+        (run) => run.status === 'running' && !isNestedRun(run),
+      ),
     [runs, activeRuns],
   );
   const runsCurrent = useAppStore((s) => s.runsCurrent);

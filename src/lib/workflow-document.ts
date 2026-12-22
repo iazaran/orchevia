@@ -127,10 +127,8 @@ function configShape(value: unknown, raw = false): void {
     'onItemFailure',
   ])
     stringField(config, key);
-  if (
-    config.onItemFailure !== undefined &&
-    !['stop', 'continue'].includes(String(config.onItemFailure))
-  )
+  const failure = config.onItemFailure;
+  if (failure !== undefined && failure !== 'stop' && failure !== 'continue')
     throw new Error("Invalid onItemFailure: expected 'stop' or 'continue'.");
   stringsField(config, 'args');
   stringsField(config, 'inputRefs');

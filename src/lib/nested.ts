@@ -81,6 +81,15 @@ export function isNestedRun(run: StoredRun): boolean {
   return run.execution?.nested !== undefined;
 }
 
+/**
+ * The run below that holds this one, when the person has nothing to decide
+ * here: its approval or question is answered in that run.
+ */
+export function heldBy(run: StoredRun): string | null {
+  if (run.status !== 'paused' || run.execution?.questionsPause !== undefined) return null;
+  return run.execution?.childPause?.runId ?? null;
+}
+
 /** The steps of a workflow that run another one, with its id (may be blank). */
 export function nestedSteps(workflow: Workflow): { node: WorkflowNode; id: string }[] {
   return workflow.nodes
@@ -328,6 +337,12 @@ export function listItems(source: string): { items: string[] } | { error: string
       error: `The list has ${String(items.length)} items. A step goes through at most ${String(MAX_NESTED_ITEMS)}.`,
     };
   return { items };
+}
+
+/** What a step says, as people read it. Later steps get the recorded output. */
+export function readableOutput(row: StoredNodeResult): string {
+  const progress = nestedProgress(row);
+  return (progress && listReport(progress, row.stdout)) ?? row.stdout;
 }
 
 /** A list result as people read it: one part for each item. */

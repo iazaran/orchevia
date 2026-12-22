@@ -33,6 +33,7 @@ import type { McpServerConfig } from '../lib/integrations';
 import { StepAppPicker } from './StepAppPicker';
 import { getBackend } from '../lib/backend';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
+import { NESTED_CODES, workflowsUsing } from '../lib/nested';
 import {
   DRAFTER_STORAGE_KEY,
   applyAssistancePreview,
@@ -218,7 +219,8 @@ function DraftStepChoice({
       </div>
     );
   }
-  if (node.type !== 'ticket' && node.type !== 'mcp') return null;
+  if (node.type === 'workflow' && node.config.workflowId !== undefined) return null;
+  if (!['ticket', 'mcp', 'workflow'].includes(node.type)) return null;
   return (
     <StepAppPicker
       node={node}
@@ -228,6 +230,17 @@ function DraftStepChoice({
       onChange={(value) => choose(node.id, value)}
     />
   );
+}
+
+/** What deleting a workflow does to others with a step that runs it. */
+function usedBy(id: string, workflows: StoredWorkflow[]): string {
+  const names = workflowsUsing(id, workflows).map((name) => `'${name}'`);
+  if (names.length === 0) return '';
+  const shown = names.slice(0, 3).join(', ');
+  const more = names.length > 3 ? ` and ${String(names.length - 3)} more` : '';
+  return names.length === 1
+    ? ` A step of ${shown} runs it: that workflow cannot run until you choose another one there.`
+    : ` Steps of ${shown}${more} run it: those workflows cannot run until you choose another one there.`;
 }
 
 export function WorkflowsView(): React.JSX.Element {
@@ -929,7 +942,7 @@ export function WorkflowsView(): React.JSX.Element {
         automations > 0
           ? `, and the ${String(automations)} schedule${automations === 1 ? '' : 's'} or watcher${automations === 1 ? '' : 's'} that run${automations === 1 ? 's' : ''} it`
           : ''
-      }. Cancel running or paused runs first.`,
+      }.${usedBy(id, workflows)} Cancel running or paused runs first.`,
       confirmLabel: 'Delete',
       danger: true,
     }).then((ok) => {
@@ -1360,7 +1373,9 @@ export function WorkflowsView(): React.JSX.Element {
           issues
             .filter(
               (i) =>
-                i.severity === 'error' && SETUP_ISSUE_CODES.includes(i.code) === setup,
+                i.severity === 'error' &&
+                // What only the workflows it runs can tell is finished later.
+                [...SETUP_ISSUE_CODES, ...NESTED_CODES].includes(i.code) === setup,
             )
             .map((i) => i.message),
         ),
@@ -1486,7 +1501,7 @@ export function WorkflowsView(): React.JSX.Element {
   );
   const needsReview = (node: WorkflowNode): boolean => {
     const old = priorSteps.get(node.id);
-    if (!old) return ['agent', 'ticket', 'mcp'].includes(node.type);
+    if (!old) return ['agent', 'ticket', 'mcp', 'workflow'].includes(node.type);
     return (
       node.type === 'agent' &&
       (node.config.agentProfileId !== old.config.agentProfileId ||

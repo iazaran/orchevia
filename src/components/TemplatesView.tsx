@@ -93,6 +93,7 @@ export function TemplatesView(): React.JSX.Element {
   const query = useAppStore((s) => s.templateQuery);
   const setQuery = useAppStore((s) => s.setTemplateQuery);
   const userTemplates = useAppStore((s) => s.userTemplates);
+  const workflows = useAppStore((s) => s.workflows);
   const refreshLibrary = useAppStore((s) => s.refreshLibrary);
   const refreshWorkflows = useAppStore((s) => s.refreshWorkflows);
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
@@ -179,7 +180,8 @@ export function TemplatesView(): React.JSX.Element {
     useTarget?.template.workflow.nodes.filter(
       (n) =>
         ((n.type === 'mcp' || n.type === 'ticket') && n.config.mcpServerId) ||
-        (n.type === 'agent' && n.config.agentProfileId),
+        (n.type === 'agent' && n.config.agentProfileId) ||
+        n.type === 'workflow',
     ) ?? [];
   const enabledApps = mcpServers.filter((s) => s.enabled);
   const recheckingSelection =
@@ -826,18 +828,24 @@ export function TemplatesView(): React.JSX.Element {
               )}
               {savedSteps.length > 0 && (
                 <div className="field">
-                  <span className="field-label">Saved connections and helpers</span>
+                  <span className="field-label">
+                    Saved connections, helpers and workflows
+                  </span>
                   <ul className="preview-checklist">
                     {savedSteps.map((node) => {
                       const target =
                         node.type === 'agent'
                           ? profiles.find((p) => p.id === node.config.agentProfileId)
-                          : enabledApps.find((s) => s.id === node.config.mcpServerId);
+                          : node.type === 'workflow'
+                            ? workflows.find((w) => w.id === node.config.workflowId)
+                            : enabledApps.find((s) => s.id === node.config.mcpServerId);
                       return (
                         <li key={node.id}>
                           {node.label ?? node.id} ·{' '}
                           {target?.name ??
-                            'Unavailable. Choose a replacement on the canvas.'}
+                            (node.type === 'workflow'
+                              ? 'Choose the workflow it runs on the canvas.'
+                              : 'Unavailable. Choose a replacement on the canvas.')}
                         </li>
                       );
                     })}

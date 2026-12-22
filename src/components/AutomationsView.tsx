@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import './Automations.css';
 import { isMotif, type Workflow } from '../lib/workflow';
 import { WorkflowInputFields } from './WorkflowInputFields';
@@ -29,6 +29,7 @@ import {
   type Watcher,
   type WeekdayDto,
 } from '../lib/scheduler';
+import { nestedSteps } from '../lib/nested';
 import { validTimezone, weekDays } from '../lib/schedule-times';
 import { formatTime } from '../lib/time';
 import { timeZoneLabel } from '../lib/time-zones';
@@ -988,6 +989,71 @@ function withOverrides<T extends Schedule | Watcher>(
   return saved;
 }
 
+/** What a workflow with steps that run others may do, for the person to approve
+ * by saving. Those workflows change in their own editor; the automation stops
+ * when one of them needs more than what was approved here. */
+function useNestedRisks(workflow: Workflow | undefined): {
+  /** Undefined without such steps. */
+  risks: RiskCategory[] | undefined;
+  /** Still reading them, or they could not be read: nothing to approve yet. */
+  waiting: boolean;
+  notice: React.JSX.Element | null;
+} {
+  const nested = workflow !== undefined && nestedSteps(workflow).length > 0;
+  const [found, setFound] = useState<{
+    workflow: Workflow;
+    risks: RiskCategory[] | string;
+  } | null>(null);
+  useEffect(() => {
+    if (!nested) return;
+    let active = true;
+    getBackend()
+      .workflowRisks(workflow)
+      .then((risks) => {
+        if (active) setFound({ workflow, risks });
+      })
+      .catch((err: unknown) => {
+        if (active) setFound({ workflow, risks: errorMessage(err) });
+      });
+    return () => {
+      active = false;
+    };
+  }, [workflow, nested]);
+  if (!nested) return { risks: undefined, waiting: false, notice: null };
+  const risks = found?.workflow === workflow ? found.risks : null;
+  if (risks === null || typeof risks === 'string')
+    return {
+      risks: undefined,
+      waiting: true,
+      notice: (
+        <Notice inline variant={risks === null ? 'info' : 'error'}>
+          {risks ?? 'Checking what the workflows it runs may do…'}
+        </Notice>
+      ),
+    };
+  return {
+    risks,
+    waiting: false,
+    notice: (
+      <Notice inline>
+        This workflow runs other workflows. Together they can do this:{' '}
+        <strong>{risks.map((risk) => RISK_LABELS[risk]).join(' · ') || 'nothing'}</strong>
+        . Saving allows it. If one of them is changed later and needs more, nothing starts
+        until you save here again.
+      </Notice>
+    ),
+  };
+}
+
+/** The form with what the person approved, or without it when nothing needs it. */
+function withApproval<T extends Schedule | Watcher>(
+  form: T,
+  risks: RiskCategory[] | undefined,
+): T {
+  const { approvedRisks: _old, ...rest } = form;
+  return (risks === undefined ? rest : { ...rest, approvedRisks: risks }) as T;
+}
+
 function ScheduleEditor({
   initial,
   onCancel,
@@ -1002,6 +1068,7 @@ function ScheduleEditor({
   const [preview, setPreview] = useState<string | null>(null);
   const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
   const validation = useSubmitValidation(validateScheduleForm(form, workflow));
+  const nested = useNestedRisks(workflow);
   const set = (patch: Partial<Schedule>): void => {
     setForm((f) => ({ ...f, ...patch }));
   };
@@ -1121,6 +1188,7 @@ function ScheduleEditor({
           </label>
         </div>
       </div>
+      {nested.notice}
       <div className="field">
         <button className="btn btn-ghost" onClick={showPreview}>
           Preview next runs
@@ -1141,7 +1209,12 @@ function ScheduleEditor({
         <FormError error={validation.error} />
         <button
           className="btn btn-primary"
-          onClick={() => validation.attempt(() => onSave(withOverrides(form, workflow)))}
+          disabled={nested.waiting}
+          onClick={() =>
+            validation.attempt(() =>
+              onSave(withApproval(withOverrides(form, workflow), nested.risks)),
+            )
+          }
         >
           Save schedule
         </button>
@@ -1481,10 +1554,15 @@ function WatcherEditor({
   const detail = WATCHER_DETAILS[form.kind];
   const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
   const errors = validateWatcherForm(form, workflow !== undefined);
+  const nested = useNestedRisks(workflow);
+  const checked = useMemo(() => withApproval(form, nested.risks), [form, nested.risks]);
   const scopeKey =
-    form.enabled && form.repoDir.trim() !== '' && form.workflowId.trim() !== ''
+    form.enabled &&
+    form.repoDir.trim() !== '' &&
+    form.workflowId.trim() !== '' &&
+    !nested.waiting
       ? JSON.stringify({
-          watcher: form,
+          watcher: checked,
           definition: workflow,
         })
       : null;
@@ -1498,7 +1576,7 @@ function WatcherEditor({
     let active = true;
     const timer = setTimeout(() => {
       void getBackend()
-        .watcherScopeIssues(form)
+        .watcherScopeIssues(checked)
         .then((issues) => {
           if (active) setScopeResult({ key: scopeKey, issues });
         })
@@ -1510,7 +1588,7 @@ function WatcherEditor({
       active = false;
       clearTimeout(timer);
     };
-  }, [form, scopeKey]);
+  }, [checked, scopeKey]);
   const validation = useSubmitValidation([
     ...errors,
     ...(scopeResult?.key === scopeKey ? scopeResult.issues : []),
@@ -1647,6 +1725,7 @@ function WatcherEditor({
           ? 'Enabled (the workflow then runs on its own — review write actions first)'
           : 'Enabled (enabling runs the workflow for new revisions — review write actions first)'}
       </label>
+      {nested.notice}
       <WatcherHint form={form} workflow={workflow} />
     </div>
   );
@@ -1658,8 +1737,12 @@ function WatcherEditor({
         <FormError error={validation.error} />
         <button
           className="btn btn-primary"
-          disabled={checkingScope}
-          onClick={() => validation.attempt(() => onSave(withOverrides(form, workflow)))}
+          disabled={checkingScope || nested.waiting}
+          onClick={() =>
+            validation.attempt(() =>
+              onSave(withApproval(withOverrides(form, workflow), nested.risks)),
+            )
+          }
         >
           Save watcher
         </button>

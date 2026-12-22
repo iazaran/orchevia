@@ -64,6 +64,12 @@ function nodeDetail(n: WorkflowNode): string {
   if (n.type === 'github') return describeGitHubOp(n.config.githubOp);
   if (n.type === 'ticket') return (n.config.ticketKey ?? '').split('\n')[0] ?? '';
   if (n.type === 'mcp') return (n.config.mcpTool ?? '').split('\n')[0] ?? '';
+  if (n.type === 'workflow') {
+    const { workflows } = useAppStore.getState();
+    const target = workflows.find((w) => w.id === n.config.workflowId)?.name;
+    const each = n.config.forEach === undefined ? '' : ' · for each item';
+    return `${target ?? 'No workflow chosen'}${each}`;
+  }
   return '';
 }
 
@@ -244,6 +250,7 @@ const ADDABLE: NodeKind[] = [
   'github',
   'ticket',
   'mcp',
+  'workflow',
   'approval',
 ];
 

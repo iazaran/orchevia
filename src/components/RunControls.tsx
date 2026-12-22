@@ -97,7 +97,11 @@ export function StartRunDialog({
     JSON.stringify(
       Object.fromEntries(
         workflow.nodes
-          .filter((n) => isEffectful(n.type) || n.type === 'approval')
+          // A step that runs a workflow goes through it as a dry run too.
+          .filter(
+            (n) =>
+              (isEffectful(n.type) && n.type !== 'workflow') || n.type === 'approval',
+          )
           .map((n) => [
             n.id,
             [{ status: n.type === 'approval' ? 'paused' : 'succeeded', stdout: '' }],

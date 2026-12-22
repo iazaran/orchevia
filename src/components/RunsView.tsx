@@ -1,5 +1,7 @@
 import { WorkspaceLoader } from './WorkspaceLoader';
+import { NestedRuns, StartedBy } from './NestedRuns';
 import { RunTimeline } from './RunTimeline';
+import { heldBy, isNestedRun, nestedProgress, readableOutput } from '../lib/nested';
 import { unfinished } from '../lib/dashboard';
 import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
@@ -730,6 +732,19 @@ export function RunsView(): React.JSX.Element {
       }
     }
   };
+  // Following a link between a run and those it started keeps the keyboard in
+  // the details: the button that was pressed is gone there.
+  const details = useRef<HTMLDivElement>(null);
+  const followed = useRef(false);
+  const openRelated = (id: string): void => {
+    followed.current = true;
+    void openDetails(id);
+  };
+  useEffect(() => {
+    if (followed.current) details.current?.focus();
+    followed.current = false;
+  }, [activeRunId]);
+  const heldByRun = activeRun === null ? null : heldBy(activeRun);
   const detailsReady =
     activeRun !== null &&
     snapshot?.runId === activeRun.id &&
@@ -1433,12 +1448,17 @@ export function RunsView(): React.JSX.Element {
                   title={
                     offline
                       ? 'Reconnect before deleting a run'
-                      : run.status === 'running' || run.status === 'paused'
-                        ? `Cannot delete while ${run.status} — cancel first`
-                        : `Delete run '${run.id}'`
+                      : isNestedRun(run)
+                        ? 'It is deleted with the run that started it'
+                        : run.status === 'running' || run.status === 'paused'
+                          ? `Cannot delete while ${run.status} — cancel first`
+                          : `Delete run '${run.id}'`
                   }
                   disabled={
-                    offline || run.status === 'running' || run.status === 'paused'
+                    offline ||
+                    isNestedRun(run) ||
+                    run.status === 'running' ||
+                    run.status === 'paused'
                   }
                   onClose={() => removeRun(run.id)}
                 />
@@ -1448,6 +1468,7 @@ export function RunsView(): React.JSX.Element {
           </div>
           <div
             key={activeRunId}
+            ref={details}
             className="run-details"
             role="region"
             aria-label="Run details"
@@ -1547,6 +1568,19 @@ export function RunsView(): React.JSX.Element {
                     live={activeRun.status === 'running' || activeRun.status === 'paused'}
                   />
                   <p className="field-hint run-header-id">{activeRun.id}</p>
+                  {activeRun.execution?.nested && (
+                    <StartedBy
+                      key={activeRun.id}
+                      origin={activeRun.execution.nested}
+                      onOpen={openRelated}
+                    />
+                  )}
+                  {heldByRun !== null && (
+                    <p className="field-hint" role="status">
+                      This run waits for a run it started. Decide or answer there, and
+                      this one goes on.
+                    </p>
+                  )}
                   {activeRun.execution?.options.dryRun && (
                     <p className="field-hint">
                       Simulated test — developer CLIs and integrations were not executed.
@@ -1610,7 +1644,20 @@ export function RunsView(): React.JSX.Element {
                   >
                     Show on canvas
                   </button>
-                  {activeRun.status === 'failed' && (
+                  {activeRun.execution?.childPause !== undefined &&
+                    activeRun.status === 'paused' && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const below = activeRun.execution?.childPause?.runId;
+                          if (below !== undefined) openRelated(below);
+                        }}
+                      >
+                        Open the waiting run
+                      </button>
+                    )}
+                  {/* The run that started it is the one to recover. */}
+                  {activeRun.status === 'failed' && !isNestedRun(activeRun) && (
                     <button className="btn" onClick={() => setRecoveryId(activeRun.id)}>
                       Recover failed run
                     </button>
@@ -1673,6 +1720,7 @@ export function RunsView(): React.JSX.Element {
                     activeRun.execution?.spendPause === undefined &&
                     activeRun.execution?.usagePause === undefined &&
                     activeRun.execution?.feedback?.pause === undefined &&
+                    heldByRun === null &&
                     !questionsPaused && (
                       <>
                         <button
@@ -1702,6 +1750,7 @@ export function RunsView(): React.JSX.Element {
                   activeRun.execution?.spendPause === undefined &&
                   activeRun.execution?.usagePause === undefined &&
                   activeRun.execution?.feedback?.pause === undefined &&
+                  heldByRun === null &&
                   !questionsPaused && (
                     <div className="field" style={{ maxWidth: 560 }}>
                       <label className="field-label" htmlFor="approve-note">
@@ -1721,7 +1770,11 @@ export function RunsView(): React.JSX.Element {
                   )}
                 {(() => {
                   if (!finished || updatingFinalSteps) return null;
-                  const report = reportResult(runWorkflow, results);
+                  const reported = reportResult(runWorkflow, results);
+                  const report = reported && {
+                    ...reported,
+                    stdout: readableOutput(reported),
+                  };
                   // A rejected approval stops a run as surely as a failed step.
                   const failedRow =
                     activeRun.status === 'failed'
@@ -1920,6 +1973,7 @@ export function RunsView(): React.JSX.Element {
                     const denied = permissionDeniedFrom(r.structuredJson);
                     const textUsageHints = extractUsageHints(r.stdout, r.stderr);
                     const profile = profileForNode(r.nodeId);
+                    const nested = nestedProgress(r);
                     // The last step (usually the report) opens expanded; the rest
                     // collapse long logs behind a toggle.
                     const isLast = index === results.length - 1;
@@ -2065,11 +2119,11 @@ export function RunsView(): React.JSX.Element {
                       composer?.runId === activeRun.id && composer.resultId === r.id;
                     const stdoutBlock = (
                       <OutputBlock
-                        text={r.stdout}
+                        text={readableOutput(r)}
                         live={running}
                         label={node?.type === 'agent' && !running ? 'Result' : 'stdout'}
                         step={index + 1}
-                        rich={node?.type === 'agent'}
+                        rich={node?.type === 'agent' || node?.type === 'workflow'}
                         defaultOpen={isLast}
                         expanded={expandedOutputs[`${String(r.id)}:out`]}
                         onToggle={() => {
@@ -2152,6 +2206,13 @@ export function RunsView(): React.JSX.Element {
                         <div className="run-step-body">
                           {!r.nodeId.startsWith('__') && (
                             <StepSummaryView summary={summary} />
+                          )}
+                          {nested !== null && (
+                            <NestedRuns
+                              progress={nested}
+                              live={running && !finished}
+                              onOpen={openRelated}
+                            />
                           )}
                           {askedRound !== null && (
                             <AskedQuestions round={askedRound} answers={laterAnswers} />

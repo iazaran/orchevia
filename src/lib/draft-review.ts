@@ -231,6 +231,12 @@ export function reviewDraft(
       risks.add(step + ' uses a custom CLI. Verify the required tools and access.');
     if (node.type === 'git') commands.add('git');
     if (node.type === 'github') commands.add('gh');
+    if (node.type === 'workflow')
+      risks.add(
+        c.workflowId === undefined
+          ? step + ' runs a workflow you choose on the canvas.'
+          : step + ' runs another workflow. What that one needs is not checked here.',
+      );
     if (node.type === 'ticket' || node.type === 'mcp') {
       const app = matchingApps(node, preview, servers).find(
         (s) => s.id === c.mcpServerId,

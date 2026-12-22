@@ -2973,6 +2973,45 @@ details[open] > .gen-summary::after {
 .run-step-body > .run-output + .run-output {
   margin-top: 6px;
 }
+/* The runs a "Run a workflow" step started. */
+.nested-runs {
+  margin: 0 0 8px;
+}
+.nested-run-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nested-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-2);
+}
+.nested-run-item {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-0);
+}
+.nested-run-error {
+  flex-basis: 100%;
+  color: var(--text-1);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.started-by {
+  overflow-wrap: anywhere;
+}
 .status-correcting {
   color: var(--warning);
   border-color: var(--warning);

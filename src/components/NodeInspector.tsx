@@ -31,6 +31,7 @@ import { profileGrants } from '../lib/permissions';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
 import { ToolRulesField } from './ToolRulesField';
+import { WorkflowStepEditor } from './WorkflowStepEditor';
 import { KeyValueTextarea, LinesTextarea } from './DraftText';
 import { Notice, useNoticeMessage } from './Notice';
 import { useAppStore } from '../store';
@@ -43,7 +44,15 @@ import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
 
 /** Kinds of step that can publish (the rest only route or wait). */
-const WORKING_KINDS = new Set(['command', 'agent', 'git', 'github', 'ticket', 'mcp']);
+const WORKING_KINDS = new Set([
+  'command',
+  'agent',
+  'git',
+  'github',
+  'ticket',
+  'mcp',
+  'workflow',
+]);
 
 function withoutPublishes(config: NodeConfig): NodeConfig {
   const copy = { ...config };
@@ -2313,6 +2322,14 @@ export function NodeInspector(): React.JSX.Element | null {
       {node.type === 'github' && <GitHubEditor workflow={workflow} nodeId={node.id} />}
       {node.type === 'ticket' && <TicketEditor workflow={workflow} nodeId={node.id} />}
       {node.type === 'mcp' && <McpNodeEditor workflow={workflow} nodeId={node.id} />}
+      {node.type === 'workflow' && (
+        <WorkflowStepEditor
+          key={node.id}
+          workflow={workflow}
+          node={node}
+          onChange={(config) => patch(config, node.label)}
+        />
+      )}
 
       {WORKING_KINDS.has(node.type) && (
         <div className="field">
@@ -2322,7 +2339,8 @@ export function NodeInspector(): React.JSX.Element | null {
               checked={isPublicationStep(node)}
               onChange={(e) => {
                 const config = withoutPublishes(node.config);
-                // GitHub pull requests and comments publish unless turned off.
+                // GitHub pull requests and comments, and steps that run a
+                // workflow, publish unless turned off.
                 const byDefault = isPublicationStep({ ...node, config });
                 if (e.target.checked !== byDefault) config.publishes = e.target.checked;
                 patch(config, node.label);
@@ -2330,8 +2348,9 @@ export function NodeInspector(): React.JSX.Element | null {
             />
             <span>
               <strong>Publishes</strong> — this step pushes, opens a pull request,
-              comments or releases. Feedback you send during a run is handled before the
-              first publishing step starts.
+              comments or releases
+              {node.type === 'workflow' ? ', or the workflow it runs does' : ''}. Feedback
+              you send during a run is handled before the first publishing step starts.
             </span>
           </label>
         </div>

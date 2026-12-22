@@ -1,3 +1,4 @@
+import { nestedProgress } from './nested';
 import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 
 /** Kinds whose output is a routing decision ("true", an approval), never a report. */
@@ -363,7 +364,10 @@ export function runProgress(
       continue;
     }
     if (!work.has(row.nodeId) || isBookkeeping(row)) continue;
-    latest.set(row.nodeId, row.status);
+    // A step whose run below waits for the person waits with it.
+    const below = nestedProgress(row)?.results.at(-1)?.status;
+    const held = row.status === 'running' && below === 'paused';
+    latest.set(row.nodeId, held ? 'paused' : row.status);
   }
   const count = (statuses: string[]): number =>
     [...latest.values()].filter((status) => statuses.includes(status)).length;
