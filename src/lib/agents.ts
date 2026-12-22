@@ -120,7 +120,7 @@ export const AGENT_INSTALL: Record<Exclude<AdapterKind, 'custom'>, string> = {
 /** The same on Windows, where the vendor documents another way (Dec 2026). */
 const WINDOWS_INSTALL: Partial<typeof AGENT_INSTALL> = {
   claude: 'irm https://claude.ai/install.ps1 | iex',
-  muse: 'irm https://dev.meta.ai/install.ps1 | iex',
+  muse: 'Muse Code does not work with Orchevia on Windows yet: it cannot take a prompt of several lines there.',
   antigravity: 'irm https://antigravity.google/cli/install.ps1 | iex',
   opencode:
     'Download the program for Windows from opencode.ai/docs and add its folder to your PATH.',
