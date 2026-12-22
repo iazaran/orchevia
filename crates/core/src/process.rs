@@ -7,14 +7,20 @@
 //! - environments are inherited, never dumped or persisted; `PATH` is replaced
 //!   by the resolved search path from [`crate::tools::child_path`];
 //! - stdout/stderr are captured with a configurable cap to avoid unbounded memory;
-//! - on Unix every child leads its own process group so timeouts, cancellation
-//!   and app exit stop its descendants too (see [`ProcessGroup`]).
+//! - every child leads its own process group (on Windows: has its own job
+//!   object) so timeouts, cancellation and app exit stop its descendants too
+//!   (see [`ProcessGroup`]).
 
 use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use thiserror::Error;
+
+#[cfg(windows)]
+mod job;
+#[cfg(any(windows, test))]
+mod launch;
 
 #[derive(Debug, Error)]
 pub enum ProcessError {
@@ -76,15 +82,50 @@ pub const TERMINATE_GRACE: Duration = Duration::from_secs(2);
 /// Process groups that may still need cleanup when the application exits.
 static LIVE_GROUPS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
-/// Start a child as the leader of a new process group (Unix only), so
-/// [`ProcessGroup`] can signal it together with its descendants.
+/// A command for the program at `exe` (see [`crate::tools::require_executable`])
+/// with the `PATH` that every child gets. Each argument arrives as it is.
+pub fn command(exe: &str, args: &[String]) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        launch::command(exe, args)
+    }
+    #[cfg(not(windows))]
+    {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(args);
+        cmd.env("PATH", crate::tools::child_path());
+        cmd
+    }
+}
+
+/// Why `cmd` did not start, in words that help.
+pub(crate) fn spawn_error(cmd: &std::process::Command, error: std::io::Error) -> std::io::Error {
+    #[cfg(windows)]
+    {
+        launch::explain(cmd.get_program(), error)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = cmd;
+        error
+    }
+}
+
+/// Start a child as the leader of a new process group, so [`ProcessGroup`] can
+/// signal it together with its descendants. On Windows the child gets no
+/// console window, and waits until [`ProcessGroup::new`] lets it run.
 pub fn isolate_process_group(cmd: &mut std::process::Command) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(job::CREATION_FLAGS);
+    }
+    #[cfg(not(any(unix, windows)))]
     let _ = cmd;
 }
 
@@ -93,8 +134,8 @@ pub fn isolate_process_group(cmd: &mut std::process::Command) {
 /// Cancellation, timeouts and app exit call [`ProcessGroup::terminate`] /
 /// [`ProcessGroup::kill`]. A normal exit calls [`ProcessGroup::release`] and
 /// leaves deliberately backgrounded descendants alone, as before. Dropping an
-/// unreleased group (for example an aborted task) kills it. Windows keeps the
-/// direct-child kill performed by callers.
+/// unreleased group (for example an aborted task) kills it. Windows has no
+/// `SIGTERM`: both ways to stop end every process of the child's job at once.
 #[derive(Debug)]
 pub struct ProcessGroup {
     pgid: Option<u32>,
@@ -104,8 +145,10 @@ impl ProcessGroup {
     /// Track the group led by `pid` (the direct child spawned with
     /// [`isolate_process_group`]).
     pub fn new(pid: Option<u32>) -> Self {
-        let pgid = pid.filter(|pid| cfg!(unix) && *pid > 1);
+        let pgid = pid.filter(|pid| cfg!(any(unix, windows)) && *pid > 1);
         if let Some(id) = pgid {
+            #[cfg(windows)]
+            job::adopt(id);
             if let Ok(mut live) = LIVE_GROUPS.lock() {
                 live.push(id);
             }
@@ -130,6 +173,8 @@ impl ProcessGroup {
     /// The direct child finished normally; stop tracking without signalling.
     pub fn release(&mut self) {
         if let Some(id) = self.pgid.take() {
+            #[cfg(windows)]
+            job::forget(id, true);
             unregister(id);
         }
     }
@@ -139,6 +184,8 @@ impl Drop for ProcessGroup {
     fn drop(&mut self) {
         if let Some(id) = self.pgid.take() {
             signal_group(id, Signal::Kill);
+            #[cfg(windows)]
+            job::forget(id, false);
             unregister(id);
         }
     }
@@ -176,12 +223,21 @@ fn signal_group(pgid: u32, signal: Signal) -> bool {
     unsafe { libc::killpg(pgid, signal) == 0 }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn signal_group(pgid: u32, signal: Signal) -> bool {
+    match signal {
+        Signal::Probe => job::running(pgid),
+        Signal::Terminate | Signal::Kill => job::stop(pgid),
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn signal_group(_pgid: u32, _signal: Signal) -> bool {
     false
 }
 
-/// Whether any process remains in group `pgid` (Unix; always false elsewhere).
+/// Whether any process remains in group `pgid`. On Windows only while its
+/// [`ProcessGroup`] is not released.
 pub fn process_group_alive(pgid: u32) -> bool {
     signal_group(pgid, Signal::Probe)
 }
@@ -310,9 +366,7 @@ pub(crate) fn run_observed(
         )
     })?;
     let started = Instant::now();
-    let mut cmd = std::process::Command::new(&exe);
-    cmd.args(&spec.args);
-    cmd.env("PATH", crate::tools::child_path());
+    let mut cmd = command(&exe, &spec.args);
     if let Some(dir) = spec.working_dir.as_deref() {
         cmd.current_dir(dir);
         if let Some(pwd) = child_pwd(dir) {
@@ -378,7 +432,7 @@ fn run_with_timeout(
     };
     let activity = Arc::new(AtomicBool::new(false));
     let mut child = spawn_retrying(|| cmd.spawn())
-        .map_err(|e| ProcessError::Spawn(executable.to_string(), e))?;
+        .map_err(|e| ProcessError::Spawn(executable.to_string(), spawn_error(&cmd, e)))?;
     let mut group = ProcessGroup::new(Some(child.id()));
     if let (Some(input), Some(pipe)) = (input, child.stdin.take()) {
         if let Err(error) = feed_stdin(pipe, input) {
@@ -521,10 +575,40 @@ fn run_with_timeout(
 /// procps (Linux) and BSD `ps` (macOS). A zombie has exited and only waits for
 /// its parent, so it counts as stopped: macOS `killpg` already skips zombies,
 /// while Linux still finds them until they are reaped.
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 pub(crate) mod test_support {
     use std::path::Path;
     use std::time::{Duration, Instant};
+
+    #[cfg(unix)]
+    pub(crate) use std::os::unix::fs::{symlink, PermissionsExt};
+
+    /// Windows has no exec bit: a script counts as a program by its `#!`.
+    #[cfg(windows)]
+    pub(crate) trait PermissionsExt {
+        fn from_mode(_mode: u32) -> std::fs::Permissions {
+            std::fs::metadata(std::env::temp_dir())
+                .expect("temporary folder")
+                .permissions()
+        }
+    }
+    #[cfg(windows)]
+    impl PermissionsExt for std::fs::Permissions {}
+
+    #[cfg(windows)]
+    pub(crate) fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
+        if target.as_ref().is_dir() {
+            std::os::windows::fs::symlink_dir(target, link)
+        } else {
+            std::os::windows::fs::symlink_file(target, link)
+        }
+    }
+
+    /// `name` with these arguments, found and started like a step's program.
+    pub(crate) fn program(name: &str, args: &[&str]) -> std::process::Command {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+        super::command(&crate::tools::require_executable(name).expect(name), &args)
+    }
 
     /// The process id a test script wrote to `file` (`echo $! > file`).
     pub(crate) fn recorded_pid(file: &Path) -> u32 {
@@ -545,7 +629,18 @@ pub(crate) mod test_support {
         }
     }
 
+    /// Whether `pid` is still running. Scripts record the id that Git for
+    /// Windows gives to its processes, which its own `ps` knows.
+    #[cfg(windows)]
+    pub(crate) fn running(pid: u32) -> bool {
+        let output = program("ps", &["-p", &pid.to_string()])
+            .output()
+            .expect("ps is part of Git for Windows");
+        String::from_utf8_lossy(&output.stdout).lines().count() > 1
+    }
+
     /// Whether `pid` is still running (not exited, not a zombie).
+    #[cfg(unix)]
     pub(crate) fn running(pid: u32) -> bool {
         let output = std::process::Command::new("ps")
             .args(["-o", "stat=", "-p", &pid.to_string()])
@@ -570,7 +665,7 @@ pub(crate) mod test_support {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn cancellation_stops_a_silent_generator_and_reports_only_observed_output() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -604,7 +699,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn verbose_command_is_drained_before_its_timeout() {
         let spec = CommandSpec {
             executable: "sh".into(),
@@ -636,7 +731,7 @@ mod tests {
         assert!(!output.contains('é'));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn exited_child_does_not_wait_forever_for_a_background_pipe_holder() {
         let spec = CommandSpec {
@@ -653,7 +748,7 @@ mod tests {
         assert!(!result.timed_out);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn timed_out_child_keeps_partial_output_without_waiting_for_descendants() {
         let spec = CommandSpec {
@@ -745,10 +840,11 @@ mod tests {
             stdin: None,
         };
         let preview = spec.preview();
-        assert!(preview.contains("hello\\ world") || preview.contains("'hello world'"));
+        let quoted = ["hello\\ world", "'hello world'", "\"hello world\""];
+        assert!(quoted.iter().any(|text| preview.contains(text)));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn children_see_their_working_folder_as_pwd() {
         let dir = tempfile::tempdir().unwrap();
@@ -766,7 +862,7 @@ mod tests {
         assert_eq!(child_pwd("relative/dir"), None);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn large_stdin_is_delivered_and_closed() {
         // 300 KB exceeds Linux's 128 KiB single-argument limit; `wc` only
@@ -784,7 +880,7 @@ mod tests {
         assert!(!spec.preview().contains("xxxx"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn child_exiting_without_reading_stdin_does_not_hang() {
         let spec = CommandSpec {
@@ -800,7 +896,7 @@ mod tests {
         assert_eq!(result.stdout, "early");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn wait_until_group_gone(group: u32) -> bool {
         let deadline = Instant::now() + Duration::from_secs(3);
         while process_group_alive(group) && Instant::now() < deadline {
@@ -809,7 +905,7 @@ mod tests {
         !process_group_alive(group)
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn timeout_stops_descendants_in_the_process_group() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -821,8 +917,8 @@ mod tests {
                 "-c".into(),
                 format!(
                     "echo $$ > {}; sleep 30 & echo $! > {}; printf started; wait",
-                    shell_escape::escape(group_file.to_string_lossy()),
-                    shell_escape::escape(sleeper_file.to_string_lossy())
+                    shell_escape::unix::escape(group_file.to_string_lossy()),
+                    shell_escape::unix::escape(sleeper_file.to_string_lossy())
                 ),
             ],
             working_dir: None,
@@ -843,20 +939,17 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn app_exit_cleanup_stops_tracked_groups() {
         let dir = tempfile::tempdir().expect("tempdir");
         let sleeper_file = dir.path().join("sleeper");
         let mut child = {
-            let mut cmd = std::process::Command::new("sh");
-            cmd.args([
-                "-c",
-                &format!(
-                    "sleep 30 & echo $! > {}; wait",
-                    shell_escape::escape(sleeper_file.to_string_lossy())
-                ),
-            ]);
+            let script = format!(
+                "sleep 30 & echo $! > {}; wait",
+                shell_escape::unix::escape(sleeper_file.to_string_lossy())
+            );
+            let mut cmd = test_support::program("sh", &["-c", &script]);
             isolate_process_group(&mut cmd);
             cmd.spawn().expect("spawn")
         };

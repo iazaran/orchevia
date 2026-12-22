@@ -60,7 +60,48 @@ fn try_lock(file: &File, exclusive: bool) -> std::io::Result<bool> {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn try_lock(file: &File, exclusive: bool) -> std::io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{ERROR_IO_PENDING, ERROR_LOCK_VIOLATION};
+    use windows_sys::Win32::Storage::FileSystem::{
+        LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY,
+    };
+    let kind = if exclusive {
+        LOCKFILE_EXCLUSIVE_LOCK
+    } else {
+        0
+    };
+    let mut start = windows_sys::Win32::System::IO::OVERLAPPED::default();
+    // SAFETY: `file` keeps the handle open during the call, and `start` (the
+    // beginning of the file, no event) lives as long. The handle is synchronous,
+    // so the call is over when it returns.
+    let locked = unsafe {
+        LockFileEx(
+            file.as_raw_handle(),
+            kind | LOCKFILE_FAIL_IMMEDIATELY,
+            0,
+            1,
+            0,
+            &mut start,
+        )
+    };
+    if locked != 0 {
+        return Ok(true);
+    }
+    let error = std::io::Error::last_os_error();
+    let busy = [ERROR_LOCK_VIOLATION, ERROR_IO_PENDING];
+    if busy
+        .iter()
+        .any(|code| error.raw_os_error() == Some(*code as i32))
+    {
+        Ok(false)
+    } else {
+        Err(error)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn try_lock(_file: &File, _exclusive: bool) -> std::io::Result<bool> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
@@ -71,9 +112,9 @@ fn open_private(path: &Path) -> std::io::Result<File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        options.mode(0o600);
     }
-    options.open(path)
+    crate::paths::open_itself(&mut options, path)
 }
 
 /// Wait until `path` can be locked. `None` after `wait`.
@@ -344,7 +385,7 @@ fn close_runs(db: &SqliteDb, unowned: bool) {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::*;
     use crate::db::RunStatus;

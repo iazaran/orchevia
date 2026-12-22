@@ -251,7 +251,7 @@ pub async fn inspect_models(mut tool: crate::tools::ToolStatus) -> crate::tools:
     };
     let env = crate::tools::search_environment();
     let catalog = if adapter.supports_profile_controls() {
-        let command = tokio::process::Command::new(program);
+        let command = crate::process::command(program, &[]).into();
         tokio::time::timeout(Duration::from_secs(8), initialize(adapter, None, command))
             .await
             .ok()
@@ -368,7 +368,6 @@ async fn initialize(
         _ => return None,
     };
     command
-        .env("PATH", crate::tools::child_path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -423,7 +422,7 @@ pub async fn verify_agent_speed(adapter: AdapterKind, model: &str) -> Result<(),
         return Err(UNAVAILABLE.into());
     }
     let program = crate::tools::find_executable(adapter.default_executable()).ok_or(UNKNOWN)?;
-    let command = tokio::process::Command::new(program);
+    let command = crate::process::command(&program.to_string_lossy(), &[]).into();
     match tokio::time::timeout(Duration::from_secs(12), check(adapter, model, command)).await {
         Ok(Some(true)) => Ok(()),
         Ok(Some(false)) => Err(UNAVAILABLE.into()),
@@ -486,7 +485,7 @@ mod tests {
             .is_empty());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn speed_probe_reads_initialization_only_and_handles_out_of_order_replies() {
         let mut claude = tokio::process::Command::new("sh");

@@ -4483,7 +4483,7 @@ async fn execute_agent_task(
             .map(std::path::PathBuf::from)
             .map(Ok)
             .unwrap_or_else(std::env::current_dir)
-            .and_then(std::fs::canonicalize)
+            .and_then(crate::paths::real)
         {
             Ok(dir) => dir.to_string_lossy().into_owned(),
             Err(e) => {
@@ -6742,7 +6742,7 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
     // File evidence stays relative to the folder used by this attempt, even
     // after profile edits. A null folder means the app's inherited directory.
     let output_folder = working_dir
-        .and_then(|dir| std::fs::canonicalize(dir).ok())
+        .and_then(|dir| crate::paths::real(dir).ok())
         .and_then(|path| path.into_os_string().into_string().ok());
     let stamp = |metadata: &mut serde_json::Value| {
         metadata["outputFolder"] = serde_json::json!(output_folder);
@@ -7415,9 +7415,7 @@ async fn run_command_with_output(
             };
         }
     };
-    let mut cmd = tokio::process::Command::new(&resolved);
-    cmd.args(args);
-    cmd.env("PATH", crate::tools::child_path());
+    let mut cmd = tokio::process::Command::from(crate::process::command(&resolved, args));
     if let Some(dir) = working_dir {
         cmd.current_dir(dir);
         if let Some(pwd) = crate::process::child_pwd(dir) {
@@ -7433,12 +7431,12 @@ async fn run_command_with_output(
     cmd.stderr(std::process::Stdio::piped());
     // Ensure no orphaned children on drop; the process group covers descendants.
     cmd.kill_on_drop(true);
-    #[cfg(unix)]
-    cmd.process_group(0);
+    crate::process::isolate_process_group(cmd.as_std_mut());
 
     let mut child = match crate::process::spawn_retrying(|| cmd.spawn()) {
         Ok(child) => child,
         Err(e) => {
+            let e = crate::process::spawn_error(cmd.as_std(), e);
             return CommandOutcome::Completed {
                 code: None,
                 stdout: String::new(),
@@ -8683,7 +8681,7 @@ mod tests {
     #[tokio::test]
     async fn agent_without_node_dir_runs_in_the_workflow_repository() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = std::fs::canonicalize(dir.path()).unwrap();
+        let repo = crate::paths::real(dir.path()).unwrap();
         let (db, engine) = harness();
         // `sh -c pwd <prompt>`: the custom adapter appends the prompt as $0.
         let mut profile = echo_profile("pwd-profile");
@@ -8811,7 +8809,7 @@ mod tests {
     #[tokio::test]
     async fn folderless_steps_run_in_the_workflow_workspace() {
         let root = tempfile::tempdir().unwrap();
-        let root_path = std::fs::canonicalize(root.path()).unwrap();
+        let root_path = crate::paths::real(root.path()).unwrap();
         let (db, engine) = harness();
         db.set_setting(
             crate::workspace::WORKSPACE_ROOT_SETTING,
@@ -8835,7 +8833,7 @@ mod tests {
         assert_eq!(agent.stdout.trim(), expected.to_string_lossy());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn a_workspace_that_cannot_be_made_fails_the_step_clearly() {
         let blocker = tempfile::tempdir().unwrap();
@@ -9006,16 +9004,16 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn fake_session_profile(
         dir: &std::path::Path,
         adapter: crate::agents::AdapterKind,
     ) -> AgentProfile {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let cli = dir.join("fake-cli");
-        let state = shell_escape::escape(dir.join("count").to_string_lossy()).into_owned();
-        let argv = shell_escape::escape(dir.join("argv").to_string_lossy()).into_owned();
-        let input = shell_escape::escape(dir.join("stdin").to_string_lossy()).into_owned();
+        let state = shell_escape::unix::escape(dir.join("count").to_string_lossy()).into_owned();
+        let argv = shell_escape::unix::escape(dir.join("argv").to_string_lossy()).into_owned();
+        let input = shell_escape::unix::escape(dir.join("stdin").to_string_lossy()).into_owned();
         let output = match adapter {
             crate::agents::AdapterKind::Claude => "printf '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"%s\"}\\n' \"$sid\"\nprintf '{\"type\":\"result\",\"is_error\":false,\"session_id\":\"%s\",\"result\":\"FINAL MATERIAL=no\",\"usage\":{\"input_tokens\":11,\"output_tokens\":2}}\\n' \"$sid\"",
             _ => "printf '{\"type\":\"thread.started\",\"thread_id\":\"%s\"}\\n' \"$sid\"\nprintf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"FINAL MATERIAL=no\"}}' '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":11,\"cached_input_tokens\":8,\"output_tokens\":2}}'",
@@ -9030,7 +9028,7 @@ mod tests {
         p
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn reported_guard_drains_parallel_work_before_pausing_and_continues_once() {
         let dir = tempfile::tempdir().unwrap();
@@ -9102,7 +9100,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn cancelled_managed_attempt_keeps_already_reported_usd() {
         let dir = tempfile::tempdir().unwrap();
@@ -9146,7 +9144,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn managed_timeout_keeps_activity_and_starts_next_turn_fresh() {
         let dir = tempfile::tempdir().unwrap();
@@ -9185,7 +9183,7 @@ mod tests {
         assert_eq!(metadata["agentSession"]["reused"], false);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn session_groups_are_isolated_by_effective_directory() {
         let dir = tempfile::tempdir().unwrap();
@@ -9245,7 +9243,7 @@ mod tests {
 
     /// A folder watcher's file name is chosen by whoever sent the file: the
     /// AI step and later memory notes read it only as marked data (v1.1.0).
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn watched_file_names_reach_ai_steps_as_marked_data() {
         let dir = tempfile::tempdir().unwrap();
@@ -9294,7 +9292,7 @@ mod tests {
             .any(|entry| entry.text.contains(&format!("filePath = {marked}"))));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn runs_continue_a_memory_and_add_their_notes_when_they_end() {
         let dir = tempfile::tempdir().unwrap();
@@ -9442,7 +9440,7 @@ mod tests {
         assert!((first.finished_at.unwrap() - dated).num_seconds().abs() <= 2);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn managed_sessions_resume_after_approval_rotate_and_keep_conditions_readable() {
         for adapter in [
@@ -9528,7 +9526,7 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn parallel_group_members_serialize_and_profile_edits_start_fresh() {
         let dir = tempfile::tempdir().unwrap();
@@ -9536,7 +9534,8 @@ mod tests {
         let profile = fake_session_profile(dir.path(), crate::agents::AdapterKind::Claude);
         let cli = dir.path().join("fake-cli");
         let script = std::fs::read_to_string(&cli).unwrap();
-        let active = shell_escape::escape(dir.path().join("active").to_string_lossy()).into_owned();
+        let active =
+            shell_escape::unix::escape(dir.path().join("active").to_string_lossy()).into_owned();
         std::fs::write(
             &cli,
             script.replace(
@@ -9603,7 +9602,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn failed_resume_is_not_retried_and_invalidates_the_group() {
         let dir = tempfile::tempdir().unwrap();
@@ -9664,13 +9663,13 @@ mod tests {
     /// Fake Claude/Codex CLI for ordinary (non-session) nodes: records argv
     /// and stdin, reports how many prompt bytes arrived on stdin, and emits
     /// the CLI's structured events with usage (`cost` adds Claude's USD).
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn structured_profile(
         dir: &std::path::Path,
         adapter: crate::agents::AdapterKind,
         events: Option<&str>,
     ) -> AgentProfile {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let cli = dir.join("structured-cli");
         let default_events = match adapter {
             crate::agents::AdapterKind::Claude => {
@@ -9686,11 +9685,11 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
         let script = "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$@\" > @ARGV@\nbytes=$(tee @INPUT@ | wc -c | tr -d ' ')\n@EVENTS@\n"
             .replace(
                 "@ARGV@",
-                &shell_escape::escape(dir.join("argv").to_string_lossy()),
+                &shell_escape::unix::escape(dir.join("argv").to_string_lossy()),
             )
             .replace(
                 "@INPUT@",
-                &shell_escape::escape(dir.join("stdin").to_string_lossy()),
+                &shell_escape::unix::escape(dir.join("stdin").to_string_lossy()),
             )
             .replace("@EVENTS@", events.unwrap_or(default_events));
         std::fs::write(&cli, script).unwrap();
@@ -9701,7 +9700,7 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
         p
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn agent_node_renders_prompt_and_succeeds_with_fake_cli() {
         let dir = tempfile::tempdir().unwrap();
@@ -9736,7 +9735,7 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn explicit_cli_failures_take_the_recovery_route_but_truncation_stops() {
         use crate::agents::AdapterKind::{Claude, Codex};
@@ -9799,7 +9798,7 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn refused_tools_fail_the_agent_node_without_retrying() {
         // Claude reports refused tools only on its final result, which still
@@ -9849,7 +9848,7 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
         assert_eq!(recover.status, "succeeded");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn ordinary_agent_nodes_report_clean_text_and_usage_for_both_clis() {
         for adapter in [
@@ -9902,7 +9901,7 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn reported_spend_from_an_ordinary_node_pauses_the_run() {
         let dir = tempfile::tempdir().unwrap();
@@ -9940,7 +9939,7 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
             .any(|r| r.node_id == "next"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn prompts_larger_than_the_argv_limit_travel_on_stdin() {
         let dir = tempfile::tempdir().unwrap();
@@ -9969,7 +9968,7 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
         assert!(argv.len() < 200, "prompt leaked into argv");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn cli_exiting_before_reading_its_prompt_does_not_hang() {
         let dir = tempfile::tempdir().unwrap();
@@ -9998,7 +9997,7 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"cached_input_
         assert_eq!(row.stdout, "done early");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn ordinary_nodes_tolerate_a_stray_stdout_line_from_a_wrapper() {
         let dir = tempfile::tempdir().unwrap();
@@ -10028,7 +10027,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
             .contains("wrapper: using node from nvm"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn profiles_choosing_their_own_output_format_keep_text_mode_with_a_note() {
         let dir = tempfile::tempdir().unwrap();
@@ -11960,7 +11959,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
         let row = rows.iter().find(|r| r.node_id == "script").unwrap();
         assert_eq!(row.status, "succeeded", "{row:?}");
         let resolved = repo.path().join("scripts/greet.sh");
-        let cwd = std::fs::canonicalize(repo.path()).unwrap();
+        let cwd = crate::paths::real(repo.path()).unwrap();
         assert_eq!(
             row.stdout,
             format!("{}|one two|you|{}", resolved.display(), cwd.display())
@@ -12040,7 +12039,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
         assert_eq!(row.stdout.trim_end(), "ran");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn a_pipe_is_refused_as_a_script_instead_of_blocking() {
         let repo = tempfile::tempdir().unwrap();
@@ -12187,7 +12186,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
     }
     // -- v0.1.14 usage budgets (deterministic fixture CLIs, no paid runs) --
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_retries_pause_without_charging_blocked_attempts() {
         for managed in [false, true] {
@@ -12236,7 +12235,7 @@ exit 1"#;
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn retries_continue_their_count_after_a_usage_pause() {
         // maxAttempts 3, budget 1: attempt 1 fails, the run pauses before
@@ -12294,7 +12293,7 @@ exit 1"#;
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_saved_spend_target_pauses_and_continues() {
         let dir = tempfile::tempdir().unwrap();
@@ -12325,7 +12324,7 @@ exit 1"#;
         assert_eq!(run.execution.resolved_limits.spend_limit_usd, Some(5.0));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_provider_caps_cannot_follow_failure_publish_routes() {
         for (subtype, stall) in [
@@ -12362,7 +12361,7 @@ printf '%s\n' '{{"type":"result","subtype":"{subtype}","is_error":true,"errors":
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_unspawned_agent_failure_preserves_recovery_without_usage() {
         for managed in [false, true] {
@@ -12421,7 +12420,7 @@ printf '%s\n' '{{"type":"result","subtype":"{subtype}","is_error":true,"errors":
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_local_timeout_stays_retriable_with_structured_metadata() {
         let dir = tempfile::tempdir().unwrap();
@@ -12458,7 +12457,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"complete on retry","u
         assert!(first.stdout.contains("Partial attempt"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_guidance_allocates_remaining_shared_allowances() {
         let first_dir = tempfile::tempdir().unwrap();
@@ -12497,7 +12496,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"complete on retry","u
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_custom_identity_preserves_unknown_metrics() {
         let dir = tempfile::tempdir().unwrap();
@@ -12530,7 +12529,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"complete on retry","u
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_retry_guidance_refreshes_and_real_failures_keep_routes() {
         let dir = tempfile::tempdir().unwrap();
@@ -12597,7 +12596,7 @@ exit 1"#;
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_continuation_claim_returns_before_remaining_execution() {
         let dir = tempfile::tempdir().unwrap();
@@ -12647,7 +12646,7 @@ exit 1"#;
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn review_usage_parallel_retry_cannot_spend_a_running_siblings_slot() {
         let first_dir = tempfile::tempdir().unwrap();
@@ -12721,7 +12720,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
         wf
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn usage_budget_pauses_before_second_agent_dispatch() {
         let dir = tempfile::tempdir().unwrap();
@@ -12770,7 +12769,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
         assert_eq!(run.execution.consumed_agent_attempts, 1);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn approval_resume_keeps_one_budget_instead_of_resetting() {
         let dir = tempfile::tempdir().unwrap();
@@ -12823,7 +12822,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
         assert_eq!(run.execution.consumed_agent_attempts, 2);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn usage_continuation_extends_budget_and_rejects_stale_ids() {
         let dir = tempfile::tempdir().unwrap();
@@ -12882,7 +12881,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
             .any(|r| r.node_id == "agent2" && r.status == "succeeded"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn parallel_agent_siblings_share_one_allowance() {
         let dir = tempfile::tempdir().unwrap();
@@ -12925,7 +12924,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
         assert_eq!(dispatched, 1);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn incomplete_review_neither_approves_nor_reports_success() {
         let dir = tempfile::tempdir().unwrap();
@@ -12959,7 +12958,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
         assert!(engine.review_findings(&wf, "usage-review").is_empty());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn usage_policy_injects_once_only_for_limited_runs() {
         let dir = tempfile::tempdir().unwrap();
@@ -13590,7 +13589,7 @@ mod integration_tests {
         assert!(row.structured_json.contains("clean"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     async fn group_of(file: &std::path::Path) -> u32 {
         for _ in 0..100 {
             if let Some(pid) = std::fs::read_to_string(file)
@@ -13604,7 +13603,7 @@ mod integration_tests {
         panic!("process group id was not recorded");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     async fn group_gone(group: u32) -> bool {
         let deadline = Instant::now() + Duration::from_secs(3);
         while crate::process::process_group_alive(group) && Instant::now() < deadline {
@@ -13613,7 +13612,7 @@ mod integration_tests {
         !crate::process::process_group_alive(group)
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn cancel_and_timeout_stop_descendants_and_keep_partial_output() {
         for cancel in [true, false] {
@@ -13622,8 +13621,8 @@ mod integration_tests {
             let sleeper_file = dir.path().join("sleeper");
             let script = format!(
                 "echo $$ > {}; sleep 30 & echo $! > {}; echo started; wait",
-                shell_escape::escape(group_file.to_string_lossy()),
-                shell_escape::escape(sleeper_file.to_string_lossy())
+                shell_escape::unix::escape(group_file.to_string_lossy()),
+                shell_escape::unix::escape(sleeper_file.to_string_lossy())
             );
             let flag = Arc::new(AtomicBool::new(false));
             let cancel_flag = Arc::clone(&flag);
@@ -14606,7 +14605,7 @@ esac
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn waiting_for_an_unpushed_commit_says_to_push_it() {
         let Some((_repo, root)) = two_commit_repo(false) else {
@@ -14640,7 +14639,7 @@ esac
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn ci_reads_tag_pushes_and_newer_pull_requests_without_waiting() {
         let Some((_repo, root)) = two_commit_repo(false) else {

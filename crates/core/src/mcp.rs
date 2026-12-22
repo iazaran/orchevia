@@ -13,7 +13,7 @@ use crate::process::{CommandSpec, ProcessGroup, TERMINATE_GRACE};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -355,15 +355,15 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
     }
     let exe = crate::tools::require_executable(&config.command)
         .map_err(|message| format!("Failed to spawn MCP server '{}': {message}", config.command))?;
-    let mut cmd = Command::new(&exe);
-    cmd.args(&config.args);
-    cmd.env("PATH", crate::tools::child_path());
+    let mut cmd = crate::process::command(&exe, &config.args);
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::process::isolate_process_group(&mut cmd);
-    let mut child = crate::process::spawn_retrying(|| cmd.spawn())
-        .map_err(|e| format!("Failed to spawn MCP server '{}': {e}", config.command))?;
+    let mut child = crate::process::spawn_retrying(|| cmd.spawn()).map_err(|e| {
+        let e = crate::process::spawn_error(&cmd, e);
+        format!("Failed to spawn MCP server '{}': {e}", config.command)
+    })?;
     let group = ProcessGroup::new(Some(child.id()));
     let stdin = child.stdin.take().ok_or("MCP server has no stdin.")?;
     let stdout = child.stdout.take().ok_or("MCP server has no stdout.")?;
@@ -1030,7 +1030,7 @@ done
     }
 
     fn script_config(dir: &tempfile::TempDir, name: &str, body: &str) -> McpServerConfig {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let script = dir.path().join(name);
         std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).expect("script");
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -1043,7 +1043,7 @@ done
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn one_session_calls_the_first_tool_the_server_lists() {
         let (_dir, config) = fixture_config();
@@ -1202,7 +1202,7 @@ done"#,
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_call_sends_values_typed_by_the_listed_schema() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1235,7 +1235,7 @@ done"#,
         assert_eq!(result.text, "typed");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_paged_tool_list_is_read_to_the_end() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1256,7 +1256,7 @@ done"#,
         assert_eq!(names, ["stories-search", "stories-get-by-id"]);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_working_server_passes_and_names_missing_workflow_tools() {
         let (_dir, config) = fixture_config();
@@ -1289,7 +1289,7 @@ done"#,
         assert_eq!(unused.items[3].status, "skipped");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_server_that_stops_or_stays_silent_says_where_and_what_to_do() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1531,10 +1531,10 @@ done
         assert!(list_tools(&config, Duration::from_secs(5), &flag).is_err());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn timeout_returns_promptly_while_a_grandchild_holds_the_pipe() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
         let script = dir.path().join("stuck-mcp.sh");
         let group_file = dir.path().join("group");
@@ -1545,8 +1545,8 @@ done
             &script,
             format!(
                 "#!/bin/sh\necho $$ > {}\nsleep 30 &\necho $! > {}\nwait\n",
-                shell_escape::escape(group_file.to_string_lossy()),
-                shell_escape::escape(sleeper_file.to_string_lossy())
+                shell_escape::unix::escape(group_file.to_string_lossy()),
+                shell_escape::unix::escape(sleeper_file.to_string_lossy())
             ),
         )
         .expect("write");
@@ -1586,10 +1586,10 @@ done
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_finished_exchange_stops_everything_the_server_started() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let (dir, mut config) = fixture_config();
         let group_file = dir.path().join("group");
         let sleeper_file = dir.path().join("sleeper");
@@ -1599,9 +1599,9 @@ done
             &script,
             format!(
                 "#!/bin/sh\necho $$ > {}\nsleep 30 &\necho $! > {}\nexec {}\n",
-                shell_escape::escape(group_file.to_string_lossy()),
-                shell_escape::escape(sleeper_file.to_string_lossy()),
-                shell_escape::escape(config.command.as_str().into())
+                shell_escape::unix::escape(group_file.to_string_lossy()),
+                shell_escape::unix::escape(sleeper_file.to_string_lossy()),
+                shell_escape::unix::escape(config.command.as_str().into())
             ),
         )
         .expect("write");

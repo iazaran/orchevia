@@ -560,7 +560,7 @@ fn owned_paths(folder: &Path, run_id: &str, candidates: &mut BTreeSet<PathBuf>) 
         return false;
     }
     let owned = folder.join("outputs").join(run_id);
-    if std::fs::canonicalize(&owned).as_ref().ok() != Some(&owned) {
+    if crate::paths::real(&owned).as_ref().ok() != Some(&owned) {
         return false;
     }
     let mut stack = vec![(owned, 0)];
@@ -610,7 +610,9 @@ fn outermost(mut folders: Vec<PathBuf>) -> Vec<PathBuf> {
     folders
 }
 
-/// A file's status change time (Unix), when the system reports one.
+/// A file's status change time (Unix), when the system reports one. On Windows
+/// the time it was made: a copy there is a new file that may keep the older
+/// modification time.
 fn status_changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
     #[cfg(unix)]
     {
@@ -623,8 +625,7 @@ fn status_changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
     }
     #[cfg(not(unix))]
     {
-        let _ = meta;
-        None
+        meta.created().ok()
     }
 }
 
@@ -791,7 +792,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         if !folder.is_absolute() {
             continue;
         }
-        let canonical = std::fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
+        let canonical = crate::paths::real(&folder).unwrap_or_else(|_| folder.clone());
         // Recorded canonical folders must not silently follow a replacement link.
         if metadata.get("outputFolder").is_some() && canonical != folder {
             continue;
@@ -867,7 +868,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         {
             if let Some(value) = run.inputs.get(&input.name) {
                 let input = folder.join(value);
-                inputs.insert(std::fs::canonicalize(&input).unwrap_or(input));
+                inputs.insert(crate::paths::real(&input).unwrap_or(input));
             }
         }
     }
@@ -879,7 +880,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         .as_ref()
         .and_then(|d| d.repo_dir.as_deref())
         .filter(|dir| Path::new(dir).is_absolute())
-        .and_then(|dir| std::fs::canonicalize(dir).ok())
+        .and_then(|dir| crate::paths::real(dir).ok())
         .filter(|dir| roots.iter().any(|root| root.starts_with(dir)))
     {
         roots.insert(repo);
@@ -923,7 +924,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         let meta = meta.filter(|m| m.is_file() && changed_within(m, since, until));
         let Some((meta, modified)) = meta
             .and_then(|m| m.modified().ok().map(|modified| (m, modified)))
-            .filter(|_| std::fs::canonicalize(&path).is_ok_and(|real| real == path))
+            .filter(|_| crate::paths::real(&path).is_ok_and(|real| real == path))
         else {
             if finished && requested.contains(&path) && missing.len() < MAX_FILES {
                 missing.push(rel.to_string_lossy().into_owned());
@@ -1112,63 +1113,29 @@ pub fn run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<RunFile, Stri
         .ok_or_else(|| "This file is no longer available in this run.".to_string())
 }
 
-/// Where an open file really is, as the system reports it: a step still
-/// running could swap a folder for a link between the check and the open.
-#[cfg(target_os = "linux")]
-fn open_file_path(file: &std::fs::File) -> Option<PathBuf> {
-    use std::os::unix::io::AsRawFd;
-    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()
-}
-
-#[cfg(target_os = "macos")]
-fn open_file_path(file: &std::fs::File) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::io::AsRawFd;
-    let mut buf = vec![0u8; libc::PATH_MAX as usize + 1];
-    // SAFETY: F_GETPATH writes at most PATH_MAX bytes and a NUL into `buf`,
-    // which outlives the call; the descriptor belongs to `file`.
-    let rc = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) };
-    if rc == -1 {
-        return None;
-    }
-    let len = buf.iter().position(|&b| b == 0)?;
-    Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..len])))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn open_file_path(_file: &std::fs::File) -> Option<PathBuf> {
-    None
-}
-
 /// Open exactly the listed regular file. Checking the descriptor as well as
 /// the path catches a folder or file replaced with a link after listing.
 fn open_checked(file: &RunFile) -> Result<std::fs::File, String> {
     let path = Path::new(&file.path);
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let handle = options.open(path).map_err(|e| e.to_string())?;
+    let itself = || crate::paths::open_itself(std::fs::OpenOptions::new().read(true), path);
+    let handle = itself().map_err(|e| e.to_string())?;
     let opened = handle.metadata().map_err(|e| e.to_string())?;
     let changed = "That output changed. Refresh the run's files and try again.";
     if !opened.is_file()
         || opened.len() != file.size
         || opened.modified().ok().map(DateTime::<Utc>::from) != Some(file.modified_at)
-        || open_file_path(&handle).is_some_and(|real| real != path)
-        || !std::fs::canonicalize(path).is_ok_and(|real| real == path)
+        || crate::paths::of_open_file(&handle).is_some_and(|real| real != path)
+        || !crate::paths::real(path).is_ok_and(|real| real == path)
     {
         return Err(changed.into());
     }
-    #[cfg(unix)]
+    // A step still running could swap a folder for a link between the check and
+    // the open, so the file there now must be the one that was opened.
+    if !itself()
+        .and_then(|now| crate::paths::same_file(&handle, &now))
+        .unwrap_or(false)
     {
-        use std::os::unix::fs::MetadataExt;
-        let checked = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-        if opened.dev() != checked.dev() || opened.ino() != checked.ino() {
-            return Err(changed.into());
-        }
+        return Err(changed.into());
     }
     Ok(handle)
 }
@@ -1186,7 +1153,7 @@ pub fn save_run_file(
     let mut source = open_checked(&file)?;
     if !destination.is_absolute()
         || destination.file_name().is_none()
-        || std::fs::canonicalize(destination).is_ok_and(|real| real == Path::new(path))
+        || crate::paths::real(destination).is_ok_and(|real| real == Path::new(path))
         || destination.is_symlink()
     {
         return Err("Choose a different file for the copy.".into());
@@ -1438,7 +1405,7 @@ mod tests {
     fn listing_budget_and_access_apply_only_to_eligible_files() {
         let db = SqliteDb::open_in_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let wf = workflow(
             vec![step("export", NodeKind::Command, None)],
             Some(root.to_str().unwrap()),
@@ -1494,7 +1461,7 @@ mod tests {
             return;
         }
         let repo = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(repo.path()).unwrap();
+        let root = crate::paths::real(repo.path()).unwrap();
         git_in(&root, &["init", "-q", "-b", "main"]);
         git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
         git_in(&root, &["config", "user.name", "Orchevia Test"]);
@@ -1565,7 +1532,7 @@ mod tests {
     #[test]
     fn a_nested_working_directory_is_not_a_filter_and_rewrites_are_not_missing() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = std::fs::canonicalize(dir.path()).unwrap();
+        let repo = crate::paths::real(dir.path()).unwrap();
         let inside = repo.join("tmp/reports");
         std::fs::create_dir_all(&inside).unwrap();
         let wf = workflow(
@@ -1604,7 +1571,7 @@ mod tests {
             return;
         }
         let repo = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(repo.path()).unwrap();
+        let root = crate::paths::real(repo.path()).unwrap();
         git_in(&root, &["init", "-q", "-b", "main"]);
         git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
         git_in(&root, &["config", "user.name", "Orchevia Test"]);
@@ -1704,7 +1671,7 @@ mod tests {
     fn other_changes_are_listed_apart_from_named_outputs_and_can_be_read() {
         let db = SqliteDb::open_in_memory().unwrap();
         let repo = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(repo.path()).unwrap();
+        let root = crate::paths::real(repo.path()).unwrap();
         std::fs::write(root.join("old.md"), "before the run").unwrap();
         std::thread::sleep(CLOCK_SLACK + Duration::from_millis(300));
         let wf = workflow(
@@ -1736,13 +1703,16 @@ mod tests {
         ] {
             std::fs::write(root.join(path), text).unwrap();
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             let outside = tempfile::tempdir().unwrap();
             std::fs::write(outside.path().join("private.txt"), "x").unwrap();
-            std::os::unix::fs::symlink(outside.path(), root.join("linked")).unwrap();
-            std::os::unix::fs::symlink(outside.path().join("private.txt"), root.join("link.txt"))
-                .unwrap();
+            crate::process::test_support::symlink(outside.path(), root.join("linked")).unwrap();
+            crate::process::test_support::symlink(
+                outside.path().join("private.txt"),
+                root.join("link.txt"),
+            )
+            .unwrap();
         }
         assert_eq!(
             changed_names(&db, "run-changes"),
@@ -1781,7 +1751,7 @@ mod tests {
             return;
         }
         let repo = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(repo.path()).unwrap();
+        let root = crate::paths::real(repo.path()).unwrap();
         git_in(&root, &["init", "-q", "-b", "main"]);
         git_in(&root, &["config", "user.email", "test@orchevia.dev"]);
         git_in(&root, &["config", "user.name", "Orchevia Test"]);
@@ -1880,7 +1850,7 @@ mod tests {
         let post = read_run_file(
             &db,
             "run-files",
-            &std::fs::canonicalize(repo.path().join("post.md"))
+            &crate::paths::real(repo.path().join("post.md"))
                 .unwrap()
                 .to_string_lossy(),
         )
@@ -1927,10 +1897,10 @@ mod tests {
         .is_err());
         let traversal = format!("{}/../{}", repo.path().display(), outside.display());
         assert!(read_run_file(&db, "run-guard", &traversal).is_err());
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             let link = repo.path().join("link.md");
-            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            crate::process::test_support::symlink(&outside, &link).unwrap();
             let err = read_run_file(&db, "run-guard", &link.to_string_lossy()).unwrap_err();
             assert!(err.contains("no longer available"), "{err}");
             let listed = list_run_files(&db, "run-guard").unwrap();
@@ -1940,7 +1910,7 @@ mod tests {
         let err = open_run_file(
             &db,
             "run-guard",
-            &std::fs::canonicalize(repo.path().join("run.sh"))
+            &crate::paths::real(repo.path().join("run.sh"))
                 .unwrap()
                 .to_string_lossy(),
             false,
@@ -1971,9 +1941,9 @@ mod tests {
         result(&db, "run-ws", "a", "Output: big.txt\nOutput: large.png");
         result(&db, "run-ws", "c", "");
         let folders = run_folders(&db, "run-ws").unwrap();
-        assert_eq!(folders, [std::fs::canonicalize(&folder).unwrap()]);
+        assert_eq!(folders, [crate::paths::real(&folder).unwrap()]);
         // A text preview stops at the limit and says so.
-        let big = std::fs::canonicalize(&folder).unwrap().join("big.txt");
+        let big = crate::paths::real(&folder).unwrap().join("big.txt");
         std::fs::write(&big, "x".repeat(MAX_TEXT_BYTES as usize + 10)).unwrap();
         let preview = read_run_file(&db, "run-ws", &big.to_string_lossy()).unwrap();
         assert!(preview.truncated);
@@ -1996,7 +1966,7 @@ mod tests {
         assert!(preview.base64.is_none());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_copy_that_keeps_an_old_modification_time_still_counts() {
         let dir = tempfile::tempdir().unwrap();
@@ -2051,7 +2021,7 @@ mod tests {
     fn named_legacy_outputs_must_have_been_requested_or_explicitly_returned_by_an_executed_step() {
         let db = SqliteDb::open_in_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let mut author = step("a", NodeKind::Agent, None);
         author.config.prompt = Some("Read source.md. Write report.md and requested.patch. Save screenshot.png and missing.log.".into());
         let mut skipped = step("b", NodeKind::Agent, None);
@@ -2118,8 +2088,8 @@ mod tests {
         assert_eq!(std::fs::read(&copy).unwrap(), b"result");
         assert!(save_run_file(&db, "legacy", path, &patch).is_err());
         std::fs::remove_file(&patch).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(root.join("source.md"), &patch).unwrap();
+        #[cfg(any(unix, windows))]
+        crate::process::test_support::symlink(root.join("source.md"), &patch).unwrap();
         assert!(read_run_file(&db, "legacy", path).is_err());
         assert!(open_run_file(&db, "legacy", path, true).is_err());
         assert!(save_run_file(&db, "legacy", path, &copy).is_err());
@@ -2130,7 +2100,7 @@ mod tests {
     fn legacy_creator_series_honor_the_run_count_and_skip_missing_alternatives() {
         let db = SqliteDb::open_in_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let mut author = step("images", NodeKind::Agent, None);
         author.config.prompt = Some("Write image-1.png, image-2.png and so on. Alternatively draw image-1.svg, image-2.svg and so on. Write images.md and end by listing the files you wrote.".into());
         let wf = workflow(vec![author], Some(root.to_str().unwrap()));
@@ -2164,13 +2134,13 @@ mod tests {
         assert!(listing.missing.is_empty());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn run_id_is_available_to_commands_and_scopes_dynamic_files() {
         use std::sync::Arc;
         let db = Arc::new(SqliteDb::open_in_memory().unwrap());
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let script = "set -eu; d=outputs/{{run.id}}; mkdir -p \"$d\"; echo data > \"$d/returned.log\"; echo other > outputs/unrelated.log";
         let wf = Workflow::from_json(&serde_json::json!({
             "schemaVersion": 6, "id":"wf", "name":"Run files", "defaults":{"repoDir": root},
@@ -2194,13 +2164,13 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn real_command_reports_one_deliverable_among_unrelated_activity() {
         use std::sync::Arc;
         let db = Arc::new(SqliteDb::open_in_memory().unwrap());
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
         let script = r#"set -eu
             mkdir -p outputs nested/data/objects nested/data/refs
             touch running

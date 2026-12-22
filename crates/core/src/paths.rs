@@ -1,0 +1,299 @@
+//! Paths and files where systems differ.
+//!
+//! Windows names one file in several ways: `\\?\C:\a` and `C:\a`, `a/b` and
+//! `a\b`, `Name` and `name`, `file` and `file.`. Checks that a path stays in a
+//! folder compare what [`real`] returns, which is always the same way.
+
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// The path without links, as the system knows it. On Windows without the
+/// `\\?\` prefix, which most programs do not understand.
+pub fn real(path: impl AsRef<Path>) -> io::Result<PathBuf> {
+    let path = std::fs::canonicalize(path)?;
+    #[cfg(windows)]
+    let path = windows::plain(&path);
+    Ok(path)
+}
+
+/// Open the file at `path` itself. A link there is refused, not followed.
+pub(crate) fn open_itself(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        options.open(path)
+    }
+    #[cfg(windows)]
+    {
+        windows::open_itself(options, path)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        options.open(path)
+    }
+}
+
+/// Where an open file really is, as the system reports it.
+#[cfg(target_os = "linux")]
+pub(crate) fn of_open_file(file: &File) -> Option<PathBuf> {
+    use std::os::unix::io::AsRawFd;
+    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn of_open_file(file: &File) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::AsRawFd;
+    let mut buf = vec![0u8; libc::PATH_MAX as usize + 1];
+    // SAFETY: F_GETPATH writes at most PATH_MAX bytes and a NUL into `buf`,
+    // which outlives the call; the descriptor belongs to `file`.
+    let rc = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) };
+    if rc == -1 {
+        return None;
+    }
+    let len = buf.iter().position(|&b| b == 0)?;
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..len])))
+}
+
+#[cfg(windows)]
+pub(crate) use windows::of_open_file;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub(crate) fn of_open_file(_file: &File) -> Option<PathBuf> {
+    None
+}
+
+/// Whether two open files are one file.
+#[cfg(unix)]
+pub(crate) fn same_file(a: &File, b: &File) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let (a, b) = (a.metadata()?, b.metadata()?);
+    Ok(a.dev() == b.dev() && a.ino() == b.ino())
+}
+
+#[cfg(windows)]
+pub(crate) use windows::same_file;
+
+/// A name that Windows keeps for a device (`CON`, `nul.txt`) or changes when
+/// it stores it (`report.`). A file with such a name cannot be made there, or
+/// ends up somewhere else.
+pub fn unusable_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let stem = stem.to_ascii_uppercase();
+    let numbered = |kind: &str| {
+        stem.strip_prefix(kind).is_some_and(|number| {
+            let mut digits = number.chars();
+            matches!(digits.next(), Some('1'..='9' | '¹' | '²' | '³')) && digits.next().is_none()
+        })
+    };
+    name.ends_with(['.', ' '])
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        || matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        || numbered("COM")
+        || numbered("LPT")
+}
+
+#[cfg(windows)]
+mod windows {
+    use super::unusable_on_windows;
+    use std::ffi::OsString;
+    use std::fs::{File, OpenOptions};
+    use std::io;
+    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::windows::io::AsRawHandle;
+    use std::path::{Component, Path, PathBuf, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
+        VOLUME_NAME_DOS,
+    };
+
+    /// `\\?\C:\a` as `C:\a`, and `\\?\UNC\server\share` as `\\server\share`.
+    /// Unchanged where the short form would mean something else.
+    pub(super) fn plain(path: &Path) -> PathBuf {
+        let mut parts = path.components();
+        let Some(Component::Prefix(prefix)) = parts.next() else {
+            return path.to_path_buf();
+        };
+        let mut plain = match prefix.kind() {
+            Prefix::VerbatimDisk(drive) => OsString::from(format!("{}:", char::from(drive))),
+            Prefix::VerbatimUNC(server, share) => {
+                let mut start = OsString::from(r"\\");
+                start.push(server);
+                start.push(r"\");
+                start.push(share);
+                start
+            }
+            _ => return path.to_path_buf(),
+        };
+        plain.push(r"\");
+        let mut plain = PathBuf::from(plain);
+        for part in parts {
+            match part {
+                Component::RootDir => {}
+                Component::Normal(name)
+                    if name.to_str().is_some_and(|name| !unusable_on_windows(name)) =>
+                {
+                    plain.push(name);
+                }
+                _ => return path.to_path_buf(),
+            }
+        }
+        plain
+    }
+
+    pub(super) fn open_itself(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
+        let file = options
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        let found = file.metadata()?;
+        if found.file_type().is_symlink() {
+            return Err(io::Error::other("This is a link, not a file."));
+        }
+        if found.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+            return Ok(file);
+        }
+        // Not a link, but a file that a service such as OneDrive provides. Its
+        // content comes through a normal open, which has to reach the same file.
+        let content = options.custom_flags(0).open(path)?;
+        if same_file(&file, &content)? {
+            Ok(content)
+        } else {
+            Err(io::Error::other("The file changed while it was opened."))
+        }
+    }
+
+    pub(crate) fn same_file(a: &File, b: &File) -> io::Result<bool> {
+        let id = |file: &File| {
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            // SAFETY: `file` keeps the handle open, and `info` is a valid place
+            // for the structure that this call writes.
+            if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok((
+                info.dwVolumeSerialNumber,
+                info.nFileIndexHigh,
+                info.nFileIndexLow,
+            ))
+        };
+        Ok(id(a)? == id(b)?)
+    }
+
+    pub(crate) fn of_open_file(file: &File) -> Option<PathBuf> {
+        // The longest path that Windows knows.
+        let mut buffer = vec![0u16; 32_768];
+        // SAFETY: `file` keeps the handle open, and the call writes at most
+        // the given number of characters into `buffer`.
+        let written = unsafe {
+            GetFinalPathNameByHandleW(
+                file.as_raw_handle(),
+                buffer.as_mut_ptr(),
+                u32::try_from(buffer.len()).ok()?,
+                FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
+            )
+        };
+        let name = buffer.get(..usize::try_from(written).ok()?)?;
+        (!name.is_empty()).then(|| plain(Path::new(&OsString::from_wide(name))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_that_windows_cannot_keep_are_known_everywhere() {
+        for name in [
+            "CON",
+            "nul",
+            "Aux.txt",
+            "com1.tar.gz",
+            "LPT9",
+            "COM¹",
+            "con .txt",
+            "CONOUT$",
+            "report.",
+            "report ",
+            "a:b",
+            "what?.md",
+            "tab\there",
+        ] {
+            assert!(unusable_on_windows(name), "{name}");
+        }
+        for name in ["console", "com0", "com10", "nulls.txt", ".env", "a.b", "é"] {
+            assert!(!unusable_on_windows(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_opened_file_is_the_file_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = real(dir.path()).unwrap();
+        let path = root.join("note.txt");
+        std::fs::write(&path, "one").unwrap();
+        std::fs::write(root.join("other.txt"), "two").unwrap();
+        let open = |path: &Path| open_itself(OpenOptions::new().read(true), path);
+        let file = open(&path).unwrap();
+        assert!(same_file(&file, &open(&path).unwrap()).unwrap());
+        assert!(!same_file(&file, &open(&root.join("other.txt")).unwrap()).unwrap());
+        if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+            assert_eq!(of_open_file(&file), Some(path));
+        }
+        assert!(open(&root.join("missing.txt")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("secret.txt");
+        std::fs::write(&target, "secret").unwrap();
+        let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(open_itself(OpenOptions::new().read(true), &link).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_link_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("secret.txt");
+        std::fs::write(&target, "secret").unwrap();
+        let link = dir.path().join("link.txt");
+        std::os::windows::fs::symlink_file(&target, &link).unwrap();
+        assert!(open_itself(OpenOptions::new().read(true), &link).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn real_paths_have_the_usual_form_and_the_names_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("Mixed Case")).unwrap();
+        let root = real(dir.path()).unwrap();
+        assert!(!root.to_str().unwrap().starts_with(r"\\?\"), "{root:?}");
+        let found = real(root.join("mixed CASE")).unwrap();
+        assert_eq!(found, root.join("Mixed Case"));
+        assert!(found.starts_with(&root));
+        for (given, plain) in [
+            (r"\\?\C:\a\b.txt", r"C:\a\b.txt"),
+            (r"\\?\c:\", r"C:\"),
+            (r"\\?\UNC\server\share\a", r"\\server\share\a"),
+            // The short form of these is another file.
+            (r"\\?\C:\a\nul", r"\\?\C:\a\nul"),
+            (r"\\?\C:\a.\b", r"\\?\C:\a.\b"),
+            (r"C:\a", r"C:\a"),
+        ] {
+            let result = windows::plain(Path::new(given));
+            assert_eq!(result.as_os_str(), std::ffi::OsStr::new(plain), "{given}");
+        }
+    }
+}

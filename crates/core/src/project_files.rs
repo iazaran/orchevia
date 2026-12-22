@@ -185,8 +185,7 @@ fn project(folder: &str) -> Result<PathBuf, String> {
     if !Path::new(folder).is_absolute() {
         return Err("Choose a folder with its full path.".into());
     }
-    let real =
-        std::fs::canonicalize(folder).map_err(|e| format!("Could not open {folder}: {e}"))?;
+    let real = crate::paths::real(folder).map_err(|e| format!("Could not open {folder}: {e}"))?;
     if !real.is_dir() {
         return Err(format!("{folder} is not a folder."));
     }
@@ -242,16 +241,8 @@ fn read_text(path: &Path) -> Result<Option<String>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(failed(e)),
     }
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
     let mut text = String::new();
-    options
-        .open(path)
+    crate::paths::open_itself(std::fs::OpenOptions::new().read(true), path)
         .map_err(failed)?
         .take(MAX_FILE + 1)
         .read_to_string(&mut text)
@@ -376,7 +367,7 @@ fn to_any_computer(document: &mut Value, project: &Path) {
     change_folders(document, |path| {
         let path = Path::new(path.trim());
         // It may lead into the project through a link.
-        let real = std::fs::canonicalize(path).unwrap_or_default();
+        let real = crate::paths::real(path).unwrap_or_default();
         let inside = [path, &real]
             .into_iter()
             .filter_map(|path| path.strip_prefix(project).ok())
@@ -939,8 +930,8 @@ pub fn open_to_run(path: &Path) -> Result<(PathBuf, String), String> {
             path.display()
         ));
     }
-    let real = std::fs::canonicalize(path)
-        .map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+    let real =
+        crate::paths::real(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
     let text = read_text(&real)?.ok_or("The file is gone.")?;
     Ok((real, text))
 }
@@ -1235,5 +1226,5 @@ impl SqliteDb {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests;

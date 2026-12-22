@@ -24,6 +24,11 @@ use std::time::{Duration, Instant};
 
 use crate::process::{run_command, CommandSpec};
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::has_program_extension;
+
 /// Built-in tool identifiers for Milestone 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -219,15 +224,10 @@ fn agent_candidates(env: &SearchEnvironment, name: &str) -> Vec<PathBuf> {
     ];
     let extra = bundled.iter().filter(|_| name == "codex").map(Path::new);
     for dir in env.dirs().iter().map(PathBuf::as_path).chain(extra) {
-        let path = dir.join(name);
-        #[cfg(windows)]
-        let path = std::iter::once(path.clone())
-            .chain(["exe", "cmd", "bat"].map(|ext| path.with_extension(ext)))
-            .find(|path| is_executable_file(path))
-            .unwrap_or(path);
-        if is_executable_file(&path)
-            && seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone()))
-        {
+        let Some(path) = program_in(dir, name) else {
+            continue;
+        };
+        if seen.insert(crate::paths::real(&path).unwrap_or_else(|_| path.clone())) {
             paths.push(path);
         }
     }
@@ -460,21 +460,23 @@ impl SearchEnvironment {
 
     /// First executable file named `exe` in the search directories.
     pub fn find(&self, exe: &str) -> Option<PathBuf> {
-        for dir in &self.dirs {
-            let candidate = dir.join(exe);
-            if is_executable_file(&candidate) {
-                return Some(candidate);
-            }
-            // Windows PATHEXT handling (harmless elsewhere).
-            #[cfg(windows)]
-            for ext in ["exe", "cmd", "bat"] {
-                let with_ext = candidate.with_extension(ext);
-                if is_executable_file(&with_ext) {
-                    return Some(with_ext);
-                }
-            }
+        #[cfg(windows)]
+        if windows::is_shell(exe) {
+            return windows::unix_tool(&self.dirs, exe);
         }
-        None
+        self.dirs.iter().find_map(|dir| program_in(dir, exe))
+    }
+}
+
+/// The program that `name` means in `dir`.
+fn program_in(dir: &Path, name: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        windows::program_in(dir, name)
+    }
+    #[cfg(not(windows))]
+    {
+        Some(dir.join(name)).filter(|path| is_executable_file(path))
     }
 }
 
@@ -494,7 +496,8 @@ fn dedup(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// A regular file that the current user may execute (exec bit on Unix).
+/// A regular file that the current user may execute: the exec bit on Unix, a
+/// program's extension or a script's `#!` on Windows.
 pub fn is_executable_file(path: &Path) -> bool {
     match std::fs::metadata(path) {
         Ok(meta) if meta.is_file() => {
@@ -503,7 +506,11 @@ pub fn is_executable_file(path: &Path) -> bool {
                 use std::os::unix::fs::PermissionsExt;
                 meta.permissions().mode() & 0o111 != 0
             }
-            #[cfg(not(unix))]
+            #[cfg(windows)]
+            {
+                has_program_extension(path) || windows::is_script(path)
+            }
+            #[cfg(not(any(unix, windows)))]
             {
                 true
             }
@@ -518,6 +525,10 @@ pub fn is_executable_file(path: &Path) -> bool {
 /// user bins, npm/volta/asdf/mise shims, the default (or newest) nvm Node,
 /// fnm's default alias, bun, cargo, pnpm home, Claude's local install,
 /// Homebrew/Linuxbrew and common system directories. Nothing is executed.
+#[cfg(windows)]
+pub use windows::well_known_dirs;
+
+#[cfg(not(windows))]
 pub fn well_known_dirs(home: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(h) = home {
@@ -570,6 +581,7 @@ pub fn well_known_dirs(home: Option<&Path>) -> Vec<PathBuf> {
 
 /// nvm's default Node `bin`: the `alias/default` version (or prefix) when
 /// installed, otherwise the newest installed version.
+#[cfg(not(windows))]
 fn nvm_bin(home: &Path) -> Option<PathBuf> {
     let root = std::env::var_os("NVM_DIR")
         .map(PathBuf::from)
@@ -577,6 +589,7 @@ fn nvm_bin(home: &Path) -> Option<PathBuf> {
     nvm_default_bin(&root)
 }
 
+#[cfg(any(not(windows), test))]
 fn nvm_default_bin(root: &Path) -> Option<PathBuf> {
     let mut versions: Vec<(Vec<u64>, PathBuf)> = std::fs::read_dir(root.join("versions/node"))
         .ok()?
@@ -610,13 +623,14 @@ fn nvm_default_bin(root: &Path) -> Option<PathBuf> {
 pub fn fallback_candidates(exe: &str, home: Option<&Path>) -> Vec<PathBuf> {
     well_known_dirs(home)
         .into_iter()
-        .map(|d| d.join(exe))
-        .filter(|p| is_executable_file(p))
+        .filter_map(|dir| program_in(&dir, exe))
         .collect()
 }
 
+/// The real home folder, also in tests.
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(home)
         .map(PathBuf::from)
         .filter(|h| h.is_absolute())
 }
@@ -770,9 +784,16 @@ pub fn resolve_search_environment(
     timeout: Duration,
 ) -> SearchEnvironment {
     let current = std::env::var_os("PATH");
+    // Windows keeps the `PATH` of new programs in the registry, so a tool that
+    // was just installed is found without a new start of Orchevia.
+    #[cfg(windows)]
+    let result = {
+        let _ = (shell, timeout);
+        windows::registered_path().ok_or_else(|| "The PATH setting could not be read.".to_string())
+    };
+    #[cfg(not(windows))]
     let result = match shell {
-        Some(shell) if cfg!(unix) => login_shell_path(shell, timeout),
-        Some(_) => Err("Login shell resolution is not used on this platform.".to_string()),
+        Some(shell) => login_shell_path(shell, timeout),
         None => Err("No login shell found.".to_string()),
     };
     match result {
@@ -981,6 +1002,8 @@ pub fn find_executable(exe: &str) -> Option<PathBuf> {
         return None;
     }
     if exe.contains('/') || exe.contains('\\') {
+        #[cfg(windows)]
+        let exe = windows::given_program(exe);
         let path = PathBuf::from(exe);
         return is_executable_file(&path).then_some(path);
     }
@@ -1003,6 +1026,13 @@ pub fn resolve_executable(exe: &str) -> Option<String> {
         return None;
     }
     if trimmed.contains('/') || trimmed.contains('\\') {
+        #[cfg(windows)]
+        return Some(
+            windows::given_program(trimmed)
+                .to_string_lossy()
+                .into_owned(),
+        );
+        #[cfg(not(windows))]
         return Some(trimmed.to_string());
     }
     find_executable(trimmed).map(|p| p.to_string_lossy().into_owned())
@@ -1011,6 +1041,10 @@ pub fn resolve_executable(exe: &str) -> Option<String> {
 /// [`resolve_executable`], with a user-facing error explaining how to fix it.
 pub fn require_executable(exe: &str) -> Result<String, String> {
     resolve_executable(exe).ok_or_else(|| {
+        #[cfg(windows)]
+        if let Some(message) = windows::missing_unix_tool(exe) {
+            return message;
+        }
         format!(
             "'{exe}' was not found on PATH (your login shell PATH and common install \
              locations were checked). Install it, or set the full path to the executable \
@@ -1079,10 +1113,10 @@ pub(crate) fn prepend_search_dir_for_tests(dir: &Path) {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn newest_agent_wins_without_changing_explicit_paths_or_other_commands() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let paths = [
             "0.9.9",
@@ -1159,7 +1193,7 @@ mod tests {
         assert!(default_tools().iter().any(|t| t.id == "cli-ollama"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_tool_without_version_arguments_is_found_without_running_it() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1180,9 +1214,9 @@ mod tests {
         assert!(!marker.exists(), "found, never started");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn write_executable(path: &Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("mkdir");
         }
@@ -1190,7 +1224,7 @@ mod tests {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn fallback_candidates_find_home_binaries() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1247,10 +1281,10 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn executables_need_the_exec_bit_and_cached_hits_are_revalidated() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
         let exe = dir.path().join("orchevia-exec-bit-xyz");
         std::fs::write(&exe, "#!/bin/sh\nexit 0\n").expect("write");
@@ -1309,7 +1343,7 @@ mod tests {
         assert!(env.dirs().iter().all(|d| d.is_absolute()));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn noisy_login_shell_reports_path_promptly_and_its_jobs_are_stopped() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1320,8 +1354,8 @@ mod tests {
             &shell,
             &format!(
                 "#!/bin/sh\necho 'Last login: today'\necho 'rc warning' >&2\nsleep 30 &\necho $! > {}\necho $$ > {}\nfor script; do :; done\nPATH=\"/orchevia-login-test/bin:$PATH\" /bin/sh -c \"$script\"\necho 'bye from zlogout'\n",
-                shell_escape::escape(sleeper_file.to_string_lossy()),
-                shell_escape::escape(job.to_string_lossy())
+                shell_escape::unix::escape(sleeper_file.to_string_lossy()),
+                shell_escape::unix::escape(job.to_string_lossy())
             ),
         );
         let started = Instant::now();
@@ -1359,7 +1393,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn hung_login_shell_times_out_to_the_safe_fallback() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1380,7 +1414,7 @@ mod tests {
         assert_eq!(missing.source(), SearchPathSource::Fallback);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn nvm_default_alias_or_newest_version_is_used() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1411,7 +1445,7 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn children_get_the_resolved_path_for_env_shebangs() {
         let dir = tempfile::tempdir().expect("tempdir");

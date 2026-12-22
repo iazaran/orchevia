@@ -30,6 +30,7 @@ pub mod nested;
 pub mod notify;
 pub mod outputs;
 pub mod ownership;
+pub mod paths;
 pub mod permissions;
 pub mod process;
 pub mod project_detect;
