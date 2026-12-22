@@ -387,7 +387,8 @@ export function WorkflowCanvas({
     overlay[r.nodeId] = r.status;
   }
   const issues: Record<string, 'error' | 'warning'> = {};
-  for (const issue of validation) {
+  // They describe the workflow being edited, not a run's or an older version.
+  for (const issue of readOnly ? [] : validation) {
     if (issue.nodeId !== undefined && issues[issue.nodeId] !== 'error') {
       issues[issue.nodeId] = issue.severity;
     }

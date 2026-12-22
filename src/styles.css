@@ -717,6 +717,36 @@ body:has(.app-shell.sidebar-collapsed) {
   background: var(--bg-1);
 }
 
+/* Earlier versions of a workflow, in the place of the step settings. */
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.history-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.history-detail {
+  display: grid;
+  gap: 10px;
+  padding: 10px 2px 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.history-detail :is(p, .preview-checklist) {
+  margin-block: 0;
+}
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .canvas-toolbar {
   padding: 10px;
   max-width: calc(100% - 24px);
