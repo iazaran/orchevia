@@ -1618,10 +1618,11 @@ async fn an_item_that_never_began_a_step_starts_again() {
     assert_eq!(bench.run(&top, "").await.status, RunStatus::Succeeded);
     // As if the application stopped right after the item's run was made.
     let child = bench.children("top").remove(0).id;
-    let conn = bench.db.connection().expect("db");
-    conn.execute("DELETE FROM node_results WHERE run_id = ?1", [&child])
-        .expect("rows");
-    drop(conn);
+    {
+        let conn = bench.db.connection().expect("db");
+        conn.execute("DELETE FROM node_results WHERE run_id = ?1", [&child])
+            .expect("rows");
+    }
     for id in [child.as_str(), "top"] {
         bench.db.finish_run(id, RunStatus::Failed).expect("failed");
     }
