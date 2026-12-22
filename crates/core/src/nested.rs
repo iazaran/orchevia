@@ -438,7 +438,7 @@ pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree) -> DbResult<Vec<String>> {
 
 // -- The list ----------------------------------------------------------------
 
-fn json_items(text: &str) -> Option<Vec<String>> {
+pub(crate) fn json_items(text: &str) -> Option<Vec<String>> {
     let serde_json::Value::Array(values) = serde_json::from_str(text).ok()? else {
         return None;
     };
