@@ -514,10 +514,13 @@ impl Session {
             Duration::from_secs(60),
         )
     }
+    fn on_break(&self, now: std::time::Instant) -> bool {
+        self.paused_until.is_some_and(|until| now < until)
+    }
     /// Whether to contact the relay now. Without an announced idle period
     /// every check does, like 1.0.2.
     fn due(&mut self, db: &SqliteDb, now: std::time::Instant, clock: i64) -> bool {
-        if self.paused_until.is_some_and(|until| now < until) {
+        if self.on_break(now) {
             return false;
         }
         let Channel::Idle(period) = self.channel() else {
@@ -1425,7 +1428,7 @@ impl Connector {
     /// relay: when it cannot confirm the latest version, the saved version
     /// runs. Only a conflict that is already known stops the run.
     pub async fn before_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
-        match self.shared_version(db, id).await? {
+        match self.shared_version(db, id, false).await? {
             Version::Private => Ok(()),
             Version::Confirmed(state) | Version::Unconfirmed(state) => settled(&state, id),
         }
@@ -1433,21 +1436,26 @@ impl Connector {
     /// Before a run started from a browser. Its user may be looking at a newer
     /// version than this computer has, so the relay must confirm it first.
     async fn before_remote_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
-        match self.shared_version(db, id).await? {
+        match self.shared_version(db, id, true).await? {
             Version::Private => Ok(()),
             Version::Confirmed(state) => settled(&state, id),
             Version::Unconfirmed(_) => Err("Cannot confirm the latest version. Retry or pause sharing to run the saved local version.".into()),
         }
     }
-    /// Sync once if this workflow can also be edited on the web.
-    async fn shared_version(&self, db: &SqliteDb, id: &str) -> Result<Version> {
+    /// Sync once if this workflow can also be edited on the web. Without
+    /// `needed`, a break that the relay asked for covers this check too.
+    async fn shared_version(&self, db: &SqliteDb, id: &str, needed: bool) -> Result<Version> {
         if origin().is_none() {
             return Ok(Version::Private);
         }
         // Another action may hold the session while it waits for something.
         let session = tokio::time::timeout(Duration::from_secs(1), self.inner.lock()).await;
         let (state, reachable, failing) = match session {
-            Ok(mut s) => (s.read(db)?, s.active.is_some(), s.failures > 0),
+            Ok(mut s) => (
+                s.read(db)?,
+                s.active.is_some() && (needed || !s.on_break(std::time::Instant::now())),
+                s.failures > 0,
+            ),
             Err(_) => (connected::State::load(db)?, false, false),
         };
         if state.paused

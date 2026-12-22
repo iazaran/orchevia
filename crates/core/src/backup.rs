@@ -1,0 +1,616 @@
+//! Full backups: one SQLite file with the workflows, runs, automations and
+//! settings of this computer.
+//!
+//! A backup never holds the identity of this computer in a connected
+//! workspace, and the operating system keeps the secret keys, so a restored
+//! file cannot act as another computer. A restore is prepared and checked
+//! while the app runs, then swapped in at the next start, before anything
+//! opens the database. The replaced database is kept.
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use serde::Serialize;
+
+use crate::connected::State;
+use crate::db::SqliteDb;
+
+/// The version that last opened the database.
+const LAST_VERSION: &str = "app.lastVersion";
+const BACKUP_VERSION: &str = "backup.version";
+const BACKUP_CREATED: &str = "backup.createdAt";
+/// Automatic copies of each kind that stay.
+const KEEP: usize = 2;
+const BEFORE_UPDATE: &str = "before-update-";
+const BEFORE_RESTORE: &str = "before-restore-";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSummary {
+    /// Absent for a plain copy of a database file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub workflows: usize,
+    pub runs: i64,
+    pub automations: usize,
+}
+
+/// Where the automatic copies are kept.
+pub fn folder(db_path: &Path) -> PathBuf {
+    db_path.with_file_name("backups")
+}
+
+fn candidate(db_path: &Path) -> PathBuf {
+    db_path.with_file_name("restore-candidate.db")
+}
+
+fn ready(db_path: &Path) -> PathBuf {
+    db_path.with_file_name("restore-ready.db")
+}
+
+/// SQLite keeps recent changes in files beside the database.
+fn with_companions(path: &Path) -> [PathBuf; 3] {
+    ["", "-wal", "-shm"].map(|suffix| {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(suffix);
+        PathBuf::from(name)
+    })
+}
+
+fn remove(path: &Path) {
+    for file in with_companions(path) {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+fn setting(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+        row.get(0)
+    })
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// Copy a database, with the changes that are still in its companion files,
+/// into a new file that only this person can read.
+fn copy(source: &Connection, target: &Path) -> Result<Connection, String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(target).map_err(|e| e.to_string())?;
+    // SQLite fills a file that exists only while it is empty.
+    source
+        .execute("VACUUM INTO ?1", [target.to_string_lossy()])
+        .map_err(|e| e.to_string())?;
+    let conn = Connection::open(target).map_err(|e| e.to_string())?;
+    check(&conn)?;
+    // One file: no companions once it is closed.
+    conn.pragma_update(None, "journal_mode", "DELETE")
+        .map_err(|e| e.to_string())?;
+    Ok(conn)
+}
+
+fn check(conn: &Connection) -> Result<(), String> {
+    let result: String = conn
+        .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    if result == "ok" {
+        Ok(())
+    } else {
+        Err(format!("The file is damaged: {result}"))
+    }
+}
+
+fn write_backup(source: &Path, target: &Path, version: &str) -> Result<(), String> {
+    let source = Connection::open_with_flags(
+        source,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| e.to_string())?;
+    source
+        .busy_timeout(std::time::Duration::from_secs(10))
+        .map_err(|e| e.to_string())?;
+    let conn = copy(&source, target)?;
+    drop(source);
+    // Without the identity, a copy on another computer cannot act as this one.
+    for table in ["paired_workspace", "workspace_versions", "workspace_checks"] {
+        conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))
+            .map_err(|e| e.to_string())?;
+    }
+    for (key, value) in [
+        (BACKUP_VERSION, version),
+        (BACKUP_CREATED, &chrono::Utc::now().to_rfc3339()),
+    ] {
+        conn.execute(
+            "INSERT INTO settings(key, value) VALUES(?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    // Deleted pages may still hold what was dropped above.
+    conn.execute_batch("VACUUM").map_err(|e| e.to_string())?;
+    conn.close().map_err(|(_, e)| e.to_string())?;
+    std::fs::File::open(target)
+        .and_then(|file| file.sync_all())
+        .map_err(|e| e.to_string())
+}
+
+/// Save a backup of the database at `db_path` to `target`, which may replace
+/// an older backup.
+pub fn save(db_path: &Path, target: &Path, version: &str) -> Result<(), String> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| "Choose a folder for the backup.".to_string())?;
+    let same_folder = match (parent.canonicalize(), db_path.parent()) {
+        (Ok(chosen), Some(own)) => own.canonicalize().is_ok_and(|own| own == chosen),
+        _ => false,
+    };
+    if same_folder {
+        return Err("Choose another folder: Orchevia keeps its own files in this one.".into());
+    }
+    // Finished beside the target first: a full disk must not cost the person
+    // the backup they already had.
+    let partial = target.with_file_name(format!(
+        ".orchevia-{}.tmp",
+        &uuid::Uuid::new_v4().simple().to_string()[..12]
+    ));
+    let result = write_backup(db_path, &partial, version)
+        .and_then(|()| std::fs::rename(&partial, target).map_err(|e| e.to_string()));
+    if result.is_err() {
+        remove(&partial);
+    }
+    result.map_err(|e| format!("Could not save the backup: {e}"))
+}
+
+/// Check a chosen file and prepare it as the next database. Nothing changes
+/// until [`confirm`] and a restart.
+pub fn prepare(db_path: &Path, source: &Path, version: &str) -> Result<BackupSummary, String> {
+    let next = candidate(db_path);
+    remove(&next);
+    let result = prepare_candidate(&next, source, version);
+    if result.is_err() {
+        remove(&next);
+    }
+    result
+}
+
+fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<BackupSummary, String> {
+    const NOT_A_BACKUP: &str = "This file is not an Orchevia backup.";
+    if !source.is_file() {
+        return Err("Choose a backup file.".into());
+    }
+    let original = Connection::open_with_flags(
+        source,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|_| NOT_A_BACKUP.to_string())?;
+    let known: i64 = original
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table'
+             AND name IN ('workflows', 'runs', 'node_results', 'settings')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|_| NOT_A_BACKUP.to_string())?;
+    // Orchevia creates neither, and they could act on later writes.
+    let foreign: i64 = original
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|_| NOT_A_BACKUP.to_string())?;
+    if known != 4 || foreign != 0 {
+        return Err(NOT_A_BACKUP.into());
+    }
+    let made_by = setting(&original, BACKUP_VERSION)
+        .or_else(|| setting(&original, LAST_VERSION))
+        .filter(|made_by| !made_by.is_empty());
+    if let Some(made_by) = &made_by {
+        if crate::updates::is_newer(made_by, version) {
+            return Err(format!(
+                "This backup was made by Orchevia {made_by}. Update Orchevia first, then restore it."
+            ));
+        }
+    }
+    let created_at = setting(&original, BACKUP_CREATED);
+    let failed = |e: String| format!("Could not read the backup: {e}");
+    let conn = copy(&original, next).map_err(failed)?;
+    drop(original);
+    conn.execute(
+        "DELETE FROM settings WHERE key IN (?1, ?2, ?3)",
+        [BACKUP_VERSION, BACKUP_CREATED, LAST_VERSION],
+    )
+    .map_err(|e| failed(e.to_string()))?;
+    let runs = conn
+        .query_row("SELECT count(*) FROM runs", [], |row| row.get(0))
+        .map_err(|e| failed(e.to_string()))?;
+    drop(conn);
+
+    // Opening it here also applies the changes of newer versions, so a file
+    // that this version cannot use is refused before anything is replaced.
+    let db = SqliteDb::open(next).map_err(|e| failed(e.to_string()))?;
+    let read = |e: crate::db::DbError| failed(e.to_string());
+    let workflows = db.list_workflows().map_err(read)?.len();
+    let schedules = db.list_schedules().map_err(read)?;
+    let watchers = db.list_watchers().map_err(read)?;
+    let automations = schedules.len() + watchers.len();
+    let mut paused = 0;
+    for mut schedule in schedules {
+        if std::mem::replace(&mut schedule.enabled, false) {
+            db.upsert_schedule(&schedule).map_err(read)?;
+            paused += 1;
+        }
+    }
+    for mut watcher in watchers {
+        if std::mem::replace(&mut watcher.enabled, false) {
+            db.upsert_watcher(&watcher).map_err(read)?;
+            paused += 1;
+        }
+    }
+    State::default().save(&db)?;
+    db.set_setting(crate::login_start::SHOW_WINDOW_ONCE, "1")
+        .map_err(read)?;
+    let body = if paused == 0 {
+        "Your workflows, runs and settings are back.".to_string()
+    } else {
+        "Your workflows, runs and settings are back. Schedules and watchers are off, so that \
+         two computers never do the same work. Turn on the ones you need in Automations."
+            .to_string()
+    };
+    db.push_notification("update", "Your backup was restored", &body, None)
+        .map_err(read)?;
+    Ok(BackupSummary {
+        created_at,
+        version: made_by,
+        workflows,
+        runs,
+        automations,
+    })
+}
+
+/// Use the prepared file at the next start.
+pub fn confirm(db_path: &Path) -> Result<(), String> {
+    let next = candidate(db_path);
+    // Closed since `prepare`, so everything is in the main file.
+    if !next.is_file() {
+        return Err("Choose the backup file again.".into());
+    }
+    std::fs::rename(&next, ready(db_path)).map_err(|e| format!("Could not prepare it: {e}"))
+}
+
+/// The person changed their mind.
+pub fn discard(db_path: &Path) {
+    remove(&candidate(db_path));
+}
+
+/// Call before opening the database. Puts a confirmed restore in place, or
+/// keeps a copy when another version of the app is about to change the
+/// database. A problem never stops the start; it is returned for the log.
+pub fn on_start(db_path: &Path, version: &str) -> Vec<String> {
+    let mut notes = Vec::new();
+    discard(db_path);
+    let result = if ready(db_path).is_file() {
+        put_in_place(db_path).map_err(|e| format!("The backup was not restored: {e}"))
+    } else {
+        copy_before_update(db_path, version)
+            .map_err(|e| format!("No copy was made before the update: {e}"))
+    };
+    if let Err(note) = result {
+        notes.push(note);
+    }
+    for kind in [BEFORE_UPDATE, BEFORE_RESTORE] {
+        prune(&folder(db_path), kind);
+    }
+    notes
+}
+
+/// Call after opening the database.
+pub fn remember_version(db: &SqliteDb, version: &str) {
+    let known = db.get_setting(LAST_VERSION).ok().flatten();
+    if known.as_deref() != Some(version) {
+        let _ = db.set_setting(LAST_VERSION, version);
+    }
+}
+
+fn automatic_copy(db_path: &Path, kind: &str) -> Result<PathBuf, String> {
+    let folder = folder(db_path);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700));
+    }
+    // Names sort by time. The suffix keeps two copies in one second apart.
+    Ok(folder.join(format!(
+        "{kind}{}-{}.db",
+        chrono::Utc::now().format("%Y%m%d-%H%M%S"),
+        &uuid::Uuid::new_v4().simple().to_string()[..6]
+    )))
+}
+
+fn put_in_place(db_path: &Path) -> Result<(), String> {
+    let next = ready(db_path);
+    let old = automatic_copy(db_path, BEFORE_RESTORE)?;
+    if db_path.exists() {
+        // One file if possible. If not, the companions move with it.
+        if let Ok(conn) = Connection::open(db_path) {
+            let _ = conn.pragma_update(None, "journal_mode", "DELETE");
+        }
+    }
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut result = Ok(());
+    for (from, to) in with_companions(db_path)
+        .into_iter()
+        .zip(with_companions(&old))
+    {
+        if !from.exists() {
+            continue;
+        }
+        match std::fs::rename(&from, &to) {
+            Ok(()) => moved.push((from, to)),
+            Err(e) => {
+                result = Err(e.to_string());
+                break;
+            }
+        }
+    }
+    let result = result.and_then(|()| std::fs::rename(&next, db_path).map_err(|e| e.to_string()));
+    if result.is_err() {
+        for (from, to) in moved {
+            let _ = std::fs::rename(to, from);
+        }
+        // Not tried again at every start.
+        remove(&next);
+    }
+    result
+}
+
+fn copy_before_update(db_path: &Path, version: &str) -> Result<(), String> {
+    if !db_path.is_file() {
+        return Ok(());
+    }
+    let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
+    let has_work = conn
+        .query_row("SELECT EXISTS(SELECT 1 FROM workflows)", [], |row| {
+            row.get::<_, bool>(0)
+        })
+        .unwrap_or(false);
+    let previous = setting(&conn, LAST_VERSION);
+    drop(conn);
+    if !has_work || previous.as_deref() == Some(version) {
+        return Ok(());
+    }
+    let target = automatic_copy(db_path, BEFORE_UPDATE)?;
+    // Versions before 1.1.0 did not record theirs.
+    let result = write_backup(db_path, &target, previous.as_deref().unwrap_or(""));
+    if result.is_err() {
+        remove(&target);
+    }
+    result
+}
+
+fn prune(folder: &Path, kind: &str) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let mut copies: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(kind) && name.ends_with(".db"))
+        })
+        .collect();
+    copies.sort();
+    let extra = copies.len().saturating_sub(KEEP);
+    for path in &copies[..extra] {
+        remove(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workflow::sample_workflow;
+
+    const VERSION: &str = "1.1.0";
+
+    fn workspace(dir: &Path, name: &str) -> (PathBuf, SqliteDb) {
+        let path = dir.join("orchevia.db");
+        std::fs::create_dir_all(dir).unwrap();
+        let db = SqliteDb::open(&path).unwrap();
+        let mut workflow = sample_workflow();
+        workflow.name = name.into();
+        db.upsert_workflow(&workflow).unwrap();
+        (path, db)
+    }
+
+    fn names(db: &SqliteDb) -> Vec<String> {
+        let all = db.list_workflows().unwrap();
+        all.into_iter().map(|w| w.name).collect()
+    }
+
+    fn copies(db_path: &Path, kind: &str) -> usize {
+        std::fs::read_dir(folder(db_path)).map_or(0, |entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with(kind))
+                .count()
+        })
+    }
+
+    fn schedule(db: &SqliteDb) {
+        let workflow = db.list_workflows().unwrap().remove(0);
+        let schedule = serde_json::from_value(serde_json::json!({
+            "id": "s1", "name": "Nightly", "workflowId": workflow.id,
+            "kind": {"kind": "interval", "everySecs": 1800}, "enabled": true,
+            "timezone": "UTC", "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+        }))
+        .unwrap();
+        db.upsert_schedule(&schedule).unwrap();
+    }
+
+    #[test]
+    fn a_backup_holds_the_earlier_versions_of_each_workflow() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, db) = workspace(&dir.path().join("a"), "First");
+        let mut workflow = db.list_workflows().unwrap().remove(0).definition;
+        workflow.name = "Second".into();
+        db.upsert_workflow(&workflow).unwrap();
+        let file = dir.path().join("My backup.orchevia-backup");
+        save(&path, &file, VERSION).unwrap();
+        let (other, open) = workspace(&dir.path().join("b"), "Theirs");
+        prepare(&other, &file, VERSION).unwrap();
+        drop(open);
+        let restored = SqliteDb::open(&candidate(&other)).unwrap();
+        assert_eq!(names(&restored), ["Second"]);
+        let kept = restored.list_workflow_versions(&workflow.id).unwrap();
+        assert_eq!(kept.len(), 1);
+        let version = restored.get_workflow_version(&workflow.id, kept[0].id);
+        assert_eq!(version.unwrap().unwrap().definition.name, "First");
+    }
+
+    #[test]
+    fn a_backup_comes_back_on_another_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, db) = workspace(&dir.path().join("a"), "Mine");
+        schedule(&db);
+        db.connection()
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS paired_workspace(singleton INTEGER, state TEXT);
+                 INSERT INTO paired_workspace VALUES(1, 'identity-of-this-computer');",
+            )
+            .unwrap();
+        // The app keeps the database open, with changes outside the main file.
+        let file = dir.path().join("My backup.orchevia-backup");
+        std::fs::write(&file, "an older backup").unwrap();
+        save(&path, &file, VERSION).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let secret = b"identity-of-this-computer";
+        assert!(!bytes.windows(secret.len()).any(|part| part == secret));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+
+        let (other, open) = workspace(&dir.path().join("b"), "Theirs");
+        let summary = prepare(&other, &file, VERSION).unwrap();
+        assert_eq!(summary.version.as_deref(), Some(VERSION));
+        assert!(summary.created_at.is_some());
+        assert_eq!((summary.workflows, summary.automations), (1, 1));
+        assert_eq!(names(&open), ["Theirs"]);
+        confirm(&other).unwrap();
+        drop(open);
+        assert!(on_start(&other, VERSION).is_empty());
+
+        let restored = SqliteDb::open(&other).unwrap();
+        assert_eq!(names(&restored), ["Mine"]);
+        assert!(!restored.list_schedules().unwrap()[0].enabled);
+        assert!(State::device_id_for_cleanup(&restored).is_none());
+        assert_eq!(restored.get_setting(BACKUP_VERSION).unwrap(), None);
+        let inbox = restored.list_notifications(10, false).unwrap();
+        assert!(inbox[0].body.contains("Turn on the ones you need"));
+        drop(restored);
+
+        // The replaced one is kept, and can come back the same way.
+        assert_eq!(copies(&other, BEFORE_RESTORE), 1);
+        let kept = std::fs::read_dir(folder(&other)).unwrap().next().unwrap();
+        prepare(&other, &kept.unwrap().path(), VERSION).unwrap();
+        confirm(&other).unwrap();
+        assert!(on_start(&other, VERSION).is_empty());
+        assert_eq!(names(&SqliteDb::open(&other).unwrap()), ["Theirs"]);
+    }
+
+    #[test]
+    fn a_changed_mind_or_a_wrong_file_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, db) = workspace(&dir.path().join("a"), "Mine");
+        let file = dir.path().join("backup");
+        assert!(prepare(&path, &file, VERSION)
+            .unwrap_err()
+            .contains("Choose"));
+        std::fs::write(&file, "not a database").unwrap();
+        assert!(prepare(&path, &file, VERSION)
+            .unwrap_err()
+            .contains("not an"));
+        let other = Connection::open(dir.path().join("other.db")).unwrap();
+        other.execute_batch("CREATE TABLE notes(a)").unwrap();
+        assert!(prepare(&path, &dir.path().join("other.db"), VERSION)
+            .unwrap_err()
+            .contains("not an"));
+        std::fs::remove_file(&file).unwrap();
+
+        save(&path, &file, "1.2.0").unwrap();
+        assert!(prepare(&path, &file, VERSION)
+            .unwrap_err()
+            .contains("Update Orchevia first"));
+        let conn = Connection::open(&file).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER t AFTER INSERT ON runs BEGIN DELETE FROM workflows; END",
+        )
+        .unwrap();
+        drop(conn);
+        assert!(prepare(&path, &file, "1.2.0").is_err());
+        std::fs::remove_file(&file).unwrap();
+
+        assert!(confirm(&path).is_err());
+        save(&path, &file, VERSION).unwrap();
+        prepare(&path, &file, VERSION).unwrap();
+        discard(&path);
+        assert!(confirm(&path).is_err());
+        // Left behind by a crash: not used either.
+        prepare(&path, &file, VERSION).unwrap();
+        remember_version(&db, VERSION);
+        drop(db);
+        assert!(on_start(&path, VERSION).is_empty());
+        assert!(!candidate(&path).exists());
+        assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Mine"]);
+        assert_eq!(copies(&path, BEFORE_RESTORE), 0);
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_older_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _db) = workspace(&dir.path().join("a"), "Mine");
+        let own = path.with_file_name("orchevia.db");
+        assert!(save(&path, &own, VERSION).unwrap_err().contains("another"));
+        let file = dir.path().join("backup");
+        std::fs::write(&file, "older").unwrap();
+        assert!(save(&dir.path().join("none.db"), &file, VERSION).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "older");
+        let left = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(left, 2, "no partial file stays");
+    }
+
+    #[test]
+    fn keeps_the_last_two_copies_from_before_an_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("orchevia.db");
+        // A first start has nothing to copy.
+        assert!(on_start(&path, VERSION).is_empty());
+        assert_eq!(copies(&path, BEFORE_UPDATE), 0);
+        let (_, db) = workspace(dir.path(), "Mine");
+        drop(db);
+        for (version, expected) in [("1.1.0", 1), ("1.1.0", 1), ("1.2.0", 2), ("1.3.0", 2)] {
+            assert!(on_start(&path, version).is_empty());
+            let db = SqliteDb::open(&path).unwrap();
+            remember_version(&db, version);
+            assert_eq!(copies(&path, BEFORE_UPDATE), expected, "{version}");
+        }
+        assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Mine"]);
+    }
+}

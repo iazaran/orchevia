@@ -113,6 +113,7 @@ import {
   type RunFeedback,
 } from './feedback';
 import {
+  comparisonJson,
   resolveRunInputs,
   isMotif,
   validateMotif,
@@ -231,6 +232,16 @@ import {
   type DesktopInfo,
   type UpdateCheck,
 } from './updates';
+import {
+  keepVersion,
+  type KeptVersion,
+  type ReplaceReason,
+  type WorkflowVersion,
+  type WorkflowVersionContent,
+} from './workflow-history';
+import { KEEP_AWAKE_SETTING, parseKeepAwake } from './keep-awake';
+import type { BackupSummary } from './backup';
+import type { AlertAddress, AlertChannel } from './alerts';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
@@ -289,12 +300,23 @@ export interface Backend {
   ): Promise<Workflow>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
-  /** `copyOf` names the workflow that this new one was copied from. */
+  /**
+   * `copyOf` names the workflow that this new one was copied from. `reason`
+   * names a change that always keeps the version before it.
+   */
   saveWorkflow(
     workflow: Workflow,
     expectedUpdatedAt?: string,
     copyOf?: string,
+    reason?: ReplaceReason,
   ): Promise<StoredWorkflow>;
+  /** Earlier versions, newest first, without their content. */
+  listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]>;
+  /** Null once a version is no longer kept. */
+  getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null>;
   deleteWorkflow(id: string): Promise<boolean>;
   validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
   detectTools(): Promise<ToolStatus[]>;
@@ -447,6 +469,17 @@ export interface Backend {
   setSetting(key: string, value: string): Promise<void>;
   /** Tray, platform and install facts for Background mode and Updates. */
   desktopInfo(): Promise<DesktopInfo>;
+  /** Services outside the app that get approvals and failures. */
+  listAlertChannels(): Promise<AlertChannel[]>;
+  /** Add (empty id) or change one; null keeps its stored address. */
+  saveAlertChannel(
+    channel: AlertChannel,
+    address: AlertAddress | null,
+  ): Promise<AlertChannel>;
+  deleteAlertChannel(id: string): Promise<void>;
+  testAlertChannel(id: string): Promise<void>;
+  /** Start Orchevia when the person signs in to this computer, or stop. */
+  setStartAtLogin(enabled: boolean): Promise<void>;
   /** Quit the app (the only way out of background mode without a tray). */
   quitApp(): Promise<void>;
   /** Open one of Orchevia's own GitHub pages in the browser. */
@@ -465,6 +498,13 @@ export interface Backend {
   /** Download the signed `version`, replace this copy and restart. Only for
    * `DesktopInfo.inPlaceUpdates` copies with no workflow running. */
   installUpdate(version: string): Promise<void>;
+  /** Save everything to one file the person picks; null when cancelled. */
+  saveBackup(): Promise<string | null>;
+  /** Pick and check a backup; null when cancelled. Changes nothing yet. */
+  chooseBackup(automatic: boolean): Promise<BackupSummary | null>;
+  discardBackup(): Promise<void>;
+  /** Restart with the chosen backup. */
+  restoreBackup(): Promise<void>;
   diagnosticsBundle(): Promise<string>;
   roleMapDefault(): Promise<Record<string, string>>;
   listTemplates(): Promise<{ builtin: WorkflowTemplate[]; user: WorkflowTemplate[] }>;
@@ -607,12 +647,23 @@ class TauriBackend implements Backend {
     workflow: Workflow,
     expectedUpdatedAt?: string,
     copyOf?: string,
+    reason?: ReplaceReason,
   ): Promise<StoredWorkflow> {
     return this.invoke('save_workflow', {
       workflow,
       expectedUpdatedAt,
       ...(copyOf === undefined ? {} : { copyOf }),
+      ...(reason === undefined ? {} : { reason }),
     });
+  }
+  listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]> {
+    return this.invoke('list_workflow_versions', { workflowId });
+  }
+  getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null> {
+    return this.invoke('get_workflow_version', { workflowId, versionId });
   }
   deleteWorkflow(id: string): Promise<boolean> {
     return this.invoke('delete_workflow', { id });
@@ -909,6 +960,24 @@ class TauriBackend implements Backend {
   desktopInfo(): Promise<DesktopInfo> {
     return this.invoke('desktop_info');
   }
+  listAlertChannels(): Promise<AlertChannel[]> {
+    return this.invoke('list_alert_channels');
+  }
+  saveAlertChannel(
+    channel: AlertChannel,
+    address: AlertAddress | null,
+  ): Promise<AlertChannel> {
+    return this.invoke('save_alert_channel', { channel, address });
+  }
+  deleteAlertChannel(id: string): Promise<void> {
+    return this.invoke('delete_alert_channel', { id });
+  }
+  testAlertChannel(id: string): Promise<void> {
+    return this.invoke('test_alert_channel', { id });
+  }
+  setStartAtLogin(enabled: boolean): Promise<void> {
+    return this.invoke('set_start_at_login', { enabled });
+  }
   quitApp(): Promise<void> {
     return this.invoke('quit_app');
   }
@@ -935,6 +1004,18 @@ class TauriBackend implements Backend {
   }
   recordUpdateNotice(version: string): Promise<boolean> {
     return this.invoke('record_update_notice', { version });
+  }
+  saveBackup(): Promise<string | null> {
+    return this.invoke('save_backup');
+  }
+  chooseBackup(automatic: boolean): Promise<BackupSummary | null> {
+    return this.invoke('choose_backup', { automatic });
+  }
+  discardBackup(): Promise<void> {
+    return this.invoke('discard_backup');
+  }
+  restoreBackup(): Promise<void> {
+    return this.invoke('restore_backup');
   }
   installUpdate(version: string): Promise<void> {
     return this.invoke('install_update', { version });
@@ -1204,6 +1285,8 @@ class MockBackend implements Backend {
   private observations = new Map<string, number>();
   private userTemplates = new Map<string, WorkflowTemplate>();
   private workflows = new Map<string, StoredWorkflow>();
+  private versions = new Map<string, KeptVersion[]>();
+  private versionCounter = 1;
   private runs: StoredRun[] = [];
   private results = new Map<string, StoredNodeResult[]>();
   private runWorkflows = new Map<string, Workflow>();
@@ -1272,6 +1355,8 @@ class MockBackend implements Backend {
       if (raw === null) return;
       const data = JSON.parse(raw) as {
         workflows: StoredWorkflow[];
+        versions?: [string, KeptVersion[]][];
+        versionCounter?: number;
         runs?: StoredRun[];
         results?: [string, StoredNodeResult[]][];
         runWorkflows?: [string, Workflow][];
@@ -1298,6 +1383,8 @@ class MockBackend implements Backend {
         memoryEntries?: [string, MemoryEntry[]][];
         memoryEntryCounter?: number;
       };
+      this.versions = new Map(data.versions ?? []);
+      this.versionCounter = data.versionCounter ?? 1;
       this.runs = data.runs ?? [];
       this.results = new Map(data.results ?? []);
       this.runWorkflows = new Map(data.runWorkflows ?? []);
@@ -1372,6 +1459,12 @@ class MockBackend implements Backend {
           observations: [...this.observations.entries()],
           templates: [...this.userTemplates.values()],
           workflows: [...this.workflows.values()],
+          ...(this.versions.size === 0
+            ? {}
+            : {
+                versions: [...this.versions.entries()],
+                versionCounter: this.versionCounter,
+              }),
           profiles: [...this.profiles.values()],
           settings: [...this.settings.entries()],
           mcpServers: [...this.mcpServers.values()],
@@ -1407,9 +1500,40 @@ class MockBackend implements Backend {
     return this.workflows.get(id) ?? null;
   }
 
+  async listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]> {
+    return (this.versions.get(workflowId) ?? []).map(({ id, reason, savedAt }) => ({
+      id,
+      reason,
+      savedAt,
+    }));
+  }
+
+  async getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null> {
+    const kept = this.versions.get(workflowId)?.find((v) => v.id === versionId);
+    if (!kept) return null;
+    const { id, reason, savedAt, definition } = kept;
+    return structuredClone({ id, reason, savedAt, definition });
+  }
+
+  /** The snapshot a run stored equals this version of its workflow. */
+  private usedByRun(stored: StoredWorkflow): boolean {
+    const content = comparisonJson(stored.definition);
+    return this.runs.some(
+      (run) =>
+        run.workflowId === stored.id &&
+        run.startedAt >= stored.updatedAt &&
+        comparisonJson(this.runWorkflows.get(run.id)) === content,
+    );
+  }
+
   async saveWorkflow(
     workflow: Workflow,
     expectedUpdatedAt?: string,
+    _copyOf?: string,
+    reason?: ReplaceReason,
   ): Promise<StoredWorkflow> {
     const existing = this.workflows.get(workflow.id);
     if (expectedUpdatedAt && existing?.updatedAt !== expectedUpdatedAt)
@@ -1428,6 +1552,15 @@ class MockBackend implements Backend {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
+    if (existing) {
+      const kept = keepVersion(this.versions.get(workflow.id) ?? [], existing, workflow, {
+        id: this.versionCounter++,
+        reason,
+        ran: this.usedByRun(existing),
+        now,
+      });
+      if (kept.length > 0) this.versions.set(workflow.id, kept);
+    }
     this.workflows.set(workflow.id, stored);
     this.persist();
     return stored;
@@ -1446,6 +1579,7 @@ class MockBackend implements Backend {
     }
     const removed = this.workflows.delete(id);
     if (removed) {
+      this.versions.delete(id);
       // Its schedules and watchers go with it (mirrors the engine).
       for (const [key, schedule] of this.schedules)
         if (schedule.workflowId === id) this.schedules.delete(key);
@@ -4391,6 +4525,7 @@ class MockBackend implements Backend {
     if (
       ![
         'background.mode',
+        KEEP_AWAKE_SETTING,
         'notifications.os',
         'ui.theme',
         'ui.sidebarCollapsed',
@@ -4414,6 +4549,8 @@ class MockBackend implements Backend {
     this.validateSettingKey(key);
     if (key === 'updates.check' && value !== '0' && value !== '1')
       throw new Error("Update checks are on ('1') or off ('0').");
+    if (key === KEEP_AWAKE_SETTING && parseKeepAwake(value) !== value)
+      throw new Error("Keep awake is 'never', 'runs' or 'always'.");
     if (key === 'updates.dismissedVersion' && parseVersion(value) === null)
       throw new Error(`'${value}' is not a release version.`);
     if (key === PERMISSION_DEFAULT_SETTING) parsePermissionDefault(value);
@@ -4445,6 +4582,30 @@ class MockBackend implements Backend {
       installKind: 'unknown',
       inPlaceUpdates: false,
     };
+  }
+
+  // The preview has no credential store and sends nothing.
+  async listAlertChannels(): Promise<AlertChannel[]> {
+    return [];
+  }
+
+  async saveAlertChannel(
+    _channel: AlertChannel,
+    _address: AlertAddress | null,
+  ): Promise<AlertChannel> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async deleteAlertChannel(_id: string): Promise<void> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async testAlertChannel(_id: string): Promise<void> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async setStartAtLogin(_enabled: boolean): Promise<void> {
+    throw new Error('Starting at sign-in is available in the desktop app.');
   }
 
   async quitApp(): Promise<void> {
@@ -4496,6 +4657,20 @@ class MockBackend implements Backend {
     this.settings.set('updates.notifiedVersion', normalized);
     this.persist();
     return true;
+  }
+
+  async saveBackup(): Promise<string | null> {
+    throw new Error('Backups are available in the desktop app.');
+  }
+
+  async chooseBackup(_automatic: boolean): Promise<BackupSummary | null> {
+    throw new Error('Backups are available in the desktop app.');
+  }
+
+  async discardBackup(): Promise<void> {}
+
+  async restoreBackup(): Promise<void> {
+    throw new Error('Backups are available in the desktop app.');
   }
 
   async installUpdate(_version: string): Promise<void> {

@@ -146,9 +146,21 @@ copy ever runs, so there is only one scheduler. Quit from the tray menu or with
 Some desktops show no tray icons, for example GNOME without the AppIndicator
 extension (`sudo apt install gnome-shell-extension-appindicator`, then log out
 and back in). Orchevia detects this, says so on the card, and the first time the
-window hides it sends a desktop notification explaining how to get back. No
-autostart is installed — reboot means relaunch, and missed schedules apply
-their policy on boot.
+window hides it sends a desktop notification explaining how to get back.
+
+**Start when you sign in** is off at first. When you turn it on, Orchevia writes
+one file in your own account: `~/.config/autostart/orchevia.desktop` on Linux,
+or `~/Library/LaunchAgents/dev.orchevia.app.login.plist` on macOS. Turning it
+off deletes the file. With background mode on, Orchevia starts without a window.
+Schedules that were missed while the computer was off follow their missed-run
+policy.
+
+**Keep the computer awake** stops automatic sleep **While a workflow runs**. A run
+that waits for your answer or approval does not count. Choose **As long as
+Orchevia is open** if schedules should also start while nobody uses the computer,
+or **Never**. The screen can still turn off and lock. Closing a laptop, an empty
+battery or choosing Suspend yourself still puts the computer to sleep. Linux
+needs `gnome-session-inhibit` or `systemd-inhibit`, which most desktops include.
 
 Successful runs and routine schedule starts stay in Runs. They create no
 Inbox entry, desktop alert or popup. Failures, blocked schedules and actionable
@@ -157,6 +169,27 @@ findings still have their own notifications.
 Scheduler and watcher desktop notifications follow the same switch as every
 other event (Notification preferences → desktop notifications) and the
 **Failures** preference.
+
+## Alerts on your phone and in chat
+
+**Automations → Notifications → Add a service** sends the events you chose above
+to places outside the app:
+
+| Service                         | What you need                                                                                |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| Phone (ntfy app)                | The free ntfy app, subscribed to the topic Orchevia suggests. Your own ntfy server works too |
+| Slack, Discord, Microsoft Teams | An incoming webhook address of the channel                                                   |
+| Email                           | Your mail server, port 465 or 587, a user name and an app password                           |
+| Other webhook                   | Any address that accepts a POST request with JSON                                            |
+
+A message says what the Inbox entry says: what happened, the name of the workflow
+or watcher, and a short reason. It holds no prompts and no results. Your computer sends each message
+itself, so it must be on and connected. If a service is busy, Orchevia tries twice
+more. If a message does not arrive, the reason appears next to the service.
+
+The JSON of other webhooks has `app`, `event`, `title`, `body`, `runId` and `sentAt`.
+Events are `approval`, `failure`, `findings`, `feedback`, `schedule-blocked`,
+`schedule-failed`, `watcher-error`, `workspace` and `test`.
 
 ## Watchers (triggers)
 

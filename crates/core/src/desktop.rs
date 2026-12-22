@@ -33,6 +33,11 @@ pub struct DesktopInfo {
     /// Whether this copy can download a signed update and replace itself:
     /// AppImage and macOS bundles of a build that carries the update key.
     pub in_place_updates: bool,
+    /// Whether Orchevia starts at sign-in. Absent where it cannot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_at_login: Option<bool>,
+    /// Whether this computer has a way to stay awake while Orchevia works.
+    pub can_keep_awake: bool,
 }
 
 /// Install kinds the updater replaces in place. Debian packages stay with apt
@@ -273,6 +278,8 @@ pub fn desktop_info(tray_available: Option<bool>, updater_configured: bool) -> D
         arch: arch().into(),
         install_kind: install_kind.into(),
         in_place_updates: updater_configured && supports_in_place_update(install_kind),
+        start_at_login: crate::login_start::enabled(),
+        can_keep_awake: crate::awake::available(),
     }
 }
 

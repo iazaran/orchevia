@@ -38,6 +38,11 @@ export interface DesktopInfo {
   /** This copy can download a signed update and replace itself (AppImage and
    * macOS builds that carry the update key). */
   inPlaceUpdates: boolean;
+  /** Orchevia starts at sign-in; absent where it cannot. */
+  startAtLogin?: boolean;
+  /** This computer has a way to stay awake while Orchevia works. Absent from
+   * a desktop before 1.1. */
+  canKeepAwake?: boolean;
 }
 
 export interface ReleaseAsset {

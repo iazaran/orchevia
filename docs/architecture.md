@@ -109,6 +109,7 @@
 - `trust.rs`: risk categories from node mix + enable gates.
 - The engine reports failures and actionable findings. Scheduled runs carry the `run-sched-` prefix.
 - Tauri: tray (generated icon, Show/Quit), hide-on-close background mode,
+  start at sign-in (`login_start.rs`), keeping the computer awake (`awake.rs`),
   single-instance guard, due-time scheduler loop (at most 60 s between checks;
   the 30–3600 s setting was removed in v0.1.20), settings allowlist, ~15 new
   commands. Frontend: Automations view (schedules/watchers/notifications/
@@ -196,7 +197,10 @@
   `node_results(run_id, node_id, status, exit_code, stdout, stderr, error,
 attempt, duration_ms, structured_json, …)`,
   `agent_profiles(id, name, definition, …)`, `known_folders(path, last_used)`,
-  `run_feedback(run_id, node_id, text, status, …)`.
+  `run_feedback(run_id, node_id, text, status, …)`,
+  `workflow_history(workflow_id, reason, definition JSON, saved_at, …)`.
+- `workflow_history.rs` decides which earlier workflow versions stay. Every write
+  that replaces a workflow calls it in the same transaction.
 - Workflow `definition` is the versioned JSON document (see `workflow-schema.md`,
   currently schema v6). Execution semantics: [execution.md](./execution.md).
 

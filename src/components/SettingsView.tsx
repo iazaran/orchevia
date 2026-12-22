@@ -14,6 +14,7 @@ import { GUIDE_URL, ISSUES_URL } from '../lib/updates';
 import { BrandMark, Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 import { UpdatesSection } from './Updates';
+import { BackupSection } from './BackupSection';
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
 import { Notice, useNoticeMessage } from './Notice';
@@ -333,6 +334,9 @@ export function GeneralSettings({
             <ThemeToggle theme={theme} setTheme={setTheme} />
           </div>
         </section>
+
+        {/* Only someone at the computer saves or replaces its data. */}
+        {!pairedBrowser() && <BackupSection />}
 
         <section
           id="settings-diagnostics"

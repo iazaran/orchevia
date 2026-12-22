@@ -42,7 +42,14 @@ import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { readLocal, writeLocal } from '../lib/storage';
 import { errorMessage } from '../lib/errors';
+import {
+  KEEP_AWAKE_CHOICES,
+  KEEP_AWAKE_SETTING,
+  parseKeepAwake,
+  type KeepAwake,
+} from '../lib/keep-awake';
 import type { DesktopInfo } from '../lib/updates';
+import { AlertChannels } from './AlertChannels';
 import { Switch } from './Switch';
 import { Segmented } from './Segmented';
 
@@ -96,6 +103,14 @@ function backgroundHint(on: boolean, desktop: DesktopInfo | null): string {
   return 'Closing the window keeps Orchevia running. Bring it back from the tray icon or by opening Orchevia again from your app menu.';
 }
 
+/** What happens at sign-in, given the switch and background mode. */
+function loginHint(on: boolean, background: boolean): string {
+  if (!on) return 'After a restart, schedules and watchers wait until you open Orchevia.';
+  return background
+    ? 'Orchevia starts without a window and continues your schedules and watchers.'
+    : 'Orchevia opens its window. Turn on the switch above to start without one.';
+}
+
 /** A slot in the past that has not run yet: held back, or waiting for the next check. */
 function overdueNote(schedule: Schedule): string | null {
   if (!schedule.enabled || schedule.nextRunAt === undefined) return null;
@@ -129,6 +144,7 @@ export function AutomationsView(): React.JSX.Element {
     writeLocal('orchevia.automationsHint.v1', 'dismissed');
   };
   const [desktop, setDesktop] = useState<DesktopInfo | null>(null);
+  const [keepAwake, setKeepAwake] = useState<KeepAwake>('runs');
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const markSaving = (id: string, busy: boolean): void => {
     setSaving((current) => {
@@ -148,6 +164,12 @@ export function AutomationsView(): React.JSX.Element {
       .desktopInfo()
       .then((info) => {
         if (alive) setDesktop(info);
+        return info.canKeepAwake === true
+          ? getBackend().getSetting(KEEP_AWAKE_SETTING)
+          : null;
+      })
+      .then((choice) => {
+        if (alive) setKeepAwake(parseKeepAwake(choice));
       })
       .catch(() => {});
     return () => {
@@ -301,6 +323,28 @@ export function AutomationsView(): React.JSX.Element {
       });
   };
 
+  const toggleStartAtLogin = (on: boolean): void => {
+    void getBackend()
+      .setStartAtLogin(on)
+      .then(() => {
+        setDesktop((current) => current && { ...current, startAtLogin: on });
+      })
+      .catch((err: unknown) => {
+        setMessage(errorMessage(err), 'error');
+      });
+  };
+
+  const changeKeepAwake = (choice: KeepAwake): void => {
+    const previous = keepAwake;
+    setKeepAwake(choice);
+    void getBackend()
+      .setSetting(KEEP_AWAKE_SETTING, choice)
+      .catch((err: unknown) => {
+        setKeepAwake(previous);
+        setMessage(errorMessage(err), 'error');
+      });
+  };
+
   return (
     <>
       <div className="topbar">
@@ -380,6 +424,42 @@ export function AutomationsView(): React.JSX.Element {
                 ), then log out and back in to get Orchevia&apos;s tray icon.
               </span>
             </Notice>
+          )}
+          {/* Only someone at the computer decides what starts on it. */}
+          {desktop?.startAtLogin !== undefined && !pairedBrowser() && (
+            <div className="background-card-option">
+              <Switch
+                checked={desktop.startAtLogin}
+                onChange={toggleStartAtLogin}
+                label="Start Orchevia when you sign in to this computer"
+                onText="Starts when you sign in"
+                offText="Start when you sign in"
+              />
+              <span className="field-hint">
+                {loginHint(desktop.startAtLogin, backgroundMode)}
+              </span>
+            </div>
+          )}
+          {desktop?.canKeepAwake === true && (
+            <div className="background-card-option">
+              <label htmlFor="keep-awake">Keep the computer awake</label>
+              <select
+                id="keep-awake"
+                value={keepAwake}
+                onChange={(event) => {
+                  changeKeepAwake(parseKeepAwake(event.target.value));
+                }}
+              >
+                {KEEP_AWAKE_CHOICES.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+              <span className="field-hint">
+                The screen can still turn off. Closing a laptop still puts it to sleep.
+              </span>
+            </div>
           )}
           <div className="background-card-actions">
             {pairedBrowser() ? (
@@ -653,6 +733,8 @@ export function AutomationsView(): React.JSX.Element {
           }}
           onMessage={setMessage}
         />
+        {/* Addresses stay on the computer that sends the alerts. */}
+        {!pairedBrowser() && <AlertChannels onMessage={setMessage} />}
       </div>
     </>
   );

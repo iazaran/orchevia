@@ -398,6 +398,15 @@ describe('assistanceChanges', () => {
     ).toEqual([{ field: 'work.config', text: 'Change the prompt for “AI Agent”' }]);
   });
 
+  it('names changed usage limits', () => {
+    const base = createEmptyWorkflow('Limits');
+    const limited: Workflow = { ...base, limits: { maxAgentAttempts: 3 } };
+    expect(assistanceChanges(base, limited).summary).toEqual([
+      { field: 'limits', text: 'Change usage limits' },
+    ]);
+    expect(assistanceChanges(limited, limited).details).toEqual([]);
+  });
+
   it.each([
     {
       type: 'agent',

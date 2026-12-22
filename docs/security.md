@@ -51,7 +51,9 @@ registry release; provenance and removal criteria are in
    logged, or persisted.
 5. **Credential handling.** A paired build stores its device credential in the OS
    credential store. The desktop does not save it in SQLite. Do not paste
-   tokens into workflow fields — they would land in SQLite-backed run history.
+   tokens into workflow fields — they would land in SQLite-backed run history
+   and in the earlier versions of the workflow, where removing the field later
+   does not delete them. If it happened, revoke the token.
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
    (“application restarted…”), never silently resumed mid-command. Closing the
    window or the tray's Quit while a run is running asks first (v0.5.0).
@@ -141,6 +143,11 @@ can read the configuration, including any embedded secrets.
   the selected release. The app opens this repository's pages in your
   browser, and a link you click in agent output, a run report or a file preview
   only after showing its address (`http`, `https` and `mailto` only; v0.5.0).
+- Alerts to other services are off until you add one. The native process sends
+  the Inbox text of an event to the address you entered, over HTTPS or an encrypted
+  mail connection. Plain HTTP works only for this computer or your own network. The
+  address and mail password stay in the operating system's credential store. They
+  are not in the database, a backup or the paired browser.
 - PDF previews are the only embedded documents. The content policy accepts them
   from `blob:` addresses, which only the app's own code can create, so text from
   a tool or a file cannot embed a document. Scripts stay limited to the app.

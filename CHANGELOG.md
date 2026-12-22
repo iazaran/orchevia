@@ -20,6 +20,23 @@ All notable changes are recorded here, following
 - Start a workflow when checks fail on a branch or on your own pull requests, when
   someone opens an issue, or when files arrive or change in a folder. A folder
   watcher needs no GitHub sign-in and can look every 30 seconds.
+- Undo and redo changes to a workflow with two toolbar buttons,
+  **Ctrl/⌘ + Z** and **Ctrl/⌘ + Shift + Z** (or **Ctrl + Y**). Typing in one field
+  and dragging one step count as one change each. Text fields keep their own undo.
+- See earlier versions of a workflow under **History** in the workflow's menu.
+  Look at one next to a list of what differs, then restore it or save it as a
+  copy. Orchevia keeps versions while you edit, before larger changes, before a
+  change from another device, and when a run used one.
+- Start Orchevia when you sign in to your computer. With background mode on, it
+  starts without a window and continues your schedules.
+- Get approvals and failures on your phone (through the ntfy app), in Slack,
+  Discord or Microsoft Teams, by email, or at any other webhook. Your computer
+  sends them itself, and the addresses stay in its credential store.
+- Save everything to one backup file and restore it, also on another computer.
+  Orchevia checks the file first, keeps a copy of what it replaces and leaves
+  schedules switched off. It also makes a copy before each update.
+- Keep the computer awake while a workflow runs. Choose **As long as Orchevia is
+  open** for schedules at night, or **Never**. The screen can still turn off.
 
 ## [1.0.3] - 2026-12-22
 

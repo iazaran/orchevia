@@ -63,7 +63,7 @@ impl From<DbError> for EngineError {
 /// Why a run or continuation was refused while an update installs; the
 /// scheduler keeps a slot refused this way for after the restart.
 pub const UPDATE_INSTALLING: &str =
-    "Orchevia is installing an update and restarts in a moment; start this run after the restart.";
+    "Orchevia restarts in a moment; start this run after the restart.";
 
 /// Registry of cancellation flags for in-flight runs. Its lock also admits
 /// new runs and continuations, so an update can stop admitting them and then
@@ -1272,6 +1272,8 @@ impl Engine {
         let scheduled = run_id.starts_with("run-sched-");
         let workflow_name = workflow.name.clone();
         let flag = self.cancel.flag_for(&run_id);
+        // Until this run ends or waits for a person.
+        let awake = crate::awake::running();
         let simulated = self
             .db
             .get_run(&run_id)
@@ -1359,6 +1361,7 @@ impl Engine {
             }
             break result;
         };
+        drop(awake);
         match result {
             Ok(RunOutcome::Finished(status)) => {
                 if !simulated {

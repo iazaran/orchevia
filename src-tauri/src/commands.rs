@@ -16,6 +16,7 @@ use orchevia_core::{
     prompt::referenced_variables,
     tools::{default_tools, discover_tools, ToolStatus},
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
+    workflow_history::{Change, VersionReason, WorkflowVersion, WorkflowVersionContent},
 };
 use std::sync::Arc;
 use tauri::State;
@@ -129,12 +130,29 @@ pub fn get_workflow(state: State<AppState>, id: String) -> Result<Option<StoredW
     state.db.get_workflow(&id).map_err(|e| e.to_string())
 }
 
+/// `reason` names a change that always keeps the version before it, such as
+/// a restore. Leave it out for ordinary edits.
 #[tauri::command]
 pub async fn save_workflow(
     state: State<'_, AppState>,
     workflow: Workflow,
     expected_updated_at: Option<chrono::DateTime<chrono::Utc>>,
     copy_of: Option<String>,
+    reason: Option<VersionReason>,
+) -> Result<StoredWorkflow, String> {
+    let change = Change {
+        reason: reason.unwrap_or_default(),
+        remote: false,
+    };
+    save_change(state, workflow, expected_updated_at, copy_of, change).await
+}
+
+pub(crate) async fn save_change(
+    state: State<'_, AppState>,
+    workflow: Workflow,
+    expected_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    copy_of: Option<String>,
+    change: Change,
 ) -> Result<StoredWorkflow, String> {
     if workflow.schema_version > CURRENT_SCHEMA_VERSION {
         return Err(format!(
@@ -147,10 +165,34 @@ pub async fn save_workflow(
     }
     let saved = state
         .db
-        .save_workflow_version(&workflow, expected_updated_at)
+        .save_workflow_version(&workflow, expected_updated_at, change)
         .map_err(|e| e.to_string())?;
     state.connector.after_save(&state.db).await;
     Ok(saved)
+}
+
+/// The kept earlier versions of a workflow, newest first, without definitions.
+#[tauri::command]
+pub fn list_workflow_versions(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Vec<WorkflowVersion>, String> {
+    state
+        .db
+        .list_workflow_versions(&workflow_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_workflow_version(
+    state: State<AppState>,
+    workflow_id: String,
+    version_id: i64,
+) -> Result<Option<WorkflowVersionContent>, String> {
+    state
+        .db
+        .get_workflow_version(&workflow_id, version_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -893,6 +935,10 @@ pub async fn install_update(
     update
         .install(bytes)
         .map_err(|e| format!("Could not install the update: {e}"))?;
+    // This copy may have been started without a window.
+    let _ = state
+        .db
+        .set_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE, "1");
     app.restart()
 }
 
@@ -912,6 +958,107 @@ fn no_running_runs(state: &State<'_, AppState>) -> Result<(), String> {
         if running == 1 { "" } else { "s" },
         if running == 1 { "it" } else { "them" }
     ))
+}
+
+/// Save everything Orchevia stores to one file the person picks. `None` when
+/// the dialog was cancelled.
+#[tauri::command]
+pub async fn save_backup(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = format!(
+            "Orchevia backup {}.db",
+            chrono::Local::now().format("%Y-%m-%d")
+        );
+        let Some(chosen) = app
+            .dialog()
+            .file()
+            .set_file_name(name)
+            .add_filter("Orchevia backup", &["db"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = chosen
+            .into_path()
+            .map_err(|e| format!("Cannot save there: {e}"))?;
+        orchevia_core::backup::save(
+            &crate::default_db_path(&app),
+            &path,
+            orchevia_core::updates::current_version(),
+        )?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Pick a backup and check it. Nothing is replaced before `restore_backup`.
+/// `automatic` starts in the folder of the copies that Orchevia made itself.
+#[tauri::command]
+pub async fn choose_backup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    automatic: bool,
+) -> Result<Option<orchevia_core::backup::BackupSummary>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    restore_allowed(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app.dialog().file().add_filter("Orchevia backup", &["db"]);
+        if automatic {
+            let folder = orchevia_core::backup::folder(&crate::default_db_path(&app));
+            if !folder.is_dir() {
+                return Err(
+                    "There is no automatic copy yet. Orchevia makes one before an update or \
+                     a restore."
+                        .into(),
+                );
+            }
+            dialog = dialog.set_directory(folder);
+        }
+        let Some(chosen) = dialog.blocking_pick_file() else {
+            return Ok(None);
+        };
+        let path = chosen
+            .into_path()
+            .map_err(|e| format!("Cannot read it: {e}"))?;
+        orchevia_core::backup::prepare(
+            &crate::default_db_path(&app),
+            &path,
+            orchevia_core::updates::current_version(),
+        )
+        .map(Some)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Forget the file from `choose_backup`.
+#[tauri::command]
+pub fn discard_backup(app: tauri::AppHandle) {
+    orchevia_core::backup::discard(&crate::default_db_path(&app));
+}
+
+/// Restart with the file from `choose_backup`.
+#[tauri::command]
+pub fn restore_backup(app: tauri::AppHandle, state: State<AppState>) -> Result<(), String> {
+    let _hold = state.cancel.hold_admission();
+    restore_allowed(&state)?;
+    orchevia_core::backup::confirm(&crate::default_db_path(&app))?;
+    app.restart()
+}
+
+fn restore_allowed(state: &State<'_, AppState>) -> Result<(), String> {
+    no_running_runs(state)?;
+    // The web would keep a computer that can no longer answer.
+    if orchevia_core::connected::State::device_id_for_cleanup(&state.db).is_some() {
+        return Err(
+            "Disconnect this computer from the web workspace first. You can connect it again \
+             after the restore."
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 /// Quit from inside the app: on desktops without a tray (GNOME without the
@@ -1152,6 +1299,7 @@ pub fn set_notification_prefs(
 
 const ALLOWED_SETTINGS: &[&str] = &[
     "background.mode",
+    orchevia_core::awake::KEEP_AWAKE_SETTING,
     "notifications.os",
     "ui.theme",
     "ui.sidebarCollapsed",
@@ -1241,7 +1389,17 @@ fn get_setting_for_db(db: &SqliteDb, key: &str) -> Result<Option<String>, String
 
 #[tauri::command]
 pub fn set_setting(state: State<AppState>, key: String, value: String) -> Result<(), String> {
-    set_setting_for_db(&state.db, &key, &value)
+    set_setting_for_db(&state.db, &key, &value)?;
+    if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
+        orchevia_core::awake::configure(orchevia_core::awake::KeepAwake::parse(&value)?);
+    }
+    Ok(())
+}
+
+/// Start Orchevia when the person signs in to this computer, or stop doing so.
+#[tauri::command]
+pub fn set_start_at_login(enabled: bool) -> Result<(), String> {
+    orchevia_core::login_start::set_enabled(enabled)
 }
 
 fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), String> {
@@ -1250,6 +1408,9 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == "updates.check" && value != "0" && value != "1" {
         return Err("Update checks are on ('1') or off ('0').".to_string());
+    }
+    if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
+        orchevia_core::awake::KeepAwake::parse(value)?;
     }
     if key == "updates.dismissedVersion" && orchevia_core::updates::parse_version(value).is_none() {
         return Err(format!("'{value}' is not a release version."));

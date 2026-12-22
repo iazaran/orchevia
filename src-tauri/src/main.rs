@@ -1,5 +1,6 @@
 //! Orchevia desktop entry point.
 
+mod alerts;
 mod commands;
 mod connection;
 
@@ -8,7 +9,7 @@ use orchevia_core::db::SqliteDb;
 use std::sync::Arc;
 use tauri::Manager;
 
-fn default_db_path(app_handle: &tauri::AppHandle) -> std::path::PathBuf {
+pub(crate) fn default_db_path(app_handle: &tauri::AppHandle) -> std::path::PathBuf {
     app_handle
         .path()
         .app_data_dir()
@@ -87,6 +88,23 @@ fn request_quit(app: &tauri::AppHandle) {
     }
 }
 
+fn started_at_login(args: &[String]) -> bool {
+    args.iter()
+        .skip(1)
+        .any(|arg| arg == orchevia_core::login_start::BACKGROUND_ARG)
+}
+
+/// Whether to start without a window: at sign-in, with background mode on.
+fn start_hidden(db: &SqliteDb, args: &[String]) -> bool {
+    let show = db
+        .get_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE)
+        .is_ok_and(|value| value.as_deref() == Some("1"));
+    if show {
+        let _ = db.set_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE, "0");
+    }
+    !show && background_mode(db) && started_at_login(args)
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -99,17 +117,26 @@ fn main() {
     let app = tauri::Builder::default()
         // First: a second launch (app menu, dock, desktop file) shows the
         // running window instead of starting another app and scheduler.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            show_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // The start at sign-in may find a copy that is open already.
+            if !started_at_login(&argv) {
+                show_main_window(app);
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let db_path = default_db_path(app.handle());
+            // Before anything opens the database: a backup the person chose
+            // to restore, or a copy in case this version changes the file.
+            for note in orchevia_core::backup::on_start(&db_path, orchevia_core::updates::current_version()) {
+                eprintln!("[backup] {note}");
+            }
             let db = SqliteDb::open(&db_path).unwrap_or_else(|e| {
                 eprintln!("Failed to open database at {}: {e}", db_path.display());
                 std::process::exit(1);
             });
+            orchevia_core::backup::remember_version(&db, orchevia_core::updates::current_version());
             // Runs left in `running` state by a previous session (crash or
             // quit mid-run) can never resume safely: the child processes are
             // gone. Mark them failed so history stays truthful; their
@@ -127,6 +154,16 @@ fn main() {
                     let _ = db.upsert_workflow(&orchevia_core::workflow::sample_workflow());
                 }
             }
+            orchevia_core::awake::configure(orchevia_core::awake::KeepAwake::from_setting(
+                db.get_setting(orchevia_core::awake::KEEP_AWAKE_SETTING)
+                    .unwrap_or_default()
+                    .as_deref(),
+            ));
+            // A new AppImage has a new file name. A development build must not
+            // take over the entry of the installed app.
+            if !cfg!(debug_assertions) {
+                orchevia_core::login_start::refresh();
+            }
             let state = AppState::new(Arc::clone(&db));
             // Manual controls and automation must address the same active runs.
             let starter: Arc<dyn orchevia_core::scheduler::RunStarter> =
@@ -135,6 +172,7 @@ fn main() {
             let tray_available = Arc::clone(&state.tray_available);
             tauri::async_runtime::spawn(Arc::clone(&state.connector).run(Arc::clone(&db)));
             app.manage(state);
+            app.manage(alerts::Alerts::start(Arc::clone(&db)));
             tauri::async_runtime::spawn(connection::paired::serve(app.handle().clone()));
             // The tray probe may wait on the session bus; keep it off the UI
             // thread.
@@ -215,6 +253,17 @@ fn main() {
                     _ => {}
                 })
                 .build(app)?;
+            // Last, so that a window never opens on a workspace that failed to
+            // load, and never flashes when Orchevia starts without one.
+            let args: Vec<String> = std::env::args_os()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            let hidden = start_hidden(&db, &args);
+            for config in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+                    .visible(!hidden)
+                    .build()?;
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -257,6 +306,8 @@ fn main() {
             commands::list_workflows,
             commands::get_workflow,
             commands::save_workflow,
+            commands::list_workflow_versions,
+            commands::get_workflow_version,
             commands::delete_workflow,
             commands::validate_workflow_cmd,
             commands::detect_tools,
@@ -324,6 +375,10 @@ fn main() {
             commands::open_external_url,
             commands::open_link,
             commands::save_text_as,
+            commands::save_backup,
+            commands::choose_backup,
+            commands::discard_backup,
+            commands::restore_backup,
             commands::latest_release,
             commands::record_update_notice,
             commands::list_watchers,
@@ -341,6 +396,11 @@ fn main() {
             commands::save_custom_models,
             commands::get_setting,
             commands::set_setting,
+            commands::set_start_at_login,
+            alerts::list_alert_channels,
+            alerts::save_alert_channel,
+            alerts::delete_alert_channel,
+            alerts::test_alert_channel,
             commands::diagnostics_bundle,
             commands::role_map_default,
             commands::list_templates,

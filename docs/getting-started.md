@@ -345,6 +345,38 @@ Continue with [execution](./execution.md), [agents](./agents.md),
 [workflow JSON](./workflow-schema.md), [memory](./memory.md), or
 [development and releases](./development.md).
 
+## Undo changes and go back to an earlier version
+
+### Undo a change
+
+Use the two arrows in the toolbar, or **Ctrl + Z** and **Ctrl + Shift + Z**
+(**⌘ + Z** and **⇧ + ⌘ + Z** on macOS). On a small screen they are in the menu at the
+top right. Undo covers every change to the open workflow, including a refined
+draft or a JSON edit that you applied. Typing in one field and dragging one step
+count as one change each. While you type, a text field undoes its own text first.
+
+Orchevia remembers the last 100 changes of each workflow until you close it. The
+result is saved like any other edit. After the workflow was changed somewhere
+else, you can no longer undo past that version.
+
+### Go back to an earlier version
+
+Choose **History** in the menu at the top right of the workflow. Orchevia keeps:
+
+- One version for about every ten minutes of editing, and the last one before a
+  longer pause.
+- The version before you apply a refined draft, save a JSON edit, or restore an
+  older version.
+- The version before a change from another device.
+- A version that a run used, once you change the workflow.
+
+Select a version to see it on the canvas, with a list of what restoring it would
+change. **Restore** makes it the current version. The one it replaces stays in the
+list, and **Undo** brings it back. **Save as copy** keeps it as a separate workflow.
+
+Up to 50 versions and about 5 MB stay for each workflow. The oldest go first.
+Deleting a workflow deletes its versions too.
+
 ## Messages and saving feedback
 
 Workflow and node edits save automatically. A successful save briefly shows
