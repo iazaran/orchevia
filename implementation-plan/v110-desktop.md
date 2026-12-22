@@ -10,7 +10,8 @@
   try the same in a paired browser. A run without results shows only that line.
 - Schedules: open a weekly schedule saved by 1.0.x and expect its one day chosen.
   Choose Monday, Wednesday and Friday and preview: the next runs must be on those
-  days. The last chosen day cannot be turned off.
+  days. The last chosen day cannot be turned off. Open the same data with 1.0.3:
+  the schedule shows as a cron and runs on the same days.
 - Time zones: a new schedule must show this computer's zone. Type a city in
   another country, choose it and preview. Times are in your own zone. Save, and
   check that the card shows the zone. A fixed offset saved by 1.0.x must still
@@ -59,7 +60,9 @@
   with the date and counts, a restart with a visible window, the old workflow,
   schedules switched off and an Inbox entry. Restore the automatic copy to come
   back. With a running workflow or a connected web workspace, the page must say
-  what to do first. Restore the file on a second computer as well.
+  what to do first. Restore the file on a second computer as well. Confirm a
+  restore, stop the restart and start again more than an hour later: the current
+  data must stay.
 - Alerts: under Automations → Notifications, add a phone with ntfy, a Slack
   webhook and an email account. Each one must receive the first test. Start a
   workflow with an approval and expect one message in each. Break one address and
@@ -68,4 +71,5 @@
 - Monthly budget: set one slightly above this month's reported cost, run a Claude
   step and expect one Inbox entry at 80 percent and one at 100. With the hold on, a
   schedule with an AI step shows why it was skipped, a schedule without one still
-  runs, and Run now still works. Raise the budget: the next slot runs again.
+  runs, and Run now still works. Raise the budget: the held slot runs. Delete the
+  runs and expect the same amount for the month.

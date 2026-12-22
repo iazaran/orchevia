@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getBackend } from '../lib/backend';
+import { unfinished } from '../lib/dashboard';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from '../lib/run-search';
 import type { StoredRun, StoredWorkflow } from '../lib/workflow';
 import type { useAppStore } from '../store';
@@ -31,7 +32,7 @@ export interface RunSearch {
   /** More runs match than one search returns. */
   capped: boolean;
   showOlder: (() => void) | null;
-  /** Read the history again, after runs were removed. */
+  /** Read the history again, after runs were removed or on request. */
   refresh: () => void;
 }
 
@@ -86,6 +87,20 @@ export function useRunSearch(
     : answered?.runs
       ? answered.runs.map((run) => current.get(run.id) ?? run)
       : recent.filter((run) => runMatches(run, query, [nameOf(run)]));
+  // The recent list does not tell when an older run finishes.
+  const older = answered?.runs?.some((run) => !current.has(run.id) && unfinished(run));
+  useEffect(() => {
+    if (older !== true || connection?.online === false) return;
+    const timer = setInterval(
+      () => {
+        if (!document.hidden) setReads((count) => count + 1);
+      },
+      connection === null ? 5_000 : 60_000,
+    );
+    return () => {
+      clearInterval(timer);
+    };
+  }, [older, connection]);
   const complete = needed ? answered?.runs : recent;
   const more = !!complete && complete.length >= limit;
   return {
@@ -146,7 +161,7 @@ export function RunFilters({
           </option>
         ))}
       </select>
-      {workflows.length > 1 && (
+      {(workflows.length > 1 || query.workflowId !== '') && (
         <select
           className="input"
           aria-label="Workflow"
@@ -156,6 +171,10 @@ export function RunFilters({
           }}
         >
           <option value="">All workflows</option>
+          {query.workflowId !== '' &&
+            !workflows.some((w) => w.id === query.workflowId) && (
+              <option value={query.workflowId}>Deleted workflow</option>
+            )}
           {workflows.map((w) => (
             <option key={w.id} value={w.id}>
               {w.name}
