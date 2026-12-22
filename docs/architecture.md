@@ -219,6 +219,8 @@ database, and every run has exactly one owner (`ownership.rs`):
 - `turn.lock` is held for a moment while a process opens the database, which may
   change its tables, and while it starts a run, which checks that no other run
   works in the same folder. A start that does not get its turn is refused.
+- `memory-<id>.lock` is held while a process summarizes that memory, so that two runs
+  that end together do not pay for the same summary twice.
 - The app replaces the database for a restore only when no command is alive.
   Commands refuse to start while a restore waits.
 

@@ -225,6 +225,19 @@ impl Process {
             .flatten()
     }
 
+    /// The right to summarize a memory, until the file is dropped. `None` while
+    /// another process does it. The file on disk stays: without it, two
+    /// processes could hold two files with one name.
+    pub fn turn_to_summarize(&self, memory_id: &str) -> Option<File> {
+        let id: String = memory_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        lock_within(&self.folder.join(format!("memory-{id}.lock")), POLL)
+            .ok()
+            .flatten()
+    }
+
     /// The turn to start a run. Nothing else keeps two runs of two processes
     /// out of one folder, so there is no start without it.
     pub fn turn_to_start(&self) -> Option<File> {
