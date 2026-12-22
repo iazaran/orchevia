@@ -128,7 +128,7 @@ A missing USD report stays unknown; it is never converted to zero.
 Claude's `total_cost_usd` is preserved as `agentUsage.reported_cost_usd`. It is the
 **API value**: what pay-as-you-go API pricing would charge for the same tokens, not a
 subscription charge. Claude documents that its session dollar figure is computed from
-token pricing and is not relevant to billing for Pro and Max subscriptions. Codex
+token pricing and is not relevant to billing for Pro, Max and Ultra plans. Codex
 reports tokens but no dollar figure. API users should check their billing console for
 authoritative charges. Orchevia cannot see subscription limits or the remaining
 five-hour quota; check the provider's usage page or interactive CLI usage view for
@@ -305,6 +305,13 @@ estimated cost column. Each finished run's header shows its own part of the
 day's fee the same way (**Cost on your plans**). For example, a day with
 USD 62.88 of API value on USD 120 + USD 24 monthly plans in a 31-day month
 costs about USD 4.65 when Orchevia was the only user that day.
+
+Claude steps run `claude -p`. Signed in with a Claude plan, they use that plan's limits,
+like your own work in the CLI, so choose **Monthly plan**. With an API key from a Console
+organization linked to a Max, Ultra or Team plan, they use the plan's monthly API credits
+first. Orchevia cannot see those credits, so **Pay per use** shows the full API value,
+which is more than you pay until the credits run out. See
+[Use the Agent SDK with your Claude plan](https://support.claude.com/en/articles/15036540-use-the-agent-sdk-with-your-claude-plan).
 
 These figures are an allocation of what you already pay, not a quota meter:
 a plan's limits depend on the provider's own accounting. The API-equivalent

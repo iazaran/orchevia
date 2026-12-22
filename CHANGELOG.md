@@ -26,7 +26,7 @@ All notable changes are recorded here, following
   goes well, when a step fails, when a review gives no clear PASS or FAIL, and when a loop
   never ends. No step runs for this. The review also shows the most AI attempts of a run,
   and warns when a branch looks for PASS or FAIL in free text.
-- A finished run always has a report. When its last step printed nothing, or only a test
+- A successful run always has a report. When its last step printed nothing, or only a test
   log, PASS or FAIL, or data, the report lists how each step ended. Orchevia builds this
   list from the run’s own records, without AI.
 
@@ -35,6 +35,9 @@ All notable changes are recorded here, following
 - The **Ticket to Draft PR** template now gives each run its own worktree, and asks
   for an optional setup command such as `npm ci`. Workflows you already made stay as
   they are.
+- **Your plans** suggests the current plan names: Claude Pro, Max, Ultra, Team and
+  Enterprise, and also ChatGPT Go. Names you saved stay as they are. The cost guide now
+  says how Claude steps are billed when you sign in and when you use an API key.
 
 ## [1.1.0] - 2026-12-22
 

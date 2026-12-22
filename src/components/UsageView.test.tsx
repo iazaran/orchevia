@@ -245,9 +245,16 @@ it('shows a heavy day at its plan cost, beside the API value it bought', async (
   render(<UsageView />);
   const user = userEvent.setup();
   await user.selectOptions(await screen.findByLabelText('Claude Code'), 'subscription');
+  const suggested = (provider: string): (string | null)[] =>
+    [...document.querySelectorAll(`#${planSectionId(provider)}-names option`)].map(
+      (option) => option.getAttribute('value'),
+    );
+  expect(suggested('claude')).toEqual(['Pro', 'Max', 'Ultra', 'Team', 'Enterprise']);
+  // An older name typed or saved by the person stays as it is.
   await user.type(screen.getAllByLabelText('Plan name (optional)')[0]!, 'Max 5×');
   await user.type(screen.getAllByLabelText('You pay per month (USD)')[0]!, '124');
   await user.selectOptions(screen.getByLabelText('Codex'), 'subscription');
+  expect(suggested('codex')).toContain('ChatGPT Go');
   await user.type(screen.getAllByLabelText('You pay per month (USD)')[1]!, '24.8');
   expect(screen.getByText('Unsaved changes.')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Save plans' }));

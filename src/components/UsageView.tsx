@@ -50,8 +50,14 @@ const SHARE_KEY = 'usage.planShare';
 
 /** Plan names only, to save typing; amounts always come from the user. */
 const PLAN_NAME_SUGGESTIONS: Readonly<Partial<Record<string, string[]>>> = {
-  claude: ['Pro', 'Max 5×', 'Max 20×', 'Team', 'Enterprise'],
-  codex: ['ChatGPT Plus', 'ChatGPT Pro', 'ChatGPT Business', 'ChatGPT Enterprise'],
+  claude: ['Pro', 'Max', 'Ultra', 'Team', 'Enterprise'],
+  codex: [
+    'ChatGPT Go',
+    'ChatGPT Plus',
+    'ChatGPT Pro',
+    'ChatGPT Business',
+    'ChatGPT Enterprise',
+  ],
 };
 
 interface PlanDraftEntry {
@@ -111,7 +117,7 @@ function plansFromDraft(
   return { plans, errors };
 }
 
-/** "Max 5× · USD 120/month", "Pay per use" or "Not set". */
+/** "Max · USD 100/month", "Pay per use" or "Not set". */
 function planLabel(line: Pick<PlanCostLine, 'plan'>): string {
   const plan = line.plan;
   if (plan === null) return 'Not set';

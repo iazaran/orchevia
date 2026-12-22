@@ -27,3 +27,6 @@ What changed, and what to check by hand on a real computer.
 - Step outcomes: run a workflow whose last command prints nothing. The report must be a
   table with each step and how it ended, readable at 390 px. End another run with a test
   command: the table must show the test counts, and **Open full report** the whole log.
+- Plan names: in **Usage & costs**, open **Your plans** and type in the plan name of
+  Claude Code and Codex. The list must offer the current names, and a name saved before
+  the update, such as "Max 5×", must stay.
