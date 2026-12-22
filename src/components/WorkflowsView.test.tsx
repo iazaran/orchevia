@@ -1856,7 +1856,12 @@ it('starts an input-free workflow once with one click and keeps options in More'
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '▶ Run' }));
   await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-  expect(run).toHaveBeenCalledWith(item.id, {}, {});
+  // The version on the screen, so a later undo or save cannot replace it.
+  expect(run).toHaveBeenCalledWith(item.id, {}, {}, item.updatedAt);
+  await backend.saveWorkflow({ ...item.definition, name: 'Changed since' });
+  await expect(backend.runWorkflow(item.id, {}, {}, item.updatedAt)).rejects.toThrow(
+    'changed just before the start',
+  );
   expect(screen.queryByRole('dialog', { name: /Start run/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
   expect(screen.getByRole('menuitem', { name: 'Run options…' })).toBeVisible();

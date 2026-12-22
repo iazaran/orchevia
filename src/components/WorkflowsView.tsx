@@ -873,7 +873,13 @@ export function WorkflowsView(): React.JSX.Element {
     setStarting(true);
     try {
       const saveStatus = useAppStore.getState().workflowSaveStates[active.id]?.status;
-      if (saveStatus === 'saving' || saveStatus === 'error') await saveActiveWorkflow();
+      const saved =
+        saveStatus === 'saving' || saveStatus === 'error'
+          ? await saveActiveWorkflow()
+          : undefined;
+      // An undo while the start is being prepared must not change what runs.
+      const version =
+        saved ?? useAppStore.getState().workflows.find((w) => w.id === active.id);
       if (!active.definition.inputs?.length && startMode === null) {
         const blocking = (await getBackend().validateWorkflow(active.definition)).filter(
           (issue) => issue.severity === 'error',
@@ -881,7 +887,12 @@ export function WorkflowsView(): React.JSX.Element {
         if (blocking.length > 0)
           throw new Error(blocking.map((issue) => issue.message).join(' '));
       }
-      const { runId } = await getBackend().runWorkflow(active.id, inputs, options);
+      const { runId } = await getBackend().runWorkflow(
+        active.id,
+        inputs,
+        options,
+        version?.updatedAt,
+      );
       await refreshRuns();
       await selectRun(runId);
       setView('runs');

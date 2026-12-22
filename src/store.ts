@@ -963,11 +963,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
       if (reason !== undefined) {
         // The edits so far are the version to keep, so they are saved first. A
         // paired browser queues its saves in order and may be offline: do not
-        // wait for them there. A failed save must not block the replacement.
+        // wait for them there. Edits that cannot be saved are not replaced:
+        // they would exist nowhere once the app closes.
         let from = base;
-        while (workflowSaveTimers.has(id)) {
-          const waiting = persistWorkflow(id).catch(() => undefined);
-          if (pairedBrowser()) continue;
+        while (
+          workflowSaveTimers.has(id) ||
+          (!pairedBrowser() && get().workflowSaveStates[id]?.status === 'error')
+        ) {
+          const waiting = persistWorkflow(id);
+          if (pairedBrowser()) {
+            waiting.catch(() => undefined);
+            continue;
+          }
           const saved = await waiting;
           if (from !== undefined) from = saved?.updatedAt ?? from;
         }
@@ -1235,6 +1242,19 @@ function replaceDraft(workflow: Workflow): void {
   );
 }
 
+/** Save what the editor still holds. Returns the workflows that could not be
+ * saved, such as one that was also changed somewhere else. */
+export async function saveOpenEdits(): Promise<string[]> {
+  const failed: string[] = [];
+  const { workflowSaveStates, workflows } = useAppStore.getState();
+  for (const { id, name } of workflows) {
+    const status = workflowSaveStates[id]?.status;
+    if (status !== 'saving' && status !== 'error') continue;
+    await persistWorkflow(id).catch(() => failed.push(name));
+  }
+  return failed;
+}
+
 function takeUndoStep(direction: 'undo' | 'redo'): void {
   const state = useAppStore.getState();
   const id = state.activeWorkflowId;
@@ -1308,13 +1328,11 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
     const own = ownRevisions.get(id);
     if (own?.has(base)) own.add(stored.updatedAt);
     else ownRevisions.set(id, new Set([base, stored.updatedAt]));
-    // Carry a completed save's revision forward even if another keystroke
-    // has already superseded its content.
+    // Carry a completed save's revision forward at once. The next keystroke
+    // or undo may supersede its content while validation still runs.
     useAppStore.setState((s) => ({
       workflows: s.workflows.map((w) =>
-        w.id === id && w.definition !== workflow && w.updatedAt === base
-          ? { ...w, updatedAt: stored.updatedAt }
-          : w,
+        w.id === id && w.updatedAt === base ? { ...w, updatedAt: stored.updatedAt } : w,
       ),
     }));
     const validation = await backend.validateWorkflow(workflow).catch((err: unknown) => {

@@ -108,9 +108,8 @@ fn used_by_run(
 ) -> DbResult<bool> {
     // Recovered runs keep the definition of the run they continue.
     let mut stmt = tx.prepare_cached(
-        "SELECT workflow_definition FROM runs
-         WHERE workflow_id = ?1 AND started_at >= ?2 AND workflow_definition IS NOT NULL
-         ORDER BY started_at DESC LIMIT 20",
+        "SELECT DISTINCT workflow_definition FROM runs
+         WHERE workflow_id = ?1 AND started_at >= ?2 AND workflow_definition IS NOT NULL",
     )?;
     let mut rows = stmt.query(params![workflow_id, saved_at])?;
     while let Some(row) = rows.next()? {
@@ -411,6 +410,20 @@ mod tests {
             .unwrap();
         assert!(e.db.delete_run("run").unwrap());
         assert_eq!(e.names(), ["ran", "a"]);
+    }
+
+    #[test]
+    fn a_used_version_is_found_behind_many_other_runs() {
+        let e = editor();
+        e.save(998, "ran");
+        e.db.create_run("run", "wf", &Default::default()).unwrap();
+        let other = e.workflow("from another branch");
+        for n in 0..30 {
+            e.db.create_run_with_workflow(&format!("later-{n}"), &other, &Default::default())
+                .unwrap();
+        }
+        e.save(1002, "after the run");
+        assert_eq!(e.kept(), [("ran".to_string(), VersionReason::Run)]);
     }
 
     #[test]

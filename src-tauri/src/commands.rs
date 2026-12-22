@@ -258,6 +258,7 @@ pub async fn run_workflow(
     workflow_id: String,
     inputs: Option<std::collections::HashMap<String, String>>,
     options: Option<orchevia_core::run_controls::RunOptions>,
+    updated_at: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Result<RunStarted, String> {
     state
         .connector
@@ -270,10 +271,24 @@ pub async fn run_workflow(
         .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
     start_saved(
         &state,
-        stored.definition,
+        chosen_version(stored, updated_at)?,
         inputs.unwrap_or_default(),
         options.unwrap_or_default(),
     )
+}
+
+/// Confirming a shared version takes a moment. An undo or another device may
+/// have saved something else since the person chose Run.
+fn chosen_version(
+    stored: orchevia_core::db::StoredWorkflow,
+    updated_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<Workflow, String> {
+    if updated_at.is_some_and(|chosen| chosen != stored.updated_at) {
+        return Err(
+            "This workflow changed just before the start. Check it, then run it again.".into(),
+        );
+    }
+    Ok(stored.definition)
 }
 
 pub(crate) fn start_saved(
@@ -1409,6 +1424,8 @@ pub fn set_setting(state: State<AppState>, key: String, value: String) -> Result
     }
     if key == orchevia_core::budget::SETTING {
         orchevia_core::budget::forget_told(&state.db);
+        // The new amount may be used up already.
+        orchevia_core::budget::check(&state.db, chrono::Utc::now());
         // Schedules may start again.
         state.scheduler_wake.notify_one();
     }
@@ -2710,6 +2727,20 @@ pub fn diagnostics_bundle(state: State<AppState>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_run_starts_only_the_version_the_person_saw() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let mut workflow = orchevia_core::workflow::sample_workflow();
+        let seen = db.upsert_workflow(&workflow).unwrap();
+        assert!(super::chosen_version(seen.clone(), Some(seen.updated_at)).is_ok());
+        workflow.name = "Undone".into();
+        let undone = db.upsert_workflow(&workflow).unwrap();
+        let error = super::chosen_version(undone.clone(), Some(seen.updated_at)).unwrap_err();
+        assert!(error.contains("changed just before"), "{error}");
+        // Clients before 1.1 name no version.
+        assert_eq!(super::chosen_version(undone, None).unwrap().name, "Undone");
+    }
+
     #[test]
     fn update_check_refusals_say_what_github_answered() {
         assert_eq!(super::release_refusal(200), None);
