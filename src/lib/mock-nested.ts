@@ -71,7 +71,7 @@ export function strictResult(
   const last = rows
     .filter((row) => row.status === 'succeeded' && finals.has(row.nodeId))
     .at(-1);
-  return last?.stdout.trim() ?? '';
+  return trimLikeRust(last?.stdout ?? '');
 }
 
 /** Same text as in `nested.rs`. */

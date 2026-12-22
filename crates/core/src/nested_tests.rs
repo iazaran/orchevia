@@ -1012,10 +1012,9 @@ async fn a_run_waiting_below_survives_a_restart_and_goes_on_after_it() {
         .claim_approval(&first, true, None, None, flow)
         .expect("ok");
     assert!(next.is_some());
-    bench
-        .db
-        .close_runs_without_process(|_| false)
-        .expect("closed");
+    let closed = bench.db.close_runs_without_process(|_| false);
+    // The one that waits goes first, so nothing can go on with it in between.
+    assert_eq!(closed.expect("closed"), ["top", first.as_str()]);
     // The run above ends with it, whatever the step does with failed items: a
     // stop of the app is no failed item, and nothing goes on by itself.
     for id in [first.as_str(), "top"] {
@@ -1271,6 +1270,45 @@ async fn a_recovery_continues_the_visit_that_failed() {
 }
 
 #[tokio::test]
+async fn a_recovery_continues_a_list_that_a_correction_ran_again() {
+    let bench = Bench::new();
+    bench.saved(
+        "child",
+        vec![
+            note("work", "{{input.topic}}"),
+            script("check", "test $1 = a", "{{input.topic}}"),
+        ],
+    );
+    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb"))]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    // The step ran before too, and feedback replaced what it did then.
+    let round = json!({"feedbackRound": {"roots": ["call"]}}).to_string();
+    let rows = [
+        (-2, "call", "succeeded", "{}"),
+        (
+            -1,
+            crate::feedback::ROUND_NODE,
+            "correcting",
+            round.as_str(),
+        ),
+    ];
+    for (id, node, status, structured) in rows {
+        let conn = bench.db.connection().expect("open");
+        conn.execute(
+            "INSERT INTO node_results (id, run_id, node_id, status, started_at, attempt, structured_json)
+             VALUES (?1, 'top', ?2, ?3, '2026-01-01T00:00:00Z', 1, ?4)",
+            rusqlite::params![id, node, status, structured],
+        )
+        .expect("row");
+    }
+    assert_eq!(recover(&bench, "top", "again").await, RunStatus::Failed);
+    let progress = bench.progress("again", "call");
+    let reused: Vec<_> = progress.results.iter().map(|r| r.reused).collect();
+    assert_eq!(reused, [true, false]);
+    assert_eq!(bench.log(), ["a", "b"]);
+}
+
+#[tokio::test]
 async fn a_repeated_step_runs_its_list_again_and_a_failure_follows_its_route() {
     let bench = Bench::new();
     bench.saved("child", vec![note("work", "{{input.topic}}")]);
@@ -1464,8 +1502,11 @@ async fn a_recovery_keeps_the_runs_it_reads_and_never_repeats_a_deleted_success(
     std::fs::write(bench.dir.path().join("go"), "").expect("go");
     assert_eq!(recover(&bench, "again", "third").await, RunStatus::Paused);
     for id in ["top", "again"] {
+        // Asked before the worktrees go, so they stay with the run.
+        let asked = bench.db.may_delete_run(id).expect_err("needed").to_string();
         let error = bench.db.delete_run(id).expect_err("needed").to_string();
         assert!(error.contains("recovers this one"), "{error}");
+        assert_eq!(asked, error);
     }
     assert_eq!(bench.db.clear_finished_runs().expect("clear"), (0, 3));
     bench.decide("third", false).await;

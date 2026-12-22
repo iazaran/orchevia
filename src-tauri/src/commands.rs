@@ -1847,18 +1847,12 @@ pub async fn run_worktree_folders(
 /// refused — cancel first, so the engine never writes into a deleted run.
 #[tauri::command(async)]
 pub fn delete_run(state: State<AppState>, run_id: String) -> Result<bool, String> {
-    let finished = state
+    // Asked first: a run that has to stay keeps its worktrees.
+    if state
         .db
-        .get_run(&run_id)
+        .may_delete_run(&run_id)
         .map_err(|e| e.to_string())?
-        .is_some_and(|run| {
-            run.execution.nested.is_none()
-                && !matches!(
-                    run.status,
-                    orchevia_core::db::RunStatus::Running | orchevia_core::db::RunStatus::Paused
-                )
-        });
-    if finished {
+    {
         orchevia_core::worktree::release_deleted(&state.db, Leaving::Run(&run_id));
     }
     state.db.delete_run(&run_id).map_err(|e| e.to_string())
