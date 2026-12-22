@@ -344,6 +344,12 @@ fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>)
         None => base == &current,
     })
 }
+/// The workflow that a schedule starts.
+fn scheduled(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<String> {
+    let id = args["id"].as_str().ok_or(INVALID)?;
+    let schedule = db.get_schedule(id).map_err(|_| CONFLICT)?;
+    Ok(schedule.ok_or(CONFLICT)?.workflow_id)
+}
 fn empty_channel() -> tauri::ipc::Channel<&'static str> {
     tauri::ipc::Channel::new(|_| Ok(()))
 }
@@ -373,6 +379,15 @@ async fn execute(
             .connector
             .before_remote_start(&state.db, workflow)
             .await?;
+    } else if cmd == "fire_schedule_now" {
+        let workflow = scheduled(&state.db, &request.args)?;
+        state
+            .connector
+            .before_remote_start(&state.db, &workflow)
+            .await?;
+        if scheduled(&state.db, &request.args)? != workflow {
+            return Err(CONFLICT.into());
+        }
     } else if cmd == "start_form" {
         let workflow = {
             let session = state.connector.inner.lock().await;
@@ -812,24 +827,52 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
         let current_channel = state.connector.inner.lock().await.channel();
         if channel != current_channel {
             channel = current_channel;
-            pace.activity(now);
+            pace.channel_changed(now, channel);
         }
         let busy = !active.is_empty() || !replies.is_empty();
         let delay = pace.delay(now, channel, busy, pace::random());
-        tokio::select! {
-            Some(())=wake.recv()=>{},
-            Some((grant,item))=rx.recv()=>if grant==access.grant{replies.push(item);tokio::time::sleep(Duration::from_millis(25)).await;},
-            _=tokio::time::sleep(delay)=>{},
-            // A pause or a desktop revocation must also interrupt the idle poll.
-            // Compare with this round's list: a failed upload waits its turn.
-            _=async {
-                loop {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                    let session=state.connector.inner.lock().await;
-                    if Access::current(&session)!=current || session.roster.as_ref().is_some_and(|r|
-                        !roster.as_ref().is_some_and(|s|Arc::ptr_eq(s,r))) {break;}
+        let started = tokio::time::Instant::now();
+        let hold = started + pace.hold();
+        let mut answered = false;
+        // A pause or a desktop revocation must also interrupt the idle poll.
+        // Compare with this round's list: a failed upload waits its turn.
+        let changed = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                let session = state.connector.inner.lock().await;
+                if Access::current(&session) != current
+                    || session
+                        .roster
+                        .as_ref()
+                        .is_some_and(|r| !roster.as_ref().is_some_and(|s| Arc::ptr_eq(s, r)))
+                {
+                    break;
                 }
-            }=>{}
+            }
+        };
+        tokio::pin!(changed);
+        loop {
+            let held = tokio::time::Instant::now() < hold;
+            tokio::select! {
+                Some(()) = wake.recv(), if !held => break,
+                () = tokio::time::sleep_until(hold), if held => {
+                    if answered {
+                        break;
+                    }
+                }
+                Some((grant, item)) = rx.recv() => {
+                    if grant == access.grant {
+                        replies.push(item);
+                        answered = true;
+                    }
+                    if !held {
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                        break;
+                    }
+                }
+                () = tokio::time::sleep_until(started + delay) => break,
+                () = &mut changed => break,
+            }
         }
     }
 }

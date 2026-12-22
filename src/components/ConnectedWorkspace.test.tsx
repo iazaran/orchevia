@@ -208,8 +208,10 @@ it('waits for Reconnect after the credential prompt was closed', async () => {
   expect(screen.getByText(/its prompt was closed/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Reconnect' }));
   expect(action).toHaveBeenCalledWith({ type: 'resume' });
+  expect(action).not.toHaveBeenCalledWith(expect.objectContaining({ unlock: true }));
   expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Sync now' })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(action).toHaveBeenCalledWith({ type: 'sync', unlock: true });
 });
 
 it('only offers review for a changed online version of the same shared draft', async () => {

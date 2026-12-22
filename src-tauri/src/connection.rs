@@ -89,7 +89,12 @@ pub enum Action {
     Resume,
     #[serde(skip)]
     AutoResume(u64),
-    Sync,
+    Sync {
+        /// The person asked for this sync or for access that needs a key, so
+        /// a declined credential prompt may open again.
+        #[serde(default)]
+        unlock: bool,
+    },
     Share {
         selection: Selection,
         #[serde(default)]
@@ -154,6 +159,19 @@ enum Version {
     /// The relay could not be asked. This is the last known state.
     Unconfirmed(connected::State),
 }
+/// Remove the browser access that this policy no longer allows. Tells whether
+/// there was any.
+fn restrict(data: &mut connected::State, allowed: Scope) -> bool {
+    let mut lost = false;
+    if allowed != Scope::ALL {
+        lost |= data.workspace_access.take().is_some();
+        lost |= data.account_access.take().is_some();
+    }
+    if !allowed.runs || !allowed.workflows {
+        lost |= data.input_access.take().is_some();
+    }
+    lost
+}
 fn settled(state: &connected::State, id: &str) -> Result<()> {
     if state.needs_comparison(id) {
         return Err(
@@ -182,6 +200,8 @@ struct Session {
     up_to_date_at: Option<i64>,
     failures: u32,
     limited: bool,
+    /// The relay refuses requests for now. Hints do not shorten this break.
+    paused_until: Option<std::time::Instant>,
     /// The person closed the credential store's prompt. Do not open it again
     /// until they ask to reconnect or sync.
     declined: bool,
@@ -497,6 +517,9 @@ impl Session {
     /// Whether to contact the relay now. Without an announced idle period
     /// every check does, like 1.0.2.
     fn due(&mut self, db: &SqliteDb, now: std::time::Instant, clock: i64) -> bool {
+        if self.paused_until.is_some_and(|until| now < until) {
+            return false;
+        }
         let Channel::Idle(period) = self.channel() else {
             return true;
         };
@@ -697,6 +720,7 @@ impl Session {
         self.up_to_date_at = None;
         self.failures = 0;
         self.limited = false;
+        self.paused_until = None;
         self.roster_load = None;
         self.retry_keys = None;
         self.account_browsers = false;
@@ -1359,9 +1383,8 @@ impl Connector {
                     local.update(db, workspace)?;
                     imported = Some(id);
                 }
-                Action::Sync => {
-                    // Ask for a key that was declined before.
-                    if std::mem::take(&mut local.declined) {
+                Action::Sync { unlock } => {
+                    if unlock && std::mem::take(&mut local.declined) {
                         local.retry_keys = None;
                     }
                     drop(local);
@@ -1454,11 +1477,15 @@ impl Connector {
             Ok(Ok((false, state))) => Ok(Version::Unconfirmed(state)),
             Ok(Err(error)) => Err(error),
             Err(_) => {
-                // The sync stopped halfway and may have used up a hint.
-                if let Ok(mut session) = self.inner.try_lock() {
-                    session.changed = true;
-                }
-                Ok(Version::Unconfirmed(state))
+                // The sync stopped halfway. It may have used up a hint, or
+                // have recorded a conflict before it stopped.
+                Ok(Version::Unconfirmed(match self.inner.try_lock() {
+                    Ok(mut session) => {
+                        session.changed = true;
+                        session.read(db)?
+                    }
+                    Err(_) => connected::State::load(db)?,
+                }))
             }
         }
     }
@@ -1542,12 +1569,16 @@ impl Connector {
                 Ok(issue) => {
                     local.failures = 0;
                     local.limited = false;
+                    local.paused_until = None;
                     local.issue = issue
                 }
                 Err(e) => {
                     local.challenge = None;
                     local.failures = local.failures.saturating_add(1);
                     local.limited = e == LIMITED;
+                    local.paused_until = local
+                        .limited
+                        .then(|| std::time::Instant::now() + local.poll_delay());
                     if e == REVOKED {
                         local.stop()
                     }
@@ -1597,6 +1628,25 @@ impl Connector {
                 if !session.controls_available {
                     session.controls = None;
                 }
+                // Withdrawn access ends now, also when the rest of this sync
+                // fails. The next check continues with what is left.
+                let mut left = session.read(db)?;
+                if restrict(&mut left, policy.allowed) {
+                    left.allowed = Some(policy.allowed);
+                    if !policy.allowed.workflows {
+                        left.pause_checks();
+                    }
+                    if session.update(db, left).is_err() {
+                        session.stop();
+                        return Err(
+                            "Cannot save permission changes. Reconnect after checking storage."
+                                .into(),
+                        );
+                    }
+                    session.changed = true;
+                    self.nudge.notify_one();
+                    return Ok(None);
+                }
             }
             if data.allowed.is_some_and(|prior| !prior.runs) && policy.allowed.runs {
                 for link in &mut data.links {
@@ -1604,13 +1654,7 @@ impl Connector {
                 }
                 data.since = now;
             }
-            if policy.allowed != Scope::ALL {
-                data.workspace_access = None;
-                data.account_access = None;
-            }
-            if !policy.allowed.runs || !policy.allowed.workflows {
-                data.input_access = None;
-            }
+            restrict(&mut data, policy.allowed);
             data.allowed = Some(policy.allowed);
             if !policy.allowed.workflows {
                 data.pause_checks();
@@ -2059,7 +2103,10 @@ mod tests {
         assert!(session.declined);
         assert!(session.browser_load.is_none() && session.roster_load.is_none());
         drop(session);
-        connector.act(&db, Action::Sync).await.unwrap();
+        connector
+            .act(&db, Action::Sync { unlock: true })
+            .await
+            .unwrap();
         let mut session = connector.inner.lock().await;
         assert!(!session.declined);
         session.refresh_keys(&state);
@@ -2575,7 +2622,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let sync = local.act(&db, Action::Sync).await.unwrap();
+        let sync = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
         assert!(sync.issue.is_none(), "{:?}", sync.issue);
         let id = &sync.workspace.links[0].grant.id;
         browser(
@@ -2704,7 +2751,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let paused = local.act(&db, Action::Sync).await.unwrap();
+        let paused = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
         assert!(!paused.workspace.allowed.unwrap().workflows);
         permissions(restricted, original)
             .send()
@@ -2712,7 +2759,7 @@ mod tests {
             .unwrap()
             .error_for_status()
             .unwrap();
-        let resumed = local.act(&db, Action::Sync).await.unwrap();
+        let resumed = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
         assert!(resumed.workspace.allowed.unwrap().workflows);
         let after: Value = read_json(browser("workspace", None).send().await.unwrap())
             .await
@@ -2734,7 +2781,7 @@ mod tests {
         .unwrap();
         assert!(!local.view(&db, None).await.unwrap().connected);
         local.inner.lock().await.active = Some(key.clone());
-        let view = local.act(&db, Action::Sync).await.unwrap();
+        let view = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
         let _: Value = post(&key, "disconnect", json!({"v":1})).await.unwrap();
         assert!(view.workspace.links[0].conflict);
         let draft = view

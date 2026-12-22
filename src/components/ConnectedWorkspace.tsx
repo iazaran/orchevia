@@ -1012,7 +1012,9 @@ function LocalWorkspace(): React.JSX.Element {
   };
   const changeAccess = async (action: WorkspaceAction): Promise<void> => {
     const updated = await run(action);
-    if (updated?.connected) await run({ type: 'sync' });
+    // Granting access needs its key. Other changes do not ask for one again.
+    const unlock = 'enabled' in action && action.enabled;
+    if (updated?.connected) await run({ type: 'sync', unlock });
   };
   const configure = async (): Promise<void> => {
     const next = choices ?? (linked ? (data.automatic ?? manual) : everything);
@@ -1263,7 +1265,11 @@ function LocalWorkspace(): React.JSX.Element {
                 Confirm pairing
               </button>
             ) : (
-              <button className="btn" disabled={busy} onClick={send({ type: 'sync' })}>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={send({ type: 'sync', unlock: true })}
+              >
                 {simulation ? 'Simulate entering code' : 'Check pairing'}
               </button>
             )}
@@ -1308,7 +1314,11 @@ function LocalWorkspace(): React.JSX.Element {
                 </button>
               )}
               {view.connected && (
-                <button className="btn" disabled={busy} onClick={send({ type: 'sync' })}>
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={send({ type: 'sync', unlock: true })}
+                >
                   Sync now
                 </button>
               )}

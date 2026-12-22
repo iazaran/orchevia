@@ -36,6 +36,8 @@ struct Shared {
     /// milliseconds. Sends the relay's time in the `Date` header.
     ahead: Option<i64>,
     drafts: BTreeMap<String, Value>,
+    /// What the web lets this computer share, if not everything.
+    allowed: Option<Scope>,
     appearance: Value,
     /// Address and protocols of each live connection.
     handshakes: Vec<(String, String)>,
@@ -68,6 +70,9 @@ impl Relay {
     }
     pub fn recover(&self) {
         self.0.lock().unwrap().refusals.clear();
+    }
+    fn allow(&self, allowed: Scope) {
+        self.0.lock().unwrap().allowed = Some(allowed);
     }
     pub fn set_ahead(&self, ahead: i64) {
         self.0.lock().unwrap().ahead = Some(ahead);
@@ -143,7 +148,7 @@ impl Relay {
         }
         let answer = match route {
             "policy" => json!({
-                "allowed": Scope::ALL, "controls": true, "accountBrowsers": true,
+                "allowed": shared.allowed.unwrap_or(Scope::ALL), "controls": true, "accountBrowsers": true,
                 "appearance": shared.appearance,
             }),
             "appearance" => {
@@ -635,6 +640,91 @@ async fn an_unreachable_relay_is_asked_less_often_until_it_answers() {
 }
 
 #[tokio::test]
+async fn hints_do_not_shorten_a_break_that_the_relay_asked_for() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let connector = connected(&db).await;
+    open(&connector, Some("idle:600")).await;
+    settle(&connector, &db).await;
+    relay.refuse("sync", 429);
+    connector
+        .live_hint(pace::Hint::parse("sync").unwrap())
+        .await;
+    for _ in 0..7 {
+        connector.tick(&db).await;
+    }
+    relay.take();
+    // More hints and a new live socket arrive during the break.
+    connector
+        .live_hint(pace::Hint::parse("sync").unwrap())
+        .await;
+    open(&connector, Some("idle:600")).await;
+    let (now, clock) = (std::time::Instant::now(), wall());
+    let mut session = connector.inner.lock().await;
+    assert!(!session.due(&db, now, clock));
+    assert!(!session.due(&db, now + Duration::from_secs(290), clock + 290_000));
+    assert!(session.due(&db, now + Duration::from_secs(301), clock + 301_000));
+    drop(session);
+    // An answer ends the break.
+    relay.recover();
+    connector.tick(&db).await;
+    connector
+        .live_hint(pace::Hint::parse("sync").unwrap())
+        .await;
+    let mut session = connector.inner.lock().await;
+    assert!(session.due(&db, std::time::Instant::now(), wall()));
+}
+
+#[tokio::test]
+async fn withdrawn_access_ends_at_once_even_when_the_sync_fails() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    sample(&db);
+    let connector = connected(&db).await;
+    connector.tick(&db).await;
+    let stored = || connected::State::load(&db).unwrap();
+    assert!(stored().account_access.is_some());
+    let allowed = Scope {
+        preferences: false,
+        ..Scope::ALL
+    };
+    relay.allow(allowed);
+    relay.refuse("sync", 500);
+    connector.tick(&db).await;
+    let mut session = connector.inner.lock().await;
+    assert_eq!(session.read(&db).unwrap().account_access, None);
+    assert!(session.roster.is_none());
+    assert!(session.active.is_some(), "still connected");
+    assert!(session.due(&db, std::time::Instant::now(), wall()));
+    drop(session);
+    assert_eq!(stored().account_access, None);
+    // Limited sharing continues.
+    relay.recover();
+    relay.take();
+    connector.tick(&db).await;
+    assert_eq!(relay.take().last().unwrap(), "sync");
+    assert_eq!(stored().allowed, Some(allowed));
+    assert_eq!(connector.inner.lock().await.issue, None);
+}
+
+#[tokio::test]
+async fn only_a_request_from_the_person_opens_a_declined_prompt_again() {
+    let _relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let connector = connected(&db).await;
+    let sync = |text: &str| serde_json::from_str::<Action>(text).unwrap();
+    for (action, declined) in [
+        (r#"{"type":"sync"}"#, true),
+        (r#"{"type":"sync","unlock":false}"#, true),
+        (r#"{"type":"sync","unlock":true}"#, false),
+    ] {
+        connector.inner.lock().await.declined = true;
+        connector.act(&db, sync(action)).await.unwrap();
+        assert_eq!(connector.inner.lock().await.declined, declined, "{action}");
+    }
+}
+
+#[tokio::test]
 async fn a_wrong_clock_is_explained_when_pairing_and_after_a_sync() {
     let relay = Relay::start().await;
     let db = SqliteDb::open_in_memory().unwrap();
@@ -718,6 +808,25 @@ async fn a_local_run_does_not_need_the_relay_but_a_known_conflict_stops_it() {
     }
     // Other workflows are not affected.
     connector.before_start(&db, "other").await.unwrap();
+
+    // The conflict is recorded while the check waits for an answer that
+    // never comes.
+    connector
+        .inner
+        .lock()
+        .await
+        .update(&db, shared.clone())
+        .unwrap();
+    relay.refuse("sync", HANG);
+    let (checked, ()) = tokio::join!(connector.before_start(&db, &id), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut conflict = shared.clone();
+        conflict.links[0].conflict = true;
+        connector.inner.lock().await.update(&db, conflict).unwrap();
+    });
+    let error = refused(checked);
+    assert!(error.contains("conflicting workflow versions"), "{error}");
+    relay.recover();
 
     // Access was revoked on the web, or the credential store is locked.
     connector.inner.lock().await.update(&db, shared).unwrap();

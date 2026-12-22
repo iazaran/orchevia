@@ -54,7 +54,9 @@ export interface StartChoice {
   updatedAt: string;
 }
 export type WorkspaceAction =
-  | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'sync' | 'disconnect' }
+  | { type: 'status' | 'openSignIn' | 'pause' | 'resume' | 'disconnect' }
+  /** With `unlock`, a credential prompt that was closed may open again. */
+  | { type: 'sync'; unlock?: boolean }
   | { type: 'start'; name: string }
   | { type: 'pairBrowser' | 'cancelBrowser' }
   | { type: 'revokeBrowser'; grant: string; id: string }

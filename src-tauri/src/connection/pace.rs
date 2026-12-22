@@ -135,6 +135,8 @@ pub(super) struct Mail {
     last_activity: Instant,
     failures: u32,
     limited: bool,
+    /// Mail may have arrived just before the relay started to announce it.
+    recheck: bool,
 }
 impl Mail {
     pub fn new(now: Instant) -> Self {
@@ -143,6 +145,7 @@ impl Mail {
             last_activity: now,
             failures: 0,
             limited: false,
+            recheck: false,
         }
     }
     /// A request arrived: the next one usually follows within seconds.
@@ -150,9 +153,23 @@ impl Mail {
         self.warm = 60;
         self.last_activity = now;
     }
-    /// A reply left, or the live socket opened or closed.
+    /// A reply left.
     pub fn activity(&mut self, now: Instant) {
         self.last_activity = now;
+    }
+    /// The live socket opened, closed or announced its idle period.
+    pub fn channel_changed(&mut self, now: Instant, channel: Channel) {
+        self.last_activity = now;
+        self.recheck = matches!(channel, Channel::Idle(_));
+    }
+    /// How long even a hint has to wait after a failure. A relay that refuses
+    /// requests must not be asked sooner because more of them arrive.
+    pub fn hold(&self) -> Duration {
+        match (self.failures, self.limited) {
+            (0, _) => Duration::ZERO,
+            (failures, true) => retry(2 * SECOND, failures - 1, true, 30 * SECOND),
+            _ => 2 * SECOND,
+        }
     }
     pub fn succeeded(&mut self) {
         self.failures = 0;
@@ -167,6 +184,9 @@ impl Mail {
     pub fn delay(&mut self, now: Instant, channel: Channel, busy: bool, random: f64) -> Duration {
         if self.failures > 0 {
             return retry(2 * SECOND, self.failures - 1, self.limited, 30 * SECOND);
+        }
+        if std::mem::take(&mut self.recheck) {
+            return Duration::ZERO;
         }
         match channel {
             Channel::Idle(period) if !busy => {
@@ -251,6 +271,39 @@ mod tests {
         assert_eq!(mail.delay(minute, Channel::Closed, false, 0.0), 3 * SECOND);
         let unused = later + 3600 * SECOND;
         assert_eq!(mail.delay(unused, Channel::Closed, false, 0.0), 15 * SECOND);
+    }
+
+    #[test]
+    fn mail_is_checked_once_when_the_relay_starts_to_announce_it() {
+        let start = Instant::now();
+        let idle = Channel::Idle(300 * SECOND);
+        let mut mail = Mail::new(start);
+        mail.channel_changed(start, idle);
+        assert_eq!(mail.delay(start, idle, false, 0.0), Duration::ZERO);
+        assert_eq!(mail.delay(start, idle, false, 0.0), 300 * SECOND);
+        // Not while the relay cannot answer, but after that.
+        mail.failed(true);
+        mail.channel_changed(start, idle);
+        assert_eq!(mail.delay(start, idle, false, 0.0), mail.hold());
+        mail.succeeded();
+        assert_eq!(mail.delay(start, idle, false, 0.0), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_hint_waits_after_a_failure() {
+        let mut mail = Mail::new(Instant::now());
+        assert_eq!(mail.hold(), Duration::ZERO);
+        mail.failed(false);
+        assert_eq!(mail.hold(), 2 * SECOND);
+        // After too many requests it waits as long as everything else.
+        for _ in 0..9 {
+            mail.failed(true);
+            let full = mail.delay(Instant::now(), Channel::Closed, false, 0.0);
+            assert_eq!(mail.hold(), full);
+        }
+        assert_eq!(mail.hold(), 300 * SECOND);
+        mail.succeeded();
+        assert_eq!(mail.hold(), Duration::ZERO);
     }
 
     #[test]
