@@ -51,7 +51,9 @@ registry release; provenance and removal criteria are in
    logged, or persisted.
 5. **Credential handling.** A paired build stores its device credential in the OS
    credential store. The desktop does not save it in SQLite. Do not paste
-   tokens into workflow fields — they would land in SQLite-backed run history.
+   tokens into workflow fields — they would land in SQLite-backed run history
+   and in the earlier versions of the workflow, where removing the field later
+   does not delete them. If it happened, revoke the token.
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
    (“application restarted…”), never silently resumed mid-command. Closing the
    window or the tray's Quit while a run is running asks first (v0.5.0).
