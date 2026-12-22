@@ -169,34 +169,22 @@ pub fn forget_told(db: &SqliteDb) {
     let _ = db.set_setting(TOLD, "");
 }
 
-/// Why a schedule or watcher may not start this workflow now. A workflow
-/// without AI steps always may.
-pub fn allow_automation(
-    db: &SqliteDb,
-    workflow_id: &str,
-    now: DateTime<Utc>,
-) -> Result<(), String> {
+/// Whether a schedule or watcher has to wait with this workflow now. A
+/// workflow without AI steps never has to.
+pub fn holds(db: &SqliteDb, workflow_id: &str, now: DateTime<Utc>) -> bool {
     if !stored(db).is_some_and(|budget| budget.hold_automations) {
-        return Ok(());
+        return false;
     }
-    let uses_ai = db
-        .get_workflow(workflow_id)
-        .ok()
-        .flatten()
-        .is_some_and(|stored| {
-            let mut nodes = stored.definition.nodes.iter();
-            nodes.any(|node| node.kind == crate::workflow::NodeKind::Agent)
-        });
-    let used_up = || {
-        status(db, now).is_ok_and(|status| {
+    let workflow = db.get_workflow(workflow_id).ok().flatten();
+    let uses_ai = workflow.is_some_and(|stored| {
+        let mut nodes = stored.definition.nodes.iter();
+        nodes.any(|node| node.kind == crate::workflow::NodeKind::Agent)
+    });
+    uses_ai
+        && status(db, now).is_ok_and(|status| {
             let budget = status.budget;
             budget.is_some_and(|budget| status.spent_usd >= budget.monthly_usd)
         })
-    };
-    if uses_ai && used_up() {
-        return Err(HELD.into());
-    }
-    Ok(())
 }
 
 pub const HELD: &str = "the monthly AI budget is used up";
@@ -344,12 +332,8 @@ mod tests {
             ("", false),
         ] {
             db.set_setting(SETTING, budget).unwrap();
-            assert_eq!(
-                allow_automation(&db, "with-ai", now).is_err(),
-                held,
-                "{budget}"
-            );
-            assert!(allow_automation(&db, &plain.id, now).is_ok());
+            assert_eq!(holds(&db, "with-ai", now), held, "{budget}");
+            assert!(!holds(&db, &plain.id, now));
         }
     }
 

@@ -454,6 +454,20 @@ impl Scheduler {
                         self.record_schedule(&before, &schedule, false);
                         continue;
                     }
+                    if crate::budget::holds(&self.db, &schedule.workflow_id, now) {
+                        // The Inbox has said so once for all of them. A single
+                        // date keeps its place, a repeating one moves on.
+                        if next.is_none() {
+                            defer(&mut schedule, crate::budget::HELD);
+                        } else {
+                            schedule.next_run_at = next;
+                            schedule.deferred_slot = None;
+                            schedule.last_status =
+                                Some(format!("blocked: {}", crate::budget::HELD));
+                        }
+                        self.record_schedule(&before, &schedule, false);
+                        continue;
+                    }
                     let inputs = match schedule_inputs(&self.db, &schedule, false) {
                         Ok(inputs) => inputs,
                         Err(message) => {
@@ -598,6 +612,14 @@ impl Scheduler {
                     .map(|since| since.to_rfc3339())
                     .unwrap_or_default();
                 let _ = self.db.set_setting(&feedback_since_key, &since);
+            }
+            if crate::budget::holds(&self.db, &watcher.workflow_id, now) {
+                // Look at nothing while it may not start: what happens now is
+                // still new to the first check after that.
+                watcher.last_checked_at = Some(now);
+                watcher.last_result = Some(format!("waiting: {}", crate::budget::HELD));
+                let _ = self.db.record_watcher_check(&before, &watcher);
+                continue;
             }
             let outcome = self.poll_watcher(starter, &watcher, now, budget).await;
             match outcome {
@@ -2088,6 +2110,75 @@ fi
             saved.last_status.as_deref(),
             Some("deferred: run limit reached")
         );
+    }
+
+    #[tokio::test]
+    async fn a_used_up_budget_holds_schedules_and_watchers_until_it_is_raised() {
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        let mut workflow = sample_workflow();
+        workflow.nodes[0].kind = crate::workflow::NodeKind::Agent;
+        db.upsert_workflow(&workflow).unwrap();
+        let now = Utc::now();
+        db.create_run("spent", &workflow.id, &HashMap::new())
+            .unwrap();
+        db.finish_run("spent", crate::db::RunStatus::Succeeded)
+            .unwrap();
+        db.connection()
+            .unwrap()
+            .execute(
+                "INSERT INTO node_results(run_id, node_id, status, structured_json, started_at)
+                 VALUES('spent', 'a', 'succeeded', ?1, ?2)",
+                [
+                    r#"{"agentUsage":{"adapter":"claude","reported_cost_usd":10}}"#,
+                    &now.to_rfc3339(),
+                ],
+            )
+            .unwrap();
+        db.set_setting(
+            crate::budget::SETTING,
+            r#"{"monthlyUsd":5,"holdAutomations":true}"#,
+        )
+        .unwrap();
+        db.upsert_schedule(&due_schedule("hourly", &workflow.id, now))
+            .unwrap();
+        let mut once = due_schedule("once", &workflow.id, now);
+        once.kind = ScheduleKind::OneTime { at: now };
+        db.upsert_schedule(&once).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let watcher: Watcher = serde_json::from_value(serde_json::json!({
+            "id": "files", "name": "Files", "workflowId": workflow.id, "kind": "folderChanged",
+            "repoDir": folder.path(), "enabled": true, "checkIntervalSecs": 300,
+        }))
+        .unwrap();
+        db.upsert_watcher(&watcher).unwrap();
+        let starter: Arc<dyn RunStarter> = Arc::new(Recorder {
+            inputs: Mutex::new(vec![]),
+            fail_number: None,
+        });
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let notes = scheduler.tick_once(&starter, now).await;
+        assert!(notes.is_empty(), "{notes:?}");
+        let saved = |id: &str| db.get_schedule(id).unwrap().unwrap();
+        let hourly = saved("hourly");
+        assert!(hourly.next_run_at.unwrap() > now);
+        assert_eq!(
+            hourly.last_status.as_deref(),
+            Some("blocked: the monthly AI budget is used up")
+        );
+        assert!(saved("once").last_status.unwrap().starts_with("deferred:"));
+        let watched = db.get_watcher("files").unwrap().unwrap();
+        assert!(watched.last_result.unwrap().starts_with("waiting:"));
+        assert!(db.list_notifications(10, false).unwrap().is_empty());
+
+        // The single date still runs once the budget allows it.
+        db.set_setting(crate::budget::SETTING, "").unwrap();
+        let later = now + chrono::Duration::minutes(1);
+        let notes = scheduler.tick_once(&starter, later).await;
+        assert!(
+            notes.iter().any(|note| note.contains("started")),
+            "{notes:?}"
+        );
+        assert!(saved("once").last_status.unwrap().starts_with("started"));
     }
 
     fn due_schedule(id: &str, workflow_id: &str, slot: DateTime<Utc>) -> Schedule {
