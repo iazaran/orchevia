@@ -255,6 +255,7 @@ function AlertForm({
       label={channel === null ? 'Add a service for alerts' : `Edit ${channel.name}`}
       onClose={onClose}
       closeLabel="Close"
+      closeDisabled={busy}
     >
       <form
         onSubmit={(event) => {
@@ -358,7 +359,7 @@ function AlertForm({
           )}
         </div>
         <div className="modal-footer">
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn" disabled={busy} onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>

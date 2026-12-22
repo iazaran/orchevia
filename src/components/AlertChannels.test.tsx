@@ -119,3 +119,22 @@ it('never shows a stored address and keeps it on other changes', async () => {
   await user.click(buttons.at(-1) as HTMLElement);
   await waitFor(() => expect(remove).toHaveBeenCalledWith('c1'));
 });
+
+it('stays open until the credential store answers', async () => {
+  const { user, save, test } = open([]);
+  let finish: (channel: AlertChannel) => void = () => {};
+  save.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Add a service' }));
+  await user.click(screen.getByRole('button', { name: 'Save and send a test' }));
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  finish(phone);
+  await waitFor(() => expect(test).toHaveBeenCalledWith('c1'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

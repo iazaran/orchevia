@@ -7,8 +7,10 @@ export interface AlertChannel {
   kind: AlertKind;
   name: string;
   enabled: boolean;
-  /** The service's host, or the address that gets the email. */
+  /** The service's host, or the shortened address that gets the email. */
   target: string;
+  /** Names the address in the credential store; set by the app. */
+  addressId?: string;
   lastError?: string;
 }
 

@@ -47,9 +47,13 @@ pub struct Channel {
     pub kind: ChannelKind,
     pub name: String,
     pub enabled: bool,
-    /// The service's host, or the address that gets the email.
+    /// The service's host, or the shortened address that gets the email.
     #[serde(default)]
     pub target: String,
+    /// Names the address in the credential store. Every new address gets its
+    /// own, so a restored list never points at an address entered later.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub address_id: String,
     /// Why the last alert did not arrive; absent when it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
@@ -115,6 +119,9 @@ impl Vault for Keychain {
     }
 }
 
+/// One queue for each service.
+type Lines = HashMap<String, tokio::sync::mpsc::Sender<Outgoing>>;
+
 pub struct Alerts {
     db: Arc<SqliteDb>,
     vault: Arc<dyn Vault>,
@@ -134,8 +141,9 @@ impl Alerts {
         });
         let worker = Arc::clone(&alerts);
         tauri::async_runtime::spawn(async move {
+            let mut lines = Lines::new();
             while let Some(event) = receiver.recv().await {
-                worker.deliver(&event).await;
+                worker.distribute(&mut lines, &event);
             }
         });
         alerts
@@ -185,7 +193,8 @@ impl Alerts {
             }
             channel.id = uuid::Uuid::new_v4().to_string();
         }
-        self.change(|channels| {
+        let mut replaced = None;
+        let saved = self.change(|channels| {
             let index = channels.iter().position(|c| c.id == channel.id);
             match index.map(|index| &channels[index]) {
                 None if !is_new => return Err("This service was removed. Add it again.".into()),
@@ -197,14 +206,17 @@ impl Alerts {
                 }
                 Some(old) => {
                     channel.target.clone_from(&old.target);
+                    channel.address_id.clone_from(&old.address_id);
                     channel.last_error.clone_from(&old.last_error);
                 }
                 None => {}
             }
             if let Some(address) = &address {
                 let secret = serde_json::to_string(address).map_err(|e| e.to_string())?;
-                self.vault.write(&channel.id, &secret)?;
-                self.remember(&channel.id, Some(address.clone()));
+                let id = uuid::Uuid::new_v4().to_string();
+                self.vault.write(&id, &secret)?;
+                self.remember(&id, Some(address.clone()));
+                replaced = Some(std::mem::replace(&mut channel.address_id, id));
                 channel.target = shown(address);
                 channel.last_error = None;
             }
@@ -213,13 +225,20 @@ impl Alerts {
                 None => channels.push(channel.clone()),
             }
             Ok(channel)
-        })
+        })?;
+        if let Some(old) = replaced.filter(|id| !id.is_empty()) {
+            let _ = self.vault.remove(&old);
+            self.remember(&old, None);
+        }
+        Ok(saved)
     }
 
     pub fn remove(&self, id: &str) -> Result<()> {
         // The address first: a secret must not stay behind unseen.
-        self.vault.remove(id)?;
-        self.remember(id, None);
+        for channel in self.list()?.iter().filter(|c| c.id == id) {
+            self.vault.remove(&channel.address_id)?;
+            self.remember(&channel.address_id, None);
+        }
         self.change(|channels| {
             channels.retain(|c| c.id != id);
             Ok(())
@@ -263,7 +282,7 @@ impl Alerts {
             body: "You get a message here when a workflow needs you.".into(),
             run_id: None,
         };
-        let result = match self.address(id).await {
+        let result = match self.address(&channel.address_id).await {
             Ok(address) => send(channel.kind, &address, &event)
                 .await
                 .map_err(|failure| failure.text),
@@ -273,21 +292,65 @@ impl Alerts {
         result
     }
 
-    async fn deliver(&self, event: &Outgoing) {
+    /// Hand an event to every service that is on now. Each has its own queue:
+    /// one that cannot be reached never holds up the others, and a service
+    /// added later gets no older alerts.
+    fn distribute(self: &Arc<Self>, lines: &mut Lines, event: &Outgoing) {
         let channels = self.list().unwrap_or_default();
-        let sending = channels
-            .iter()
-            .filter(|channel| channel.enabled)
-            .map(|channel| async move {
-                let result = match self.address(&channel.id).await {
-                    Ok(address) => send_patiently(channel.kind, &address, event).await,
-                    Err(error) => Err(error),
-                };
-                if channel.last_error.as_ref() != result.as_ref().err() {
-                    self.record(&channel.id, result.err().as_ref());
-                }
+        lines.retain(|id, _| channels.iter().any(|c| c.enabled && &c.id == id));
+        for channel in channels.iter().filter(|channel| channel.enabled) {
+            let line = lines.entry(channel.id.clone()).or_insert_with(|| {
+                let (sender, mut receiver) = tokio::sync::mpsc::channel::<Outgoing>(QUEUE);
+                let (alerts, id) = (Arc::clone(self), channel.id.clone());
+                tokio::spawn(async move {
+                    while let Some(event) = receiver.recv().await {
+                        alerts.deliver(&id, &event).await;
+                    }
+                });
+                sender
             });
-        futures_util::future::join_all(sending).await;
+            if line.try_send(event.clone()).is_err() {
+                self.record(
+                    &channel.id,
+                    Some(&"Too many alerts were waiting, so some were left out.".to_string()),
+                );
+            }
+        }
+    }
+
+    /// The service as it is now, unless it was removed or switched off.
+    fn active(&self, id: &str) -> Option<Channel> {
+        let mut channels = self.list().ok()?.into_iter();
+        channels.find(|channel| channel.id == id && channel.enabled)
+    }
+
+    async fn deliver(&self, id: &str, event: &Outgoing) {
+        let mut waits = RETRIES.iter();
+        let error = loop {
+            let Some(channel) = self.active(id) else {
+                return;
+            };
+            let failure = match self.address(&channel.address_id).await {
+                Ok(address) => match send(channel.kind, &address, event).await {
+                    Ok(()) => break None,
+                    Err(failure) => failure,
+                },
+                Err(text) => Failure {
+                    text,
+                    passing: false,
+                },
+            };
+            match waits.next() {
+                Some(wait) if failure.passing => tokio::time::sleep(*wait).await,
+                _ => break Some(failure.text),
+            }
+        };
+        if self
+            .active(id)
+            .is_some_and(|channel| channel.last_error != error)
+        {
+            self.record(id, error.as_ref());
+        }
     }
 
     fn record(&self, id: &str, error: Option<&String>) {
@@ -307,7 +370,28 @@ fn shown(address: &Address) -> String {
             .ok()
             .and_then(|url| url.host_str().map(str::to_string))
             .unwrap_or_default(),
-        Address::Email { to, .. } => to.clone(),
+        // Enough to recognise it. The list is stored outside the credential store.
+        Address::Email { to, .. } => {
+            let bare = to.rsplit('<').next().unwrap_or(to).trim_end_matches('>');
+            let (name, host) = bare.rsplit_once('@').unwrap_or(("", bare));
+            let first: String = name.chars().take(1).collect();
+            format!("{first}…@{host}")
+        }
+    }
+}
+
+/// This computer or the home or office network.
+fn is_near(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        std::net::IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
+            Some(ip) => is_near(ip.into()),
+            // Unique local (fc00::/7) and link local (fe80::/10) addresses.
+            None => {
+                let first = ip.segments()[0];
+                ip.is_loopback() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+            }
+        },
     }
 }
 
@@ -317,8 +401,7 @@ fn is_local(url: &reqwest::Url) -> bool {
     let host = url.host_str().unwrap_or_default();
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     match bare.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
-        Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback(),
+        Ok(ip) => is_near(ip),
         Err(_) => {
             host == "localhost"
                 || [".localhost", ".local", ".lan", ".home.arpa", ".internal"]
@@ -340,7 +423,9 @@ fn checked(kind: ChannelKind, address: Address) -> Result<Address> {
             let host = parsed.host_str().unwrap_or_default();
             let path = parsed.path();
             let fits = match kind {
-                ChannelKind::Slack => host.starts_with("hooks.slack") && path.len() > 1,
+                ChannelKind::Slack => {
+                    matches!(host, "hooks.slack.com" | "hooks.slack-gov.com") && path.len() > 1
+                }
                 ChannelKind::Discord => {
                     (host == "discord.com"
                         || host.ends_with(".discord.com")
@@ -402,19 +487,6 @@ struct Failure {
     text: String,
     /// Another try may work.
     passing: bool,
-}
-
-async fn send_patiently(kind: ChannelKind, address: &Address, event: &Outgoing) -> Result<()> {
-    let mut waits = RETRIES.iter();
-    loop {
-        match send(kind, address, event).await {
-            Ok(()) => return Ok(()),
-            Err(failure) => match waits.next() {
-                Some(wait) if failure.passing => tokio::time::sleep(*wait).await,
-                _ => return Err(failure.text),
-            },
-        }
-    }
 }
 
 async fn send(
@@ -494,9 +566,29 @@ async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Re
         message["topic"] = json!(target.path().trim_matches('/'));
         target.set_path("/");
     }
-    let response = reqwest::Client::builder()
+    let mut client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(15));
+    if target.scheme() == "http" {
+        // A local name must also lead to a local address, and to that one only.
+        let host = target.host_str().unwrap_or_default().to_string();
+        let port = target.port_or_known_default().unwrap_or(80);
+        if host.parse::<std::net::IpAddr>().is_err() && !host.starts_with('[') {
+            let found = tokio::net::lookup_host((host.as_str(), port)).await;
+            let near: Vec<_> = found
+                .map(|all| all.filter(|address| is_near(address.ip())).collect())
+                .unwrap_or_default();
+            if near.is_empty() {
+                return Err(Failure {
+                    text: "This name was not found in your own network. Use an https:// address."
+                        .into(),
+                    passing: true,
+                });
+            }
+            client = client.no_proxy().resolve_to_addrs(&host, &near);
+        }
+    }
+    let response = client
         .build()
         .map_err(|_| wrong())?
         .post(target)
@@ -651,6 +743,7 @@ mod tests {
             name: "Mine".into(),
             enabled: true,
             target: String::new(),
+            address_id: String::new(),
             last_error: None,
         }
     }
@@ -717,7 +810,7 @@ mod tests {
         let stored = alerts.db.get_setting(SETTING).unwrap().unwrap();
         assert!(!stored.contains("secret-part"), "{stored}");
         assert!(vault
-            .read(&saved.id)
+            .read(&saved.address_id)
             .unwrap()
             .unwrap()
             .contains("secret-part"));
@@ -737,7 +830,7 @@ mod tests {
 
         alerts.remove(&saved.id).unwrap();
         assert!(alerts.list().unwrap().is_empty());
-        assert_eq!(vault.read(&saved.id).unwrap(), None);
+        assert!(vault.0.lock().unwrap().is_empty());
         assert!(alerts.save(renamed, None).is_err());
         assert!(alerts.save(channel(ChannelKind::Slack), None).is_err());
     }
@@ -747,7 +840,14 @@ mod tests {
         use ChannelKind::{Discord, Email, Ntfy, Slack, Webhook};
         for (kind, address, fits) in [
             (Slack, "https://hooks.slack.com/services/a", true),
+            (Slack, "https://hooks.slack-gov.com/services/a", true),
             (Slack, "https://example.com/services/a", false),
+            (
+                Slack,
+                "https://hooks.slack.com.example.com/services/a",
+                false,
+            ),
+            (Slack, "https://hooks.slackers.com/services/a", false),
             (Discord, "https://discord.com/api/webhooks/1/a", true),
             (Discord, "https://discord.com/channels/1", false),
             (Ntfy, "https://ntfy.sh/my-topic", true),
@@ -773,6 +873,10 @@ mod tests {
             to: to.into(),
         };
         assert!(checked(Email, email("smtp.example.com", "me@example.com")).is_ok());
+        // The list is in the database and in backups: no full address there.
+        for to in ["someone@example.com", "Some One <someone@example.com>"] {
+            assert_eq!(shown(&email("smtp.example.com", to)), "s…@example.com");
+        }
         assert!(checked(Email, email("smtp.example.com", "me")).is_err());
         assert!(checked(Email, email("https://smtp.example.com", "me@example.com")).is_err());
         assert!(checked(Webhook, email("smtp.example.com", "me@example.com")).is_err());
@@ -814,7 +918,7 @@ mod tests {
         let topic = alerts
             .save(topic, Some(url(&format!("{address}/my-topic"))))
             .unwrap();
-        alerts.deliver(&event("approval")).await;
+        alerts.deliver(&topic.id, &event("approval")).await;
         let requests = busy.await.unwrap();
         assert_eq!(requests.len(), 3);
         assert!(requests[2].starts_with("POST / HTTP/1.1"));
@@ -826,7 +930,7 @@ mod tests {
         alerts
             .save(topic.clone(), Some(url(&format!("{address}/other"))))
             .unwrap();
-        alerts.deliver(&event("approval")).await;
+        alerts.deliver(&topic.id, &event("approval")).await;
         assert_eq!(gone.await.unwrap().len(), 1);
         let error = alerts.list().unwrap()[0].last_error.clone().unwrap();
         assert!(error.contains("404"), "{error}");
@@ -835,7 +939,7 @@ mod tests {
         let mut off = topic.clone();
         off.enabled = false;
         alerts.save(off, None).unwrap();
-        alerts.deliver(&event("approval")).await;
+        alerts.deliver(&topic.id, &event("approval")).await;
 
         let (address, works) = service(vec![200]).await;
         alerts
@@ -875,10 +979,75 @@ mod tests {
                 Some(url("https://example.com")),
             )
             .unwrap();
-        vault.remove(&saved.id).unwrap();
-        alerts.remember(&saved.id, None);
+        vault.remove(&saved.address_id).unwrap();
+        alerts.remember(&saved.address_id, None);
         let error = alerts.test(&saved.id).await.unwrap_err();
         assert!(error.contains("Enter it again"), "{error}");
         assert_eq!(alerts.list().unwrap()[0].last_error, Some(error));
+    }
+
+    #[tokio::test]
+    async fn a_restored_list_never_sends_to_an_address_entered_later() {
+        let (_, alerts) = alerts();
+        let (first, _unused) = service(vec![200]).await;
+        let saved = alerts
+            .save(channel(ChannelKind::Webhook), Some(url(&first)))
+            .unwrap();
+        let backup = alerts.db.get_setting(SETTING).unwrap().unwrap();
+        let (second, _also_unused) = service(vec![200]).await;
+        alerts.save(saved.clone(), Some(url(&second))).unwrap();
+        alerts.db.set_setting(SETTING, &backup).unwrap();
+        alerts.deliver(&saved.id, &event("approval")).await;
+        let error = alerts.list().unwrap()[0].last_error.clone().unwrap();
+        assert!(error.contains("Enter it again"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_service_that_hangs_does_not_hold_up_the_others() {
+        let (_, alerts) = alerts();
+        let alerts = Arc::new(alerts);
+        // Accepts the connection and never answers.
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let silent_address = format!("http://{}", silent.local_addr().unwrap());
+        let (address, works) = service(vec![200, 200]).await;
+        let mut lines = Lines::new();
+        for to in [&silent_address, &address] {
+            alerts
+                .save(channel(ChannelKind::Webhook), Some(url(to)))
+                .unwrap();
+        }
+        alerts.distribute(&mut lines, &event("approval"));
+        alerts.distribute(&mut lines, &event("failure"));
+        let received = tokio::time::timeout(Duration::from_secs(5), works)
+            .await
+            .expect("not held up")
+            .unwrap();
+        assert!(received[0].contains("approval") && received[1].contains("failure"));
+        assert_eq!(lines.len(), 2);
+
+        // A service that was removed loses its queue with the next alert.
+        for channel in alerts.list().unwrap() {
+            alerts.remove(&channel.id).unwrap();
+        }
+        alerts.distribute(&mut lines, &event("approval"));
+        assert!(lines.is_empty());
+    }
+
+    #[test]
+    fn plain_http_stays_in_the_own_network() {
+        for (address, near) in [
+            ("127.0.0.1", true),
+            ("192.168.1.4", true),
+            ("169.254.1.1", true),
+            ("8.8.8.8", false),
+            ("::1", true),
+            ("fe80::1", true),
+            ("fd00::1", true),
+            ("::ffff:10.0.0.1", true),
+            ("::ffff:8.8.8.8", false),
+            ("2606:4700::1", false),
+        ] {
+            assert_eq!(is_near(address.parse().unwrap()), near, "{address}");
+        }
     }
 }
