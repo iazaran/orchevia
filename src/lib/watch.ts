@@ -23,6 +23,22 @@ export function safeValue(value: string): boolean {
   );
 }
 
+/** One detail of an event before it goes into a run. Mirrors
+ * `safe_event_value`: `filePaths` is a JSON list, so its parts are checked. */
+export function safeEventValue(name: string, value: string): boolean {
+  if (name !== 'filePaths') return safeValue(value);
+  let paths: unknown;
+  try {
+    paths = JSON.parse(value);
+  } catch {
+    return false;
+  }
+  return (
+    Array.isArray(paths) &&
+    paths.every((path) => typeof path === 'string' && safeValue(path))
+  );
+}
+
 /** Mirrors `branch_problem` with `git::validate_branch_name`. */
 export function branchProblem(branch: string): string | null {
   const valid =

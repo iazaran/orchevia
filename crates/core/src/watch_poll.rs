@@ -96,17 +96,15 @@ impl Scheduler {
             .map_err(|e| e.to_string())
     }
 
-    /// When runs of the watcher's workflow were working since the last full
-    /// look, whoever started them. What changed then may be their own work.
+    /// When runs of the watcher's workflow were working, whoever started them.
+    /// What changed then may be their own work.
     fn work_spans(
         &self,
         watcher: &Watcher,
+        since: Option<DateTime<Utc>>,
         started: Option<&StartedRun>,
     ) -> Result<Vec<WorkSpan>, String> {
         use crate::db::RunStatus;
-        let since = self
-            .looked_at(watcher)?
-            .map(|at| at - chrono::Duration::minutes(1));
         let runs = self
             .db
             .list_workflow_runs(&watcher.workflow_id, 200)
@@ -114,12 +112,11 @@ impl Scheduler {
         let mut spans: Vec<WorkSpan> = runs
             .iter()
             .map(|run| {
-                // A paused run has an end time, but it is still open.
-                let open = matches!(
-                    run.status,
-                    RunStatus::Pending | RunStatus::Running | RunStatus::Paused
-                );
-                (run.started_at, run.finished_at.filter(|_| !open))
+                // A paused run changes nothing until somebody answers, and
+                // its end time says when it paused. Files that arrive in that
+                // time wait for their own run.
+                let working = matches!(run.status, RunStatus::Pending | RunStatus::Running);
+                (run.started_at, run.finished_at.filter(|_| !working))
             })
             .filter(|(_, end)| match (end, since) {
                 (Some(end), Some(since)) => *end >= since,
@@ -226,7 +223,7 @@ impl Scheduler {
                 }
             } else if first {
                 state.handle(&target.key, &target.sha);
-            } else if state.handled.get(&target.key) != Some(&target.sha)
+            } else if !state.is_handled(&target.key, &target.sha)
                 && state.settled(&target.key, &target.sha, pending)
             {
                 failing.push((target, failed));
@@ -317,7 +314,6 @@ impl Scheduler {
         watcher: &Watcher,
         runner: &GhRunner,
         own_login: Option<&str>,
-        now: DateTime<Utc>,
         budget: &mut usize,
     ) -> Outcome {
         let Some(mut state) = self.watch_state::<IssueState>(watcher)? else {
@@ -325,14 +321,14 @@ impl Scheduler {
                 after: crate::github::newest_issue(runner, &watcher.repo_dir)?,
                 ..IssueState::default()
             };
-            self.save_looked_at(watcher, now)?;
             self.save_watch_state(watcher, &state)?;
             return quiet("first check done. The next new issue starts a run");
         };
         // Issues first, then the runs that may have opened them.
         let issues =
             crate::github::open_issues(runner, &watcher.repo_dir, watcher.label.as_deref())?;
-        let spans = self.work_spans(watcher, None)?;
+        // All of them: a label can make an old issue new.
+        let spans = self.work_spans(watcher, None, None)?;
         let mut own = Vec::new();
         let mut ready = Vec::new();
         for issue in issues {
@@ -360,7 +356,6 @@ impl Scheduler {
         }
         state.trim();
         self.save_watch_state(watcher, &state)?;
-        self.save_looked_at(watcher, now)?;
         if ready.is_empty() {
             return quiet(if own.is_empty() {
                 "no new issues".to_string()
@@ -420,17 +415,24 @@ impl Scheduler {
         // Look at the files first: a run that wrote one of them has started by
         // then, so it is among the runs.
         let files = scan_folder(folder, pattern)?;
-        let spans = self.work_spans(watcher, stored.run.as_ref())?;
+        let since = self
+            .looked_at(watcher)?
+            .map(|at| at - chrono::Duration::minutes(1));
+        let spans = self.work_spans(watcher, since, stored.run.as_ref())?;
         let mut state = stored.clone();
         let limit = if one_by_one { MAX_WAITING } else { MAX_WATCHED };
         let notes = state.review(folder, &files, &spans, limit);
         // The run is over (or gone) and its files are recorded now.
-        if spans.iter().all(|(_, end)| end.is_some())
-            || state
-                .run
-                .as_ref()
-                .is_some_and(|run| self.db.get_run(&run.id).is_ok_and(|found| found.is_none()))
-        {
+        let active = |status| {
+            use crate::db::RunStatus::{Paused, Pending, Running};
+            matches!(status, Pending | Running | Paused)
+        };
+        let over = |run: &StartedRun| {
+            self.db
+                .get_run(&run.id)
+                .is_ok_and(|found| found.is_none_or(|run| !active(run.status)))
+        };
+        if state.run.as_ref().is_some_and(over) {
             state.run = None;
         }
         // The state can be large and most checks find nothing.

@@ -369,6 +369,28 @@ async fn files_that_arrive_during_a_run_are_named_on_the_card() {
 }
 
 #[tokio::test]
+async fn a_file_that_arrives_while_the_run_waits_for_a_person_is_not_lost() {
+    let bench = Bench::new(WatcherKind::FolderChanged, "filePath", |_| {});
+    bench.check().await;
+    bench.drop_file("one.txt", "one");
+    bench.check().await;
+    bench.check().await;
+    // It paused for an approval an hour ago; the file comes during the night.
+    bench
+        .db
+        .finish_run("run-1", RunStatus::Paused)
+        .expect("pause");
+    bench.db.move_run_back("run-1", Duration::hours(1));
+    std::fs::write(bench.path("two.txt"), "two").expect("write");
+    bench.check().await;
+    assert!(bench.check().await.contains("waiting"));
+    assert_eq!(bench.started().len(), 1);
+    bench.finish("run-1");
+    bench.check().await;
+    assert!(bench.values("filePath")[1].ends_with("/two.txt"));
+}
+
+#[tokio::test]
 async fn a_file_that_arrives_after_the_run_starts_the_next_one() {
     let bench = Bench::new(WatcherKind::FolderChanged, "filePath", |_| {});
     bench.check().await;
@@ -673,6 +695,14 @@ async fn a_failed_branch_starts_one_run_for_each_commit() {
         2,
         "a check that never ends hides nothing"
     );
+    // Going back to an earlier commit is not a new failure either.
+    bench.finish("run-2");
+    for earlier in [&b, &a] {
+        bench.answer("head", earlier);
+        bench.checks(earlier, &["failure"]);
+        bench.check().await;
+    }
+    assert_eq!(bench.started().len(), 2);
     std::env::remove_var("ORCHEVIA_GH_BIN");
 }
 
@@ -846,6 +876,17 @@ async fn an_issue_the_run_opens_does_not_start_another_run() {
     bench.finish("run-2");
     assert!(bench.check().await.starts_with("quiet"));
     assert_eq!(bench.values("issueNumber"), ["1", "3"]);
+    // A label can bring back an issue that a run opened long ago.
+    bench.db.move_run_back("run-1", Duration::hours(5));
+    let long_ago = Utc::now() - Duration::hours(5);
+    let list = format!(
+        "[{},{}]",
+        issue(4, "alice", long_ago),
+        issue(5, "bob", long_ago)
+    );
+    bench.answer("issues", &list);
+    bench.check().await;
+    assert_eq!(bench.values("issueNumber"), ["1", "3", "5"]);
     std::env::remove_var("ORCHEVIA_GH_BIN");
 }
 

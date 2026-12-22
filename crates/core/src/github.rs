@@ -1393,7 +1393,7 @@ pub fn open_issues(
         "--state",
         "open",
         "--limit",
-        "100",
+        "500",
         "--json",
         "number,url,author,createdAt",
     ];
