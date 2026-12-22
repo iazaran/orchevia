@@ -130,6 +130,63 @@ before it.
 - A failure route that leaves both loops ends them: the steps after the loops
   that it does not lead to are skipped.
 
+## Running another workflow (v1.3.0)
+
+A **Run a workflow** step starts another of your workflows as a run of its own, with
+its own steps, folder, approvals and limits. The step waits for it. Its result is the
+result of that run: what its last step before End said.
+
+**Values.** Each input of the chosen workflow has a field that takes the same variables
+as other steps. An empty field uses the input's default. A result that is not there,
+because its step was skipped, fails the step instead of passing an empty text.
+
+**A list.** With **Run once for each item of a list** the step reads a list from its
+**List** field: a JSON list, alone or in the last code block of a text, or one item for
+each line. `{{item}}` and `{{itemIndex}}` (1, 2, 3…) are then usable in the values. The
+list is read once, when the step starts. Items run one after another. An empty list
+succeeds with an empty result. The step's output is a JSON list in the order of the
+items, each `{"item", "status", "output"}` or `{"item", "status", "error"}`.
+
+**When an item fails.** _Stop_ fails the step, and the items after it do not start.
+_Go on_ runs the rest. The step then succeeds and names the failed items, or fails when
+every item failed.
+
+**Limits.** At most 3 levels of workflows below the first, 50 items in a list and 200
+started runs below one run. A workflow can never run itself, also not through others:
+that is refused when you save and again when a run starts.
+
+**What runs is fixed at the start.** The first run keeps a copy of every workflow below
+it. A change you make meanwhile counts for the next run.
+
+**Waiting.** When a run below asks for an approval or an answer, or reaches a limit, the
+runs above it wait as soon as nothing else in them can go on. Decide in the run that
+asks (it has an Inbox entry, and the step has a button to open it). The others then
+continue by themselves.
+
+**Folders.** Only one run works in a workspace folder at a time. An item whose folder is
+in use by a run that works waits for it. If that run is paused, the item fails with a
+message, because the wait could last for days.
+
+**Usage limits and cost.** AI attempts and reported spend of the runs below count for the
+limits of the runs above. A run below gets its own saved limits, but never more than what
+is left above it. In **Usage & costs** and in the monthly budget each step counts once,
+in the run where it ran.
+
+**Cancel, restart, recover.** Cancelling a run cancels the runs below it. Cancelling a run
+below fails that item. After a restart, runs that waited still wait. Runs that worked are
+closed as failed, with those above them, and no item starts again by itself. **Recover
+failed run** on the first run keeps the items that succeeded with the same values, and
+starts the rest when you choose **Execute again** for the step. A run below is recovered
+and deleted only with the run that started it.
+
+**Dry run.** The step goes through the other workflow as a dry run: its steps succeed, its
+approvals are given and nothing real starts. A fixture for the step replaces that.
+
+**Import, export and Generate.** The step keeps the id of the workflow. On another
+computer, or after that workflow is deleted, the step asks you to choose one. Generate
+and Refine can add the step but leave the choice to you. An export to n8n gets a
+placeholder with a note.
+
 ## Parallelism
 
 Up to 4 nodes execute concurrently per run (separate processes; SQLite writes

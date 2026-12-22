@@ -6,6 +6,30 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- Run one workflow from another with the new step **Run a workflow**. Fill in its
+  inputs with the same variables as in other steps, and use its result in later
+  steps.
+- The step can go through a list: a JSON list, or one item for each line, from an
+  input or an earlier step. The workflow then runs once for each item, one after
+  another, and later steps get all results in order. When an item fails, the step
+  stops, or goes on and reports which items failed.
+- In Runs, the step lists the runs it started, with their state and a button to
+  open each one. When one of them needs an approval or an answer, the first run
+  waits for it and then goes on by itself.
+- Limits, cancelling and dry runs include the runs that a step starts. Recovering
+  a failed run keeps the items that are already done.
+
+### Changed
+
+- Deleting a workflow names the other workflows that run it.
+- A schedule or watcher also checks what the workflows below its workflow may do,
+  and shows it before you save. If one of them changes later and may do more, the
+  schedule or watcher stops until you review and save it again.
+- A workflow file with a step type that this version does not know is refused with
+  a message to update Orchevia.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

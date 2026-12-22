@@ -285,7 +285,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 ## What you get
 
 - **Visual workflow canvas.** Start, Command, Human Approval, AI Agent, Condition, Git,
-  GitHub, Ticket (Jira or Shortcut via MCP), MCP Tool and End nodes; validation badges, run overlays,
+  GitHub, Ticket (Jira or Shortcut via MCP), MCP Tool, Run a workflow and End nodes; validation badges, run overlays,
   dependency-aware layout, and Simple/Advanced JSON.
 - **Real control flow.** Constrained conditions (no scripting), parallel branches with
   joins, failure edges, bounded retries with backoff, guarded review/fix loops, per-node
@@ -377,6 +377,7 @@ passing test never merges anything unless you add that write step.
 | Read a Jira issue or a Shortcut story             | Ticket                     | Enabled MCP server and ticket key    |
 | Call another integration operation                | MCP Tool                   | Discovered tool and JSON arguments   |
 | Run tests, Docker, or unsupported CLI operations  | Command                    | Executable and separate arguments    |
+| Run another workflow, once or for each list item  | Run a workflow             | Workflow, its inputs, optional list  |
 | Choose a path or pause for a decision             | Condition / Human Approval | Condition or approval message        |
 
 More: [execution semantics](docs/execution.md), [agent profiles and permissions](docs/agents.md),

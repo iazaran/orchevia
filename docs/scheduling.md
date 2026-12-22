@@ -135,6 +135,10 @@ In cron, when both the day of month and the day of week are restricted, a date
 matching either one runs (standard cron); expressions that can never match, such
 as 31 February, are rejected.
 
+A workflow with a **Run a workflow** step shows what all workflows below it may do before
+you save the schedule or watcher. If one of them changes later and may do more, the
+schedule or watcher stops with a message until you review it and save again.
+
 ## Background mode
 
 Automations → **Background mode** switch. Off (default): closing the window

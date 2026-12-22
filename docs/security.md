@@ -225,6 +225,10 @@ can read the configuration, including any embedded secrets.
 - **Explicit opt-in.** Schedules over anything above read-only require the
   Trusted checkbox; the trust check re-runs at fire time (workflows may have
   changed) and blocks with a clear message otherwise.
+- **Workflows below.** The categories include every workflow that a **Run a workflow**
+  step can reach. The editor shows them, and saving stores them with the schedule or
+  watcher. If one of those workflows may do more later, nothing starts until you
+  review and save again. The check runs at each start, on the copies that the run uses.
 - **Disabled by default.** Created or imported schedules/watchers start
   disabled; enabling a watcher is itself the opt-in, recorded on the row.
 - **No surprise writes.** Watchers only _start runs_; code changes, pushes,

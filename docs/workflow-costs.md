@@ -195,6 +195,10 @@ alike), so later workflow edits never change an existing run.
   other possible attempts. Retries receive refreshed guidance, and a node's own
   allowance can only tighten the workflow allowance. Unsupported or incomplete
   observations remain visible coverage limits; these figures are not hard caps.
+- **Runs started by a step (v1.3.0).** The attempts and spend of workflows that a **Run a
+  workflow** step starts count here too, and a limit on the first workflow covers them
+  all. If the limit is reached below, that run pauses and the runs above wait. Extending
+  it there does not raise the limit above.
 - **Spend target (API-equivalent).** The existing reported-spend guard, saved
   per workflow and overridable per run as before.
 

@@ -107,6 +107,11 @@
 - `notify.rs`: preference-gated `emit_event` → Notification Center rows +
   opt-in OS dispatch (no new dependencies).
 - `trust.rs`: risk categories from node mix + enable gates.
+- `nested.rs`: the step that runs another workflow. It starts ordinary runs linked to the
+  step's result row (`runs.parent_run_id`, `parent_result_id`, `item_index`; a unique
+  index allows one run per item), one item per dispatch, and holds or resumes the runs
+  above. The first run stores all definitions below it. `src/lib/nested.ts` mirrors the
+  checks and the list rules.
 - The engine reports failures and actionable findings. Scheduled runs carry the `run-sched-` prefix.
 - Tauri: tray (generated icon, Show/Quit), hide-on-close background mode,
   start at sign-in (`login_start.rs`), keeping the computer awake (`awake.rs`),
