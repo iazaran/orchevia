@@ -98,7 +98,7 @@ export function AttemptEstimate({
           ? ', counting every branch, loop, retry, round of questions and workflow it runs. Most runs need fewer. '
           : ', counting every branch, loop, retry and round of questions. Most runs need fewer. '}
       {openList &&
-        `Only the run knows how many items a list has. Each one adds its own attempts, for up to ${String(MAX_NESTED_ITEMS)} items. `}
+        `A list counts as one item until its length is known. Each further item adds its own attempts, for up to ${String(MAX_NESTED_ITEMS)} items. `}
       {limited &&
         (openList || limit < upper) &&
         `The limit pauses the run after ${String(limit)}. `}
