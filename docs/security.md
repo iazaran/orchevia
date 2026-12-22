@@ -44,8 +44,9 @@ registry release; provenance and removal criteria are in
    `SIGTERM` to the group, wait up to 2 s, then `SIGKILL` whatever remains, so
    shells, MCP servers and `npx`/`uvx` descendants stop too. A normal exit leaves
    deliberately backgrounded descendants alone, and a tool that moves its own
-   processes into a new session or group can still detach them. Windows stops only
-   the direct child.
+   processes into a new session or group can still detach them. On Windows each
+   child has its own job object: the same events end everything in it at once, and
+   also when Orchevia itself is stopped.
 4. **Output hygiene.** stdout/stderr are truncated (256 KiB Rust core / 200k chars
    engine) to bound memory; environment variables are inherited but never dumped,
    logged, or persisted.

@@ -10,7 +10,7 @@
 [![Latest release](https://img.shields.io/github/v/release/iazaran/orchevia?sort=semver&color=6ea8fe)](https://github.com/iazaran/orchevia/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/iazaran/orchevia/total?color=34d399)](https://github.com/iazaran/orchevia/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
-![Platforms: macOS and Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-lightgrey)
+![Platforms: macOS, Linux and a Windows preview](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20preview-lightgrey)
 [![Built with Tauri 2](https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20React-24c8db)](./docs/architecture.md)
 [![GitHub stars](https://img.shields.io/github/stars/iazaran/orchevia?style=flat&color=fbbf24)](https://github.com/iazaran/orchevia/stargazers)
 
@@ -67,6 +67,9 @@ Every link below is the [latest release](https://github.com/iazaran/orchevia/rel
 
 The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubuntu
 24.04, and older systems may not run them.
+
+**Windows 11 is a preview.** Read [how to install it, what differs and what was not
+tested](./docs/windows.md) before you download it.
 
 ### Debian and Ubuntu
 
@@ -429,7 +432,8 @@ passing test never merges anything unless you add that write step.
 | Run another workflow, once or for each list item  | Run a workflow             | Workflow, its inputs, optional list  |
 | Choose a path or pause for a decision             | Condition / Human Approval | Condition or approval message        |
 
-More: [running from the terminal](docs/command-line.md),
+More: [the Windows preview](docs/windows.md),
+[running from the terminal](docs/command-line.md),
 [workflows in a project folder](docs/project-workflows.md),
 [execution semantics](docs/execution.md), [agent profiles and permissions](docs/agents.md),
 [memory between runs](docs/run-memory.md), [scheduling](docs/scheduling.md),
@@ -447,15 +451,17 @@ More: [running from the terminal](docs/command-line.md),
   output are treated as untrusted. Imports refuse files that contain credential-like
   fields.
 - **Your machine, your permissions.** Steps run with your user permissions and are not
-  sandboxed. Cancel and timeouts stop the step's process group on Linux and macOS.
+  sandboxed. Cancel and timeouts stop a step together with the programs it started.
 
 Details: [security model](./docs/security.md) and [SECURITY.md](./SECURITY.md).
 
 ## Current limits
 
-- **Beta:** Linux x86_64 and macOS (Apple Silicon and Intel). Windows is not supported
-  yet. Check the release notes for [macOS signing](./docs/macOS-signing.md).
-  Ad-hoc builds may need **Open Anyway** on first launch.
+- **Beta:** Linux x86_64 and macOS (Apple Silicon and Intel). Check the release notes for
+  [macOS signing](./docs/macOS-signing.md). Ad-hoc builds may need **Open Anyway** on
+  first launch.
+- **Preview:** Windows 11 x86_64. It is not signed and does not update itself. See its
+  [differences and limits](./docs/windows.md).
 - **Tools and sign-in:** install and authenticate CLIs yourself. Orchevia reads only
   `PATH` from your login shell; Jira and other MCP servers may need credentials in the
   environment the app was started from.

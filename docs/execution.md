@@ -221,6 +221,8 @@ shared flag that stops in-flight children. On Linux and macOS every child leads
 its own process group: cancel and timeouts send `SIGTERM` to the group, allow 2 s,
 then `SIGKILL` the rest, so descendants (shells, MCP servers, `npx`/`uvx`) stop
 with it and partial output is kept. A normal exit does not signal the group.
+On Windows every child has its own job object, and cancel and timeouts end
+everything in it at once.
 Command and Agent stdout/stderr snapshots are stored in the running node row about
 every 250 ms when output changes. The Runs view polls while a run is running or
 paused (every 1.5 s); a finished selected run is not reloaded unless its results can

@@ -16,6 +16,7 @@ orchevia status run-8dee04a66b10497f9ce244bd9bdf2811
 | apt or `.deb`  | `orchevia` (it is `/usr/bin/orchevia`)                                  |
 | AppImage       | `./Orchevia-linux-x86_64.AppImage run "Weekly notes"`                   |
 | macOS          | `/Applications/Orchevia.app/Contents/MacOS/orchevia run "Weekly notes"` |
+| Windows        | `%LOCALAPPDATA%\Orchevia\bin\orchevia.cmd run "Weekly notes"`           |
 
 For a short name on macOS or with the AppImage, add an alias to your shell's
 settings file:
@@ -23,6 +24,8 @@ settings file:
 ```sh
 alias orchevia='/Applications/Orchevia.app/Contents/MacOS/orchevia'
 ```
+
+On Windows, see [Use it in a terminal](./windows.md#use-it-in-a-terminal).
 
 ## Commands
 

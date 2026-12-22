@@ -21,6 +21,7 @@ Choose the file for your computer. Each link is the latest release.
 - **Other Linux:** download
   [the AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage), run
   `chmod +x Orchevia-linux-x86_64.AppImage` and open it.
+- **Windows 11 (preview):** follow the [Windows page](./windows.md).
 
 The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubuntu
 24.04, and older systems may not run them.

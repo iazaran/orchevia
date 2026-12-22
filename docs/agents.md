@@ -73,7 +73,11 @@ After **Refresh detection**, select the CLI and choose **Create profile** or
 `curl -fsSL https://claude.ai/install.sh | bash`, `npm install -g @openai/codex`,
 `curl -fsSL https://dev.meta.ai/install.sh | bash`,
 `curl -fsSL https://antigravity.google/cli/install.sh | bash`,
-`npm install -g @google/gemini-cli` and `npm install -g opencode-ai`. Gemini CLI
+`npm install -g @google/gemini-cli` and `npm install -g opencode-ai`. On Windows,
+Claude Code and Google Antigravity CLI have PowerShell commands:
+`irm https://claude.ai/install.ps1 | iex` and
+`irm https://antigravity.google/cli/install.ps1 | iex` (checked in December 2026).
+Muse Code does not work with Orchevia there yet. Gemini CLI
 stops headless runs in folders it does not trust: open `gemini` in the repository
 once and trust it.
 

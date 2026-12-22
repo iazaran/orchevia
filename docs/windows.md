@@ -1,0 +1,109 @@
+# Windows preview
+
+Orchevia runs on Windows 11 with an Intel or AMD processor (x86_64). It is a preview:
+GitHub's Windows computers build it, test it, install it and start it, but few people
+have used it yet. Please
+[report what does not work](https://github.com/iazaran/orchevia/issues/new/choose).
+
+## Install
+
+1. Open the [latest release](https://github.com/iazaran/orchevia/releases/latest) and
+   download `Orchevia-windows-x86_64-setup.exe` under **Assets**. A release without
+   this file has no Windows preview: take the newest one that has it.
+2. Open the file. It installs Orchevia for you only and needs no administrator.
+3. The installer is not signed with a certificate, so Windows may show
+   **Windows protected your PC**. Check the download first, as below. If you trust it,
+   choose **More info**, then **Run anyway**.
+4. Install [Git for Windows](https://gitforwindows.org). Git steps need it, and
+   so do steps that call `bash`, `sh` or tools such as `grep`. Many templates have one.
+
+To check the download, get `Orchevia-windows-x86_64-setup.exe.sha256` from the same
+release, open PowerShell in that folder and run both lines. They must show the same
+long number. Capital letters make no difference.
+
+```powershell
+(Get-FileHash .\Orchevia-windows-x86_64-setup.exe).Hash
+Get-Content .\Orchevia-windows-x86_64-setup.exe.sha256
+```
+
+Orchevia shows its window with Microsoft Edge WebView2. Windows 11 has it. If it is
+missing, the installer downloads it from Microsoft.
+
+**Update:** Orchevia tells you about a new version, but does not install it by itself on
+Windows. Quit Orchevia, then open the new installer.
+
+**Remove:** use **Settings → Apps → Installed apps** in Windows. Your workflows and runs
+stay in `%APPDATA%\dev.orchevia.app`. Delete that folder too if you do not want them.
+
+## What works
+
+- Workflows with every kind of step, schedules, watchers, templates and memory.
+- AI tools that have a Windows version. Orchevia looks in your `PATH` and in the usual
+  folders of npm, pnpm, Volta, Bun, Cargo, Scoop, winget, Chocolatey and the AI tools
+  themselves. It starts the small `.cmd` files that npm makes without a console window.
+- Cancel, time limits and quitting stop a step with every program it started.
+- Notifications, the tray icon, start at sign-in and keeping the computer awake.
+- Connected devices. The keys are in the Windows Credential Manager.
+- `orchevia run`, `list` and `status` in a terminal, see below.
+
+## What differs from Linux and macOS
+
+- **Shell scripts.** `bash` and `sh` always mean the ones of Git for Windows, never
+  the Linux system (WSL) that `C:\Windows\System32\bash.exe` starts. So a workflow does
+  the same here as on the other systems. Without Git for Windows the step fails and says
+  what to install. A script file that starts with `#!` runs with the program named there.
+- **Paths.** You can type `C:\work\notes` or `C:/work/notes`. A file or folder input
+  reaches a workflow as `C:/work/notes`, because a shell reads `\` in another way. A
+  workflow that names a folder of another system, such as `/home/me/project`, cannot run
+  until you choose a folder of this computer.
+- **Stopping a step.** On Linux and macOS a program gets two seconds to finish its work.
+  On Windows it stops at once.
+- **Long prompts.** Windows limits the length of a command. A tool that takes its
+  prompt as an argument gets at most 28 KiB, instead of 120 KiB. Claude Code and Codex
+  read the prompt another way and have no such limit.
+- **Batch files.** Windows cannot pass a line break to a `.cmd` or `.bat` file. The step
+  then fails and says so. Tools that npm installed do not have this limit. Muse Code
+  has it, so it does not work with Orchevia on Windows yet.
+- **Sleep.** On battery, some laptops go to sleep although Orchevia asks Windows not to.
+
+## Use it in a terminal
+
+The installer does not change your `PATH`. Call the command by its place:
+
+```powershell
+& "$env:LOCALAPPDATA\Orchevia\bin\orchevia.cmd" list
+```
+
+For a short name in PowerShell, open your profile with `notepad $PROFILE` and add:
+
+```powershell
+Set-Alias orchevia "$env:LOCALAPPDATA\Orchevia\bin\orchevia.cmd"
+```
+
+Use the file in `bin`, not `orchevia.exe`: a terminal does not wait for a program with
+windows, so the output would come too late. After Ctrl+C, Windows may ask **Terminate
+batch job (Y/N)?** The run is cancelled with both answers. The
+[commands and exit codes](./command-line.md) are the same on every system.
+
+## When a tool is not found
+
+- Open a new terminal and type the name of the tool. If that works, choose **Refresh
+  detection** in **Settings → AI agents**. Orchevia reads your `PATH` again.
+- Orchevia does not use the short links that the Microsoft Store makes for Python and
+  other apps. Install Python from [python.org](https://www.python.org/downloads/).
+- Tools inside WSL are not found. Install the Windows version.
+- Otherwise set the full path of the program in the AI profile or in the step.
+
+## What was not tested
+
+The [Windows workflow](https://github.com/iazaran/orchevia/actions/workflows/windows.yml)
+runs the tests of Orchevia, installs the package, starts the app, runs a sample workflow
+from a terminal and removes the app again. Nobody has checked these by hand yet:
+
+- a real AI tool, its sign-in and its permissions
+- real connected apps, a connected phone, and alerts to other services
+- how notifications, the tray icon and start at sign-in look and behave
+- sleep, a laptop on battery, several screens and a screen reader
+- computers with an antivirus program that blocks new programs
+
+Windows 10 and Windows on ARM are not supported.
