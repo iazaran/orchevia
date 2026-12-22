@@ -750,3 +750,74 @@ test('both signed Mac bundles require Apple credentials, acceptance and stapling
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** The text of one job, from its name to the next job or the end. */
+function job(path, name) {
+  const lines = readFileSync(path, 'utf8').split('\n');
+  const start = lines.indexOf(`  ${name}:`);
+  assert.notEqual(start, -1, `Missing job: ${name}`);
+  const next = lines.findIndex((line, index) => index > start && /^ {2}[\w#]/.test(line));
+  return lines.slice(start, next === -1 ? undefined : next).join('\n');
+}
+
+test('the Windows preview can never hold up or change a Linux or macOS release', () => {
+  const release = '.github/workflows/release.yml';
+  for (const name of ['validate', 'build', 'publish'])
+    assert.doesNotMatch(job(release, name), /windows/i, name);
+  assert.match(job(release, 'publish'), /pattern: release-\*\n/);
+
+  const build = job(release, 'windows-build');
+  assert.match(build, /needs: \[validate\]\n/);
+  assert.match(build, /name: windows-preview\n/);
+  assert.match(build, /verify-windows-app\.ps1 target\/release\/bundle\n/);
+  assert.doesNotMatch(build, /permissions:|secrets\.|name: release-/);
+
+  const publish = job(release, 'windows-publish');
+  assert.match(publish, /needs: \[publish, windows-build\]\n/);
+  assert.match(publish, /permissions:\n {6}contents: write\n {4}runs-on/);
+  assert.doesNotMatch(publish, /secrets\.|actions\/checkout/);
+});
+
+test('the Windows preview adds its installer and a checksum that matches', () => {
+  const upload = runBlock(
+    '.github/workflows/release.yml',
+    'Upload the Windows installer and its checksum',
+  );
+  const cwd = mkdtempSync(join(tmpdir(), 'orchevia-windows-'));
+  try {
+    mkdirSync(join(cwd, 'windows-preview'));
+    writeFileSync(join(cwd, 'windows-preview/Orchevia_1.4.0_x64-setup.exe'), 'installer');
+    const run = execute(
+      `gh() { printf '%s\\n' "$@"; sha256sum -c *.sha256; }\n${upload}`,
+      {
+        cwd,
+        env: { ...process.env, GITHUB_REF_NAME: 'v1.4.0', GITHUB_REPOSITORY: 'o/r' },
+      },
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.stdout.trim().split('\n'), [
+      'release',
+      'upload',
+      'v1.4.0',
+      '--repo',
+      'o/r',
+      '--clobber',
+      'Orchevia-windows-x86_64-setup.exe',
+      'Orchevia-windows-x86_64-setup.exe.sha256',
+      'Orchevia-windows-x86_64-setup.exe: OK',
+    ]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('the Windows workflow reports on its own and can only read', () => {
+  const windows = readFileSync('.github/workflows/windows.yml', 'utf8');
+  assert.match(windows, /\npermissions:\n {2}contents: read\n/);
+  assert.doesNotMatch(windows, /write|secrets\./);
+  assert.doesNotMatch(readFileSync('.github/workflows/ci.yml', 'utf8'), /windows/i);
+  // Tests never talk to the real service: only the installer gets its address.
+  const [before, after] = windows.split('- name: Build the installer');
+  assert.doesNotMatch(before, /ORCHEVIA_WORKSPACE_ORIGIN/);
+  assert.match(after, /ORCHEVIA_WORKSPACE_ORIGIN/);
+});

@@ -354,3 +354,58 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # The Windows preview stands apart. The Linux and macOS jobs never wait for it,
+  # and `publish` does not pick up its artifact. When it fails, this release has
+  # no Windows installer and is complete in every other way.
+  windows-build:
+    name: Build the Windows preview
+    needs: [validate]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: Build the Windows installer
+        env:
+          ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
+        run: pnpm tauri build --ci --bundles nsis -- --locked
+      - name: Install, start, use and uninstall it
+        timeout-minutes: 10
+        run: ./scripts/verify-windows-app.ps1 target/release/bundle
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-preview
+          path: target/release/bundle/nsis/*-setup.exe
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  windows-publish:
+    name: Add the Windows preview to the release
+    needs: [publish, windows-build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-preview
+          path: windows-preview
+      # Its own checksum file: SHA256SUMS is already published.
+      - name: Upload the Windows installer and its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd windows-preview
+          mv -- *-setup.exe Orchevia-windows-x86_64-setup.exe
+          sha256sum Orchevia-windows-x86_64-setup.exe > Orchevia-windows-x86_64-setup.exe.sha256
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            Orchevia-windows-x86_64-setup.exe Orchevia-windows-x86_64-setup.exe.sha256

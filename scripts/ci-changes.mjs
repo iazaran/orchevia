@@ -35,10 +35,12 @@ export function classifyChanges(paths) {
       changes.workflows = changes.macos = true;
     } else if (
       path === '.github/workflows/cli-canary.yml' ||
-      path === 'scripts/verify-linux-app.sh'
+      path === '.github/workflows/windows.yml' ||
+      path === 'scripts/verify-linux-app.sh' ||
+      path === 'scripts/verify-windows-app.ps1'
     ) {
-      // The weekly canary and the release's Linux launch check: actionlint and the
-      // delivery tests cover them; neither compiles nor packages in CI.
+      // The weekly canary, the Windows preview and the launch checks: actionlint
+      // and the delivery tests cover them; none compiles or packages in CI.
       changes.workflows = true;
     } else if (path.startsWith('crates/') || path.startsWith('src-tauri/')) {
       changes.rust = changes.desktop = true;
