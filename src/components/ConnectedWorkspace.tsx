@@ -832,9 +832,14 @@ function LocalWorkspace(): React.JSX.Element {
   const [follow, setFollow] = useState(true);
   const [check, setCheck] = useState(false);
   const serial = useRef(0);
+  const acting = useRef(0);
   const run = useCallback(async (action: WorkspaceAction) => {
+    const asked = action.type !== 'status';
+    // A routine look must not discard the answer to what the person asked for.
+    if (!asked && acting.current > 0) return;
     const seq = ++serial.current;
-    if (action.type !== 'status') {
+    if (asked) {
+      acting.current++;
       setBusy(true);
       setIssue('');
       setNote('');
@@ -930,6 +935,7 @@ function LocalWorkspace(): React.JSX.Element {
     } catch (e) {
       if (seq === serial.current) setIssue(errorMessage(e));
     } finally {
+      if (asked) acting.current--;
       if (seq === serial.current) setBusy(false);
     }
   }, []);
@@ -1127,8 +1133,8 @@ function LocalWorkspace(): React.JSX.Element {
     let latest = first;
     setBusy(true);
     // The service reports what it supports a moment after the pairing.
-    for (let i = 0; i < 8 && latest !== undefined && !canOpen(latest); i++) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+    for (let i = 0; i < 8 && (latest === undefined || !canOpen(latest)); i++) {
+      if (i > 0) await new Promise((resolve) => setTimeout(resolve, 1500));
       latest = await getBackend()
         .workspaceAction({ type: 'status' })
         .catch(() => undefined);

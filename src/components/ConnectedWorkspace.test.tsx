@@ -692,10 +692,20 @@ it('keeps reports independent and restores limited choices without rearming temp
 });
 it('gives a paired phone what the person chose while pairing', async () => {
   const backend = __setMockBackendForTests();
-  const actions = vi.spyOn(backend, 'workspaceAction');
+  const act = backend.workspaceAction.bind(backend);
+  const actions = vi
+    .spyOn(backend, 'workspaceAction')
+    .mockImplementation(async (request) => {
+      // A real sync takes a moment. A routine look at the status falls into it.
+      if (request.type === 'sync' || request.type === 'confirm')
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      return act(request);
+    });
+  useAppStore.setState({ view: 'settings' });
   const user = userEvent.setup();
   render(
     <>
+      <WorkspaceShortcut />
       <ConnectedWorkspace />
       <ConfirmHost />
     </>,
