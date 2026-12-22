@@ -296,7 +296,7 @@ export function GeneralSettings({
         </div>
 
         <ConnectedWorkspace />
-        <SharedReports />
+        {mayEdit() && <SharedReports />}
         <section className="settings-card" aria-labelledby="settings-work-title">
           <div className="settings-card-head">
             <h2 id="settings-work-title" className="section-title">

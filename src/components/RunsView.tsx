@@ -1876,14 +1876,16 @@ export function RunsView(): React.JSX.Element {
                               <button className="btn btn-ghost" onClick={downloadReport}>
                                 Save as .md…
                               </button>
-                              <button
-                                className="btn btn-ghost"
-                                onClick={() => {
-                                  setSharing(report.id);
-                                }}
-                              >
-                                Share report link
-                              </button>
+                              {mayEdit() && (
+                                <button
+                                  className="btn btn-ghost"
+                                  onClick={() => {
+                                    setSharing(report.id);
+                                  }}
+                                >
+                                  Share report link
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>

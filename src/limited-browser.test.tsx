@@ -154,9 +154,11 @@ describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level
       });
       await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
       if (view === 'workflows') {
-        const id = useAppStore.getState().workflows[0]?.id ?? '';
+        const id = useAppStore
+          .getState()
+          .workflows.find((item) => item.name === 'Nightly checks')?.id;
         act(() => {
-          useAppStore.getState().selectWorkflow(id);
+          useAppStore.getState().selectWorkflow(id ?? null);
           useAppStore.getState().selectNode('ok');
         });
         // The settings of a step are there to read.
