@@ -451,17 +451,20 @@ async fn standing(
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
-/// Commands that keep the interface in step and are not worth listing.
+/// Commands that only read, also when they fail, or that keep the interface in
+/// step. They are not worth listing.
 fn routine(cmd: &str, args: &Value) -> bool {
-    matches!(
-        cmd,
-        "run_form"
-            | "mark_notification_read"
-            | "mark_all_notifications_read"
-            | "record_update_notice"
-            | "observe_edits"
-            | "cancel_mcp_check"
-    ) || (cmd == "set_setting" && args["key"].as_str().is_some_and(|k| k.starts_with("ui.")))
+    class(cmd) == Ok("read")
+        || matches!(
+            cmd,
+            "run_form"
+                | "mark_notification_read"
+                | "mark_all_notifications_read"
+                | "record_update_notice"
+                | "observe_edits"
+                | "cancel_mcp_check"
+        )
+        || (cmd == "set_setting" && args["key"].as_str().is_some_and(|k| k.starts_with("ui.")))
 }
 /// The name of the item that a command is about. Never its content.
 fn subject(db: &orchevia_core::db::SqliteDb, args: &Value) -> String {
@@ -508,10 +511,7 @@ async fn execute(
         let (connector, args) = (&state.connector, &request.args);
         return standing(connector, &state.db, access, args, PATIENCE).await;
     }
-    if kind == Ok("read")
-        || routine(&request.cmd, &request.args)
-        || access.level.is_none() && access.full
-    {
+    if routine(&request.cmd, &request.args) || access.level.is_none() && access.full {
         return perform(app, access, message, request, kind?, writes, progress).await;
     }
     // Read the name first: the command may delete the item.
@@ -1456,6 +1456,7 @@ mod tests {
         assert!(routine("set_setting", &json!({"key":"ui.theme"})));
         assert!(!routine("set_setting", &json!({"key":"notifications.os"})));
         assert!(routine("mark_notification_read", &json!({})));
+        assert!(routine("list_runs", &json!({})));
         for cmd in ["run_workflow", "approve_run", "save_workflow", "start_form"] {
             assert!(!routine(cmd, &json!({})), "{cmd}");
         }

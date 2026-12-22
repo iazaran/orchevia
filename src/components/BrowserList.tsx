@@ -169,7 +169,7 @@ function Approved({
         </b>
         <p className="field-hint">
           Added {when(browser.created)}
-          {browser.seen ? ` · Last here ${when(browser.seen)}` : ''}
+          {browser.seen ? ` · Last opened ${when(browser.seen)}` : ''}
         </p>
       </div>
       <select
