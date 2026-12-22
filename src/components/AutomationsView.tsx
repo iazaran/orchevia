@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import './Automations.css';
 import { isMotif, type Workflow } from '../lib/workflow';
 import { WorkflowInputFields } from './WorkflowInputFields';
@@ -9,11 +9,11 @@ import {
   automationTriggerInputs,
   resolveAutomationInputs,
   describeScheduleKind,
+  normalizeWatcher,
   fromLocalInputValue,
   oneTimeCompleted,
   oneTimeSpent,
   newScheduleId,
-  normalizeKind,
   toLocalInputValue,
   validateWatcher,
   minWatcherInterval,
@@ -29,7 +29,7 @@ import {
   type Watcher,
   type WeekdayDto,
 } from '../lib/scheduler';
-import { validTimezone, weekDays } from '../lib/schedule-times';
+import { validTimezone, weeklyKind, weeklyTimes } from '../lib/schedule-times';
 import { formatTime } from '../lib/time';
 import { timeZoneLabel } from '../lib/time-zones';
 import { DirPicker } from './DirPicker';
@@ -1000,6 +1000,12 @@ function ScheduleEditor({
   const workflows = useAppStore((s) => s.workflows);
   const [form, setForm] = useState<Schedule>({ ...initial });
   const [preview, setPreview] = useState<string | null>(null);
+  // Only the last request may answer, and only for the timing on the screen.
+  const asked = useRef(0);
+  const clearPreview = (): void => {
+    asked.current += 1;
+    setPreview(null);
+  };
   const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
   const validation = useSubmitValidation(validateScheduleForm(form, workflow));
   const set = (patch: Partial<Schedule>): void => {
@@ -1008,13 +1014,15 @@ function ScheduleEditor({
 
   const updateKind = (kind: ScheduleKind): void => {
     set({ kind });
-    setPreview(null);
+    clearPreview();
   };
 
   const showPreview = (): void => {
+    const request = ++asked.current;
     void getBackend()
       .schedulePreview(form.kind, form.timezone, 3)
       .then((slots) => {
+        if (request !== asked.current) return;
         // In local time, as the schedule card shows it (the core answers in UTC).
         setPreview(
           slots.length === 0
@@ -1026,7 +1034,7 @@ function ScheduleEditor({
         );
       })
       .catch((err: unknown) => {
-        setPreview(errorMessage(err));
+        if (request === asked.current) setPreview(errorMessage(err));
       });
   };
 
@@ -1076,15 +1084,18 @@ function ScheduleEditor({
       )}
       <KindEditor kind={form.kind} onChange={updateKind} />
       <div className="automation-fields">
-        <TimeZoneField
-          id="sched-tz"
-          value={form.timezone}
-          onChange={(timezone) => {
-            // Slots shown for the old time zone no longer apply.
-            set({ timezone });
-            setPreview(null);
-          }}
-        />
+        {/* A single date is an exact moment, typed in the time of this device. */}
+        {form.kind.kind !== 'oneTime' && (
+          <TimeZoneField
+            id="sched-tz"
+            value={form.timezone}
+            onChange={(timezone) => {
+              // Slots shown for the old time zone no longer apply.
+              set({ timezone });
+              clearPreview();
+            }}
+          />
+        )}
         <div className="field">
           <label className="field-label" htmlFor="sched-missed">
             If a run is missed
@@ -1160,7 +1171,8 @@ function KindEditor({
   kind: ScheduleKind;
   onChange: (k: ScheduleKind) => void;
 }): React.JSX.Element {
-  const [tab, setTab] = useState(kind.kind);
+  const weekly = weeklyTimes(kind);
+  const [tab, setTab] = useState(weekly === undefined ? kind.kind : 'weekly');
   const switchTab = (next: ScheduleKind['kind']): void => {
     setTab(next);
     switch (next) {
@@ -1234,22 +1246,20 @@ function KindEditor({
           onChange={(hour, minute) => onChange({ kind: 'daily', hour, minute })}
         />
       )}
-      {kind.kind === 'weekly' && (
+      {tab === 'weekly' && weekly !== undefined && (
         <>
           <WeekdayPicker
-            days={weekDays(kind)}
-            onChange={(weekdays) => {
-              onChange(normalizeKind({ ...kind, weekdays }));
-            }}
+            days={weekly.days}
+            onChange={(days) => onChange(weeklyKind({ ...weekly, days }))}
           />
           <TimeFields
-            hour={kind.hour}
-            minute={kind.minute}
-            onChange={(hour, minute) => onChange({ ...kind, hour, minute })}
+            hour={weekly.hour}
+            minute={weekly.minute}
+            onChange={(hour, minute) => onChange(weeklyKind({ ...weekly, hour, minute }))}
           />
         </>
       )}
-      {kind.kind === 'cron' && (
+      {tab === 'cron' && kind.kind === 'cron' && (
         <label className="field-hint">
           Cron (minute hour day month weekday)
           <input
@@ -1498,7 +1508,7 @@ function WatcherEditor({
     let active = true;
     const timer = setTimeout(() => {
       void getBackend()
-        .watcherScopeIssues(form)
+        .watcherScopeIssues(normalizeWatcher(form))
         .then((issues) => {
           if (active) setScopeResult({ key: scopeKey, issues });
         })
@@ -1679,7 +1689,8 @@ function validateWatcherForm(form: Watcher, hasWorkflows: boolean): string[] {
     return [
       `${form.kind === 'folderChanged' ? 'A folder to watch' : 'Repository directory'} is required (Browse… or type it).`,
     ];
-  return validateWatcher(form);
+  // A detail of another trigger is not shown, so it must not block either.
+  return validateWatcher(normalizeWatcher(form));
 }
 
 function validateScheduleForm(form: Schedule, workflow: Workflow | undefined): string[] {

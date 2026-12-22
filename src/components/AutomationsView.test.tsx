@@ -322,6 +322,33 @@ it('shows and edits a one-time schedule in local time', async () => {
   expect(screen.getByLabelText('Run once at (local time)')).toHaveValue(
     '2030-01-02T09:30',
   );
+  // The date is typed in the time of this device, whatever zone is chosen.
+  expect(screen.queryByLabelText('Time zone')).toBeNull();
+  await user.click(screen.getByRole('radio', { name: 'Daily' }));
+  expect(screen.getByLabelText('Time zone')).toBeInTheDocument();
+});
+
+it('shows only the preview of the settings on the screen', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  useAppStore.setState({ schedules: [readOnlySchedule(false)], watchers: [] });
+  const answers: ((slots: string[]) => void)[] = [];
+  vi.spyOn(backend, 'schedulePreview').mockImplementation(
+    () => new Promise((resolve) => answers.push(resolve)),
+  );
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  const preview = screen.getByRole('button', { name: 'Preview next runs' });
+  await user.click(preview);
+  await user.click(screen.getByRole('radio', { name: 'Daily' }));
+  await user.click(preview);
+  await waitFor(() => expect(answers).toHaveLength(2));
+  act(() => answers[1]?.([]));
+  expect(await screen.findByText('No upcoming slots.')).toBeInTheDocument();
+  act(() => answers[0]?.(['2030-01-02T09:30:00Z']));
+  await waitFor(() => expect(screen.getByText('No upcoming slots.')).toBeInTheDocument());
 });
 
 it('shows a finished one-time schedule as done instead of a dead switch', async () => {
@@ -449,13 +476,17 @@ it('runs a weekly schedule on any set of days, one at least', async () => {
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect((await backend.listSchedules())[0]?.kind).toEqual({
-    kind: 'weekly',
-    weekday: 'mon',
-    weekdays: ['mon', 'sun'],
-    hour: 9,
-    minute: 0,
+    kind: 'cron',
+    expr: '0 9 * * 1,0',
   });
   expect(await screen.findByText('mon, sun 09:00 (local)')).toBeInTheDocument();
+  // It opens as a weekly schedule again, not as a cron.
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.getByRole('radio', { name: 'Weekly' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Sunday' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });
 
 it('edits declared inputs, clears them on a workflow change and saves only overrides', async () => {
@@ -639,7 +670,8 @@ it('sets up a folder watcher in plain words and shows it on the card', async () 
   render(<AutomationsView />);
   await user.click(screen.getAllByRole('button', { name: '+ New watcher' })[0]!);
   const dialog = within(screen.getByRole('dialog'));
-  expect(dialog.getByLabelText('PR number (for PR scopes)')).toBeInTheDocument();
+  // A wrong value of another trigger is gone with its field.
+  await user.type(dialog.getByLabelText('PR number (for PR scopes)'), '0');
   await user.selectOptions(dialog.getByLabelText('Trigger'), 'folderChanged');
   expect(dialog.getByLabelText('Name')).toHaveValue('New files');
   await user.clear(dialog.getByLabelText('Name'));
