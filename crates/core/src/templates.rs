@@ -3713,6 +3713,8 @@ done
                     assert_eq!(visits("check"), 1);
                 }
                 "social-video-cuts" => {
+                    let given =
+                        format!("-i {}", crate::paths::with_slashes(Path::new(&video_file)));
                     for file in [
                         "vertical-9x16.mp4",
                         "square-1x1.mp4",
@@ -3722,7 +3724,7 @@ done
                         let made = std::fs::read_to_string(repo.join("cuts").join(file))
                             .unwrap_or_else(|e| panic!("{file}: {e}"));
                         // The path arrives as one argument, never inside the script.
-                        assert!(made.contains(&format!("-i {video_file}")), "{file}: {made}");
+                        assert!(made.contains(&given), "{file}: {made}");
                     }
                 }
                 "web-page-brief" | "aws-docs-answer" | "slack-digest" => {
