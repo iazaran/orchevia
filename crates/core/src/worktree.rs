@@ -34,17 +34,11 @@ const OWNER_FILE: &str = "orchevia-run";
 const CHECKOUT_SECS: u64 = 900;
 const STATUS_SECS: u64 = 120;
 
-/// Ignored files and folders that tools make again: they never keep a
-/// worktree. Everything else that Git ignores (`.env`, reports) does.
+/// Ignored files and folders that only tools write to and make again: they
+/// never keep a worktree. Everything else that Git ignores (`.env`) does.
 const REBUILDABLE: &[&str] = &[
     "node_modules",
     "bower_components",
-    "vendor",
-    "target",
-    "dist",
-    "build",
-    "coverage",
-    "htmlcov",
     "venv",
     ".venv",
     ".tox",
@@ -74,6 +68,19 @@ const REBUILDABLE: &[&str] = &[
     "DerivedData",
     "__pycache__",
 ];
+/// Folders for the results of tools, where a person or a step may also save
+/// something. They keep a worktree when they hold a document or data.
+const OUTPUT_FOLDERS: &[&str] = &["vendor", "target", "dist", "build", "coverage", "htmlcov"];
+/// In one of these only the tool's own files are left.
+const MADE_BY_TOOLS: &[&str] = &["CACHEDIR.TAG", "autoload.php", "modules.txt"];
+const DOCUMENTS: &[&str] = &[
+    "md", "markdown", "txt", "rtf", "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "csv",
+    "tsv", "ppt", "pptx", "odp", "sql", "sqlite", "sqlite3", "db", "patch", "diff", "key", "pem",
+];
+/// More entries than this are not looked through.
+const MAX_LOOKED_AT: usize = 100_000;
+/// More hidden or left commits than this are not looked at one by one.
+const MAX_COMPARED: usize = 500;
 
 /// The worktree of a run, kept in `RunExecution`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -301,7 +308,8 @@ fn new_path(
         .map(|n| slug(&n.to_string_lossy(), 40))
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| "repository".into());
-    let parent = root.join(PARENT).join(format!("{name}-{hash}"));
+    let folder = format!("{name}-{hash}");
+    let parent = root.join(PARENT).join(&folder);
     let existing = parent
         .ancestors()
         .find(|dir| dir.exists())
@@ -314,7 +322,21 @@ fn new_path(
     }
     std::fs::create_dir_all(&parent)
         .map_err(|e| format!("Could not create the folder {}: {e}", parent.display()))?;
+    // `Worktrees` may be a link to another disk. A link below it leads to a
+    // folder Orchevia did not make.
+    let made = root
+        .join(PARENT)
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        .join(folder);
     let parent = parent.canonicalize().map_err(|e| e.to_string())?;
+    if made != parent {
+        return Err(format!(
+            "{} is a link to {}. Remove the link, so Orchevia can make its own folder for the worktrees of this project.",
+            made.display(),
+            parent.display()
+        ));
+    }
     let label = ticket(workflow, inputs)
         .or_else(|| Some(slug(&workflow.name, 40)).filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "run".into());
@@ -654,7 +676,7 @@ struct Leftovers {
     branch: Option<String>,
     commit: String,
     changes: Vec<String>,
-    /// Commits that no branch, tag or remote branch holds.
+    /// Commits that nothing but this worktree holds.
     loose_commits: bool,
     ignored: Vec<String>,
 }
@@ -699,11 +721,133 @@ fn names(files: &[String]) -> String {
     }
 }
 
-fn rebuildable(path: &str) -> bool {
-    path.split('/').any(|part| REBUILDABLE.contains(&part))
-        || [".pyc", ".pyo", ".tsbuildinfo", ".swp", ".class", ".o"]
+/// Whether a file or folder that Git ignores can go with the worktree: tools
+/// make it again, and nobody saved a document or data in it.
+fn made_again(root: &Path, file: &str) -> bool {
+    let parts: Vec<&str> = file.split('/').filter(|part| !part.is_empty()).collect();
+    if parts.iter().any(|part| REBUILDABLE.contains(part))
+        || [".pyc", ".pyo", ".tsbuildinfo", ".class", ".o"]
             .iter()
-            .any(|end| path.ends_with(end))
+            .any(|end| file.ends_with(end))
+    {
+        return true;
+    }
+    let Some(at) = parts.iter().position(|part| OUTPUT_FOLDERS.contains(part)) else {
+        return false;
+    };
+    let folder = root.join(parts[..=at].join("/"));
+    let maven = parts[at] == "target" && folder.with_file_name("pom.xml").is_file();
+    maven
+        || MADE_BY_TOOLS.iter().any(|name| folder.join(name).is_file())
+        || !holds_documents(root.join(file))
+}
+
+/// Whether a folder, or the file itself, is or holds a document, data or
+/// settings. Yes when that cannot be told.
+fn holds_documents(path: PathBuf) -> bool {
+    let mut open = vec![path];
+    let mut seen = 0;
+    while let Some(path) = open.pop() {
+        seen += 1;
+        let Ok(kind) = path.symlink_metadata() else {
+            return true;
+        };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if kind.is_dir() {
+            if REBUILDABLE.contains(&name.as_str()) {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&path) else {
+                return true;
+            };
+            for entry in entries {
+                let Ok(entry) = entry else {
+                    return true;
+                };
+                open.push(entry.path());
+            }
+        } else if kind.is_file() {
+            // Bundlers put these next to their output.
+            let copied = name == "robots.txt" || name.contains("license") || name == "notice.txt";
+            let document = name
+                .rsplit_once('.')
+                .is_some_and(|(_, end)| DOCUMENTS.contains(&end));
+            if (document && !copied) || name.starts_with(".env") {
+                return true;
+            }
+        }
+        if seen + open.len() > MAX_LOOKED_AT {
+            return true;
+        }
+    }
+    false
+}
+
+/// Tracked files with content that Git was told not to compare
+/// (`assume-unchanged`, `skip-worktree`). Neither `git status` nor
+/// `git worktree remove` sees their changes.
+fn hidden_changes(path: &str) -> Result<Vec<String>, String> {
+    let listed = git(path, &["ls-files", "-v", "-z"], STATUS_SECS)?;
+    let files: Vec<&str> = listed
+        .split('\0')
+        .filter_map(|entry| entry.split_once(' '))
+        .filter(|(tag, _)| *tag == "S" || tag.starts_with(|c: char| c.is_ascii_lowercase()))
+        .map(|(_, file)| file)
+        // A sparse checkout leaves most of them out.
+        .filter(|file| Path::new(path).join(file).symlink_metadata().is_ok())
+        .collect();
+    if files.len() > MAX_COMPARED {
+        return Ok(files.into_iter().map(String::from).collect());
+    }
+    let same = |file: &str| {
+        let saved = git(path, &["rev-parse", &format!(":{file}")], STATUS_SECS).ok()?;
+        let now = git(path, &["hash-object", "--", file], STATUS_SECS).ok()?;
+        Some(saved == now)
+    };
+    let changed = files.into_iter().filter(|file| same(file) != Some(true));
+    Ok(changed.map(String::from).collect())
+}
+
+/// Commits made here that no branch, tag, remote branch or log of a branch
+/// has. They are only in this worktree's own log, which goes with it.
+fn has_loose_commits(worktree: &RunWorktree, head: &str) -> Result<bool, String> {
+    let path = &worktree.path;
+    let ids = |args: &[&str]| -> Result<Vec<String>, String> {
+        let text = git(path, args, STATUS_SECS)?;
+        let mut ids: Vec<String> = text.lines().map(|line| line.trim().to_string()).collect();
+        ids.sort();
+        ids.dedup();
+        Ok(ids)
+    };
+    let mut commits = ids(&["log", "--walk-reflogs", "--format=%H", "HEAD"])?;
+    if commits.is_empty() {
+        return Err(
+            "Git keeps no log here, so Orchevia cannot tell whether every commit is on a branch."
+                .into(),
+        );
+    }
+    if commits.len() > MAX_COMPARED {
+        return Err(
+            "Too many commits were made here to tell whether every one is on a branch.".into(),
+        );
+    }
+    commits.push(head.to_string());
+    let mut args = vec!["rev-list"];
+    args.extend(commits.iter().map(String::as_str));
+    args.extend(["--not", "--branches", "--tags", "--remotes"]);
+    // The project's own checkout may be on a commit without a branch.
+    let project = crate::git::head_sha(&worktree.repo).ok();
+    args.extend(project.as_deref());
+    let loose = ids(&args)?;
+    if loose.is_empty() {
+        return Ok(false);
+    }
+    // What a branch had before an amend or a rebase stays in the branch's log.
+    let logged = ids(&["log", "--walk-reflogs", "--branches", "--format=%H"])?;
+    Ok(loose.iter().any(|id| logged.binary_search(id).is_err()))
 }
 
 fn look(worktree: &RunWorktree) -> Result<Leftovers, String> {
@@ -727,7 +871,7 @@ fn look(worktree: &RunWorktree) -> Result<Leftovers, String> {
         let (code, file) = entry.split_at_checked(3).unwrap_or(("", entry));
         let file = file.to_string();
         if code.starts_with("!!") {
-            if !rebuildable(&file) {
+            if !made_again(Path::new(path), &file) {
                 found.ignored.push(file);
             }
         } else {
@@ -738,31 +882,8 @@ fn look(worktree: &RunWorktree) -> Result<Leftovers, String> {
     found.branch = crate::git::current_branch(path)
         .ok()
         .filter(|name| name != "HEAD");
-    // Commits left behind when the run switched from no branch to another one
-    // are only in this worktree's own log, which goes with it.
-    let log = git(
-        path,
-        &["log", "--walk-reflogs", "--format=%gs", "HEAD"],
-        STATUS_SECS,
-    )
-    .unwrap_or_default();
-    let mut commits = vec![found.commit.clone()];
-    commits.extend(
-        log.lines()
-            .filter_map(|line| line.strip_prefix("checkout: moving from "))
-            .filter_map(|line| line.split(' ').next())
-            .filter(|name| name.len() >= 40 && name.bytes().all(|b| b.is_ascii_hexdigit()))
-            .map(str::to_string),
-    );
-    commits.sort();
-    commits.dedup();
-    let mut args = vec!["rev-list", "--max-count=1"];
-    args.extend(commits.iter().map(String::as_str));
-    args.extend(["--not", "--branches", "--tags", "--remotes"]);
-    // The project's own checkout may be on a commit without a branch.
-    let project = crate::git::head_sha(&worktree.repo).ok();
-    args.extend(project.as_deref());
-    found.loose_commits = !git(path, &args, STATUS_SECS)?.trim().is_empty();
+    found.changes.extend(hidden_changes(path)?);
+    found.loose_commits = has_loose_commits(worktree, &found.commit)?;
     Ok(found)
 }
 
