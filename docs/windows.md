@@ -1,8 +1,8 @@
 # Windows preview
 
 Orchevia runs on Windows 11 with an Intel or AMD processor (x86_64). It is a preview:
-GitHub's Windows computers build it, test it, install it and start it, but few people
-have used it yet. Please
+GitHub's Windows computers build it, test it, install it and start it, but it is hardly
+tried on real computers yet. Please
 [report what does not work](https://github.com/iazaran/orchevia/issues/new/choose).
 
 ## Install

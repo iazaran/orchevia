@@ -35,6 +35,9 @@ moves from manual to automated, or when an installer is added.
   launches the DMG's app; **Verify the Linux packages launch** starts the app from
   the unpacked `.deb` and the AppImage. Each must open its database in an empty home
   folder and keep running.
+- **Windows**: [`windows.yml`](../.github/workflows/windows.yml) installs, starts, uses
+  and removes the [Windows preview](./windows.md) on GitHub's computers. It is not in
+  the matrix: its [manual checks](../implementation-plan/v140-desktop.md) are still to do.
 - **Weekly**: [`cli-canary.yml`](../.github/workflows/cli-canary.yml) installs the
   newest Claude Code and Codex and runs, signed out, every command Orchevia builds
   for them (Agent nodes at each permission level and effort, text output, workflow

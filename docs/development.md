@@ -150,6 +150,21 @@ command and the flag in annotations on the run. The job uses no secrets and
 restores `main`'s core cache without saving one. Run it locally with the command in the
 [smoke-test matrix](./smoke-tests.md#running-the-automated-checks-locally).
 
+## Windows preview (`.github/workflows/windows.yml`)
+
+Pull requests that touch Rust or packaging files also run on Windows: Clippy and the
+tests of the core and the app, then the NSIS installer. `scripts/verify-windows-app.ps1`
+installs it, starts the app, uses the terminal command and removes it again. The run
+keeps the installer and a picture of the window for five days. The workflow is not part
+of the required **CI result**. No Windows computer is needed to change the code: push,
+and read the run.
+
+A release builds the preview in two jobs of its own, `windows-build` and
+`windows-publish`. They add the installer and its `.sha256` file after the Linux and
+macOS files are published. When one of them fails, the run is red, but the release is
+complete without Windows. Run the failed jobs again to add it. The update manifest has
+no Windows entry, so the app only tells people about a new version.
+
 ## Releases (`.github/workflows/release.yml`)
 
 A matching `v*.*.*` tag runs fresh validation, then Linux x86_64 (`.deb`, AppImage)
