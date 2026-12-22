@@ -34,7 +34,7 @@ import { errorMessage, isSaveConflict } from './lib/errors';
 import { isTextField } from './lib/shortcuts';
 import { recordStep, takeStep, validSteps, type UndoSteps } from './lib/undo';
 import type { ReplaceReason } from './lib/workflow-history';
-import type { UpdateCheck } from './lib/updates';
+import { lacksInstaller, type UpdateCheck } from './lib/updates';
 import type { TemplateDomain } from './lib/template-domains';
 
 /** One CLI's detection: running, its result, or why it failed. */
@@ -808,7 +808,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const backend = getBackend();
       const result = await backend.checkForUpdate();
       set({ updateCheck: result, updateError: null });
-      if (announce && result.updateAvailable) {
+      // A later check announces a release that has no Windows installer yet.
+      if (
+        announce &&
+        result.updateAvailable &&
+        !lacksInstaller(result.latest, await backend.desktopInfo().catch(() => null))
+      ) {
         const created = await backend
           .recordUpdateNotice(result.latest.version)
           .catch(() => false);

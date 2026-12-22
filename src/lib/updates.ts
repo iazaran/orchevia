@@ -215,6 +215,15 @@ export function assetFor(
   return name === undefined ? undefined : release.assets.find((a) => a.name === name);
 }
 
+/** Whether a release has nothing for this copy on Windows: its installer is
+ * built after the others, and a release can come without it. */
+export function lacksInstaller(
+  release: LatestRelease,
+  desktop: DesktopInfo | null,
+): boolean {
+  return desktop?.platform === 'windows' && assetFor(release, desktop) === undefined;
+}
+
 /** Name of the signed update manifest a release carries when it was built
  * with the update signing key. */
 export const UPDATE_MANIFEST_ASSET = 'latest.json';
