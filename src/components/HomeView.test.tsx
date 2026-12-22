@@ -77,6 +77,25 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   expect(useAppStore.getState().view).toBe('templates');
 });
 
+it('shows what is already there for a goal before an AI drafts something new', () => {
+  seed();
+  render(<HomeView />);
+  const goal = screen.getByLabelText('Describe what you want done');
+  expect(screen.queryByText('Already there:')).toBeNull();
+  fireEvent.change(goal, {
+    target: { value: 'Turn my meeting notes into a list of actions' },
+  });
+  expect(screen.getByText('Already there:')).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Template: Meeting Notes to Actions' }),
+  );
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'templates',
+    templateDomain: 'all',
+    templateQuery: 'Meeting Notes to Actions',
+  });
+});
+
 it('offers a person who has not opened setup a sample and the setup questions', async () => {
   seed();
   useAppStore.setState({ runs: [], firstResultOpen: false, wizardOpen: false });
@@ -89,25 +108,29 @@ it('offers a person who has not opened setup a sample and the setup questions', 
   useAppStore.setState({ firstResultOpen: false, wizardOpen: false });
 });
 
-it('takes a person who went through setup to the First Workflow template', async () => {
-  seed();
+it.each([
   // Skipping setup saves empty answers too.
-  await getBackend().setSetting(
-    PERSONAL_SETTING,
-    serializePersonalProfile(EMPTY_PROFILE),
-  );
-  useAppStore.setState({ runs: [] });
-  render(<HomeView />);
-  await screen.findByRole('region', { name: 'Make Orchevia yours' });
-  const setup = screen.getByRole('region', { name: /Get set up/ });
-  expect(
-    within(setup).queryByRole('button', { name: 'Answer setup questions' }),
-  ).toBeNull();
-  fireEvent.click(within(setup).getByRole('button', { name: 'Try First Workflow' }));
-  expect(useAppStore.getState().templateDomain).toBe('start');
-  expect(useAppStore.getState().templateQuery).toBe('First Workflow');
-  expect(useAppStore.getState().view).toBe('templates');
-});
+  [PERSONAL_SETTING, serializePersonalProfile(EMPTY_PROFILE)],
+  // Versions before 0.6.0 saved only that setup was finished.
+  ['onboarding.completed', '1'],
+])(
+  'takes a person who went through setup to the First Workflow (%s)',
+  async (...saved) => {
+    seed();
+    await getBackend().setSetting(...saved);
+    useAppStore.setState({ runs: [] });
+    render(<HomeView />);
+    await screen.findByRole('region', { name: 'Make Orchevia yours' });
+    const setup = screen.getByRole('region', { name: /Get set up/ });
+    expect(
+      within(setup).queryByRole('button', { name: 'Answer setup questions' }),
+    ).toBeNull();
+    fireEvent.click(within(setup).getByRole('button', { name: 'Try First Workflow' }));
+    expect(useAppStore.getState().templateDomain).toBe('start');
+    expect(useAppStore.getState().templateQuery).toBe('First Workflow');
+    expect(useAppStore.getState().view).toBe('templates');
+  },
+);
 
 it('lists what needs you, the setup left and recent work', () => {
   seed();

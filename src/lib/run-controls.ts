@@ -262,6 +262,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
             'agentDigest',
             'correction',
             'feedbackCheck',
+            'nested',
           ].includes(key),
         )
       )

@@ -17,6 +17,50 @@ All notable changes are recorded here, following
   differs and what was not tested](docs/windows.md) first.
 - On Windows, setup shows the install commands, paths and shortcuts for Windows.
 
+## [1.4.0] - 2026-12-22
+
+### Added
+
+- Drafting a workflow now starts from what you already have: your apps and their tools, your
+  other workflows, the programs on this computer and the kind of project in your folder. The
+  AI gets names and short descriptions, never keys, addresses or file contents.
+- When one app, workflow or helper clearly fits a step of a draft, the preview has already
+  chosen it and says so. You can still change it.
+- A draft can use your other workflows with the step **Run a workflow**.
+- While you type a goal, Orchevia shows workflows and templates that you already have for
+  it, so you may not need a draft at all.
+- 17 more app setups (MCP), 93 in total: HubSpot, Asana, Box, DeepL, n8n, WordPress.com,
+  Shopify developer docs, Zotero, Chrome DevTools, Postman, SonarQube, Datadog,
+  Elasticsearch, BigQuery, Kubernetes, Terraform Registry and Home Assistant. Setups that
+  only read are marked **Read-only**.
+- Five more AI CLIs, 36 in total: CodeBuddy Code, Command Code, Deep Agents Code, gptme and
+  MiMo Code.
+- New model suggestions: Claude Opus 5.6 and Sonnet 5.6, Gemini 3.8 Flash and the current
+  Muse models.
+
+### Changed
+
+- Drafts are ready sooner. Orchevia remembers the tools of your apps for a day, or for 30
+  days when your goal is not about the app, and starts at most four apps for one draft.
+- When a draft has a mistake that Orchevia can describe, it asks the same AI once to correct
+  it before you see the preview.
+- Cursor CLI is now found under its new name `cursor-agent` first.
+- The install command for Grok and OpenCode follows their new addresses, and model lists
+  work with OpenCode 2.
+- On a phone or tablet that you paired, buttons and switches are easier to tap, and cards
+  are only as tall as their text.
+
+### Removed
+
+- The preset for the Continue CLI, which is no longer developed. A profile that uses it
+  keeps working.
+
+### Fixed
+
+- Grok also installs a program with the name `agent`. Orchevia no longer shows Cursor CLI as
+  installed because of it.
+- On a phone, long inputs no longer push the template cards off the side of the screen.
+
 ## [1.3.0] - 2026-12-22
 
 ### Added
@@ -45,7 +89,10 @@ All notable changes are recorded here, following
 - In a project folder, the step names the file of the other workflow, so your team gets
   both. `orchevia run --file` runs the files beside it too, and asks you to trust all of
   them together.
-- Limits, cancelling and dry runs include the runs that a step starts. Recovering
+- An approval can show what it is about: its text now takes variables, such as
+  `{{input.ticket}}` or the result of an earlier step.
+- Limits, cancelling and dry runs include the runs that a step starts. When such a run
+  stops at a limit and you give it more, the runs above it get as much more. Recovering
   a failed run keeps the items that are already done, and continues the failed item
   where it stopped.
 - Give each run its own Git worktree: turn it on below the project folder in a
@@ -56,8 +103,8 @@ All notable changes are recorded here, following
 - With a list of tickets, each item can have a worktree of its own: turn it on in the
   workflow that the step runs. If only the first workflow has it on, the runs below work
   in the same worktree.
-- Before you delete a run or clear finished runs, Orchevia names the worktree folders
-  that may stay, also those of the runs that its steps started.
+- Before you delete a run or a workflow, or clear finished runs, Orchevia names the
+  worktree folders that may stay, also those of the runs that its steps started.
 - Let an AI review decide with a strict condition: **is exactly PASS or FAIL**. Any
   other reply fails the step instead of picking a branch. New AI drafts use it for
   such decisions. Conditions you already have do not change.
@@ -73,9 +120,9 @@ All notable changes are recorded here, following
   never ends. No step runs for this. The review also shows the most AI attempts of a run,
   and warns when a branch looks for PASS or FAIL in free text. For a step that runs a
   workflow, it says whether that one publishes or needs you.
-- A successful run always has a report. When its last step printed nothing, or only a test
-  log, PASS or FAIL, or data, the report lists how each step ended. Orchevia builds this
-  list from the run’s own records, without AI.
+- In **Runs**, a successful run always has a report. When its last step printed nothing,
+  or only a test log, PASS or FAIL, or data, the report lists how each step ended.
+  Orchevia builds this list from the run’s own records, without AI.
 
 ### Changed
 
@@ -96,6 +143,9 @@ All notable changes are recorded here, following
 - **Your plans** suggests the current plan names: Claude Pro, Max, Ultra, Team and
   Enterprise, and also ChatGPT Go. Names you saved stay as they are. The cost guide now
   says how Claude steps are billed when you sign in and when you use an API key.
+- The report of a dry run says that its results are simulated, also when you copy, save
+  or share it. The report of a test command also has what the test runner wrote to
+  stderr, as Jest does.
 
 ## [1.2.0] - 2026-12-22
 
@@ -2275,7 +2325,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/iazaran/orchevia/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/iazaran/orchevia/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/iazaran/orchevia/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/iazaran/orchevia/compare/v1.0.3...v1.1.0

@@ -102,6 +102,27 @@ async fn a_link_opens_exactly_the_report_and_can_be_deleted() {
     assert_eq!(connector.shared_reports(&db).await.unwrap().links.len(), 1);
 }
 
+#[test]
+fn a_shared_dry_run_says_that_it_is_one() {
+    let db = SqliteDb::open_in_memory().unwrap();
+    let workflow = sample(&db);
+    let mut execution = orchevia_core::run_controls::RunExecution::default();
+    execution.options.dry_run = true;
+    db.create_run_with_execution("dry", &workflow, &Default::default(), &execution)
+        .unwrap();
+    let step = &workflow.nodes[0].id;
+    db.record_node_result(NewNodeResult {
+        stdout: "Published.",
+        ..NewNodeResult::simple("dry", step, "succeeded", Some(0), None)
+    })
+    .unwrap();
+    db.finish_run("dry", RunStatus::Succeeded).unwrap();
+    let result = db.list_node_results("dry").unwrap()[0].id;
+    let content = Content::read(&db, "dry", result).unwrap();
+    assert!(content.text.starts_with("**Dry run."), "{}", content.text);
+    assert!(content.text.ends_with("\n\nPublished."));
+}
+
 #[tokio::test]
 async fn shares_only_a_finished_report_of_a_connected_computer() {
     let (relay, db) = (Relay::start().await, SqliteDb::open_in_memory().unwrap());

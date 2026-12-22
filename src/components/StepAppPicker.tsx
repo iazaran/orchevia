@@ -67,6 +67,9 @@ export function StepAppPicker({
           </option>
         ))}
       </select>
+      {value !== '' && apps.length === 1 && (
+        <small>The only checked app that offers this.</small>
+      )}
       {!value && (
         <small>
           Before running, choose an app that offers{' '}

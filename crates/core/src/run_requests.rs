@@ -37,7 +37,13 @@ pub enum RunTarget {
         updated_at: DateTime<Utc>,
     },
     /// The content of a workflow file, as the command read and checked it.
-    File { path: String, text: String },
+    /// `code` stands for it together with the files that its steps run.
+    File {
+        path: String,
+        text: String,
+        #[serde(default)]
+        code: String,
+    },
 }
 
 impl RunTarget {
@@ -52,9 +58,12 @@ impl RunTarget {
                     .ok_or("This workflow is no longer in Orchevia.")?,
                 Some(*updated_at),
             ),
-            Self::File { path, text } => {
+            Self::File { path, text, code } => {
                 let helpers = Helpers::of(db).map_err(failed)?;
                 let run = FileRun::new(path.into(), text.clone(), &helpers)?;
+                if run.code() != *code {
+                    return Err("A file that this workflow runs changed just before the start. Run the command again.".into());
+                }
                 if !run.is_approved(db).map_err(failed)? {
                     return Err("This workflow file is not trusted yet.".into());
                 }

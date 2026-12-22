@@ -12,6 +12,7 @@ const stages: Record<GenerationStage, string> = {
   tools: 'Checking connected apps',
   model: 'Waiting for the local CLI',
   validating: 'Validating the draft',
+  correcting: 'Asking the AI to correct its draft',
 };
 
 interface Attempt {
@@ -159,7 +160,8 @@ export function GenerationProgress({
     return () => clearInterval(timer);
   }, []);
   const now = Math.max(tick, attempt.activity);
-  const silent = attempt.stage === 'model' && now - attempt.activity >= 30_000;
+  const asking = attempt.stage === 'model' || attempt.stage === 'correcting';
+  const silent = asking && now - attempt.activity >= 30_000;
   return (
     <div className="generation-progress">
       <span className="generation-spinner" aria-hidden="true" />
@@ -173,9 +175,7 @@ export function GenerationProgress({
               : stages[attempt.stage]}
         </p>
         <small>
-          {attempt.stage === 'model' && attempt.output
-            ? 'Last CLI output'
-            : 'Last activity'}{' '}
+          {asking && attempt.output ? 'Last CLI output' : 'Last activity'}{' '}
           {seconds(now - attempt.activity)} ago
         </small>
         {problem && <span className="draft-warning">{problem}</span>}

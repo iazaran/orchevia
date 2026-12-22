@@ -34,7 +34,7 @@ impl RiskCategory {
             RiskCategory::ReadOnly => "Read repository",
             RiskCategory::LocalWrite => "Modify local files",
             RiskCategory::RepositoryMutation => "Create commits / branches",
-            RiskCategory::RemoteWrite => "Push / create or comment on PRs",
+            RiskCategory::RemoteWrite => "Publish, push or write to pull requests",
             RiskCategory::ExternalTool => "Invoke external tools (AI CLI / MCP)",
             RiskCategory::FullAccessAgent => {
                 "Run AI CLI with full access (permission checks bypassed)"
@@ -49,6 +49,13 @@ impl RiskCategory {
 pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
     let mut risks = BTreeSet::from([RiskCategory::ReadOnly]);
     for node in &workflow.nodes {
+        // Marked by the person, or by the workflow's author.
+        if node.kind != NodeKind::Workflow
+            && node.config.publishes == Some(true)
+            && crate::workflow::publishes(node)
+        {
+            risks.insert(RiskCategory::RemoteWrite);
+        }
         match node.kind {
             // What the other workflow does counts with it: `nested_risks`.
             NodeKind::Start
@@ -58,9 +65,8 @@ pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
             | NodeKind::Workflow => {}
             NodeKind::Command => {
                 risks.insert(RiskCategory::LocalWrite);
-                if node.config.executable.as_deref() == Some("git")
-                    && node.config.args.first().map(String::as_str) == Some("push")
-                {
+                let program = node.config.executable.as_deref().unwrap_or("");
+                if crate::workflow::command_publishes(program, &node.config.args) {
                     risks.insert(RiskCategory::RemoteWrite);
                 }
             }
@@ -254,6 +260,31 @@ mod tests {
         let risks = workflow_risks(&wf);
         assert!(risks.contains(&RiskCategory::ExternalTool));
         assert!(risks.contains(&RiskCategory::LocalWrite));
+    }
+
+    /// The same cases as in `src/lib/scheduler.test.ts`.
+    #[test]
+    fn every_way_to_publish_is_a_remote_write() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/test/publishing-commands.json"))
+                .unwrap();
+        for (list, expected) in [("publishes", true), ("local", false)] {
+            for case in cases[list].as_array().unwrap() {
+                let mut words = case.as_array().unwrap().iter();
+                let mut step = node("c", NodeKind::Command);
+                step.config.executable = words.next().unwrap().as_str().map(String::from);
+                step.config.args = words.map(|w| w.as_str().unwrap().to_string()).collect();
+                let risks = workflow_risks(&workflow_with(vec![step]));
+                assert_eq!(
+                    risks.contains(&RiskCategory::RemoteWrite),
+                    expected,
+                    "{case}"
+                );
+            }
+        }
+        let mut marked = node("m", NodeKind::Mcp);
+        marked.config.publishes = Some(true);
+        assert!(workflow_risks(&workflow_with(vec![marked])).contains(&RiskCategory::RemoteWrite));
     }
 
     #[test]

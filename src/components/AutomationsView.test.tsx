@@ -631,7 +631,7 @@ it('keeps Risks attached to each schedule through late replies, closing and work
     await Promise.resolve();
   });
   expect(b).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.queryByText(/Push \/ create/)).toBeNull();
+  expect(screen.queryByText(/Publish, push/)).toBeNull();
   expect(one).toHaveTextContent('Read repository');
   await user.click(b);
   act(() =>
@@ -641,7 +641,7 @@ it('keeps Risks attached to each schedule through late replies, closing and work
     replies[3]!(['remoteWrite']);
     await Promise.resolve();
   });
-  expect(screen.queryByText(/Push \/ create/)).toBeNull();
+  expect(screen.queryByText(/Publish, push/)).toBeNull();
   expect(one).toHaveTextContent('Read repository');
 });
 

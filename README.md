@@ -23,7 +23,7 @@
 </div>
 
 Orchevia is a free desktop app that runs the AI you already use (**Claude Code, Codex,
-Gemini CLI, GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama** and 25 more) as a
+Gemini CLI, GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama** and 29 more) as a
 visual workflow on your computer. Tell it what you do (developer, YouTuber, travel
 agent, coach, shop owner) and it sets up your AI and the workflows that fit. A run
 plans the work, pauses for your approval, has a second agent check the first, and
@@ -84,7 +84,7 @@ repository. A [short script](./scripts/install.sh) does this and installs the ap
 Read it, then run it:
 
 ```bash
-curl -fsSLO https://iazaran.github.io/orchevia/install.sh
+wget -O install.sh https://iazaran.github.io/orchevia/install.sh
 less install.sh
 sh install.sh
 ```
@@ -96,7 +96,7 @@ lines of the script say what it changes and how to remove it.
 <summary><strong>Add the repository without the script</strong></summary>
 
 ```bash
-curl -fsSL https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg \
+wget -qO- https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/orchevia-archive-keyring.gpg > /dev/null
 echo "deb [arch=amd64 signed-by=/usr/share/keyrings/orchevia-archive-keyring.gpg]" \
   "https://iazaran.github.io/orchevia/apt stable main" \
@@ -177,10 +177,10 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.3.0** lets one workflow run another, once or for each item of a list. Each
-ticket can work in its own Git worktree, so your checkout stays as it is. A new
-installation shows a first result with one click, and before a run you see how many AI
-attempts it can make.
+**Version 1.4.0** drafts workflows from what you already have. A draft knows your apps and
+their tools, your other workflows and your AI helpers, and has chosen the ones that clearly
+fit. While you type a goal, Home shows what you already have for it. There are 17 more app
+setups, five more AI CLIs and the current models.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.
@@ -192,7 +192,7 @@ Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlie
   adds ready-made workflows for your job and explains what a CLI is when you need one.
 - **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
   no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 76 ready-made MCP setups — Google Workspace, Microsoft 365,
+- **Connect your stack.** 93 ready-made MCP setups — Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Trello, ClickUp, Attio, Square, Strava, flights, weather
   and more. Follow the sign-in steps and check which environment variables
   are present without displaying their values.
@@ -258,7 +258,7 @@ effort levels and permissions. Use **Find a CLI to install** to explore other to
 <tr>
 <td width="50%" valign="top">
 
-**Connect tools in one form.** Pick one of 76 MCP setups: it fills in the command, shows
+**Connect tools in one form.** Pick one of 93 MCP setups: it fills in the command, shows
 how to sign in, writes the `export` lines for your shell and lists the tools to call.
 
 <img src="./docs/images/mcp-setups.webp" alt="The MCP setup picker with search, categories and sign-in requirements for Google Workspace, Slack and other services." />
@@ -322,6 +322,11 @@ The screenshots show the browser build with fictional projects and run data.
 4. **Accept & edit** opens it on the canvas. Run it with **Dry run** fixtures first if you
    want to test the routing without executing anything.
 
+Drafts start from what you already have: your apps and their tools, your other workflows,
+the programs on your computer and the kind of project in your folder. Clear matches are
+chosen for you in the preview, and you can change each one. The AI gets names and short
+descriptions, never keys or file contents.
+
 Generation prefers native Agent, Git, GitHub, Ticket, MCP, Condition and Approval nodes;
 Command nodes cover your own tools. Explicit instructions such as "CLI only" win.
 **✦ Refine** proposes edits or layout changes to an existing workflow.
@@ -363,7 +368,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   rerun after it. Feedback that arrives after publishing is recorded, never applied.
 - **Integrations.** Safe Git operations (dirty or lossy states refused), GitHub through
   your own `gh` (draft PRs, waiting for CI, Actions runs with their artifacts, issues as
-  tickets, comments), and 76 ready-made MCP setups for Jira, Shortcut,
+  tickets, comments), and 93 ready-made MCP setups for Jira, Shortcut,
   Slack, Google Workspace, Microsoft 365, Notion, GitHub, Linear, Sentry, Firebase,
   Netlify, Vercel, Lovable, mobile devices, Maestro, Canva, Hugging Face, Replicate,
   MarkItDown, Zapier, Airtable, Miro, Perplexity, PostHog, Grafana, Obsidian, ClickUp,

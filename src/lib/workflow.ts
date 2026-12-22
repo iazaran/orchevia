@@ -12,6 +12,7 @@ import { clauseOp, isVerdict } from './conditions';
 import { errorMessage } from './errors';
 import { joinPath } from './paths';
 import { validateToolRules } from './permissions';
+import { trimLikeRust } from './trim';
 
 export const CURRENT_SCHEMA_VERSION = 6;
 
@@ -136,14 +137,6 @@ export interface WorkflowInput {
 /** The kinds an input may name (Rust `INPUT_KINDS`). */
 export const INPUT_KINDS = ['file', 'folder'] as const;
 export type InputPathKind = (typeof INPUT_KINDS)[number];
-
-/**
- * Rust's `str::trim`: Unicode White_Space only. JavaScript's `trim` also
- * removes U+FEFF and keeps U+0085, so paths and kinds use this instead.
- */
-function trimLikeRust(text: string): string {
-  return text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
-}
 
 /** `file` or `folder` when the input names a path (Rust `path_kind`). */
 export function inputPathKind(input: WorkflowInput): InputPathKind | null {
@@ -1115,6 +1108,7 @@ export const VALIDATION_CODES = [
   'agent-allowance-misplaced',
   'agent-required-tools-misplaced',
   'prompt-unknown-variable',
+  'approval-unknown-variable',
   'condition-required',
   'condition-unknown-ref',
   'condition-verdict-invalid',
@@ -2089,7 +2083,18 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         break;
       case 'start':
       case 'end':
+        break;
+      // An approval never fails, so a wrong name in its text is only a warning.
       case 'approval':
+        for (const name of referencedVariables(config.message ?? '')) {
+          const problem = variableRefProblem(wf, name, nodeIds);
+          if (problem !== null)
+            warning(
+              'approval-unknown-variable',
+              `The approval shows this name as it is: ${problem}`,
+              node.id,
+            );
+        }
         break;
     }
     if (

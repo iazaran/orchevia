@@ -6,6 +6,7 @@
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
@@ -225,11 +226,31 @@ impl<'a> NewNodeResult<'a> {
 }
 
 /// Files that were run without importing them exist only for their runs, and
-/// for those that a step of these runs may still start.
+/// for those that a step of these runs may still start. A new one may get its
+/// run in a moment.
 const FORGET_FILES_WITHOUT_RUNS: &str = "DELETE FROM workflows
      WHERE file_path IS NOT NULL AND id NOT IN (SELECT workflow_id FROM runs)
+       AND updated_at < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 minute')
        AND id NOT IN (SELECT entry.key
          FROM runs, json_each(runs.nested_definitions) AS entry)";
+
+/// The failed runs that an open run recovers, with those that they recovered:
+/// it still reads which of their items are done.
+const RECOVERED_BY_OPEN_RUNS: &str = "WITH RECURSIVE source(id) AS (
+     SELECT json_extract(execution_json, '$.recoveredFrom') FROM runs
+     WHERE status IN ('running', 'paused')
+     UNION SELECT json_extract(r.execution_json, '$.recoveredFrom')
+     FROM runs r JOIN source ON r.id = source.id)
+   SELECT id FROM source WHERE id IS NOT NULL";
+
+/// The runs that **Clear finished** deletes. Those that a step started stay
+/// and go with the run of that step.
+pub(crate) fn finished_runs() -> String {
+    format!(
+        "status NOT IN ('running', 'paused') AND parent_run_id IS NULL
+         AND id NOT IN ({RECOVERED_BY_OPEN_RUNS})"
+    )
+}
 
 /// Thread-safe SQLite wrapper. Tauri commands share one instance.
 pub struct SqliteDb {
@@ -340,6 +361,14 @@ impl SqliteDb {
                definition TEXT NOT NULL,
                created_at TEXT NOT NULL,
                updated_at TEXT NOT NULL
+             );
+             -- The tools an app listed when it was last asked (v1.4.0), so a
+             -- draft need not start it again. Can be lost without harm.
+             CREATE TABLE IF NOT EXISTS mcp_tools (
+               server_id TEXT PRIMARY KEY REFERENCES mcp_servers(id) ON DELETE CASCADE,
+               setup TEXT NOT NULL,
+               tools TEXT NOT NULL,
+               checked_at TEXT NOT NULL
              );
              CREATE TABLE IF NOT EXISTS schedules (
                id TEXT PRIMARY KEY,
@@ -1072,13 +1101,13 @@ impl SqliteDb {
         Ok(out)
     }
 
-    pub fn delete_workflow(&self, id: &str) -> DbResult<bool> {
-        let mut conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let tx = conn.transaction()?;
-        let active: bool = tx.query_row(
+    /// Whether no open run needs this workflow; says why when one does.
+    pub fn may_delete_workflow(&self, id: &str) -> DbResult<()> {
+        Self::may_delete_workflow_in(&*self.connection()?, id)
+    }
+
+    fn may_delete_workflow_in(conn: &Connection, id: &str) -> DbResult<()> {
+        let active: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM runs WHERE workflow_id = ?1 AND status IN ('running', 'paused'))",
             params![id],
             |row| row.get(0),
@@ -1088,7 +1117,7 @@ impl SqliteDb {
                 "Workflow '{id}' has running or paused runs; cancel them before deleting."
             )));
         }
-        let needed: Option<String> = tx
+        let needed: Option<String> = conn
             .query_row(
                 "SELECT COALESCE(json_extract(runs.workflow_definition, '$.name'), runs.workflow_id)
                  FROM runs, json_each(runs.nested_definitions) AS entry
@@ -1102,6 +1131,16 @@ impl SqliteDb {
                 "A run of '{name}' still needs this workflow. Let it finish or cancel it before deleting."
             )));
         }
+        Ok(())
+    }
+
+    pub fn delete_workflow(&self, id: &str) -> DbResult<bool> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let tx = conn.transaction()?;
+        Self::may_delete_workflow_in(&tx, id)?;
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Workflow(id), Utc::now())?;
         let changed = tx.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
         if changed > 0 {
@@ -2068,6 +2107,14 @@ impl SqliteDb {
         expected_pause_id: i64,
         limit: Option<f64>,
     ) -> DbResult<bool> {
+        let pause = self.get_run(run_id)?.and_then(|r| r.execution.spend_pause);
+        let raised = match pause.filter(|pause| pause.id == expected_pause_id) {
+            Some(pause) => {
+                let more = limit.map(|limit| (limit - pause.reported_usd).max(0.0));
+                crate::nested::raised_above(self, run_id, crate::nested::More::Usd(more))?
+            }
+            None => return Ok(false),
+        };
         let mut conn = self
             .conn
             .lock()
@@ -2102,6 +2149,7 @@ impl SqliteDb {
             "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1,owner=?3,cancel_requested=0 WHERE id=?2",
             params![serde_json::to_string(&execution)?, run_id, self.owner()],
         )?;
+        crate::nested::raise(&tx, &raised)?;
         let now = Utc::now().to_rfc3339();
         tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at) VALUES (?1,'__spend_guard','guardContinued',?2,?2)",params![run_id,now])?;
         tx.commit()?;
@@ -2154,6 +2202,14 @@ impl SqliteDb {
         expected_pause_id: i64,
         extension: Option<u32>,
     ) -> DbResult<bool> {
+        let pause = self.get_run(run_id)?.and_then(|r| r.execution.usage_pause);
+        let raised = match pause.filter(|pause| pause.id == expected_pause_id) {
+            Some(pause) => {
+                let more = extension.map(|next| next.saturating_sub(pause.consumed_attempts));
+                crate::nested::raised_above(self, run_id, crate::nested::More::Attempts(more))?
+            }
+            None => return Ok(false),
+        };
         let mut conn = self
             .conn
             .lock()
@@ -2204,6 +2260,7 @@ impl SqliteDb {
             "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1,owner=?3,cancel_requested=0 WHERE id=?2",
             params![serde_json::to_string(&execution)?, run_id, self.owner()],
         )?;
+        crate::nested::raise(&tx, &raised)?;
         let now = Utc::now().to_rfc3339();
         tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at) VALUES (?1,'__usage_guard','guardContinued',?2,?2)",params![run_id,now])?;
         tx.commit()?;
@@ -2239,14 +2296,13 @@ impl SqliteDb {
         Ok(())
     }
 
-    /// Delete one finished run, its node results and the runs it started.
-    /// Running/paused runs are refused — cancel first, so the engine never
-    /// writes into a deleted run. A run another one started goes with that one.
-    pub fn delete_run(&self, id: &str) -> DbResult<bool> {
-        let mut conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+    /// Whether there is such a run, or why it must stay. Asked before its
+    /// worktrees are removed: a run that stays keeps them.
+    pub fn may_delete_run(&self, id: &str) -> DbResult<bool> {
+        Self::may_delete_run_in(&*self.connection()?, id)
+    }
+
+    fn may_delete_run_in(conn: &Connection, id: &str) -> DbResult<bool> {
         let run: Option<(String, Option<String>)> = conn
             .query_row(
                 "SELECT status, parent_run_id FROM runs WHERE id = ?1",
@@ -2269,7 +2325,28 @@ impl SqliteDb {
                 "Run '{id}' is still {status}; cancel it before deleting."
             )));
         }
+        let needed: bool = conn.query_row(
+            &format!("SELECT ?1 IN ({RECOVERED_BY_OPEN_RUNS})"),
+            [id],
+            |row| row.get(0),
+        )?;
+        if needed {
+            return Err(DbError::Io(
+                "A run that recovers this one is not finished. Let it finish or cancel it before deleting.".into(),
+            ));
+        }
+        Ok(true)
+    }
+
+    /// Delete one finished run, its node results and the runs it started.
+    /// Running/paused runs are refused — cancel first, so the engine never
+    /// writes into a deleted run. A run another one started goes with that one.
+    pub fn delete_run(&self, id: &str) -> DbResult<bool> {
+        let mut conn = self.connection()?;
         let tx = conn.transaction()?;
+        if !Self::may_delete_run_in(&tx, id)? {
+            return Ok(false);
+        }
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Run(id), Utc::now())?;
         tx.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
         let changed = tx.execute("DELETE FROM runs WHERE id = ?1", params![id])?;
@@ -2287,11 +2364,7 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let tx = conn.transaction()?;
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Finished, Utc::now())?;
-        // The runs a step started stay and go with the run of that step.
-        let removed = tx.execute(
-            "DELETE FROM runs WHERE status NOT IN ('running', 'paused') AND parent_run_id IS NULL",
-            [],
-        )?;
+        let removed = tx.execute(&format!("DELETE FROM runs WHERE {}", finished_runs()), [])?;
         tx.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
         let kept: i64 = tx.query_row(
             "SELECT COUNT(*) FROM runs WHERE parent_run_id IS NULL",
@@ -2454,8 +2527,15 @@ impl SqliteDb {
         };
         let mut closed = Vec::new();
         for (run_id, owner) in running {
-            if works(owner.as_deref()) {
+            // Without its process, what the run says now is how it stays.
+            if works(owner.as_deref()) || !self.is_running_for(&run_id, owner.as_deref())? {
                 continue;
+            }
+            // The runs that wait for it go first: once this one has failed,
+            // another process could go on with them.
+            match self.close_waiting_parents(&run_id) {
+                Ok(above) => closed.extend(above),
+                Err(e) => eprintln!("[orchevia] could not close the runs above {run_id}: {e}"),
             }
             match self.close_stopped_run(&run_id, owner.as_deref()) {
                 Ok(true) => closed.push(run_id),
@@ -2469,6 +2549,15 @@ impl SqliteDb {
             }
         }
         Ok(closed)
+    }
+
+    fn is_running_for(&self, run_id: &str, owner: Option<&str>) -> DbResult<bool> {
+        Ok(self.connection()?.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs
+             WHERE id = ?1 AND status = 'running' AND owner IS ?2)",
+            params![run_id, owner],
+            |row| row.get(0),
+        )?)
     }
 
     /// All of it or nothing. `false` when another process was first.
@@ -2912,6 +3001,67 @@ impl SqliteDb {
         Ok(changed > 0)
     }
 
+    /// Remember the tools an app just listed with this setup. An app that is
+    /// no longer saved is skipped.
+    pub fn remember_mcp_tools(
+        &self,
+        server: &McpServerConfig,
+        tools: &[crate::draft_context::KnownTool],
+        at: DateTime<Utc>,
+    ) -> DbResult<()> {
+        let tools = serde_json::to_string(tools)?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        conn.execute(
+            "INSERT INTO mcp_tools (server_id, setup, tools, checked_at)
+             SELECT id, ?2, ?3, ?4 FROM mcp_servers WHERE id = ?1
+             ON CONFLICT(server_id) DO UPDATE SET setup = excluded.setup,
+               tools = excluded.tools, checked_at = excluded.checked_at",
+            params![server.id, mcp_setup(server)?, tools, at.to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    /// The remembered tools of these apps, by id. A list from another command
+    /// or other arguments says nothing about the present one.
+    pub fn remembered_mcp_tools(
+        &self,
+        servers: &[McpServerConfig],
+    ) -> DbResult<HashMap<String, crate::draft_context::RememberedTools>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let mut stmt = conn.prepare(
+            "SELECT tools, checked_at FROM mcp_tools WHERE server_id = ?1 AND setup = ?2",
+        )?;
+        let mut out = HashMap::new();
+        for server in servers {
+            let row: Option<(String, String)> = stmt
+                .query_row(params![server.id, mcp_setup(server)?], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .optional()?;
+            let Some((tools, at)) = row else { continue };
+            // A list this version cannot read is asked for again.
+            if let (Ok(tools), Ok(at)) = (
+                serde_json::from_str(&tools),
+                DateTime::parse_from_rfc3339(&at),
+            ) {
+                out.insert(
+                    server.id.clone(),
+                    crate::draft_context::RememberedTools {
+                        tools,
+                        checked_at: at.with_timezone(&Utc),
+                    },
+                );
+            }
+        }
+        Ok(out)
+    }
+
     /// Record a project folder as recently used (local-only, no secrets).
     pub fn touch_known_folder(&self, path: &str) -> DbResult<()> {
         let trimmed = path.trim();
@@ -2940,6 +3090,17 @@ impl SqliteDb {
         let rows = stmt.query_map(params![limit.clamp(1, 100)], |row| row.get::<_, String>(0))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
+}
+
+/// A fingerprint of what decides which tools an app has: its command and
+/// arguments. These can hold a key, so they are not stored a second time.
+fn mcp_setup(server: &McpServerConfig) -> DbResult<String> {
+    use sha2::{Digest, Sha256};
+    let setup = serde_json::to_vec(&(&server.command, &server.args))?;
+    Ok(Sha256::digest(setup)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 /// Whether a SQLite table already has a column (for idempotent migrations).
@@ -4814,5 +4975,63 @@ mod feedback_tests {
             .expect("finish");
         db.delete_run("run-1").expect("delete");
         assert!(db.list_feedback("run-1").expect("list").is_empty());
+    }
+
+    #[test]
+    fn an_app_keeps_its_tools_until_its_setup_changes() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mut server: McpServerConfig = serde_json::from_value(serde_json::json!({
+            "id": "notes", "name": "Notes", "command": "npx",
+            "args": ["notes-mcp", "--key", "s3cret"], "enabled": true
+        }))
+        .unwrap();
+        let tools = vec![crate::draft_context::KnownTool {
+            name: "find".into(),
+            about: "Find a note".into(),
+            required: vec!["query: string".into()],
+        }];
+        let at = DateTime::parse_from_rfc3339("2026-12-22T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        // Not saved yet: nothing to remember it for.
+        db.remember_mcp_tools(&server, &tools, at).unwrap();
+        db.upsert_mcp_server(&server).unwrap();
+        let known = |server: &McpServerConfig| {
+            db.remembered_mcp_tools(std::slice::from_ref(server))
+                .unwrap()
+                .remove("notes")
+        };
+        assert_eq!(known(&server), None);
+
+        db.remember_mcp_tools(&server, &tools, at).unwrap();
+        let expected = crate::draft_context::RememberedTools {
+            tools,
+            checked_at: at,
+        };
+        assert_eq!(known(&server), Some(expected.clone()));
+        let stored: String = db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT setup FROM mcp_tools", [], |row| row.get(0))
+            .unwrap();
+        assert!(!stored.contains("s3cret"));
+
+        // Another name is the same app, other arguments are not.
+        server.name = "My notes".into();
+        db.upsert_mcp_server(&server).unwrap();
+        assert_eq!(known(&server), Some(expected));
+        server.args.push("--space=work".into());
+        db.upsert_mcp_server(&server).unwrap();
+        assert_eq!(known(&server), None);
+
+        db.delete_mcp_server("notes").unwrap();
+        let left: i64 = db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM mcp_tools", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 }

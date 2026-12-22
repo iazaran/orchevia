@@ -112,6 +112,28 @@ it('imports a workflow from a project folder after a review', async () => {
   expect(names.filter((name) => name === 'Weekly notes')).toHaveLength(1);
 });
 
+it('says before an import what the workflows that a file runs can do', async () => {
+  const all = {
+    version: 1,
+    name: 'All',
+    nodes: [{ key: 'below', type: 'workflow', config: { workflowId: './notes.json' } }],
+    edges: [],
+  };
+  backend.projectFiles.write(FOLDER, 'all.json', JSON.stringify(all));
+  await show(createEmptyWorkflow('Mine'));
+  await choose(/Open from a project folder/);
+  await user.type(await screen.findByLabelText('Project folder'), FOLDER);
+  await user.click(screen.getByRole('button', { name: 'Show workflows' }));
+  await user.click(await screen.findByRole('button', { name: 'Review All' }));
+  expect(await screen.findByText(/^Run a workflow that was not found/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  backend.projectFiles.write(FOLDER, 'notes.json', file('Weekly notes'));
+  await user.click(screen.getByRole('button', { name: 'Show workflows' }));
+  await user.click(await screen.findByRole('button', { name: 'Review All' }));
+  expect(await screen.findByText('Modify local files')).toBeVisible();
+  expect(screen.queryByText(/was not found/)).toBeNull();
+});
+
 it('takes the newer version and keeps the steps where they are', async () => {
   const stored = await linked();
   const placed = structuredClone(stored.definition);

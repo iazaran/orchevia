@@ -205,6 +205,23 @@ impl Bench {
     }
 }
 
+/// Recover a run and execute every step again that did not succeed.
+async fn recover(bench: &Bench, source: &str, id: &str) -> RunStatus {
+    let engine = bench.engine();
+    let plan = engine.preview_recovery(source).expect("plan");
+    let choices = plan
+        .nodes
+        .iter()
+        .map(|node| (node.node_id.clone(), node.choices[0]))
+        .collect();
+    engine
+        .recover_run(source, id, &choices, &plan.fingerprint, id)
+        .expect("recover");
+    let workflow = bench.db.get_run_workflow(id).expect("read").expect("one");
+    engine.execute(workflow, id.into()).await;
+    bench.get(id).status
+}
+
 fn ask(id: &str, config: Value) -> Value {
     let mut config = config;
     config["agentProfileId"] = json!("helper");
@@ -338,6 +355,36 @@ async fn an_empty_list_succeeds_and_a_bad_one_fails_with_the_reason() {
 
 const FAILS_ON_B: &str =
     "echo \"$1\" >> log; test \"$1\" != b || { echo broken >&2; exit 3; }; echo \"did $1\"";
+
+#[tokio::test]
+async fn a_list_from_a_step_that_was_skipped_is_not_an_empty_list() {
+    for (topic, status) in [("go", RunStatus::Succeeded), ("no", RunStatus::Failed)] {
+        let bench = Bench::new();
+        bench.saved("child", vec![note("work", "{{input.topic}}")]);
+        let gate = json!({"id": "gate", "type": "condition", "config": {
+            "condition": {"logic": "and", "clauses": [
+                {"left": "input.topic", "op": "equals", "right": "go"}]}}});
+        let mut list = script("list", "echo one", "");
+        list["label"] = json!("Find work");
+        let call = runs("call", "child", each("{{node.list.output}}"));
+        let mut top = bench.flow("parent", vec![gate, list, call]);
+        top.edges[1].label = Some("true".into());
+        let mut past = top.edges[1].clone();
+        past.id = "past".into();
+        past.target = "call".into();
+        past.label = Some("false".into());
+        top.edges.push(past);
+        bench.save(&top);
+        assert_eq!(bench.run(&top, topic).await.status, status, "{topic}");
+        if status == RunStatus::Failed {
+            let error = bench.row("top", "call").error.unwrap_or_default();
+            assert_eq!(
+                error,
+                "There is no list: 'Find work' was skipped in this run."
+            );
+        }
+    }
+}
 
 #[tokio::test]
 async fn a_failed_item_stops_the_step_or_is_reported_at_the_end() {
@@ -692,6 +739,128 @@ async fn a_folder_in_use_is_waited_for_but_never_behind_a_question() {
 }
 
 #[tokio::test]
+async fn a_folder_of_a_command_that_stopped_is_free_again() {
+    let mut bench = Bench::new();
+    let path = bench.dir.path().join("db.sqlite");
+    let mut child = bench.flow("child", vec![script("work", "echo ok", "")]);
+    child.defaults = None;
+    bench.save(&child);
+    let top = bench.saved("parent", vec![runs("call", "child", json!({}))]);
+    let command = || crate::ownership::open_for_command(&path, "1.3.0").expect("command");
+    let other = Arc::new(command());
+    Engine::new(Arc::clone(&other), CancellationRegistry::default())
+        .start_run(&child, "other", &HashMap::new())
+        .expect("start");
+    bench.db = Arc::new(command());
+    bench.start(&top, "").expect("start");
+    let engine = bench.engine();
+    let running = tokio::spawn(async move { engine.execute(top, "top".into()).await });
+    bench
+        .until("the step waits", |b| {
+            let rows = b.db.list_node_results("top").expect("rows");
+            rows.iter().any(|row| row.node_id == "call")
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(bench.children("top").is_empty());
+    // Killed: it could not say that its run ended.
+    drop(other);
+    running.await.expect("ended");
+    assert_eq!(bench.get("top").status, RunStatus::Succeeded);
+    assert_eq!(bench.get("other").status, RunStatus::Failed);
+}
+
+/// A run below waits at its limit of AI attempts or dollars.
+async fn at_its_limit(limit: Value) -> (Bench, String) {
+    let bench = Bench::new();
+    bench.helper("done");
+    let steps = ["one", "two", "three"].map(|id| ask(id, json!({})));
+    bench.saved("child", steps.to_vec());
+    bench.saved("middle", vec![runs("call", "child", json!({}))]);
+    let mut top = bench.flow("parent", vec![runs("call", "middle", json!({}))]);
+    top.limits = serde_json::from_value(limit).expect("limits");
+    bench.save(&top);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Paused);
+    let middle = bench.children("top").remove(0).id;
+    let child = bench.children(&middle).remove(0).id;
+    (bench, child)
+}
+
+fn go_on(bench: &Bench, id: &str, workflow: Workflow) {
+    let (engine, id) = (bench.engine(), id.to_string());
+    tokio::spawn(async move { engine.execute(workflow, id).await });
+}
+
+#[tokio::test]
+async fn more_for_a_run_below_is_more_for_the_runs_above() {
+    let above = |bench: &Bench, id: &str| bench.get(id).execution.resolved_limits;
+
+    let (bench, child) = at_its_limit(json!({"maxAgentAttempts": 1})).await;
+    let pause = bench.get(&child).execution.usage_pause.expect("limit");
+    let engine = bench.engine();
+    let error = engine
+        .claim_usage_continuation(&child, pause.id, None)
+        .expect_err("limited above");
+    assert!(error.to_string().contains("needs a number"), "{error}");
+    assert_eq!(bench.get(&child).status, RunStatus::Paused);
+    // Two more attempts: that is what the two runs above get too.
+    let workflow = engine
+        .claim_usage_continuation(&child, pause.id, Some(3))
+        .expect("more");
+    let middle = bench.children("top").remove(0).id;
+    for id in ["top", middle.as_str()] {
+        assert_eq!(above(&bench, id).max_agent_attempts, Some(3));
+        let options = bench.get(id).execution.options;
+        assert_eq!(options.max_agent_attempts, Some(3));
+    }
+    go_on(&bench, &child, workflow);
+    assert_eq!(bench.ended("top").await.status, RunStatus::Succeeded);
+
+    let (bench, child) = at_its_limit(json!({"spendLimitUsd": 1.0})).await;
+    let pause = bench.get(&child).execution.spend_pause.expect("limit");
+    assert_eq!(pause.reported_usd, 2.0);
+    let engine = bench.engine();
+    assert!(engine
+        .claim_spend_continuation(&child, pause.id, None)
+        .is_err());
+    let workflow = engine
+        .claim_spend_continuation(&child, pause.id, Some(10.0))
+        .expect("more");
+    assert_eq!(above(&bench, "top").spend_limit_usd, Some(10.0));
+    go_on(&bench, &child, workflow);
+    assert_eq!(bench.ended("top").await.status, RunStatus::Succeeded);
+}
+
+#[tokio::test]
+async fn a_run_above_with_enough_left_keeps_its_limit() {
+    let bench = Bench::new();
+    bench.helper("done");
+    let steps = ["one", "two"].map(|id| ask(id, json!({})));
+    let mut child = bench.flow("child", steps.to_vec());
+    child.limits = serde_json::from_value(json!({"maxAgentAttempts": 1})).expect("limits");
+    bench.save(&child);
+    for limit in [Some(9), None] {
+        let mut top = bench.flow("parent", vec![runs("call", "child", json!({}))]);
+        top.limits = serde_json::from_value(json!({"maxAgentAttempts": limit})).expect("limits");
+        bench.save(&top);
+        assert_eq!(bench.run(&top, "").await.status, RunStatus::Paused);
+        let id = bench.children("top").remove(0).id;
+        let pause = bench.get(&id).execution.usage_pause.expect("limit");
+        // Without a limit above, the run below may go on without one too.
+        let more = limit.map(|_| 2);
+        let workflow = bench
+            .engine()
+            .claim_usage_continuation(&id, pause.id, more)
+            .expect("more");
+        let above = bench.get("top").execution.resolved_limits;
+        assert_eq!(above.max_agent_attempts, limit);
+        go_on(&bench, &id, workflow);
+        assert_eq!(bench.ended("top").await.status, RunStatus::Succeeded);
+        assert!(bench.db.delete_run("top").expect("deleted"));
+    }
+}
+
+#[tokio::test]
 async fn limits_of_a_run_cover_the_runs_below_and_count_each_once() {
     let bench = Bench::new();
     bench.helper("done");
@@ -816,7 +985,9 @@ async fn a_run_waiting_below_survives_a_restart_and_goes_on_after_it() {
         "child",
         vec![approval("ok"), note("work", "{{input.topic}}")],
     );
-    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb"))]);
+    let mut call = each("a\nb");
+    call["onItemFailure"] = json!("continue");
+    let top = bench.saved("parent", vec![runs("call", "child", call)]);
     bench.run(&top, "").await;
     let bench = Bench {
         db: Arc::new(SqliteDb::open(&bench.dir.path().join("db.sqlite")).expect("again")),
@@ -841,18 +1012,24 @@ async fn a_run_waiting_below_survives_a_restart_and_goes_on_after_it() {
         .claim_approval(&first, true, None, None, flow)
         .expect("ok");
     assert!(next.is_some());
-    bench
-        .db
-        .close_runs_without_process(|_| false)
-        .expect("closed");
-    assert_eq!(bench.get(&first).status, RunStatus::Failed);
-    assert_eq!(bench.get("top").status, RunStatus::Paused);
+    let closed = bench.db.close_runs_without_process(|_| false);
+    // The one that waits goes first, so nothing can go on with it in between.
+    assert_eq!(closed.expect("closed"), ["top", first.as_str()]);
+    // The run above ends with it, whatever the step does with failed items: a
+    // stop of the app is no failed item, and nothing goes on by itself.
+    for id in [first.as_str(), "top"] {
+        assert_eq!(bench.get(id).status, RunStatus::Failed);
+    }
+    let error = bench.row("top", "run").error.unwrap_or_default();
+    assert!(error.contains("closed while a run"), "{error}");
     bench.engine().resume_waiting_parents();
-    let run = bench.ended("top").await;
-    assert_eq!(run.status, RunStatus::Failed);
-    let error = bench.row("top", "call").error.unwrap_or_default();
-    assert!(error.starts_with("Item 1 of 2 failed:"), "{error}");
     assert_eq!(bench.children("top").len(), 1);
+
+    // A recovery goes on with the same item, after its approval.
+    assert_eq!(recover(&bench, "top", "again").await, RunStatus::Paused);
+    let next = bench.children("again").remove(0);
+    assert_eq!(next.execution.recovered_from, Some(first));
+    assert_eq!(bench.log(), ["a"]);
 }
 
 #[tokio::test]
@@ -1018,6 +1195,120 @@ async fn other_steps_go_on_while_a_run_below_waits_and_such_steps_take_turns() {
 }
 
 #[tokio::test]
+async fn a_list_that_goes_on_after_an_approval_keeps_its_turn() {
+    let bench = Bench::new();
+    bench.saved(
+        "asks",
+        vec![approval("ok"), note("work", "{{input.topic}}")],
+    );
+    bench.saved("plain", vec![note("work", "plain")]);
+    // `plain` comes first in the file, but is ready only after `side`.
+    let mut top = bench.flow(
+        "parent",
+        vec![
+            runs("plain", "plain", json!({})),
+            runs("asks", "asks", each("a\nb")),
+            note("side", "side"),
+        ],
+    );
+    for (edge, (from, to)) in top.edges.iter_mut().zip([
+        ("start", "asks"),
+        ("start", "side"),
+        ("side", "plain"),
+        ("asks", "end"),
+    ]) {
+        edge.source = from.into();
+        edge.target = to.into();
+    }
+    let mut edge = top.edges[0].clone();
+    edge.id = "last".into();
+    edge.source = "plain".into();
+    edge.target = "end".into();
+    top.edges.push(edge);
+    bench.save(&top);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Paused);
+    for (item, log) in [(0, vec!["side"]), (1, vec!["side", "a"])] {
+        bench
+            .until("the item waits", |b| {
+                b.get("top").status == RunStatus::Paused
+                    && b.children("top").get(item).map(|run| run.status) == Some(RunStatus::Paused)
+            })
+            .await;
+        assert_eq!(bench.log(), log);
+        bench.decide(&bench.children("top")[item].id, true).await;
+    }
+    assert_eq!(bench.ended("top").await.status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["side", "a", "b", "plain"]);
+}
+
+#[tokio::test]
+async fn a_recovery_continues_the_visit_that_failed() {
+    let bench = Bench::new();
+    let body = "echo x >> n; echo \"$1\" >> log; test $(wc -l < n) -ne 4";
+    bench.saved("child", vec![script("work", body, "{{input.topic}}")]);
+    let mut call = each("a\nb");
+    call["maxVisits"] = json!(2);
+    let check = json!({"id": "more", "type": "condition", "config": {"maxVisits": 2,
+        "condition": {"logic": "and", "clauses": [
+            {"left": "node.call.visits", "op": "equals", "right": "2"}]}}});
+    let mut top = bench.flow("parent", vec![runs("call", "child", call), check]);
+    top.edges[2].label = Some("true".into());
+    let mut back = top.edges[2].clone();
+    back.id = "back".into();
+    back.target = "call".into();
+    back.label = Some("false".into());
+    top.edges.push(back);
+    bench.save(&top);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    assert_eq!(bench.log(), ["a", "b", "a", "b"]);
+    assert_eq!(recover(&bench, "top", "again").await, RunStatus::Succeeded);
+    // The first visit is done again, and the second goes on at its last item.
+    assert_eq!(bench.log()[4..], ["a", "b", "b"]);
+    let progress = bench.progress("again", "call");
+    let reused: Vec<_> = progress.results.iter().map(|r| r.reused).collect();
+    assert_eq!(reused, [true, false]);
+}
+
+#[tokio::test]
+async fn a_recovery_continues_a_list_that_a_correction_ran_again() {
+    let bench = Bench::new();
+    bench.saved(
+        "child",
+        vec![
+            note("work", "{{input.topic}}"),
+            script("check", "test $1 = a", "{{input.topic}}"),
+        ],
+    );
+    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb"))]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    // The step ran before too, and feedback replaced what it did then.
+    let round = json!({"feedbackRound": {"roots": ["call"]}}).to_string();
+    let rows = [
+        (-2, "call", "succeeded", "{}"),
+        (
+            -1,
+            crate::feedback::ROUND_NODE,
+            "correcting",
+            round.as_str(),
+        ),
+    ];
+    for (id, node, status, structured) in rows {
+        let conn = bench.db.connection().expect("open");
+        conn.execute(
+            "INSERT INTO node_results (id, run_id, node_id, status, started_at, attempt, structured_json)
+             VALUES (?1, 'top', ?2, ?3, '2026-01-01T00:00:00Z', 1, ?4)",
+            rusqlite::params![id, node, status, structured],
+        )
+        .expect("row");
+    }
+    assert_eq!(recover(&bench, "top", "again").await, RunStatus::Failed);
+    let progress = bench.progress("again", "call");
+    let reused: Vec<_> = progress.results.iter().map(|r| r.reused).collect();
+    assert_eq!(reused, [true, false]);
+    assert_eq!(bench.log(), ["a", "b"]);
+}
+
+#[tokio::test]
 async fn a_repeated_step_runs_its_list_again_and_a_failure_follows_its_route() {
     let bench = Bench::new();
     bench.saved("child", vec![note("work", "{{input.topic}}")]);
@@ -1116,7 +1407,7 @@ async fn an_approved_automation_never_does_more_through_a_workflow_below() {
         .engine()
         .start_run(&top, "top", &inputs)
         .expect_err("pinned");
-    assert!(error.to_string().contains("Push / create"), "{error}");
+    assert!(error.to_string().contains("Publish, push"), "{error}");
     approved.next_run_at = Some(now - chrono::Duration::seconds(1));
     bench.db.upsert_schedule(&approved).expect("due");
     let starter: Arc<dyn RunStarter> = Arc::new(Refuses);
@@ -1159,11 +1450,76 @@ async fn an_approved_automation_never_does_more_through_a_workflow_below() {
     };
     let old = vec![RiskCategory::LocalWrite];
     let error = validate_watcher_workflow(&bench.db, &watcher(old)).expect_err("widened");
-    assert!(error.contains("Push / create"), "{error}");
+    assert!(error.contains("Publish, push"), "{error}");
     let both = vec![RiskCategory::LocalWrite, RiskCategory::RemoteWrite];
     if let Err(error) = validate_watcher_workflow(&bench.db, &watcher(both)) {
-        assert!(!error.contains("Push / create"), "{error}");
+        assert!(!error.contains("Publish, push"), "{error}");
     }
+}
+
+#[tokio::test]
+async fn an_approval_that_was_taken_back_stops_the_next_item() {
+    let bench = Bench::new();
+    bench.saved(
+        "child",
+        vec![note("work", "{{input.topic}}"), approval("ok")],
+    );
+    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb"))]);
+    let mut nightly = schedule("parent", vec![RiskCategory::LocalWrite]);
+    let now = chrono::Utc::now();
+    nightly = save_schedule(&bench.db, &nightly, now).expect("saved");
+    let inputs = schedule_inputs(&bench.db, &nightly, false).expect("may run");
+    let engine = bench.engine();
+    engine.start_run(&top, "top", &inputs).expect("start");
+    engine.execute(top, "top".into()).await;
+    assert_eq!(bench.get("top").status, RunStatus::Paused);
+    // While the run waits, the schedule may no longer change files.
+    nightly.approved_risks.clear();
+    bench.db.upsert_schedule(&nightly).expect("taken back");
+    bench.decide(&bench.children("top")[0].id, true).await;
+    assert_eq!(bench.ended("top").await.status, RunStatus::Failed);
+    assert_eq!(bench.log(), ["a"]);
+    let error = bench.row("top", "call").error.unwrap_or_default();
+    assert!(error.contains("review it and save it again"), "{error}");
+}
+
+#[tokio::test]
+async fn a_recovery_keeps_the_runs_it_reads_and_never_repeats_a_deleted_success() {
+    let bench = Bench::new();
+    bench.saved(
+        "child",
+        vec![
+            note("work", "{{input.topic}}"),
+            script("check", "test $1 = a || test -e go", "{{input.topic}}"),
+        ],
+    );
+    let steps = vec![runs("call", "child", each("a\nb")), approval("ok")];
+    let top = bench.saved("parent", steps);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    assert_eq!(recover(&bench, "top", "again").await, RunStatus::Failed);
+
+    // An open recovery of the second one still needs both.
+    std::fs::write(bench.dir.path().join("go"), "").expect("go");
+    assert_eq!(recover(&bench, "again", "third").await, RunStatus::Paused);
+    for id in ["top", "again"] {
+        // Asked before the worktrees go, so they stay with the run.
+        let asked = bench.db.may_delete_run(id).expect_err("needed").to_string();
+        let error = bench.db.delete_run(id).expect_err("needed").to_string();
+        assert!(error.contains("recovers this one"), "{error}");
+        assert_eq!(asked, error);
+    }
+    assert_eq!(bench.db.clear_finished_runs().expect("clear"), (0, 3));
+    bench.decide("third", false).await;
+    bench.ended("third").await;
+    assert!(bench.db.delete_run("third").expect("deleted"));
+
+    // Once the first run is gone, so is the result of the item it did.
+    assert!(bench.db.delete_run("top").expect("deleted"));
+    let log = bench.log();
+    assert_eq!(recover(&bench, "again", "fourth").await, RunStatus::Failed);
+    assert_eq!(bench.log(), log);
+    let error = bench.row("fourth", "call").error.unwrap_or_default();
+    assert!(error.contains("its run was deleted"), "{error}");
 }
 
 #[tokio::test]
@@ -1342,20 +1698,8 @@ impl Repo {
         );
     }
 
-    /// Recover a run and execute every step again that did not succeed.
     async fn recover(&self, source: &str, id: &str) -> StoredRun {
-        let engine = self.bench.engine();
-        let plan = engine.preview_recovery(source).expect("plan");
-        let choices = plan
-            .nodes
-            .iter()
-            .map(|node| (node.node_id.clone(), node.choices[0]))
-            .collect();
-        engine
-            .recover_run(source, id, &choices, &plan.fingerprint, id)
-            .expect("recover");
-        let workflow = self.bench.db.get_run_workflow(id).expect("read");
-        engine.execute(workflow.expect("one"), id.into()).await;
+        recover(&self.bench, source, id).await;
         self.bench.get(id)
     }
 
@@ -1705,14 +2049,17 @@ async fn folders_of_failed_items_go_once_no_recovery_can_use_them() {
     let folder = repo.worktree(&children[1].id).path;
     let db = &repo.bench.db;
     assert_eq!(
-        worktree::folders_leaving(db, Some("top")),
+        worktree::folders_leaving(db, worktree::Leaving::Run("top")),
         [folder.as_str()]
     );
-    assert_eq!(worktree::folders_leaving(db, None), [folder.as_str()]);
-    worktree::release_deleted(db, Some("top"));
+    assert_eq!(
+        worktree::folders_leaving(db, worktree::Leaving::Finished),
+        [folder.as_str()]
+    );
+    worktree::release_deleted(db, worktree::Leaving::Run("top"));
     assert!(db.delete_run("top").expect("deleted"));
     assert!(Path::new(&folder).join("new.txt").is_file());
-    assert!(worktree::folders_leaving(db, None).is_empty());
+    assert!(worktree::folders_leaving(db, worktree::Leaving::Finished).is_empty());
 }
 
 #[tokio::test]
@@ -1725,12 +2072,20 @@ async fn deleting_a_run_removes_the_clean_folders_below_it() {
     let folders = [repo.worktree("top").path, repo.worktree(&child).path];
     assert!(folders.iter().all(|f| Path::new(f).is_dir()));
     let db = &repo.bench.db;
-    assert_eq!(worktree::folders_leaving(db, Some("top")).len(), 2);
+    assert_eq!(
+        worktree::folders_leaving(db, worktree::Leaving::Run("top")).len(),
+        2
+    );
     // An open run keeps the folders of what it started.
     db.finish_run("top", RunStatus::Paused).expect("open");
-    assert!(worktree::folders_leaving(db, None).is_empty());
+    assert!(worktree::folders_leaving(db, worktree::Leaving::Finished).is_empty());
+    assert!(db.may_delete_workflow("parent").is_err());
     db.finish_run("top", RunStatus::Failed).expect("failed");
-    worktree::release_deleted(db, None);
+    // Deleting the workflow deletes its runs, and names the same folders.
+    db.may_delete_workflow("parent").expect("nothing is open");
+    let parent = worktree::Leaving::Workflow("parent");
+    assert_eq!(worktree::folders_leaving(db, parent).len(), 2);
+    worktree::release_deleted(db, parent);
     assert!(folders.iter().all(|f| !Path::new(f).exists()));
 }
 
@@ -1850,6 +2205,26 @@ async fn a_strict_condition_reads_the_result_of_another_workflow() {
             assert!(error.contains("exactly PASS or FAIL"), "{error}");
         }
     }
+}
+
+#[tokio::test]
+async fn an_earlier_pass_does_not_answer_for_a_last_step_that_said_nothing() {
+    let bench = Bench::new();
+    bench.helper("PASS");
+    bench.saved(
+        "child",
+        vec![ask("ai", json!({})), script("last", "true", "")],
+    );
+    let top = judged(&bench, "parent", runs("call", "child", json!({})));
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    assert_eq!(bench.row("top", "call").stdout, "");
+    assert!(bench.log().is_empty());
+    assert!(bench.db.delete_run("top").expect("deleted"));
+
+    // Where nothing decides on it, the text is still useful.
+    let plain = bench.saved("plain", vec![runs("call", "child", json!({}))]);
+    bench.run(&plain, "").await;
+    assert_eq!(bench.row("top", "call").stdout, "PASS");
 }
 
 #[tokio::test]

@@ -35,6 +35,7 @@
     "agent-allowance-misplaced",
     "agent-required-tools-misplaced",
     "prompt-unknown-variable",
+    "approval-unknown-variable",
     "condition-required",
     "condition-unknown-ref",
     "condition-verdict-invalid",
@@ -3539,6 +3540,72 @@
         { "code": "nested-variable-unknown", "severity": "error", "nodeId": "each" },
         { "code": "nested-settings-misplaced", "severity": "error", "nodeId": "command" },
         { "code": "nested-settings-misplaced", "severity": "error", "nodeId": "check" }
+      ]
+    },
+    {
+      "name": "an approval's text names something that is not there",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "approval-text",
+        "name": "Approval text",
+        "inputs": [
+          {
+            "name": "ticket"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "work",
+            "type": "command",
+            "config": {
+              "executable": "true"
+            }
+          },
+          {
+            "id": "ok",
+            "type": "approval",
+            "config": {
+              "message": "{{input.ticket}}: {{node.work.output}} {{node.work.exitCode}} \\{{literal}} {{input.other}} {{node.gone.output}}"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "work"
+          },
+          {
+            "id": "e2",
+            "source": "work",
+            "target": "ok"
+          },
+          {
+            "id": "e3",
+            "source": "ok",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "approval-unknown-variable",
+          "severity": "warning",
+          "nodeId": "ok"
+        },
+        {
+          "code": "approval-unknown-variable",
+          "severity": "warning",
+          "nodeId": "ok"
+        }
       ]
     }
   ]

@@ -40,6 +40,7 @@ import {
 } from '../lib/usage';
 import { NODE_KIND_META, type StoredRun, type Workflow } from '../lib/workflow';
 import { LiveBadge } from './LiveBadge';
+import { SimilarStarts } from './SimilarStarts';
 import {
   PERSONAL_SETTING,
   WORK_ROLES,
@@ -47,6 +48,7 @@ import {
   recommendFor,
   type PersonalProfile,
 } from '../lib/personal';
+import { setupQuestionsLeft } from '../lib/onboarding';
 import { readLocal, writeLocal } from '../lib/storage';
 import { CloseButton } from './CloseButton';
 import { WhatsNew } from './WhatsNew';
@@ -438,9 +440,14 @@ const FOR_YOU_DISMISSED = 'orchevia.forYou.dismissed.v1';
 /**
  * What the person told setup about their work, read again whenever the
  * setup wizard closes: undefined while reading, null when nothing is saved.
+ * `questionsLeft` says that the person did not go through setup yet.
  */
-function usePersonalProfile(): PersonalProfile | null | undefined {
+function usePersonalProfile(): {
+  personal: PersonalProfile | null | undefined;
+  questionsLeft: boolean;
+} {
   const wizardOpen = useAppStore((s) => s.wizardOpen);
+  const [questionsLeft, setQuestionsLeft] = useState(false);
   const [profile, setProfile] = useState<PersonalProfile | null | undefined>(undefined);
   useEffect(() => {
     if (wizardOpen) return;
@@ -453,11 +460,16 @@ function usePersonalProfile(): PersonalProfile | null | undefined {
       .catch(() => {
         if (alive) setProfile(null);
       });
+    setupQuestionsLeft()
+      .then((left) => {
+        if (alive) setQuestionsLeft(left);
+      })
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
   }, [wizardOpen]);
-  return profile;
+  return { personal: profile, questionsLeft };
 }
 
 /**
@@ -610,7 +622,7 @@ export function HomeView(): React.JSX.Element {
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const firstResultOpen = useAppStore((s) => s.firstResultOpen);
   const setFirstResultOpen = useAppStore((s) => s.setFirstResultOpen);
-  const personal = usePersonalProfile();
+  const { personal, questionsLeft } = usePersonalProfile();
   const goalInput = useRef<HTMLTextAreaElement>(null);
   const [goal, setGoal] = useState('');
   const [now, setNow] = useState(() => Date.now());
@@ -701,9 +713,9 @@ export function HomeView(): React.JSX.Element {
       (a, b) => priority(b.id) - priority(a.id) || b.updatedAt.localeCompare(a.updatedAt),
     )
     .slice(0, 6);
-  // Setup saves its answers even when it is skipped, so nothing saved means
-  // the person started with a sample and has not opened setup yet.
-  const neverSetUp = personal === null;
+  // Setup saves its answers even when it is skipped. Nothing saved means that
+  // the person started with a sample, or finished setup before 0.6.0.
+  const neverSetUp = personal === null && questionsLeft;
   const steps: {
     done: boolean;
     label: string;
@@ -1007,6 +1019,10 @@ export function HomeView(): React.JSX.Element {
                     Draft with your own AI CLI (Ctrl/⌘ + Enter). Review before running.
                   </span>
                 </div>
+                <SimilarStarts
+                  goal={goal}
+                  onOpenWorkflow={(id) => openWorkflow(id, false)}
+                />
               </form>
               <div className="home-examples" role="group" aria-label="Example goals">
                 <span className="field-hint">

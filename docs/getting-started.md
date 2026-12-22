@@ -112,7 +112,8 @@ Use notes you can share with your AI provider.
 
 ## Draft and refine a workflow
 
-1. On **Home**, describe the result you want and choose **Draft a workflow**.
+1. On **Home**, describe the result you want and choose **Draft a workflow**. When you
+   already have a workflow or a template for this goal, it shows under **Already there**.
    You can also choose **Draft from this search** when a template search
    has no matches. Review the goal and add any project folder or inputs this
    task needs. Pick your AI under **Who drafts it** and generate the draft.
@@ -189,7 +190,7 @@ jump to it.
    reads your past requests to Claude Code, Codex and Gemini CLI (and your terminal
    history if you tick it) on this computer, counts their topics and suggests your
    answers. Nothing is sent anywhere; only the answers you confirm are saved.
-2. **Your AI.** Search the 32 tools by name, such as ChatGPT or Codex. A CLI
+2. **Your AI.** Search the 36 tools by name, such as ChatGPT or Codex. A CLI
    is the program Orchevia uses to talk to the AI. Review the instructions
    for your computer. If needed, copy the install command into a terminal,
    sign in with the tool and choose **Check again**. **Found** means the
@@ -245,7 +246,7 @@ Build, Continue, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Apps (MCP) → + New MCP server** and pick one of 76 setups, such as Google
+Open **Settings → Apps (MCP) → + New MCP server** and pick one of 93 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow
@@ -308,6 +309,23 @@ better than a general request:
 > implement it, run this repository's test command, and request one independent
 > review. Use native Git/GitHub nodes where supported. Leave changes uncommitted.
 
+Before the AI starts, Orchevia tells it what you already have, so it can use that and
+does not need to look for it:
+
+- your apps (MCP) and the tools they offer;
+- your other workflows with their inputs, for the step **Run a workflow**;
+- programs that are ready on this computer, such as Git, Docker or `pandoc`;
+- in the folder you chose: the project type, its scripts and top-level names, the
+  current Git branch and where its remotes are hosted.
+
+The AI gets names and short descriptions. It never gets file contents, addresses, keys or
+the arguments of an app. Orchevia remembers the tools of an app after a check, so most
+drafts start no app. It starts at most four for one draft, those your goal is about first.
+
+When one app, workflow or helper clearly fits a step, the preview has already chosen it and
+says so. Change it there if you want another. If a draft has a mistake that Orchevia can
+describe, it asks the same AI once to correct it, before you see the preview.
+
 Follow context preparation, connected app checks, the CLI wait and draft
 validation in the footer. A quiet CLI may still be working. **Cancel generation**
 stops the request and keeps your text, inputs and folder. Generate again to retry.
@@ -334,13 +352,14 @@ leaves approvals and unresolved dependencies for manual review.
 
 **Example routes** lists the steps a run takes with sample answers: when every step
 works, when a step fails, when a review replies something other than PASS or FAIL, and
-when a loop never ends. Check that the order and the ending are what you expect. An
-input without a default has no sample value, so its branch may differ. Drafts with more
-than 60 steps show no example routes; use a dry run for those. A step that runs another
-workflow is one step here, and the review says whether that workflow publishes or needs
-you. Scripts
-and AI responses may have other effects. You can accept a draft to edit it
-even when it needs work before unattended use.
+when a loop never ends. Check that the order and the ending are what you expect. A
+condition reads what the example did so far, such as a step that failed. When it depends
+on something only a real run has, such as the text of a reply or an input without a
+default, the route stops there and names the steps that may still publish. Drafts with
+more than 60 steps show no example routes; use a dry run for those. A step that runs
+another workflow is one step here, and the review says whether that workflow publishes or
+needs you. Scripts and AI responses may have other effects. You can accept a draft to
+edit it even when it needs work before unattended use.
 
 ## Workflows on small screens
 

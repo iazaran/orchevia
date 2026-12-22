@@ -9,7 +9,10 @@ import {
 } from '../lib/setup-checks';
 import { formatRelative, formatTime } from '../lib/time';
 import { useAppStore } from '../store';
+import { getBackend } from '../lib/backend';
+import type { ToolStatus } from '../lib/workflow';
 import {
+  profileToolId,
   setupCheckSummary,
   type AgentProfile,
   type SetupCheckReport,
@@ -92,6 +95,33 @@ export type SetupCheckState =
   | { kind: 'previous'; status: SetupCheckStatus; time: string; changed?: SetupChange }
   | { kind: 'error'; message: string };
 
+/** Look for the CLIs of these profiles again, and show what was found. */
+async function findTools(profiles: readonly AgentProfile[]): Promise<ToolStatus[]> {
+  const known = useAppStore.getState().checkedExecutables;
+  await useAppStore.getState().refreshTools();
+  // A program outside the usual places is looked at by its path.
+  const paths = new Map<string, { adapter: AgentProfile['adapter']; path: string }>(
+    profiles.flatMap((p) => {
+      const path = p.executable?.trim() ?? '';
+      return path === '' || profileToolId(p) !== null
+        ? []
+        : [[`${p.adapter} ${path}`, { adapter: p.adapter, path }] as const];
+    }),
+  );
+  const found = await Promise.all(
+    [...paths.values()].map(({ adapter, path }) =>
+      getBackend()
+        .inspectAgentExecutable(adapter, path)
+        .catch(() => null),
+    ),
+  );
+  const checked = found.filter((tool) => tool !== null);
+  // What was found for the other profiles stays.
+  const others = known.filter(({ id, path }) => !paths.has(`${id} ${path ?? ''}`));
+  useAppStore.setState({ checkedExecutables: [...checked, ...others].slice(0, 32) });
+  return [...useAppStore.getState().tools, ...checked];
+}
+
 /** This session's checks and the last ones before it, by profile id. */
 export function useSetupChecks(profiles: readonly AgentProfile[]): {
   checks: Map<string, SetupCheckState>;
@@ -112,7 +142,7 @@ export function useSetupChecks(profiles: readonly AgentProfile[]): {
       new Map(
         profiles.map((profile) => [
           profile.id,
-          currentSetup(profile, [...checked, ...tools], permissions, abilities),
+          currentSetup(profile, [...tools, ...checked], permissions, abilities),
         ]),
       ),
     [profiles, tools, checked, permissions, abilities],
@@ -144,6 +174,13 @@ export function useSetupChecks(profiles: readonly AgentProfile[]): {
         return setup === undefined ? [] : [{ id, setup }];
       }),
       [...setups.keys()],
+      async () => {
+        const wanted = profiles.filter((p) => ids.includes(p.id));
+        const found = await findTools(wanted);
+        return new Map(
+          wanted.map((p) => [p.id, currentSetup(p, found, permissions, abilities)]),
+        );
+      },
     );
   return { checks, run, busy };
 }

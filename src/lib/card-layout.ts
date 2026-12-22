@@ -17,6 +17,8 @@ export function alignCards(root: HTMLElement): void {
   // Batch writes, then one layout read for the group. Clear the previous
   // floor first so shorter text and a wider window let the cards shrink.
   for (const card of items) card.style.removeProperty('min-height');
+  // One card below the other needs no shared height, only empty space on a phone.
+  if (window.innerWidth <= 640) return;
   const tallest = items.reduce((height, card) => Math.max(height, card.offsetHeight), 0);
   if (tallest > 0 && items.length > 1)
     for (const card of items) card.style.minHeight = String(tallest) + 'px';

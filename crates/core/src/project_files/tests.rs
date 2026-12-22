@@ -443,6 +443,13 @@ fn a_file_that_is_only_run_is_not_one_of_the_workflows() {
         .unwrap();
     assert!(setup.db.workflow_file_path(&id).unwrap().is_some());
     setup.db.delete_run("r").unwrap();
+    // Another command may just have read this file and start it now.
+    assert!(setup.db.workflow_file_path(&id).unwrap().is_some());
+    let long_ago = "UPDATE workflows SET updated_at = '2026-01-01T00:00:00+00:00'";
+    let conn = setup.db.connection().unwrap();
+    conn.execute(long_ago, []).unwrap();
+    drop(conn);
+    setup.db.clear_finished_runs().unwrap();
     assert!(setup.db.workflow_file_path(&id).unwrap().is_none());
 }
 
@@ -516,6 +523,46 @@ fn files_name_each_other_and_find_each_other_in_any_order() {
     other.import_as("all.json", "a2");
     assert_eq!(other.target("a2"), "n2");
     assert_eq!(other.states(), [FileState::Same, FileState::Same]);
+}
+
+#[test]
+fn a_file_shows_what_the_workflows_it_runs_can_do() {
+    let setup = setup();
+    let push = json!({"version": 1, "name": "Publish",
+        "nodes": [{"key": "push", "type": "command", "config": {"executable": "git", "args": ["push"]}}],
+        "edges": []
+    })
+    .to_string();
+    let of = |file: &str| {
+        let files = list(&setup.db, &setup.folder).unwrap().files;
+        let found = files.into_iter().find(|f| f.file == file).unwrap();
+        (found.risks, found.missing_workflow)
+    };
+    let reads = vec![RiskCategory::ReadOnly];
+    let publishes = vec![
+        RiskCategory::ReadOnly,
+        RiskCategory::LocalWrite,
+        RiskCategory::RemoteWrite,
+    ];
+    setup.write("all.json", &runs("All", "./middle.json"));
+    // Nobody can tell what a workflow that is not there does.
+    assert_eq!(of("all.json"), (reads.clone(), true));
+    setup.write("middle.json", &runs("Middle", "./publish.json"));
+    assert_eq!(of("all.json"), (reads.clone(), true));
+    setup.write("publish.json", "{");
+    assert_eq!(of("all.json"), (reads.clone(), true));
+    // Files beside it count, also through another one.
+    setup.write("publish.json", &push);
+    assert_eq!(of("all.json"), (publishes.clone(), false));
+    // So do the workflows here that the files became.
+    setup.import_as("publish.json", "publish");
+    setup.import_as("middle.json", "middle");
+    assert_eq!(of("all.json"), (publishes, false));
+    // An id of another computer says nothing here, and a file may name itself.
+    setup.write("other.json", &runs("Other", "wf-elsewhere"));
+    assert_eq!(of("other.json"), (reads.clone(), true));
+    setup.write("self.json", &runs("Self", "./self.json"));
+    assert_eq!(of("self.json"), (reads, false));
 }
 
 #[test]
@@ -597,6 +644,13 @@ fn a_file_brings_those_that_it_runs_and_trust_is_for_all() {
     round.register(&setup.db).unwrap();
     let (_, issues) = crate::nested::check_saved(&setup.db, &round.workflow);
     assert_eq!(issues[0].code, "nested-workflow-loop");
+    // Never a workflow of this computer: its content is not in the review.
+    setup.write("notes.json", &runs("Local", "my-saved-one"));
+    let local = open().unwrap_err();
+    assert!(
+        local.contains("“Look closer” runs a workflow that is not in a file beside"),
+        "{local}"
+    );
     // Only a plain name beside the file, never a path.
     for name in [
         "./../notes.json",

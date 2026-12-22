@@ -1098,6 +1098,38 @@
       "label": "Strava",
       "mcp": "strava",
       "topics": ["coaching"]
+    },
+    {
+      "id": "hubspot",
+      "label": "HubSpot",
+      "mcp": "hubspot",
+      "topics": ["sales", "marketing"]
+    },
+    {
+      "id": "asana",
+      "label": "Asana",
+      "mcp": "asana",
+      "topics": ["planning", "management"]
+    },
+    { "id": "box", "label": "Box", "mcp": "box", "topics": ["management", "operations"] },
+    { "id": "deepl", "label": "DeepL", "mcp": "deepl", "topics": ["writing"] },
+    { "id": "n8n", "label": "n8n", "mcp": "n8n", "topics": ["operations"] },
+    {
+      "id": "wordpress-com",
+      "label": "WordPress.com",
+      "mcp": "wordpress-com",
+      "topics": ["writing", "marketing"]
+    },
+    { "id": "zotero", "label": "Zotero", "mcp": "zotero", "topics": ["research"] },
+    { "id": "postman", "label": "Postman", "mcp": "postman", "topics": ["code"] },
+    { "id": "sonarqube", "label": "SonarQube", "mcp": "sonarqube", "topics": ["review"] },
+    { "id": "datadog", "label": "Datadog", "mcp": "datadog", "topics": ["devops"] },
+    { "id": "bigquery", "label": "BigQuery", "mcp": "bigquery", "topics": ["data"] },
+    {
+      "id": "kubernetes",
+      "label": "Kubernetes",
+      "mcp": "kubernetes",
+      "topics": ["devops"]
     }
   ]
 }

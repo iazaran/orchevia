@@ -182,7 +182,7 @@ pub fn default_tools() -> Vec<ToolDefinition> {
 /// Discover all registered tools. Probes are independent and individually
 /// bounded, so they run concurrently.
 pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
-    std::thread::scope(|scope| {
+    let found: Vec<ToolStatus> = std::thread::scope(|scope| {
         let handles: Vec<_> = definitions
             .iter()
             .map(|def| std::thread::Builder::new().spawn_scoped(scope, move || discover_one(def)))
@@ -195,7 +195,36 @@ pub fn discover_tools(definitions: &[ToolDefinition]) -> Vec<ToolStatus> {
                 Err(_) => discover_one(def),
             })
             .collect()
-    })
+    });
+    // One program can be linked under names that belong to two CLIs: Grok
+    // Build also installs itself as `agent`, an older name of Cursor's CLI.
+    // It counts only for the CLI whose own name leads to it.
+    let shares = |tool: &ToolStatus, def: &ToolDefinition| {
+        def.executables.len() > 1 && tool.id.starts_with(CLI_PRESET_PREFIX)
+    };
+    let own: Vec<PathBuf> = found
+        .iter()
+        .zip(definitions)
+        .filter(|(tool, def)| !shares(tool, def))
+        .filter_map(|(tool, _)| real_path(tool))
+        .collect();
+    found
+        .into_iter()
+        .zip(definitions)
+        .map(|(tool, def)| {
+            let borrowed =
+                shares(&tool, def) && real_path(&tool).is_some_and(|path| own.contains(&path));
+            if borrowed {
+                missing_tool(def)
+            } else {
+                tool
+            }
+        })
+        .collect()
+}
+
+fn real_path(tool: &ToolStatus) -> Option<PathBuf> {
+    Path::new(tool.path.as_ref()?).canonicalize().ok()
 }
 
 // Keep PATH order for tied versions and shims. A failing or unrelated program
@@ -1186,7 +1215,7 @@ mod tests {
             .iter()
             .find(|t| t.id == "cli-cursor")
             .expect("cursor preset");
-        assert_eq!(cursor.executables, ["agent", "cursor-agent"]);
+        assert_eq!(cursor.executables, ["cursor-agent", "agent"]);
         assert!(presets.iter().all(|t| t.version_args.is_empty()));
         assert!(default_tools().iter().any(|t| t.id == "cli-ollama"));
     }
@@ -1210,6 +1239,44 @@ mod tests {
         assert!(statuses[0].installed);
         assert!(statuses[0].version.is_none());
         assert!(!marker.exists(), "found, never started");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_linked_under_the_name_of_another_cli_counts_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let at = |name: &str| dir.path().join(name);
+        write_executable(&at("grok"), "#!/bin/sh\n");
+        std::os::unix::fs::symlink(at("grok"), at("agent")).expect("link");
+        let tool = |id: &str, names: &[&str]| ToolDefinition {
+            id: format!("{CLI_PRESET_PREFIX}{id}"),
+            display_name: id.into(),
+            executables: names
+                .iter()
+                .map(|name| at(name).to_string_lossy().into_owned())
+                .collect(),
+            version_args: Vec::new(),
+        };
+        let definitions = [
+            tool("cursor", &["cursor-agent", "agent"]),
+            tool("grok", &["grok"]),
+        ];
+        let installed = || -> Vec<bool> {
+            discover_tools(&definitions)
+                .iter()
+                .map(|tool| tool.installed)
+                .collect()
+        };
+        assert_eq!(installed(), [false, true]);
+        // Cursor's own program is here too.
+        write_executable(&at("cursor-agent"), "#!/bin/sh\n");
+        assert_eq!(installed(), [true, true]);
+        // An older install of Cursor alone, under the name `agent`.
+        std::fs::remove_file(at("grok")).expect("remove");
+        std::fs::remove_file(at("agent")).expect("remove");
+        std::fs::remove_file(at("cursor-agent")).expect("remove");
+        write_executable(&at("agent"), "#!/bin/sh\n");
+        assert_eq!(installed(), [true, false]);
     }
 
     #[cfg(any(unix, windows))]

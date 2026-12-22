@@ -125,6 +125,8 @@ export function DraftChecks({
                 <strong>{route.when}.</strong> {route.outcome}
                 {route.published.length > 0 &&
                   ` It publishes at ${route.published.join(', ')}.`}
+                {route.mayPublish.length > 0 &&
+                  ` It may still publish at ${route.mayPublish.join(', ')}.`}
                 <br />
                 {route.steps
                   .map((s) => (s.times > 1 ? `${s.label} ×${String(s.times)}` : s.label))

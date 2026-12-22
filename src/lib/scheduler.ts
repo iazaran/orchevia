@@ -1,7 +1,13 @@
 import { projectScope } from './memory';
 import { hasFullAccess, referencedVariables, usesBrowser } from './agents';
 import type { AgentProfile } from './agents';
-import { resolveRunInputs, validateMotif, type Workflow } from './workflow';
+import {
+  commandPublishes,
+  isPublicationStep,
+  resolveRunInputs,
+  validateMotif,
+  type Workflow,
+} from './workflow';
 import { errorMessage } from './errors';
 import { isFullPath } from './paths';
 import {
@@ -247,7 +253,7 @@ export const RISK_LABELS: Record<RiskCategory, string> = {
   readOnly: 'Read repository',
   localWrite: 'Modify local files',
   repositoryMutation: 'Create commits / branches',
-  remoteWrite: 'Push / create or comment on PRs',
+  remoteWrite: 'Publish, push or write to pull requests',
   externalTool: 'Invoke external tools (AI CLI / MCP)',
   fullAccessAgent: 'Run AI CLI with full access (permission checks bypassed)',
   browserAgent: 'Use your browser and its signed-in sites',
@@ -277,10 +283,13 @@ export function workflowRisks(
   const risks = new Set<RiskCategory>(['readOnly']);
   for (const node of [workflow, ...below].flatMap((w) => w.nodes)) {
     const config = node.config;
+    // Marked by the person, or by the workflow's author.
+    if (node.type !== 'workflow' && config.publishes === true && isPublicationStep(node))
+      risks.add('remoteWrite');
     switch (node.type) {
       case 'command':
         risks.add('localWrite');
-        if (config.executable === 'git' && config.args?.[0] === 'push')
+        if (commandPublishes(config.executable ?? '', config.args ?? []))
           risks.add('remoteWrite');
         break;
       case 'agent': {

@@ -1,7 +1,7 @@
 //! Report access is a separate local choice. The relay gets no plaintext or key.
 use super::{connected, Result, SqliteDb, Value};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
-use orchevia_core::run_report::report;
+use orchevia_core::run_report::{report, shared_text};
 use ring::{
     aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
     rand::{SecureRandom, SystemRandom},
@@ -79,8 +79,10 @@ impl Reports {
                     continue;
                 };
                 let rows = db.list_node_results(&local).map_err(|_| FAILED)?;
+                let run = db.get_run(&local).map_err(|_| FAILED)?;
+                let dry_run = run.is_some_and(|run| run.execution.options.dry_run);
                 let body = report(&w, &rows)
-                    .map(|text| seal(key, &state.device_id, &id, text))
+                    .map(|text| seal(key, &state.device_id, &id, &shared_text(text, dry_run)))
                     .transpose()?;
                 self.cache.insert(id.clone(), (finished, body));
             }

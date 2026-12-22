@@ -57,7 +57,8 @@ other programs on the computer can read a command line.
 ## Output
 
 Only the result of the run goes to stdout, so `orchevia run "Weekly notes" > notes.md`
-writes only the result. Progress, and why a run failed or waits, go to stderr.
+writes only the result. When the last step printed nothing, stdout stays empty; **Runs** in
+the app shows how each step ended. Progress, and why a run failed or waits, go to stderr.
 
 With `--json`, stdout has exactly one object, however the command ends. It has
 `runId`, `workflowId`, `workflowName`, `status`, `startedAt`, `finishedAt`, `steps`,

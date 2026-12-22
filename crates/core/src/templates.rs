@@ -2176,16 +2176,7 @@ fn change_report() -> Template {
                 "sh",
                 &["-c", CHANGED_FILES],
             ),
-            // Unlike a plain `git log`, `--branches` also works in a project
-            // without commits.
-            command(
-                "commits",
-                MAIN,
-                row(3),
-                "Last ten commits",
-                "git",
-                &["log", "--branches", "-10", "--date=short", "--format=- %ad: %s (%an)"],
-            ),
+            command("commits", MAIN, row(3), "Last ten commits", "sh", &["-c", LAST_COMMITS]),
             command(
                 "report",
                 MAIN,
@@ -2194,7 +2185,7 @@ fn change_report() -> Template {
                 "sh",
                 &[
                     "-c",
-                    "printf '# What changed\\n\\nBranch: %s\\n\\n## Not committed yet\\n\\n%s\\n\\n## Latest commits\\n\\n%s\\n' \"${1:-none}\" \"$2\" \"${3:-No commits yet.}\"",
+                    "printf '# What changed\\n\\nBranch: %s\\n\\n## Not committed yet\\n\\n%s\\n\\n## Latest commits\\n\\n%s\\n' \"${1:-none (a single commit is checked out)}\" \"$2\" \"${3:-No commits yet.}\"",
                     "report",
                     "{{node.branch.output}}",
                     "{{node.files.output}}",
@@ -2213,14 +2204,38 @@ fn change_report() -> Template {
     )
 }
 
+/// The sample promises to only read, but the settings of a project can name
+/// programs that Git starts: a file system monitor and filters for changed
+/// files, also in submodules, and hooks when Git updates its index. All of them
+/// stay off here. A filter's name may hold a `=`, which `-c` cannot take, so
+/// those go through the environment (Git 2.31 or later). A partial clone gets
+/// no missing files either. Without its filter, a file in Git LFS can be listed
+/// as changed after its date changed. That is rare, and only the list is wrong.
 /// Bounded, because the list becomes an argument of the report step.
-const CHANGED_FILES: &str = r#"files=$(git --no-optional-locks status --porcelain) || exit
+const CHANGED_FILES: &str = r#"# Git could start programs that the project's settings name. Switch them off.
+filters=$(git config --name-only --get-regexp '^filter\..*\.(clean|process|required)$')
+export GIT_NO_LAZY_FETCH=1 GIT_CONFIG_COUNT="${GIT_CONFIG_COUNT:-0}"
+while IFS= read -r name; do
+  if [ -n "$name" ]; then
+    export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=$name" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT="
+    GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
+  fi
+done <<END
+$filters
+END
+files=$(git --no-optional-locks -c core.fsmonitor=false status --porcelain --no-renames --ignore-submodules=dirty) || exit
 if [ -z "$files" ]; then echo 'Nothing. Every change is committed.'; exit; fi
 echo 'M is changed, A is added, D is deleted, ?? is new. At most 40 files are listed.'
 echo
 echo '```'
 printf '%s\n' "$files" | sed -n '1,40p'
 echo '```'"#;
+
+/// What is checked out, which need not be on a branch. A project without commits
+/// has nothing to list. A project can ask Git to check signatures, which starts
+/// another program: not here.
+const LAST_COMMITS: &str = r#"git rev-parse -q --verify HEAD >/dev/null || exit 0
+git log -10 --no-show-signature --date=short --format='- %ad: %s (%an)' HEAD --"#;
 
 /// The first screen's sample without an AI tool and without a Git project.
 /// `/` as the folder: a run without one would create a workspace folder.
@@ -3649,8 +3664,8 @@ done
                         report.contains("Nothing. Every change is committed."),
                         "{report}"
                     );
-                    // Commits of every branch, not only of the current one.
-                    assert!(report.contains(": Cart total (Test)\n"), "{report}");
+                    // The commits of the current branch, not of every one.
+                    assert!(!report.contains("Cart total"), "{report}");
                     assert!(report.contains(": init (Test)\n"), "{report}");
                 }
                 "computer-check" => {
@@ -4100,6 +4115,138 @@ done
         assert_eq!(text(&files).matches("?? \"").count(), 40);
         let commits = run("commits", &project);
         assert!(commits.status.success() && commits.stdout.is_empty());
+
+        // A checked-out commit that no branch has.
+        for args in [
+            &["commit", "-q", "--allow-empty", "-m", "On main"][..],
+            &["checkout", "-q", "--detach"],
+            &["commit", "-q", "--allow-empty", "-m", "On no branch"],
+        ] {
+            test_git(&project, args);
+        }
+        let commits = text(&run("commits", &project));
+        assert!(commits.contains(": On no branch (T)\n"), "{commits}");
+        assert!(commits.contains(": On main (T)\n"), "{commits}");
+        let branch = run("branch", &project);
+        assert!(branch.status.success() && branch.stdout.is_empty());
+        let report = &steps.iter().find(|n| n.id == "report").unwrap().config;
+        let report = std::process::Command::new(report.executable.as_deref().unwrap())
+            .args(&report.args[..3])
+            .args(["", "Nothing.", ""])
+            .output()
+            .unwrap();
+        assert!(
+            text(&report).contains("\nBranch: none (a single commit is checked out)\n"),
+            "{}",
+            text(&report)
+        );
+        assert!(text(&report).contains("\nNo commits yet.\n"));
+    }
+
+    #[cfg(unix)]
+    fn test_git(dir: &std::path::Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=T", "-c", "user.email=t@t"])
+            .args(["-c", "protocol.file.allow=always"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    /// The first screen promises that this sample only reads.
+    #[cfg(unix)]
+    #[test]
+    fn change_report_starts_no_program_that_the_project_names() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let (project, other) = (root.path().join("project"), root.path().join("other"));
+        for dir in [&project, &other] {
+            std::fs::create_dir(dir).unwrap();
+            test_git(dir, &["init", "-q", "-b", "main"]);
+            std::fs::write(dir.join("a.bin"), "one").unwrap();
+            std::fs::write(dir.join(".gitattributes"), "*.bin filter=x=y\n").unwrap();
+            test_git(dir, &["add", "."]);
+            test_git(dir, &["commit", "-q", "-m", "One"]);
+        }
+        let url = other.to_str().unwrap();
+        test_git(&project, &["submodule", "--quiet", "add", url, "sub"]);
+        // A commit with a signature, made by hand.
+        let tree = test_git(&project, &["write-tree"]);
+        let file = root.path().join("commit");
+        let who = "T <t@t> 1700000000 +0000";
+        std::fs::write(
+            &file,
+            format!("tree {tree}\nauthor {who}\ncommitter {who}\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nSigned\n"),
+        )
+        .unwrap();
+        let file = file.to_str().unwrap();
+        let signed = test_git(&project, &["hash-object", "-t", "commit", "-w", file]);
+        test_git(&project, &["update-ref", "HEAD", &signed]);
+
+        let (program, ran) = (root.path().join("program"), root.path().join("ran"));
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\necho \"$0 $*\" >>'{}'\nexit 1\n", ran.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let hooks = root.path().join("hooks");
+        std::fs::create_dir(&hooks).unwrap();
+        std::fs::copy(&program, hooks.join("post-index-change")).unwrap();
+        let program = program.to_str().unwrap();
+        for dir in [project.clone(), project.join("sub")] {
+            for (key, value) in [
+                ("core.fsmonitor", program),
+                ("core.pager", program),
+                ("core.hooksPath", hooks.to_str().unwrap()),
+                ("diff.external", program),
+                ("filter.x=y.clean", program),
+                ("filter.x=y.process", program),
+                ("filter.x=y.required", "true"),
+                ("gpg.program", program),
+                ("log.showSignature", "true"),
+            ] {
+                test_git(&dir, &["config", key, value]);
+            }
+            // The same text, but Git has to look inside to know.
+            std::fs::write(dir.join("a.bin"), "one").unwrap();
+            let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+            let touched = std::fs::File::options()
+                .write(true)
+                .open(dir.join("a.bin"))
+                .unwrap();
+            touched.set_modified(old).unwrap();
+        }
+        std::fs::write(project.join("new.md"), "text").unwrap();
+
+        let steps = change_report().workflow.nodes;
+        let run = |id: &str| {
+            let config = &steps.iter().find(|n| n.id == id).unwrap().config;
+            let out = std::process::Command::new(config.executable.as_deref().unwrap())
+                .args(&config.args)
+                .current_dir(&project)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{id}: {out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(run("branch"), "main\n");
+        let files = run("files");
+        assert!(files.contains("\n?? new.md\n"), "{files}");
+        assert!(!files.contains("a.bin"), "{files}");
+        let commits = run("commits");
+        assert!(commits.contains(": Signed (T)\n"), "{commits}");
+        let ran = std::fs::read_to_string(&ran).unwrap_or_default();
+        assert_eq!(ran, "", "Git started these");
+        // The trap works: a plain status falls into it.
+        let _ = std::process::Command::new("git")
+            .arg("status")
+            .current_dir(&project)
+            .output();
+        assert!(root.path().join("ran").exists());
     }
 
     #[test]

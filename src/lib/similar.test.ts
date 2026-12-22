@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import type { WorkflowTemplate } from './generation';
+import cases from '../test/goal-words.json';
+import { goalWords, similarStarts } from './similar';
+import { createEmptyWorkflow, type StoredWorkflow } from './workflow';
+
+function saved(id: string, name: string, label?: string): StoredWorkflow {
+  const definition = createEmptyWorkflow(name);
+  definition.id = id;
+  if (label !== undefined)
+    definition.nodes.push({
+      id: 'step',
+      type: 'agent',
+      label,
+      position: { x: 0, y: 0 },
+      config: {},
+    });
+  return {
+    id,
+    name,
+    definition,
+    createdAt: '',
+    updatedAt: '',
+  };
+}
+
+function template(id: string, name: string, description: string): WorkflowTemplate {
+  return {
+    id,
+    version: 1,
+    name,
+    description,
+    category: 'work',
+    workflow: createEmptyWorkflow(name),
+  };
+}
+
+// Pinned for `words` in `draft_context.rs` too.
+it.each(cases)('reads the words of $text like the desktop', ({ text, words }) => {
+  expect([...goalWords(text)].sort()).toEqual(words);
+});
+
+describe('similarStarts', () => {
+  const workflows = [
+    saved('a', 'Weekly sales report', 'Read the numbers'),
+    saved('b', 'Reports'),
+    saved('c', 'Clean downloads', 'Report the sales files'),
+  ];
+  const templates = [
+    template('t', 'Report writer', 'Turns sales numbers into a report.'),
+    template('u', 'Pull request review', 'Reviews a change.'),
+  ];
+
+  it('puts the closest first and leaves out what only shares one word', () => {
+    expect(
+      similarStarts('Write a report of my weekly sales', workflows, templates),
+    ).toEqual([
+      { kind: 'workflow', id: 'a', name: 'Weekly sales report' },
+      { kind: 'template', id: 't', name: 'Report writer' },
+    ]);
+  });
+
+  it('says nothing about a goal of one word or none', () => {
+    expect(similarStarts('report', workflows, templates)).toEqual([]);
+    expect(similarStarts('', workflows, templates)).toEqual([]);
+  });
+
+  it('shows at most three', () => {
+    const many = ['1', '2', '3', '4'].map((id) => saved(id, `Sales report ${id}`));
+    expect(similarStarts('sales report', many, templates)).toHaveLength(3);
+  });
+});

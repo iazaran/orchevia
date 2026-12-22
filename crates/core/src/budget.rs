@@ -146,10 +146,13 @@ fn deleted(conn: &Connection, now: DateTime<Utc>) -> Deleted {
     })
 }
 
-/// Which runs are about to be deleted.
-pub(crate) enum Leaving<'a> {
+/// Which runs are about to be deleted, with those that their steps started.
+#[derive(Debug, Clone, Copy)]
+pub enum Leaving<'a> {
     Run(&'a str),
+    /// All runs of a workflow.
     Workflow(&'a str),
+    /// All that ended and that no open run recovers.
     Finished,
 }
 
@@ -160,12 +163,9 @@ pub(crate) fn remember_deleted(
     now: DateTime<Utc>,
 ) -> DbResult<()> {
     let (first, id) = match leaving {
-        Leaving::Run(id) => ("id = ?2", *id),
-        Leaving::Workflow(id) => ("workflow_id = ?2", *id),
-        Leaving::Finished => (
-            "status NOT IN ('running', 'paused') AND parent_run_id IS NULL AND ?2 = ''",
-            "",
-        ),
+        Leaving::Run(id) => ("id = ?2".to_string(), *id),
+        Leaving::Workflow(id) => ("workflow_id = ?2".to_string(), *id),
+        Leaving::Finished => (format!("{} AND ?2 = ''", crate::db::finished_runs()), ""),
     };
     // The runs that their steps started go with them.
     let filter = format!(

@@ -732,6 +732,8 @@ async fn a_file_can_run_the_files_beside_it() {
         conn.query_row(count, [], |row| row.get::<_, i64>(0))
             .unwrap()
     };
+    let long_ago = "UPDATE workflows SET updated_at = '2026-01-01T00:00:00+00:00'";
+    db.connection().unwrap().execute(long_ago, []).unwrap();
     db.delete_run(&before.id).unwrap();
     assert_eq!(known(), 1);
     db.delete_run(&db.list_runs(1).unwrap()[0].id).unwrap();
@@ -762,24 +764,36 @@ async fn the_open_app_checks_the_trust_itself() {
     let file = team_file(&home);
     let app = home.app();
     let serving = serve(Arc::clone(&app));
-    let request = RunRequest {
-        target: RunTarget::File {
-            path: file.clone(),
-            text: std::fs::read_to_string(&file).unwrap(),
-        },
-        inputs: HashMap::new(),
-    };
-    let id = home
-        .db_as_command()
-        .ask_for_run(&request, Duration::from_secs(5))
-        .unwrap();
-    let mut state = RequestState::Waiting;
-    while matches!(state, RequestState::Waiting | RequestState::Taken) {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        state = app.run_request_state(&id).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    let helpers = Helpers::of(&app).unwrap();
+    let run = FileRun::new(file.clone().into(), text.clone(), &helpers).unwrap();
+    for (code, refused) in [
+        (run.code(), "This workflow file is not trusted yet."),
+        // What the person trusted is not what is there now.
+        ("other".into(), "A file that this workflow runs changed"),
+    ] {
+        let request = RunRequest {
+            target: RunTarget::File {
+                path: file.clone(),
+                text: text.clone(),
+                code,
+            },
+            inputs: HashMap::new(),
+        };
+        let id = home
+            .db_as_command()
+            .ask_for_run(&request, Duration::from_secs(5))
+            .unwrap();
+        let mut state = RequestState::Waiting;
+        while matches!(state, RequestState::Waiting | RequestState::Taken) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            state = app.run_request_state(&id).unwrap();
+        }
+        assert!(
+            matches!(&state, RequestState::Refused(why) if why.starts_with(refused)),
+            "{state:?}"
+        );
     }
-    let refused = "This workflow file is not trusted yet.".to_string();
-    assert_eq!(state, RequestState::Refused(refused));
     let done = home.call(&["run", "--file", &file, "--trust"]).await;
     assert_eq!(done.code, SUCCEEDED, "{}", done.err);
     assert!(app.list_runs(1).unwrap()[0].id.starts_with("run-app-"));

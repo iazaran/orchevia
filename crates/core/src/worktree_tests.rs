@@ -244,6 +244,32 @@ async fn work_that_git_does_not_have_keeps_the_worktree() {
             "echo KEY=1 > .env; mkdir -p node_modules/x; touch node_modules/x/y",
             "ignores, so they exist only there: .env.",
         ),
+        (
+            "hidden",
+            "git update-index --assume-unchanged a.txt; echo secret >> a.txt",
+            "not committed: a.txt",
+        ),
+        (
+            "skipped",
+            "git update-index --skip-worktree a.txt; echo secret >> a.txt",
+            "not committed: a.txt",
+        ),
+        (
+            "reset",
+            "echo more >> a.txt; git commit -qam Loose; git reset -q --hard HEAD~1",
+            "not on any branch",
+        ),
+        (
+            "report",
+            "echo build/ > .git-x; git config core.excludesFile $PWD/.git-x; echo .git-x >> .git-x; \
+             mkdir -p build/out; echo code > build/out/app.js; echo mine > build/out/report.md",
+            "ignores, so they exist only there: .git-x, build/.",
+        ),
+        (
+            "unknown",
+            "rm $(git rev-parse --git-dir)/logs/HEAD; git config core.logAllRefUpdates false",
+            "Git keeps no log here",
+        ),
     ];
     for (id, script, reason) in cases {
         // A Git setting that hides new files must not hide them here.
@@ -258,7 +284,7 @@ async fn work_that_git_does_not_have_keeps_the_worktree() {
         assert!(kept.contains(reason), "{id}: {kept}");
         assert!(Path::new(&worktree.path).is_dir(), "{id}");
         // Asking again changes nothing, even with ignored files given up.
-        if id != "ignored" {
+        if !["ignored", "report", "unknown"].contains(&id) {
             let answer = remove_for_run(&b.db, id, true).unwrap();
             assert!(!answer.removed && answer.ignored.is_empty(), "{answer:?}");
             assert!(Path::new(&worktree.path).is_dir(), "{id}");
@@ -277,6 +303,70 @@ async fn work_that_git_does_not_have_keeps_the_worktree() {
     assert!(remove_for_run(&b.db, "changed", false).unwrap().removed);
     assert!(remove_for_run(&b.db, "changed", false).is_err());
     b.assert_project_untouched();
+}
+
+#[tokio::test]
+async fn what_is_on_a_branch_or_made_by_tools_does_not_keep_the_worktree() {
+    let b = Bench::new();
+    let cases = [
+        // The branch's own log still has what it was before.
+        (
+            "amended",
+            "git checkout -qb demo; echo more >> a.txt; git commit -qam One; \
+             echo again >> a.txt; git commit -qa --amend -m Two; git reset -q --hard HEAD~1",
+        ),
+        // Told not to compare, but nothing changed; and a sparse checkout.
+        (
+            "same",
+            "git update-index --assume-unchanged a.txt; git update-index --skip-worktree app/b.txt; rm app/b.txt",
+        ),
+        (
+            "built",
+            "printf 'build/\\ntarget/\\nvendor/\\n' >> $(git rev-parse --git-common-dir)/info/exclude; \
+             mkdir -p build/js target/debug vendor/x build/node_modules/y; \
+             echo code > build/js/app.js; echo MIT > build/js/app.js.LICENSE.txt; echo docs > build/node_modules/y/README.md; \
+             touch target/CACHEDIR.TAG vendor/autoload.php; echo out > target/debug/out.txt; echo docs > vendor/x/README.md",
+        ),
+    ];
+    for (id, script) in cases {
+        let (kind, config) = command(script);
+        let wf = b.workflow(&[("work", kind, config)]);
+        b.run(&wf, id).await;
+        assert_eq!(b.status(id), RunStatus::Succeeded, "{id}: {}", b.errors(id));
+        let worktree = b.worktree(id);
+        assert!(worktree.removed.is_some(), "{id}: {:?}", worktree.kept);
+        assert!(!Path::new(&worktree.path).exists(), "{id}");
+    }
+}
+
+#[tokio::test]
+async fn a_folder_that_links_elsewhere_is_not_used_or_removed() {
+    let b = Bench::new();
+    let (kind, config) = command("true");
+    let wf = b.workflow(&[("work", kind, config)]);
+    b.run(&wf, "first").await;
+    let made = b.worktree("first").path;
+    let parent = Path::new(&made).parent().unwrap();
+    // The last worktree took its empty parent with it.
+    assert!(!parent.exists());
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), parent).unwrap();
+    let error = b
+        .engine
+        .start_run(&wf, "second", &HashMap::new())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("is a link to"), "{error}");
+    assert!(elsewhere.path().is_dir());
+    // The folder for all worktrees may be on another disk.
+    std::fs::remove_file(parent).unwrap();
+    let all = b.workspace.path().join(PARENT);
+    std::fs::remove_dir(&all).unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), &all).unwrap();
+    b.run(&wf, "third").await;
+    assert_eq!(b.status("third"), RunStatus::Succeeded);
+    assert!(b.worktree("third").removed.is_some());
+    assert!(elsewhere.path().is_dir());
 }
 
 #[tokio::test]
@@ -416,6 +506,15 @@ async fn an_interrupted_run_keeps_its_worktree_for_recovery() {
     .await
     .unwrap()
     .unwrap();
+    // It did not even get to note that the folder is there.
+    execution.worktree.as_mut().unwrap().created = false;
+    b.db.connection()
+        .unwrap()
+        .execute(
+            "UPDATE runs SET execution_json = ?1 WHERE id = 'run-cut'",
+            [serde_json::to_string(&execution).unwrap()],
+        )
+        .unwrap();
     b.db.close_runs_without_process(|_| false).unwrap();
     release_unfinished(&b.db);
     let path = b.worktree("run-cut").path;
@@ -568,11 +667,11 @@ async fn cancelling_a_waiting_run_and_deleting_runs_tidy_up_safely() {
         assert_eq!(b.status(id), RunStatus::Failed);
         let path = b.worktree(id).path;
         assert!(Path::new(&path).is_dir());
-        release_deleted(&b.db, Some(id));
+        release_deleted(&b.db, Leaving::Run(id));
         assert_eq!(Path::new(&path).exists(), stays, "{id}");
     }
     let kept = b.worktree("run-fail-b").path;
-    release_deleted(&b.db, None);
+    release_deleted(&b.db, Leaving::Finished);
     assert!(Path::new(&kept).is_dir());
 }
 

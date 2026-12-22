@@ -4,12 +4,14 @@
 //! goes through these commands.
 
 use orchevia_core::scheduler::RunStarter;
+use orchevia_core::worktree::Leaving;
 use orchevia_core::{
     agents::{
         build_agent_command, discover_agent_skills, preview_agent_command as format_agent_preview,
         AdapterInfo, AdapterKind, AgentProfile, AgentSkillInfo,
     },
     db::{SqliteDb, StoredNodeResult, StoredRun, StoredWorkflow},
+    draft_context,
     engine::{CancellationRegistry, Engine},
     mcp::McpServerConfig,
     process::CommandSpec,
@@ -349,7 +351,16 @@ pub fn get_workflow_version(
 
 #[tauri::command]
 pub async fn delete_workflow(state: State<'_, AppState>, id: String) -> Result<bool, String> {
-    let deleted = state.db.delete_workflow(&id).map_err(|e| e.to_string())?;
+    let db = Arc::clone(&state.db);
+    let deleted = tauri::async_runtime::spawn_blocking(move || {
+        // Its runs go with it, and what they left on disk only when Git has it.
+        db.may_delete_workflow(&id)?;
+        orchevia_core::worktree::release_deleted(&db, Leaving::Workflow(&id));
+        db.delete_workflow(&id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
     state.connector.after_save(&state.db).await;
     Ok(deleted)
 }
@@ -796,11 +807,30 @@ pub async fn mcp_list_tools(
     // Discovery runs on a blocking thread so a slow server never stalls the
     // async runtime; bounded at 45 s (first `uvx` run downloads the package).
     let cancel = state.cancel.flag_for(&format!("mcp-discover-{server_id}"));
+    let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        orchevia_core::mcp::list_tools(&server, std::time::Duration::from_secs(45), &cancel)
+        let tools =
+            orchevia_core::mcp::list_tools(&server, std::time::Duration::from_secs(45), &cancel)?;
+        remember_tools(&db, &server, &tools);
+        Ok(tools)
     })
     .await
     .map_err(|e| format!("MCP discovery failed to join: {e}"))?
+}
+
+/// Keep a tool list for later drafts. Losing it only costs a new start.
+fn remember_tools(
+    db: &SqliteDb,
+    server: &McpServerConfig,
+    tools: &[orchevia_core::mcp::McpToolInfo],
+) {
+    let known = orchevia_core::draft_context::known_tools(tools);
+    if known.is_empty() {
+        return;
+    }
+    if let Err(e) = db.remember_mcp_tools(server, &known, chrono::Utc::now()) {
+        eprintln!("[orchevia] could not remember the tools of an app: {e}");
+    }
 }
 
 /// Check one MCP server on request: found, started, tools listed, and the
@@ -829,13 +859,16 @@ pub async fn mcp_check_server(
     state.cancel.remove(&key);
     let cancel = state.cancel.flag_for(&key);
     let registry = state.cancel.clone();
+    let db = state.db.clone();
     let report = tauri::async_runtime::spawn_blocking(move || {
-        orchevia_core::mcp::check_server(
+        let report = orchevia_core::mcp::check_server(
             &server,
             &required,
             std::time::Duration::from_secs(45),
             &cancel,
-        )
+        );
+        remember_tools(&db, &server, &report.tools);
+        report
     })
     .await
     .map_err(|e| format!("MCP check failed to join: {e}"))?;
@@ -1811,17 +1844,23 @@ pub async fn open_run_worktree(state: State<'_, AppState>, run_id: String) -> Re
     .map_err(|e| e.to_string())?
 }
 
-/// The worktree folders that deleting a run, or clearing all finished ones,
-/// removes only when Git has everything in them. Asked before the person
+/// The worktree folders that deleting a run, all runs of a workflow or every
+/// finished one removes only when Git has everything in them. Asked before the person
 /// confirms, because the runs a step started have folders too.
 #[tauri::command]
 pub async fn run_worktree_folders(
     state: State<'_, AppState>,
     run_id: Option<String>,
+    workflow_id: Option<String>,
 ) -> Result<Vec<String>, String> {
     let db = Arc::clone(&state.db);
     tauri::async_runtime::spawn_blocking(move || {
-        orchevia_core::worktree::folders_leaving(&db, run_id.as_deref())
+        let leaving = match (&run_id, &workflow_id) {
+            (Some(id), _) => Leaving::Run(id),
+            (None, Some(id)) => Leaving::Workflow(id),
+            (None, None) => Leaving::Finished,
+        };
+        orchevia_core::worktree::folders_leaving(&db, leaving)
     })
     .await
     .map_err(|e| e.to_string())
@@ -1831,19 +1870,13 @@ pub async fn run_worktree_folders(
 /// refused — cancel first, so the engine never writes into a deleted run.
 #[tauri::command(async)]
 pub fn delete_run(state: State<AppState>, run_id: String) -> Result<bool, String> {
-    let finished = state
+    // Asked first: a run that has to stay keeps its worktrees.
+    if state
         .db
-        .get_run(&run_id)
+        .may_delete_run(&run_id)
         .map_err(|e| e.to_string())?
-        .is_some_and(|run| {
-            run.execution.nested.is_none()
-                && !matches!(
-                    run.status,
-                    orchevia_core::db::RunStatus::Running | orchevia_core::db::RunStatus::Paused
-                )
-        });
-    if finished {
-        orchevia_core::worktree::release_deleted(&state.db, Some(&run_id));
+    {
+        orchevia_core::worktree::release_deleted(&state.db, Leaving::Run(&run_id));
     }
     state.db.delete_run(&run_id).map_err(|e| e.to_string())
 }
@@ -1858,7 +1891,7 @@ pub struct ClearedRuns {
 /// Delete all finished runs and their results. Running/paused runs are kept.
 #[tauri::command(async)]
 pub fn clear_finished_runs(state: State<AppState>) -> Result<ClearedRuns, String> {
-    orchevia_core::worktree::release_deleted(&state.db, None);
+    orchevia_core::worktree::release_deleted(&state.db, Leaving::Finished);
     let (removed, kept) = state.db.clear_finished_runs().map_err(|e| e.to_string())?;
     Ok(ClearedRuns { removed, kept })
 }
@@ -2230,6 +2263,8 @@ pub struct GenerationPreview {
     // Same local DTO as list_mcp_servers. Compare to discovery, never to a refreshed store.
     pub mcp_sources: Vec<McpServerConfig>,
     pub step_roles: std::collections::BTreeMap<String, String>,
+    /// The saved workflow each step asks for, by name. The review offers it.
+    pub step_workflows: std::collections::BTreeMap<String, String>,
     pub dependencies:
         std::collections::BTreeMap<String, orchevia_core::generation::DraftDependencies>,
 }
@@ -2398,23 +2433,24 @@ pub async fn generate_workflow(
                 .map_err(|e| e.to_string())
         })
         .transpose()?;
-    let repo = repo_dir
-        .clone()
-        .map(|dir| orchevia_core::generation::RepoContext {
-            dir,
-            branch: branch.clone(),
-        });
+    let repo = match repo_dir.clone() {
+        None => None,
+        Some(dir) => {
+            let folder = dir.clone();
+            let facts = tauri::async_runtime::spawn_blocking(move || {
+                draft_context::describe_project(std::path::Path::new(&folder))
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            Some(orchevia_core::generation::RepoContext {
+                dir,
+                branch: branch.clone(),
+                facts,
+            })
+        }
+    };
     let roles = orchevia_core::workflow::well_known_roles();
     let profiles = state.db.list_agent_profiles().map_err(|e| e.to_string())?;
-    let prompt_label = |value: &str| {
-        value
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(120)
-            .collect::<String>()
-    };
     let memory_scope = repo
         .as_ref()
         .map(|context| orchevia_core::memory::project_scope(&context.dir))
@@ -2426,8 +2462,13 @@ pub async fn generate_workflow(
         });
     let memory_context =
         orchevia_core::memory::project_context(&preferences, memory_scope.as_deref());
+    // As runs use them, so apps allowed once for everything count here too.
+    let effective = state
+        .db
+        .list_effective_agent_profiles()
+        .map_err(|e| e.to_string())?;
     let mut profile_context =
-        orchevia_core::generation::build_profile_context(&profiles, &role_map, &memory_context);
+        orchevia_core::generation::build_profile_context(&effective, &role_map, &memory_context);
     if let (Some(workflow), Some(request)) = (&base, &assistance) {
         let run_context =
             orchevia_core::generation::latest_assistance_run_context(&state.db, workflow)?;
@@ -2439,96 +2480,99 @@ pub async fn generate_workflow(
             &run_context,
         )?);
     }
-    // Probe configured MCP servers before drafting. Their actual tool names and
-    // required argument keys prevent the generator from inventing Jira REST
-    // credentials or an MCP method that the installed server does not expose.
+    // The configured MCP servers' actual tool names and required argument keys
+    // prevent the generator from inventing Jira REST credentials or an MCP
+    // method that the installed server does not expose. Lists that were read
+    // not long ago are used as they are; the others are asked for now.
     // Arrangement preserves the entire graph. No new apps can be added, so
     // avoid launching unrelated servers for layout-only requests.
     let arrange = assistance
         .as_ref()
         .is_some_and(|a| a.mode == orchevia_core::generation::AssistanceMode::Arrange);
-    let servers = state.db.list_mcp_servers().map_err(|e| e.to_string())?;
-    let mut mcp_tools = std::collections::BTreeMap::new();
-    // Keep the four-server bound, but overlap the waits. Collect in stable
-    // order so response time does not reorder the prompt.
-    let eligible = servers.iter().filter(|s| {
-        s.enabled
-            && (!arrange
-                || base.as_ref().is_some_and(|w| {
-                    w.nodes
-                        .iter()
-                        .any(|n| n.config.mcp_server_id.as_ref() == Some(&s.id))
-                }))
-    });
-    if eligible.clone().next().is_some() {
+    let servers: Vec<McpServerConfig> = state
+        .db
+        .list_mcp_servers()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|s| {
+            s.enabled
+                && (!arrange
+                    || base.as_ref().is_some_and(|w| {
+                        w.nodes
+                            .iter()
+                            .any(|n| n.config.mcp_server_id.as_ref() == Some(&s.id))
+                    }))
+        })
+        .collect();
+    let remembered = state
+        .db
+        .remembered_mcp_tools(&servers)
+        .map_err(|e| e.to_string())?;
+    let (mut apps, ask) =
+        draft_context::plan_apps(goal.trim(), servers, remembered, chrono::Utc::now());
+    if !ask.is_empty() {
         report("tools")?;
     }
-    let probes: Vec<_> = eligible
-        .take(4)
-        .cloned()
+    // Overlap the waits. The order of the goal stays, so response time does
+    // not reorder the prompt.
+    let probes: Vec<_> = ask
+        .into_iter()
         .map(|server| {
             let cancel = guard.flag.clone();
+            let db = state.db.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let tools = orchevia_core::mcp::list_tools(
                     &server,
                     std::time::Duration::from_secs(12),
                     &cancel,
-                );
-                (server, tools)
+                )
+                .ok()?;
+                remember_tools(&db, &server, &tools);
+                Some((server.id, draft_context::known_tools(&tools)))
             })
         })
         .collect();
-    let mut mcp_sources = Vec::new();
     for probe in probes {
-        let (server, tools) = probe
+        let answer = probe
             .await
             .map_err(|e| format!("MCP discovery task failed to join: {e}"))?;
         report("tools")?;
-        let server_name = prompt_label(&server.name);
-        match tools {
-            Ok(tools) => {
-                let server_id = server.id.clone();
-                mcp_sources.push(server);
-                profile_context.push_str(&format!("\n- MCP server {server_name} tools:"));
-                mcp_tools.insert(
-                    server_id,
-                    tools.iter().take(100).map(|tool| tool.name.clone()).collect(),
-                );
-                for tool in tools.iter().take(100) {
-                    let required = tool
-                        .input_schema
-                        .as_ref()
-                        .and_then(|schema| schema.get("required"))
-                        .and_then(|required| required.as_array())
-                        .map(|items| {
-                            items
-                                .iter()
-                                .filter_map(|item| item.as_str())
-                                .map(|name| {
-                                    let kind = tool
-                                        .input_schema
-                                        .as_ref()
-                                        .and_then(|schema| schema.get("properties"))
-                                        .and_then(|properties| properties.get(name))
-                                        .and_then(|property| property.get("type"))
-                                        .and_then(|kind| kind.as_str())
-                                        .unwrap_or("unknown");
-                                    format!("{}: {}", prompt_label(name), prompt_label(kind))
-                                })
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_default();
-                    profile_context.push_str(&format!(
-                        "\n  - {} (required args: {})",
-                        prompt_label(&tool.name),
-                        if required.is_empty() { "none".to_string() } else { required.join(", ") }
-                    ));
-                }
+        if let Some((id, tools)) = answer {
+            if let Some(app) = apps.iter_mut().find(|app| app.server.id == id) {
+                app.tools = tools;
+                app.checked = true;
             }
-            Err(_) => profile_context.push_str(&format!(
-                "\n- MCP server {server_name}: configured, tool discovery unavailable; do not guess tools or arguments"
-            )),
         }
+    }
+    let apps = draft_context::order_apps(goal.trim(), apps);
+    profile_context.push_str(&draft_context::describe_apps(
+        goal.trim(),
+        &apps,
+        // Help with an existing workflow already carries that workflow.
+        if base.is_some() { 12_000 } else { 24_000 },
+    ));
+    let (mut mcp_tools, mut mcp_sources) = (std::collections::BTreeMap::new(), Vec::new());
+    for app in apps.into_iter().filter(|app| app.checked) {
+        mcp_tools.insert(
+            app.server.id.clone(),
+            app.tools.into_iter().map(|tool| tool.name).collect(),
+        );
+        mcp_sources.push(app.server);
+    }
+    if !arrange {
+        let saved: Vec<Workflow> = state
+            .db
+            .list_workflows()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|stored| stored.definition)
+            .collect();
+        profile_context.push_str(&draft_context::describe_workflows(
+            goal.trim(),
+            &saved,
+            base.as_ref().map(|w| w.id.as_str()),
+        ));
+        profile_context.push_str(&draft_context::describe_programs(cli_available));
     }
     let prompt = orchevia_core::generation::build_generator_prompt(
         goal.trim(),
@@ -2550,26 +2594,84 @@ pub async fn generate_workflow(
         &profile_context,
     );
     let generation_id = format!("gen-{}", uuid::Uuid::new_v4().simple());
+    let workflow_id = format!("wf-gen-{}", uuid::Uuid::new_v4().simple());
+    let defaults = repo.map(|r| orchevia_core::workflow::WorkflowDefaults {
+        repo_dir: Some(r.dir),
+        branch: r.branch,
+        ..Default::default()
+    });
     // Blocking CLI run on a worker thread; bounded by the profile timeout.
+    let ask_generator = |prompt: String| {
+        let activity = progress.clone();
+        let cancel = guard.flag.clone();
+        let profile = profile.clone();
+        let repo_dir = repo_dir.clone();
+        async move {
+            tauri::async_runtime::spawn_blocking(move || {
+                orchevia_core::generation::run_generator_observed(
+                    &profile,
+                    &prompt,
+                    repo_dir.as_deref(),
+                    &cancel,
+                    &|| {
+                        let _ = activity.send("output");
+                    },
+                )
+            })
+            .await
+            .map_err(|e| format!("Generator task failed to join: {e}"))?
+        }
+    };
+    let read_answer = |output: &str| -> Drafted {
+        let proposal = orchevia_core::generation::parse_proposal(output)?;
+        let compiled = if let (Some(workflow), Some(request)) = (&base, &assistance) {
+            orchevia_core::generation::compile_assistance_proposal(
+                &proposal,
+                workflow,
+                request.mode,
+                &role_map,
+                &profiles,
+            )
+        } else {
+            orchevia_core::generation::compile_proposal_with_profiles(
+                &proposal,
+                &role_map,
+                &workflow_id,
+                defaults.clone(),
+                &profiles,
+            )
+        };
+        Ok((proposal, compiled))
+    };
     report("model")?;
-    let activity = progress.clone();
-    let cancel = guard.flag.clone();
-    let output = tauri::async_runtime::spawn_blocking(move || {
-        orchevia_core::generation::run_generator_observed(
-            &profile,
-            &prompt,
-            repo_dir.as_deref(),
-            &cancel,
-            &|| {
-                let _ = activity.send("output");
-            },
-        )
-    })
-    .await
-    .map_err(|e| format!("Generator task failed to join: {e}"))??;
+    let mut output = ask_generator(prompt.clone()).await?;
     report("validating")?;
-    let proposal = match orchevia_core::generation::parse_proposal(&output) {
-        Ok(proposal) => proposal,
+    let mut drafted = read_answer(&output);
+    // One more try, only when the answer cannot be used as it is. The AI gets
+    // its own answer and the reason, which is faster than a whole new draft.
+    if let Some(problem) = draft_problem(&drafted) {
+        if let Some(again) =
+            orchevia_core::generation::build_correction_prompt(&prompt, &output, &problem)
+        {
+            report("correcting")?;
+            match ask_generator(again).await {
+                Ok(second) => {
+                    let corrected = read_answer(&second);
+                    if better_draft(&corrected, &drafted) {
+                        output = second;
+                        drafted = corrected;
+                    }
+                }
+                // The first answer and its problem are still worth showing.
+                Err(e) => {
+                    report("validating")?;
+                    eprintln!("[orchevia] the correction of a draft failed: {e}");
+                }
+            }
+        }
+    }
+    let (proposal, compiled) = match drafted {
+        Ok(drafted) => drafted,
         Err(e) => {
             let _ = state.db.record_generation(
                 &generation_id,
@@ -2584,29 +2686,6 @@ pub async fn generate_workflow(
         }
     };
     let proposal_json = serde_json::to_string_pretty(&proposal).unwrap_or_default();
-    let workflow_id = format!("wf-gen-{}", uuid::Uuid::new_v4().simple());
-    let defaults = repo.map(|r| orchevia_core::workflow::WorkflowDefaults {
-        repo_dir: Some(r.dir),
-        branch: r.branch,
-        ..Default::default()
-    });
-    let compiled = if let (Some(workflow), Some(request)) = (&base, &assistance) {
-        orchevia_core::generation::compile_assistance_proposal(
-            &proposal,
-            workflow,
-            request.mode,
-            &role_map,
-            &profiles,
-        )
-    } else {
-        orchevia_core::generation::compile_proposal_with_profiles(
-            &proposal,
-            &role_map,
-            &workflow_id,
-            defaults,
-            &profiles,
-        )
-    };
     report("validating")?;
     match compiled {
         Ok(preview) => {
@@ -2644,6 +2723,14 @@ pub async fn generate_workflow(
                     .iter()
                     .filter_map(|n| n.config.role.as_ref().map(|r| (n.key.clone(), r.clone())))
                     .collect(),
+                step_workflows: proposal
+                    .nodes
+                    .iter()
+                    .filter_map(|n| {
+                        orchevia_core::generation::suggested_workflow(&n.config)
+                            .map(|name| (n.key.clone(), name))
+                    })
+                    .collect(),
             })
         }
         Err(e) => {
@@ -2657,6 +2744,36 @@ pub async fn generate_workflow(
             Err(format!("Proposal rejected: {e}"))
         }
     }
+}
+
+/// An answer of the drafting AI: not readable, or a proposal that compiled or not.
+type Drafted = Result<
+    (
+        orchevia_core::generation::GenerationProposal,
+        Result<orchevia_core::generation::CompiledPreview, String>,
+    ),
+    String,
+>;
+
+/// What the drafting AI has to correct, if anything.
+fn draft_problem(drafted: &Drafted) -> Option<String> {
+    match drafted {
+        Err(e) | Ok((_, Err(e))) => Some(e.clone()),
+        Ok((_, Ok(preview))) => {
+            let errors = preview.draft_errors();
+            (!errors.is_empty()).then(|| errors.join(" "))
+        }
+    }
+}
+
+/// Whether the corrected answer is closer to a usable draft.
+fn better_draft(corrected: &Drafted, first: &Drafted) -> bool {
+    let rank = |drafted: &Drafted| match drafted {
+        Err(_) => (2, 0),
+        Ok((_, Err(_))) => (1, 0),
+        Ok((_, Ok(preview))) => (0, preview.draft_errors().len()),
+    };
+    rank(corrected) < rank(first)
 }
 
 fn truncate_for_history(text: &str) -> String {
@@ -3363,4 +3480,39 @@ pub async fn save_text_as(
         return Err(format!("Could not save the file: {e}"));
     }
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+
+    fn drafted(text: &str) -> Drafted {
+        let proposal = orchevia_core::generation::parse_proposal(text)?;
+        let compiled = orchevia_core::generation::compile_proposal(
+            &proposal,
+            &std::collections::HashMap::new(),
+            "wf",
+            None,
+        );
+        Ok((proposal, compiled))
+    }
+
+    #[test]
+    fn a_correction_counts_only_when_it_is_closer_to_a_usable_draft() {
+        let good = drafted(
+            r#"{"name":"A","nodes":[{"key":"start","type":"start"},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"end"}]}"#,
+        );
+        // The command step has nothing to run.
+        let incomplete = drafted(
+            r#"{"name":"A","nodes":[{"key":"start","type":"start"},{"key":"run","type":"command","config":{}},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"run"},{"from":"run","to":"end"}]}"#,
+        );
+        let unreadable = drafted("I could not do it.");
+        assert_eq!(draft_problem(&good), None);
+        assert!(draft_problem(&incomplete).is_some());
+        assert!(draft_problem(&unreadable).is_some());
+        assert!(better_draft(&good, &incomplete));
+        assert!(better_draft(&incomplete, &unreadable));
+        assert!(!better_draft(&unreadable, &incomplete));
+        assert!(!better_draft(&incomplete, &incomplete));
+    }
 }

@@ -114,7 +114,7 @@ export const AGENT_INSTALL: Record<Exclude<AdapterKind, 'custom'>, string> = {
   muse: 'curl -fsSL https://dev.meta.ai/install.sh | bash',
   antigravity: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
   gemini: 'npm install -g @google/gemini-cli',
-  opencode: 'npm install -g opencode-ai',
+  opencode: 'npm install -g @opencode/cli',
 };
 
 /** The same on Windows, where the vendor documents another way (Dec 2026). */
@@ -553,8 +553,8 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
     'sonnet',
     'haiku',
     'fable',
-    'claude-opus-5-5',
-    'claude-sonnet-5-5',
+    'claude-opus-5-6',
+    'claude-sonnet-5-6',
     'claude-haiku-5-5',
     'claude-fable-5-2',
   ],
@@ -566,7 +566,7 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
     'gpt-6.1-terra',
     'gpt-6-luna',
   ],
-  muse: [],
+  muse: ['muse-spark-1.3', 'muse-spark-1.2', 'muse-wonder-1.0'],
   antigravity: [
     'gemini-4-neon-xhigh',
     'gemini-4-hydrogen-medium',
@@ -578,13 +578,13 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
     'flash',
     'flash-lite',
     'gemini-3.1-pro-preview',
-    'gemini-3.5-flash',
+    'gemini-3.8-flash',
   ],
   opencode: [
-    'anthropic/claude-sonnet-5-5',
-    'anthropic/claude-opus-5-5',
+    'anthropic/claude-sonnet-5-6',
+    'anthropic/claude-opus-5-6',
     'openai/gpt-6.2-sol',
-    'ollama/gemma3:4b',
+    'ollama/gemma4:e4b',
   ],
   custom: [],
 };

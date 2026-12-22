@@ -12,18 +12,20 @@ import {
 import type { Backend } from './backend';
 import { READER_ROLE } from './first-result';
 import { TICKET_TOOLS, type McpServerConfig } from './integrations';
+import { nestedSaveProblem } from './nested';
 import {
   commandArgv,
   comparisonJson,
   isValidInputName,
   NODE_KIND_META,
   type NodeConfig,
+  type StoredWorkflow,
   type ValidationIssue,
   type Workflow,
   type WorkflowNode,
 } from './workflow';
 
-export type GenerationStage = 'context' | 'tools' | 'model' | 'validating';
+export type GenerationStage = 'context' | 'tools' | 'model' | 'validating' | 'correcting';
 export type GenerationEvent = GenerationStage | 'output';
 export interface GenerationControl {
   requestId: string;
@@ -47,6 +49,8 @@ export interface GenerationPreview {
   mcpTools?: Record<string, string[]>;
   mcpSources?: McpServerConfig[];
   stepRoles?: Record<string, string>;
+  /** The saved workflow a step asks for, by name. */
+  stepWorkflows?: Record<string, string>;
   dependencies?: Record<
     string,
     {
@@ -117,6 +121,72 @@ export function matchingApps(
   });
 }
 
+/** What a draft can use of the person's own setup, in one sentence. */
+export function draftSources(
+  servers: readonly McpServerConfig[],
+  workflows: readonly StoredWorkflow[],
+): string {
+  const count = (n: number, one: string): string =>
+    `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+  const apps = servers.filter((server) => server.enabled).length;
+  const parts = [
+    ...(apps > 0 ? [count(apps, 'connected app')] : []),
+    ...(workflows.length > 0 ? [count(workflows.length, 'saved workflow')] : []),
+  ];
+  const uses =
+    parts.length === 0
+      ? 'The draft can use the programs on this computer.'
+      : `The draft can use your ${parts.join(' and ')}, and the programs on this computer.`;
+  return apps > 0
+    ? uses
+    : `${uses} Apps you connect in Settings → Apps (MCP) are used too.`;
+}
+
+/** The saved workflow with this name, when no other one shares it. */
+function workflowNamed(
+  name: string,
+  workflows: readonly StoredWorkflow[],
+): StoredWorkflow | undefined {
+  const key = name.trim().toLowerCase();
+  const found = workflows.filter((w) => w.name.trim().toLowerCase() === key);
+  return found.length === 1 ? found[0] : undefined;
+}
+
+/**
+ * What a draft can already connect by itself: the only checked app that offers
+ * the tool of a step, and the saved workflow a step names. The review shows
+ * each one, and the person can change it. Two matching apps are never decided
+ * here, as they may be two accounts.
+ */
+export function suggestedPicks(
+  preview: GenerationPreview,
+  servers: readonly McpServerConfig[],
+  workflows: readonly StoredWorkflow[],
+  base: Workflow | null,
+): Map<string, string> {
+  const locked = new Set(base?.nodes.map((n) => n.id));
+  const picks = new Map<string, string>();
+  for (const node of preview.workflow.nodes) {
+    if (locked.has(node.id)) continue;
+    if (node.type === 'workflow') {
+      const names = preview.stepWorkflows ?? {};
+      const name = Object.hasOwn(names, node.id) ? names[node.id] : undefined;
+      const found = name === undefined ? undefined : workflowNamed(name, workflows);
+      if (found === undefined) continue;
+      const step = { ...node, config: { ...node.config, workflowId: found.id } };
+      const problem = nestedSaveProblem(
+        { ...preview.workflow, nodes: [...(base?.nodes ?? []), step] },
+        (id) => workflows.find((w) => w.id === id)?.definition,
+      );
+      if (problem === null) picks.set(node.id, found.id);
+      continue;
+    }
+    const apps = matchingApps(node, preview, servers);
+    if (apps.length === 1 && apps[0]) picks.set(node.id, apps[0].id);
+  }
+  return picks;
+}
+
 function roleMappingMessage(role: string): string {
   return `Role '${role}' has no Agent Profile mapping.`;
 }
@@ -130,10 +200,11 @@ export function reviewAssignments(
   profiles: AgentProfile[],
   servers: readonly McpServerConfig[],
   base: Workflow | null,
+  saved: readonly StoredWorkflow[] = [],
 ): GenerationPreview {
   const workflow = structuredClone(original.workflow);
   const locked = new Set(base?.nodes.map((n) => n.id));
-  const changedApps = new Set<string>();
+  const connected = new Set<string>();
   const blocking = original.blocking.filter(
     (message) =>
       !original.unmappedRoles.some((role) => roleMappingMessage(role) === message),
@@ -181,7 +252,16 @@ export function reviewAssignments(
         continue;
       }
       node.config.mcpServerId = pick;
-      changedApps.add(node.id);
+      connected.add(node.id);
+    } else if (pick && node.type === 'workflow') {
+      if (!saved.some((w) => w.id === pick)) {
+        blocking.push(
+          `Choose a saved workflow for ${node.label ?? node.id} or leave it for later.`,
+        );
+        continue;
+      }
+      node.config.workflowId = pick;
+      connected.add(node.id);
     }
   }
   for (const name of applySupportedSessions({ ...workflow, nodes: assigned }, profiles))
@@ -193,13 +273,17 @@ export function reviewAssignments(
       (n) => !locked.has(n.id) && n.type === 'agent' && n.config.agentRole === role,
     ),
   );
-  const serverIssues = original.issues.filter((i) =>
-    ['ticket-server-required', 'mcp-server-required'].includes(i.code),
+  const choiceIssues = original.issues.filter((i) =>
+    [
+      'ticket-server-required',
+      'mcp-server-required',
+      'nested-workflow-required',
+    ].includes(i.code),
   );
   const setupNeeded = original.setupNeeded.filter((message) => {
-    const matching = serverIssues.filter((i) => i.message === message);
+    const matching = choiceIssues.filter((i) => i.message === message);
     return (
-      !matching.length || matching.some((i) => !i.nodeId || !changedApps.has(i.nodeId))
+      !matching.length || matching.some((i) => !i.nodeId || !connected.has(i.nodeId))
     );
   });
   return {

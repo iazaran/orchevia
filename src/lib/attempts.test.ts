@@ -93,6 +93,24 @@ it('counts the AI steps of the workflows a step runs, for each item', () => {
   expect(count({ workflowId: 'deep', forEach: '{{node.0.output}}' })).toMatchObject({
     openList: true,
   });
+  // A default of the workflow below counts, unless the step gives another value.
+  saved.push({
+    ...flow('lines', [['workflow', { workflowId: 'deep', forEach: '{{input.files}}' }]]),
+    inputs: [{ name: 'files', default: 'a\nb\nc' }],
+  });
+  const lines = (value?: string): ReturnType<typeof count> =>
+    count({
+      workflowId: 'lines',
+      ...(value === undefined ? {} : { workflowInputs: { files: value } }),
+    });
+  expect(lines()).toEqual({ attempts: 1 + 3 * 2, ...known });
+  expect(lines(' ')).toEqual({ attempts: 1 + 3 * 2, ...known });
+  expect(lines('a\nb')).toEqual({ attempts: 1 + 2 * 2, ...known });
+  expect(lines('{{node.0.output}}')).toEqual({
+    attempts: 1 + 2,
+    below: true,
+    openList: true,
+  });
   // Nothing to add: no AI step there, or no such workflow, or itself.
   for (const workflowId of ['quiet', 'gone', 'top'])
     expect(count({ workflowId, forEach: '{{node.0.output}}' })).toEqual({

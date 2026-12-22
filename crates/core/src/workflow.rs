@@ -864,6 +864,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "agent-allowance-misplaced",
     "agent-required-tools-misplaced",
     "prompt-unknown-variable",
+    "approval-unknown-variable",
     "condition-required",
     "condition-unknown-ref",
     "condition-verdict-invalid",
@@ -2064,6 +2065,21 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    // An approval never fails, so a wrong name in its text is only a warning.
+    for node in wf.nodes.iter().filter(|n| n.kind == NodeKind::Approval) {
+        let text = node.config.message.as_deref().unwrap_or_default();
+        for name in crate::prompt::referenced_variables(text) {
+            if let Err(message) = check_variable_ref(wf, &name, &node_ids) {
+                push_warning(
+                    &mut issues,
+                    "approval-unknown-variable",
+                    format!("The approval shows this name as it is: {message}"),
+                    Some(node.id.clone()),
+                );
             }
         }
     }

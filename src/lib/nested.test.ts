@@ -11,6 +11,8 @@ import {
   nestedProgress,
   workflowsUsing,
 } from './nested';
+import { resultText, strictResult } from './mock-nested';
+import { summarizeStep } from './step-summary';
 import type { Schedule } from './scheduler';
 import type {
   NodeConfig,
@@ -174,6 +176,27 @@ describe('a step that runs a workflow, in the browser preview', () => {
     expect((await backend.getRun(runId))?.execution?.childPause).toBeUndefined();
   });
 
+  it('an approval shows the values of its run', async () => {
+    const message = ' About {{input.topic}}? {{input.gone}} ';
+    await backend.saveWorkflow(line('leaf', [{ ...gate, config: { message } }], topic));
+    await backend.saveWorkflow(line('top', [calls('leaf')]));
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'paused');
+    const child = await childOf(runId);
+    const text = 'About x? {{input.gone}}';
+    expect((await last(child, 'gate')).error).toBe(text);
+    await backend.approveRun(child, true);
+    await until(runId, 'succeeded');
+    const results = await backend.getRunResults(child);
+    const node = { ...gate, position: { x: 0, y: 0 }, config: { message } };
+    const purpose = (status: string): string | undefined => {
+      const row = results.find((r) => r.nodeId === 'gate' && r.status === status);
+      return row && summarizeStep(row, node, { results }).purpose;
+    };
+    expect(purpose('paused')).toBe('Waits for your approval');
+    expect(purpose('approved')).toBe(text);
+  });
+
   it('rejecting it fails the item, and cancelling the run above ends both', async () => {
     await backend.saveWorkflow(line('leaf', [gate]));
     await backend.saveWorkflow(line('top', [calls('leaf', { workflowInputs: {} })]));
@@ -322,6 +345,135 @@ describe('a step that runs a workflow, in the browser preview', () => {
     await until(runId, 'succeeded');
     for (const id of [runId, child])
       expect((await backend.getRun(id))?.execution?.worktree?.removed).toBeDefined();
+  });
+
+  it('a list keeps its turn between two items', async () => {
+    await backend.saveWorkflow(line('leaf', [gate, command('say')], topic));
+    await backend.saveWorkflow(line('other', [command('say')], topic));
+    const top = line('top', [
+      { ...calls('other'), id: 'other' },
+      calls('leaf', { forEach: 'a\nb' }),
+    ]);
+    // Both start together, and the list is held by its first approval.
+    top.edges = [
+      ['start', 'side'],
+      ['side', 'other'],
+      ['start', 'each'],
+      ['each', 'end'],
+      ['other', 'end'],
+    ].map(([source = '', target = ''], i) => ({ id: `x${String(i)}`, source, target }));
+    top.nodes.push({ ...command('side'), position: { x: 0, y: 0 } });
+    await backend.saveWorkflow(top);
+    const { runId } = await backend.runWorkflow('top');
+    for (const done of [0, 1]) {
+      await until(runId, 'paused');
+      const progress = nestedProgress(await last(runId));
+      expect(progress?.results).toHaveLength(done + 1);
+      const rows = await backend.getRunResults(runId);
+      expect(rows.some((row) => row.nodeId === 'other')).toBe(false);
+      await backend.approveRun(await childOf(runId), true);
+      await vi.advanceTimersByTimeAsync(3000);
+    }
+    await until(runId, 'succeeded');
+    expect((await last(runId, 'other')).status).toBe('succeeded');
+  });
+
+  it('a list from a step that was skipped is not an empty list', async () => {
+    await backend.saveWorkflow(line('leaf', [command('say')], topic));
+    const top = line(
+      'top',
+      [
+        {
+          id: 'gate',
+          type: 'condition',
+          config: {
+            condition: {
+              logic: 'and',
+              clauses: [{ left: 'input.topic', op: 'equals', right: 'go' }],
+            },
+          },
+        },
+        command('list'),
+        calls('leaf', { forEach: '{{node.list.output}}' }),
+      ],
+      topic,
+    );
+    top.edges = [
+      { id: '1', source: 'start', target: 'gate' },
+      { id: '2', source: 'gate', target: 'list', label: 'true' },
+      { id: '3', source: 'gate', target: 'each', label: 'false' },
+      { id: '4', source: 'list', target: 'each' },
+      { id: '5', source: 'each', target: 'end' },
+    ];
+    await backend.saveWorkflow(top);
+    const { runId } = await backend.runWorkflow('top', { topic: 'no' });
+    await until(runId, 'failed');
+    expect((await last(runId)).error).toBe(
+      "There is no list: 'list' was skipped in this run.",
+    );
+  });
+
+  it('more for a run below is more for the run above', async () => {
+    const profile = { ...createDefaultProfile('claude'), id: 'helper' };
+    await backend.saveAgentProfile(profile);
+    const ask = (id: string): { id: string; type: 'agent'; config: NodeConfig } => ({
+      id,
+      type: 'agent',
+      config: { agentProfileId: 'helper', prompt: 'Work' },
+    });
+    await backend.saveWorkflow(line('leaf', [ask('one'), ask('two')]));
+    await backend.saveWorkflow(
+      line('top', [calls('leaf', { workflowInputs: {} })], {
+        limits: { maxAgentAttempts: 1 },
+      }),
+    );
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'paused');
+    const child = await childOf(runId);
+    const pause = (await backend.getRun(child))?.execution?.usagePause;
+    if (pause === undefined) throw new Error('no pause');
+    await expect(backend.continueUsageRun(child, pause.id)).rejects.toThrow(
+      /needs a number/,
+    );
+    expect((await backend.getRun(child))?.status).toBe('paused');
+    await backend.continueUsageRun(child, pause.id, 3);
+    const above = (await backend.getRun(runId))?.execution;
+    expect(above?.resolvedLimits?.maxAgentAttempts).toBe(3);
+    await until(runId, 'succeeded');
+  });
+
+  it('a run that an open recovery reads cannot be deleted', async () => {
+    await backend.saveWorkflow(line('leaf', [gate]));
+    await backend.saveWorkflow(line('top', [calls('leaf', { workflowInputs: {} })]));
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'paused');
+    await backend.approveRun(await childOf(runId), false);
+    await until(runId, 'failed');
+    const plan = await backend.previewRecovery(runId);
+    const choices = { each: 'replay' as const };
+    const next = await backend.recoverRun(runId, choices, plan.fingerprint, 'again');
+    await until(next.runId, 'paused');
+    await expect(backend.deleteRun(runId)).rejects.toThrow(/recovers this one/);
+    expect(await backend.clearFinishedRuns()).toEqual({ removed: 0, kept: 2 });
+    await backend.cancelRun(next.runId);
+    expect(await backend.clearFinishedRuns()).toEqual({ removed: 2, kept: 0 });
+  });
+
+  it('an earlier PASS does not answer for a last step that said nothing', () => {
+    const workflow = line('leaf', [command('review'), command('last')]);
+    const row = (nodeId: string, stdout: string): StoredNodeResult => ({
+      id: nodeId === 'review' ? 1 : 2,
+      runId: 'r',
+      nodeId,
+      status: 'succeeded',
+      stdout,
+      stderr: '',
+      startedAt: '',
+    });
+    const rows = [row('review', 'PASS'), row('last', '')];
+    expect(resultText(workflow, rows)).toBe('PASS');
+    expect(strictResult(workflow, rows)).toBe('');
+    expect(strictResult(workflow, [row('last', ' PASS\n')])).toBe('PASS');
   });
 
   it('a waiting run whose first run was interrupted can go on after a recovery', async () => {
@@ -507,7 +659,7 @@ describe('a step that runs a workflow, in the browser preview', () => {
       nodes: leaf.nodes.map((n) => (n.id === 'say' ? { ...n, config: push } : n)),
     });
     await expect(backend.fireScheduleNow('nightly')).rejects.toThrow(
-      /can now also do this: Push/,
+      /can now also do this: Publish, push/,
     );
   });
 

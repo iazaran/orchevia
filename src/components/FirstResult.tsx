@@ -195,7 +195,7 @@ function ChooseSample({
         // The first start is over once something runs. If saving that fails,
         // the next start only offers this screen again.
         await Promise.allSettled([
-          completeOnboarding(),
+          completeOnboarding('later'),
           store.refreshWorkflows(),
           store.refreshRuns(),
         ]);
@@ -206,7 +206,7 @@ function ChooseSample({
     })();
   };
   const skip = (): void => {
-    void completeOnboarding()
+    void completeOnboarding('later')
       .then(() => {
         setOpen(false);
       })
