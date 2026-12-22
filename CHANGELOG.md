@@ -34,7 +34,10 @@ All notable changes are recorded here, following
 - In a project folder, the step names the file of the other workflow, so your team gets
   both. `orchevia run --file` runs the files beside it too, and asks you to trust all of
   them together.
-- Limits, cancelling and dry runs include the runs that a step starts. Recovering
+- An approval can show what it is about: its text now takes variables, such as
+  `{{input.ticket}}` or the result of an earlier step.
+- Limits, cancelling and dry runs include the runs that a step starts. When such a run
+  stops at a limit and you give it more, the runs above it get as much more. Recovering
   a failed run keeps the items that are already done, and continues the failed item
   where it stopped.
 - Give each run its own Git worktree: turn it on below the project folder in a
@@ -45,8 +48,8 @@ All notable changes are recorded here, following
 - With a list of tickets, each item can have a worktree of its own: turn it on in the
   workflow that the step runs. If only the first workflow has it on, the runs below work
   in the same worktree.
-- Before you delete a run or clear finished runs, Orchevia names the worktree folders
-  that may stay, also those of the runs that its steps started.
+- Before you delete a run or a workflow, or clear finished runs, Orchevia names the
+  worktree folders that may stay, also those of the runs that its steps started.
 - Let an AI review decide with a strict condition: **is exactly PASS or FAIL**. Any
   other reply fails the step instead of picking a branch. New AI drafts use it for
   such decisions. Conditions you already have do not change.

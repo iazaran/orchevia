@@ -137,7 +137,9 @@ as 31 February, are rejected.
 
 A workflow with a **Run a workflow** step shows what all workflows below it may do before
 you save the schedule or watcher. If one of them changes later and may do more, the
-schedule or watcher stops with a message until you review it and save again.
+schedule or watcher stops with a message until you review it and save again. A run that is
+already going checks this before each workflow it starts, so a change while it waits for
+an approval counts too.
 
 ## Background mode
 

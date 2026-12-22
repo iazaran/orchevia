@@ -233,6 +233,24 @@ const FORGET_FILES_WITHOUT_RUNS: &str = "DELETE FROM workflows
        AND id NOT IN (SELECT entry.key
          FROM runs, json_each(runs.nested_definitions) AS entry)";
 
+/// The failed runs that an open run recovers, with those that they recovered:
+/// it still reads which of their items are done.
+const RECOVERED_BY_OPEN_RUNS: &str = "WITH RECURSIVE source(id) AS (
+     SELECT json_extract(execution_json, '$.recoveredFrom') FROM runs
+     WHERE status IN ('running', 'paused')
+     UNION SELECT json_extract(r.execution_json, '$.recoveredFrom')
+     FROM runs r JOIN source ON r.id = source.id)
+   SELECT id FROM source WHERE id IS NOT NULL";
+
+/// The runs that **Clear finished** deletes. Those that a step started stay
+/// and go with the run of that step.
+pub(crate) fn finished_runs() -> String {
+    format!(
+        "status NOT IN ('running', 'paused') AND parent_run_id IS NULL
+         AND id NOT IN ({RECOVERED_BY_OPEN_RUNS})"
+    )
+}
+
 /// Thread-safe SQLite wrapper. Tauri commands share one instance.
 pub struct SqliteDb {
     conn: Mutex<Connection>,
@@ -1074,13 +1092,13 @@ impl SqliteDb {
         Ok(out)
     }
 
-    pub fn delete_workflow(&self, id: &str) -> DbResult<bool> {
-        let mut conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let tx = conn.transaction()?;
-        let active: bool = tx.query_row(
+    /// Whether no open run needs this workflow; says why when one does.
+    pub fn may_delete_workflow(&self, id: &str) -> DbResult<()> {
+        Self::may_delete_workflow_in(&*self.connection()?, id)
+    }
+
+    fn may_delete_workflow_in(conn: &Connection, id: &str) -> DbResult<()> {
+        let active: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM runs WHERE workflow_id = ?1 AND status IN ('running', 'paused'))",
             params![id],
             |row| row.get(0),
@@ -1090,7 +1108,7 @@ impl SqliteDb {
                 "Workflow '{id}' has running or paused runs; cancel them before deleting."
             )));
         }
-        let needed: Option<String> = tx
+        let needed: Option<String> = conn
             .query_row(
                 "SELECT COALESCE(json_extract(runs.workflow_definition, '$.name'), runs.workflow_id)
                  FROM runs, json_each(runs.nested_definitions) AS entry
@@ -1104,6 +1122,16 @@ impl SqliteDb {
                 "A run of '{name}' still needs this workflow. Let it finish or cancel it before deleting."
             )));
         }
+        Ok(())
+    }
+
+    pub fn delete_workflow(&self, id: &str) -> DbResult<bool> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let tx = conn.transaction()?;
+        Self::may_delete_workflow_in(&tx, id)?;
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Workflow(id), Utc::now())?;
         let changed = tx.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
         if changed > 0 {
@@ -2070,6 +2098,14 @@ impl SqliteDb {
         expected_pause_id: i64,
         limit: Option<f64>,
     ) -> DbResult<bool> {
+        let pause = self.get_run(run_id)?.and_then(|r| r.execution.spend_pause);
+        let raised = match pause.filter(|pause| pause.id == expected_pause_id) {
+            Some(pause) => {
+                let more = limit.map(|limit| (limit - pause.reported_usd).max(0.0));
+                crate::nested::raised_above(self, run_id, crate::nested::More::Usd(more))?
+            }
+            None => return Ok(false),
+        };
         let mut conn = self
             .conn
             .lock()
@@ -2104,6 +2140,7 @@ impl SqliteDb {
             "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1,owner=?3,cancel_requested=0 WHERE id=?2",
             params![serde_json::to_string(&execution)?, run_id, self.owner()],
         )?;
+        crate::nested::raise(&tx, &raised)?;
         let now = Utc::now().to_rfc3339();
         tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at) VALUES (?1,'__spend_guard','guardContinued',?2,?2)",params![run_id,now])?;
         tx.commit()?;
@@ -2156,6 +2193,14 @@ impl SqliteDb {
         expected_pause_id: i64,
         extension: Option<u32>,
     ) -> DbResult<bool> {
+        let pause = self.get_run(run_id)?.and_then(|r| r.execution.usage_pause);
+        let raised = match pause.filter(|pause| pause.id == expected_pause_id) {
+            Some(pause) => {
+                let more = extension.map(|next| next.saturating_sub(pause.consumed_attempts));
+                crate::nested::raised_above(self, run_id, crate::nested::More::Attempts(more))?
+            }
+            None => return Ok(false),
+        };
         let mut conn = self
             .conn
             .lock()
@@ -2206,6 +2251,7 @@ impl SqliteDb {
             "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1,owner=?3,cancel_requested=0 WHERE id=?2",
             params![serde_json::to_string(&execution)?, run_id, self.owner()],
         )?;
+        crate::nested::raise(&tx, &raised)?;
         let now = Utc::now().to_rfc3339();
         tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at) VALUES (?1,'__usage_guard','guardContinued',?2,?2)",params![run_id,now])?;
         tx.commit()?;
@@ -2272,6 +2318,16 @@ impl SqliteDb {
             )));
         }
         let tx = conn.transaction()?;
+        let needed: bool = tx.query_row(
+            &format!("SELECT ?1 IN ({RECOVERED_BY_OPEN_RUNS})"),
+            [id],
+            |row| row.get(0),
+        )?;
+        if needed {
+            return Err(DbError::Io(
+                "A run that recovers this one is not finished. Let it finish or cancel it before deleting.".into(),
+            ));
+        }
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Run(id), Utc::now())?;
         tx.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
         let changed = tx.execute("DELETE FROM runs WHERE id = ?1", params![id])?;
@@ -2289,11 +2345,7 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let tx = conn.transaction()?;
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Finished, Utc::now())?;
-        // The runs a step started stay and go with the run of that step.
-        let removed = tx.execute(
-            "DELETE FROM runs WHERE status NOT IN ('running', 'paused') AND parent_run_id IS NULL",
-            [],
-        )?;
+        let removed = tx.execute(&format!("DELETE FROM runs WHERE {}", finished_runs()), [])?;
         tx.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
         let kept: i64 = tx.query_row(
             "SELECT COUNT(*) FROM runs WHERE parent_run_id IS NULL",
@@ -2466,6 +2518,10 @@ impl SqliteDb {
             }
         }
         if !closed.is_empty() {
+            match self.close_waiting_parents(&closed) {
+                Ok(above) => closed.extend(above),
+                Err(e) => eprintln!("[orchevia] could not close the runs above a stopped one: {e}"),
+            }
             if let Err(e) = self.close_orphaned_runs() {
                 eprintln!("[orchevia] could not close the runs below a stopped one: {e}");
             }

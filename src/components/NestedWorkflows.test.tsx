@@ -282,7 +282,7 @@ describe('runs a step started', () => {
     render(<ConfirmHost />);
     await user.click(screen.getByRole('button', { name: `Delete run '${id}'` }));
     expect(await screen.findByText(/folders stay: \/work\/a, \/work\/b/)).toBeVisible();
-    expect(read).toHaveBeenCalledExactlyOnceWith(id);
+    expect(read).toHaveBeenCalledExactlyOnceWith(id, undefined);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(remove).not.toHaveBeenCalled();
 
@@ -290,7 +290,7 @@ describe('runs a step started', () => {
     read.mockRejectedValue(new Error('Unknown command'));
     await user.click(screen.getByRole('button', { name: /Clear finished/ }));
     expect(await screen.findByText(/only when Git has everything/)).toBeVisible();
-    expect(read).toHaveBeenLastCalledWith(null);
+    expect(read).toHaveBeenLastCalledWith(null, undefined);
   }, 20_000);
 
   it('Home names the waiting run once, and counts a running one once', async () => {

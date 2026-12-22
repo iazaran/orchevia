@@ -5,7 +5,7 @@ import { heldBy, isNestedRun, nestedProgress, readableOutput } from '../lib/nest
 import { unfinished } from '../lib/dashboard';
 import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
-import { leavingFolders } from '../lib/worktree';
+import { runFoldersLeaving } from '../lib/leaving-folders';
 import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
@@ -1237,17 +1237,8 @@ export function RunsView(): React.JSX.Element {
     return `${String(h)}h ${String(m % 60)}m`;
   };
 
-  // The runs that steps started have folders too, and go with their first run.
-  const leaving = (runId: string | null): Promise<string> =>
-    getBackend()
-      .runWorktreeFolders(runId)
-      .then(leavingFolders)
-      .catch(
-        () => ' If it has a worktree, that goes too only when Git has everything in it.',
-      );
-
   const removeRun = async (runId: string): Promise<void> => {
-    const folders = await leaving(runId);
+    const folders = await runFoldersLeaving(runId);
     await confirmDialog({
       title: 'Delete this run?',
       message: `Its history and node results are removed. The workflow is kept.${folders}`,
@@ -1270,7 +1261,7 @@ export function RunsView(): React.JSX.Element {
   };
 
   const clearFinished = async (): Promise<void> => {
-    const folders = await leaving(null);
+    const folders = await runFoldersLeaving(null);
     const activeStatus = runs.find((r) => r.id === activeRunId)?.status;
     const activeIsKept = activeStatus === 'running' || activeStatus === 'paused';
     await confirmDialog({
@@ -1321,6 +1312,10 @@ export function RunsView(): React.JSX.Element {
           <SpendContinueDialog
             waiting={offline || holdActions}
             key={`${spendDecision.runId}-${String(spendDecision.pause.id)}`}
+            nested={
+              activeRun?.id === spendDecision.runId &&
+              activeRun.execution?.nested !== undefined
+            }
             runId={spendDecision.runId}
             pause={spendDecision.pause}
             onClose={() => setSpendDecision(null)}
@@ -1349,6 +1344,10 @@ export function RunsView(): React.JSX.Element {
           <UsageContinueDialog
             waiting={offline || holdActions}
             key={`${usageDecision.runId}-${String(usageDecision.pause.id)}`}
+            nested={
+              activeRun?.id === usageDecision.runId &&
+              activeRun.execution?.nested !== undefined
+            }
             runId={usageDecision.runId}
             pause={usageDecision.pause}
             onClose={() => setUsageDecision(null)}

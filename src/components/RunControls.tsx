@@ -703,14 +703,21 @@ export function UsageLimitsDialog({
   );
 }
 
+/** A step of another run started this one, and that run counts what it uses. */
+const ABOVE_GETS_MORE =
+  ' The run that started this one may then use as much more too, when it has a limit.';
+
 export function UsageContinueDialog({
   waiting = false,
+  nested = false,
   runId,
   pause,
   onContinued,
   onClose,
 }: {
   waiting?: boolean;
+  /** A step of another run started this one. */
+  nested?: boolean;
   runId: string;
   pause: UsagePause;
   onContinued: () => Promise<void>;
@@ -751,6 +758,7 @@ export function UsageContinueDialog({
           {String(pause.limitAttempts)} attempts dispatched. Partial output is preserved;
           unfinished scope stays unfinished until the required work actually runs. This is
           an Orchevia attempt count, not a subscription balance.
+          {nested && ABOVE_GETS_MORE}
         </p>
         <div className="field">
           <label className="field-label" htmlFor="usage-extension">
@@ -912,12 +920,15 @@ export function RecoveryDialog({
 
 export function SpendContinueDialog({
   waiting = false,
+  nested = false,
   runId,
   pause,
   onContinued,
   onClose,
 }: {
   waiting?: boolean;
+  /** A step of another run started this one. */
+  nested?: boolean;
   runId: string;
   pause: SpendPause;
   onContinued: () => Promise<void>;
@@ -954,6 +965,7 @@ export function SpendContinueDialog({
           CLI-estimated API value: USD {pause.reportedUsd.toFixed(4)}. This is not your
           subscription bill or remaining quota. Estimates may be incomplete and concurrent
           calls can overshoot the threshold.
+          {nested && ABOVE_GETS_MORE}
         </p>
         <div className="field">
           <label className="field-label" htmlFor="replacement-limit">

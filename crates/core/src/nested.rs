@@ -43,6 +43,8 @@ pub const MAX_RUNS: usize = 200;
 /// How often a step looks at a run that something else continues, or for a
 /// workspace folder that is in use.
 const POLL: Duration = Duration::from_millis(250);
+/// Polls between two looks for processes that stopped: five seconds.
+const CHECK_OWNERS_EVERY: u32 = if cfg!(test) { 2 } else { 20 };
 /// The step's result stays below what the engine keeps of any output.
 const MAX_OUTPUT_CHARS: usize = 190_000;
 /// How much of an item its run keeps as a name.
@@ -581,6 +583,35 @@ pub fn result_text(workflow: &Workflow, rows: &[StoredNodeResult]) -> String {
         .unwrap_or_default()
 }
 
+/// The result that a strict PASS or FAIL condition reads: what the last step
+/// before an End printed, also when that is nothing. An earlier reply is not
+/// the answer of a run whose last step gave none.
+fn strict_result(workflow: &Workflow, rows: &[StoredNodeResult]) -> String {
+    let finals = final_steps(workflow);
+    if finals.is_empty() {
+        return result_text(workflow, rows);
+    }
+    let last = rows
+        .iter()
+        .rfind(|row| row.status == "succeeded" && finals.contains(row.node_id.as_str()));
+    last.map(|row| row.stdout.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// What a run that succeeded gives to the step that started it.
+fn result_of(db: &SqliteDb, workflow: &Workflow, run: &StoredRun) -> DbResult<String> {
+    let rows = db.list_node_results(&run.id)?;
+    let strict = match &run.execution.nested {
+        Some(origin) => decides(db, origin)?,
+        None => false,
+    };
+    Ok(if strict {
+        strict_result(workflow, &rows)
+    } else {
+        result_text(workflow, &rows)
+    })
+}
+
 /// Why a run failed, from its last failed step.
 fn failure_text(rows: &[StoredNodeResult]) -> Option<String> {
     let error = |row: &StoredNodeResult| row.error.clone().filter(|e| !e.trim().is_empty());
@@ -667,11 +698,17 @@ pub(crate) struct Tick {
     /// Spent and used by the runs below: they count for this run too.
     pub spent_usd: f64,
     pub attempts: u32,
+    /// Steps in the middle of a visit, also between two items: no other step
+    /// that runs workflows starts before they are done.
+    pub open: HashSet<String>,
     /// Steps with a run that has not ended for them yet: going on with one
     /// starts nothing new, so no limit holds it back.
     pub collecting: HashSet<String>,
     /// Steps whose run waits for the person.
     pub held: HashSet<String>,
+    /// The limits as they are now: a person who lets a run below go on past
+    /// its limit also raises these ([`raised_above`]).
+    pub limits: Option<ResolvedLimits>,
 }
 
 impl Tick {
@@ -686,9 +723,11 @@ impl Tick {
             return Ok(tick);
         }
         for (node, _) in steps(workflow) {
-            let progress = open_row(rows, &node.id).and_then(progress_of);
-            let Some(child) = progress.and_then(|p| p.active().and_then(|i| i.run_id.clone()))
-            else {
+            let Some(progress) = open_row(rows, &node.id).and_then(progress_of) else {
+                continue;
+            };
+            tick.open.insert(node.id.clone());
+            let Some(child) = progress.active().and_then(|item| item.run_id.clone()) else {
                 continue;
             };
             tick.collecting.insert(node.id.clone());
@@ -699,6 +738,12 @@ impl Tick {
         let conn = db.connection()?;
         tick.spent_usd = spent_below(&conn, run_id)?;
         tick.attempts = attempts_below(&conn, run_id)?;
+        let limits: Option<String> = conn.query_row(
+            "SELECT json_extract(execution_json, '$.resolvedLimits') FROM runs WHERE id = ?1",
+            [run_id],
+            |row| row.get(0),
+        )?;
+        tick.limits = limits.map(|json| serde_json::from_str(&json)).transpose()?;
         Ok(tick)
     }
 }
@@ -737,6 +782,102 @@ fn smaller<T: PartialOrd + Copy>(own: Option<T>, left: Option<T>) -> Option<T> {
     }
 }
 
+/// AI attempts and USD that count for a run: its own and those below it.
+fn used(db: &SqliteDb, run: &StoredRun) -> DbResult<(u32, f64)> {
+    let workflow = db.get_run_workflow(&run.id)?;
+    let rows = db.list_node_results(&run.id)?;
+    let (attempts, spent) = {
+        let conn = db.connection()?;
+        (
+            attempts_below(&conn, &run.id)?,
+            spent_below(&conn, &run.id)?,
+        )
+    };
+    Ok(workflow.map_or((attempts, spent), |workflow| {
+        (
+            attempts + run_controls::count_agent_attempts(&workflow, &rows),
+            spent + run_controls::reported_spend(&workflow, &rows, false).reported_usd,
+        )
+    }))
+}
+
+/// What a person gives a run that waits at a limit: how much more it may use,
+/// or `None` for no limit any more.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum More {
+    Attempts(Option<u32>),
+    Usd(Option<f64>),
+}
+
+/// The runs above a run count what it uses. Those with too little left for
+/// `more` get as much with it, as the person was told; the list says what to
+/// write. A run without a limit cannot be below one that has one.
+pub(crate) fn raised_above(
+    db: &SqliteDb,
+    run_id: &str,
+    more: More,
+) -> DbResult<Vec<(String, &'static str, serde_json::Value)>> {
+    let mut raised = Vec::new();
+    let mut origin = db.get_run(run_id)?.and_then(|run| run.execution.nested);
+    while let Some(from) = origin {
+        let Some(run) = db.get_run(&from.parent_run_id)? else {
+            break;
+        };
+        let limits = &run.execution.resolved_limits;
+        let limited = match more {
+            More::Attempts(_) => limits.max_agent_attempts.is_some(),
+            More::Usd(_) => limits.spend_limit_usd.is_some(),
+        };
+        if limited {
+            let (attempts, spent) = used(db, &run)?;
+            match more {
+                More::Attempts(Some(more)) => {
+                    let needed =
+                        (attempts.saturating_add(more)).min(run_controls::MAX_ATTEMPTS_LIMIT);
+                    if limits
+                        .max_agent_attempts
+                        .is_some_and(|limit| limit < needed)
+                    {
+                        raised.push((run.id, "maxAgentAttempts", serde_json::json!(needed)));
+                    }
+                }
+                More::Usd(Some(more)) => {
+                    if limits
+                        .spend_limit_usd
+                        .is_some_and(|limit| limit < spent + more)
+                    {
+                        raised.push((run.id, "spendLimitUsd", serde_json::json!(spent + more)));
+                    }
+                }
+                More::Attempts(None) | More::Usd(None) => {
+                    return Err(crate::db::DbError::Io(LIMITED_ABOVE.into()));
+                }
+            }
+        }
+        origin = run.execution.nested;
+    }
+    Ok(raised)
+}
+
+/// Same text as in `src/lib/mock-nested.ts`.
+pub(crate) const LIMITED_ABOVE: &str =
+    "The run that started this one has a limit, so this one needs a number too.";
+
+pub(crate) fn raise(
+    conn: &Connection,
+    raised: &[(String, &'static str, serde_json::Value)],
+) -> rusqlite::Result<()> {
+    for (id, limit, value) in raised {
+        conn.execute(
+            "UPDATE runs SET execution_json = json_set(execution_json,
+               '$.resolvedLimits.' || ?2, json(?3), '$.options.' || ?2, json(?3))
+             WHERE id = ?1",
+            params![id, limit, value.to_string()],
+        )?;
+    }
+    Ok(())
+}
+
 /// The limits of a run started by `parent`: its own saved ones, and never more
 /// than the parent has left. Both limits count what already ran below.
 fn child_limits(db: &SqliteDb, parent: &StoredRun, target: &Workflow) -> DbResult<ResolvedLimits> {
@@ -745,21 +886,7 @@ fn child_limits(db: &SqliteDb, parent: &StoredRun, target: &Workflow) -> DbResul
     if parent.execution.options.dry_run {
         return Ok(own);
     }
-    let workflow = db.get_run_workflow(&parent.id)?;
-    let rows = db.list_node_results(&parent.id)?;
-    let (spent, used) = {
-        let conn = db.connection()?;
-        (
-            spent_below(&conn, &parent.id)?,
-            attempts_below(&conn, &parent.id)?,
-        )
-    };
-    let (spent, used) = workflow.map_or((spent, used), |workflow| {
-        (
-            spent + run_controls::reported_spend(&workflow, &rows, false).reported_usd,
-            used + run_controls::count_agent_attempts(&workflow, &rows),
-        )
-    });
+    let (used, spent) = used(db, parent)?;
     let attempts_left = limits.max_agent_attempts.map(|n| n.saturating_sub(used));
     let usd_left = limits.spend_limit_usd.map(|usd| (usd - spent).max(0.0));
     Ok(ResolvedLimits {
@@ -897,11 +1024,46 @@ impl SqliteDb {
             .transpose()
     }
 
+    /// All workflows that a first run kept for the steps below it.
+    fn nested_definitions(&self, first: &str) -> DbResult<Tree> {
+        let kept: Option<String> = self
+            .connection()?
+            .query_row(
+                "SELECT nested_definitions FROM runs WHERE id = ?1",
+                [first],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(kept.map_or(Ok(Tree::new()), |json| serde_json::from_str(&json))?)
+    }
+
     /// Every run that this one started, and those that they started.
     pub(crate) fn runs_below(&self, run_id: &str) -> DbResult<HashSet<String>> {
         let conn = self.connection()?;
         let mut stmt = conn.prepare(&format!("{BELOW} SELECT id FROM below"))?;
         let ids = stmt.query_map([run_id], |row| row.get(0))?;
+        Ok(ids.collect::<Result<_, _>>()?)
+    }
+
+    /// The runs that leave the history together.
+    pub(crate) fn runs_leaving(
+        &self,
+        leaving: crate::budget::Leaving<'_>,
+    ) -> DbResult<HashSet<String>> {
+        use crate::budget::Leaving;
+        let (first, id) = match leaving {
+            Leaving::Run(id) => ("id = ?1".to_string(), id),
+            Leaving::Workflow(id) => ("workflow_id = ?1".to_string(), id),
+            Leaving::Finished => (format!("{} AND ?1 = ''", crate::db::finished_runs()), ""),
+        };
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(&format!(
+            "WITH RECURSIVE gone(id) AS (SELECT id FROM runs WHERE {first}
+               UNION SELECT r.id FROM runs r JOIN gone ON r.parent_run_id = gone.id)
+             SELECT id FROM gone"
+        ))?;
+        let ids = stmt.query_map([id], |row| row.get(0))?;
         Ok(ids.collect::<Result<_, _>>()?)
     }
 
@@ -1005,6 +1167,39 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// After a process stopped: a run that waited for one of the runs it did
+    /// ends with it. It must not take the stop for a failed item and go on by
+    /// itself with the next one; the person recovers it and continues there.
+    pub(crate) fn close_waiting_parents(&self, stopped: &[String]) -> DbResult<Vec<String>> {
+        let mut closed = Vec::new();
+        for id in stopped {
+            let mut origin = self.get_run(id)?.and_then(|run| run.execution.nested);
+            while let Some(from) = origin {
+                let id = from.parent_run_id;
+                let Some(run) = self.get_run(&id)? else {
+                    break;
+                };
+                if run.status == RunStatus::Paused {
+                    self.close_waiting(
+                        &id,
+                        "Orchevia closed while a run that this one started was in progress.",
+                    )?;
+                    closed.push(id);
+                }
+                origin = run.execution.nested;
+            }
+        }
+        Ok(closed)
+    }
+
+    /// End a run that waits for the person.
+    fn close_waiting(&self, id: &str, why: &str) -> DbResult<()> {
+        self.close_nested_rows(id)?;
+        self.cancel_paused_run(id)?;
+        self.record_node_result(NewNodeResult::simple(id, "run", "failed", None, Some(why)))?;
+        self.finish_run(id, RunStatus::Failed)
+    }
+
     /// After a process stopped: runs that wait for the person, but whose first
     /// run was interrupted, have nothing left to go on with. They end like that run,
     /// so its recovery continues them where they stopped.
@@ -1023,16 +1218,10 @@ impl SqliteDb {
                 return Ok(());
             }
             for id in orphans {
-                self.close_nested_rows(&id)?;
-                self.cancel_paused_run(&id)?;
-                self.record_node_result(NewNodeResult::simple(
+                self.close_waiting(
                     &id,
-                    "run",
-                    "failed",
-                    None,
-                    Some("Orchevia closed while the run that started this one was in progress."),
-                ))?;
-                self.finish_run(&id, RunStatus::Failed)?;
+                    "Orchevia closed while the run that started this one was in progress.",
+                )?;
             }
         }
     }
@@ -1194,6 +1383,15 @@ fn begin(db: &SqliteDb, step: &Step<'_>) -> Result<Result<Open, String>, EngineE
                 )));
             }
             match list_items(&text) {
+                Ok(items) if items.is_empty() => {
+                    // A step that did not run made no list, not an empty one.
+                    if let Some(step) = skipped_source(db, step, template)? {
+                        return Ok(Err(format!(
+                            "There is no list: '{step}' was skipped in this run."
+                        )));
+                    }
+                    Some(items)
+                }
                 Ok(items) => Some(items),
                 Err(message) => return Ok(Err(message)),
             }
@@ -1208,6 +1406,32 @@ fn begin(db: &SqliteDb, step: &Step<'_>) -> Result<Result<Open, String>, EngineE
     };
     let row = db.start_nested_row(step.run_id, &step.node.id, &progress)?;
     Ok(Ok(Open { row, progress }))
+}
+
+/// A step that the list comes from and that was skipped in this run.
+fn skipped_source(
+    db: &SqliteDb,
+    step: &Step<'_>,
+    template: &str,
+) -> Result<Option<String>, EngineError> {
+    let skipped = crate::prompt::referenced_variables(template)
+        .into_iter()
+        .filter_map(|name| {
+            let id = name.strip_prefix("node.")?;
+            Some(id.strip_suffix(".output").unwrap_or(id).to_string())
+        })
+        .find(|id| {
+            let status = step.vars.get(&format!("node.{id}.status"));
+            status.is_some_and(|status| status == "skipped")
+        });
+    let Some(id) = skipped else {
+        return Ok(None);
+    };
+    let workflow = db.get_run_workflow(step.run_id)?;
+    let label = workflow
+        .and_then(|w| w.nodes.into_iter().find(|node| node.id == id))
+        .and_then(|node| node.label);
+    Ok(Some(label.unwrap_or(id)))
 }
 
 /// Start the run of one item, or say why it cannot. A folder in use by a run
@@ -1269,14 +1493,23 @@ async fn start_item(
     let run_id = format!("{prefix}-step-{}-{index}", open.row.id);
     let run_id = format!("{run_id}-{}", chrono::Utc::now().timestamp_millis());
     let mut stopped = None;
-    if let Some(earlier) = earlier_run(db, step, open, index, &target, &inputs)? {
+    let earlier = match earlier_run(db, step, open, index, &target, &inputs)? {
+        Some(Earlier::Run(run)) => Some(run),
+        Some(Earlier::Deleted) => {
+            return Ok(Started::Failed(
+                "This item succeeded before, but its run was deleted, so its result is gone. Start a new run to do it again.".into(),
+            ));
+        }
+        None => None,
+    };
+    if let Some(earlier) = earlier {
         match earlier.status {
             RunStatus::Succeeded => {
-                let rows = db.list_node_results(&earlier.id)?;
+                let output = result_of(db, &target, &earlier)?;
                 return Ok(Started::Kept(ItemResult {
                     run_id: Some(earlier.id),
                     status: "succeeded".into(),
-                    output: result_text(&target, &rows),
+                    output,
                     error: None,
                     reused: true,
                 }));
@@ -1314,9 +1547,15 @@ async fn start_item(
         ..RunOptions::default()
     };
     let limits = child_limits(db, &parent, &target)?;
+    let mut waited = 0;
     loop {
         if flag.load(Ordering::SeqCst) {
             return Ok(Started::Cancelled);
+        }
+        if !dry_run {
+            if let Err(error) = still_approved(db, step.run_id)? {
+                return Ok(Started::Failed(error));
+            }
         }
         let from = (origin.clone(), limits.clone());
         let started = match &stopped {
@@ -1342,8 +1581,35 @@ async fn start_item(
             }
             Err(error) => return Ok(Started::Failed(error.to_string())),
         }
+        // A run in a terminal may have stopped without a word. Its folder
+        // would stay in use for ever.
+        waited += 1;
+        if waited % CHECK_OWNERS_EVERY == 0 {
+            crate::ownership::close_stopped_runs(db);
+        }
         tokio::time::sleep(POLL).await;
     }
+}
+
+/// An automation was approved with what the workflows below it could do. An AI
+/// agent may have got more rights since the run started, while it waited.
+fn still_approved(db: &SqliteDb, run_id: &str) -> Result<Result<(), String>, EngineError> {
+    let first = db.first_run(run_id)?;
+    let Some(run) = db.get_run(&first)? else {
+        return Ok(Ok(()));
+    };
+    let below = db.nested_definitions(&first)?;
+    Ok(crate::scheduler::check_nested_approval(
+        db,
+        &run.inputs,
+        &below,
+    ))
+}
+
+enum Earlier {
+    Run(Box<StoredRun>),
+    /// It succeeded, and somebody deleted it since.
+    Deleted,
 }
 
 /// In a run that recovers a failed one: the run this item had there, when the
@@ -1355,25 +1621,23 @@ fn earlier_run(
     index: usize,
     target: &Workflow,
     inputs: &HashMap<String, String>,
-) -> Result<Option<StoredRun>, EngineError> {
+) -> Result<Option<Earlier>, EngineError> {
     let Some(source) = step.execution.recovered_from.as_deref() else {
         return Ok(None);
     };
-    // Only the first visit continues the failed run; a loop starts afresh.
-    let rows = db.list_node_results(step.run_id)?;
-    if rows
-        .iter()
-        .any(|row| row.node_id == step.node.id && row.id < open.row.id)
-    {
+    // Only the visit that the failed run ended in is continued. One before it
+    // that runs again starts afresh, and so does one after it.
+    let visits = |rows: &[StoredNodeResult]| -> Vec<StoredNodeResult> {
+        let of_step = rows.iter().filter(|row| row.node_id == step.node.id);
+        of_step.cloned().collect()
+    };
+    let mut before = visits(&db.list_node_results(source)?);
+    let now = visits(&db.list_node_results(step.run_id)?);
+    let visit = now.iter().filter(|row| row.id < open.row.id).count();
+    if before.len() != visit + 1 {
         return Ok(None);
     }
-    let before = db.list_node_results(source)?;
-    let Some(earlier) = before
-        .iter()
-        .rev()
-        .find(|row| row.node_id == step.node.id)
-        .and_then(progress_of)
-    else {
+    let Some(earlier) = before.pop().as_ref().and_then(progress_of) else {
         return Ok(None);
     };
     let item = |progress: &Progress| {
@@ -1383,15 +1647,19 @@ fn earlier_run(
     if earlier.workflow_id != target.id || item(&earlier) != item(&open.progress) {
         return Ok(None);
     }
-    let Some(run_id) = earlier.results.get(index).and_then(|r| r.run_id.clone()) else {
+    let Some(result) = earlier.results.get(index) else {
+        return Ok(None);
+    };
+    let Some(run_id) = result.run_id.clone() else {
         return Ok(None);
     };
     let Some(run) = db.get_run(&run_id)? else {
-        return Ok(None);
+        // Doing it again could publish something twice.
+        return Ok((result.status == "succeeded").then_some(Earlier::Deleted));
     };
     let (values, _) =
         Engine::resolve_run_inputs(target.inputs.iter(), inputs, step.execution.options.dry_run);
-    Ok((run.inputs == values).then_some(run))
+    Ok((run.inputs == values).then(|| Earlier::Run(Box::new(run))))
 }
 
 /// Wait until a run ended or waits for the person, and read how it went.
@@ -1423,10 +1691,12 @@ async fn follow(
                 return Ok(result);
             }
             Some(RunStatus::Succeeded) => {
-                let workflow = db.get_run_workflow(run_id)?;
-                let rows = db.list_node_results(run_id)?;
                 result.status = "succeeded".into();
-                result.output = workflow.map_or(String::new(), |w| result_text(&w, &rows));
+                if let (Some(workflow), Some(run)) =
+                    (db.get_run_workflow(run_id)?, db.get_run(run_id)?)
+                {
+                    result.output = result_of(db, &workflow, &run)?;
+                }
                 return Ok(result);
             }
             Some(RunStatus::Cancelled) => {

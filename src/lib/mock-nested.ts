@@ -57,6 +57,26 @@ export function resultText(
   return reportResult(workflow, succeeded)?.stdout.trim() ?? '';
 }
 
+/**
+ * The result that a strict PASS or FAIL condition reads: what the last step
+ * before an End printed, also when that is nothing (`strict_result`).
+ */
+export function strictResult(
+  workflow: Workflow,
+  rows: readonly StoredNodeResult[],
+): string {
+  const finals = finalStepIds(workflow);
+  if (finals.size === 0) return resultText(workflow, rows);
+  const last = rows
+    .filter((row) => row.status === 'succeeded' && finals.has(row.nodeId))
+    .at(-1);
+  return last?.stdout.trim() ?? '';
+}
+
+/** Same text as in `nested.rs`. */
+export const LIMITED_ABOVE =
+  'The run that started this one has a limit, so this one needs a number too.';
+
 /** The step's result once its items ended, or it stopped at one. */
 export function nestedOutcome(progress: NestedProgress): {
   status: 'succeeded' | 'failed';
