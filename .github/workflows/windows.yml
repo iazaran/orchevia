@@ -46,9 +46,6 @@ jobs:
     name: Windows app (compile · tests · installer · launch)
     runs-on: windows-latest
     timeout-minutes: 60
-    env:
-      # The installer is what a release would hold, so that people can try it.
-      ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
     steps:
       - uses: actions/checkout@v7
         with:
@@ -73,6 +70,9 @@ jobs:
       - name: Build the installer
         id: package
         if: '!cancelled()'
+        env:
+          # What a release would hold, so that people can try it.
+          ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
         run: pnpm tauri build --ci --bundles nsis -- --locked
       - name: Install, start, use and uninstall it
         if: "!cancelled() && steps.package.outcome == 'success'"

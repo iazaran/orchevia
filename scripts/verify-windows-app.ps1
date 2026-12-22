@@ -31,8 +31,8 @@ function Wait-Until([string] $What, [int] $Seconds, [scriptblock] $Check) {
   throw "Not within $Seconds seconds: $What"
 }
 function Get-App { Get-Process -Name orchevia -ErrorAction SilentlyContinue }
-function Assert([bool] $True, [string] $What) {
-  if (-not $True) { throw "Wrong: $What" }
+function Assert([bool] $Holds, [string] $What) {
+  if (-not $Holds) { throw "Wrong: $What" }
   Write-Host "ok - $What"
 }
 
