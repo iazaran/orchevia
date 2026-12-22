@@ -16,12 +16,17 @@ All notable changes are recorded here, following
   result when it ends.
 - Three templates under **Getting started**: **Explain a Project**, **What Changed
   in a Project** and **Check This Computer**.
+- An install script for Debian and Ubuntu that you can read before you run it. It
+  adds the signed package repository and installs Orchevia, so `sudo apt upgrade`
+  updates it with your other packages.
 
 ### Changed
 
 - The setup questions no longer come first. Answer them when you want, from the
   first screen, **Get set up** on Home or **Settings → General → Run setup
   again**. If you already went through setup, nothing changes for you.
+- The README and the first-run guide show the simplest way to install on each system
+  first, and what to do when macOS blocks the first start.
 
 ## [1.1.0] - 2026-12-22
 

@@ -5,10 +5,29 @@ and for everyday work: a YouTube script, a trip plan, a weekly briefing, custome
 replies. A ready sample shows you a first result; you choose when to run and where
 a human decision belongs.
 
+## Install the app
+
+Choose the file for your computer. Each link is the latest release.
+
+- **Debian, Ubuntu and systems based on them:** download
+  [the .deb file](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.deb), open a terminal in that folder and run
+  `sudo apt install ./Orchevia-linux-x86_64.deb`. To get updates through `apt`, use
+  the [install script](../README.md#debian-and-ubuntu) instead.
+- **Mac:** download the file for
+  [Apple silicon (M1 or newer)](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-arm64.dmg) or
+  [Intel](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-x86_64.dmg), open it and drag Orchevia to Applications. If
+  macOS blocks the first start, see
+  [First start on a Mac](../README.md#first-start-on-a-mac).
+- **Other Linux:** download
+  [the AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage), run
+  `chmod +x Orchevia-linux-x86_64.AppImage` and open it.
+
+The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubuntu
+24.04, and older systems may not run them.
+
 ## See a first result
 
-Install the desktop app using the [README downloads](../README.md#download). The
-first screen offers one ready sample. **What will run** names the workflow, the
+The first screen offers one ready sample. **What will run** names the workflow, the
 tool, the folder and what it may do. Nothing runs before you choose the button.
 
 | What Orchevia finds                              | What the sample does                                                                                   |

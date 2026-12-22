@@ -20,3 +20,9 @@ Checks by hand. Use a separate home folder, never your own data.
   window and in dark mode.
 - Open a home folder that already finished setup with 1.1.0: no new screen, and Home
   looks the same.
+- After the Pages deployment, on a fresh Debian 13 and a fresh Ubuntu 24.04 system:
+  run the three install script commands from the README, start Orchevia, run the
+  script again, then remove everything with the commands at the top of the script.
+- On both systems, install the downloaded `.deb` with the README command first and run
+  the script afterwards: apt keeps one `orchevia` package.
+- On Fedora or another system without apt, the script stops and changes nothing.

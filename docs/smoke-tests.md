@@ -58,8 +58,8 @@ Claude Code and Codex. On macOS, check both the arm64 and the Intel DMG (Intel o
 Intel Mac, or under Rosetta).
 
 **Install and first launch.** Install the release file as the README describes
-(`.deb` via `apt` or the file, AppImage made executable, DMG dragged to
-Applications). Orchevia opens the first screen on Home. **Settings → Tools & folders** lists
+(`.deb` via the file, and via the install script on a fresh Debian or Ubuntu system;
+AppImage made executable; DMG dragged to Applications). Orchevia opens the first screen on Home. **Settings → Tools & folders** lists
 Git and the GitHub CLI. **Settings → AI agents** lists the installed AI CLIs.
 
 **First result.** In a fresh profile, follow
