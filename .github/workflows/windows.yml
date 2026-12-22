@@ -1,0 +1,43 @@
+# The Windows preview. It reports on its own: it is not part of the required
+# "CI result" and never holds up a Linux or macOS release.
+name: Windows
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [feat/windows-support]
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'src-tauri/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/verify-windows-app.ps1'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Windows core (clippy · tests)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          shared-key: windows-core
+      - run: cargo clippy -p orchevia-core --locked --all-targets -- -D warnings
+      - if: '!cancelled()'
+        run: cargo test -p orchevia-core --locked --no-fail-fast
