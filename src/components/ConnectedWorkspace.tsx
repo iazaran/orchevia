@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { pairedBrowser, getBackend, type PairedBrowser } from '../lib/backend';
+import { accessLabel, type AccessLevel } from '../lib/access';
 import type {
   Automatic,
   StartChoice,
@@ -11,9 +12,11 @@ import type {
   WorkspaceAction,
   WorkspaceView,
 } from '../lib/connected';
+import { waitingBrowsers } from '../lib/connected';
 import { errorMessage } from '../lib/errors';
 import { formatTime } from '../lib/time';
 import { useAppStore } from '../store';
+import { BrowserList, LevelChoice } from './BrowserList';
 import { confirmDialog } from './ConfirmDialog';
 import { CopyButton } from './CopyButton';
 import { Icon } from './Icon';
@@ -67,6 +70,7 @@ function showConnection(view: WorkspaceView): void {
               ? { legacyDevice: deviceId }
               : {}),
             applied: applied ?? 0,
+            waiting: waitingBrowsers(view).length,
             online: deviceId
               ? view.workspace.drafts
                   .filter(
@@ -298,14 +302,24 @@ function LocalShortcut({ home = false }: { home?: boolean }): React.JSX.Element 
     };
   }, [home, settings]);
   if (!summary) return null;
-  const { status, account, lastSync, connected, legacyDevice } = summary;
+  const { account, lastSync, legacyDevice } = summary;
+  const waiting = summary.waiting ?? 0;
+  const connected = summary.connected && waiting === 0;
+  const status =
+    waiting === 0
+      ? summary.status
+      : waiting === 1
+        ? 'A browser asks for access'
+        : `${String(waiting)} browsers ask for access`;
   const manage = (): void => {
     const store = useAppStore.getState();
     store.setPendingSettingsSection('settings-connected');
     store.setView('settings');
   };
   const title = account ? status + ' · ' + account : status;
-  const icon = <Icon name={connected ? 'checkCircle' : 'users'} />;
+  const icon = (
+    <Icon name={waiting > 0 ? 'alert' : connected ? 'checkCircle' : 'users'} />
+  );
   if (!home)
     return (
       <button
@@ -402,7 +416,13 @@ function LocalShortcut({ home = false }: { home?: boolean }): React.JSX.Element 
         </Modal>
       )}
       <button className="btn" onClick={manage}>
-        {account ? 'Manage sync' : pairing ? 'Continue pairing' : 'Sign in & sync'}
+        {waiting > 0
+          ? 'Review'
+          : account
+            ? 'Manage sync'
+            : pairing
+              ? 'Continue pairing'
+              : 'Sign in & sync'}
       </button>
       {!account && (
         <details>
@@ -717,6 +737,7 @@ function LocalWorkspace(): React.JSX.Element {
   const [starts, setStarts] = useState<StartChoice[]>([]);
   const [shareReports, setShareReports] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [level, setLevel] = useState<AccessLevel>('full');
   const [view, setView] = useState<WorkspaceView | null>(null);
   const [checkedAt, setCheckedAt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -985,14 +1006,16 @@ function LocalWorkspace(): React.JSX.Element {
   const fullAccess = data?.accountAccess ?? data?.workspaceAccess;
   const grant = data?.accountAccess;
   const fullWarning =
-    'Anyone who can sign in to ' +
+    'The paired browser gets “' +
+    accessLabel(level) +
+    '” now. Every other browser that signs in to ' +
     (data?.account ?? 'your account') +
-    ' (including by email), or who controls the workspace service, can run commands with your permissions even when you are away. They can read and change private workflows, history, files, settings and automations. Offline edits can apply later. Revoking a browser cannot stop someone who can sign in again from a new one.';
+    ' waits until you compare its code here and choose what it may do. A browser with full control can run commands with your permissions even when you are away, and read and change private workflows, history, files, settings and automations. The workspace service delivers the page in your browser, so allow this only if you trust it.';
   const allowFull = async (): Promise<void> => {
     if (
       !data?.browserId ||
       !(await confirmDialog({
-        title: fullAccess ? 'Include signed-in browsers?' : 'Allow full workspace?',
+        title: fullAccess ? 'Include other browsers?' : 'Allow full workspace?',
         message: fullAccess
           ? 'This replaces the original browser grant and discards its queued edits. Sync any pending changes first. ' +
             fullWarning
@@ -1008,6 +1031,7 @@ function LocalWorkspace(): React.JSX.Element {
       browser: data.browserId,
       full: true,
       enabled: true,
+      level,
     });
   };
   const changeAccess = async (action: WorkspaceAction): Promise<void> => {
@@ -1389,8 +1413,8 @@ function LocalWorkspace(): React.JSX.Element {
                           <p className="field-hint">
                             {full
                               ? enabled
-                                ? 'Browsers with access can run and cancel workflows, handle approvals and manage schedules. Revoking keeps any valid limited permissions.'
-                                : 'Use this entire workspace from browsers signed in to your account. Only enable this if you trust the service and your sign-in methods.'
+                                ? 'Approved browsers use this workspace as far as you allow each of them. Revoking keeps any valid limited permissions.'
+                                : 'Use this workspace from your phone or another computer. You approve each browser and choose what it may do.'
                               : 'Let the browser enter inputs and override limits for workflows you allow under Remote controls.'}
                           </p>
                           {full && !view.accountBrowsers && view.connected && (
@@ -1462,12 +1486,20 @@ function LocalWorkspace(): React.JSX.Element {
                     );
                   })}
                 </div>
+                {!grant && !!view.accountBrowsers && !!view.controlsAvailable && (
+                  <LevelChoice
+                    name="paired-level"
+                    label="With Full workspace, the paired browser may"
+                    value={level}
+                    disabled={busy}
+                    onChange={setLevel}
+                  />
+                )}
                 {fullAccess && !grant && (
                   <div className="settings-row">
                     <p>
-                      Only the originally paired browser has Full workspace. To include
-                      other signed-in browsers, save pending changes before replacing this
-                      grant.
+                      Only the originally paired browser has Full workspace. To let others
+                      ask for access, save pending changes before replacing this grant.
                     </p>
                     <button
                       className="btn"
@@ -1479,101 +1511,17 @@ function LocalWorkspace(): React.JSX.Element {
                       }
                       onClick={() => void allowFull()}
                     >
-                      Include signed-in browsers
+                      Include other browsers
                     </button>
                   </div>
                 )}
                 {grant && view.members && (
-                  <>
-                    <div
-                      className="settings-row access-row"
-                      data-enabled={view.members.accepting}
-                    >
-                      <div>
-                        <b>
-                          New browsers · {view.members.accepting ? 'Allowed' : 'Paused'}
-                        </b>
-                        <p className="field-hint">
-                          Pausing only blocks new connections. After you resume, new
-                          browsers must sign in again.
-                        </p>
-                      </div>
-                      <button
-                        className="btn"
-                        disabled={busy}
-                        onClick={() =>
-                          void changeAccess({
-                            type: 'acceptBrowsers',
-                            grant,
-                            enabled: !view.members?.accepting,
-                          })
-                        }
-                      >
-                        {view.members.accepting
-                          ? 'Pause new browsers'
-                          : 'Allow new browsers'}
-                      </button>
-                    </div>
-                    <div className="browser-list">
-                      <strong>
-                        Authorized browsers ({view.members.browsers.length})
-                      </strong>
-                      {view.members.browsers.length > 0 && (
-                        <p className="field-hint">
-                          Match the ID shown in Account &amp; sync on each device.
-                        </p>
-                      )}
-                      {view.members.browsers.map((b) => (
-                        <div className="settings-row access-row" key={b.id}>
-                          <div>
-                            <b>
-                              {b.paired
-                                ? 'Paired browser'
-                                : b.kind === 'mobile'
-                                  ? 'Mobile'
-                                  : 'Computer'}{' '}
-                              · {b.id.slice(0, 12)}
-                            </b>
-                            <p className="field-hint">
-                              Added {formatTime(new Date(b.created).toISOString())}
-                            </p>
-                          </div>
-                          <button
-                            className="btn btn-ghost danger-hover"
-                            disabled={busy}
-                            onClick={() =>
-                              void confirmDialog({
-                                title: 'Revoke this browser?',
-                                message:
-                                  'Remove Full workspace for ' +
-                                  b.id.slice(0, 12) +
-                                  ' and discard its pending changes. Other browsers and limited permissions stay connected. If your account is at risk, revoke Full workspace everywhere.',
-                                confirmLabel: 'Revoke browser',
-                                danger: true,
-                              }).then((ok) =>
-                                ok
-                                  ? changeAccess({
-                                      type: 'revokeBrowser',
-                                      id: b.id,
-                                      grant,
-                                    })
-                                  : undefined,
-                              )
-                            }
-                          >
-                            Revoke browser
-                          </button>
-                        </div>
-                      ))}
-                      {!view.members.browsers.length && (
-                        <p className="field-hint">
-                          {view.members.accepting
-                            ? 'Sign in to Orchevia Web on your phone or another computer to add it here.'
-                            : 'Allow new browsers before signing in on another device.'}
-                        </p>
-                      )}
-                    </div>
-                  </>
+                  <BrowserList
+                    members={view.members}
+                    grant={grant}
+                    busy={busy}
+                    act={changeAccess}
+                  />
                 )}
                 {!fullAccess && (
                   <>

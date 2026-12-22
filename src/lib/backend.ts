@@ -250,6 +250,12 @@ import {
   type ProjectLink,
   type ProjectSave,
 } from './project-files';
+import {
+  accessLabel,
+  levelAllows,
+  type AccessLevel,
+  type BrowserActivity,
+} from './access';
 import type { AlertAddress, AlertChannel } from './alerts';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
@@ -514,6 +520,8 @@ export interface Backend {
   desktopInfo(): Promise<DesktopInfo>;
   /** Services outside the app that get approvals and failures. */
   listAlertChannels(): Promise<AlertChannel[]>;
+  /** What paired browsers did here, newest first; of one browser or of all. */
+  listBrowserActivity(browser: string | null, limit: number): Promise<BrowserActivity[]>;
   /** Add (empty id) or change one; null keeps its stored address. */
   saveAlertChannel(
     channel: AlertChannel,
@@ -633,8 +641,17 @@ function isTauri(): boolean {
   );
 }
 
+/** Where this browser stands on the paired computer. */
+export interface BrowserAlerts {
+  enabled: boolean;
+  /** Why the last alert did not arrive. */
+  lastError: string | null;
+}
+
 export interface PairedBrowser {
   email: string;
+  /** What this browser may do. Older computers know only full control. */
+  level?: AccessLevel;
   invoke: (
     cmd: string,
     args: Record<string, unknown>,
@@ -653,6 +670,18 @@ let paired: PairedBrowser | null = null;
 export function pairedBrowser(): PairedBrowser | null {
   return paired;
 }
+/** What this window may do. The desktop app itself may do everything. */
+export function accessLevel(): AccessLevel {
+  return paired?.level ?? 'full';
+}
+/** Whether to offer changes to workflows, agents, automations and settings. */
+export function mayEdit(): boolean {
+  return accessLevel() === 'full';
+}
+/** Whether to offer starting, cancelling and approving runs. */
+export function mayRun(): boolean {
+  return accessLevel() !== 'view';
+}
 export function usePairedComputer(browser: PairedBrowser): void {
   paired = browser;
   cached = new TauriBackend();
@@ -665,7 +694,14 @@ class TauriBackend implements Backend {
     return this.invoke('workspace_preview', { workflowId });
   }
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-    if (paired) return (await paired.invoke(cmd, args ?? {})) as T;
+    if (paired) {
+      const level = accessLevel();
+      if (!levelAllows(level, cmd))
+        throw new Error(
+          `This browser is set to “${accessLabel(level)}”, which does not include this. Change it in Connected devices on the computer.`,
+        );
+      return (await paired.invoke(cmd, args ?? {})) as T;
+    }
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<T>(cmd, args);
   }
@@ -1034,6 +1070,9 @@ class TauriBackend implements Backend {
   }
   desktopInfo(): Promise<DesktopInfo> {
     return this.invoke('desktop_info');
+  }
+  listBrowserActivity(browser: string | null, limit: number): Promise<BrowserActivity[]> {
+    return this.invoke('list_browser_activity', { browser, limit });
   }
   listAlertChannels(): Promise<AlertChannel[]> {
     return this.invoke('list_alert_channels');
@@ -4780,6 +4819,14 @@ class MockBackend implements Backend {
       installKind: 'unknown',
       inPlaceUpdates: false,
     };
+  }
+
+  // No browser pairs with the preview.
+  async listBrowserActivity(
+    _browser: string | null,
+    _limit: number,
+  ): Promise<BrowserActivity[]> {
+    return [];
   }
 
   // The preview has no credential store and sends nothing.

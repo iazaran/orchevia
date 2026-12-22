@@ -7,6 +7,7 @@ import {
   type StoredWorkflow,
   type Workflow,
 } from './workflow';
+import type { AccessLevel } from './access';
 import { readLocal, writeLocal } from './storage';
 
 export interface SharedGraph {
@@ -61,6 +62,15 @@ export type WorkspaceAction =
   | { type: 'pairBrowser' | 'cancelBrowser' }
   | { type: 'revokeBrowser'; grant: string; id: string }
   | { type: 'acceptBrowsers'; grant: string; enabled: boolean }
+  /** Approve a browser that waits, or change what it may do. */
+  | {
+      type: 'allowBrowser';
+      grant: string;
+      id: string;
+      level: AccessLevel;
+      /** The code on the screen when the person decided. */
+      code: string;
+    }
   | {
       type: 'confirm';
       account: string;
@@ -75,6 +85,8 @@ export type WorkspaceAction =
       browser: string;
       full: boolean;
       enabled: boolean;
+      /** What the paired browser may do; others wait for approval. */
+      level?: AccessLevel;
     }
   | { type: 'startAccess'; device: string; choice: StartChoice; enabled: boolean }
   | { type: 'configure'; automatic: Automatic; expectedDevice?: string }
@@ -114,13 +126,32 @@ export interface SharedLink {
   relinking?: boolean;
   priorVersions?: string[];
 }
+export interface BrowserMember {
+  id: string;
+  kind: string;
+  /** Such as "Safari on iPhone"; missing until the browser said it. */
+  name?: string | null;
+  created: number;
+  /** The one that was compared during pairing. */
+  paired: boolean;
+  /** Null while it waits for approval. */
+  level: AccessLevel | null;
+  /** Shown on both screens while it waits. */
+  code: string | null;
+  /** When it was here last, to within a few minutes. */
+  seen?: number | null;
+}
+/** Browsers that wait for someone at this computer. */
+export function waitingBrowsers(view: WorkspaceView | null): BrowserMember[] {
+  return view?.members?.browsers.filter((browser) => browser.level === null) ?? [];
+}
 export interface WorkspaceView {
   verification?: string | null;
   recoveryKey?: string | null;
   backupUnconfirmed?: boolean;
   members?: {
     accepting: boolean;
-    browsers: { id: string; kind: string; created: number; paired: boolean }[];
+    browsers: BrowserMember[];
   } | null;
   controlUntil?: number | null;
   controlsAvailable?: boolean;
@@ -597,6 +628,15 @@ export class MockWorkspace {
         if (a.type === 'acceptBrowsers') s.members.accepting = a.enabled;
         else s.members.browsers = s.members.browsers.filter((item) => item.id !== a.id);
         break;
+      case 'allowBrowser': {
+        const browser = s.members?.browsers.find((item) => item.id === a.id);
+        if (data.accountAccess !== a.grant)
+          throw new Error('Full workspace access changed.');
+        if (browser?.code !== a.code)
+          throw new Error('This browser is no longer waiting. Check the list again.');
+        browser.level = a.level;
+        break;
+      }
       case 'browserAccess':
         if (
           data.deviceId !== a.device ||

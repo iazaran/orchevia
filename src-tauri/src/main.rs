@@ -344,6 +344,7 @@ fn open_app() {
         .invoke_handler(tauri::generate_handler![
             commands::workspace_action,
             commands::workspace_preview,
+            commands::list_browser_activity,
             commands::encode_workflow_document,
             commands::decode_workflow_document,
             commands::list_project_files,

@@ -89,7 +89,8 @@ export function AlertChannels({
       <p className="field-hint">
         Get the events chosen above on your phone, in Slack or by email. Orchevia sends
         the workflow’s name and what it needs, straight from this computer. Results and
-        prompts are not sent.
+        prompts are not sent. A paired phone needs no service: open Orchevia Web there and
+        turn on alerts in Settings.
       </p>
       {channels !== null && channels.length > 0 && (
         <ul className="alert-channels">
@@ -107,7 +108,9 @@ export function AlertChannels({
               <div className="alert-channel-name">
                 <strong>{channel.name}</strong>
                 <span className="field-hint">
-                  {alertKind(channel.kind).label}
+                  {channel.kind === 'browser'
+                    ? 'Paired phone or browser'
+                    : alertKind(channel.kind).label}
                   {channel.target === '' ? '' : ` · ${channel.target}`}
                 </span>
                 {channel.lastError !== undefined && (
@@ -127,15 +130,17 @@ export function AlertChannels({
                 >
                   {testing === channel.id ? 'Sending…' : 'Test'}
                 </button>
-                <button
-                  className="btn btn-ghost"
-                  aria-label={`Edit ${channel.name}`}
-                  onClick={() => {
-                    setEditing(channel);
-                  }}
-                >
-                  Edit
-                </button>
+                {channel.kind !== 'browser' && (
+                  <button
+                    className="btn btn-ghost"
+                    aria-label={`Edit ${channel.name}`}
+                    onClick={() => {
+                      setEditing(channel);
+                    }}
+                  >
+                    Edit
+                  </button>
+                )}
                 <button
                   className="btn btn-ghost danger-hover"
                   aria-label={`Remove ${channel.name}`}
@@ -186,7 +191,9 @@ function AlertForm({
   onClose: () => void;
   onSaved: (channel: AlertChannel, isNew: boolean) => void;
 }): React.JSX.Element {
-  const [kind, setKind] = useState<AlertKind>(channel?.kind ?? 'ntfy');
+  const [kind, setKind] = useState<AlertKind>(
+    channel === null || channel.kind === 'browser' ? 'ntfy' : channel.kind,
+  );
   const [name, setName] = useState(channel?.name ?? '');
   const [url, setUrl] = useState(() => (channel === null ? newNtfyAddress() : ''));
   const [email, setEmail] = useState(EMPTY_EMAIL);

@@ -85,6 +85,17 @@ pub async fn workspace_action(
     view
 }
 #[tauri::command]
+pub fn list_browser_activity(
+    state: State<AppState>,
+    browser: Option<String>,
+    limit: u32,
+) -> Result<Vec<orchevia_core::browser_activity::BrowserActivity>, String> {
+    state
+        .db
+        .list_browser_activity(browser.as_deref(), limit)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
 pub fn workspace_preview(
     state: State<AppState>,
     workflow_id: String,

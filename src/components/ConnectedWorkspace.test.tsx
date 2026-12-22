@@ -616,7 +616,14 @@ it('separates new browser admission from current access and report sharing', asy
   view.members = {
     accepting: true,
     browsers: [
-      { id: 'phone1234567890', paired: false, kind: 'mobile', created: Date.now() },
+      {
+        id: 'phone1234567890',
+        paired: false,
+        kind: 'mobile',
+        created: Date.now(),
+        level: 'full',
+        code: '0123456789abcdef',
+      },
     ],
   };
   const action = vi.spyOn(backend, 'workspaceAction').mockImplementation((change) => {
@@ -626,8 +633,8 @@ it('separates new browser admission from current access and report sharing', asy
   });
   render(<ConnectedWorkspace />);
   expect(await screen.findByRole('heading', { name: 'Browser access' })).toBeVisible();
-  expect(screen.getByText('Authorized browsers (1)')).toBeVisible();
-  expect(screen.getByText(/Mobile · phone1234567/)).toBeVisible();
+  expect(screen.getByText('Approved browsers (1)')).toBeVisible();
+  expect(screen.getByText(/Phone or tablet · phone1234567/)).toBeVisible();
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Pause new browsers' }));
   expect(action).toHaveBeenCalledWith({
@@ -636,7 +643,7 @@ it('separates new browser admission from current access and report sharing', asy
     enabled: false,
   });
   expect(await screen.findByRole('button', { name: 'Allow new browsers' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Revoke browser' })).toBeVisible();
+  expect(screen.getByRole('button', { name: /^Revoke browser/ })).toBeVisible();
   expect(screen.getByText('Encrypted reports · On')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Change sync permissions' })).toBeVisible();
 });
@@ -673,7 +680,7 @@ it('keeps reports independent and restores limited choices without rearming temp
   expect(screen.queryByText(/Remote controls ·/)).toBeNull();
   expect(screen.queryByText(/Temporary actions ·/)).toBeNull();
   expect(screen.queryByText(/Run inputs and options ·/)).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Include signed-in browsers' }));
+  await user.click(screen.getByRole('button', { name: 'Include other browsers' }));
   expect(await screen.findByText(/discards its queued edits/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   await user.click(revoke);

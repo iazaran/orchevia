@@ -9040,6 +9040,92 @@ textarea.textarea,
 .browser-list .settings-row {
   margin-top: 12px;
 }
+.browser-list ul,
+.browser-asking ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.browser-list .access-row {
+  flex-wrap: wrap;
+}
+.browser-list .access-row > div {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+.browser-list .access-row > .select,
+.browser-list details > .select {
+  width: auto;
+  max-width: 100%;
+}
+.browser-asking {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.browser-asking h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.browser-waiting {
+  display: grid;
+  gap: 10px;
+}
+.browser-waiting + .browser-waiting {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 14px;
+}
+.browser-waiting p {
+  margin: 0;
+}
+.browser-code {
+  font-size: 1.1em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.browser-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.level-choice {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.level-choice legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.level-choice label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.level-choice label .field-hint {
+  display: block;
+}
+.browser-activity li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+}
+.browser-refused {
+  color: var(--danger);
+}
 .workspace-group.sharing-settings {
   gap: 16px;
 }

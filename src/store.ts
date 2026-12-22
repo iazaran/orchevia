@@ -150,6 +150,8 @@ interface AppState {
     status: string;
     lastSync: number | null;
     connected: boolean;
+    /** Browsers that wait for approval here. */
+    waiting?: number;
   } | null;
   /** The Templates filter, so Home's use-case tiles can open a domain. */
   templateDomain: TemplateDomain | 'all';
