@@ -629,10 +629,7 @@ pub fn fallback_candidates(exe: &str, home: Option<&Path>) -> Vec<PathBuf> {
 
 /// The real home folder, also in tests.
 fn home_dir() -> Option<PathBuf> {
-    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    std::env::var_os(home)
-        .map(PathBuf::from)
-        .filter(|h| h.is_absolute())
+    crate::paths::home()
 }
 
 /// The user's login shell: `$SHELL` when it is an executable absolute path,

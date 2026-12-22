@@ -41,3 +41,50 @@ jobs:
       - run: cargo clippy -p orchevia-core --locked --all-targets -- -D warnings
       - if: '!cancelled()'
         run: cargo test -p orchevia-core --locked --no-fail-fast
+
+  app:
+    name: Windows app (compile · tests · installer · launch)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # The installer is what a release would hold, so that people can try it.
+      ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          shared-key: windows-app
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: cargo clippy -p orchevia --locked --all-targets -- -D warnings
+      - if: '!cancelled()'
+        run: cargo test -p orchevia --locked --all-targets --no-fail-fast
+      - name: Build the installer
+        id: package
+        if: '!cancelled()'
+        run: pnpm tauri build --ci --bundles nsis -- --locked
+      - name: Install, start, use and uninstall it
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        timeout-minutes: 10
+        run: ./scripts/verify-windows-app.ps1 target/release/bundle -Screenshot $env:RUNNER_TEMP/orchevia-windows.png
+      - name: Keep the installer for people who test it
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        uses: actions/upload-artifact@v7
+        with:
+          name: orchevia-windows-x86_64-preview
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            ${{ runner.temp }}/orchevia-windows.png
+          if-no-files-found: error
+          retention-days: 5

@@ -2,9 +2,11 @@
 //!
 //! A small system tool holds the request: `caffeinate` on macOS,
 //! `gnome-session-inhibit` or `systemd-inhibit` on Linux. It ends when its
-//! input closes, so nothing is left behind when Orchevia quits or crashes. The
-//! screen may still turn off, and closing a laptop's lid still puts it to sleep.
+//! input closes, so nothing is left behind when Orchevia quits or crashes. On
+//! Windows a thread of Orchevia holds it. The screen may still turn off, and
+//! closing a laptop's lid still puts it to sleep.
 
+#[cfg(not(windows))]
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -43,11 +45,13 @@ trait Hold: Send {
     fn active(&mut self) -> bool;
 }
 
+#[cfg(not(windows))]
 struct ToolHold {
     child: Option<Child>,
     input: Option<ChildStdin>,
 }
 
+#[cfg(not(windows))]
 impl Hold for ToolHold {
     fn active(&mut self) -> bool {
         self.child
@@ -56,6 +60,7 @@ impl Hold for ToolHold {
     }
 }
 
+#[cfg(not(windows))]
 impl Drop for ToolHold {
     fn drop(&mut self) {
         drop(self.input.take());
@@ -117,9 +122,73 @@ fn system_tool() -> Option<(&'static str, Vec<&'static str>)> {
 
 /// Whether this computer offers a way to stay awake.
 pub fn available() -> bool {
-    system_tool().is_some()
+    cfg!(windows) || system_tool().is_some()
 }
 
+/// Windows ties the request to the thread that made it, so one thread makes
+/// it, waits, and takes it back.
+#[cfg(windows)]
+struct ThreadHold {
+    /// Closing this ends the thread.
+    end: Option<std::sync::mpsc::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(windows)]
+impl ThreadHold {
+    fn start() -> Option<Self> {
+        use windows_sys::Win32::System::Power::{
+            SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
+        };
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        let (held, answer) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("keep-awake".into())
+            .spawn(move || {
+                // SAFETY: the call takes only flags. It returns the state before,
+                // or zero when it failed.
+                let before = unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
+                if held.send(before != 0).is_err() || before == 0 {
+                    return;
+                }
+                let _ = ended.recv();
+                // SAFETY: as above. The end of the thread would do the same.
+                unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+            })
+            .ok()?;
+        answer.recv().ok().filter(|held| *held)?;
+        Some(Self {
+            end: Some(end),
+            thread: Some(thread),
+        })
+    }
+}
+
+#[cfg(windows)]
+impl Hold for ThreadHold {
+    fn active(&mut self) -> bool {
+        self.thread
+            .as_ref()
+            .is_some_and(|thread| !thread.is_finished())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ThreadHold {
+    fn drop(&mut self) {
+        drop(self.end.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(windows)]
+fn system_hold() -> Option<Box<dyn Hold>> {
+    Some(Box::new(ThreadHold::start()?))
+}
+
+#[cfg(not(windows))]
 fn system_hold() -> Option<Box<dyn Hold>> {
     let (program, args) = system_tool()?;
     let mut child = Command::new(program)
@@ -311,7 +380,16 @@ mod tests {
         assert_eq!(KeepAwake::from_setting(Some("never")), KeepAwake::Never);
     }
 
-    #[cfg(any(unix, windows))]
+    #[cfg(windows)]
+    #[test]
+    fn a_thread_holds_the_request_until_it_is_dropped() {
+        assert!(available());
+        let mut hold = ThreadHold::start().expect("Windows accepts the request");
+        assert!(hold.active());
+        drop(hold);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn the_tool_ends_when_its_input_closes() {
         let mut child = Command::new("cat")

@@ -664,10 +664,12 @@ fn worktree_path(root: &str, path: &str) -> Result<String, String> {
         return Err("Worktree path must not be empty.".to_string());
     }
     let home = || {
-        std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .filter(|home| home.is_absolute())
-            .ok_or_else(|| format!("Cannot expand '~' in '{path}': HOME is not set."))
+        crate::paths::home().ok_or_else(|| {
+            format!(
+                "Cannot expand '~' in '{path}': {} is not set.",
+                crate::paths::HOME
+            )
+        })
     };
     let resolved = if path == "~" {
         home()?
@@ -958,7 +960,7 @@ mod tests {
 
     #[test]
     fn tilde_worktree_paths_expand_to_home() {
-        let home = std::env::var("HOME").unwrap_or_default();
+        let home = std::env::var(crate::paths::HOME).unwrap_or_default();
         if !std::path::Path::new(&home).is_absolute() {
             return;
         }

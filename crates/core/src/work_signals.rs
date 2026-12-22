@@ -982,7 +982,7 @@ mod tests {
     #[test]
     #[ignore]
     fn real_home_scan() {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap();
+        let home = crate::paths::home().unwrap();
         let started = std::time::Instant::now();
         let signals = scan_home(
             &home,

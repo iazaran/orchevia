@@ -8,11 +8,6 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-use windows_sys::Win32::System::Registry::{
-    RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
-};
-
 /// What a plain start can run, in the usual order of `PATHEXT`. Its other
 /// entries (`.js`, `.vbs`) are documents for a script host.
 const EXTENSIONS: [&str; 4] = ["com", "exe", "bat", "cmd"];
@@ -33,12 +28,20 @@ fn stem(name: &str) -> String {
     name.strip_suffix(".exe").unwrap_or(&name).to_string()
 }
 
-pub(super) fn has_program_extension(path: &Path) -> bool {
+pub(crate) fn has_program_extension(path: &Path) -> bool {
     path.extension().is_some_and(|ext| {
         EXTENSIONS
             .iter()
             .any(|known| ext.eq_ignore_ascii_case(known))
     })
+}
+
+/// Whether the file starts with `#!`. Orchevia starts its interpreter.
+pub(super) fn is_script(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0u8; 2];
+    std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut start).is_ok())
+        && start == *b"#!"
 }
 
 /// `name` in `dir`, with the extension that makes it a program.
@@ -194,48 +197,10 @@ pub(super) fn missing_unix_tool(exe: &str) -> Option<String> {
 /// The `PATH` that Windows gives to newly started programs: the computer's
 /// part, then the person's.
 pub(super) fn registered_path() -> Option<OsString> {
-    let computer = registry_text(
-        HKEY_LOCAL_MACHINE,
-        r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
-        "Path",
-    );
-    let person = registry_text(HKEY_CURRENT_USER, "Environment", "Path");
+    use crate::registry::{text, Of};
+    const COMPUTER: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+    let computer = text(Of::Computer, COMPUTER, "Path");
+    let person = text(Of::Person, "Environment", "Path");
     let parts: Vec<String> = [computer, person].into_iter().flatten().collect();
     (!parts.is_empty()).then(|| parts.join(";").into())
-}
-
-/// A text value of the registry, with `%NAMES%` filled in.
-pub(crate) fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
-    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-    let (key, value) = (wide(key), wide(value));
-    let mut text = vec![0u16; 1024];
-    // The value may grow between two calls, but not for ever.
-    for _ in 0..4 {
-        let mut bytes = u32::try_from(text.len() * 2).ok()?;
-        // SAFETY: both names end in zero, `bytes` is the size of `text`, and all
-        // of them live during the call. The type of the value is not asked for.
-        let result = unsafe {
-            RegGetValueW(
-                root,
-                key.as_ptr(),
-                value.as_ptr(),
-                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
-                std::ptr::null_mut(),
-                text.as_mut_ptr().cast(),
-                &mut bytes,
-            )
-        };
-        let length = usize::try_from(bytes).ok()? / 2;
-        if result == ERROR_SUCCESS {
-            let text = text.get(..length)?;
-            return String::from_utf16(text)
-                .ok()
-                .map(|text| text.trim_end_matches('\0').to_string());
-        }
-        if result != windows_sys::Win32::Foundation::ERROR_MORE_DATA {
-            return None;
-        }
-        text.resize(length.max(text.len()) * 2, 0);
-    }
-    None
 }

@@ -4215,9 +4215,7 @@ fn command_invocation(
     let Some(script) = config.script_file.as_deref() else {
         return Ok((executable, args));
     };
-    let home = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|home| home.is_absolute());
+    let home = crate::paths::home();
     let path =
         crate::workflow::resolve_script_file(script, explicit_working_dir(task), home.as_deref())?;
     // A relative working folder leaves the path relative too, but the

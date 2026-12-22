@@ -37,6 +37,8 @@ pub mod project_detect;
 pub mod project_files;
 pub mod prompt;
 pub mod questions;
+#[cfg(windows)]
+mod registry;
 pub mod review;
 pub mod run_controls;
 pub mod run_memory;

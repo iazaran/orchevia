@@ -17,6 +17,16 @@ pub fn real(path: impl AsRef<Path>) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// The person's own folder.
+pub fn home() -> Option<PathBuf> {
+    std::env::var_os(HOME)
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+}
+
+/// The variable that names the person's own folder.
+pub const HOME: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
 /// Open the file at `path` itself. A link there is refused, not followed.
 pub(crate) fn open_itself(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
     #[cfg(unix)]

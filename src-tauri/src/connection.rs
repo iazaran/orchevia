@@ -316,7 +316,7 @@ fn origin() -> Option<&'static str> {
     if let Some(url) = tests::relay::origin() {
         return Some(url);
     }
-    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
         return None;
     }
     option_env!("ORCHEVIA_WORKSPACE_ORIGIN")
@@ -326,12 +326,12 @@ fn new_id() -> String {
     Uuid::new_v4().to_string()
 }
 fn keychain(id: &str) -> Result<keyring::Entry> {
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = id;
         Err("Secure storage is unavailable on this platform.".into())
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
         #[cfg(test)]
         if std::env::var("ORCHEVIA_TEST_VAULT").as_deref() != Ok("isolated") {
@@ -1179,7 +1179,7 @@ impl Connector {
                     local.generation = local.generation.wrapping_add(1);
                 }
                 Action::PairBrowser | Action::Start { .. } => {
-                    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+                    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
                         return Err("Secure storage is unavailable on this platform.".into());
                     }
                     let (private, public) = browser::offer()?;

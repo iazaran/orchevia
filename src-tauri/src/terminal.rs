@@ -25,7 +25,11 @@ pub fn execute(invocation: Invocation) -> i32 {
         return refuse(
             json,
             terminal::NOT_STARTED,
-            "The home folder is not known. Set HOME, then try again.",
+            if cfg!(windows) {
+                "The folder for app data is not known. Set APPDATA, then try again."
+            } else {
+                "The home folder is not known. Set HOME, then try again."
+            },
         );
     };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -102,12 +106,81 @@ fn listen_for_stop(asked: &tokio::sync::mpsc::UnboundedSender<()>) {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 fn listen_for_stop(asked: &tokio::sync::mpsc::UnboundedSender<()>) {
-    let asked = asked.clone();
-    tokio::spawn(async move {
-        while tokio::signal::ctrl_c().await.is_ok() && asked.send(()).is_ok() {}
-    });
+    use tokio::signal::windows;
+    // One kind of signal, one type: only the names differ.
+    macro_rules! listen {
+        ($($kind:ident),+) => {$(
+            if let Ok(mut signals) = windows::$kind() {
+                let asked = asked.clone();
+                tokio::spawn(async move {
+                    while signals.recv().await.is_some() {
+                        if asked.send(()).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        )+};
+    }
+    listen!(ctrl_c, ctrl_break, ctrl_close, ctrl_logoff, ctrl_shutdown);
+}
+
+/// Orchevia is a program with windows, so Windows gives it no console, not even
+/// the one of the terminal that starts it. Use that one for a command. Output
+/// that goes to a file or another program is connected already.
+#[cfg(windows)]
+pub fn use_console() {
+    use windows_sys::Win32::Foundation::{
+        GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, GetFileType, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_UNKNOWN,
+        OPEN_EXISTING,
+    };
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE,
+        STD_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    let connected = |stream: STD_HANDLE| {
+        // SAFETY: both calls only ask about a handle of this process, and
+        // answer for one that is missing or closed too.
+        let handle: HANDLE = unsafe { GetStdHandle(stream) };
+        !handle.is_null()
+            && handle != INVALID_HANDLE_VALUE
+            && unsafe { GetFileType(handle) } != FILE_TYPE_UNKNOWN
+    };
+    // Asked before a console is there, which could change the answers.
+    let missing: Vec<STD_HANDLE> = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
+        .into_iter()
+        .filter(|stream| !connected(*stream))
+        .collect();
+    // SAFETY: it takes no pointers. Without a console there, or with one of its
+    // own, nothing changes.
+    if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } == 0 {
+        return;
+    }
+    let name: Vec<u16> = "CONOUT$\0".encode_utf16().collect();
+    for stream in missing {
+        // SAFETY: the name ends in zero and lives during the call; the other
+        // pointers are optional. The handle stays open until the process ends,
+        // as standard output does.
+        unsafe {
+            let console = CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            );
+            if console != INVALID_HANDLE_VALUE {
+                SetStdHandle(stream, console);
+            }
+        }
+    }
 }
 
 /// In the open app: start the runs that commands ask for, and cancel the ones

@@ -1,7 +1,11 @@
 //! Start Orchevia when the person signs in to the computer.
 //!
 //! One file in the person's own autostart folder does this: a desktop entry
-//! on Linux, a launch agent on macOS. It exists only while the switch is on.
+//! on Linux, a launch agent on macOS. On Windows it is a value in the person's
+//! own part of the registry. It exists only while the switch is on.
+
+// Files are for Linux and macOS, but their text is tested everywhere.
+#![cfg_attr(windows, allow(dead_code))]
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -165,18 +169,103 @@ fn follow(entry: &Entry) {
     }
 }
 
+/// The command line that Windows runs at sign-in. It takes at most 260
+/// characters there, and cuts or ignores the rest.
+#[cfg(any(windows, test))]
+fn run_command(exe: &str) -> Option<String> {
+    let command = format!("\"{exe}\" {BACKGROUND_ARG}");
+    (!exe.contains('"') && command.encode_utf16().count() <= 260).then_some(command)
+}
+
+/// Task Manager and Settings can switch a program off without deleting it.
+/// They write a value whose first byte is odd then.
+#[cfg(any(windows, test))]
+fn switched_off(first_byte: Option<u8>) -> bool {
+    first_byte.is_some_and(|byte| byte % 2 == 1)
+}
+
+/// Where Windows keeps what starts at sign-in.
+#[cfg(windows)]
+struct RunValue {
+    run: String,
+    approved: String,
+    command: String,
+}
+
+#[cfg(windows)]
+impl RunValue {
+    /// The uninstaller removes the value with this name.
+    const NAME: &'static str = "Orchevia";
+
+    fn own() -> Option<Self> {
+        const EXPLORER: &str = r"Software\Microsoft\Windows\CurrentVersion";
+        Some(Self {
+            run: format!(r"{EXPLORER}\Run"),
+            approved: format!(r"{EXPLORER}\Explorer\StartupApproved\Run"),
+            command: run_command(own_program()?.to_str()?)?,
+        })
+    }
+
+    fn current(&self) -> Option<String> {
+        crate::registry::text(crate::registry::Of::Person, &self.run, Self::NAME)
+    }
+
+    fn is_on(&self) -> bool {
+        self.current().is_some()
+            && !switched_off(crate::registry::first_byte(&self.approved, Self::NAME))
+    }
+
+    fn switch(&self, on: bool) -> Result<(), String> {
+        let failed = |e| format!("Could not change what starts with Windows: {e}");
+        if on {
+            crate::registry::delete(&self.approved, Self::NAME).map_err(failed)?;
+            return crate::registry::set_text(&self.run, Self::NAME, &self.command).map_err(failed);
+        }
+        crate::registry::delete(&self.run, Self::NAME).map_err(failed)
+    }
+
+    /// Follow this copy when it moved.
+    fn follow(&self) {
+        if self
+            .current()
+            .is_some_and(|command| command != self.command)
+        {
+            let _ = crate::registry::set_text(&self.run, Self::NAME, &self.command);
+        }
+    }
+}
+
 /// Whether Orchevia starts at sign-in. `None` where it cannot.
 pub fn enabled() -> Option<bool> {
-    own_entry().map(|entry| is_on(&entry))
+    #[cfg(windows)]
+    {
+        RunValue::own().map(|value| value.is_on())
+    }
+    #[cfg(not(windows))]
+    {
+        own_entry().map(|entry| is_on(&entry))
+    }
 }
 
 pub fn set_enabled(on: bool) -> Result<(), String> {
-    let entry = own_entry().ok_or("Orchevia cannot start by itself on this system.".to_string())?;
-    switch(&entry, on)
+    const CANNOT: &str = "Orchevia cannot start by itself on this system.";
+    #[cfg(windows)]
+    {
+        RunValue::own().ok_or(CANNOT)?.switch(on)
+    }
+    #[cfg(not(windows))]
+    {
+        switch(&own_entry().ok_or(CANNOT)?, on)
+    }
 }
 
 /// Call once at startup.
 pub fn refresh() {
+    #[cfg(windows)]
+    if let Some(value) = RunValue::own() {
+        value.follow();
+    }
+    #[cfg(not(windows))]
     if let Some(entry) = own_entry() {
         follow(&entry);
     }
@@ -185,6 +274,46 @@ pub fn refresh() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_starts_a_quoted_program_of_a_length_it_can_take() {
+        assert_eq!(
+            run_command(r"C:\Users\A B\Orchevia\orchevia.exe").as_deref(),
+            Some(r#""C:\Users\A B\Orchevia\orchevia.exe" --background"#)
+        );
+        assert_eq!(run_command(&"x".repeat(250)), None);
+        assert_eq!(run_command("a\"b"), None);
+        assert!(!switched_off(None));
+        assert!(!switched_off(Some(2)));
+        assert!(switched_off(Some(3)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_value_in_the_registry_starts_this_copy() {
+        let scratch = crate::registry::Scratch::new();
+        let at = |command: &str| RunValue {
+            run: format!(r"{}\Run", scratch.0),
+            approved: format!(r"{}\Approved", scratch.0),
+            command: command.into(),
+        };
+        let one = at("one");
+        one.follow();
+        assert!(!one.is_on(), "never turns itself on");
+        one.switch(true).unwrap();
+        assert!(one.is_on());
+        let two = at("two");
+        two.follow();
+        assert_eq!(two.current().as_deref(), Some("two"));
+        // Switched off in Task Manager.
+        scratch.set_binary(&two.approved, RunValue::NAME, &[3, 0, 0, 0]);
+        assert!(!two.is_on());
+        two.switch(true).unwrap();
+        assert!(two.is_on());
+        two.switch(false).unwrap();
+        two.switch(false).unwrap();
+        assert!(!two.is_on());
+    }
 
     fn scratch() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("orchevia-login-{}", uuid::Uuid::new_v4()));

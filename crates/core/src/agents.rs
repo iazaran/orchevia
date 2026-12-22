@@ -7,7 +7,7 @@
 
 use crate::process::CommandSpec;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 // Linux limits a single argv string to 128 KiB on 4 KiB-page systems.
 const MAX_ARG_PROMPT_BYTES: usize = 120 * 1024;
@@ -127,9 +127,7 @@ pub fn discover_agent_skills(
     adapter: AdapterKind,
     working_dir: Option<&Path>,
 ) -> Vec<AgentSkillInfo> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = crate::paths::home().unwrap_or_default();
     discover_agent_skills_in(adapter, &home, working_dir)
 }
 

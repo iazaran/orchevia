@@ -1,5 +1,8 @@
 //! Orchevia desktop entry point.
 
+// No console window beside the app. A development build keeps it for messages.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod alerts;
 mod commands;
 mod connection;
@@ -149,8 +152,14 @@ fn main() {
     // Before Tauri: a command has to work where there is no display.
     match args::parse(&given) {
         Ok(args::Invocation::Open) => open_app(),
-        Ok(invocation) => std::process::exit(terminal::execute(invocation)),
+        Ok(invocation) => {
+            #[cfg(windows)]
+            terminal::use_console();
+            std::process::exit(terminal::execute(invocation))
+        }
         Err(problem) => {
+            #[cfg(windows)]
+            terminal::use_console();
             let json = given.iter().any(|arg| arg == "--json");
             terminal::refuse(json, USAGE, &problem);
             eprintln!("See orchevia --help.");

@@ -208,7 +208,8 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
 
 /// Best-effort OS dispatch. Never fails the caller: returns false when no
 /// supported notifier exists. No new dependencies: `notify-send` (Linux) or
-/// `osascript` (macOS) with argv, short timeout.
+/// `osascript` (macOS) with argv, short timeout. Windows shows notifications
+/// only for apps in the Start menu, where the installer puts Orchevia.
 pub fn dispatch_os(title: &str, body: &str) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -234,11 +235,55 @@ pub fn dispatch_os(title: &str, body: &str) -> bool {
             .map(|o| o.status.success())
             .unwrap_or(false)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        toast(title, body).unwrap_or(false)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = (title, body);
         false
     }
+}
+
+/// Show a Windows notification. `false` when they are off for Orchevia.
+#[cfg(windows)]
+fn toast(title: &str, body: &str) -> windows::core::Result<bool> {
+    use windows::core::HSTRING;
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{
+        NotificationSetting, ToastNotification, ToastNotificationManager,
+    };
+    /// The name of the app in the Start menu: the identifier in
+    /// `tauri.conf.json`.
+    const APP: &str = "dev.orchevia.app";
+    let content = XmlDocument::new()?;
+    content.LoadXml(&HSTRING::from(toast_content(title, body)))?;
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP))?;
+    if notifier.Setting()? != NotificationSetting::Enabled {
+        return Ok(false);
+    }
+    notifier.Show(&ToastNotification::CreateToastNotification(&content)?)?;
+    Ok(true)
+}
+
+/// Title and text as Windows reads them, from any text of a run.
+#[cfg(any(windows, test))]
+fn toast_content(title: &str, body: &str) -> String {
+    let plain = |text: &str| -> String {
+        text.chars()
+            .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+            .filter(|c| !matches!(c, '\u{fffe}' | '\u{ffff}'))
+            .collect::<String>()
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        plain(title),
+        plain(body)
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -318,6 +363,22 @@ fn kind_label(event: &NotifyEvent) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_text_fits_in_a_windows_notification() {
+        assert_eq!(
+            toast_content("A & B", "1 < 2\u{1b}[0m\n> \"x\""),
+            "<toast><visual><binding template=\"ToastGeneric\"><text>A &amp; B</text>\
+             <text>1 &lt; 2[0m\n&gt; \"x\"</text></binding></visual></toast>"
+        );
+    }
+
+    /// Without an entry in the Start menu, Windows shows nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_that_is_not_installed_shows_no_notification() {
+        assert!(!toast("Title", "Text").unwrap_or(false));
+    }
 
     #[test]
     fn routine_success_does_not_notify_by_default() {

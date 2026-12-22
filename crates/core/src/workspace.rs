@@ -72,9 +72,7 @@ pub fn plain_path_input(value: &str) -> String {
 /// The user's home folder, when `HOME` names an absolute path.
 #[cfg(not(test))]
 pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
+    crate::paths::home()
 }
 
 /// Tests never create folders in the real home folder: engine tests run
