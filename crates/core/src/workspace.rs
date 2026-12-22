@@ -39,6 +39,36 @@ pub fn validate_root_setting(value: &str) -> Result<(), String> {
 /// Longest folder name derived from a workflow name, in characters.
 const FOLDER_NAME_MAX: usize = 80;
 
+/// The path a file or folder input stands for. A full path that is there is
+/// kept exactly (the system picker's choice, even a name ending in a space).
+pub fn clean_path_input(value: &str) -> String {
+    let path = Path::new(value);
+    if path.is_absolute() && path.exists() {
+        return value.to_owned();
+    }
+    plain_path_input(value)
+}
+
+/// The same without a look at the disk: no quotes, no `file://`, and `~/`
+/// spelled out.
+pub fn plain_path_input(value: &str) -> String {
+    let path = crate::workflow::normalize_path_input(value);
+    let Some(home) = home_dir() else {
+        return path;
+    };
+    if path == "~" {
+        return home.to_string_lossy().into_owned();
+    }
+    match path.strip_prefix("~/") {
+        // `~//a` is `~/a`: an absolute rest would replace home.
+        Some(rest) => home
+            .join(rest.trim_start_matches('/'))
+            .to_string_lossy()
+            .into_owned(),
+        None => path,
+    }
+}
+
 /// The user's home folder, when `HOME` names an absolute path.
 #[cfg(not(test))]
 pub fn home_dir() -> Option<PathBuf> {

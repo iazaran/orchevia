@@ -21,10 +21,10 @@ use crate::db::{RunStatus, SqliteDb, StoredWorkflow};
 use crate::engine::{CancellationRegistry, Engine};
 use crate::ownership;
 use crate::project_files::{self, FileRun, Helpers};
-use crate::run_memory::strip_controls;
+use crate::run_memory::{sensitive_input, strip_controls, without_secrets};
 use crate::run_requests::{RequestState, RunRequest, RunTarget};
 use crate::workflow::Workflow;
-use args::{Invocation, RunArgs, Source};
+use args::{Invocation, RunArgs, Source, Trust};
 use summary::{Progress, RunSummary};
 
 pub const SUCCEEDED: i32 = 0;
@@ -33,7 +33,7 @@ pub const USAGE: i32 = 2;
 pub const WAITS: i32 = 3;
 pub const NOT_STARTED: i32 = 4;
 pub const TIMED_OUT: i32 = 124;
-pub const STOPPED_WATCHING: i32 = 130;
+pub const INTERRUPTED: i32 = 130;
 
 /// How often a command looks at the run.
 const POLL: Duration = Duration::from_millis(250);
@@ -41,7 +41,7 @@ const POLL: Duration = Duration::from_millis(250);
 const APP_TAKES: Duration = Duration::from_secs(10);
 const APP_STARTS: Duration = Duration::from_secs(60);
 /// How long the app has to cancel a run before the command stops waiting.
-const APP_CANCELS: Duration = Duration::from_secs(15);
+const APP_CANCELS: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 });
 
 /// Whether a saved workflow may run, from what this computer knows.
 pub type Check<'a> = &'a (dyn Fn(&SqliteDb, &str) -> Result<(), String> + Sync);
@@ -76,8 +76,23 @@ impl From<crate::db::DbError> for Failure {
 
 type Outcome = Result<i32, Failure>;
 
+/// Why a command stops looking at its run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    /// The run ended or waits for a person.
+    Own,
+    TimedOut,
+    /// Ctrl+C cancelled a run of this command.
+    Interrupted,
+    /// Ctrl+C ended only the watching.
+    Left,
+}
+
 enum Asked {
     Started(String),
+    /// It started although the person pressed Ctrl+C.
+    Left(String),
+    Refused(String),
     /// The app closed or did not take the request, which is gone now.
     NoAnswer,
 }
@@ -96,6 +111,24 @@ pub fn data_dir() -> Option<PathBuf> {
         folder("XDG_DATA_HOME").or_else(|| Some(folder("HOME")?.join(".local/share")))?
     };
     Some(base.join(IDENTIFIER))
+}
+
+/// Say why a command ends without a result. With `json` this is also the one
+/// object on stdout, so that a script can read every ending.
+pub fn report_problem(
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    json: bool,
+    code: i32,
+    message: &str,
+) -> i32 {
+    let _ = writeln!(err, "{}", strip_controls(message));
+    if json {
+        let problem = serde_json::json!({ "error": message, "exitCode": code });
+        let _ = writeln!(out, "{problem:#}");
+        let _ = out.flush();
+    }
+    code
 }
 
 impl Terminal<'_> {
@@ -119,34 +152,25 @@ impl Terminal<'_> {
 
     /// Do what the command line asks and return the exit code.
     pub async fn execute(&mut self, invocation: Invocation) -> i32 {
-        let (result, json) = match invocation {
+        let json = invocation.json();
+        let result = match invocation {
             // The app itself is opened by the caller.
-            Invocation::Open => (Ok(SUCCEEDED), false),
+            Invocation::Open => Ok(SUCCEEDED),
             Invocation::Help => {
                 self.print(args::HELP.trim_end());
-                (Ok(SUCCEEDED), false)
+                Ok(SUCCEEDED)
             }
             Invocation::Version => {
                 self.print(&format!("orchevia {}", self.version));
-                (Ok(SUCCEEDED), false)
+                Ok(SUCCEEDED)
             }
-            Invocation::List { json } => (self.list(json), json),
-            Invocation::Status { run_id, json } => (self.status(&run_id, json), json),
-            Invocation::Run(args) => {
-                let json = args.json;
-                (self.run(args).await, json)
-            }
+            Invocation::List { json } => self.list(json),
+            Invocation::Status { run_id, json } => self.status(&run_id, json),
+            Invocation::Run(args) => self.run(args).await,
         };
-        match result {
-            Ok(code) => code,
-            Err(Failure(code, message)) => {
-                self.say(&message);
-                if json {
-                    self.print_json(&serde_json::json!({ "error": message, "exitCode": code }));
-                }
-                code
-            }
-        }
+        result.unwrap_or_else(|Failure(code, message)| {
+            report_problem(self.out, self.err, json, code, &message)
+        })
     }
 
     fn open(&self) -> Result<SqliteDb, String> {
@@ -162,13 +186,19 @@ impl Terminal<'_> {
         };
         if json {
             let workflows: Vec<_> = workflows
-                .iter()
+                .into_iter()
                 .map(|stored| {
+                    let mut inputs = stored.definition.inputs;
+                    for input in &mut inputs {
+                        if sensitive_input(&input.name) {
+                            input.default = None;
+                        }
+                    }
                     serde_json::json!({
                         "id": stored.id,
                         "name": stored.name,
                         "updatedAt": stored.updated_at,
-                        "inputs": stored.definition.inputs,
+                        "inputs": inputs,
                     })
                 })
                 .collect();
@@ -233,18 +263,22 @@ impl Terminal<'_> {
         let db = Arc::new(self.open()?);
         let (target, workflow) = match &args.source {
             Source::Saved(wanted) => {
-                let workflow = find_workflow(db.list_workflows()?, wanted)?.definition;
-                let id = workflow.id.clone();
-                (RunTarget::Saved { id }, workflow)
+                let stored = find_workflow(db.list_workflows()?, wanted)?;
+                let target = RunTarget::Saved {
+                    id: stored.id,
+                    updated_at: stored.updated_at,
+                };
+                (target, stored.definition)
             }
             Source::File(path) => {
                 // The helper for a role depends on the CLIs that are here.
-                in_background(self.prepare, &db).await;
-                self.trusted_file(&db, path, args.trust)?
+                self.get_ready(&db).await?;
+                self.trusted_file(&db, path, &args.trust)?
             }
         };
         let inputs = prepare_inputs(&workflow, &args.inputs)?;
         let deadline = args.timeout.map(|limit| Instant::now() + limit);
+        let refused = |reason: &str| Failure::from(for_a_log(reason, &workflow, &inputs));
 
         if ownership::app_is_open(&self.db_path) {
             let request = RunRequest {
@@ -255,6 +289,10 @@ impl Terminal<'_> {
                 Asked::Started(run_id) if args.wait => {
                     return self.watch(&db, &run_id, deadline, args.json).await;
                 }
+                Asked::Left(run_id) => {
+                    return self.finish(&db, &run_id, Ending::Left, args.json);
+                }
+                Asked::Refused(reason) => return Err(refused(&reason)),
                 Asked::Started(run_id) => {
                     self.say(&format!("Orchevia runs '{}'.", workflow.name));
                     if args.json {
@@ -277,11 +315,45 @@ impl Terminal<'_> {
         }
         if saved {
             (self.check)(&db, &workflow.id)?;
-            in_background(self.prepare, &db).await;
+            self.get_ready(&db).await?;
         }
-        let workflow = target.workflow(&db)?;
-        self.run_here(db, workflow, inputs, deadline, args.json)
+        let checked = target.workflow(&db)?;
+        // A run that a stopped process left behind may block its workflow.
+        ownership::close_stopped_runs(&db);
+        self.not_interrupted()?;
+
+        let cancel = CancellationRegistry::default();
+        let run_id = format!("run-{}", uuid::Uuid::new_v4().simple());
+        // Before the run exists, so that no Ctrl+C can miss it.
+        cancel.flag_for(&run_id);
+        let engine = Engine::new(Arc::clone(&db), cancel);
+        engine
+            .start_run(&checked, &run_id, &inputs)
+            .map_err(|e| match e {
+                crate::engine::EngineError::Validation(message) => refused(&message),
+                other => refused(&other.to_string()),
+            })?;
+        self.run_here(&db, &engine, checked, run_id, deadline, args.json)
             .await
+    }
+
+    /// Do what a run needs first. It takes a moment.
+    async fn get_ready(&mut self, db: &Arc<SqliteDb>) -> Result<(), Failure> {
+        let (prepare, db) = (self.prepare, Arc::clone(db));
+        let work = tokio::task::spawn_blocking(move || prepare(&db));
+        tokio::select! {
+            biased;
+            Some(()) = self.stop.recv() => Err(nothing_started()),
+            _ = work => Ok(()),
+        }
+    }
+
+    /// Whether Ctrl+C came while nothing was waiting for it.
+    fn not_interrupted(&mut self) -> Result<(), Failure> {
+        match self.stop.try_recv() {
+            Ok(()) => Err(nothing_started()),
+            Err(_) => Ok(()),
+        }
     }
 
     /// A file may come from a repository that others write to. It runs only
@@ -290,22 +362,30 @@ impl Terminal<'_> {
         &mut self,
         db: &SqliteDb,
         path: &str,
-        trust: bool,
+        trust: &Trust,
     ) -> Result<(RunTarget, Workflow), Failure> {
         let path = person_is_in().unwrap_or_default().join(path);
         let (path, text) = project_files::open_to_run(&path)?;
         let helpers = Helpers::of(db)?;
         let run = FileRun::new(path, text, &helpers)?;
-        if trust {
-            run.approve(db)?;
-        } else if !run.is_approved(db)? {
+        let code = run.code();
+        let problem = match trust {
+            Trust::Current => None,
+            Trust::Code(given) => (!given.eq_ignore_ascii_case(&code))
+                .then_some("The code after --trust is for another version of the file."),
+            Trust::No => (!run.is_approved(db)?)
+                .then_some("You have not trusted this version of the file yet."),
+        };
+        if let Some(problem) = problem {
             for line in summary::review(&run, &project_files::risks(&run.workflow, &helpers)) {
                 self.say(&line);
             }
-            return Err(Failure::from(
-                "You have not trusted this version of the file yet. Read it, then run the command again with --trust."
-                    .to_string(),
-            ));
+            return Err(Failure::from(format!(
+                "{problem} Read it, then run the command again with --trust={code}"
+            )));
+        }
+        if *trust != Trust::No {
+            run.approve(db)?;
         }
         let target = RunTarget::File {
             path: run.path.display().to_string(),
@@ -316,6 +396,7 @@ impl Terminal<'_> {
 
     /// Hand the run to the open app.
     async fn ask_the_app(&mut self, db: &SqliteDb, request: &RunRequest) -> Result<Asked, Failure> {
+        self.not_interrupted()?;
         let id = db.ask_for_run(request, APP_TAKES)?;
         let asked = Instant::now();
         let mut stopped = false;
@@ -324,7 +405,7 @@ impl Terminal<'_> {
                 () = tokio::time::sleep(POLL) => {}
                 Some(()) = self.stop.recv() => {
                     if db.withdraw_run_request(&id)? {
-                        return Err(Failure(STOPPED_WATCHING, "Nothing was started.".into()));
+                        return Err(nothing_started());
                     }
                     // Too late: wait for the id, to tell where the run is.
                     stopped = true;
@@ -334,18 +415,18 @@ impl Terminal<'_> {
             match db.run_request_state(&id)? {
                 RequestState::Started(run_id) => {
                     db.forget_run_request(&id)?;
-                    return if stopped {
-                        Err(Failure(STOPPED_WATCHING, continues(&run_id)))
+                    return Ok(if stopped {
+                        Asked::Left(run_id)
                     } else {
-                        Ok(Asked::Started(run_id))
-                    };
+                        Asked::Started(run_id)
+                    });
                 }
                 RequestState::Refused(reason) => {
                     db.forget_run_request(&id)?;
                     let reason = reason
                         .strip_prefix("validation failed: ")
                         .unwrap_or(&reason);
-                    return Err(reason.to_string().into());
+                    return Ok(Asked::Refused(reason.to_string()));
                 }
                 RequestState::Waiting if !open || asked.elapsed() > APP_TAKES => {
                     // Only a request that is certainly gone may run here.
@@ -398,8 +479,7 @@ impl Terminal<'_> {
             tokio::select! {
                 () = tokio::time::sleep(POLL) => {}
                 Some(()) = self.stop.recv() => {
-                    self.say(&continues(run_id));
-                    return Ok(STOPPED_WATCHING);
+                    return self.finish(db, run_id, Ending::Left, json);
                 }
             }
             // The app may have closed or crashed.
@@ -426,81 +506,76 @@ impl Terminal<'_> {
                     db.request_cancel(run_id)?;
                     timed_out = Some(Instant::now());
                 }
-                Some(at) if at.elapsed() > APP_CANCELS => {
-                    self.say("Orchevia has not cancelled the run yet. Look in Runs.");
-                    break;
-                }
+                Some(at) if at.elapsed() > APP_CANCELS => break,
                 _ => {}
             }
         }
-        self.finish(db, run_id, timed_out.is_some(), json)
+        let ending = timed_out.map_or(Ending::Own, |_| Ending::TimedOut);
+        self.finish(db, run_id, ending, json)
     }
 
-    /// Execute a run in this process.
+    /// Execute a run that was just started in this process.
     async fn run_here(
         &mut self,
-        db: Arc<SqliteDb>,
+        db: &SqliteDb,
+        engine: &Engine,
         workflow: Workflow,
-        inputs: HashMap<String, String>,
+        run_id: String,
         deadline: Option<Instant>,
         json: bool,
     ) -> Outcome {
-        // A run that a stopped process left behind may block its workflow.
-        ownership::close_stopped_runs(&db);
-
-        let engine = Engine::new(Arc::clone(&db), CancellationRegistry::default());
-        let run_id = format!("run-{}", uuid::Uuid::new_v4().simple());
-        engine
-            .start_run(&workflow, &run_id, &inputs)
-            .map_err(|e| match e {
-                crate::engine::EngineError::Validation(message) => message,
-                other => other.to_string(),
-            })?;
         self.say(&format!(
             "Running '{}' ({run_id}). Ctrl+C cancels it.",
             workflow.name
         ));
         let mut progress = Progress::default();
+        let mut ending = Ending::Own;
         let mut stops = 0;
-        let mut timed_out = false;
         {
             let work = engine.execute(workflow.clone(), run_id.clone());
             tokio::pin!(work);
             loop {
                 tokio::select! {
-                    () = &mut work => break,
-                    () = tokio::time::sleep(POLL) => {}
+                    // Ctrl+C first: one that is waiting already must cancel
+                    // the run before its first step.
+                    biased;
                     Some(()) = self.stop.recv() => {
                         stops += 1;
                         if stops > 1 {
+                            ending = Ending::Interrupted;
                             // Dropping the work ends what is left of it.
                             crate::process::terminate_all_process_groups();
                             break;
                         }
+                        if ending == Ending::Own {
+                            ending = Ending::Interrupted;
+                        }
                         self.say("Cancelling the run. Press Ctrl+C again to stop at once.");
                         let _ = engine.cancel_run(&run_id);
                     }
+                    () = &mut work => break,
+                    () = tokio::time::sleep(POLL) => {}
                 }
-                for line in progress.news(&db, &run_id, &workflow) {
+                for line in progress.news(db, &run_id, &workflow) {
                     self.say(&line);
                 }
-                cancel_requested(&db, &engine);
-                if !timed_out && deadline.is_some_and(|at| Instant::now() >= at) {
+                cancel_requested(db, engine);
+                if ending == Ending::Own && deadline.is_some_and(|at| Instant::now() >= at) {
                     self.say("The time is over. Cancelling the run.");
-                    timed_out = true;
+                    ending = Ending::TimedOut;
                     let _ = engine.cancel_run(&run_id);
                 }
             }
         }
         // The app may have asked while the run was about to wait for a person.
-        cancel_requested(&db, &engine);
+        cancel_requested(db, engine);
         if stops > 1 {
             db.close_runs_without_process(|owner| owner != db.owner())?;
         }
-        for line in progress.news(&db, &run_id, &workflow) {
+        for line in progress.news(db, &run_id, &workflow) {
             self.say(&line);
         }
-        let code = self.finish(&db, &run_id, timed_out, json)?;
+        let code = self.finish(db, &run_id, ending, json)?;
         tokio::select! {
             () = engine.finish_memory() => {}
             Some(()) = self.stop.recv() => crate::process::terminate_all_process_groups(),
@@ -508,20 +583,38 @@ impl Terminal<'_> {
         Ok(code)
     }
 
-    /// Print how the run ended, or why it waits.
-    fn finish(&mut self, db: &SqliteDb, run_id: &str, timed_out: bool, json: bool) -> Outcome {
-        let run = summary::of(db, run_id)?.ok_or_else(|| {
+    /// Print how the run ended, or why it waits. Only its result, or the JSON
+    /// object, goes to stdout.
+    fn finish(&mut self, db: &SqliteDb, run_id: &str, ending: Ending, json: bool) -> Outcome {
+        let mut run = summary::of(db, run_id)?.ok_or_else(|| {
             Failure(
                 FAILED,
                 format!("The run {run_id} is no longer in Orchevia."),
             )
         })?;
-        let code = match run.status {
-            RunStatus::Succeeded => SUCCEEDED,
-            RunStatus::Paused => WAITS,
-            _ if timed_out => TIMED_OUT,
+        let code = match (run.status, ending) {
+            (_, Ending::Left) => INTERRUPTED,
+            (RunStatus::Succeeded, _) => SUCCEEDED,
+            (RunStatus::Paused, _) => WAITS,
+            (_, Ending::Interrupted) => INTERRUPTED,
+            // Never for a run that may still be at work.
+            (RunStatus::Cancelled, Ending::TimedOut) => TIMED_OUT,
             _ => FAILED,
         };
+        let headline = match (run.status, ending) {
+            (RunStatus::Running | RunStatus::Pending, Ending::Left) => {
+                format!("Orchevia continues the run. See orchevia status {run_id}")
+            }
+            (RunStatus::Running | RunStatus::Pending, Ending::TimedOut) => {
+                let still = format!(
+                    "The run {run_id} could not be cancelled in time. It still works in the app: open Orchevia, then Runs."
+                );
+                run.error = Some(still.clone());
+                still
+            }
+            _ => run.headline(),
+        };
+        self.say(&headline);
         if json {
             #[derive(serde::Serialize)]
             #[serde(rename_all = "camelCase")]
@@ -530,31 +623,26 @@ impl Terminal<'_> {
                 run: RunSummary,
                 exit_code: i32,
             }
-            self.say(&run.headline());
             self.print_json(&Finished {
                 run,
                 exit_code: code,
             });
-            return Ok(code);
-        }
-        match &run.result {
-            Some(result) => {
-                self.say(&run.headline());
-                self.print(result);
-            }
-            None => self.print(&run.headline()),
+        } else if let Some(result) = &run.result {
+            self.print(result);
         }
         Ok(code)
     }
 }
 
-async fn in_background(work: fn(&SqliteDb), db: &Arc<SqliteDb>) {
-    let db = Arc::clone(db);
-    let _ = tokio::task::spawn_blocking(move || work(&db)).await;
+fn nothing_started() -> Failure {
+    Failure(INTERRUPTED, "Nothing was started.".into())
 }
 
-fn continues(run_id: &str) -> String {
-    format!("Orchevia continues the run. See orchevia status {run_id}")
+/// Why a run did not start, without secrets. The text may name the value of an
+/// input as the engine reads it, for example with the full path of a file.
+fn for_a_log(reason: &str, workflow: &Workflow, inputs: &HashMap<String, String>) -> String {
+    let (values, _) = Engine::resolve_run_inputs(workflow.inputs.iter(), inputs, false);
+    without_secrets(reason, &values)
 }
 
 /// Cancel the runs of this process that the app or another command asked for.

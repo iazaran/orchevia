@@ -9,6 +9,7 @@ import {
   usePairedComputer as pairWith,
   type PairedBrowser,
 } from './lib/backend';
+import { RunFilesPanel } from './components/RunFiles';
 import commands from './lib/paired-commands.json';
 import { createEmptyWorkflow } from './lib/workflow';
 import { useAppStore, viewAllowed, type View } from './store';
@@ -250,4 +251,42 @@ it('keeps every action for a browser with full control', async () => {
   });
   expect(await screen.findByRole('button', { name: '+ New schedule' })).toBeEnabled();
   expect(screen.queryByText(/Give it more access on the computer/)).toBeNull();
+});
+
+it('offers a copy of a file, and more only with full control', async () => {
+  const run = (await getBackend().listRuns(10)).find((r) => r.status === 'cancelled');
+  if (run === undefined) throw new Error('No run');
+  const file = {
+    path: '/work/report.md',
+    relPath: 'report.md',
+    folder: '/work',
+    kind: 'text' as const,
+    size: 8,
+    modifiedAt: run.startedAt,
+  };
+  vi.spyOn(getBackend(), 'listRunFiles').mockResolvedValue({
+    folders: ['/work'],
+    files: [file],
+    truncated: false,
+    missing: [],
+  });
+  vi.spyOn(getBackend(), 'readRunFile').mockResolvedValue({
+    ...file,
+    mime: 'text/markdown',
+    text: '# Report',
+    truncated: false,
+  });
+  const user = userEvent.setup();
+  for (const level of ['view', 'operate', 'full'] as const) {
+    browser.level = level;
+    render(<RunFilesPanel key={level} run={run} refreshKey="1" />);
+    await user.click(await screen.findByRole('button', { name: /report\.md/ }));
+    expect(await screen.findByRole('button', { name: 'Save a copy' })).toBeEnabled();
+    const onComputer = screen.queryAllByRole('button', { name: /on computer/ });
+    expect(onComputer.length > 0, level).toBe(level === 'full');
+    // Files that changed meanwhile can belong to somebody else.
+    const changes = screen.queryByText('Other changed files');
+    expect(changes !== null, level).toBe(level !== 'view');
+    cleanup();
+  }
 });

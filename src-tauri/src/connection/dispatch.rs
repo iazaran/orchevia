@@ -2,6 +2,7 @@
 //! Parameter types, application state, validation and execution are shared
 //! with the registered desktop commands.
 use crate::commands::{self, AppState};
+use orchevia_core::browser_inputs::{hidden, visible, PLACES};
 use orchevia_core::connected::Result;
 use orchevia_core::workflow_history::{Change, VersionReason};
 use serde_json::{json, Value};
@@ -338,35 +339,14 @@ fn browse(
     workspace: Option<&std::path::Path>,
     requested: &str,
 ) -> Result<Value> {
-    let denied = "Choose a visible folder inside your home or workspace.";
-    let home = home.canonicalize().map_err(|_| denied)?;
-    let directory = if requested.is_empty() {
-        home.clone()
+    let requested = if requested.is_empty() {
+        home
     } else {
         std::path::Path::new(requested)
-            .canonicalize()
-            .map_err(|_| denied)?
     };
-    let workspace = workspace.and_then(|path| path.canonicalize().ok());
-    let root = if directory.starts_with(&home) {
-        &home
-    } else {
-        workspace
-            .as_ref()
-            .filter(|root| root.parent().is_some() && directory.starts_with(root))
-            .ok_or(denied)?
-    };
-    let hidden = |name: &str| name.starts_with('.') || matches!(name, "Library" | "AppData");
-    if directory
-        .strip_prefix(root)
-        .map_err(|_| denied)?
-        .iter()
-        .any(|name| hidden(&name.to_string_lossy()))
-    {
-        return Err(denied.into());
-    }
+    let (directory, root) = visible(home, workspace, requested)?;
     let mut items = Vec::new();
-    for entry in directory.read_dir().map_err(|_| denied)?.flatten() {
+    for entry in directory.read_dir().map_err(|_| PLACES)?.flatten() {
         let Some(name) = entry.file_name().to_str().map(str::to_string) else {
             continue;
         };
@@ -384,6 +364,6 @@ fn browse(
     items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     let more = items.len() > 500;
     items.truncate(500);
-    let parent = directory.parent().filter(|dir| dir.starts_with(root));
+    let parent = directory.parent().filter(|dir| dir.starts_with(&root));
     Ok(json!({"items":items,"path":directory,"parent":parent,"more":more}))
 }

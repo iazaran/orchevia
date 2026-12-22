@@ -728,4 +728,7 @@ it('gives a paired phone what the person chose while pairing', async () => {
     a.type === 'browserAccess' ? [a] : [],
   );
   expect(granted).toMatchObject([{ full: true, enabled: true, level: 'operate' }]);
+  // Hidden choices for limited sharing are not sent along.
+  const paired = actions.mock.calls.find(([a]) => a.type === 'confirm');
+  expect(paired?.[0]).toMatchObject({ starts: [], reports: false });
 });

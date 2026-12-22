@@ -20,7 +20,7 @@ type Act = (action: WorkspaceAction) => Promise<void>;
 function nameOf(browser: BrowserMember): string {
   if (browser.name) return browser.name;
   if (browser.paired) return 'Paired browser';
-  return browser.kind === 'mobile' ? 'Phone or tablet' : 'Computer';
+  return browser.kind.toLowerCase() === 'mobile' ? 'Phone or tablet' : 'Computer';
 }
 function when(at: number): string {
   return formatTime(new Date(at).toISOString());

@@ -4,6 +4,7 @@ mod browser;
 mod clock;
 mod controls;
 mod dispatch;
+mod leaving;
 mod members;
 mod pace;
 pub(crate) mod paired;
@@ -163,6 +164,7 @@ pub struct Connector {
     enrollment: Mutex<()>,
     /// Wakes the sync loop early: the relay sent a hint or the socket closed.
     nudge: tokio::sync::Notify,
+    leaving: leaving::Leaving,
 }
 /// How often a computer without a socket checks in while nothing changes. The
 /// web calls it offline after a minute.
@@ -469,6 +471,13 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         }
         400 | 404 | 413 | 415 | 422 if path == "drafts" => return Err(DRAFT_REFUSED.into()),
         409 if path == "backup" => return Err(FULL_BACKUP.into()),
+        409 if path == "confirm" => {
+            let asks = read_json::<Value>(response).await;
+            if asks.is_ok_and(|v| v["code"] == "compare") {
+                return Err(ANSWER_PHONE.into());
+            }
+            return Err("The pairing code expired. Create a new one.".into());
+        }
         status @ (404 | 409 | 413) if [share::CREATE, share::DELETE].contains(&path) => {
             return Err(share::refusal(status).into())
         }
@@ -493,6 +502,8 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         result => result,
     }
 }
+const ANSWER_PHONE: &str =
+    "First answer on the phone: choose “Yes, they match” there. Then confirm here.";
 const TOO_LARGE: &str = "Workspace response is too large.";
 const INVALID_BODY: &str = "Invalid workspace response.";
 pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
@@ -609,12 +620,12 @@ impl Session {
         self.refresh_keys(&data);
         let fresh = data.pending().is_some()
             || data.links.iter().any(|l| l.grant.can_check)
-            || self
-                .controls
-                .as_ref()
-                .map_or(self.controls_available && !data.starts.is_empty(), |c| {
-                    c.offers(db, &data, &payload)
-                });
+            || self.controls.as_ref().map_or(
+                self.controls_available
+                    && !data.starts.is_empty()
+                    && !paired::grant(&data).is_some_and(|(_, full)| full),
+                |c| c.offers(db, &data, &payload),
+            );
         Ok((self.basis(db, &data, &payload)?, fresh))
     }
     /// Identifies what a sync tells the relay. It leaves out what changes on
@@ -1068,6 +1079,9 @@ impl Connector {
                         }
                         current.workspace_access = None;
                         current.account_access = Some(roster.grant.clone());
+                        // The level says now what a browser may start. The
+                        // choices for limited sharing rest until this ends.
+                        session.controls = None;
                         session.update(db, current)?;
                         session.roster = Some(Arc::new(roster));
                     } else {
@@ -1270,7 +1284,7 @@ impl Connector {
                         workspace.reports = reports;
                     }
                     let vault = format!("browser:{id}:{browser_id}");
-                    local.pending = None;
+                    let offer = local.pending.take();
                     local.generation = local.generation.wrapping_add(1);
                     let generation = local.generation;
                     drop(local);
@@ -1295,6 +1309,16 @@ impl Connector {
                         let _ = store(vault, None).await;
                         if !replacing {
                             let _ = store(id, None).await;
+                            let mut local = self.inner.lock().await;
+                            if error == ANSWER_PHONE
+                                && generation == local.generation
+                                && local.pending.is_none()
+                            {
+                                // Nothing was decided yet: ask again here.
+                                local.pending = offer;
+                                return Err(error);
+                            }
+                            drop(local);
                             let _ = post::<Value>(&key, "disconnect", json!({"v":1})).await;
                         }
                         return Err(try_again(error));
@@ -1308,31 +1332,29 @@ impl Connector {
                     }
                 }
                 Action::Disconnect => {
-                    let key = local
-                        .active
-                        .clone()
-                        .or_else(|| local.pending.as_ref().map(|p| p.key.clone()));
+                    let (stored, pending) = (local.active.clone(), local.pending.take());
+                    let id = std::mem::take(&mut workspace.device_id);
+                    if !id.is_empty() {
+                        let links = db.shared_reports(&id, now).map_or(0, |links| links.len());
+                        self.leaving.add(db, &id, stored, links, now);
+                    }
                     local.stop();
                     local.update(db, connected::State::default())?;
                     drop(local);
-                    let id = workspace.device_id;
+                    let tag = workspace.browser_id;
                     tauri::async_runtime::spawn(async move {
-                        let key = if key.is_none() && !id.is_empty() {
-                            load(id.clone()).await.ok()
-                        } else {
-                            key
-                        };
                         if !id.is_empty() {
-                            if let Some(tag) = workspace.browser_id {
+                            if let Some(tag) = tag {
                                 let _ = store(format!("browser:{id}:{tag}"), None).await;
                             }
                             let _ = store(format!("reports:{id}"), None).await;
-                            let _ = store(id, None).await;
                         }
-                        if let Some(k) = key {
-                            let _ = post::<Value>(&k, "disconnect", json!({"v":1})).await;
+                        // A pairing that nobody confirmed is not stored.
+                        if let Some(key) = pending.map(|p| p.key) {
+                            let _ = post::<Value>(&key, "disconnect", json!({"v":1})).await;
                         }
                     });
+                    self.nudge.notify_one();
                 }
                 Action::Pause => {
                     let key = local.active.clone();
@@ -1875,9 +1897,10 @@ impl Connector {
                 .filter(|_| data.browser_id.is_some())
             {
                 if session.controls_available && self.runtime.is_some() {
+                    let access = paired::grant(&data);
                     if data.account_access.is_some() && !session.account_browsers {
                         issue = Some("Signed-in browsers need an updated workspace service. Other sync remains available.".into());
-                    } else if let Some((grant, full)) = paired::grant(&data) {
+                    } else if let Some((grant, full)) = access {
                         let multi = data.account_access.is_some();
                         payload["access"] =
                             json!({"version": if multi {2} else {1},"grant":grant,"full":full});
@@ -1888,7 +1911,11 @@ impl Connector {
                             }.into());
                         }
                     }
-                    if session.controls.is_none() && !data.starts.is_empty() {
+                    // Starts from limited sharing do not count next to a
+                    // browser whose level may be View only.
+                    if access.is_some_and(|(_, full)| full) {
+                        session.controls = None;
+                    } else if session.controls.is_none() && !data.starts.is_empty() {
                         session.controls = Some(Controls::paired(&data, &secret, now)?);
                     }
                     if let Some(c) = session.controls.as_mut() {
@@ -2015,6 +2042,7 @@ impl Connector {
         }
         let mut retry = Duration::from_secs(3);
         loop {
+            self.finish_leaving(&db).await;
             let resume = {
                 let mut s = self.inner.lock().await;
                 s.should_resume(&db).then_some(s.generation)

@@ -7,10 +7,11 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::db::{DbResult, SqliteDb};
+use crate::db::{DbResult, SqliteDb, StoredWorkflow};
 use crate::project_files::{FileRun, Helpers};
 use crate::workflow::Workflow;
 
@@ -28,8 +29,13 @@ pub(crate) const TABLE: &str = "CREATE TABLE IF NOT EXISTS run_requests (
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum RunTarget {
-    /// A workflow of this Orchevia.
-    Saved { id: String },
+    /// A workflow of this Orchevia, in the version that the command read. The
+    /// inputs were filled in for that version.
+    #[serde(rename_all = "camelCase")]
+    Saved {
+        id: String,
+        updated_at: DateTime<Utc>,
+    },
     /// The content of a workflow file, as the command read and checked it.
     File { path: String, text: String },
 }
@@ -40,11 +46,12 @@ impl RunTarget {
     pub fn workflow(&self, db: &SqliteDb) -> Result<Workflow, String> {
         let failed = |e: crate::db::DbError| e.to_string();
         match self {
-            Self::Saved { id } => Ok(db
-                .get_workflow(id)
-                .map_err(failed)?
-                .ok_or("This workflow is no longer in Orchevia.")?
-                .definition),
+            Self::Saved { id, updated_at } => chosen_version(
+                db.get_workflow(id)
+                    .map_err(failed)?
+                    .ok_or("This workflow is no longer in Orchevia.")?,
+                Some(*updated_at),
+            ),
             Self::File { path, text } => {
                 let helpers = Helpers::of(db).map_err(failed)?;
                 let run = FileRun::new(path.into(), text.clone(), &helpers)?;
@@ -56,6 +63,20 @@ impl RunTarget {
             }
         }
     }
+}
+
+/// Confirming a shared version takes a moment. An undo or another device may
+/// have saved something else since the person chose Run.
+pub fn chosen_version(
+    stored: StoredWorkflow,
+    updated_at: Option<DateTime<Utc>>,
+) -> Result<Workflow, String> {
+    if updated_at.is_some_and(|chosen| chosen != stored.updated_at) {
+        return Err(
+            "This workflow changed just before the start. Check it, then run it again.".into(),
+        );
+    }
+    Ok(stored.definition)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,7 +106,7 @@ pub enum RequestState {
 }
 
 fn now() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    Utc::now().timestamp_millis()
 }
 
 impl SqliteDb {
@@ -193,7 +214,10 @@ mod tests {
 
     fn request() -> RunRequest {
         RunRequest {
-            target: RunTarget::Saved { id: "w".into() },
+            target: RunTarget::Saved {
+                id: "w".into(),
+                updated_at: DateTime::UNIX_EPOCH,
+            },
             inputs: HashMap::from([("name".into(), "value".into())]),
         }
     }
@@ -216,6 +240,26 @@ mod tests {
         );
         db.forget_run_request(&id).unwrap();
         assert_eq!(db.run_request_state(&id).unwrap(), RequestState::Gone);
+    }
+
+    #[test]
+    fn a_workflow_that_changed_since_the_request_does_not_run() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mut workflow = crate::workflow::sample_workflow();
+        let seen = db.upsert_workflow(&workflow).unwrap();
+        let target = RunTarget::Saved {
+            id: seen.id,
+            updated_at: seen.updated_at,
+        };
+        // As it arrives in the app.
+        let sent = serde_json::to_string(&target).unwrap();
+        assert!(sent.contains("updatedAt"), "{sent}");
+        let target: RunTarget = serde_json::from_str(&sent).unwrap();
+        assert_eq!(target.workflow(&db).unwrap(), workflow);
+        workflow.name = "Changed".into();
+        db.upsert_workflow(&workflow).unwrap();
+        let refused = target.workflow(&db).unwrap_err();
+        assert!(refused.contains("changed just before"), "{refused}");
     }
 
     #[test]

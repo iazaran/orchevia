@@ -356,7 +356,7 @@ fn name_words(name: &str) -> Vec<String> {
 /// Inputs whose values are never copied into a memory: a word such as
 /// `password`, `token` or `secret`, or a pair such as `api key` (`author` and
 /// `ticketKey` are not).
-fn sensitive_input(name: &str) -> bool {
+pub(crate) fn sensitive_input(name: &str) -> bool {
     const WORDS: &[&str] = &[
         "password",
         "passwd",
@@ -1451,26 +1451,33 @@ pub fn remember_run_by_name(
 }
 
 /// Memories a summarizer is folding right now: one compaction per memory at a
-/// time, so two runs ending together never race on the same summary.
+/// time, so two runs ending together never pay for the same summary twice.
+/// Other processes see the file lock.
 static COMPACTING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Holds a memory's place in [`COMPACTING`] until dropped.
-struct CompactionGuard(String);
+struct CompactionGuard(String, Option<std::fs::File>);
 
 impl CompactionGuard {
-    fn claim(memory_id: &str) -> Option<Self> {
+    fn claim(db: &SqliteDb, memory_id: &str) -> Option<Self> {
         let mut busy = COMPACTING.lock().unwrap_or_else(|e| e.into_inner());
         if busy.iter().any(|id| id == memory_id) {
             return None;
         }
+        // Without locks this is the only process.
+        let lock = match db.process() {
+            Some(process) => Some(process.turn_to_summarize(memory_id)?),
+            None => None,
+        };
         busy.push(memory_id.to_string());
-        Some(Self(memory_id.to_string()))
+        Some(Self(memory_id.to_string(), lock))
     }
 }
 
 impl Drop for CompactionGuard {
     fn drop(&mut self) {
         let mut busy = COMPACTING.lock().unwrap_or_else(|e| e.into_inner());
+        self.1 = None;
         busy.retain(|id| id != &self.0);
     }
 }
@@ -1478,7 +1485,7 @@ impl Drop for CompactionGuard {
 /// Fold older entries into the summary with the memory's summarizer (or
 /// `profile_id`), blocking until the CLI replies.
 pub fn compact(db: &SqliteDb, memory_id: &str, profile_id: Option<&str>) -> Result<Memory, String> {
-    let _guard = CompactionGuard::claim(memory_id).ok_or_else(|| {
+    let _guard = CompactionGuard::claim(db, memory_id).ok_or_else(|| {
         "This memory is already being summarized. Try again in a moment.".to_string()
     })?;
     compact_claimed(db, memory_id, profile_id)
@@ -1549,22 +1556,20 @@ fn without_widening_args(args: &[String]) -> Vec<String> {
 }
 
 /// After a run ended: fold older entries in, unless a compaction of this
-/// memory is already running. It looks again before it lets go, so runs that
-/// ended meanwhile and a backlog larger than one prompt are folded too. A
-/// failure is kept on the memory, never on the run.
+/// memory is already running. It looks first, because another process may just
+/// have done it, and again before it lets go, so runs that ended meanwhile and
+/// a backlog larger than one prompt are folded too. A failure is kept on the
+/// memory, never on the run.
 pub fn compact_after_run(db: &SqliteDb, memory_id: &str) {
-    let Some(_guard) = CompactionGuard::claim(memory_id) else {
+    let Some(_guard) = CompactionGuard::claim(db, memory_id) else {
         return;
     };
     for _ in 0..4 {
-        if let Err(e) = compact_claimed(db, memory_id, None) {
-            let _ = db.set_memory_compaction_error(memory_id, Some(&e));
+        if !matches!(compaction_due(db, memory_id), Ok(Some(_))) {
             return;
         }
-        let Ok(Some((memory, entries))) = db.memory_with_entries(memory_id) else {
-            return;
-        };
-        if memory.summarizer_profile_id.is_none() || !needs_compaction(&memory, &entries) {
+        if let Err(e) = compact_claimed(db, memory_id, None) {
+            let _ = db.set_memory_compaction_error(memory_id, Some(&e));
             return;
         }
     }
@@ -2109,15 +2114,30 @@ mod tests {
 
     #[test]
     fn one_compaction_per_memory_at_a_time() {
-        let first = CompactionGuard::claim("mem-guard").expect("free");
-        assert!(CompactionGuard::claim("mem-guard").is_none());
-        assert!(CompactionGuard::claim("mem-other").is_some());
         let db = SqliteDb::open_in_memory().unwrap();
+        let first = CompactionGuard::claim(&db, "mem-guard").expect("free");
+        assert!(CompactionGuard::claim(&db, "mem-guard").is_none());
+        assert!(CompactionGuard::claim(&db, "mem-other").is_some());
         assert!(compact(&db, "mem-guard", None)
             .unwrap_err()
             .contains("already being summarized"));
         drop(first);
-        assert!(CompactionGuard::claim("mem-guard").is_some());
+        assert!(CompactionGuard::claim(&db, "mem-guard").is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn two_processes_never_summarize_one_memory_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("orchevia.db");
+        let open = || crate::ownership::open_for_command(&path, "1.2.0").unwrap();
+        let (here, other) = (open(), open());
+        let theirs = other.process().unwrap().turn_to_summarize("mem-shared");
+        assert!(theirs.is_some());
+        assert!(CompactionGuard::claim(&here, "mem-shared").is_none());
+        assert!(CompactionGuard::claim(&here, "mem-another").is_some());
+        drop(theirs);
+        assert!(CompactionGuard::claim(&here, "mem-shared").is_some());
     }
 
     #[test]
@@ -2472,6 +2492,10 @@ mod tests {
         let preview = db.memory_detail(&memory.id).unwrap().unwrap().preview;
         assert!(preview.contains("- Done: runs 1-3"));
         assert!(!preview.contains("Run 1: "));
+        // Another process did it already: the CLI is not asked again.
+        std::fs::remove_file(&seen).unwrap();
+        compact_after_run(&db, &memory.id);
+        assert!(!seen.exists());
         // Nothing left to fold: the newest two always stay.
         assert!(compact(&db, &memory.id, None)
             .unwrap_err()

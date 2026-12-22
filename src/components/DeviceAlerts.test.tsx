@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { DeviceAlerts } from '../lib/backend';
+import { useAppStore } from '../store';
 import { AlertsOffer, AlertsOnDevice } from './DeviceAlerts';
 
 function device(first: Awaited<ReturnType<DeviceAlerts['read']>>): DeviceAlerts {
@@ -54,11 +55,7 @@ it('offers alerts once, keeps the sample at hand and stays closed', async () => 
   await user.click(screen.getByRole('button', { name: 'Close the alerts offer' }));
   expect(first.container).toBeEmptyDOMElement();
   first.unmount();
-  const alerts = device({ enabled: false });
-  const second = render(<AlertsOffer alerts={alerts} />);
-  await vi.waitFor(() => {
-    expect(alerts.read).toHaveBeenCalled();
-  });
+  const second = render(<AlertsOffer alerts={device({ enabled: false })} />);
   expect(second.container).toBeEmptyDOMElement();
 });
 
@@ -83,4 +80,31 @@ it('offers alerts only where they can work', async () => {
   render(<AlertsOffer alerts={device({ enabled: false, blocked, needsApp: true })} />);
   expect(await screen.findByText(blocked)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Turn on alerts' })).toBeNull();
+});
+
+it('asks the computer once, and again only when it is back', async () => {
+  useAppStore.setState({ pairedConnection: null });
+  const alerts = device({ enabled: false, elsewhere: 'Office PC' });
+  render(<AlertsOnDevice alerts={alerts} />);
+  expect(await screen.findByText('Office PC')).toBeVisible();
+  window.dispatchEvent(new Event('orchevia-refresh-view'));
+  window.dispatchEvent(new Event('orchevia-refresh-view'));
+  expect(alerts.read).toHaveBeenCalledOnce();
+  const online = (is: boolean): void => {
+    act(() => {
+      useAppStore.setState({ pairedConnection: { online: is } });
+    });
+  };
+  online(false);
+  expect(alerts.read).toHaveBeenCalledOnce();
+  online(true);
+  expect(alerts.read).toHaveBeenCalledTimes(2);
+  useAppStore.setState({ pairedConnection: null });
+});
+
+it('leaves the computer alone after the offer was closed', () => {
+  localStorage.setItem('orchevia.alerts-offer.v1', 'closed');
+  const alerts = device({ enabled: false });
+  render(<AlertsOffer alerts={alerts} />);
+  expect(alerts.read).not.toHaveBeenCalled();
 });

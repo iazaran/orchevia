@@ -26,6 +26,8 @@ export interface ProjectFile {
   risks: RiskCategory[];
   /** The workflow here that belongs to the file. */
   workflowId?: string;
+  /** Names the content that was compared. Missing when it cannot be opened. */
+  stamp?: string;
   /** Why the file cannot be opened. */
   problem?: string;
 }
@@ -54,8 +56,18 @@ export interface ProjectLink {
 /** What a save would write, and what to know before the file is shared. */
 export interface ProjectSave {
   text: string;
+  /** Names exactly this text, for `saveProjectFile`. */
+  stamp: string;
   notes: string[];
 }
+
+/** A workflow that got the version in its project folder, and a copy of its own. */
+export interface ProjectTaken {
+  stored: StoredWorkflow;
+  copy: StoredWorkflow | null;
+}
+
+const FILE_CHANGED = 'The file changed while you looked at it. Look at it again.';
 
 /** Same text as in `project_files.rs`. */
 export const CHANGED_IN_FOLDER =
@@ -285,6 +297,7 @@ export class MockProjectFiles {
         steps: workflow.nodes.filter((n) => n.type !== 'start' && n.type !== 'end')
           .length,
         risks: workflowRisks(workflow, profiles),
+        stamp: text,
         ...(workflowId === undefined ? {} : { workflowId }),
       };
     });
@@ -298,11 +311,15 @@ export class MockProjectFiles {
     return { text: this.localized(text, project), stamp: text };
   }
 
+  /** Refuse a file whose content is not the one with this stamp any more. */
+  check(folder: string, file: string, stamp: string): void {
+    if (this.files.get(this.path(this.project(folder), file)) !== stamp)
+      throw new Error(FILE_CHANGED);
+  }
+
   link(workflowId: string, folder: string, file: string, stamp: string): void {
-    const project = this.project(folder);
-    if (this.files.get(this.path(project, file)) !== stamp)
-      throw new Error('The file changed while you looked at it. Open the folder again.');
-    this.remember(workflowId, project, file, stamp);
+    this.check(folder, file, stamp);
+    this.remember(workflowId, this.project(folder), file, stamp);
   }
 
   private remember(workflowId: string, folder: string, file: string, text: string): void {
@@ -347,11 +364,15 @@ export class MockProjectFiles {
       notes.push(
         'The file becomes Orchevia Simple JSON, so its first difference in Git is large.',
       );
-    return { text, notes };
+    return { text, stamp: text, notes };
   }
 
-  save(workflowId: string, folder: string, file: string): void {
+  save(workflowId: string, folder: string, file: string, stamp: string): void {
     const { text } = this.preview(workflowId, folder, file);
+    if (text !== stamp)
+      throw new Error(
+        'This workflow changed while you looked at it. Read the new preview, then save again.',
+      );
     const project = this.project(folder);
     this.files.set(this.path(project, file), text);
     this.remember(workflowId, project, file, text);

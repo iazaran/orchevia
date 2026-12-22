@@ -17,7 +17,6 @@
     "get_run_findings",
     "list_run_feedback",
     "list_run_files",
-    "list_changed_files",
     "read_run_file",
     "run_stamps",
     "usage_summary",
@@ -63,6 +62,7 @@
     "fire_schedule_now",
     "mark_notification_read",
     "mark_all_notifications_read",
+    "list_changed_files",
     "browse_folder",
     "git_branches",
     "git_current_branch"

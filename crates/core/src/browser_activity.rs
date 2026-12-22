@@ -76,10 +76,15 @@ impl SqliteDb {
     /// The newest entries first, of one browser or of all.
     pub fn list_browser_activity(
         &self,
+        now: i64,
         browser: Option<&str>,
         limit: u32,
     ) -> DbResult<Vec<BrowserActivity>> {
         let conn = self.connection()?;
+        conn.execute(
+            "DELETE FROM browser_activity WHERE at < ?1",
+            params![now - KEPT],
+        )?;
         let mut statement = conn.prepare(
             "SELECT id, at, browser, name, action, detail, ok FROM browser_activity
                  WHERE ?1 IS NULL OR browser = ?1 ORDER BY id DESC LIMIT ?2",
@@ -132,20 +137,26 @@ mod tests {
         };
         log(day, "a", "First\n  line");
         log(2 * day, "b", &"x".repeat(200));
-        let all = db.list_browser_activity(None, 10).unwrap();
+        let all = db.list_browser_activity(2 * day, None, 10).unwrap();
         assert_eq!(all.len(), 2);
         assert_eq!((all[0].browser.as_str(), all[0].detail.len()), ("b", 80));
         assert_eq!(all[1].detail, "First line");
-        let one = db.list_browser_activity(Some("a"), 10).unwrap();
+        let one = db.list_browser_activity(2 * day, Some("a"), 10).unwrap();
         assert_eq!(one, all[1..]);
         // Ninety days later the first two are gone.
         log(93 * day, "a", "Later");
-        assert_eq!(db.list_browser_activity(None, 10).unwrap().len(), 1);
+        assert_eq!(
+            db.list_browser_activity(2 * day, None, 10).unwrap().len(),
+            1
+        );
         for _ in 0..LIMIT + 5 {
             log(93 * day, "a", "Many");
         }
-        let kept = db.list_browser_activity(None, u32::MAX).unwrap();
+        let kept = db.list_browser_activity(93 * day, None, u32::MAX).unwrap();
         assert_eq!(kept.len(), LIMIT as usize);
+        // Also when nothing new was added since.
+        let late = db.list_browser_activity(184 * day, None, 10).unwrap();
+        assert_eq!(late, []);
     }
 
     #[test]

@@ -919,12 +919,22 @@ impl SqliteDb {
         change: Change,
         now: DateTime<Utc>,
     ) -> DbResult<StoredWorkflow> {
-        let definition = serde_json::to_string(workflow)?;
-        let mut conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let mut conn = self.connection()?;
         let tx = conn.transaction()?;
+        let stored = Self::save_workflow_in(&tx, workflow, expected, change, now)?;
+        tx.commit()?;
+        Ok(stored)
+    }
+
+    /// One of several changes that belong together.
+    pub(crate) fn save_workflow_in(
+        tx: &rusqlite::Transaction<'_>,
+        workflow: &Workflow,
+        expected: Option<DateTime<Utc>>,
+        change: Change,
+        now: DateTime<Utc>,
+    ) -> DbResult<StoredWorkflow> {
+        let definition = serde_json::to_string(workflow)?;
         let existing: Option<(String, String)> = tx
             .query_row(
                 "SELECT created_at,updated_at FROM workflows WHERE id = ?1",
@@ -960,7 +970,7 @@ impl SqliteDb {
                 });
             }
         }
-        workflow_history::keep(&tx, workflow, change, now)?;
+        workflow_history::keep(tx, workflow, change, now)?;
         let created_at = existing.map(|r| r.0).unwrap_or_else(|| now.to_rfc3339());
         tx.execute(
             "INSERT INTO workflows (id, name, definition, created_at, updated_at, remote_at)
@@ -975,7 +985,6 @@ impl SqliteDb {
                 change.remote.then(|| now.to_rfc3339())
             ],
         )?;
-        tx.commit()?;
         Ok(StoredWorkflow {
             id: workflow.id.clone(),
             name: workflow.name.clone(),
@@ -2399,26 +2408,37 @@ impl SqliteDb {
 
     /// Close process rows that were still running when the desktop app exited.
     pub fn fail_running_node_results(&self, run_id: &str, reason: &str) -> DbResult<usize> {
-        let now = Utc::now().to_rfc3339();
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let conn = self.connection()?;
+        Ok(Self::fail_results_in(
+            &conn,
+            run_id,
+            reason,
+            &Utc::now().to_rfc3339(),
+        )?)
+    }
+
+    fn fail_results_in(
+        conn: &Connection,
+        run_id: &str,
+        reason: &str,
+        now: &str,
+    ) -> rusqlite::Result<usize> {
         // A feedback check is never a visit of its step, so it closes as a
         // check instead of a failed step.
-        Ok(conn.execute(
+        conn.execute(
             "UPDATE node_results SET status = CASE WHEN json_valid(structured_json) THEN \
              (CASE WHEN json_extract(structured_json, '$.feedbackCheck') IS NOT NULL \
              THEN 'checked' ELSE 'failed' END) ELSE 'failed' END, \
              error = ?1, finished_at = ?2 WHERE run_id = ?3 AND status = 'running'",
             params![reason, now, run_id],
-        )?)
+        )
     }
 
     /// Runs left `running` by a process that ended can never resume safely:
     /// their CLIs are gone. Close their rows, fail them, and mark their open
     /// feedback as not processed. `works` tells whether the process named by a
-    /// run's owner still works on it. Returns the runs closed.
+    /// run's owner still works on it. Returns the runs closed; one that could
+    /// not be closed is left for the next check.
     pub fn close_runs_without_process(
         &self,
         works: impl Fn(Option<&str>) -> bool,
@@ -2434,47 +2454,57 @@ impl SqliteDb {
             if works(owner.as_deref()) {
                 continue;
             }
-            // Take it over first: two processes that notice at once must not
-            // both close it, and if this one stops halfway, the next goes on.
-            if let Some(own) = self.owner() {
-                let taken = self.connection()?.execute(
-                    "UPDATE runs SET owner = ?1 WHERE id = ?2 AND status = 'running' AND owner IS ?3",
-                    params![own, run_id, owner],
-                )?;
-                if taken == 0 {
-                    continue;
-                }
+            match self.close_stopped_run(&run_id, owner.as_deref()) {
+                Ok(true) => closed.push(run_id),
+                Ok(false) => {}
+                Err(e) => eprintln!("[orchevia] could not close the stopped run {run_id}: {e}"),
             }
-            let (step, run) = if owner.is_some_and(|owner| owner.starts_with("command-")) {
-                (
-                    "The terminal command stopped while this step was in progress.",
-                    "The terminal command that did this run stopped before it finished.",
-                )
-            } else {
-                (
-                    "Orchevia closed while this step was in progress.",
-                    "Orchevia closed while this run was in progress.",
-                )
-            };
-            self.fail_running_node_results(&run_id, step)?;
-            self.record_node_result(NewNodeResult::simple(
-                &run_id,
-                "run",
-                "failed",
-                None,
-                Some(run),
-            ))?;
-            self.finish_run(&run_id, RunStatus::Failed)?;
-            self.close_open_feedback(
-                &run_id,
-                "Orchevia restarted before this feedback was handled. Recover the run to handle it there.",
-            )?;
-            closed.push(run_id);
         }
         if !closed.is_empty() {
-            self.close_orphaned_runs()?;
+            if let Err(e) = self.close_orphaned_runs() {
+                eprintln!("[orchevia] could not close the runs below a stopped one: {e}");
+            }
         }
         Ok(closed)
+    }
+
+    /// All of it or nothing. `false` when another process was first.
+    fn close_stopped_run(&self, run_id: &str, owner: Option<&str>) -> DbResult<bool> {
+        let now = Utc::now().to_rfc3339();
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        let closed = tx.execute(
+            "UPDATE runs SET status = ?1, finished_at = ?2
+             WHERE id = ?3 AND status = 'running' AND owner IS ?4",
+            params![RunStatus::Failed.as_str(), now, run_id, owner],
+        )?;
+        if closed == 0 {
+            return Ok(false);
+        }
+        let (step, run) = if owner.is_some_and(|owner| owner.starts_with("command-")) {
+            (
+                "The terminal command stopped while this step was in progress.",
+                "The terminal command that did this run stopped before it finished.",
+            )
+        } else {
+            (
+                "Orchevia closed while this step was in progress.",
+                "Orchevia closed while this run was in progress.",
+            )
+        };
+        Self::fail_results_in(&tx, run_id, step, &now)?;
+        Self::record_result_in(
+            &tx,
+            NewNodeResult::simple(run_id, "run", "failed", None, Some(run)),
+        )?;
+        Self::close_feedback_in(
+            &tx,
+            run_id,
+            "Orchevia restarted before this feedback was handled. Recover the run to handle it there.",
+            &now,
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Runs whose steps this process executes: they stop when it ends. A run and
@@ -2542,14 +2572,15 @@ impl SqliteDb {
     }
 
     pub fn record_node_result(&self, input: NewNodeResult<'_>) -> DbResult<()> {
+        let conn = self.connection()?;
+        Ok(Self::record_result_in(&conn, input)?)
+    }
+
+    fn record_result_in(conn: &Connection, input: NewNodeResult<'_>) -> rusqlite::Result<()> {
         let finished = Utc::now();
         let duration =
             chrono::Duration::milliseconds(input.duration_ms.min(i64::MAX as u64) as i64);
         let started = finished.checked_sub_signed(duration).unwrap_or(finished);
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         conn.execute(
             "INSERT INTO node_results (run_id, node_id, status, exit_code, stdout, stderr, error, started_at, finished_at, attempt, duration_ms, structured_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",

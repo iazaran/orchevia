@@ -148,10 +148,12 @@ can read the configuration, including any embedded secrets.
   running them, especially imported ones.
 - A workflow file in a project folder can come from anybody who can write to the
   repository. The app imports it only after a review. `orchevia run --file` runs it only
-  when the person trusted exactly this text of exactly this file, with `--trust` or by
-  importing or saving it in the app. The process that runs the file checks this itself,
+  when the person trusted exactly this text of exactly this file, with the code that the
+  command shows (`--trust=<code>`) or by importing or saving it in the app. Plain
+  `--trust` accepts whatever is in the file at that moment and is meant for CI. The process that runs the file checks this itself,
   so the open app does not rely on the command. The answer is stored as a hash of the
-  real path and the text, and it is left out of backups. Scripts that the workflow starts are
+  real path and the text. It is left out of backups and taken out of a file that is
+  restored. Scripts that the workflow starts are
   not part of the check. [How it works](./project-workflows.md#run-a-file-without-importing-it).
 - Project files are read and written only directly in `.orchevia/workflows`, never through
   a link, and a paired browser has no access to them.
@@ -311,15 +313,27 @@ for access. A sign-in is not enough: a new browser gets a key, and nothing else,
 until the person approves it on the computer. Both screens show a code made from
 both public keys, so a service that replaced a key would show another code. A
 person who approves without comparing the codes gives up that protection. Requests
-nobody answered are dropped after seven days.
+nobody answered are dropped after seven days. The browser from the pairing itself
+was compared then and comes in once without waiting. Any other browser that shows
+the same proof waits.
 
 Each browser has one level: **View only**, **Run and approve** or **Full control**.
 The desktop checks the level of every request (`src/lib/access-levels.json`), so
 hiding a button in the browser is only for clarity. A command that is not in that
-list needs full control. A lower level applies to the next request, and the open
-page follows. **View only** still reads everything here, including results and logs.
-**Run and approve** starts the workflows that exist, with inputs that the browser
-chooses. Browsers and grants from before 1.2.0 keep full control until you change it.
+list needs full control. A new level applies to the next request, and an answer
+prepared for the old level is not sent any more. The open page follows with that
+request or when you come back to it.
+
+- **View only** still reads everything here, including results and logs. Of the
+  files it can open those that a step named as a result.
+- **Run and approve** also sees the other files that changed in the folders of a
+  run while it worked. Someone else may have changed them. It starts the workflows
+  that exist, with inputs that the browser chooses. An input that a step runs as a
+  command (such as `sh -c "{{input.testCommand}}"`) keeps its saved value, and a file
+  or folder has to be a visible one inside your home or workspace. An AI step still
+  reads what the browser wrote, with the permissions that its agent has, so give
+  this level only to browsers you trust.
+- Browsers and grants from before 1.2.0 keep full control until you change it.
 
 End-to-end encryption protects stored messages, but the page in the browser comes
 from the service. A compromised service or browser can use the level that the
@@ -329,7 +343,8 @@ files, secrets and processes.
 
 **What browsers did here** lists changes, runs, approvals and access changes, with
 the name of the item and never its content. It stays on the computer for up to 90
-days and is not part of a backup.
+days and is not part of a backup. The copy that Orchevia keeps of the old database
+before a restore is complete, so it also holds this list and the keys of report links.
 
 Alerts go straight from the computer to the push service of the browser's maker
 (Google, Mozilla, Apple or Microsoft). Each one is encrypted for that one browser (RFC 8291),

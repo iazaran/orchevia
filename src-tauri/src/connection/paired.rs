@@ -130,8 +130,8 @@ impl Access {
         }
         Ok(())
     }
-    /// Whether this browser may still get an encrypted answer. Its level may
-    /// have changed since the request.
+    /// Whether this browser still has a channel. Its level may have changed
+    /// since the request.
     fn reachable(&self, session: &Session) -> bool {
         let current = Self::current(session)
             .and_then(|root| root.channel(session, self.multi.then_some(self.browser.as_str())));
@@ -141,6 +141,15 @@ impl Access {
                 ..now
             } == *self
         })
+    }
+    /// Whether an answer that was prepared for this level may still leave.
+    /// A browser without a level only got its standing or a refusal.
+    fn may_receive(&self, session: &Session) -> bool {
+        self.reachable(session)
+            && (self.level.is_none() || !self.multi || {
+                let roster = session.roster.as_deref();
+                roster.and_then(|r| r.level(&self.browser)) == self.level
+            })
     }
     /// How the lists on this computer call the browser.
     fn title(&self, session: &Session) -> String {
@@ -466,12 +475,21 @@ fn routine(cmd: &str, args: &Value) -> bool {
         )
         || (cmd == "set_setting" && args["key"].as_str().is_some_and(|k| k.starts_with("ui.")))
 }
-/// The name of the item that a command is about. Never its content.
-fn subject(db: &orchevia_core::db::SqliteDb, args: &Value) -> String {
+/// The name of the item that a command is about. Never its content. A name in
+/// the request counts only for a command that saves it; for the others it could
+/// be any name, so the stored one is shown.
+fn subject(db: &orchevia_core::db::SqliteDb, cmd: &str, args: &Value) -> String {
     let named = [
         "workflow", "profile", "server", "watcher", "schedule", "memory", "template",
     ];
-    if let Some(name) = named.iter().find_map(|k| args[*k]["name"].as_str()) {
+    let saves = ["save_", "import_"]
+        .iter()
+        .any(|verb| cmd.starts_with(verb));
+    if let Some(name) = named
+        .iter()
+        .filter(|_| saves)
+        .find_map(|k| args[*k]["name"].as_str())
+    {
         return name.into();
     }
     let workflow = |id: &str| {
@@ -487,9 +505,38 @@ fn subject(db: &orchevia_core::db::SqliteDb, args: &Value) -> String {
             let schedule = db.get_schedule(args["id"].as_str()?).ok().flatten()?;
             Some(schedule.name)
         })
-        .or_else(|| args["name"].as_str().map(Into::into))
+        .or_else(|| args["name"].as_str().filter(|_| saves).map(Into::into))
         .or_else(|| args["key"].as_str().map(Into::into))
         .unwrap_or_default()
+}
+/// The files that a step named as a result. A browser that may only look gets
+/// these; what else changed in the folders meanwhile can be somebody's own.
+async fn named_result(app: &tauri::AppHandle, args: &Value) -> Result<()> {
+    let run = args["runId"].as_str().ok_or(INVALID)?.to_owned();
+    let path = args["path"].as_str().ok_or(INVALID)?.to_owned();
+    let db = Arc::clone(&app.state::<AppState>().db);
+    let listed = tokio::task::spawn_blocking(move || {
+        orchevia_core::outputs::list_run_files(&db, &run)
+            .map(|found| found.files.iter().any(|file| file.path == path))
+    });
+    if listed.await.map_err(|e| e.to_string())?? {
+        return Ok(());
+    }
+    Err(
+        "This browser is set to “View only”. It can open the files that a step named as a result."
+            .into(),
+    )
+}
+/// A refused change stays refused, also when the same message comes again after
+/// the browser got more access.
+fn refuse(db: &orchevia_core::db::SqliteDb, access: &Access, id: &str, request: &Request) {
+    let now = Utc::now().timestamp_millis();
+    if class(&request.cmd).is_ok_and(|kind| kind != "read") {
+        if let Ok(receipt) = access.receipt(id) {
+            let until = request.expires.clamp(now, now + 8 * DAY);
+            let _ = db.claim_browser_request(&receipt, until, now);
+        }
+    }
 }
 fn empty_channel() -> tauri::ipc::Channel<&'static str> {
     tauri::ipc::Channel::new(|_| Ok(()))
@@ -511,11 +558,19 @@ async fn execute(
         let (connector, args) = (&state.connector, &request.args);
         return standing(connector, &state.db, access, args, PATIENCE).await;
     }
-    if routine(&request.cmd, &request.args) || access.level.is_none() && access.full {
+    if kind.is_err() {
+        refuse(&state.db, access, &message.id, &request);
+    }
+    // A name that is no command comes from no page of ours.
+    let unknown = kind.is_err() && class(&request.cmd).is_err();
+    if unknown || routine(&request.cmd, &request.args) || access.level.is_none() && access.full {
         return perform(app, access, message, request, kind?, writes, progress).await;
     }
     // Read the name first: the command may delete the item.
-    let (cmd, detail) = (request.cmd.clone(), subject(&state.db, &request.args));
+    let (cmd, detail) = (
+        request.cmd.clone(),
+        subject(&state.db, &request.cmd, &request.args),
+    );
     let result = match kind {
         Ok(kind) => perform(app, access, message, request, kind, writes, progress).await,
         Err(error) => Err(error),
@@ -645,6 +700,14 @@ async fn perform(
         )
         .map_err(|_| "Invalid run options.")?
         .unwrap_or_default();
+        if access.level != Some(Level::Full) && !options.dry_run {
+            let home = app
+                .path()
+                .home_dir()
+                .map_err(|_| "Home folder unavailable.")?;
+            let root = orchevia_core::workspace::root(&state.db);
+            orchevia_core::browser_inputs::check(&w, &inputs, &home, root.as_deref())?;
+        }
         let started = commands::start_saved(&state, w, inputs, options)?;
         if cmd == "start_form" {
             if let Some(c) = session.controls.as_mut() {
@@ -677,6 +740,9 @@ async fn perform(
         } else if !matches_base(kind, &current, args, request.base.as_ref())? {
             return Err(CONFLICT.into());
         }
+    }
+    if cmd == "read_run_file" && access.level == Some(Level::View) {
+        named_result(app, args).await?;
     }
     access.check(&*state.connector.inner.lock().await)?;
     let result = if cmd.ends_with("browser_alerts") {
@@ -720,7 +786,11 @@ impl alerts::Access for Browsers {
         Box::pin(async move {
             let mut session = self.connector.inner.lock().await;
             match session.read(&self.db) {
-                Ok(data) => may_alert(&data, session.roster.as_deref(), browser),
+                Ok(data) => match may_alert(&data, session.roster.as_deref(), browser) {
+                    // The same conditions as for a request from this browser.
+                    Standing::Allowed(_) if Access::current(&session).is_none() => Standing::Later,
+                    standing => standing,
+                },
                 Err(_) => Standing::Later,
             }
         })
@@ -824,6 +894,30 @@ fn announce(state: &AppState, added: &members::Added) {
     });
 }
 
+/// Drops requests that nobody answered in time, here and at the relay.
+async fn drop_unanswered(app: tauri::AppHandle, access: Access) {
+    let state = app.state::<AppState>();
+    let _lock = state.connector.enrollment.lock().await;
+    let mut session = state.connector.inner.lock().await;
+    let Some(mut roster) = session.roster.as_deref().cloned() else {
+        return;
+    };
+    let now = Utc::now().timestamp_millis();
+    let codes = roster.forget_unanswered(&access.device, now);
+    if access.check(&session).is_err() || codes.is_empty() {
+        return;
+    }
+    let roster = Arc::new(roster);
+    session.roster = Some(Arc::clone(&roster));
+    drop(session);
+    for code in codes {
+        answered(&state.db, &code);
+    }
+    let _ = app.emit("orchevia://workspace-changed", "browser_access");
+    // Not worth a message when it fails: it happens again after a restart.
+    let _ = roster.save(&access.device).await;
+}
+
 /// Returns whether a browser was added.
 async fn enroll(
     app: &tauri::AppHandle,
@@ -841,7 +935,6 @@ async fn enroll(
         session.roster.as_deref().ok_or(LOCKED)?.clone()
     };
     let now = Utc::now().timestamp_millis();
-    roster.forget_unanswered(now);
     let added: Vec<_> = requests
         .into_iter()
         .filter_map(|request| {
@@ -886,13 +979,15 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
     tokio::spawn(live::listen(app.clone(), signal.clone()));
     let (tx, mut rx) = mpsc::channel::<(String, Value)>(48);
     let mut current = None;
-    let mut active: HashMap<String, String> = HashMap::new();
+    // The browser and the level that each open message had.
+    let mut active: HashMap<String, (String, Option<Level>)> = HashMap::new();
     let mut replies = vec![];
     let mut pace = pace::Mail::new(Instant::now());
     let mut channel = Channel::Closed;
     let mut single_reply = false;
     let mut enrollment: Option<tokio::task::JoinHandle<()>> = None;
     let mut sent_roster: Option<Arc<members::Roster>> = None;
+    let mut tidied: Option<Instant> = None;
     loop {
         let access = Access::current(&*state.connector.inner.lock().await);
         if current != access {
@@ -907,24 +1002,37 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
             continue;
         };
         while let Ok((grant, item)) = rx.try_recv() {
-            if grant == access.grant {
-                replies.push(item)
+            if grant != access.grant {
+                continue;
+            }
+            match item["forget"].as_str() {
+                Some(id) => {
+                    active.remove(id);
+                }
+                None => replies.push(item),
             }
         }
         let roster = state.connector.inner.lock().await.roster.clone();
         let changed = roster
             .as_ref()
             .is_some_and(|r| !sent_roster.as_ref().is_some_and(|s| Arc::ptr_eq(s, r)));
+        if roster.is_some() && !tidied.is_some_and(|at| at.elapsed() < Duration::from_secs(3600)) {
+            tidied = Some(Instant::now());
+            tokio::spawn(drop_unanswered(app.clone(), access.clone()));
+        }
         if access.multi {
-            active.retain(|_, id| roster.as_ref().and_then(|r| r.key(id)).is_some());
+            let roster = roster.as_deref();
+            active.retain(|_, (id, _)| roster.and_then(|r| r.key(id)).is_some());
+            // An answer for a higher level must not reach the browser after
+            // its level changed. The message comes again and gets a new one.
             replies.retain(|reply| {
-                let valid = reply["recipient"]
-                    .as_str()
-                    .is_some_and(|id| roster.as_ref().and_then(|r| r.key(id)).is_some());
+                let message = reply["id"].as_str().unwrap_or_default();
+                let valid = active.get(message).is_some_and(|(browser, level)| {
+                    reply["recipient"].as_str() == Some(browser)
+                        && (level.is_none() || roster.and_then(|r| r.level(browser)) == *level)
+                });
                 if !valid {
-                    if let Some(id) = reply["id"].as_str() {
-                        active.remove(id);
-                    }
+                    active.remove(message);
                 }
                 valid
             });
@@ -1021,14 +1129,17 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                 ) else {
                     continue;
                 };
-                let held = active.values().filter(|id| **id == access.browser).count();
+                let held = active
+                    .values()
+                    .filter(|(id, _)| *id == access.browser)
+                    .count();
                 if active.len() >= 40
                     || active.contains_key(&message.id)
                     || (access.full && access.level.is_none() && held >= STRANGER)
                 {
                     continue;
                 }
-                active.insert(message.id.clone(), access.browser.clone());
+                active.insert(message.id.clone(), (access.browser.clone(), access.level));
                 let (access, app, tx, writes) =
                     (access.clone(), app.clone(), tx.clone(), writes.clone());
                 tokio::spawn(async move {
@@ -1049,7 +1160,9 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
                         .await
                         .unwrap_or_else(|error| json!({"error":error}));
                     let state = app.state::<AppState>();
-                    if !access.reachable(&*state.connector.inner.lock().await) {
+                    if !access.may_receive(&*state.connector.inner.lock().await) {
+                        // Free the message: it is answered for the new level.
+                        let _ = tx.send((access.grant, json!({"forget":message.id}))).await;
                         return;
                     }
                     if let Ok(reply) = access.seal(&message.id, &result, false) {
@@ -1135,7 +1248,7 @@ pub(crate) async fn serve(app: tauri::AppHandle) {
         }
         // A browser that waits for approval holds its question open. That is no
         // reason to ask the relay for mail all the time.
-        let working = active.values().any(|id| {
+        let working = active.values().any(|(id, _)| {
             let level = roster.as_ref().map(|r| r.level(id));
             level.map_or(true, |level| level.is_some())
         });
@@ -1433,8 +1546,21 @@ mod tests {
         assert_eq!(answer.unwrap()["value"]["level"], "operate");
         // Its answer still gets through, but its old rights are gone.
         let session = connector.inner.lock().await;
-        assert!(access.reachable(&session));
+        assert!(access.may_receive(&session));
         assert!(access.check(&session).is_err());
+        // What was prepared for another level stays here.
+        let level = Some(Level::Full);
+        assert!(!Access {
+            level,
+            ..access.clone()
+        }
+        .may_receive(&session));
+        let level = Some(Level::Operate);
+        assert!(Access {
+            level,
+            ..access.clone()
+        }
+        .may_receive(&session));
         drop(session);
         choose(&connector, |r| r.revoke(&id).unwrap()).await;
         assert!(!access.reachable(&*connector.inner.lock().await));
@@ -1445,12 +1571,23 @@ mod tests {
     fn the_activity_list_names_items_and_leaves_out_routine() {
         let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
         assert_eq!(
-            subject(&db, &json!({"workflow":{"name":"Release"}})),
+            subject(
+                &db,
+                "save_workflow",
+                &json!({"workflow":{"name":"Release"}})
+            ),
             "Release"
         );
-        assert_eq!(subject(&db, &json!({"id":"gone"})), "");
+        // Another command cannot put a name of its choice in the list.
+        let named = json!({"runId":"gone","workflow":{"name":"Harmless"},"name":"Harmless"});
+        assert_eq!(subject(&db, "approve_run", &named), "");
+        assert_eq!(subject(&db, "delete_workflow", &json!({"id":"gone"})), "");
         assert_eq!(
-            subject(&db, &json!({"key":"updates.check","value":"1"})),
+            subject(
+                &db,
+                "set_setting",
+                &json!({"key":"updates.check","value":"1"})
+            ),
             "updates.check"
         );
         assert!(routine("set_setting", &json!({"key":"ui.theme"})));

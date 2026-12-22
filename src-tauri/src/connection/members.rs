@@ -106,7 +106,13 @@ pub(super) struct Roster {
 #[derive(Serialize, Deserialize)]
 struct Stored {
     grant: String,
+    /// Only for an older version, which would let each new browser do
+    /// everything: always false from 1.2.0 on.
     accepting: bool,
+    /// Whether new browsers may ask here. Missing in what an older version
+    /// saved.
+    #[serde(default)]
+    open: Option<bool>,
     members: BTreeMap<String, Member>,
     #[serde(default)]
     limited: BTreeMap<String, Member>,
@@ -121,7 +127,8 @@ impl From<Roster> for Stored {
             .partition(|(_, m)| m.secret.is_none() || m.level == Some(Level::Full));
         Self {
             grant: roster.grant,
-            accepting: roster.accepting,
+            accepting: false,
+            open: Some(roster.accepting),
             members,
             limited,
             paired: roster.paired,
@@ -133,7 +140,7 @@ impl From<Stored> for Roster {
         stored.members.append(&mut stored.limited);
         Self {
             grant: stored.grant,
-            accepting: stored.accepting,
+            accepting: stored.open.unwrap_or(stored.accepting),
             paired: stored.paired,
             members: stored.members,
         }
@@ -252,13 +259,38 @@ impl Roster {
             _ => false,
         }
     }
-    /// Requests nobody answered must not fill the list.
-    pub fn forget_unanswered(&mut self, now: i64) {
-        for member in self.members.values_mut() {
-            if member.level.is_none() && member.created < now - FORGOTTEN {
-                member.secret = None;
-            }
+    /// Requests nobody answered must not fill the list. Returns their codes.
+    pub fn forget_unanswered(&mut self, device: &str, now: i64) -> Vec<String> {
+        let old = |m: &Member| m.secret.is_some() && m.level.is_none();
+        let ids: Vec<_> = self
+            .members
+            .iter()
+            .filter(|(_, m)| old(m) && m.created < now - FORGOTTEN)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let codes = ids.iter().filter_map(|id| self.code(id, device)).collect();
+        for id in ids {
+            let _ = self.revoke(&id);
         }
+        codes
+    }
+    /// Whether the browser from the pairing came already.
+    fn paired_came(&self) -> bool {
+        self.members.values().any(|m| m.confirmation.is_some())
+    }
+    /// A full list drops the oldest browser that has no access any more. It
+    /// may ask again. The one from the pairing stays, see `paired_came`.
+    fn make_room(&mut self) -> bool {
+        if self.members.len() < MAX {
+            return true;
+        }
+        let gone = self
+            .members
+            .iter()
+            .filter(|(_, m)| m.secret.is_none() && m.confirmation.is_none())
+            .min_by_key(|(_, m)| m.created)
+            .map(|(id, _)| id.clone());
+        gone.is_some_and(|id| self.members.remove(&id).is_some())
     }
     pub fn knows(&self, request: &Request) -> bool {
         self.members.contains_key(&request.id)
@@ -293,7 +325,7 @@ impl Roster {
             proof,
             fresh,
         } = request;
-        if self.members.contains_key(&id) || self.members.len() >= MAX {
+        if self.members.contains_key(&id) {
             return Ok(None);
         }
         if point.len() != 87
@@ -324,9 +356,12 @@ impl Roster {
         } else {
             false
         };
-        if !self.accepting || (!paired && fresh != 1) {
+        if !self.accepting || (!paired && fresh != 1) || !self.make_room() {
             return Ok(None);
         }
+        // The codes were compared for one browser. Another one with the same
+        // proof waits, also after the first got less access or lost it.
+        let level = (paired && !self.paired_came()).then_some(self.paired);
         let (private, answer) = browser::offer()?;
         let shared = browser::pair(private, &point, device)?;
         let confirmation =
@@ -336,7 +371,6 @@ impl Roster {
         } else {
             "Computer"
         };
-        let level = paired.then_some(self.paired);
         self.members.insert(
             id.clone(),
             Member {
@@ -498,10 +532,47 @@ mod tests {
             .unwrap();
         assert_eq!(added.level, Some(Level::View));
 
+        // The same proof opens the door once. The next browser waits, also
+        // after the first one lost its access.
+        roster.revoke(&other).unwrap();
+        let (_, point) = browser::offer().unwrap();
+        let next = request(&point, 0, None).id;
+        let proof = mac(&key, &format!("browser.epoch.{next}"));
+        let added = roster
+            .admit("pc", &primary, request(&point, 0, Some(proof)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(added.level, None);
+
         let restored = Roster::decode(&roster.encode().unwrap()).unwrap();
         assert_eq!(restored.level(&id), Some(Level::Operate));
-        assert_eq!(restored.level(&other), Some(Level::View));
+        assert_eq!(restored.level(&other), None);
         assert_eq!(restored.paired, Level::View);
+    }
+
+    #[test]
+    fn a_full_list_makes_room_only_from_browsers_without_access() {
+        let mut roster = Roster::new("epoch".into());
+        let (primary, _) = primary();
+        let mut ids = Vec::new();
+        for _ in 0..MAX {
+            let (_, point) = browser::offer().unwrap();
+            let added = roster.admit("pc", &primary, request(&point, 1, None));
+            ids.push(added.unwrap().unwrap().id);
+        }
+        let (_, point) = browser::offer().unwrap();
+        let mut ask = || {
+            roster
+                .admit("pc", &primary, request(&point, 1, None))
+                .unwrap()
+                .is_some()
+        };
+        assert!(!ask());
+        roster.revoke(&ids[3]).unwrap();
+        let ask = roster.admit("pc", &primary, request(&point, 1, None));
+        assert!(ask.unwrap().is_some());
+        assert_eq!(roster.members.len(), MAX);
+        assert!(!roster.members.contains_key(&ids[3]));
     }
 
     #[test]
@@ -529,6 +600,10 @@ mod tests {
         };
         assert_eq!(names("members"), ["a", "d"]);
         assert_eq!(names("limited"), ["b", "c"]);
+        // There a new browser would get everything at once.
+        assert_eq!(stored["accepting"], false);
+        let again = Roster::decode(&roster.encode().unwrap()).unwrap();
+        assert!(again.accepting);
     }
 
     #[test]
@@ -548,9 +623,13 @@ mod tests {
         }
         assert!(roster.title(&id).starts_with("Chrome on Android ("));
         let now = Utc::now().timestamp_millis();
-        roster.forget_unanswered(now + FORGOTTEN - 60_000);
+        assert!(roster
+            .forget_unanswered("pc", now + FORGOTTEN - 60_000)
+            .is_empty());
         assert!(roster.key(&id).is_some());
-        roster.forget_unanswered(now + FORGOTTEN + 60_000);
+        let code = roster.code(&id, "pc").unwrap();
+        let later = now + FORGOTTEN + 60_000;
+        assert_eq!(roster.forget_unanswered("pc", later), [code]);
         assert!(roster.key(&id).is_none());
         // The relay must forget its key too.
         assert_eq!(roster.answers(), [json!({"id":id,"revoked":true})]);

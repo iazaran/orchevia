@@ -284,6 +284,7 @@ import {
   type ProjectFolder,
   type ProjectLink,
   type ProjectSave,
+  type ProjectTaken,
 } from './project-files';
 import {
   accessLabel,
@@ -377,8 +378,27 @@ export interface Backend {
     folder: string,
     file: string,
   ): Promise<ProjectSave>;
-  /** Never replaces a file that changed in the folder. */
-  saveProjectFile(workflowId: string, folder: string, file: string): Promise<void>;
+  /**
+   * Write what the preview with this stamp showed. Never replaces a file that
+   * changed in the folder.
+   */
+  saveProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void>;
+  /**
+   * Replace a workflow with the content of its file that has this stamp. `copy`
+   * is saved too, as a new workflow. Everything happens, or nothing.
+   */
+  takeProjectFile(
+    workflow: Workflow,
+    expectedUpdatedAt: string,
+    copy: Workflow | null,
+    link: ProjectLink,
+    stamp: string,
+  ): Promise<ProjectTaken>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
   /**
@@ -715,6 +735,8 @@ export interface DeviceAlertState {
   blocked?: string;
   /** Alerts work here after the person adds the app to the Home Screen. */
   needsApp?: boolean;
+  /** Another computer that sends its alerts to this browser now. */
+  elsewhere?: string;
 }
 export interface DeviceAlerts {
   read: () => Promise<DeviceAlertState>;
@@ -774,7 +796,9 @@ class TauriBackend implements Backend {
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     if (paired) {
       const level = accessLevel();
-      if (!levelAllows(level, cmd))
+      // A copy goes to the device of the browser. For a file the page asks the
+      // computer to read it, and the computer checks that.
+      if (!['save_text_as', 'save_run_file'].includes(cmd) && !levelAllows(level, cmd))
         throw new Error(
           `This browser is set to “${accessLabel(level)}”, which does not include this. Change it in Connected devices on the computer.`,
         );
@@ -818,8 +842,29 @@ class TauriBackend implements Backend {
   ): Promise<ProjectSave> {
     return this.invoke('preview_project_save', { workflowId, folder, file });
   }
-  saveProjectFile(workflowId: string, folder: string, file: string): Promise<void> {
-    return this.invoke('save_project_file', { workflowId, folder, file });
+  saveProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    return this.invoke('save_project_file', { workflowId, folder, file, stamp });
+  }
+  takeProjectFile(
+    workflow: Workflow,
+    expectedUpdatedAt: string,
+    copy: Workflow | null,
+    { folder, file }: ProjectLink,
+    stamp: string,
+  ): Promise<ProjectTaken> {
+    return this.invoke('take_project_file', {
+      workflow,
+      expectedUpdatedAt,
+      copy,
+      folder,
+      file,
+      stamp,
+    });
   }
   listWorkflows(): Promise<StoredWorkflow[]> {
     return this.invoke('list_workflows');
@@ -1591,8 +1636,32 @@ class MockBackend implements Backend {
   ): Promise<ProjectSave> {
     return this.projectFiles.preview(workflowId, folder, file);
   }
-  async saveProjectFile(workflowId: string, folder: string, file: string): Promise<void> {
-    this.projectFiles.save(workflowId, folder, file);
+  async saveProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    this.projectFiles.save(workflowId, folder, file, stamp);
+  }
+  async takeProjectFile(
+    workflow: Workflow,
+    expectedUpdatedAt: string,
+    copy: Workflow | null,
+    { folder, file }: ProjectLink,
+    stamp: string,
+  ): Promise<ProjectTaken> {
+    this.projectFiles.check(folder, file, stamp);
+    // First the change that can be refused.
+    const stored = await this.saveWorkflow(
+      workflow,
+      expectedUpdatedAt,
+      undefined,
+      'json',
+    );
+    const kept = copy === null ? null : await this.saveWorkflow(copy);
+    this.projectFiles.link(stored.id, folder, file, stamp);
+    return { stored, copy: kept };
   }
   private storageKey(): string {
     return 'orchevia.mock-backend.v1';

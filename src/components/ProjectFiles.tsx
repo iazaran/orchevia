@@ -61,12 +61,19 @@ export function OpenFromProject({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const run = (work: () => Promise<void>): void => {
+  const run = (work: () => Promise<void>, lookAgain = false): void => {
     setBusy(true);
     setError(null);
     void work()
-      .catch((err: unknown) => {
+      .catch(async (err: unknown) => {
         setError(errorMessage(err));
+        if (!lookAgain || folder === null) return;
+        // The file or the workflow may have changed just now.
+        const now = await getBackend()
+          .listProjectFiles(folder.folder)
+          .catch(() => null);
+        setReview(null);
+        setFolder(now);
       })
       .finally(() => {
         setBusy(false);
@@ -85,13 +92,16 @@ export function OpenFromProject({
       const stored = await backend.getWorkflow(file.workflowId ?? '');
       if (stored === null || folder === null)
         throw new Error('This workflow is no longer in Orchevia.');
-      // The same workflow, but not yet known to belong to this file.
-      if (file.state === 'same' && (await backend.projectFileLink(stored.id)) === null) {
-        const { stamp } = await backend.readProjectFile(folder.folder, file.file);
-        await backend.linkProjectFile(stored.id, folder.folder, file.file, stamp);
-      }
+      // The same workflow, but not yet known to belong to this file. Only the
+      // content that was compared for the list belongs to it.
+      if (
+        file.state === 'same' &&
+        file.stamp !== undefined &&
+        (await backend.projectFileLink(stored.id)) === null
+      )
+        await backend.linkProjectFile(stored.id, folder.folder, file.file, file.stamp);
       await onOpen({ stored, intro: `Opened '${stored.name}'.`, notes: [] });
-    });
+    }, true);
   };
 
   const create = (link: ProjectLink, content: ProjectFileContent): void => {
@@ -119,7 +129,7 @@ export function OpenFromProject({
       if (file.state === 'bothChanged' && !keepMine && !(await confirmNewer(file.name)))
         return;
       await onOpen(await takeFromProject(file.workflowId ?? '', link, content, keepMine));
-    });
+    }, true);
   };
 
   if (review !== null && folder !== null) {
@@ -341,7 +351,10 @@ export function SaveToProject({
   const [preview, setPreview] = useState<ProjectSave | null>(null);
   /** The file in the folder, when somebody else changed it. */
   const [theirs, setTheirs] = useState<ProjectFileContent | null>(null);
+  /** Why this workflow cannot be saved to this file. */
   const [error, setError] = useState<string | null>(null);
+  /** Why the last click did nothing. */
+  const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -375,7 +388,7 @@ export function SaveToProject({
           );
           if (!alive) return;
           setPreview(save);
-          setError((shown) => (shown === CHANGED_IN_FOLDER ? null : shown));
+          setError(null);
         } catch (err) {
           if (alive) setError(errorMessage(err));
           if (errorMessage(err) !== CHANGED_IN_FOLDER) return;
@@ -396,17 +409,20 @@ export function SaveToProject({
     setPreview(null);
     setTheirs(null);
     setError(null);
+    setFailed(null);
     setLink((current) => ({ folder: '', file: '', ...current, ...next }));
   };
   const run = (work: (to: ProjectLink) => Promise<void>): void => {
     if (link === null) return;
     setBusy(true);
+    setFailed(null);
     void work(link)
       .catch((err: unknown) => {
         setPreview(null);
         setTheirs(null);
-        setError(errorMessage(err));
-        // Look at the folder again: the file may have changed just now.
+        setError(null);
+        setFailed(errorMessage(err));
+        // Look again: the file or the workflow may have changed just now.
         setLink({ ...link });
       })
       .finally(() => {
@@ -456,6 +472,11 @@ export function SaveToProject({
             }}
           />
         </div>
+        {failed !== null && failed !== error && (
+          <Notice variant="error" inline>
+            {failed}
+          </Notice>
+        )}
         {error !== null && (
           <Notice variant="error" inline>
             {error}
@@ -514,7 +535,13 @@ export function SaveToProject({
             disabled={busy || preview === null}
             onClick={() => {
               run(async (to) => {
-                await getBackend().saveProjectFile(workflow.id, to.folder, to.file);
+                if (preview === null) return;
+                await getBackend().saveProjectFile(
+                  workflow.id,
+                  to.folder,
+                  to.file,
+                  preview.stamp,
+                );
                 onSaved(`${to.folder}/.orchevia/workflows/${to.file}`);
               });
             }}
