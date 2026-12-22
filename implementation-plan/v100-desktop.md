@@ -16,6 +16,9 @@
   not come back by itself. Choose Reconnect and unlock it. On macOS, also try
   Deny. A dismissed prompt was checked on Linux with a fake Secret Service;
   the macOS status codes (-128 and -25293) still need a real Mac.
+- In a virtual machine, set the clock ten minutes back and pair it. Expect a
+  message with the difference instead of "Invalid pairing code." Then correct
+  the clock and expect the warning in Connected devices to go away.
 - For 1.0.2, check a 40+ step workflow at phone, tablet and desktop widths.
   Jump to a late step, edit its details, return to the graph, fit the full
   workflow and refocus. Check that read-only snapshots stay read-only and

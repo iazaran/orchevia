@@ -17,6 +17,8 @@ All notable changes are recorded here, following
 - Do not reopen the credential store's password prompt after you close it. The
   desktop works locally and asks again when you choose **Reconnect** or
   **Sync now**.
+- Say when a wrong clock on this computer or in the browser is the reason that
+  pairing, a secure connection or a request from the browser fails.
 - Stop asking repeatedly about a new browser that this computer cannot add.
 
 ## [1.0.2] - 2026-12-21

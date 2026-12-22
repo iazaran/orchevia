@@ -1,6 +1,7 @@
 //! Outbound-only transport for the optional paired workspace. Device keys
 //! stay in the native process and OS vault. No endpoint comes from the UI.
 mod browser;
+mod clock;
 mod controls;
 mod dispatch;
 mod members;
@@ -148,6 +149,8 @@ pub struct Connector {
 struct Accepted {
     basis: String,
     at: std::time::Instant,
+    /// The time of day at the same moment, in Unix milliseconds.
+    clock: i64,
     random: f64,
 }
 #[derive(Default)]
@@ -353,6 +356,7 @@ fn client() -> Result<reqwest::Client> {
 }
 async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value) -> Result<T> {
     let base = origin().ok_or("This build has no workspace service configured.")?;
+    let sent = Utc::now().timestamp_millis();
     let response = client()?
         .post(format!("{base}/api/device/{path}"))
         .bearer_auth(key)
@@ -360,13 +364,16 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         .body(serde_json::to_vec(&body).map_err(|_| "Could not prepare request.")?)
         .send()
         .await
-        .map_err(|_| {
-            if path == "backup" {
+        .map_err(|error| {
+            if clock::broke_connection(&error) {
+                "Cannot connect securely with the date and time of this computer. Turn on automatic date and time. Local work is saved."
+            } else if path == "backup" {
                 UNCONFIRMED
             } else {
                 "Cannot reach the service. Local work is saved."
             }
         })?;
+    clock::observe(sent, &response);
     match response.status().as_u16() {
         200 => (),
         401 => return Err(REVOKED.into()),
@@ -472,7 +479,7 @@ impl Session {
     }
     /// Whether to contact the relay now. Without an announced idle period
     /// every check does, like 1.0.2.
-    fn due(&mut self, db: &SqliteDb, now: std::time::Instant) -> bool {
+    fn due(&mut self, db: &SqliteDb, now: std::time::Instant, clock: i64) -> bool {
         let Channel::Idle(period) = self.channel() else {
             return true;
         };
@@ -484,8 +491,12 @@ impl Session {
         };
         let unchanged = !fresh
             && self.accepted.as_ref().is_some_and(|last| {
+                let passed = now.saturating_duration_since(last.at);
+                // They differ after sleep, or when someone corrects the clock.
+                let drift = clock - last.clock - passed.as_millis() as i64;
                 last.basis == basis
-                    && now.saturating_duration_since(last.at) < pace::spread(period, last.random)
+                    && drift.abs() < 5_000
+                    && passed < pace::spread(period, last.random)
             });
         if unchanged {
             self.up_to_date_at = Some(Utc::now().timestamp_millis());
@@ -1037,7 +1048,14 @@ impl Connector {
                         || offer.expires <= now
                         || offer.expires > now + 310_000
                     {
-                        return Err("Invalid pairing code.".into());
+                        // The code itself lasts five minutes on the relay's clock.
+                        let ahead = clock::ahead();
+                        let wrong = !(-9_000..285_000).contains(&ahead);
+                        return Err(if wrong {
+                            format!("The clock on this computer is {}, so the pairing code cannot be used. Turn on automatic date and time, then try again.", clock::describe(ahead))
+                        } else {
+                            "Invalid pairing code.".into()
+                        });
                     }
                     let mut l = self.inner.lock().await;
                     if l.generation == generation {
@@ -1706,11 +1724,12 @@ impl Connector {
         l.accepted = complete.then(|| Accepted {
             basis,
             at: std::time::Instant::now(),
+            clock: end,
             random: pace::random(),
         });
         // A refused outline is a local warning. The sync itself succeeded,
         // so unrelated checks must retain their fresh challenge.
-        Ok(issue)
+        Ok(issue.or_else(|| clock::warning(clock::ahead())))
     }
     async fn sync_appearance(
         &self,
@@ -1779,7 +1798,8 @@ impl Connector {
             }
             retry = Duration::from_secs(3);
             let started = std::time::Instant::now();
-            if self.inner.lock().await.due(&db, started) {
+            let clock = Utc::now().timestamp_millis();
+            if self.inner.lock().await.due(&db, started, clock) {
                 self.tick(&db).await;
             }
             let delay = self.inner.lock().await.poll_delay();

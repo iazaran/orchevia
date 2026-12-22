@@ -95,7 +95,9 @@ The browser stores encrypted edits while disconnected. Reopen the same
 account and browser to send changes that have not reached the service.
 Once delivered to the service, queued edits wait up to seven days for the
 computer even if the tab closes. A live action such as Run or Approve
-requires a recent connection and expires within 90 seconds. Wait for
+requires a recent connection and expires within 90 seconds. Both devices
+need the right date and time, so keep automatic time on. Orchevia names the
+clock that is wrong when it can tell. Wait for
 **Applied**. If versions conflict, review the saved version before retrying.
 Check Runs before repeating an action with an unknown outcome. Revoking
 access, pausing sharing or changing the paired browser ends the grant.

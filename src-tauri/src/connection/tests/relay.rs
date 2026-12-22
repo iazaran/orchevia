@@ -30,6 +30,9 @@ struct Shared {
     requests: Vec<String>,
     /// Status codes to answer instead, by route.
     refusals: BTreeMap<String, u16>,
+    /// How far this computer's clock is ahead of the relay's, in
+    /// milliseconds. Sends the relay's time in the `Date` header.
+    ahead: Option<i64>,
     drafts: BTreeMap<String, Value>,
     appearance: Value,
     /// Address and protocols of each live connection.
@@ -63,6 +66,9 @@ impl Relay {
     }
     pub fn recover(&self) {
         self.0.lock().unwrap().refusals.clear();
+    }
+    pub fn set_ahead(&self, ahead: i64) {
+        self.0.lock().unwrap().ahead = Some(ahead);
     }
     fn say(&self, text: &str) {
         let shared = self.0.lock().unwrap();
@@ -107,18 +113,24 @@ impl Relay {
         }
         let route = head.split(' ').nth(1).unwrap().rsplit('/').next().unwrap();
         let body = serde_json::from_slice(&data[end..]).unwrap();
-        let (status, answer) = self.answer(route, body);
+        let ahead = self.0.lock().unwrap().ahead;
+        let now = Utc::now() - chrono::Duration::milliseconds(ahead.unwrap_or(0));
+        let date = ahead.map_or(String::new(), |_| {
+            now.format("Date: %a, %d %b %Y %H:%M:%S GMT\r\n")
+                .to_string()
+        });
+        let (status, answer) = self.answer(route, body, now.timestamp_millis());
         let _ = stream
             .write_all(
                 format!(
-                    "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\n{date}Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
                     answer.len()
                 )
                 .as_bytes(),
             )
             .await;
     }
-    fn answer(&self, route: &str, body: Value) -> (u16, String) {
+    fn answer(&self, route: &str, body: Value, now: i64) -> (u16, String) {
         let mut shared = self.0.lock().unwrap();
         shared.requests.push(route.to_owned());
         if let Some(status) = shared.refusals.get(route) {
@@ -149,6 +161,7 @@ impl Relay {
                 "drafts": shared.drafts.values().collect::<Vec<_>>(), "requests": [],
             }),
             "mail" => json!({"messages": []}),
+            "start" => json!({"id": "pc", "code": "abcdef012345", "expires": now + 300_000}),
             other => panic!("unexpected route {other}"),
         };
         (200, answer.to_string())
@@ -245,22 +258,31 @@ fn sample(db: &SqliteDb) -> orchevia_core::Workflow {
 /// without waiting for it. Returns the requests the relay received.
 async fn pass_time(connector: &Connector, db: &SqliteDb, relay: &Relay, span: u64) -> Vec<String> {
     relay.take();
-    let last = connector.inner.lock().await.accepted.as_ref().map(|a| a.at);
-    let start = last.unwrap_or_else(std::time::Instant::now);
+    let last = connector
+        .inner
+        .lock()
+        .await
+        .accepted
+        .as_ref()
+        .map(|a| (a.at, a.clock));
+    let (start, clock) = last.unwrap_or_else(|| (std::time::Instant::now(), wall()));
     let mut passed = Duration::ZERO;
     let mut sent = vec![];
     while passed < Duration::from_secs(span) {
-        let now = start + passed;
-        if connector.inner.lock().await.due(db, now) {
+        let (now, clock) = (start + passed, clock + passed.as_millis() as i64);
+        if connector.inner.lock().await.due(db, now, clock) {
             connector.tick(db).await;
             sent.append(&mut relay.take());
             if let Some(last) = &mut connector.inner.lock().await.accepted {
-                last.at = now;
+                (last.at, last.clock) = (now, clock);
             }
         }
         passed += connector.inner.lock().await.poll_delay();
     }
     sent
+}
+fn wall() -> i64 {
+    Utc::now().timestamp_millis()
 }
 fn count(requests: &[String], route: &str) -> usize {
     requests.iter().filter(|r| *r == route).count()
@@ -282,7 +304,7 @@ async fn settle(connector: &Connector, db: &SqliteDb) {
             .inner
             .lock()
             .await
-            .due(db, std::time::Instant::now())
+            .due(db, std::time::Instant::now(), wall())
         {
             return;
         }
@@ -392,7 +414,7 @@ async fn work_that_needs_fresh_syncs_keeps_the_usual_pace() {
     connector.tick(&db).await;
     open(&connector, Some("idle:600")).await;
     settle(&connector, &db).await;
-    let now = std::time::Instant::now();
+    let (now, clock) = (std::time::Instant::now(), wall());
 
     // A shared check runs only with a challenge from the last seconds.
     let mut session = connector.inner.lock().await;
@@ -403,7 +425,7 @@ async fn work_that_needs_fresh_syncs_keeps_the_usual_pace() {
     drop(session);
     for _ in 0..3 {
         connector.tick(&db).await;
-        assert!(connector.inner.lock().await.due(&db, now));
+        assert!(connector.inner.lock().await.due(&db, now, clock));
     }
 
     // So do limited remote controls, and a browser waiting to be confirmed.
@@ -416,9 +438,9 @@ async fn work_that_needs_fresh_syncs_keeps_the_usual_pace() {
     let id = data.links[0].local_id.clone();
     data.starts.insert(id, (String::new(), String::new()));
     let quiet = session.data.replace(data);
-    assert!(session.due(&db, now));
+    assert!(session.due(&db, now, clock));
     session.data = quiet;
-    assert!(!session.due(&db, now));
+    assert!(!session.due(&db, now, clock));
     session.pending = Some(Offer {
         key: Arc::default(),
         offer: Invitation {
@@ -431,7 +453,7 @@ async fn work_that_needs_fresh_syncs_keeps_the_usual_pace() {
         browser: None,
         controls: false,
     });
-    assert!(session.due(&db, now));
+    assert!(session.due(&db, now, clock));
     assert_eq!(session.poll_delay(), Duration::from_secs(3));
 }
 
@@ -520,11 +542,11 @@ async fn the_live_socket_announces_idle_support_and_follows_hints() {
     relay.hang_up();
     assert!(task.await.unwrap().is_err());
     assert_eq!(channel(&connector).await, Channel::Closed);
-    let now = std::time::Instant::now();
-    assert!(connector.inner.lock().await.due(&db, now));
+    let (now, clock) = (std::time::Instant::now(), wall());
+    assert!(connector.inner.lock().await.due(&db, now, clock));
     let (task, _mail) = go_live(&connector, &relay, minute).await;
     until_channel(&connector, Channel::Open).await;
-    assert!(connector.inner.lock().await.due(&db, now));
+    assert!(connector.inner.lock().await.due(&db, now, clock));
     task.abort();
 }
 
@@ -605,4 +627,46 @@ async fn an_unreachable_relay_is_asked_less_often_until_it_answers() {
     relay.recover();
     connector.tick(&db).await;
     assert_eq!(connector.inner.lock().await.poll_delay().as_secs(), 5);
+}
+
+#[tokio::test]
+async fn a_wrong_clock_is_explained_when_pairing_and_after_a_sync() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let start = || Action::Start {
+        name: "Desk".into(),
+    };
+    for (ahead, text) in [
+        (400_000, "about 7 minutes ahead"),
+        (-3_600_000, "about 1 hour behind"),
+    ] {
+        relay.set_ahead(ahead);
+        let error = Connector::default().act(&db, start()).await.err().unwrap();
+        assert!(error.contains(text), "{error}");
+        assert!(error.contains("automatic date and time"), "{error}");
+    }
+    relay.set_ahead(20_000);
+    let view = Connector::default().act(&db, start()).await.unwrap();
+    assert_eq!(view.code.as_deref(), Some("abcdef012345"));
+
+    let connector = connected(&db).await;
+    connector.tick(&db).await;
+    assert_eq!(connector.inner.lock().await.issue, None);
+    relay.set_ahead(-120_000);
+    connector.tick(&db).await;
+    let issue = connector.inner.lock().await.issue.clone().unwrap();
+    assert!(issue.contains("about 2 minutes behind"), "{issue}");
+
+    // Correcting the clock syncs at once instead of after the idle period,
+    // and so does waking from sleep.
+    open(&connector, Some("idle:600")).await;
+    settle(&connector, &db).await;
+    let (now, clock) = (std::time::Instant::now(), wall());
+    let mut session = connector.inner.lock().await;
+    assert!(!session.due(&db, now, clock));
+    assert!(session.due(&db, now, clock + 120_000));
+    drop(session);
+    relay.set_ahead(0);
+    connector.tick(&db).await;
+    assert_eq!(connector.inner.lock().await.issue, None);
 }

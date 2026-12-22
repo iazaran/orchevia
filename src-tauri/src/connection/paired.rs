@@ -3,7 +3,7 @@
 //! limited outline sharing confer workspace access.
 pub(super) mod live;
 use super::{
-    browser, connected, dispatch, members, origin,
+    browser, clock, connected, dispatch, members, origin,
     pace::{self, Channel},
     post, Result, Scope, Session, Value,
 };
@@ -246,10 +246,18 @@ fn authorize(access: &Access, request: &Request, now: i64) -> Result<&'static st
         "read" | "live" | "limited" => 90_000,
         _ => 7 * DAY,
     };
-    if request.expires <= now || request.expires > now + ttl + 30_000 {
-        return Err("Expired. Refresh before trying again.".into());
+    let valid = |now: i64| request.expires > now && request.expires <= now + ttl + 30_000;
+    if valid(now) {
+        return Ok(kind);
     }
-    Ok(kind)
+    let ahead = clock::ahead();
+    Err(if ahead != 0 && valid(now - ahead) {
+        format!("The clock on the paired computer is {}. Turn on automatic date and time there, then try again.", clock::describe(ahead))
+    } else if request.expires > now - ahead {
+        "The clock on this device is ahead of the paired computer. Turn on automatic date and time here, then try again.".into()
+    } else {
+        "Expired. Refresh before trying again. If this keeps happening, check the date and time on both devices.".into()
+    })
 }
 
 // Compare only the edited record. Two pending edits to unrelated workflows
@@ -884,6 +892,41 @@ mod tests {
         assert!(authorize(&fixture(true), &request, 101).is_err());
         request.expires = DAY;
         assert!(authorize(&fixture(true), &request, 90).is_err());
+    }
+
+    #[test]
+    fn an_expired_request_names_the_clock_that_is_wrong() {
+        let now = 1_800_000_000_000;
+        let refusal = |expires: i64| {
+            let request = Request {
+                cmd: "approve_run".into(),
+                args: json!({}),
+                expires,
+                base: None,
+                after: None,
+            };
+            authorize(&fixture(true), &request, now).unwrap_err()
+        };
+        // Both clocks agree with the relay, or its time is unknown.
+        let expired = refusal(now - 1);
+        assert!(expired.starts_with("Expired."), "{expired}");
+        assert!(expired.contains("both devices"), "{expired}");
+        let browser = refusal(now + 600_000);
+        assert!(browser.contains("this device is ahead"), "{browser}");
+        // This computer is five minutes ahead, or ten behind.
+        clock::set(300_000);
+        let computer = refusal(now - 300_000 + 90_000);
+        assert!(
+            computer.contains("paired computer is about 5 minutes ahead"),
+            "{computer}"
+        );
+        assert!(refusal(now - 300_001).starts_with("Expired."));
+        clock::set(-600_000);
+        let computer = refusal(now + 600_000 + 90_000);
+        assert!(
+            computer.contains("paired computer is about 10 minutes behind"),
+            "{computer}"
+        );
     }
     #[test]
     fn binds_message_direction_computer_browser_and_grant() {
