@@ -1293,8 +1293,8 @@ function LocalWorkspace(): React.JSX.Element {
                     label="Pairing link for the camera of a phone"
                   />
                   <p>
-                    <strong>Pair a phone:</strong> scan this with its camera and sign in.
-                    Then compare the numbers here.
+                    <strong>Pair a phone:</strong> scan this with its camera, sign in and
+                    compare the numbers. Answer on the phone first, then confirm here.
                   </p>
                 </div>
               )}

@@ -471,6 +471,13 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         }
         400 | 404 | 413 | 415 | 422 if path == "drafts" => return Err(DRAFT_REFUSED.into()),
         409 if path == "backup" => return Err(FULL_BACKUP.into()),
+        409 if path == "confirm" => {
+            let asks = read_json::<Value>(response).await;
+            if asks.is_ok_and(|v| v["code"] == "compare") {
+                return Err(ANSWER_PHONE.into());
+            }
+            return Err("The pairing code expired. Create a new one.".into());
+        }
         status @ (404 | 409 | 413) if [share::CREATE, share::DELETE].contains(&path) => {
             return Err(share::refusal(status).into())
         }
@@ -495,6 +502,8 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         result => result,
     }
 }
+const ANSWER_PHONE: &str =
+    "First answer on the phone: choose “Yes, they match” there. Then confirm here.";
 const TOO_LARGE: &str = "Workspace response is too large.";
 const INVALID_BODY: &str = "Invalid workspace response.";
 pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
@@ -1275,7 +1284,7 @@ impl Connector {
                         workspace.reports = reports;
                     }
                     let vault = format!("browser:{id}:{browser_id}");
-                    local.pending = None;
+                    let offer = local.pending.take();
                     local.generation = local.generation.wrapping_add(1);
                     let generation = local.generation;
                     drop(local);
@@ -1300,6 +1309,16 @@ impl Connector {
                         let _ = store(vault, None).await;
                         if !replacing {
                             let _ = store(id, None).await;
+                            let mut local = self.inner.lock().await;
+                            if error == ANSWER_PHONE
+                                && generation == local.generation
+                                && local.pending.is_none()
+                            {
+                                // Nothing was decided yet: ask again here.
+                                local.pending = offer;
+                                return Err(error);
+                            }
+                            drop(local);
                             let _ = post::<Value>(&key, "disconnect", json!({"v":1})).await;
                         }
                         return Err(try_again(error));

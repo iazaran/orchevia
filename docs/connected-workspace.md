@@ -9,8 +9,9 @@ Orchevia. You can still use the desktop offline without an account.
 
 The quickest way is a phone. On the computer, open **Settings → General →
 Connected devices** and scan the QR code with the camera of the phone. Sign in
-with the same Google account, compare the numbers on both screens, choose what the
-phone may do and select **Confirm pairing**.
+with the same Google account and compare the numbers on both screens. Choose
+**Yes, they match** on the phone. Then choose on the computer what the phone may do
+and select **Confirm pairing**.
 
 Without a camera, choose **Sign in & sync** on Home or in the sidebar to open
 **Settings → General → Connected devices**. Choose **Sign in with browser**
