@@ -4,16 +4,17 @@
 //! system SQLite. All timestamps are RFC 3339 UTC strings.
 
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 use crate::agents::{AgentProfile, PermissionLevel};
 use crate::feedback::{self, RunFeedback};
 use crate::mcp::McpServerConfig;
 use crate::notify::{Notification, NotificationPrefs};
+use crate::ownership::Process;
 use crate::run_controls::{RunExecution, SpendPause};
 use crate::schedule::Schedule;
 use crate::workflow::Workflow;
@@ -95,6 +96,18 @@ pub(crate) struct StepStamp {
     pub status: String,
     pub duration: u64,
     pub start: Option<DateTime<Utc>>,
+}
+
+/// One attempt of a step, without its output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepState {
+    pub id: i64,
+    pub node_id: String,
+    pub status: String,
+    pub exit_code: Option<i32>,
+    pub error: Option<String>,
+    pub attempt: u32,
+    pub duration_ms: u64,
 }
 
 /// A run's outcome and times, without its inputs or execution settings.
@@ -213,6 +226,9 @@ impl<'a> NewNodeResult<'a> {
 /// Thread-safe SQLite wrapper. Tauri commands share one instance.
 pub struct SqliteDb {
     conn: Mutex<Connection>,
+    /// Marks the runs this process works on. Absent in tests, for a database
+    /// that is only checked, and where files cannot be locked.
+    process: Option<Arc<Process>>,
 }
 
 impl SqliteDb {
@@ -230,21 +246,37 @@ impl SqliteDb {
                     .map_err(|e| DbError::Io(format!("{}: {e}", path.display())))?;
             }
         }
-        let conn = Connection::open(path)?;
+        Self::with(Connection::open(path)?)
+    }
+
+    pub fn open_in_memory() -> DbResult<Self> {
+        Self::with(Connection::open_in_memory()?)
+    }
+
+    fn with(mut conn: Connection) -> DbResult<Self> {
+        // The app and a command may write at the same time. A transaction that
+        // reads first and writes later is refused when another process wrote
+        // in between; one that takes its turn at the start waits instead.
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
         let db = Self {
             conn: Mutex::new(conn),
+            process: None,
         };
         db.migrate()?;
         Ok(db)
     }
 
-    pub fn open_in_memory() -> DbResult<Self> {
-        let conn = Connection::open_in_memory()?;
-        let db = Self {
-            conn: Mutex::new(conn),
-        };
-        db.migrate()?;
-        Ok(db)
+    pub(crate) fn set_process(&mut self, process: Arc<Process>) {
+        self.process = Some(process);
+    }
+
+    pub(crate) fn process(&self) -> Option<&Process> {
+        self.process.as_deref()
+    }
+
+    /// The token that marks a run as this process's work.
+    pub(crate) fn owner(&self) -> Option<&str> {
+        self.process().map(Process::token)
     }
 
     fn migrate(&self) -> DbResult<()> {
@@ -406,11 +438,15 @@ impl SqliteDb {
              CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_entries_run ON memory_entries(memory_id, run_id);",
         )?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS recovery_requests (request_id TEXT PRIMARY KEY, source_run_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, choices TEXT NOT NULL); CREATE TABLE IF NOT EXISTS recovery_results (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, node_id TEXT NOT NULL, visit INTEGER NOT NULL, definition TEXT NOT NULL, PRIMARY KEY(run_id,node_id,visit));")?;
+        conn.execute_batch(crate::run_requests::TABLE)?;
         // Milestone 3 columns (idempotent for existing databases).
         for (table, column, ddl) in [
             ("runs", "inputs", "TEXT NOT NULL DEFAULT '{}'"),
             ("runs", "execution_json", "TEXT NOT NULL DEFAULT '{}'"),
             ("runs", "workflow_definition", "TEXT"),
+            // The process that executes the run (v1.2.0), see `ownership`.
+            ("runs", "owner", "TEXT"),
+            ("runs", "cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
             ("node_results", "attempt", "INTEGER NOT NULL DEFAULT 1"),
             ("node_results", "duration_ms", "INTEGER NOT NULL DEFAULT 0"),
             (
@@ -797,8 +833,8 @@ impl SqliteDb {
         execution.feedback.pause = None;
         let now = Utc::now().to_rfc3339();
         tx.execute(
-            "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1 WHERE id=?2",
-            params![serde_json::to_string(&execution)?, run_id],
+            "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1,owner=?3,cancel_requested=0 WHERE id=?2",
+            params![serde_json::to_string(&execution)?, run_id, self.owner()],
         )?;
         tx.execute(
             "UPDATE run_feedback SET acknowledged = 1, updated_at = ?1 WHERE run_id = ?2 AND status = ?3",
@@ -1050,7 +1086,7 @@ impl SqliteDb {
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         conn.execute(
-            "INSERT INTO runs (id, workflow_id, status, started_at, inputs, workflow_definition, execution_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO runs (id, workflow_id, status, started_at, inputs, workflow_definition, execution_json, owner) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 id,
                 workflow_id,
@@ -1058,7 +1094,8 @@ impl SqliteDb {
                 now.to_rfc3339(),
                 inputs_json,
                 definition,
-                execution_json
+                execution_json,
+                self.owner()
             ],
         )?;
         Ok(StoredRun {
@@ -1149,11 +1186,12 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let tx = conn.transaction()?;
         let changed = tx.execute(
-            "UPDATE runs SET status = ?1, finished_at = ?2 WHERE id = ?3 AND status = 'paused' AND json_extract(execution_json, '$.spendPause') IS NULL AND json_extract(execution_json, '$.usagePause') IS NULL AND json_extract(execution_json, '$.feedback.pause') IS NULL AND json_extract(execution_json, '$.questionsPause') IS NULL",
+            "UPDATE runs SET status = ?1, finished_at = ?2, owner = ?4, cancel_requested = 0 WHERE id = ?3 AND status = 'paused' AND json_extract(execution_json, '$.spendPause') IS NULL AND json_extract(execution_json, '$.usagePause') IS NULL AND json_extract(execution_json, '$.feedback.pause') IS NULL AND json_extract(execution_json, '$.questionsPause') IS NULL",
             params![
                 if approved { "running" } else { "failed" },
                 if approved { None } else { Some(&now) },
-                id
+                id,
+                self.owner()
             ],
         )?;
         if changed == 0 {
@@ -1417,6 +1455,27 @@ impl SqliteDb {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// How the steps of a run are doing, oldest first, without their output.
+    pub fn list_step_states(&self, run_id: &str) -> DbResult<Vec<StepState>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, node_id, status, exit_code, error, attempt, duration_ms
+             FROM node_results WHERE run_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([run_id], |row| {
+            Ok(StepState {
+                id: row.get(0)?,
+                node_id: row.get(1)?,
+                status: row.get(2)?,
+                exit_code: row.get(3)?,
+                error: row.get(4)?,
+                attempt: row.get(5)?,
+                duration_ms: row.get::<_, i64>(6)?.max(0) as u64,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Only successful reports advance the cursor. A cancelled or failed
     /// summary must leave its evidence available to the next check.
     pub(crate) fn motif_checkpoint(
@@ -1617,7 +1676,7 @@ impl SqliteDb {
         if status != "failed" {
             return Err(DbError::Io("Only failed runs can be recovered.".into()));
         }
-        tx.execute("INSERT INTO runs (id,workflow_id,status,started_at,inputs,workflow_definition,execution_json) VALUES (?1,?2,'running',?3,?4,?5,?6)",params![id,workflow.id,Utc::now().to_rfc3339(),serde_json::to_string(&source.inputs)?,serde_json::to_string(workflow)?,serde_json::to_string(execution)?])?;
+        tx.execute("INSERT INTO runs (id,workflow_id,status,started_at,inputs,workflow_definition,execution_json,owner) VALUES (?1,?2,'running',?3,?4,?5,?6,?7)",params![id,workflow.id,Utc::now().to_rfc3339(),serde_json::to_string(&source.inputs)?,serde_json::to_string(workflow)?,serde_json::to_string(execution)?,self.owner()])?;
         let mut visits = std::collections::HashMap::<String, u32>::new();
         for row in seeds {
             let visit = visits.entry(row.node_id.clone()).or_default();
@@ -1801,8 +1860,8 @@ impl SqliteDb {
         if resume {
             execution.questions_pause = None;
             tx.execute(
-                "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1 WHERE id=?2",
-                params![serde_json::to_string(&execution)?, run_id],
+                "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1,owner=?3,cancel_requested=0 WHERE id=?2",
+                params![serde_json::to_string(&execution)?, run_id, self.owner()],
             )?;
         }
         tx.commit()?;
@@ -1872,8 +1931,8 @@ impl SqliteDb {
         execution.resolved_limits.spend_limit_usd = limit;
         execution.spend_pause = None;
         tx.execute(
-            "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1 WHERE id=?2",
-            params![serde_json::to_string(&execution)?, run_id],
+            "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1,owner=?3,cancel_requested=0 WHERE id=?2",
+            params![serde_json::to_string(&execution)?, run_id, self.owner()],
         )?;
         let now = Utc::now().to_rfc3339();
         tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at) VALUES (?1,'__spend_guard','guardContinued',?2,?2)",params![run_id,now])?;
@@ -1974,8 +2033,8 @@ impl SqliteDb {
         }
         execution.usage_pause = None;
         tx.execute(
-            "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1 WHERE id=?2",
-            params![serde_json::to_string(&execution)?, run_id],
+            "UPDATE runs SET status='running',finished_at=NULL,execution_json=?1,owner=?3,cancel_requested=0 WHERE id=?2",
+            params![serde_json::to_string(&execution)?, run_id, self.owner()],
         )?;
         let now = Utc::now().to_rfc3339();
         tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at) VALUES (?1,'__usage_guard','guardContinued',?2,?2)",params![run_id,now])?;
@@ -1986,11 +2045,12 @@ impl SqliteDb {
     /// Persist the dispatched-attempt counter so approvals, restarts and
     /// continuations never reset the budget.
     pub fn record_consumed_attempts(&self, run_id: &str, consumed: u32) -> DbResult<()> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
-        let value: Option<String> = conn
+        let tx = conn.transaction()?;
+        let value: Option<String> = tx
             .query_row(
                 "SELECT execution_json FROM runs WHERE id=?1",
                 params![run_id],
@@ -2003,10 +2063,11 @@ impl SqliteDb {
             return Ok(());
         }
         execution.consumed_agent_attempts = consumed;
-        conn.execute(
+        tx.execute(
             "UPDATE runs SET execution_json=?1 WHERE id=?2",
             params![serde_json::to_string(&execution)?, run_id],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -2181,35 +2242,102 @@ impl SqliteDb {
         )?)
     }
 
-    /// Runs left `running` by a previous session can never resume safely:
-    /// their processes are gone. Close their rows, fail them, and mark their
-    /// open feedback as not processed. Returns the runs closed.
-    pub fn close_interrupted_runs(&self) -> DbResult<Vec<String>> {
-        let interrupted: Vec<String> = self
-            .list_active_runs()?
-            .into_iter()
-            .filter(|run| run.status == RunStatus::Running)
-            .map(|run| run.id)
-            .collect();
-        for run_id in &interrupted {
-            self.fail_running_node_results(
-                run_id,
-                "Application restarted while this node was in progress.",
-            )?;
+    /// Runs left `running` by a process that ended can never resume safely:
+    /// their CLIs are gone. Close their rows, fail them, and mark their open
+    /// feedback as not processed. `works` tells whether the process named by a
+    /// run's owner still works on it. Returns the runs closed.
+    pub fn close_runs_without_process(
+        &self,
+        works: impl Fn(Option<&str>) -> bool,
+    ) -> DbResult<Vec<String>> {
+        let running: Vec<(String, Option<String>)> = {
+            let conn = self.connection()?;
+            let mut stmt = conn.prepare("SELECT id, owner FROM runs WHERE status = 'running'")?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let mut closed = Vec::new();
+        for (run_id, owner) in running {
+            if works(owner.as_deref()) {
+                continue;
+            }
+            // Take it over first: two processes that notice at once must not
+            // both close it, and if this one stops halfway, the next goes on.
+            if let Some(own) = self.owner() {
+                let taken = self.connection()?.execute(
+                    "UPDATE runs SET owner = ?1 WHERE id = ?2 AND status = 'running' AND owner IS ?3",
+                    params![own, run_id, owner],
+                )?;
+                if taken == 0 {
+                    continue;
+                }
+            }
+            let (step, run) = if owner.is_some_and(|owner| owner.starts_with("command-")) {
+                (
+                    "The terminal command stopped while this step was in progress.",
+                    "The terminal command that did this run stopped before it finished.",
+                )
+            } else {
+                (
+                    "Orchevia closed while this step was in progress.",
+                    "Orchevia closed while this run was in progress.",
+                )
+            };
+            self.fail_running_node_results(&run_id, step)?;
             self.record_node_result(NewNodeResult::simple(
-                run_id,
+                &run_id,
                 "run",
                 "failed",
                 None,
-                Some("Application restarted while this run was in progress."),
+                Some(run),
             ))?;
-            self.finish_run(run_id, RunStatus::Failed)?;
+            self.finish_run(&run_id, RunStatus::Failed)?;
             self.close_open_feedback(
-                run_id,
+                &run_id,
                 "Orchevia restarted before this feedback was handled. Recover the run to handle it there.",
             )?;
+            closed.push(run_id);
         }
-        Ok(interrupted)
+        Ok(closed)
+    }
+
+    /// Runs whose steps this process executes: they stop when it ends.
+    pub fn own_running_runs(&self) -> DbResult<usize> {
+        let count: i64 = self.connection()?.query_row(
+            "SELECT COUNT(*) FROM runs WHERE status = 'running' AND (owner IS NULL OR owner IS ?1)",
+            [self.owner()],
+            |row| row.get(0),
+        )?;
+        Ok(count as usize)
+    }
+
+    /// Ask the process that executes a run to cancel it. `false` when no other
+    /// process does.
+    pub fn request_cancel(&self, id: &str) -> DbResult<bool> {
+        let asked = self.connection()?.execute(
+            "UPDATE runs SET cancel_requested = 1
+             WHERE id = ?1 AND status = 'running' AND owner IS NOT NULL AND owner IS NOT ?2",
+            params![id, self.owner()],
+        )?;
+        Ok(asked > 0)
+    }
+
+    /// Runs of this process that another one asked to cancel.
+    pub fn runs_to_cancel(&self) -> DbResult<Vec<String>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT id FROM runs
+             WHERE cancel_requested = 1 AND owner = ?1 AND status IN ('running', 'paused')",
+        )?;
+        let rows = stmt.query_map([self.owner()], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Changes when another process has written to the database.
+    pub fn outside_changes(&self) -> DbResult<i64> {
+        Ok(self
+            .connection()?
+            .pragma_query_value(None, "data_version", |row| row.get(0))?)
     }
 
     /// Finalize the same row so the live step does not duplicate on completion.
@@ -4335,7 +4463,10 @@ mod feedback_tests {
         )
         .expect("marker");
         let step = db.start_node_result("run-1", "tests", 1).expect("step row");
-        assert_eq!(db.close_interrupted_runs().expect("close"), ["run-1"]);
+        assert_eq!(
+            db.close_runs_without_process(|_| false).expect("close"),
+            ["run-1"]
+        );
         let rows = db.list_node_results("run-1").expect("rows");
         let status = |id: i64| rows.iter().find(|r| r.id == id).map(|r| r.status.clone());
         assert_eq!(status(check).as_deref(), Some("checked"));

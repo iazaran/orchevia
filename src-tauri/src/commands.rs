@@ -1026,15 +1026,20 @@ pub fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
-/// Runs whose processes a quit would stop (paused runs wait safely).
+/// Use the choice in Settings for keeping the computer awake during runs.
+pub fn keep_awake_as_chosen(db: &SqliteDb) {
+    use orchevia_core::awake;
+    awake::configure(awake::KeepAwake::from_setting(
+        db.get_setting(awake::KEEP_AWAKE_SETTING)
+            .unwrap_or_default()
+            .as_deref(),
+    ));
+}
+
+/// Runs whose processes a quit would stop. Paused runs wait safely, and a run
+/// of a command in a terminal goes on without the app.
 pub fn running_run_count(db: &SqliteDb) -> usize {
-    db.list_active_runs()
-        .map(|runs| {
-            runs.iter()
-                .filter(|run| run.status == orchevia_core::db::RunStatus::Running)
-                .count()
-        })
-        .unwrap_or(0)
+    db.own_running_runs().unwrap_or(0)
 }
 
 /// The app asked to quit while runs were running: drop the pending quit so

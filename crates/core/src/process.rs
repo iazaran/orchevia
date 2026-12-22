@@ -186,6 +186,20 @@ pub fn process_group_alive(pgid: u32) -> bool {
     signal_group(pgid, Signal::Probe)
 }
 
+/// Whether this program was started with a signal ignored, as `nohup` does
+/// for the end of the terminal and a script for its background jobs. It must
+/// then not take that signal as a wish to stop.
+#[cfg(unix)]
+pub fn ignores_signal(signal: i32) -> bool {
+    // SAFETY: with a null `act`, `sigaction` only writes the present action to
+    // `current`, which is a valid place for one.
+    unsafe {
+        let mut current: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(signal, std::ptr::null(), &mut current) == 0
+            && current.sa_sigaction == libc::SIG_IGN
+    }
+}
+
 /// Stop every tracked child process group: `SIGTERM`, up to
 /// [`TERMINATE_GRACE`] for them to exit, then `SIGKILL`. Called on app exit.
 pub fn terminate_all_process_groups() {

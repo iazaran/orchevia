@@ -5,8 +5,12 @@ mod connection;
 
 use commands::AppState;
 use orchevia_core::db::SqliteDb;
+use orchevia_core::ownership;
 use std::sync::Arc;
 use tauri::Manager;
+
+/// A copy that restarts, or a short command, ends well within this.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 pub(crate) fn default_db_path(app_handle: &tauri::AppHandle) -> std::path::PathBuf {
     app_handle
@@ -14,6 +18,27 @@ pub(crate) fn default_db_path(app_handle: &tauri::AppHandle) -> std::path::PathB
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("orchevia"))
         .join("orchevia.db")
+}
+
+/// Hold the lock of the open app. `None` where files cannot be locked: the app
+/// works as before, and commands refuse to run beside it.
+fn this_app(db_path: &std::path::Path) -> Option<Arc<ownership::Process>> {
+    match ownership::Process::app(db_path, LOCK_WAIT) {
+        Ok(process) => Some(Arc::new(process)),
+        // Two apps would start every schedule twice.
+        Err(error @ ownership::LockError::AppOpen) => {
+            eprintln!("{error}");
+            orchevia_core::notify::dispatch_os(
+                "Orchevia is already open",
+                "It runs in another session of this account. Close it there first.",
+            );
+            std::process::exit(1);
+        }
+        Err(error) => {
+            eprintln!("[orchevia] {error}");
+            None
+        }
+    }
 }
 
 /// Generate a small tray icon (accent dot on dark rounded square), so no
@@ -126,24 +151,19 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let db_path = default_db_path(app.handle());
-            // Before anything opens the database: a backup the person chose
-            // to restore, or a copy in case this version changes the file.
-            for note in orchevia_core::backup::on_start(&db_path, orchevia_core::updates::current_version()) {
-                eprintln!("[backup] {note}");
-            }
-            let db = SqliteDb::open(&db_path).unwrap_or_else(|e| {
+            // Runs left in `running` state by a previous session (crash or
+            // quit mid-run) can never resume safely: the child processes are
+            // gone. They are marked failed here so history stays truthful;
+            // their unhandled feedback waits for a deliberate recovery. A run
+            // that a command in a terminal still works on goes on.
+            let version = orchevia_core::updates::current_version();
+            let opened = ownership::open_for_app(&db_path, this_app(&db_path), version, LOCK_WAIT);
+            let (db, notes) = opened.unwrap_or_else(|e| {
                 eprintln!("Failed to open database at {}: {e}", db_path.display());
                 std::process::exit(1);
             });
-            orchevia_core::backup::remember_version(&db, orchevia_core::updates::current_version());
-            // Runs left in `running` state by a previous session (crash or
-            // quit mid-run) can never resume safely: the child processes are
-            // gone. Mark them failed so history stays truthful; their
-            // unhandled feedback waits for a deliberate recovery.
-            // Runs a quit or crash stopped are failed now; they still add their
-            // notes to the memory they continued.
-            for run_id in db.close_interrupted_runs().unwrap_or_default() {
-                let _ = orchevia_core::run_memory::record_interrupted_run(&db, &run_id);
+            for note in notes {
+                eprintln!("[backup] {note}");
             }
             let db = Arc::new(db);
             // First-run onboarding: seed a safe sample workflow so a fresh
@@ -153,11 +173,7 @@ fn main() {
                     let _ = db.upsert_workflow(&orchevia_core::workflow::sample_workflow());
                 }
             }
-            orchevia_core::awake::configure(orchevia_core::awake::KeepAwake::from_setting(
-                db.get_setting(orchevia_core::awake::KEEP_AWAKE_SETTING)
-                    .unwrap_or_default()
-                    .as_deref(),
-            ));
+            commands::keep_awake_as_chosen(&db);
             // A new AppImage has a new file name. A development build must not
             // take over the entry of the installed app.
             if !cfg!(debug_assertions) {

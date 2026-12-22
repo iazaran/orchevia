@@ -204,12 +204,16 @@ impl Capture {
         self.last_output = Instant::now();
     }
 }
+/// How the message ends when a failed step ended the run.
+pub(crate) const NO_FAILURE_ROUTE: &str = "failed with no failure route.";
+
 /// Upper bound on concurrently executing nodes in one run.
 const MAX_PARALLEL_NODES: usize = 4;
 
 pub struct Engine {
     db: Arc<SqliteDb>,
     cancel: CancellationRegistry,
+    compacting: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Tests: runs once right before the first publishing step is claimed,
     /// to land feedback in the race window deterministically.
     #[cfg(test)]
@@ -689,6 +693,7 @@ impl Engine {
             },
         };
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = self.db.process().and_then(crate::ownership::Process::turn);
         // A repeated request returns its run (create_recovery_run), so it is
         // never turned away by the run it already started.
         if (execution.workspace.is_some() || crate::motif::enabled(&workflow))
@@ -889,6 +894,7 @@ impl Engine {
         Self {
             db,
             cancel,
+            compacting: Mutex::new(None),
             #[cfg(test)]
             before_publication_claim: Mutex::new(None),
         }
@@ -902,7 +908,8 @@ impl Engine {
             flag.store(true, Ordering::SeqCst);
             true
         });
-        Ok(active || paused)
+        // The run may belong to a command in a terminal, or to the app.
+        Ok(active || paused || self.db.request_cancel(run_id)?)
     }
 
     /// Record a node result without captured output.
@@ -1230,6 +1237,7 @@ impl Engine {
         };
         // Checked and created together, so two starts at once cannot both pass.
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = self.db.process().and_then(crate::ownership::Process::turn);
         if workspace.is_some() || (motif && !options.dry_run) {
             self.ensure_workspace_free(workflow)?;
         }
@@ -1427,9 +1435,23 @@ impl Engine {
         let compact = move || crate::run_memory::compact_after_run(&db, &memory_id);
         match tokio::runtime::Handle::try_current() {
             Ok(handle) => {
-                handle.spawn_blocking(compact);
+                let task = handle.spawn_blocking(compact);
+                *self.compacting.lock().unwrap_or_else(|e| e.into_inner()) = Some(task);
             }
             Err(_) => compact(),
+        }
+    }
+
+    /// Wait for the memory work that the last run left behind. The app goes on
+    /// meanwhile; a command must not end before it.
+    pub async fn finish_memory(&self) {
+        let task = self
+            .compacting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(task) = task {
+            let _ = task.await;
         }
     }
 
@@ -2263,7 +2285,7 @@ impl Engine {
                 .and_then(|n| n.label.clone())
                 .unwrap_or_else(|| node_id.to_string());
             effect.run_failed = Some(if taken_normal.is_empty() {
-                format!("Node '{label}' failed with no failure route.")
+                format!("Node '{label}' {NO_FAILURE_ROUTE}")
             } else {
                 format!("Node '{label}' failed and its failure route already ran.")
             });

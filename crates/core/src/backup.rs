@@ -120,7 +120,12 @@ fn write_backup(source: &Path, target: &Path, version: &str) -> Result<(), Strin
     let conn = copy(&source, target)?;
     drop(source);
     // Without the identity, a copy on another computer cannot act as this one.
-    for table in ["paired_workspace", "workspace_versions", "workspace_checks"] {
+    for table in [
+        "paired_workspace",
+        "workspace_versions",
+        "workspace_checks",
+        "run_requests",
+    ] {
         conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))
             .map_err(|e| e.to_string())?;
     }
@@ -292,13 +297,18 @@ pub fn discard(db_path: &Path) {
     remove(&candidate(db_path));
 }
 
+/// Whether the next start of the app replaces the database.
+pub fn restore_waits(db_path: &Path) -> bool {
+    ready(db_path).is_file()
+}
+
 /// Call before opening the database. Puts a confirmed restore in place, or
 /// keeps a copy when another version of the app is about to change the
 /// database. A problem never stops the start; it is returned for the log.
 pub fn on_start(db_path: &Path, version: &str) -> Vec<String> {
     let mut notes = Vec::new();
     discard(db_path);
-    let result = if ready(db_path).is_file() {
+    let result = if restore_waits(db_path) {
         put_in_place(db_path).map_err(|e| format!("The backup was not restored: {e}"))
     } else {
         copy_before_update(db_path, version)
@@ -311,6 +321,19 @@ pub fn on_start(db_path: &Path, version: &str) -> Vec<String> {
         prune(&folder(db_path), kind);
     }
     notes
+}
+
+/// Call before a command opens the database. Only the app replaces it, and it
+/// is about to when a restore waits.
+pub fn before_command(db_path: &Path, version: &str) -> Result<(), String> {
+    if restore_waits(db_path) {
+        return Err("Orchevia is about to restore a backup. Open the app first.".into());
+    }
+    if let Err(note) = copy_before_update(db_path, version) {
+        eprintln!("No copy was made before the update: {note}");
+    }
+    prune(&folder(db_path), BEFORE_UPDATE);
+    Ok(())
 }
 
 /// Call after opening the database.

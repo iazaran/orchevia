@@ -575,15 +575,24 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
     if out.is_empty() {
         out.push_str("No step reported anything.\n");
     }
-    // A sensitive input's value is removed wherever a step echoed it.
-    let mut out = clean_for_memory(out.trim_end());
-    for (key, value) in &inputs {
+    head(
+        &without_secrets(out.trim_end(), &run.inputs),
+        MAX_ENTRY_CHARS,
+    )
+}
+
+/// A run's text for a place where others may read it, such as a memory or the
+/// log of a command: token-shaped text, terminal escapes and the values of
+/// sensitive inputs are removed wherever a step echoed them.
+pub fn without_secrets(text: &str, inputs: &HashMap<String, String>) -> String {
+    let mut out = clean_for_memory(text);
+    for (key, value) in inputs {
         let value = value.trim();
         if sensitive_input(key) && value.chars().count() >= 3 {
             out = out.replace(value, "[redacted]");
         }
     }
-    head(&out, MAX_ENTRY_CHARS)
+    out
 }
 
 fn entry_header(entry: &MemoryEntry) -> String {
