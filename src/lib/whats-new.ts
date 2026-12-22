@@ -19,21 +19,42 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.0.3',
+  version: '1.1.0',
   items: [
     {
-      id: 'updates-again',
-      icon: 'sparkle',
-      title: 'Updates arrive in the app again',
-      text: 'Versions 1.0.0 to 1.0.2 could not check for updates. From this version on, new releases are offered here.',
-      action: { label: 'Open Settings', view: 'settings' },
+      id: 'workflow-history',
+      icon: 'history',
+      title: 'Undo and earlier versions',
+      text: 'Undo any change with Ctrl or ⌘ + Z. Open History in a workflow’s menu to look at an earlier version and restore it.',
+      action: { label: 'Open Workflows', view: 'workflows' },
     },
     {
-      id: 'save-conflicts',
-      icon: 'workflows',
-      title: 'Keep both versions of a workflow',
-      text: 'When a workflow was also saved in a browser or another window, use the newer version or keep yours as a copy.',
-      action: { label: 'Open Workflows', view: 'workflows' },
+      id: 'phone-alerts',
+      icon: 'inbox',
+      title: 'Alerts on your phone and in chat',
+      text: 'Get approvals and failures through the ntfy app, Slack, Discord, Teams or email, sent straight from this computer.',
+      action: { label: 'Open Automations', view: 'automations' },
+    },
+    {
+      id: 'more-triggers',
+      icon: 'automations',
+      title: 'More ways to start a workflow',
+      text: 'Choose weekdays and a time zone, or start when checks fail, an issue is opened or a file arrives in a folder.',
+      action: { label: 'Open Automations', view: 'automations' },
+    },
+    {
+      id: 'monthly-budget',
+      icon: 'usage',
+      title: 'A monthly budget for AI steps',
+      text: 'Orchevia tells you at 80 and 100 percent and can hold schedules until the next month.',
+      action: { label: 'Open Usage & costs', view: 'usage' },
+    },
+    {
+      id: 'backup',
+      icon: 'folder',
+      title: 'Back up everything in one file',
+      text: 'Save your workflows, runs and settings, and restore them on this or another computer.',
+      action: { label: 'Open Settings', view: 'settings' },
     },
   ],
 };

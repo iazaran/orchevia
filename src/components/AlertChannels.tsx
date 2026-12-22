@@ -72,7 +72,7 @@ export function AlertChannels({
   };
 
   return (
-    <section aria-labelledby="alert-channels-title" className="tool-card">
+    <section aria-labelledby="alert-channels-title" className="tool-card alert-card">
       <div className="background-card-head">
         <h3 id="alert-channels-title" className="card-title">
           Alerts on your phone and in chat

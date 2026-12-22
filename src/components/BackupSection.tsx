@@ -87,15 +87,17 @@ export function BackupSection(): React.JSX.Element {
       <p className="field-hint">
         Orchevia also makes a copy before each update and restore, and keeps the last two.
       </p>
-      <button
-        className="btn btn-ghost"
-        disabled={busy !== null}
-        onClick={() => {
-          void restore(true);
-        }}
-      >
-        Restore an automatic copy
-      </button>
+      <div>
+        <button
+          className="btn btn-ghost"
+          disabled={busy !== null}
+          onClick={() => {
+            void restore(true);
+          }}
+        >
+          Restore an automatic copy
+        </button>
+      </div>
       {message !== null && (
         <Notice
           variant={messageVariant}

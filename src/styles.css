@@ -3780,6 +3780,10 @@ details[open] > .gen-summary::after {
   flex-wrap: wrap;
 }
 
+.alert-card {
+  margin-top: 16px;
+}
+
 .alert-channels {
   list-style: none;
   margin: 12px 0 0;

@@ -1032,7 +1032,7 @@ function ScheduleEditor({
 
   const fields = (
     <div className="modal-body">
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+      <div className="automation-fields">
         <div className="field">
           <label className="field-label" htmlFor="sched-name">
             Name
@@ -1075,7 +1075,7 @@ function ScheduleEditor({
         />
       )}
       <KindEditor kind={form.kind} onChange={updateKind} />
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+      <div className="automation-fields">
         <TimeZoneField
           id="sched-tz"
           value={form.timezone}
@@ -1517,7 +1517,7 @@ function WatcherEditor({
   ]);
   const fields = (
     <div className="modal-body">
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+      <div className="automation-fields">
         <div className="field">
           <label className="field-label" htmlFor="watch-name">
             Name
@@ -1547,7 +1547,7 @@ function WatcherEditor({
           </select>
         </div>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+      <div className="automation-fields">
         <div className="field">
           <label className="field-label" htmlFor="watch-kind">
             Trigger
@@ -1598,7 +1598,7 @@ function WatcherEditor({
           </div>
         )}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+      <div className="automation-fields">
         <DirPicker
           id="watch-dir"
           label={
