@@ -61,6 +61,10 @@ pub struct GenerationProposal {
     /// front so references resolve instead of blocking the preview.
     #[serde(default)]
     pub inputs: Vec<ProposalInput>,
+    /// Settings that Orchevia does not know, by location. The preview names
+    /// them, so a draft never loses an instruction without a word.
+    #[serde(skip)]
+    pub ignored: Vec<String>,
 }
 
 fn generation_schema_version() -> u32 {
@@ -105,6 +109,10 @@ pub struct ProposalNodeConfig {
     pub profile_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_questions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_question_rounds: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -295,6 +303,66 @@ fn proposal_candidates(text: &str) -> Vec<String> {
     out
 }
 
+/// Serde skips unknown fields. Compare the source with what was understood and
+/// return the names of the rest. Never return a value: it may be private.
+fn ignored_fields(json: &str, proposal: &GenerationProposal) -> Vec<String> {
+    use serde_json::Value;
+    fn empty(value: &Value) -> bool {
+        match value {
+            Value::Null | Value::Bool(false) => true,
+            Value::Array(items) => items.is_empty(),
+            Value::Object(fields) => fields.is_empty(),
+            Value::String(text) => text.is_empty(),
+            _ => false,
+        }
+    }
+    fn compare(source: &Value, known: &Value, path: &str, out: &mut Vec<String>) {
+        match (source, known) {
+            (Value::Object(fields), Value::Object(_)) => {
+                for (key, value) in fields {
+                    let path = format!("{path}{}{key}", if path.is_empty() { "" } else { "." });
+                    match known.get(key) {
+                        Some(known) => compare(value, known, &path, out),
+                        None if empty(value) => {}
+                        None => out.push(path),
+                    }
+                }
+            }
+            (Value::Array(items), Value::Array(known)) => {
+                for (index, item) in items.iter().enumerate() {
+                    let Some(known) = known.get(index) else {
+                        continue;
+                    };
+                    // Name a step or an input. A number says little.
+                    let name = ["key", "name"]
+                        .iter()
+                        .find_map(|field| known[*field].as_str())
+                        .map_or_else(|| index.to_string(), |name| format!("'{name}'"));
+                    compare(item, known, &format!("{path} {name}"), out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let (Ok(source), Ok(known)) = (serde_json::from_str(json), serde_json::to_value(proposal))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    compare(&source, &known, "", &mut out);
+    out.truncate(20);
+    out.iter()
+        .map(|path| {
+            path.replace("nodes '", "step '")
+                .replace(".config.", " · ")
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(120)
+                .collect()
+        })
+        .collect()
+}
+
 pub fn parse_proposal(text: &str) -> Result<GenerationProposal, String> {
     let candidates = proposal_candidates(text);
     if candidates.is_empty() {
@@ -303,7 +371,7 @@ pub fn parse_proposal(text: &str) -> Result<GenerationProposal, String> {
     let mut first_error: Option<String> = None;
     for json in &candidates {
         match serde_json::from_str::<GenerationProposal>(json) {
-            Ok(proposal) => {
+            Ok(mut proposal) => {
                 if proposal.version > GENERATION_SCHEMA_VERSION {
                     return Err(format!(
                         "Proposal schema v{} is newer than supported v{}.",
@@ -316,6 +384,7 @@ pub fn parse_proposal(text: &str) -> Result<GenerationProposal, String> {
                 if proposal.name.trim().is_empty() && proposal.nodes.is_empty() {
                     continue;
                 }
+                proposal.ignored = ignored_fields(json, &proposal);
                 return Ok(proposal);
             }
             Err(e) => {
@@ -438,6 +507,12 @@ fn compile_proposal_inner(
     // 1. Known node kinds (reject anything executable we don't model).
     let mut nodes: Vec<Node> = Vec::with_capacity(proposal.nodes.len());
     let mut all_repairs: Vec<String> = input_repairs;
+    if !proposal.ignored.is_empty() {
+        all_repairs.push(format!(
+            "Orchevia does not support these settings and left them out: {}.",
+            proposal.ignored.join(", ")
+        ));
+    }
     let mut keys = std::collections::HashSet::new();
     for (index, pn) in proposal.nodes.iter().enumerate() {
         if pn.key.trim().is_empty() {
@@ -936,6 +1011,19 @@ fn compile_node_config(
             if !prompt.is_empty() {
                 out.prompt = Some(prompt.to_string());
             }
+            out.ask_questions = config.ask_questions;
+            out.max_question_rounds = config.max_question_rounds;
+            if let Some(rounds) = out.max_question_rounds.filter(|_| !saved) {
+                let max = crate::questions::MAX_ROUNDS;
+                if out.ask_questions != Some(true) {
+                    out.max_question_rounds = None;
+                } else if !(1..=max).contains(&rounds) {
+                    out.max_question_rounds = Some(rounds.clamp(1, max));
+                    repairs.push(format!(
+                        "'{label}': question rounds must be 1 to {max}, so {rounds} was changed."
+                    ));
+                }
+            }
             out.session_group = config.session_group.clone();
             out.session_max_turns = config.session_max_turns;
             out.context_refs = config.context_refs.clone().unwrap_or_default();
@@ -1239,6 +1327,13 @@ pub fn compile_assistance_proposal(
                     node.config.context_max_chars = None;
                 }
                 node.config.extend_on_output = old.config.extend_on_output;
+                node.config.include_memory = old.config.include_memory;
+                if node.config.publishes.is_none() {
+                    node.config.publishes = old.config.publishes;
+                }
+                if node.config.ask_questions != Some(true) {
+                    node.config.max_question_rounds = None;
+                }
                 node.config.mcp_server_id = old.config.mcp_server_id.clone();
                 // Allowances are user-side settings, never proposal content:
                 // an omitted generated field must not erase them.
@@ -2108,6 +2203,55 @@ Good luck!"#;
             .repairs
             .iter()
             .any(|note| note.contains("'Implement' uses a fresh session")));
+    }
+
+    #[test]
+    fn question_settings_survive_generation() {
+        let compile = |settings: &str| {
+            let draft = PROPOSAL.replace(
+                "\"role\":\"planning\"",
+                &format!(r#""role":"planning",{settings}"#),
+            );
+            compile_proposal(&parse_proposal(&draft).unwrap(), &role_map(), "w", None).unwrap()
+        };
+        let settings = |preview: &CompiledPreview| {
+            let config = &preview.workflow.nodes[1].config;
+            (config.ask_questions, config.max_question_rounds)
+        };
+        let kept = compile(r#""askQuestions":true,"maxQuestionRounds":2"#);
+        assert_eq!(settings(&kept), (Some(true), Some(2)));
+        // Out of range or without the setting it belongs to: usable, not blocked.
+        let many = compile(r#""askQuestions":true,"maxQuestionRounds":99"#);
+        assert_eq!(
+            settings(&many),
+            (Some(true), Some(crate::questions::MAX_ROUNDS))
+        );
+        assert!(many.repairs.iter().any(|r| r.contains("question rounds")));
+        assert_eq!(settings(&compile(r#""maxQuestionRounds":2"#)).1, None);
+        assert!(many.blocking_errors().is_empty());
+    }
+
+    #[test]
+    fn settings_a_draft_cannot_use_are_named_without_their_values() {
+        let draft = PROPOSAL.replace(
+            "\"role\":\"planning\"",
+            r#""role":"planning","secretOption":"private-value","typo":1,"unused":null,"off":false"#,
+        );
+        let preview =
+            compile_proposal(&parse_proposal(&draft).unwrap(), &role_map(), "w", None).unwrap();
+        let note = preview
+            .repairs
+            .iter()
+            .find(|r| r.contains("does not support"))
+            .expect("a note");
+        assert!(
+            note.contains("secretOption") && note.contains("typo"),
+            "{note}"
+        );
+        assert!(!note.contains("private-value"), "{note}");
+        assert!(!note.contains("unused") && !note.contains("off"), "{note}");
+        // The usual draft has nothing to report.
+        assert!(parse_proposal(PROPOSAL).unwrap().ignored.is_empty());
     }
 
     #[test]

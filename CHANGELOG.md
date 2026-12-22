@@ -25,6 +25,17 @@ All notable changes are recorded here, following
 - Say when a wrong clock on this computer or in the browser is the reason that
   pairing, a secure connection or a request from the browser fails.
 - Stop asking repeatedly about a new browser that this computer cannot add.
+- Open the workspace without waiting for the tool and GitHub sign-in checks.
+  They finish in the background.
+- Offer **Use newer version** and **Keep mine as a copy** when a workflow was
+  also saved somewhere else. Retry save could never succeed there.
+- Codex steps that lose the connection and recover no longer count as failed. A
+  failed Codex turn now follows the step's failure route instead of stopping
+  the run.
+- Keep the question settings of generated workflows. Settings that a draft
+  asks for and Orchevia does not support are listed in the preview.
+- Refine keeps a step's memory and publishing settings, and no longer reports a
+  changed workflow when only the order of its settings differs.
 
 ## [1.0.2] - 2026-12-21
 

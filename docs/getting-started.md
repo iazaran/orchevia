@@ -344,6 +344,10 @@ Continue with [execution](./execution.md), [agents](./agents.md),
 Workflow and node edits save automatically. A successful save briefly shows
 **Saved** in the bottom-left message stack; the toolbar does not keep a permanent
 Saved label. A failed save shows an error and keeps the **Retry save** action.
+If the workflow was also saved in another window, on another computer or in a
+browser, your edits stay on screen and are not saved over the newer version.
+Choose **Use newer version** to drop them, or **Keep mine as a copy** to save them
+as a separate workflow.
 
 Notifications float above the canvas and dialogs without moving content. Ordinary
 information and success messages fade out after five seconds. Warnings and errors

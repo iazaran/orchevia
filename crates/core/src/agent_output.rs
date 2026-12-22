@@ -424,6 +424,8 @@ pub(crate) struct AgentOutput {
     pub session_id: Option<String>,
     pub usage: Value,
     pub error: Option<String>,
+    /// `error` is something Codex reported itself. It may still recover.
+    codex_notice: bool,
     /// A provider cap or missing required structured completion left the task
     /// unfinished. It must never release an ordinary failure route.
     pub incomplete: bool,
@@ -460,6 +462,7 @@ impl AgentOutput {
             session_id: None,
             usage: Value::Null,
             error: None,
+            codex_notice: false,
             incomplete: false,
             limit_exhausted: false,
             permission_denials: Vec::new(),
@@ -492,7 +495,7 @@ impl AgentOutput {
                 if self.pending.len() == MAX_EVENT_BYTES {
                     self.pending.clear();
                     self.discarding = true;
-                    self.error = Some("CLI output event exceeded the 4 MB limit.".into());
+                    self.damaged("CLI output event exceeded the 4 MB limit.");
                 } else {
                     self.pending.push(byte);
                 }
@@ -506,6 +509,16 @@ impl AgentOutput {
             self.pending.clear();
         }
         self.flush_counts();
+        // An error that ends the output without a turn is Codex's own
+        // answer. Only its reconnect notice can mean a cut-off stream.
+        if self.codex_notice
+            && !self
+                .error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("Reconnecting"))
+        {
+            self.complete = true;
+        }
         if !self.complete {
             self.incomplete = true;
         }
@@ -896,6 +909,12 @@ impl AgentOutput {
         }
     }
 
+    /// Unreadable output, which no later event can make good.
+    fn damaged(&mut self, problem: &str) {
+        self.codex_notice = false;
+        self.error = Some(problem.into());
+    }
+
     fn event(&mut self) {
         if self.pending.iter().all(u8::is_ascii_whitespace) {
             return;
@@ -908,7 +927,7 @@ impl AgentOutput {
                 return;
             }
             Err(_) => {
-                self.error = Some("CLI returned malformed structured output.".into());
+                self.damaged("CLI returned malformed structured output.");
                 return;
             }
         };
@@ -1048,10 +1067,22 @@ impl AgentOutput {
             }
             (AdapterKind::Codex, "turn.completed") => {
                 self.complete = true;
+                // Codex also reports a dropped connection that it recovers
+                // from as an error. The finished turn is the final word.
+                if std::mem::take(&mut self.codex_notice) {
+                    self.error = None;
+                }
                 self.usage = value.get("usage").cloned().unwrap_or(Value::Null);
                 self.flush_counts();
             }
             (_, "error" | "turn.failed") => {
+                // Codex ends a failed turn without turn.completed. That is a
+                // failed result, which a failure route may handle. A stream
+                // that just stops stays incomplete.
+                if self.adapter == AdapterKind::Codex {
+                    self.complete |= kind == "turn.failed";
+                    self.codex_notice |= self.error.is_none();
+                }
                 self.error = Some(
                     value
                         .get("message")
@@ -1407,5 +1438,41 @@ mod tests {
         assert!(out.success());
         assert_eq!(out.usage["cached_input_tokens"], 20);
         assert!(out.activity.len() < 800000);
+    }
+
+    #[test]
+    fn codex_reconnects_are_not_failures_and_failed_turns_are_complete() {
+        let read = |events: &[&str]| {
+            let mut out = AgentOutput::new(AdapterKind::Codex);
+            for event in events {
+                out.push(event.as_bytes());
+                out.push(b"\n");
+            }
+            out.finish();
+            out
+        };
+        let retry = r#"{"type":"error","message":"Reconnecting... 1/5"}"#;
+        let answer = r#"{"type":"item.completed","item":{"type":"agent_message","text":"done"}}"#;
+        let finished = r#"{"type":"turn.completed","usage":{}}"#;
+        let failed = r#"{"type":"turn.failed","error":{"message":"offline"}}"#;
+
+        let recovered = read(&[retry, answer, finished]);
+        assert!(recovered.success(), "{:?}", recovered.error);
+        assert_eq!(recovered.text.as_deref(), Some("done"));
+
+        let gave_up = read(&[retry, failed]);
+        assert!(!gave_up.success() && !gave_up.incomplete);
+        assert_eq!(gave_up.error.as_deref(), Some("offline"));
+
+        let refused = read(&[r#"{"type":"error","message":"unknown model"}"#]);
+        assert!(!refused.success() && !refused.incomplete);
+
+        // The stream stopped while Codex was still trying.
+        let cut = read(&[answer, retry]);
+        assert!(!cut.success() && cut.incomplete);
+
+        // A finished turn does not hide damaged output.
+        let damaged = read(&["{not json", answer, finished]);
+        assert!(!damaged.success());
     }
 }

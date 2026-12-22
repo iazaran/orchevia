@@ -40,6 +40,12 @@ export function helperAdapter(
 export async function offerMissingHelpers(text: string): Promise<string[]> {
   const backend = getBackend();
   const roleMap = await backend.roleMapDefault().catch(() => ({}));
+  // Right after the app opens, the installed CLIs may not be known yet.
+  if (useAppStore.getState().tools.length === 0)
+    await useAppStore
+      .getState()
+      .refreshTools()
+      .catch(() => undefined);
   const { profiles } = useAppStore.getState();
   const installed = installedAdapters();
   const needed = helpersNeeded(

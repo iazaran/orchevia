@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { __setMockBackendForTests } from './lib/backend';
+import { __setMockBackendForTests, type Backend } from './lib/backend';
 import { createEmptyWorkflow } from './lib/workflow';
 import type {
   StoredNodeResult,
@@ -791,4 +791,97 @@ it('keeps a cached selected older run when its retention fetch temporarily fails
   useAppStore.setState({ runs: [selected], activeRunId: selected.id });
   await useAppStore.getState().refreshRuns();
   expect(useAppStore.getState().runs).toContainEqual(selected);
+});
+
+/** A workflow edited here after another window saved it first. */
+async function conflicted(
+  name: string,
+): Promise<{ backend: Backend; stored: StoredWorkflow }> {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow(name));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    overlayRunId: null,
+    workflowSaveStates: {},
+    uiNotices: [],
+  });
+  await backend.saveWorkflow({ ...stored.definition, name: 'Saved elsewhere' });
+  useAppStore
+    .getState()
+    .updateActiveWorkflow({ ...stored.definition, name: 'Edited here' });
+  await vi.waitFor(() =>
+    expect(useAppStore.getState().workflowSaveStates[stored.id]?.conflict).toBe(true),
+  );
+  return { backend, stored };
+}
+
+it('keeps editing during a save conflict without saving over the newer version', async () => {
+  const { backend, stored } = await conflicted('Conflict');
+  const save = vi.spyOn(backend, 'saveWorkflow');
+  useAppStore
+    .getState()
+    .updateActiveWorkflow({ ...stored.definition, name: 'Edited more' });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(save).not.toHaveBeenCalled();
+  expect(useAppStore.getState().workflows[0]?.name).toBe('Edited more');
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Saved elsewhere');
+});
+
+it('opens the newer version of a conflicting workflow and can save again', async () => {
+  const { backend, stored } = await conflicted('Reload');
+  await useAppStore.getState().resolveSaveConflict(stored.id, 'reload');
+  const opened = useAppStore.getState().workflows.find((w) => w.id === stored.id);
+  expect(opened?.name).toBe('Saved elsewhere');
+  expect(useAppStore.getState().workflowSaveStates[stored.id]).toBeUndefined();
+  if (!opened) return;
+  useAppStore
+    .getState()
+    .updateActiveWorkflow({ ...opened.definition, name: 'Edited after reload' });
+  await useAppStore.getState().saveActiveWorkflow();
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Edited after reload');
+});
+
+it('keeps conflicting edits as a separate workflow and leaves the newer one alone', async () => {
+  const { backend, stored } = await conflicted('Copy');
+  await useAppStore.getState().resolveSaveConflict(stored.id, 'copy');
+  const { workflows, activeWorkflowId } = useAppStore.getState();
+  const copy = workflows.find((w) => w.id !== stored.id);
+  expect(copy?.name).toBe('Edited here (copy)');
+  expect(copy?.definition.id).toBe(copy?.id);
+  expect(activeWorkflowId).toBe(copy?.id);
+  expect(workflows.find((w) => w.id === stored.id)?.name).toBe('Saved elsewhere');
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Saved elsewhere');
+  expect((await backend.getWorkflow(copy?.id ?? ''))?.name).toBe('Edited here (copy)');
+});
+
+it('keeps the edits of a conflicting workflow that was deleted elsewhere', async () => {
+  const { backend, stored } = await conflicted('Deleted elsewhere');
+  await backend.deleteWorkflow(stored.id);
+  await useAppStore.getState().resolveSaveConflict(stored.id, 'copy');
+  expect(useAppStore.getState().workflows.map((w) => w.name)).toEqual([
+    'Edited here (copy)',
+  ]);
+});
+
+it('opens the workspace without waiting for command-line checks', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Opens at once'));
+  let detected: (
+    tools: Awaited<ReturnType<typeof backend.detectTools>>,
+  ) => void = () => {};
+  const tools = await backend.detectTools();
+  vi.spyOn(backend, 'detectTools').mockReturnValue(
+    new Promise((resolve) => {
+      detected = resolve;
+    }),
+  );
+  vi.spyOn(backend, 'githubState').mockReturnValue(new Promise(() => {}));
+  useAppStore.setState({ workflows: [], tools: [], mcpServers: [], githubState: null });
+  await useAppStore.getState().refreshAll();
+  expect(useAppStore.getState().loading).toBe(false);
+  expect(useAppStore.getState().workflows.map((w) => w.id)).toContain(stored.id);
+  expect(useAppStore.getState().tools).toEqual([]);
+  detected(tools);
+  await vi.waitFor(() => expect(useAppStore.getState().tools).toEqual(tools));
 });

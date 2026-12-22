@@ -1,5 +1,6 @@
 import {
   classifyEdgeLabel,
+  copyName,
   CURRENT_SCHEMA_VERSION,
   validateWorkflowLocal,
   type NodeKind,
@@ -304,11 +305,7 @@ function localCopy(g: SharedGraph): Workflow {
   validate(g);
   return {
     id: crypto.randomUUID(),
-    name:
-      g.name
-        .slice(0, 73)
-        .replace(/[\uD800-\uDBFF]$/u, '')
-        .trimEnd() + ' (copy)',
+    name: copyName(g.name),
     schemaVersion: CURRENT_SCHEMA_VERSION,
     nodes: g.steps.map((s) => ({
       id: s.id,

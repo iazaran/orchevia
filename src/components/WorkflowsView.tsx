@@ -236,6 +236,7 @@ export function WorkflowsView(): React.JSX.Element {
   const saveActiveWorkflow = useAppStore((s) => s.saveActiveWorkflow);
   const workflowSaveStates = useAppStore((s) => s.workflowSaveStates);
   const retryWorkflowSave = useAppStore((s) => s.retryWorkflowSave);
+  const resolveSaveConflict = useAppStore((s) => s.resolveSaveConflict);
   const deleteWorkflow = useAppStore((s) => s.deleteWorkflow);
   const activeSaveState = active === null ? undefined : workflowSaveStates[active.id];
   const refreshWorkflows = useAppStore((s) => s.refreshWorkflows);
@@ -844,6 +845,28 @@ export function WorkflowsView(): React.JSX.Element {
     } finally {
       setStarting(false);
     }
+  };
+
+  const settleConflict = (
+    workflow: { id: string; name: string },
+    choice: 'reload' | 'copy',
+  ): void => {
+    void (async () => {
+      if (
+        choice === 'reload' &&
+        !(await confirmDialog({
+          title: `Use the newer version of '${workflow.name}'?`,
+          message:
+            'The edits you made here since the last save are dropped. To keep them, choose Keep mine as a copy instead.',
+          confirmLabel: 'Use newer version',
+          danger: true,
+        }))
+      )
+        return;
+      await resolveSaveConflict(workflow.id, choice);
+    })().catch((err: unknown) => {
+      setRunMessage(errorMessage(err), 'error');
+    });
   };
 
   const deleteActive = (): void => {
@@ -1596,9 +1619,32 @@ export function WorkflowsView(): React.JSX.Element {
                 + New
               </button>
             )}
+            {active !== null && overlayRunId === null && activeSaveState?.conflict && (
+              <>
+                <button
+                  className="btn"
+                  title="Open the version saved somewhere else and drop your edits here"
+                  onClick={() => {
+                    settleConflict(active, 'reload');
+                  }}
+                >
+                  Use newer version
+                </button>
+                <button
+                  className="btn btn-primary"
+                  title="Save your edits as a separate workflow"
+                  onClick={() => {
+                    settleConflict(active, 'copy');
+                  }}
+                >
+                  Keep mine as a copy
+                </button>
+              </>
+            )}
             {active !== null &&
               overlayRunId === null &&
-              activeSaveState?.status === 'error' && (
+              activeSaveState?.status === 'error' &&
+              !activeSaveState.conflict && (
                 <button
                   className="btn"
                   onClick={() => {
