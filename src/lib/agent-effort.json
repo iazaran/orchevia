@@ -25,7 +25,7 @@
     "max": "Maximum"
   },
   "muse": {
-    "none": "No reasoning",
+    "none": "No reasoning (not with Meta's own models)",
     "minimal": "Minimal reasoning",
     "low": "Low",
     "medium": "Medium",

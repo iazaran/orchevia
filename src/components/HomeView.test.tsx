@@ -77,6 +77,25 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   expect(useAppStore.getState().view).toBe('templates');
 });
 
+it('shows what is already there for a goal before an AI drafts something new', () => {
+  seed();
+  render(<HomeView />);
+  const goal = screen.getByLabelText('Describe what you want done');
+  expect(screen.queryByText('Already there:')).toBeNull();
+  fireEvent.change(goal, {
+    target: { value: 'Turn my meeting notes into a list of actions' },
+  });
+  expect(screen.getByText('Already there:')).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Template: Meeting Notes to Actions' }),
+  );
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'templates',
+    templateDomain: 'all',
+    templateQuery: 'Meeting Notes to Actions',
+  });
+});
+
 it('offers a person who has not opened setup a sample and the setup questions', async () => {
   seed();
   useAppStore.setState({ runs: [], firstResultOpen: false, wizardOpen: false });

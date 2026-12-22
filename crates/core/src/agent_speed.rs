@@ -84,9 +84,8 @@ fn short(s: &str) -> String {
 // Never present this fallback as the user's configured session effort.
 fn claude_default(model: &str) -> Option<&'static str> {
     match model {
-        "claude-opus-5-5" | "claude-sonnet-5-5" | "claude-haiku-5-5" | "claude-fable-5-2" => {
-            Some("medium")
-        }
+        "claude-opus-5-6" | "claude-sonnet-5-6" | "claude-opus-5-5" | "claude-sonnet-5-5"
+        | "claude-haiku-5-5" | "claude-fable-5-2" => Some("medium"),
         "claude-opus-4-7" => Some("xhigh"),
         "claude-opus-4-6" | "claude-sonnet-4-6" | "claude-opus-4-8" | "claude-opus-5"
         | "claude-sonnet-5" | "claude-fable-5" | "claude-fable-5-1" => Some("high"),
@@ -193,24 +192,30 @@ fn account_tag(adapter: AdapterKind, account: &Value) -> Option<String> {
 async fn listed_models(adapter: AdapterKind, program: &str) -> ModelCatalog {
     // These commands report names only. Do not infer account access or
     // supported effort from a model's name, or start an interactive session.
-    let args = match adapter {
-        AdapterKind::OpenCode => vec!["models", "--pure"],
-        AdapterKind::Antigravity => vec!["models"],
+    let attempts: &[&[&str]] = match adapter {
+        // Without the person's plugins where that is possible: OpenCode 2 has
+        // no such option and refuses the first form.
+        AdapterKind::OpenCode => &[&["models", "--pure"], &["models"]],
+        AdapterKind::Antigravity => &[&["models"]],
         _ => return ModelCatalog::default(),
     };
-    let spec = crate::process::CommandSpec {
-        executable: program.into(),
-        args: args.into_iter().map(String::from).collect(),
-        working_dir: None,
-        stdin: None,
-    };
-    let output = tokio::task::spawn_blocking(move || {
-        crate::process::run_command(&spec, Some(Duration::from_secs(5)))
-    })
-    .await;
     let mut catalog = ModelCatalog::default();
-    if let Ok(Ok(result)) = output {
-        if result.exit_code == Some(0) && !result.timed_out {
+    for args in attempts {
+        let spec = crate::process::CommandSpec {
+            executable: program.into(),
+            args: args.iter().map(|arg| (*arg).to_string()).collect(),
+            working_dir: None,
+            stdin: None,
+        };
+        let output = tokio::task::spawn_blocking(move || {
+            crate::process::run_command(&spec, Some(Duration::from_secs(5)))
+        })
+        .await;
+        let Ok(Ok(result)) = output else { break };
+        if result.timed_out {
+            break;
+        }
+        if result.exit_code == Some(0) {
             for id in result
                 .stdout
                 .lines()
@@ -237,6 +242,7 @@ async fn listed_models(adapter: AdapterKind, program: &str) -> ModelCatalog {
                     efforts: None,
                 });
             }
+            break;
         }
     }
     catalog
@@ -538,5 +544,24 @@ mod tests {
         assert!(!codex_available(&account, &models, "gpt-6.1-sol"));
         assert!(!valid_model("--help"));
         assert!(!valid_model("opus\n--model"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn opencode_lists_its_models_with_and_without_the_old_option() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("opencode");
+        for refuses in ["--pure", "nothing"] {
+            std::fs::write(
+                &program,
+                format!("#!/bin/sh\n[ \"$2\" = \"{refuses}\" ] && exit 1\necho anthropic/one\necho Done\n"),
+            )
+            .unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let catalog = listed_models(AdapterKind::OpenCode, program.to_str().unwrap()).await;
+            let ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(ids, ["anthropic/one"], "refuses {refuses}");
+        }
     }
 }

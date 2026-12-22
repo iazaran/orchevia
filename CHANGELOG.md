@@ -6,6 +6,45 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- Drafting a workflow now starts from what you already have: your apps and their tools, your
+  other workflows, the programs on this computer and the kind of project in your folder. The
+  AI gets names and short descriptions, never keys, addresses or file contents.
+- When one app, workflow or helper clearly fits a step of a draft, the preview has already
+  chosen it and says so. You can still change it.
+- A draft can use your other workflows with the step **Run a workflow**.
+- While you type a goal, Orchevia shows workflows and templates that you already have for
+  it, so you may not need a draft at all.
+- 17 more app setups (MCP), 93 in total: HubSpot, Asana, Box, DeepL, n8n, WordPress.com,
+  Shopify developer docs, Zotero, Chrome DevTools, Postman, SonarQube, Datadog,
+  Elasticsearch, BigQuery, Kubernetes, Terraform Registry and Home Assistant. Setups that
+  can change things are marked, and read-only ones are used where the service has them.
+- Five more AI CLIs, 36 in total: CodeBuddy Code, Command Code, Deep Agents Code, gptme and
+  MiMo Code.
+- New model suggestions: Claude Opus 5.6 and Sonnet 5.6, Gemini 3.8 Flash and the current
+  Muse models.
+
+### Changed
+
+- Drafts are ready sooner. Orchevia remembers the tools of your apps for a day, or for 30
+  days when your goal is not about the app, and starts at most four apps for one draft.
+- When a draft has a mistake that Orchevia can describe, it asks the same AI once to correct
+  it before you see the preview.
+- Cursor CLI is now found under its new name `cursor-agent` first.
+- The install command for Grok and OpenCode follows their new addresses, and model lists
+  work with OpenCode 2.
+
+### Removed
+
+- The preset for the Continue CLI, which is no longer developed. A profile that uses it
+  keeps working.
+
+### Fixed
+
+- Grok also installs a program with the name `agent`. Orchevia no longer shows Cursor CLI as
+  installed because of it.
+
 ## [1.3.0] - 2026-12-22
 
 ### Added

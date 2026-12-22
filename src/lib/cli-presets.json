@@ -12,12 +12,12 @@
   {
     "id": "cursor",
     "name": "Cursor CLI",
-    "executable": "agent",
-    "alternatives": ["cursor-agent"],
+    "executable": "cursor-agent",
+    "alternatives": ["agent"],
     "extraArgs": ["-p", "--output-format", "text"],
     "install": "curl https://cursor.com/install -fsS | bash",
-    "notes": "Runs the Cursor agent in print mode, which can edit files. Sign in with agent login first. Older installs name the program cursor-agent.",
-    "setup": "Run `agent login` to sign in to Cursor. This tool can edit files."
+    "notes": "Runs the Cursor agent in print mode, which can edit files. Sign in with cursor-agent login first. Cursor's CLI is becoming part of Grok Build: for a new install, choose Grok Build.",
+    "setup": "Run `cursor-agent login` to sign in to Cursor. This tool can edit files."
   },
   {
     "id": "qwen",
@@ -137,7 +137,7 @@
     "executable": "grok",
     "alternatives": [],
     "extraArgs": ["--no-auto-update", "-p"],
-    "install": "curl -fsSL https://x.ai/cli/install.sh | bash",
+    "install": "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
     "notes": "Runs xAI’s grok -p after you sign in (grok login). Add --always-approve before -p to let it use tools without asking. Model works here; grok models lists them.",
     "setup": "Run `grok login` to sign in."
   },
@@ -148,7 +148,7 @@
     "alternatives": [],
     "extraArgs": ["--print"],
     "install": "npm install -g @augmentcode/auggie",
-    "notes": "Runs auggie --print and prints the answer. Sign in with auggie auth login first (Node 20+). Some enterprise plans turn print mode off. For reading only, add --tools read,grep,find,ls before --print.",
+    "notes": "Runs auggie --print and prints the answer. Sign in with auggie auth login first (Node.js 22.19 or later). Some enterprise plans turn print mode off. For reading only, add --tools read,grep,find,ls before --print.",
     "setup": "Run `auggie auth login` to sign in. Check with your administrator that print mode is available."
   },
   {
@@ -168,7 +168,7 @@
     "alternatives": [],
     "extraArgs": [],
     "install": "curl -fsSL https://junie.jetbrains.com/install.sh | bash",
-    "notes": "Runs junie with the task, without its interactive screen. Run junie once to sign in, or export JUNIE_API_KEY. Try a small task first to see what it does when it would ask before running a command.",
+    "notes": "Runs junie with the task, without its interactive screen. Run junie once to sign in, or export JUNIE_API_KEY. Try a small task first to see what it does when it would ask before running a command. It asks for project trust: add --trust-project if your project has its own Junie settings.",
     "setup": "Open `junie` once to sign in."
   },
   {
@@ -178,7 +178,7 @@
     "alternatives": [],
     "extraArgs": ["rovodev", "run"],
     "install": "See Atlassian's guide to install acli (an apt repository or one download)",
-    "notes": "Runs acli rovodev run with the task. Sign in with acli rovodev auth login; it needs a site with Rovo Dev and credits. Most tools ask first: allow them in ~/.rovodev/config.yml or add --yolo after run. Leave Model empty.",
+    "notes": "Runs acli rovodev run with the task. Sign in with acli rovodev auth login; it needs a site with Rovo Dev and credits. Most tools ask first: allow them in ~/.rovodev/config.yml or add --yolo after run. Leave Model empty. Atlassian is moving this tool into its new Rovo CLI.",
     "setup": "Run `acli rovodev auth login` to connect a site with Rovo Dev and available credits."
   },
   {
@@ -202,24 +202,14 @@
     "setup": "Open `kilo` and use `/connect` to add your provider. This tool can edit files and run commands."
   },
   {
-    "id": "continue",
-    "name": "Continue CLI",
-    "executable": "cn",
-    "alternatives": [],
-    "extraArgs": ["-p"],
-    "install": "npm install -g @continuedev/cli",
-    "notes": "Runs cn -p and prints the answer. Sign in with cn login, or export CONTINUE_API_KEY. In this mode it cannot edit files or run commands unless allowed: add --allow Write --allow Edit to let it edit files, or --auto to allow everything. Needs Node.js 20 or later.",
-    "setup": "Sign in with `cn login`. This tool needs Node.js 20 or later."
-  },
-  {
     "id": "letta",
     "name": "Letta Code",
     "executable": "letta",
     "alternatives": [],
     "extraArgs": ["-p"],
     "install": "npm install -g @letta-ai/letta-code",
-    "notes": "Runs letta -p and prints the answer. Run letta once and use /login for Letta Cloud, or /connect to add your own provider keys. Add --permission-mode acceptEdits to let it edit files, or --yolo to allow everything. Needs Node.js 22.19 or later.",
-    "setup": "Open `letta` and use `/login` or `/connect`. This tool needs Node.js 22.19 or later."
+    "notes": "Runs letta -p and prints the answer. Run letta once and use /login for Letta Cloud, or /connect to add your own provider keys. Add --permission-mode acceptEdits to let it edit files, or --yolo to allow everything. Needs a current Node.js 22, 24 or 26.",
+    "setup": "Open `letta` and use `/login` or `/connect`. This tool needs a current Node.js 22, 24 or 26."
   },
   {
     "id": "pi",
@@ -260,5 +250,55 @@
     "install": "curl -fsSL https://openclaw.ai/install.sh | bash",
     "notes": "Runs openclaw agent exec and prints only the final answer, with the providers and logins you set up during onboarding. It runs shell commands without asking and keeps file tools to the working folder; add --config-override '{\"tools\":{\"deny\":[\"exec\"]}}' after exec to block the shell.",
     "setup": "Complete OpenClaw onboarding and connect your provider. This tool can run commands without asking."
+  },
+  {
+    "id": "codebuddy",
+    "name": "CodeBuddy Code",
+    "executable": "codebuddy",
+    "alternatives": [],
+    "extraArgs": ["-p"],
+    "install": "npm install -g @tencent-ai/codebuddy-code",
+    "notes": "Runs codebuddy -p and prints the answer. Run codebuddy once to sign in. Writing files, running commands and network requests are blocked unless you add -y before -p, which skips every permission check. Needs Node.js 18.20 or later.",
+    "setup": "Open `codebuddy` and sign in."
+  },
+  {
+    "id": "commandcode",
+    "name": "Command Code",
+    "executable": "command-code",
+    "alternatives": ["commandcode", "cmdc"],
+    "extraArgs": ["--skip-onboarding", "-p"],
+    "install": "npm install -g command-code",
+    "notes": "Runs command-code -p and prints the answer. Sign in with command-code login first. It only reads by default: add --yolo before -p to let it edit files and run commands without asking. Needs Node.js 22 or later.",
+    "setup": "Run `command-code login` to sign in."
+  },
+  {
+    "id": "dcode",
+    "name": "Deep Agents Code",
+    "executable": "dcode",
+    "alternatives": [],
+    "extraArgs": ["-q", "--no-stream", "-n"],
+    "install": "curl -LsSf https://langch.in/dcode | bash",
+    "notes": "Runs LangChain's dcode -n and prints only the answer. Run dcode once and add a provider key with /auth. Commands are off in this mode: add -S recommended before -n to allow safe ones. Try a small task first to see what it does with files.",
+    "setup": "Open `dcode` and use `/auth` to add your provider."
+  },
+  {
+    "id": "gptme",
+    "name": "gptme",
+    "executable": "gptme",
+    "alternatives": [],
+    "extraArgs": ["-n"],
+    "install": "uv tool install gptme",
+    "notes": "Runs gptme -n and prints the replies. Set a provider API key first. In this mode it edits files and runs commands without asking, so use it in folders you trust. Needs Python 3.11.5 or later.",
+    "setup": "Set your provider API key. This tool can edit files and run commands without asking."
+  },
+  {
+    "id": "mimo",
+    "name": "MiMo Code",
+    "executable": "mimo",
+    "alternatives": [],
+    "extraArgs": ["run"],
+    "install": "npm install -g @mimo-ai/cli",
+    "notes": "Runs mimo run with the task. Run mimo once to sign in to Xiaomi MiMo or to add another provider. Its default agent may edit files and run commands, so use it in folders you trust. Leave Model empty and add -m provider/model after run instead.",
+    "setup": "Open `mimo` and set up a provider. This tool can edit files and run commands."
   }
 ]

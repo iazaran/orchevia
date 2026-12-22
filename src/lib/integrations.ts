@@ -215,7 +215,7 @@ export const MCP_PRESETS: McpPreset[] = [
       { name: 'notion-fetch', args: 'id' },
       { name: 'notion-create-pages', args: 'pages' },
     ],
-    source: 'https://developers.notion.com/docs/mcp',
+    source: 'https://developers.notion.com/guides/mcp/overview',
     // Until v0.5.2 the setup ran Notion's local server with NOTION_TOKEN.
     legacy: [
       {
@@ -566,7 +566,7 @@ export const MCP_PRESETS: McpPreset[] = [
       { name: 'get_pipeline', args: 'id, pipeline_id' },
       { name: 'get_repository_file', args: 'url' },
     ],
-    source: 'https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/',
+    source: 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/',
   },
   {
     id: 'linear',
@@ -635,7 +635,7 @@ export const MCP_PRESETS: McpPreset[] = [
       { name: 'search_issues', args: 'organizationSlug, query' },
       { name: 'get_issue_details', args: 'issueUrl' },
     ],
-    source: 'https://github.com/getsentry/sentry-mcp',
+    source: 'https://github.com/getsentry/toolkit',
   },
   {
     id: 'fetch',
@@ -857,7 +857,8 @@ export const MCP_PRESETS: McpPreset[] = [
       { name: 'compute_routes', args: 'origin, destination, travel_mode' },
       { name: 'lookup_weather', args: 'capabilities, location' },
     ],
-    source: 'https://developers.google.com/maps/ai/grounding-lite/reference/mcp',
+    source:
+      'https://developers.google.com/maps/ai/maps-experience-agent-tools/reference/mcp',
   },
   {
     id: 'cloudflare-docs',
@@ -919,7 +920,7 @@ export const MCP_PRESETS: McpPreset[] = [
       { name: 'list_tables', args: 'schemas (optional)' },
       { name: 'execute_sql', args: 'query' },
     ],
-    source: 'https://github.com/supabase-community/supabase-mcp',
+    source: 'https://github.com/supabase/mcp',
   },
   {
     id: 'postgres',
@@ -1206,7 +1207,7 @@ export const MCP_PRESETS: McpPreset[] = [
       { name: 'list_deployments', args: 'projectId' },
       { name: 'get_runtime_errors', args: 'projectId' },
     ],
-    source: 'https://vercel.com/docs/mcp/vercel-mcp',
+    source: 'https://vercel.com/docs/agent-resources/vercel-mcp',
   },
   {
     id: 'firebase',
@@ -1253,7 +1254,8 @@ export const MCP_PRESETS: McpPreset[] = [
       },
       { name: 'netlify-deploy-services-reader', args: 'operation, params' },
     ],
-    source: 'https://docs.netlify.com/build/build-with-ai/netlify-mcp-server/',
+    source:
+      'https://docs.netlify.com/build/build-with-ai/agent-setup-guides/agent-setup-overview/#mcp-server-support',
   },
   {
     id: 'webflow',
@@ -1519,7 +1521,7 @@ export const MCP_PRESETS: McpPreset[] = [
         args: '',
       },
     ],
-    source: 'https://developer.calendly.com/calendly-mcp-server',
+    source: 'https://developer.calendly.com/docs/mcp/calendly-mcp-server',
   },
   {
     id: 'excel',
@@ -1858,7 +1860,8 @@ export const MCP_PRESETS: McpPreset[] = [
         args: '',
       },
     ],
-    source: 'https://support.strava.com/hc/en-us/articles/46190267796237',
+    source:
+      'https://support.strava.com/en-us/articles/15401531-how-do-i-connect-strava-to-an-ai-assistant',
   },
   {
     id: 'youtube-transcript',
@@ -1993,6 +1996,474 @@ export const MCP_PRESETS: McpPreset[] = [
     tools: [{ name: 'search_openai_docs', args: 'query' }],
     source: 'https://developers.openai.com/learn/docs-mcp',
   },
+  // Checked in December 2026 (v1.4.0).
+  {
+    id: 'hubspot',
+    name: 'HubSpot',
+    category: 'Business & sales',
+    summary: 'Search CRM contacts, companies, deals and tickets, and update them.',
+    command: 'npx',
+    args: [
+      '-y',
+      'mcp-remote',
+      'https://mcp.hubspot.com',
+      '3334',
+      '--static-oauth-client-info',
+      '{"client_id":"${HUBSPOT_MCP_CLIENT_ID}","client_secret":"${HUBSPOT_MCP_CLIENT_SECRET}"}',
+    ],
+    env: ['HUBSPOT_MCP_CLIENT_ID', 'HUBSPOT_MCP_CLIENT_SECRET'],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js, and a HubSpot MCP connector (client ID and secret)',
+    steps: [
+      'In HubSpot, create an MCP connector with the redirect URL http://localhost:3334/oauth/callback.',
+      'Export its client ID and secret in your shell profile, then restart Orchevia.',
+      'The first connection opens HubSpot sign-in in your browser.',
+    ],
+    tools: [
+      { name: 'search_crm_objects', args: '' },
+      { name: 'get_crm_objects', args: '' },
+      { name: 'manage_crm_objects', args: '' },
+      { name: 'get_user_details', args: '' },
+    ],
+    source:
+      'https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server',
+  },
+  {
+    id: 'asana',
+    name: 'Asana',
+    category: 'Work & docs',
+    summary: 'Find tasks and projects, read their history, and create tasks.',
+    command: 'npx',
+    args: [
+      '-y',
+      'mcp-remote',
+      'https://mcp.asana.com/v2/mcp',
+      '3334',
+      '--static-oauth-client-info',
+      '{"client_id":"${ASANA_CLIENT_ID}","client_secret":"${ASANA_CLIENT_SECRET}"}',
+    ],
+    env: ['ASANA_CLIENT_ID', 'ASANA_CLIENT_SECRET'],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js, and an Asana MCP app (client ID and secret)',
+    steps: [
+      'In the Asana developer console, create an MCP app with the redirect URL http://localhost:3334/oauth/callback.',
+      'Export its client ID and secret in your shell profile, then restart Orchevia.',
+      'The first connection opens Asana sign-in in your browser. Asana does not support mcp-remote itself.',
+    ],
+    tools: [
+      { name: 'search_objects', args: '' },
+      { name: 'get_my_tasks', args: '' },
+      { name: 'get_task', args: '' },
+      { name: 'create_tasks', args: '' },
+    ],
+    source:
+      'https://developers.asana.com/docs/connecting-mcp-clients-to-asanas-v2-server',
+  },
+  {
+    id: 'box',
+    name: 'Box',
+    category: 'Work & docs',
+    summary: 'Search folders and files, read their content, and ask Box AI.',
+    command: 'npx',
+    args: [
+      '-y',
+      'mcp-remote',
+      'https://mcp.box.com',
+      '3334',
+      '--static-oauth-client-info',
+      '{"client_id":"${BOX_MCP_CLIENT_ID}","client_secret":"${BOX_MCP_CLIENT_SECRET}"}',
+    ],
+    env: ['BOX_MCP_CLIENT_ID', 'BOX_MCP_CLIENT_SECRET'],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js, and Box MCP integration credentials from an admin',
+    steps: [
+      'In the Box Admin Console, under Integrations, add MCP integration credentials with the redirect URI http://localhost:3334/oauth/callback.',
+      'Export the client ID and secret in your shell profile, then restart Orchevia.',
+      'The first connection opens Box sign-in in your browser.',
+    ],
+    tools: [
+      { name: 'who_am_i', args: '' },
+      { name: 'search_files_keyword', args: '' },
+      { name: 'list_folder_content_by_folder_id', args: 'folder_id' },
+      { name: 'get_file_content', args: '' },
+    ],
+    source: 'https://developer.box.com/guides/box-mcp/remote/',
+  },
+  {
+    id: 'deepl',
+    name: 'DeepL',
+    category: 'Work & docs',
+    summary: 'Translate text and whole documents, and rephrase text.',
+    command: 'npx',
+    args: ['-y', 'deepl-mcp-server'],
+    env: ['DEEPL_API_KEY'],
+    auth: 'env',
+    readOnly: false,
+    needs: 'Node.js 18+, and a DeepL API key',
+    steps: [
+      'Create a DeepL API key and export DEEPL_API_KEY.',
+      'translate-document writes the translated file to your disk.',
+    ],
+    tools: [
+      { name: 'translate-text', args: 'text, targetLangCode' },
+      { name: 'translate-document', args: 'inputFile, targetLangCode' },
+      { name: 'rephrase-text', args: 'text' },
+    ],
+    source: 'https://github.com/DeepL/deepl-mcp-server',
+  },
+  {
+    id: 'n8n',
+    name: 'n8n',
+    category: 'Work & docs',
+    summary: 'Find your n8n workflows and run the ones you enable for MCP.',
+    command: 'npx',
+    args: [
+      '-y',
+      'mcp-remote',
+      'https://YOUR_N8N_HOST/mcp-server/http',
+      '--header',
+      'Authorization:Bearer ${N8N_MCP_TOKEN}',
+    ],
+    env: ['N8N_MCP_TOKEN'],
+    auth: 'env',
+    readOnly: false,
+    needs: 'Node.js, and n8n with instance-level MCP enabled',
+    steps: [
+      'In n8n, turn on instance-level MCP and enable each workflow you want to reach.',
+      'Copy the access token from the API key tab and export N8N_MCP_TOKEN.',
+      'Replace YOUR_N8N_HOST with your n8n address.',
+    ],
+    tools: [
+      { name: 'search_workflows', args: '' },
+      { name: 'execute_workflow', args: '' },
+    ],
+    placeholder: 'YOUR_N8N_HOST',
+    source: 'https://docs.n8n.io/connect/connect-to-n8n-mcp-server',
+  },
+  {
+    id: 'wordpress-com',
+    name: 'WordPress.com',
+    category: 'Apps & releases',
+    summary:
+      'Read and manage posts, comments and settings of WordPress.com and Jetpack sites.',
+    command: 'npx',
+    args: ['-y', 'mcp-remote', 'https://public-api.wordpress.com/wpcom/v2/mcp/v1'],
+    env: [],
+    auth: 'oauth',
+    readOnly: false,
+    needs: 'Node.js, and a WordPress.com account',
+    steps: [
+      'The first connection opens WordPress.com sign-in in your browser.',
+      'Use search to find an action, describe to see its fields, then execute to run it.',
+    ],
+    tools: [
+      { name: 'search', args: '' },
+      { name: 'describe', args: '' },
+      { name: 'execute', args: 'name, wpcom_site, input' },
+    ],
+    source: 'https://developer.wordpress.com/docs/mcp/',
+  },
+  {
+    id: 'shopify-dev',
+    name: 'Shopify developer docs',
+    category: 'Apps & releases',
+    summary: 'Search Shopify’s developer docs and check GraphQL code. No store access.',
+    command: 'npx',
+    args: ['-y', '@shopify/dev-mcp@latest'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'Node.js',
+    steps: [
+      'Nothing to sign in to. This server does not reach your store.',
+      'Set OPT_OUT_INSTRUMENTATION=true to turn off Shopify’s usage reporting.',
+    ],
+    tools: [
+      { name: 'learn_shopify_api', args: 'api' },
+      { name: 'search_docs_chunks', args: '' },
+      { name: 'validate_graphql_codeblocks', args: '' },
+    ],
+    source: 'https://shopify.dev/docs/apps/build/devmcp',
+  },
+  {
+    id: 'zotero',
+    name: 'Zotero',
+    category: 'Web & research',
+    summary: 'Search your reference library and read item details and PDF text.',
+    command: 'zotero-mcp',
+    args: [],
+    env: ['ZOTERO_LOCAL'],
+    auth: 'env',
+    readOnly: false,
+    needs: 'Zotero running, and uv tool install zotero-mcp-server',
+    steps: [
+      'Run uv tool install zotero-mcp-server. It is a community project, not one of Zotero’s own.',
+      'In Zotero’s settings, allow other applications on this computer to communicate with Zotero.',
+      'Export ZOTERO_LOCAL=true and restart Orchevia.',
+    ],
+    tools: [
+      { name: 'zotero_search_items', args: 'query' },
+      { name: 'zotero_get_item_metadata', args: '' },
+      { name: 'zotero_get_item_fulltext', args: '' },
+    ],
+    source: 'https://github.com/54yyyu/zotero-mcp',
+  },
+  {
+    id: 'chrome-devtools',
+    name: 'Chrome DevTools',
+    category: 'Code & tickets',
+    summary:
+      'Open pages in Chrome and inspect console errors, network requests and performance.',
+    command: 'npx',
+    args: [
+      '-y',
+      'chrome-devtools-mcp@latest',
+      '--headless',
+      '--isolated',
+      '--no-usage-statistics',
+      '--no-performance-crux',
+    ],
+    env: [],
+    auth: 'none',
+    readOnly: false,
+    needs: 'Node.js LTS and Google Chrome',
+    steps: [
+      'Nothing to sign in to. --isolated uses a temporary profile, so your own logins stay out.',
+      'The last two flags stop usage statistics and sending page addresses to Google’s field data service.',
+    ],
+    tools: [
+      { name: 'navigate_page', args: 'url' },
+      { name: 'list_console_messages', args: '' },
+      { name: 'list_network_requests', args: '' },
+      { name: 'take_snapshot', args: '' },
+    ],
+    source: 'https://github.com/ChromeDevTools/chrome-devtools-mcp',
+  },
+  {
+    id: 'postman',
+    name: 'Postman',
+    category: 'Code & tickets',
+    summary: 'Read workspaces and collections, run collections and edit them.',
+    command: 'npx',
+    args: ['-y', '@postman/postman-mcp-server'],
+    env: ['POSTMAN_API_KEY'],
+    auth: 'env',
+    readOnly: false,
+    needs: 'Node.js, and a Postman API key',
+    steps: [
+      'Create a Postman API key and export POSTMAN_API_KEY.',
+      'EU accounts: add --region and eu as two arguments.',
+    ],
+    tools: [
+      { name: 'getWorkspaces', args: '' },
+      { name: 'getCollections', args: '' },
+      { name: 'getCollection', args: '' },
+      { name: 'runCollection', args: '' },
+    ],
+    source: 'https://github.com/postmanlabs/postman-mcp-server',
+  },
+  {
+    id: 'sonarqube',
+    name: 'SonarQube',
+    category: 'Code & tickets',
+    summary: 'Read code issues, quality gate status and measures.',
+    command: 'docker',
+    args: [
+      'run',
+      '-i',
+      '--rm',
+      '--init',
+      '-e',
+      'SONARQUBE_TOKEN',
+      '-e',
+      'SONARQUBE_ORG',
+      '--env=SONARQUBE_READ_ONLY=true',
+      'sonarsource/sonarqube-mcp',
+    ],
+    env: ['SONARQUBE_TOKEN'],
+    envOptional: ['SONARQUBE_ORG'],
+    auth: 'env',
+    readOnly: true,
+    needs: 'Docker, and a SonarQube user token',
+    steps: [
+      'SonarQube Cloud: export SONARQUBE_TOKEN, and SONARQUBE_ORG if you belong to several organizations.',
+      'SonarQube Server: export SONARQUBE_URL and replace SONARQUBE_ORG with SONARQUBE_URL in the arguments.',
+    ],
+    tools: [
+      { name: 'search_my_sonarqube_projects', args: '' },
+      { name: 'search_sonar_issues_in_projects', args: '' },
+      { name: 'get_project_quality_gate_status', args: 'projectKey' },
+      { name: 'get_component_measures', args: '' },
+    ],
+    source: 'https://github.com/SonarSource/sonarqube-mcp-server',
+  },
+  {
+    id: 'datadog',
+    name: 'Datadog',
+    category: 'Data & cloud',
+    summary: 'Search logs, monitors, incidents and dashboards, and read metrics.',
+    command: 'npx',
+    args: [
+      '-y',
+      'mcp-remote',
+      'https://mcp.datadoghq.com/v1/mcp',
+      '--header',
+      'Authorization:Bearer ${DATADOG_ACCESS_TOKEN}',
+    ],
+    env: ['DATADOG_ACCESS_TOKEN'],
+    auth: 'env',
+    readOnly: false,
+    needs: 'Node.js, and a Datadog personal or service access token',
+    steps: [
+      'Create an access token with the MCP Read permission and export DATADOG_ACCESS_TOKEN.',
+      'Other Datadog sites use their own address, e.g. https://mcp.datadoghq.eu/v1/mcp.',
+    ],
+    tools: [
+      { name: 'search_datadog_logs', args: '' },
+      { name: 'search_datadog_monitors', args: '' },
+      { name: 'search_datadog_incidents', args: '' },
+      { name: 'get_datadog_metric', args: '' },
+    ],
+    source: 'https://docs.datadoghq.com/mcp_server/setup/',
+  },
+  {
+    id: 'elasticsearch',
+    name: 'Elasticsearch',
+    category: 'Data & cloud',
+    summary: 'Search indices and run ES|QL through Elastic Agent Builder.',
+    command: 'npx',
+    args: [
+      '-y',
+      'mcp-remote',
+      'https://YOUR_KIBANA_HOST/api/agent_builder/mcp',
+      '--header',
+      'Authorization:ApiKey ${ELASTIC_API_KEY}',
+    ],
+    env: ['ELASTIC_API_KEY'],
+    auth: 'env',
+    readOnly: false,
+    needs: 'Node.js, and Elastic 9.2+ or Serverless',
+    steps: [
+      'Create an API key with read access to the indices you need and the Agent Builder read privilege, then export ELASTIC_API_KEY.',
+      'Replace YOUR_KIBANA_HOST with your Kibana address. The old elasticsearch MCP server is deprecated.',
+    ],
+    tools: [
+      { name: 'platform_core_search', args: 'query' },
+      { name: 'platform_core_list_indices', args: '' },
+      { name: 'platform_core_get_index_mapping', args: '' },
+      { name: 'platform_core_execute_esql', args: 'query' },
+    ],
+    placeholder: 'YOUR_KIBANA_HOST',
+    source:
+      'https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/mcp-server',
+  },
+  {
+    id: 'bigquery',
+    name: 'BigQuery',
+    category: 'Data & cloud',
+    summary: 'List datasets and tables and run SQL in BigQuery.',
+    command: 'npx',
+    args: ['-y', '@toolbox-sdk/server', '--prebuilt', 'bigquery', '--stdio'],
+    env: ['BIGQUERY_PROJECT'],
+    auth: 'login',
+    readOnly: false,
+    needs: 'Node.js, the gcloud CLI and a Google Cloud project',
+    steps: [
+      'Sign in once: gcloud auth application-default login.',
+      'Export BIGQUERY_PROJECT. Give the account read-only BigQuery roles to keep data safe.',
+    ],
+    tools: [
+      { name: 'list_dataset_ids', args: '' },
+      { name: 'list_table_ids', args: '' },
+      { name: 'get_table_info', args: '' },
+      { name: 'execute_sql', args: 'sql' },
+    ],
+    source:
+      'https://docs.cloud.google.com/bigquery/docs/pre-built-tools-with-mcp-toolbox',
+  },
+  {
+    id: 'kubernetes',
+    name: 'Kubernetes',
+    category: 'Data & cloud',
+    summary: 'Read pods, logs, events and resources of your cluster.',
+    command: 'npx',
+    args: [
+      '-y',
+      'kubernetes-mcp-server@latest',
+      '--config',
+      '/path/to/kubernetes-mcp.toml',
+    ],
+    env: [],
+    auth: 'login',
+    readOnly: true,
+    needs: 'Node.js, and a working kubeconfig',
+    steps: [
+      'Create the TOML file with the line read_only = true and put its path in the arguments.',
+      'Read-only still shows Secrets your account can read: use an account with limited rights.',
+    ],
+    tools: [
+      { name: 'pods_list', args: '' },
+      { name: 'pods_log', args: 'name, namespace' },
+      { name: 'events_list', args: '' },
+      { name: 'resources_get', args: 'apiVersion, kind, name' },
+    ],
+    placeholder: '/path/to/kubernetes-mcp.toml',
+    source: 'https://github.com/containers/kubernetes-mcp-server',
+  },
+  {
+    id: 'terraform',
+    name: 'Terraform Registry',
+    category: 'Data & cloud',
+    summary: 'Current provider and module documentation from the Terraform Registry.',
+    command: 'docker',
+    args: ['run', '-i', '--rm', 'hashicorp/terraform-mcp-server', '--toolsets=registry'],
+    env: [],
+    auth: 'none',
+    readOnly: true,
+    needs: 'Docker',
+    steps: ['Nothing to sign in to: the registry tools read public documentation.'],
+    tools: [
+      {
+        name: 'search_provider_docs',
+        args: 'provider_name, provider_namespace, service_slug',
+      },
+      { name: 'get_provider_details', args: 'provider_doc_id' },
+      { name: 'search_modules', args: 'module_query' },
+      { name: 'get_latest_provider_version', args: 'namespace, name' },
+    ],
+    source: 'https://github.com/hashicorp/terraform-mcp-server',
+  },
+  {
+    id: 'home-assistant',
+    name: 'Home Assistant',
+    category: 'Local',
+    summary: 'Read the state of your home and control the devices you expose.',
+    command: 'npx',
+    args: [
+      '-y',
+      'mcp-remote',
+      'http://YOUR_HOME_ASSISTANT:8123/api/mcp',
+      '--allow-http',
+      '--header',
+      'Authorization:Bearer ${HOME_ASSISTANT_TOKEN}',
+    ],
+    env: ['HOME_ASSISTANT_TOKEN'],
+    auth: 'env',
+    readOnly: false,
+    needs:
+      'Node.js, and Home Assistant with its Model Context Protocol Server integration',
+    steps: [
+      'Add the Model Context Protocol Server integration and expose only the devices you want.',
+      'In your profile, create a long-lived access token and export HOME_ASSISTANT_TOKEN.',
+      'Replace YOUR_HOME_ASSISTANT with your server’s address. Older versions name the tool GetLiveContext.',
+    ],
+    tools: [{ name: 'homeassistant__GetLiveContext', args: '' }],
+    placeholder: 'YOUR_HOME_ASSISTANT',
+    source: 'https://www.home-assistant.io/integrations/mcp_server/',
+  },
 ];
 
 /** `pkg@latest` → `pkg`, `@scope/pkg@1` → `@scope/pkg`. */
@@ -2002,12 +2473,16 @@ function withoutVersion(arg: string): string {
 
 /** The argument that identifies a preset's server: its package, image or URL. */
 function presetSignature(preset: McpPreset): string | undefined {
-  return preset.args.find(
+  const found = preset.args.find(
     (arg) =>
       !arg.startsWith('-') &&
       !['run', 'mcp-remote', 'stdio', 'fastmcp'].includes(arg) &&
       !/^[A-Z][A-Z0-9_]*$/.test(arg),
   );
+  // An address the person fills in says nothing. The variable of its key does.
+  return preset.placeholder !== undefined && found?.includes(preset.placeholder)
+    ? preset.args.find((arg) => arg.includes('${'))
+    : found;
 }
 
 function sameArgs(a: string[], b: string[]): boolean {
@@ -2046,8 +2521,11 @@ export function matchMcpPreset(
     const signature = presetSignature(preset);
     return (
       (preset.command === server.command.trim() &&
-        signature !== undefined &&
-        server.args.some((arg) => withoutVersion(arg) === withoutVersion(signature))) ||
+        (signature === undefined
+          ? preset.args.length === 0
+          : server.args.some(
+              (arg) => withoutVersion(arg) === withoutVersion(signature),
+            ))) ||
       legacySetup(preset, server) !== undefined
     );
   });

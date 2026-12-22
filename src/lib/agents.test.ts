@@ -425,20 +425,16 @@ describe('more AI CLIs', () => {
   });
 
   it('runs a preset under the name it was found by', () => {
-    const cursor = CUSTOM_CLI_PRESETS.find((p) =>
-      p.alternatives.includes('cursor-agent'),
-    );
+    const cursor = CUSTOM_CLI_PRESETS.find((p) => p.alternatives.includes('agent'));
     expect(cursor).toBeDefined();
     if (cursor === undefined) return;
     const found = (path: string): { id: string; installed: boolean; path: string }[] => [
       { id: presetToolId(cursor), installed: true, path },
     ];
-    expect(
-      profileFromPreset(cursor, found('/usr/local/bin/cursor-agent')).executable,
-    ).toBe('cursor-agent');
-    expect(presetExecutable(cursor, found('C:\\Tools\\Cursor-Agent.EXE'))).toBe(
-      'cursor-agent',
+    expect(profileFromPreset(cursor, found('/usr/local/bin/agent')).executable).toBe(
+      'agent',
     );
+    expect(presetExecutable(cursor, found('C:\\Tools\\Agent.EXE'))).toBe('agent');
     expect(presetExecutable(cursor, found(`/usr/bin/${cursor.executable}`))).toBe(
       cursor.executable,
     );
@@ -446,17 +442,12 @@ describe('more AI CLIs', () => {
     // The profile made this way reads as installed; one on the preset's own
     // name does not, since only the older name is here (as the core finds).
     expect(
-      profileInstalled(
-        profileFromPreset(cursor, found('/x/cursor-agent')),
-        found('/x/cursor-agent'),
-      ),
+      profileInstalled(profileFromPreset(cursor, found('/x/agent')), found('/x/agent')),
     ).toBe(true);
-    expect(profileInstalled(profileFromPreset(cursor), found('/x/cursor-agent'))).toBe(
-      false,
-    );
+    expect(profileInstalled(profileFromPreset(cursor), found('/x/agent'))).toBe(false);
     expect(
       profileInstalled(
-        profileFromPreset(cursor, found('/x/cursor-agent')),
+        profileFromPreset(cursor, found('/x/agent')),
         found(`/x/${cursor.executable}`),
       ),
     ).toBeNull();
