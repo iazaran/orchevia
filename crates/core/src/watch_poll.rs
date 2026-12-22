@@ -210,6 +210,10 @@ impl Scheduler {
         let stored = self.watch_state::<CheckState>(watcher)?;
         let first = stored.is_none();
         let mut state = stored.unwrap_or_default();
+        // A PR that was closed or merged leaves nothing to wait for.
+        state
+            .early
+            .retain(|key, _| targets.iter().any(|target| &target.key == key));
         let mut failing = Vec::new();
         for target in targets {
             // By commit, so a push during this check is never mixed up.
@@ -325,9 +329,10 @@ impl Scheduler {
             self.save_watch_state(watcher, &state)?;
             return quiet("first check done. The next new issue starts a run");
         };
-        let spans = self.work_spans(watcher, None)?;
+        // Issues first, then the runs that may have opened them.
         let issues =
             crate::github::open_issues(runner, &watcher.repo_dir, watcher.label.as_deref())?;
+        let spans = self.work_spans(watcher, None)?;
         let mut own = Vec::new();
         let mut ready = Vec::new();
         for issue in issues {
@@ -397,7 +402,7 @@ impl Scheduler {
         let folder = watcher.repo_dir.as_str();
         let pattern = watcher.pattern.as_deref();
         let Some(stored) = self.watch_state::<FolderState>(watcher)? else {
-            let files = scan_folder(folder, pattern, &[])?;
+            let files = scan_folder(folder, pattern)?;
             self.save_looked_at(watcher, now)?;
             self.save_watch_state(watcher, &FolderState::first(&files))?;
             return quiet(format!(
@@ -412,11 +417,13 @@ impl Scheduler {
             .ok_or_else(|| format!("Unknown workflow '{}'.", watcher.workflow_id))?
             .definition;
         let one_by_one = workflow_consumes_input(&workflow, "filePath");
+        // Look at the files first: a run that wrote one of them has started by
+        // then, so it is among the runs.
+        let files = scan_folder(folder, pattern)?;
         let spans = self.work_spans(watcher, stored.run.as_ref())?;
-        let files = scan_folder(folder, pattern, &spans)?;
         let mut state = stored.clone();
         let limit = if one_by_one { MAX_WAITING } else { MAX_WATCHED };
-        let notes = state.review(folder, &files, limit);
+        let notes = state.review(folder, &files, &spans, limit);
         // The run is over (or gone) and its files are recorded now.
         if spans.iter().all(|(_, end)| end.is_some())
             || state

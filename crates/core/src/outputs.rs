@@ -632,13 +632,16 @@ fn status_changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
 /// status change time, falls inside. The status time catches a copy that
 /// kept an older modification time (`cp -p`, `tar`, `curl -R`); either time
 /// alone suffices, so renaming or opening a file later never hides it.
-pub(crate) fn changed_within(
-    meta: &std::fs::Metadata,
-    since: SystemTime,
-    until: Option<SystemTime>,
-) -> bool {
-    let inside = |at: SystemTime| at >= since && until.is_none_or(|end| at <= end);
-    meta.modified().is_ok_and(inside) || status_changed_at(meta).is_some_and(inside)
+fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<SystemTime>) -> bool {
+    change_times(meta)
+        .into_iter()
+        .flatten()
+        .any(|at| at >= since && until.is_none_or(|end| at <= end))
+}
+
+/// The two times [`changed_within`] looks at: modified and status changed.
+pub(crate) fn change_times(meta: &std::fs::Metadata) -> [Option<SystemTime>; 2] {
+    [meta.modified().ok(), status_changed_at(meta)]
 }
 
 /// An attempt's recorded folder wins. Older runs have the workflow snapshot,

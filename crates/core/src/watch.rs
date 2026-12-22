@@ -9,7 +9,7 @@
 //! but never run it twice. And text that other people choose (issue titles,
 //! file names) is never trusted: see [`safe_value`] and [`mark_file_names`].
 
-use crate::outputs::{changed_within, git_storage, listed, skipped_dir, MAX_DEPTH, MAX_VISITED};
+use crate::outputs::{change_times, git_storage, listed, skipped_dir, MAX_DEPTH, MAX_VISITED};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -278,8 +278,26 @@ pub struct FoundFile {
     /// Size and modification time: a different value is a changed file.
     pub stamp: String,
     pub empty: bool,
-    /// It changed while a run of the same workflow was working.
-    pub by_run: bool,
+    /// When it was modified, and when its status changed: a copy can keep an
+    /// older modification time.
+    pub changed: [Option<SystemTime>; 2],
+}
+
+impl FoundFile {
+    /// Whether it changed while a run of the same workflow was working.
+    fn by_run(&self, spans: &[WorkSpan]) -> bool {
+        spans.iter().any(|(start, end)| {
+            let start = SystemTime::from(*start);
+            let start = start.checked_sub(TIME_SLACK).unwrap_or(start);
+            let end = end
+                .map(SystemTime::from)
+                .map(|end| end.checked_add(TIME_SLACK).unwrap_or(end));
+            self.changed
+                .iter()
+                .flatten()
+                .any(|at| *at >= start && end.is_none_or(|end| *at <= end))
+        })
+    }
 }
 
 /// When a run of the workflow was working; `None` while it still does.
@@ -300,26 +318,11 @@ pub fn opened_during(created_at: &str, spans: &[WorkSpan]) -> bool {
 /// Look through a folder: nothing hidden, no Git, dependency, build or cache
 /// folder, no link followed, no unfinished download. Same rules and bounds as
 /// the files of a run (`outputs.rs`).
-pub fn scan_folder(
-    folder: &str,
-    pattern: Option<&str>,
-    spans: &[WorkSpan],
-) -> Result<Vec<FoundFile>, String> {
+pub fn scan_folder(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>, String> {
     let root = Path::new(folder);
     if !root.is_dir() {
         return Err(format!("Folder not found: {folder}"));
     }
-    let spans: Vec<(SystemTime, Option<SystemTime>)> = spans
-        .iter()
-        .map(|(start, end)| {
-            let start = SystemTime::from(*start);
-            (
-                start.checked_sub(TIME_SLACK).unwrap_or(start),
-                end.map(SystemTime::from)
-                    .map(|end| end.checked_add(TIME_SLACK).unwrap_or(end)),
-            )
-        })
-        .collect();
     let mut found = Vec::new();
     let mut visited = 0;
     let mut stack = vec![(root.to_path_buf(), 0)];
@@ -383,9 +386,7 @@ pub fn scan_folder(
                     .into_owned(),
                 stamp: format!("{}:{modified}", meta.len()),
                 empty: meta.len() == 0,
-                by_run: spans
-                    .iter()
-                    .any(|(start, end)| changed_within(&meta, *start, *end)),
+                changed: change_times(&meta),
             });
         }
     }
@@ -451,8 +452,15 @@ impl FolderState {
     /// Compare a check with what is known. Files the workflow itself changed
     /// are recorded without starting anything; other new or changed files
     /// wait, and settle once two checks in a row find them the same.
-    /// `limit` is how many files may wait at once.
-    pub fn review(&mut self, folder: &str, files: &[FoundFile], limit: usize) -> FolderNotes {
+    /// `spans` says when the workflow was working, `limit` how many files may
+    /// wait at once.
+    pub fn review(
+        &mut self,
+        folder: &str,
+        files: &[FoundFile],
+        spans: &[WorkSpan],
+        limit: usize,
+    ) -> FolderNotes {
         let mut notes = FolderNotes::default();
         let present: BTreeMap<&str, &FoundFile> = files
             .iter()
@@ -471,7 +479,7 @@ impl FolderState {
                 waiting.stamp.clone_from(&file.stamp);
                 continue;
             }
-            if file.by_run {
+            if file.by_run(spans) {
                 self.seen.insert(file.path.clone(), file.stamp.clone());
                 self.left_out_count += 1;
                 if self.left_out.len() < 3 {

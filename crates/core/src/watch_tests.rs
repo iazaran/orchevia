@@ -576,7 +576,7 @@ fn the_folder_walk_skips_hidden_tools_links_and_unfinished_downloads() {
     std::os::unix::fs::symlink(dir.path().join("outside/secret.txt"), root.join("l.txt"))
         .expect("link");
     let scan = |pattern| -> Vec<String> {
-        scan_folder(&root.to_string_lossy(), pattern, &[])
+        scan_folder(&root.to_string_lossy(), pattern)
             .expect("scan")
             .into_iter()
             .map(|file| file.path)
@@ -584,6 +584,41 @@ fn the_folder_walk_skips_hidden_tools_links_and_unfinished_downloads() {
     };
     assert_eq!(scan(None), ["a.txt", "sub/b.txt"]);
     assert_eq!(scan(Some("B.*")), ["sub/b.txt"]);
+}
+
+/// Pure, with given times: the modification and the status time each count,
+/// from two seconds before the run until two seconds after it.
+#[test]
+fn a_file_belongs_to_the_run_that_was_working_when_it_changed() {
+    let start: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
+    let end = start + Duration::minutes(5);
+    let at = |seconds: i64| Some((start + Duration::seconds(seconds)).into());
+    let started = |changed, span: WorkSpan| {
+        let file = FoundFile {
+            path: "a.txt".into(),
+            stamp: "1:1".into(),
+            empty: false,
+            changed,
+        };
+        let mut state = FolderState::default();
+        state.review("/in", std::slice::from_ref(&file), &[span], 100);
+        state.review("/in", &[file], &[span], 100);
+        !state.settled().is_empty()
+    };
+    let done = (start, Some(end));
+    assert!(started([at(-3), at(-3)], done), "before");
+    assert!(!started([at(-1), at(-1)], done), "clock difference");
+    assert!(!started([at(60), at(60)], done), "during");
+    assert!(
+        !started([at(-9000), at(60)], done),
+        "copied with an older time"
+    );
+    assert!(!started([at(60), at(9000)], done), "renamed later");
+    assert!(started([at(303), at(303)], done), "after");
+    assert!(
+        !started([at(9000), at(9000)], (start, None)),
+        "still working"
+    );
 }
 
 #[test]
@@ -678,6 +713,14 @@ async fn own_prs_are_followed_one_by_one() {
     let inbox = bench.inbox();
     assert_eq!(inbox.len(), 1, "the unsafe branch name is reported once");
     assert!(inbox[0].contains("#3"));
+
+    // A PR that closes while its checks run leaves nothing to wait for.
+    let d = sha('d');
+    bench.answer("prs", &format!("[{}]", pr(4, "four", &d)));
+    bench.checks(&d, &["failure", ""]);
+    assert!(bench.check().await.contains("waiting for the other checks"));
+    bench.answer("prs", "[]");
+    assert_eq!(bench.check().await, "quiet: no new failed checks");
     std::env::remove_var("ORCHEVIA_GH_BIN");
 }
 
