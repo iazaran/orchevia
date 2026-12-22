@@ -306,6 +306,8 @@ fn main() {
             commands::list_workflows,
             commands::get_workflow,
             commands::save_workflow,
+            commands::list_workflow_versions,
+            commands::get_workflow_version,
             commands::delete_workflow,
             commands::validate_workflow_cmd,
             commands::detect_tools,

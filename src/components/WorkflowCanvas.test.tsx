@@ -211,3 +211,28 @@ it('can shrink and hide the minimap on small canvases without editing a snapshot
   await user.click(screen.getByRole('button', { name: 'Minimap' }));
   expect(update).not.toHaveBeenCalled();
 });
+
+it('marks steps with problems while editing, not in a read-only version', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const workflow = createEmptyWorkflow('Marks');
+  const nodeId = workflow.nodes[0]?.id ?? '';
+  useAppStore.setState({
+    validation: [{ code: 'x', severity: 'error', message: 'Broken', nodeId }],
+  });
+  const marks = (readOnly: boolean): number => {
+    const view = render(<WorkflowCanvas workflow={workflow} readOnly={readOnly} />);
+    const count = view.container.querySelectorAll('.issue-error').length;
+    view.unmount();
+    return count;
+  };
+  expect(marks(true)).toBe(0);
+  expect(marks(false)).toBe(1);
+  useAppStore.setState({ validation: [] });
+});

@@ -13,6 +13,13 @@ All notable changes are recorded here, following
 - Open **Other changed files** below a run's results to see what else changed in
   its folders while it worked. In a Git repository, files that match the last
   commit and ignored caches stay out.
+- Undo and redo changes to a workflow with two toolbar buttons,
+  **Ctrl/⌘ + Z** and **Ctrl/⌘ + Shift + Z** (or **Ctrl + Y**). Typing in one field
+  and dragging one step count as one change each. Text fields keep their own undo.
+- See earlier versions of a workflow under **History** in the workflow's menu.
+  Look at one next to a list of what differs, then restore it or save it as a
+  copy. Orchevia keeps versions while you edit, before larger changes, before a
+  change from another device, and when a run used one.
 - Start Orchevia when you sign in to your computer. With background mode on, it
   starts without a window and continues your schedules.
 - Get approvals and failures on your phone (through the ntfy app), in Slack,

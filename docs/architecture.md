@@ -190,7 +190,10 @@
   `node_results(run_id, node_id, status, exit_code, stdout, stderr, error,
 attempt, duration_ms, structured_json, …)`,
   `agent_profiles(id, name, definition, …)`, `known_folders(path, last_used)`,
-  `run_feedback(run_id, node_id, text, status, …)`.
+  `run_feedback(run_id, node_id, text, status, …)`,
+  `workflow_history(workflow_id, reason, definition JSON, saved_at, …)`.
+- `workflow_history.rs` decides which earlier workflow versions stay. Every write
+  that replaces a workflow calls it in the same transaction.
 - Workflow `definition` is the versioned JSON document (see `workflow-schema.md`,
   currently schema v6). Execution semantics: [execution.md](./execution.md).
 
