@@ -46,6 +46,11 @@ export interface Schedule {
   timezone: string;
   enabled: boolean;
   trusted: boolean;
+  /**
+   * What the person was shown and approved. The workflows that the steps run
+   * may do no more than this (`nestedTrustError`).
+   */
+  approvedRisks?: RiskCategory[];
   missedPolicy: MissedPolicy;
   lastRunAt?: string | undefined;
   nextRunAt?: string | undefined;
@@ -101,6 +106,8 @@ export interface Watcher {
   /** `folderChanged`: file name patterns such as `*.pdf, *.docx`. */
   pattern?: string | undefined;
   enabled: boolean;
+  /** As on a schedule. */
+  approvedRisks?: RiskCategory[];
   checkIntervalSecs: number;
   lastHeadSha?: string | undefined;
   lastCheckedAt?: string | undefined;
@@ -251,14 +258,16 @@ const RISK_ORDER: RiskCategory[] = [
 /**
  * Mirror of Rust `trust::workflow_risks_with_profiles`: the node mix plus
  * Agent nodes whose profile bypasses every permission check or uses the
- * browser (a role-only node counts every profile with that role).
+ * browser (a role-only node counts every profile with that role). `below` are
+ * the workflows its steps run (`nestedBelow`), which count as its own.
  */
 export function workflowRisks(
   workflow: Workflow,
   profiles: AgentProfile[],
+  below: Iterable<Workflow> = [],
 ): RiskCategory[] {
   const risks = new Set<RiskCategory>(['readOnly']);
-  for (const node of workflow.nodes) {
+  for (const node of [workflow, ...below].flatMap((w) => w.nodes)) {
     const config = node.config;
     switch (node.type) {
       case 'command':
@@ -316,12 +325,31 @@ export function scheduleTrustError(
   workflow: Workflow,
   profiles: AgentProfile[],
   trusted: boolean,
+  below: Iterable<Workflow> = [],
 ): string | null {
-  const labels = workflowRisks(workflow, profiles)
+  const labels = workflowRisks(workflow, profiles, below)
     .filter((risk) => risk !== 'readOnly')
     .map((risk) => RISK_LABELS[risk]);
   if (labels.length === 0 || trusted) return null;
   return `Schedule needs explicit trust for: ${labels.join(', ')}. Review the workflow, then opt in.`;
+}
+
+/**
+ * Mirror of Rust `trust::may_run_nested`: the workflows below can change later
+ * in their own editor. What they can do now and was not approved stops the
+ * automation until it is reviewed.
+ */
+export function nestedTrustError(
+  below: Iterable<Workflow>,
+  profiles: AgentProfile[],
+  approved: readonly RiskCategory[],
+): string | null {
+  const risks = new Set([...below].flatMap((w) => workflowRisks(w, profiles)));
+  const added = RISK_ORDER.filter(
+    (risk) => risk !== 'readOnly' && risks.has(risk) && !approved.includes(risk),
+  );
+  if (added.length === 0) return null;
+  return `The workflows its steps run can now also do this: ${added.map((risk) => RISK_LABELS[risk]).join(', ')}. Open the automation, review it and save it again.`;
 }
 
 export interface ReviewFinding {
@@ -702,6 +730,11 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
         return readsVariable(config.mcpArgs, variable);
       case 'ticket':
         return readsVariable(config.ticketKey, variable);
+      case 'workflow':
+        return (
+          readsVariable(config.workflowInputs, variable) ||
+          readsVariable(config.forEach, variable)
+        );
       case 'git':
         return config.gitOp?.op !== 'stage' && readsVariable(config.gitOp, variable);
       case 'github':
@@ -717,13 +750,17 @@ export function validateWatcherScope(
   workflow: Workflow,
   watcher: Watcher,
   profiles: AgentProfile[],
+  below: readonly Workflow[] = [],
 ): string[] {
   // A folder of files is not a repository.
   if (watcher.kind === 'folderChanged') return [];
   const expected = projectScope(watcher.repoDir);
-  for (const node of workflow.nodes) {
+  const nodes = [workflow, ...below].flatMap((w) =>
+    w.nodes.map((node) => ({ node, defaults: w.defaults })),
+  );
+  for (const { node, defaults } of nodes) {
     const explicit = node.config.workingDir?.trim() || undefined;
-    const fallback = workflow.defaults?.repoDir?.trim() || undefined;
+    const fallback = defaults?.repoDir?.trim() || undefined;
     let directory: string | undefined;
     if (node.type === 'git' || node.type === 'github' || node.type === 'command')
       directory = explicit ?? fallback;

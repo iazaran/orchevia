@@ -22,60 +22,31 @@
     },
     {
       "text": "one",
-      "items": [
-        "one"
-      ]
+      "items": ["one"]
     },
     {
       "text": "- red\r\n\r\n* green\n  • blue\n-dash\n1. first",
-      "items": [
-        "red",
-        "green",
-        "blue",
-        "-dash",
-        "1. first"
-      ]
+      "items": ["red", "green", "blue", "-dash", "1. first"]
     },
     {
       "text": "[\"a\", \"b, c\", \"\"]",
-      "items": [
-        "a",
-        "b, c",
-        ""
-      ]
+      "items": ["a", "b, c", ""]
     },
     {
       "text": "[1, 2.5, true, null, {\"a\": [1, 2]}, [3]]",
-      "items": [
-        "1",
-        "2.5",
-        "true",
-        "null",
-        "{\"a\":[1,2]}",
-        "[3]"
-      ]
+      "items": ["1", "2.5", "true", "null", "{\"a\":[1,2]}", "[3]"]
     },
     {
       "text": "Here they are:\n```json\n[\"old\"]\n```\nBetter:\n```\n[\"new\"]\n```\nDone.",
-      "items": [
-        "new"
-      ]
+      "items": ["new"]
     },
     {
       "text": "```\none\n- two\n```",
-      "items": [
-        "one",
-        "two"
-      ]
+      "items": ["one", "two"]
     },
     {
       "text": "Notes\n```sh\necho\n```",
-      "items": [
-        "Notes",
-        "```sh",
-        "echo",
-        "```"
-      ]
+      "items": ["Notes", "```sh", "echo", "```"]
     },
     {
       "text": "[1, 2,]",
@@ -83,9 +54,7 @@
     },
     {
       "text": "```json\n[1,\n```",
-      "items": [
-        "[1,"
-      ]
+      "items": ["[1,"]
     },
     {
       "text": "{\"a\": 1}",
@@ -93,9 +62,7 @@
     },
     {
       "text": "\"quoted\"",
-      "items": [
-        "\"quoted\""
-      ]
+      "items": ["\"quoted\""]
     },
     {
       "text": "é\n",

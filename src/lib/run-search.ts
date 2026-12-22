@@ -20,6 +20,15 @@ export function runMatches(
   names: readonly (string | undefined)[],
 ): boolean {
   if (filter.workflowId !== '' && run.workflowId !== filter.workflowId) return false;
+  // A run that a step of another run started shows in that run: here only
+  // when it was looked for.
+  if (
+    run.execution?.nested !== undefined &&
+    filter.workflowId === '' &&
+    filter.status === '' &&
+    filter.text.trim() === ''
+  )
+    return false;
   if (
     filter.status === 'active'
       ? !['pending', 'running', 'paused'].includes(run.status)

@@ -56,6 +56,11 @@
     "ticket-server-required",
     "mcp-server-required",
     "mcp-tool-required",
+    "nested-workflow-required",
+    "nested-workflow-loop",
+    "nested-list-required",
+    "nested-variable-unknown",
+    "nested-settings-misplaced",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -76,7 +81,8 @@
     "git-dir-required",
     "command-script-dir-required",
     "ticket-server-required",
-    "mcp-server-required"
+    "mcp-server-required",
+    "nested-workflow-required"
   ],
   "exemptions": [
     {
@@ -3359,6 +3365,79 @@
           "code": "memory-name-invalid",
           "severity": "warning"
         }
+      ]
+    },
+    {
+      "name": "steps that run a workflow",
+      "workflow": {
+        "inputs": [{ "name": "topic" }],
+        "nodes": [
+          { "id": "start", "type": "start" },
+          { "id": "blank", "type": "workflow" },
+          { "id": "itself", "type": "workflow", "config": { "workflowId": "wf-parity" } },
+          {
+            "id": "once",
+            "type": "workflow",
+            "config": {
+              "workflowId": "other",
+              "workflowInputs": {
+                "a": "{{input.topic}} {{node.start.output}}",
+                "b": "{{item}}",
+                "c": "\\{{item}}"
+              }
+            }
+          },
+          {
+            "id": "list",
+            "type": "workflow",
+            "config": {
+              "workflowId": "other",
+              "forEach": " ",
+              "onItemFailure": "continue",
+              "workflowInputs": { "a": "{{item}} {{itemIndex}} {{input.gone}}" }
+            }
+          },
+          {
+            "id": "each",
+            "type": "workflow",
+            "config": {
+              "workflowId": "other",
+              "forEach": "{{item}} {{node.once.output}}",
+              "publishes": false
+            }
+          },
+          {
+            "id": "command",
+            "type": "command",
+            "config": { "executable": "true", "workflowId": "other" }
+          },
+          {
+            "id": "check",
+            "type": "command",
+            "config": { "executable": "true", "onItemFailure": "stop" }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "blank" },
+          { "id": "e2", "source": "blank", "target": "itself" },
+          { "id": "e3", "source": "itself", "target": "once" },
+          { "id": "e4", "source": "once", "target": "list" },
+          { "id": "e5", "source": "list", "target": "each" },
+          { "id": "e6", "source": "each", "target": "command" },
+          { "id": "e7", "source": "command", "target": "check" },
+          { "id": "e8", "source": "check", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "nested-workflow-required", "severity": "error", "nodeId": "blank" },
+        { "code": "nested-workflow-loop", "severity": "error", "nodeId": "itself" },
+        { "code": "nested-variable-unknown", "severity": "error", "nodeId": "once" },
+        { "code": "nested-list-required", "severity": "error", "nodeId": "list" },
+        { "code": "nested-variable-unknown", "severity": "error", "nodeId": "list" },
+        { "code": "nested-variable-unknown", "severity": "error", "nodeId": "each" },
+        { "code": "nested-settings-misplaced", "severity": "error", "nodeId": "command" },
+        { "code": "nested-settings-misplaced", "severity": "error", "nodeId": "check" }
       ]
     }
   ]

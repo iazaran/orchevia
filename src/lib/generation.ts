@@ -422,6 +422,23 @@ export function describeGeneratedStep(
       (args.length > 0 ? ' · ' + args.join(' · ') : '')
     );
   }
+  if (node.type === 'workflow') {
+    const values = Object.entries(node.config.workflowInputs ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, value]) => `${name}: ${value}`);
+    return [
+      node.config.workflowId ? 'Runs another workflow' : 'Runs a workflow you choose',
+      ...(node.config.forEach === undefined
+        ? []
+        : [
+            `for each item of ${node.config.forEach}`,
+            node.config.onItemFailure === 'continue'
+              ? 'goes on when an item fails'
+              : 'stops when an item fails',
+          ]),
+      ...values,
+    ].join(' · ');
+  }
   if (node.type === 'command') {
     const [executable, ...args] = commandArgv(node.config);
     return (

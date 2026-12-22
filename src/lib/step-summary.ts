@@ -404,6 +404,10 @@ export function stepPurpose(
       return `Reads ticket ${inputsRendered(config.ticketKey ?? '', inputs)}`.trim();
     case 'mcp':
       return `Calls ${config.mcpTool ?? 'an MCP tool'}`;
+    case 'workflow':
+      return config.forEach === undefined
+        ? 'Runs another workflow'
+        : 'Runs another workflow for each item of a list';
     case 'approval':
       return shorten(config.message ?? '', 160) || 'Waits for your approval';
     case 'condition':

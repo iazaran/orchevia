@@ -7,6 +7,7 @@ import type {
 } from './workflow';
 import type { FeedbackState } from './feedback';
 import type { RunMemory } from './run-memory';
+import type { ChildPause, NestedOrigin } from './nested';
 import { openQuestions } from './questions';
 import {
   classifyEdgeLabel,
@@ -77,6 +78,10 @@ export interface RunExecution {
   memory?: RunMemory;
   /** Paused because AI steps wait for the person's answers (v0.5.3). */
   questionsPause?: QuestionsPause;
+  /** The step of another run that started this one (v1.3.0). */
+  nested?: NestedOrigin;
+  /** Paused because a run that a step started waits for the person (v1.3.0). */
+  childPause?: ChildPause;
 }
 /** Mirrors `QuestionsPause`. */
 export interface QuestionsPause {
@@ -96,7 +101,7 @@ export interface RecoveryPlan {
   nodes: RecoveryNode[];
 }
 export const isEffectful = (kind: NodeKind): boolean =>
-  ['command', 'agent', 'git', 'github', 'ticket', 'mcp'].includes(kind);
+  ['command', 'agent', 'git', 'github', 'ticket', 'mcp', 'workflow'].includes(kind);
 
 export function validateRunOptions(workflow: Workflow, options: RunOptions): void {
   const raw: unknown = options;

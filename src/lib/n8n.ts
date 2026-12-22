@@ -95,6 +95,7 @@ const KIND_LABEL: Record<WorkflowNode['type'], string> = {
   github: 'GitHub',
   ticket: 'Ticket',
   mcp: 'MCP tool',
+  workflow: 'Run a workflow',
   end: 'End',
 };
 
@@ -547,6 +548,27 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
         });
         notes.add(
           'n8n calls MCP tools only from an AI Agent (MCP Client tool), so MCP steps become placeholders with the tool name and arguments in their notes.',
+        );
+        break;
+      case 'workflow':
+        nodes.push({
+          id,
+          name,
+          type: 'n8n-nodes-base.noOp',
+          typeVersion: 1,
+          position: position(node),
+          parameters: {},
+          notes: `Runs another Orchevia workflow${
+            c.forEach === undefined ? '' : ` for each item of ${c.forEach}`
+          }${
+            Object.keys(c.workflowInputs ?? {}).length > 0
+              ? ` with ${JSON.stringify(c.workflowInputs)}`
+              : ''
+          }. Export that workflow too and replace this node with Execute Workflow.`,
+          notesInFlow: true,
+        });
+        notes.add(
+          'Steps that run another workflow become placeholders. Export those workflows too, then replace each placeholder with an Execute Workflow node.',
         );
         break;
     }

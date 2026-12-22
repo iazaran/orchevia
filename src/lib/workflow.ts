@@ -28,7 +28,11 @@ export type NodeKind =
   | 'github'
   | 'ticket'
   | 'mcp'
+  | 'workflow'
   | 'end';
+
+/** What a step that runs a workflow for each item does when an item fails. */
+export type ItemFailure = 'stop' | 'continue';
 
 export interface Position {
   x: number;
@@ -337,6 +341,20 @@ export interface NodeConfig {
   askQuestions?: boolean;
   /** Question rounds one visit may ask, 1–10 (default 3). Needs `askQuestions`. */
   maxQuestionRounds?: number;
+  /** "Run a workflow" steps only (v1.3.0): the id of the workflow to run. */
+  workflowId?: string;
+  /**
+   * Values for that workflow's inputs, by input name (`{{…}}` templates). An
+   * input left out keeps its default.
+   */
+  workflowInputs?: Record<string, string>;
+  /**
+   * The list to go through (a `{{…}}` template): the workflow runs once for
+   * each item, with `{{item}}` and `{{itemIndex}}` in its inputs.
+   */
+  forEach?: string;
+  /** Only with `forEach`; absent stops at the first item that fails. */
+  onItemFailure?: ItemFailure;
 }
 
 export interface WorkflowNode {
@@ -783,7 +801,38 @@ export function parseWorkflowJson(text: string): Workflow {
   if (typeof wf['id'] !== 'string' || typeof wf['name'] !== 'string') {
     throw new Error('Workflow JSON needs string id and name.');
   }
+  const unknown = unknownStepType(wf['nodes']);
+  if (unknown !== null) throw new Error(unknown);
   return parsed as Workflow;
+}
+
+/** Every step type; a workflow with another one is refused, never cut down. */
+export const NODE_KINDS: readonly string[] = [
+  'start',
+  'command',
+  'approval',
+  'agent',
+  'condition',
+  'git',
+  'github',
+  'gitHub',
+  'ticket',
+  'mcp',
+  'workflow',
+  'end',
+];
+
+/**
+ * A message for the first step whose type this version does not have. Mirrors
+ * Rust `unknown_step_type`.
+ */
+export function unknownStepType(nodes: readonly unknown[]): string | null {
+  for (const node of nodes) {
+    const kind = (node as { type?: unknown } | null)?.type;
+    if (typeof kind === 'string' && !NODE_KINDS.includes(kind))
+      return `This workflow has a step of a type this version of Orchevia does not know ('${kind}'). Update Orchevia to use it.`;
+  }
+  return null;
 }
 
 /** JSON to compare two values with. The order of their keys does not count. */
@@ -911,6 +960,8 @@ const ROUTING_KINDS = new Set<NodeKind>(['start', 'end', 'condition', 'approval'
 export function isPublicationStep(node: WorkflowNode): boolean {
   const explicit = node.config.publishes;
   if (explicit !== undefined) return explicit && !ROUTING_KINDS.has(node.type);
+  // Another workflow can publish anything, so feedback is handled first.
+  if (node.type === 'workflow') return true;
   const op = node.config.githubOp?.op;
   return (
     node.type === 'github' &&
@@ -1057,6 +1108,11 @@ export const VALIDATION_CODES = [
   'ticket-server-required',
   'mcp-server-required',
   'mcp-tool-required',
+  'nested-workflow-required',
+  'nested-workflow-loop',
+  'nested-list-required',
+  'nested-variable-unknown',
+  'nested-settings-misplaced',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -1086,6 +1142,7 @@ export const SETUP_ISSUE_CODES: readonly string[] = [
   'command-script-dir-required',
   'ticket-server-required',
   'mcp-server-required',
+  'nested-workflow-required',
 ];
 
 /**
@@ -1311,6 +1368,7 @@ const KIND_NAMES: Record<NodeKind, string> = {
   github: 'GitHub',
   ticket: 'Ticket',
   mcp: 'Mcp',
+  workflow: 'Workflow',
   end: 'End',
 };
 
@@ -1369,6 +1427,48 @@ function variableRefProblem(
           : `'${name}': no node, input, or workflow field matches.`;
       return `'${name}': must start with workflow., input., or node..`;
   }
+}
+
+/**
+ * A step that runs another workflow, as far as this workflow alone can tell.
+ * Mirrors Rust `validate_workflow_step`; `checkNested` looks at the others.
+ */
+function workflowStepIssues(
+  wf: Workflow,
+  node: WorkflowNode,
+  nodeIds: ReadonlySet<string>,
+): [ValidationCode, string][] {
+  const { config } = node;
+  const issues: [ValidationCode, string][] = [];
+  const target = (config.workflowId ?? '').trim();
+  if (target === '')
+    issues.push(['nested-workflow-required', 'Choose the workflow this step runs.']);
+  else if (target === wf.id)
+    issues.push(['nested-workflow-loop', 'A workflow cannot run itself.']);
+  if (config.forEach !== undefined) {
+    if (config.forEach.trim() === '')
+      issues.push(['nested-list-required', 'Choose the list this step goes through.']);
+    for (const name of referencedVariables(config.forEach)) {
+      const problem = variableRefProblem(wf, name, nodeIds);
+      if (problem !== null)
+        issues.push([
+          'nested-variable-unknown',
+          `The list uses an unknown variable: ${problem}`,
+        ]);
+    }
+  }
+  for (const [input, template] of Object.entries(config.workflowInputs ?? {}))
+    for (const name of referencedVariables(template)) {
+      if (config.forEach !== undefined && (name === 'item' || name === 'itemIndex'))
+        continue;
+      const problem = variableRefProblem(wf, name, nodeIds);
+      if (problem !== null)
+        issues.push([
+          'nested-variable-unknown',
+          `The value for '${input}' uses an unknown variable: ${problem}`,
+        ]);
+    }
+  return issues;
 }
 
 function validTimeout(seconds: number | undefined): boolean {
@@ -1941,11 +2041,27 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if ((config.mcpTool ?? '').trim() === '')
           error('mcp-tool-required', 'MCP node requires a tool name.', at);
         break;
+      case 'workflow':
+        for (const [code, message] of workflowStepIssues(wf, node, nodeIds))
+          error(code, message, at);
+        break;
       case 'start':
       case 'end':
       case 'approval':
         break;
     }
+    if (
+      node.type !== 'workflow' &&
+      (config.workflowId ??
+        config.workflowInputs ??
+        config.forEach ??
+        config.onItemFailure) !== undefined
+    )
+      error(
+        'nested-settings-misplaced',
+        'Only a "Run a workflow" step can choose a workflow, its inputs or a list.',
+        at,
+      );
     // Agent-only settings anywhere else would be silently ignored: refuse them.
     if (
       node.type !== 'agent' &&
@@ -1967,7 +2083,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (config.publishes !== undefined && ROUTING_KINDS.has(node.type))
       error(
         'publish-misplaced',
-        'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP) can publish.',
+        'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, other workflows) can publish.',
         at,
       );
   }
@@ -2241,6 +2357,11 @@ export const NODE_KIND_META: Record<
     label: 'MCP Tool',
     description: 'Invoke one tool on a configured MCP server.',
     accent: '#2dd4bf',
+  },
+  workflow: {
+    label: 'Run a workflow',
+    description: 'Run another workflow, once or for each item of a list.',
+    accent: '#818cf8',
   },
   end: {
     label: 'End',
