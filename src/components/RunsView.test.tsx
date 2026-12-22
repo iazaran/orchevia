@@ -1843,11 +1843,18 @@ it('reads a paused run as still going and its approval prompt as a prompt', asyn
   expect(rowsInList[0]).toHaveTextContent('so far');
   expect(rowsInList[0]).not.toHaveTextContent('took');
   expect(rowsInList[1]).toHaveTextContent('took 5m');
-  const message = await screen.findByText('Check the plan before tests run.');
-  expect(message.closest('[role="alert"]')).toBeNull();
+  // The question is next to the buttons and in its step.
+  const [question, ...message] = await screen.findAllByText(
+    'Check the plan before tests run.',
+  );
+  expect(question?.nextElementSibling).toBe(document.getElementById('run-actions'));
+  expect(message).toHaveLength(1);
+  expect(message[0]?.closest('[role="alert"]')).toBeNull();
+  expect(screen.getByRole('button', { name: /All runs/ })).toBeInTheDocument();
   // Once decided, the waiting row reads as history next to the decision.
   await userEvent.setup().click(rowsInList[1]!);
   const steps = await screen.findByRole('list', { name: 'Steps' });
+  expect(document.querySelector('.approval-question')).toBeNull();
   const stepCards = (): HTMLElement[] =>
     within(steps)
       .getAllByRole('listitem')
@@ -2567,4 +2574,29 @@ it('updates unfinished runs outside the recent list and names a deleted workflow
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('returns from a run to the list, which a phone shows one at a time', async () => {
+  const backend = __setMockBackendForTests();
+  const run = liveRun('only', 'succeeded');
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: 'only',
+    runResults: { only: [] },
+    workflows: [],
+    profiles: [],
+  });
+  const { container } = render(<RunsView />);
+  expect(container.querySelector('.runs-view')).toHaveClass('one-run');
+  // The row that opened it is gone on a phone. Keep the keyboard on the page.
+  expect(screen.getByRole('region', { name: 'Run details' })).toHaveFocus();
+  await userEvent.setup().click(screen.getByRole('button', { name: /All runs/ }));
+  expect(container.querySelector('.runs-view')).not.toHaveClass('one-run');
+  await waitFor(() => {
+    expect(screen.getByRole('region', { name: 'Run history' })).toHaveFocus();
+  });
 });

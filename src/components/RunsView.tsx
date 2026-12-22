@@ -727,6 +727,14 @@ export function RunsView(): React.JSX.Element {
   const [unavailable, setUnavailable] = useState<string | null>(null);
   // An older run that is still loading: updates must not take its place.
   const opening = useRef<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const opened = activeRun?.id;
+  useEffect(() => {
+    // A phone replaces the list with the run, and with it the focused row.
+    if (opened !== undefined && document.activeElement === document.body)
+      detailsRef.current?.focus({ preventScroll: true });
+  }, [opened]);
   const openDetails = async (id: string): Promise<void> => {
     opening.current = id;
     try {
@@ -776,6 +784,12 @@ export function RunsView(): React.JSX.Element {
       ? pendingQuestions(results)
       : [];
   const questionsPaused = activeRun?.execution?.questionsPause !== undefined;
+  const approvalWaits =
+    activeRun?.status === 'paused' &&
+    activeRun.execution?.spendPause === undefined &&
+    activeRun.execution?.usagePause === undefined &&
+    activeRun.execution?.feedback?.pause === undefined &&
+    !questionsPaused;
   const stepNumber = new Map(results.map((r, index) => [r.id, index + 1]));
   const runWorkflow = snapshot?.runId === activeRunId ? snapshot.workflow : null;
   const nodesById = useMemo(
@@ -1341,7 +1355,7 @@ export function RunsView(): React.JSX.Element {
           </button>
         </div>
       </div>
-      <div className="view runs-view">
+      <div className={`view runs-view${activeRun === null ? '' : ' one-run'}`}>
         {!runsCurrent ? (
           <p className="field-hint" role="status">
             {offline
@@ -1390,8 +1404,24 @@ export function RunsView(): React.JSX.Element {
           </div>
         )}
         {runs.length > 0 && <RunFilters search={search} workflows={workflows} />}
+        <button
+          className="btn btn-ghost runs-back"
+          onClick={() => {
+            void selectRun(null);
+            // The list is hidden on a phone until this change is on the page.
+            setTimeout(() => listRef.current?.focus());
+          }}
+        >
+          <span aria-hidden="true">←</span> All runs
+        </button>
         <div className="runs-layout">
-          <div className="run-list" role="region" aria-label="Run history" tabIndex={0}>
+          <div
+            ref={listRef}
+            className="run-list"
+            role="region"
+            aria-label="Run history"
+            tabIndex={0}
+          >
             {search.runs.map((run) => (
               <div key={run.id} className="run-row-wrap" style={{ position: 'relative' }}>
                 <button
@@ -1472,6 +1502,7 @@ export function RunsView(): React.JSX.Element {
           </div>
           <div
             key={activeRunId}
+            ref={detailsRef}
             className="run-details"
             role="region"
             aria-label="Run details"
@@ -1610,6 +1641,10 @@ export function RunsView(): React.JSX.Element {
                     );
                   })}
                 </div>
+                {/* The question belongs next to its answer, not only in the step below. */}
+                {approvalWaits && !!pendingApproval?.error && (
+                  <p className="approval-question">{pendingApproval.error}</p>
+                )}
                 <div id="run-actions" tabIndex={-1} className="run-actions">
                   {mayRun() &&
                     (activeRun.status === 'running' || activeRun.status === 'paused') && (
@@ -1701,35 +1736,30 @@ export function RunsView(): React.JSX.Element {
                       Answer questions
                     </button>
                   )}
-                  {mayRun() &&
-                    activeRun.status === 'paused' &&
-                    activeRun.execution?.spendPause === undefined &&
-                    activeRun.execution?.usagePause === undefined &&
-                    activeRun.execution?.feedback?.pause === undefined &&
-                    !questionsPaused && (
-                      <>
-                        <button
-                          className="btn btn-primary"
-                          disabled={
-                            pendingApproval === undefined ||
-                            pendingRuns.includes(`decision:${activeRun.id}`)
-                          }
-                          onClick={() => void approve(activeRun.id, true)}
-                        >
-                          Approve & continue
-                        </button>
-                        <button
-                          className="btn btn-danger"
-                          disabled={
-                            pendingApproval === undefined ||
-                            pendingRuns.includes(`decision:${activeRun.id}`)
-                          }
-                          onClick={() => void approve(activeRun.id, false)}
-                        >
-                          Reject
-                        </button>
-                      </>
-                    )}
+                  {mayRun() && approvalWaits && (
+                    <>
+                      <button
+                        className="btn btn-primary"
+                        disabled={
+                          pendingApproval === undefined ||
+                          pendingRuns.includes(`decision:${activeRun.id}`)
+                        }
+                        onClick={() => void approve(activeRun.id, true)}
+                      >
+                        Approve & continue
+                      </button>
+                      <button
+                        className="btn btn-danger"
+                        disabled={
+                          pendingApproval === undefined ||
+                          pendingRuns.includes(`decision:${activeRun.id}`)
+                        }
+                        onClick={() => void approve(activeRun.id, false)}
+                      >
+                        Reject
+                      </button>
+                    </>
+                  )}
                 </div>
                 {mayRun() &&
                   activeRun.status === 'paused' &&
