@@ -787,11 +787,21 @@ async fn own_alerts(
     }
 }
 
+const ASKS: &str = "A new browser asks for access";
+/// The person approved or declined this browser: its Inbox entry is done.
+pub(super) fn answered(db: &orchevia_core::db::SqliteDb, code: &str) {
+    let code = members::grouped(code);
+    for item in db.list_notifications(200, true).unwrap_or_default() {
+        if item.kind == "workspace" && item.title == ASKS && item.body.contains(&code) {
+            let _ = db.mark_notification_read(item.id);
+        }
+    }
+}
 /// A browser asks for access, or got it because its codes were compared.
 fn announce(state: &AppState, added: &members::Added) {
     let (title, body) = match added.level {
         None => (
-            "A new browser asks for access",
+            ASKS,
             format!(
                 "{} · code {}. If this is you, compare the code and approve it in Settings → General → Connected devices. If not, decline it and check who can sign in to your account.",
                 added.kind,
@@ -1192,6 +1202,20 @@ mod tests {
             token: Arc::new(String::new()),
             secret: Arc::new(B64.encode([9u8; 32])),
         }
+    }
+    #[test]
+    fn an_answered_browser_leaves_the_inbox() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let (one, other) = ("aa0f26933970afad", "bb0f26933970afad");
+        for code in [one, other] {
+            let body = format!("Computer · code {}. Compare it.", members::grouped(code));
+            db.push_notification("workspace", ASKS, &body, None)
+                .unwrap();
+        }
+        answered(&db, one);
+        let left = db.list_notifications(10, true).unwrap();
+        assert_eq!(left.len(), 1);
+        assert!(left[0].body.contains("bb0f"));
     }
     #[test]
     fn authority_is_never_inferred_from_pairing_or_limited_grants() {

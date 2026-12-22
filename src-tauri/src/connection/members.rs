@@ -179,6 +179,8 @@ impl Roster {
             secret: Some(secret),
             kind: "computer".into(),
             created: 0,
+            level: everything(),
+            name: None,
         };
         self.members.insert(id.into(), member);
         self

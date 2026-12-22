@@ -964,9 +964,11 @@ impl Connector {
                         .ok_or("Full workspace access changed.")?
                         .clone();
                     let device = &workspace.device_id;
+                    let mut answered = None;
                     let (id, change, detail) = match &action {
                         Action::RevokeBrowser { id, .. } => {
                             let waited = roster.key(id).is_some() && roster.level(id).is_none();
+                            answered = roster.code(id, device).filter(|_| waited);
                             let name = roster.title(id);
                             roster.revoke(id)?;
                             let change = if waited { "declined" } else { "revoked" };
@@ -983,6 +985,7 @@ impl Connector {
                                 );
                             }
                             let waited = roster.level(id).is_none();
+                            answered = waited.then(|| code.clone());
                             roster.allow(id, *level)?;
                             let change = if waited { "approved" } else { "changed" };
                             ((id.as_str(), roster.title(id)), change, level.label())
@@ -1001,6 +1004,9 @@ impl Connector {
                         detail,
                         true,
                     );
+                    if let Some(code) = answered {
+                        paired::answered(db, &code);
+                    }
                     // Serialize the vault write with admission. Invalidate the
                     // old in-memory authority before any more work can start.
                     let roster = Arc::new(roster);
