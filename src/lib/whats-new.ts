@@ -51,3 +51,17 @@ export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
     },
   ],
 };
+
+/**
+ * Whether Home shows the notes: they belong to this version, were not closed
+ * for it, and the person used an earlier version (a closed earlier note, or
+ * runs already in history). A first start has setup instead.
+ */
+export function showWhatsNew(
+  current: string,
+  seen: string | null,
+  hasHistory: boolean,
+): boolean {
+  if (WHATS_NEW.version !== current || seen === current) return false;
+  return seen !== null || hasHistory;
+}

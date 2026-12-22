@@ -34,11 +34,16 @@ describe('WhatsNew', () => {
     expect(
       await screen.findByRole('heading', { name: `New in Orchevia ${version}` }),
     ).toBeInTheDocument();
+    const action = WHATS_NEW.items
+      .map((item) => item.action)
+      .find((it) => it !== undefined);
+    if (action === undefined || !('view' in action)) throw new Error('no page');
     // Several items may lead to the same page.
-    const [open] = screen.getAllByRole('button', { name: 'Open Workflows' });
+    const [open] = screen.getAllByRole('button', { name: action.label });
     if (open === undefined) throw new Error('no button');
+    useAppStore.setState({ view: 'inbox' });
     await user.click(open);
-    expect(useAppStore.getState().view).toBe('workflows');
+    expect(useAppStore.getState().view).toBe(action.view);
     await user.click(screen.getByRole('button', { name: "Close what's new" }));
     expect(screen.queryByRole('heading', { name: /New in Orchevia/ })).toBeNull();
     await waitFor(async () => {
