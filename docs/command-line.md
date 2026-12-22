@@ -55,7 +55,9 @@ other programs on the computer can read a command line.
 Progress goes to stderr. The result of the run goes to stdout, so
 `orchevia run "Weekly notes" > notes.md` writes only the result. With `--json`,
 stdout has one object with `runId`, `workflowId`, `workflowName`, `status`,
-`startedAt`, `finishedAt`, `steps`, `result`, `error`, `waitsFor` and `exitCode`.
+`startedAt`, `finishedAt`, `steps`, `result`, `error`, `waitsFor`, `waitsIn` and
+`exitCode`. `waitsIn` names the workflow that waits when a step **Run a workflow**
+started it. Its approval is in Runs too, and the first run goes on by itself.
 Fields without a value are left out. When a run cannot start, the object has only
 `error` and `exitCode`.
 

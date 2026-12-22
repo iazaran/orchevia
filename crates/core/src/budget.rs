@@ -496,6 +496,34 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_run_leaves_the_cost_of_the_runs_below_it() {
+        let db = database();
+        let now = Utc::now();
+        let today = now.to_rfc3339();
+        for run in ["top", "low", "lower", "other"] {
+            attempt(&db, run, &today, "succeeded", cost("claude", 1.0));
+        }
+        let under = |run: &str, parent: &str| {
+            db.connection()
+                .unwrap()
+                .execute(
+                    "UPDATE runs SET parent_run_id = ?2 WHERE id = ?1",
+                    [run, parent],
+                )
+                .unwrap();
+        };
+        under("low", "top");
+        under("lower", "low");
+        let spent = || status(&db, now).unwrap().spent_usd;
+        assert_eq!(spent(), 4.0);
+        assert!(db.delete_run("top").unwrap());
+        assert_eq!(db.list_all_runs().unwrap().len(), 1);
+        assert_eq!(spent(), 4.0);
+        db.clear_finished_runs().unwrap();
+        assert_eq!(spent(), 4.0);
+    }
+
+    #[test]
     fn counts_the_steps_of_a_run_that_started_months_ago() {
         let db = database();
         let now = at("2026-12-22T10:00:00Z");
