@@ -8,6 +8,10 @@ use std::path::{Path, PathBuf};
 
 /// Marks a start at sign-in. With background mode on, no window opens then.
 pub const BACKGROUND_ARG: &str = "--background";
+
+/// Set before a restart that the person waits for. A restart keeps the
+/// arguments of the first start, which may ask for no window.
+pub const SHOW_WINDOW_ONCE: &str = "window.showOnce";
 const AGENT: &str = "dev.orchevia.app.login";
 
 /// The file that starts this copy at sign-in, and its content.

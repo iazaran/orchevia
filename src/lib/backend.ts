@@ -230,6 +230,7 @@ import {
   type UpdateCheck,
 } from './updates';
 import { KEEP_AWAKE_SETTING, parseKeepAwake } from './keep-awake';
+import type { BackupSummary } from './backup';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
@@ -466,6 +467,13 @@ export interface Backend {
   /** Download the signed `version`, replace this copy and restart. Only for
    * `DesktopInfo.inPlaceUpdates` copies with no workflow running. */
   installUpdate(version: string): Promise<void>;
+  /** Save everything to one file the person picks; null when cancelled. */
+  saveBackup(): Promise<string | null>;
+  /** Pick and check a backup; null when cancelled. Changes nothing yet. */
+  chooseBackup(automatic: boolean): Promise<BackupSummary | null>;
+  discardBackup(): Promise<void>;
+  /** Restart with the chosen backup. */
+  restoreBackup(): Promise<void>;
   diagnosticsBundle(): Promise<string>;
   roleMapDefault(): Promise<Record<string, string>>;
   listTemplates(): Promise<{ builtin: WorkflowTemplate[]; user: WorkflowTemplate[] }>;
@@ -939,6 +947,18 @@ class TauriBackend implements Backend {
   }
   recordUpdateNotice(version: string): Promise<boolean> {
     return this.invoke('record_update_notice', { version });
+  }
+  saveBackup(): Promise<string | null> {
+    return this.invoke('save_backup');
+  }
+  chooseBackup(automatic: boolean): Promise<BackupSummary | null> {
+    return this.invoke('choose_backup', { automatic });
+  }
+  discardBackup(): Promise<void> {
+    return this.invoke('discard_backup');
+  }
+  restoreBackup(): Promise<void> {
+    return this.invoke('restore_backup');
   }
   installUpdate(version: string): Promise<void> {
     return this.invoke('install_update', { version });
@@ -4490,6 +4510,20 @@ class MockBackend implements Backend {
     this.settings.set('updates.notifiedVersion', normalized);
     this.persist();
     return true;
+  }
+
+  async saveBackup(): Promise<string | null> {
+    throw new Error('Backups are available in the desktop app.');
+  }
+
+  async chooseBackup(_automatic: boolean): Promise<BackupSummary | null> {
+    throw new Error('Backups are available in the desktop app.');
+  }
+
+  async discardBackup(): Promise<void> {}
+
+  async restoreBackup(): Promise<void> {
+    throw new Error('Backups are available in the desktop app.');
   }
 
   async installUpdate(_version: string): Promise<void> {
