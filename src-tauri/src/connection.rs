@@ -145,6 +145,23 @@ pub struct Connector {
     /// Wakes the sync loop early: the relay sent a hint or the socket closed.
     nudge: tokio::sync::Notify,
 }
+/// What is known about a workflow right before it runs.
+enum Version {
+    /// Not editable on the web, or sharing is paused.
+    Private,
+    /// The relay just answered, and any newer version arrived with it.
+    Confirmed(connected::State),
+    /// The relay could not be asked. This is the last known state.
+    Unconfirmed(connected::State),
+}
+fn settled(state: &connected::State, id: &str) -> Result<()> {
+    if state.needs_comparison(id) {
+        return Err(
+            "Resolve the conflicting workflow versions in Connected devices before running.".into(),
+        );
+    }
+    Ok(())
+}
 /// What the relay last accepted, to tell whether anything new needs sending.
 struct Accepted {
     basis: String,
@@ -1381,48 +1398,69 @@ impl Connector {
             }
         }
     }
+    /// Before a run started on this computer. Local work never waits for the
+    /// relay: when it cannot confirm the latest version, the saved version
+    /// runs. Only a conflict that is already known stops the run.
     pub async fn before_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
+        match self.shared_version(db, id).await? {
+            Version::Private => Ok(()),
+            Version::Confirmed(state) | Version::Unconfirmed(state) => settled(&state, id),
+        }
+    }
+    /// Before a run started from a browser. Its user may be looking at a newer
+    /// version than this computer has, so the relay must confirm it first.
+    async fn before_remote_start(&self, db: &SqliteDb, id: &str) -> Result<()> {
+        match self.shared_version(db, id).await? {
+            Version::Private => Ok(()),
+            Version::Confirmed(state) => settled(&state, id),
+            Version::Unconfirmed(_) => Err("Cannot confirm the latest version. Retry or pause sharing to run the saved local version.".into()),
+        }
+    }
+    /// Sync once if this workflow can also be edited on the web.
+    async fn shared_version(&self, db: &SqliteDb, id: &str) -> Result<Version> {
         if origin().is_none() {
-            return Ok(());
+            return Ok(Version::Private);
         }
-        let unavailable="Cannot confirm the latest version. Retry or pause sharing to run the saved local version.";
+        // Another action may hold the session while it waits for something.
+        let session = tokio::time::timeout(Duration::from_secs(1), self.inner.lock()).await;
+        let (state, reachable, failing) = match session {
+            Ok(mut s) => (s.read(db)?, s.active.is_some(), s.failures > 0),
+            Err(_) => (connected::State::load(db)?, false, false),
+        };
+        if state.paused
+            || state.allowed.is_some_and(|a| !a.workflows)
+            || !state
+                .links
+                .iter()
+                .any(|l| l.local_id == id && l.grant.can_edit && !l.suspended)
         {
-            let mut s = tokio::time::timeout(Duration::from_secs(1), self.inner.lock())
-                .await
-                .map_err(|_| unavailable)?;
-            let state = s.read(db)?;
-            if state.paused
-                || state.allowed.is_some_and(|a| !a.workflows)
-                || !state
-                    .links
-                    .iter()
-                    .any(|l| l.local_id == id && l.grant.can_edit && !l.suspended)
-            {
-                return Ok(());
-            }
-            if s.active.is_none() {
-                return Err(unavailable.into());
-            }
+            return Ok(Version::Private);
         }
-        let state = tokio::time::timeout(Duration::from_secs(5), async {
+        if !reachable {
+            return Ok(Version::Unconfirmed(state));
+        }
+        // Do not hold up every run while the relay is known to be away.
+        let limit = Duration::from_secs(if failing { 1 } else { 5 });
+        let synced = tokio::time::timeout(limit, async {
             let _poll = self.poll.lock().await;
             let previous = self.inner.lock().await.read(db)?.last_sync;
             self.poll_once(db).await;
             let state = self.inner.lock().await.read(db)?;
-            if previous == state.last_sync {
-                return Err(unavailable.to_string());
-            }
-            Ok(state)
+            Ok::<_, String>((previous != state.last_sync, state))
         })
-        .await
-        .map_err(|_| unavailable)??;
-        if state.needs_comparison(id) {
-            return Err(
-                "Resolve the conflicting workflow versions in Connected devices before running."
-                    .into(),
-            );
+        .await;
+        match synced {
+            Ok(Ok((true, state))) => Ok(Version::Confirmed(state)),
+            Ok(Ok((false, state))) => Ok(Version::Unconfirmed(state)),
+            Ok(Err(error)) => Err(error),
+            Err(_) => {
+                // The sync stopped halfway and may have used up a hint.
+                if let Ok(mut session) = self.inner.try_lock() {
+                    session.changed = true;
+                }
+                Ok(Version::Unconfirmed(state))
+            }
         }
-        Ok(())
     }
     pub async fn tick(&self, db: &SqliteDb) {
         let Ok(_poll) = self.poll.try_lock() else {

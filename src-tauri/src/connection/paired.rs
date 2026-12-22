@@ -369,7 +369,10 @@ async fn execute(
     let read = cmd == "run_form" || kind == "read";
     if cmd == "run_workflow" {
         let workflow = request.args["workflowId"].as_str().ok_or(INVALID)?;
-        state.connector.before_start(&state.db, workflow).await?;
+        state
+            .connector
+            .before_remote_start(&state.db, workflow)
+            .await?;
     } else if cmd == "start_form" {
         let workflow = {
             let session = state.connector.inner.lock().await;
@@ -383,7 +386,7 @@ async fn execute(
         };
         state
             .connector
-            .before_start(&state.db, &workflow.id)
+            .before_remote_start(&state.db, &workflow.id)
             .await?;
     }
     let mut session = state.connector.inner.lock().await;

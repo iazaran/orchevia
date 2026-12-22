@@ -25,6 +25,8 @@ pub(in crate::connection) fn use_origin(url: String) {
     ORIGIN.with(|c| c.set(Some(Box::leak(url.into_boxed_str()))));
 }
 
+/// Take a request, but never answer it.
+const HANG: u16 = 0;
 #[derive(Default)]
 struct Shared {
     requests: Vec<String>,
@@ -120,6 +122,9 @@ impl Relay {
                 .to_string()
         });
         let (status, answer) = self.answer(route, body, now.timestamp_millis());
+        if status == HANG {
+            return std::future::pending().await;
+        }
         let _ = stream
             .write_all(
                 format!(
@@ -669,4 +674,61 @@ async fn a_wrong_clock_is_explained_when_pairing_and_after_a_sync() {
     relay.set_ahead(0);
     connector.tick(&db).await;
     assert_eq!(connector.inner.lock().await.issue, None);
+}
+
+#[tokio::test]
+async fn a_local_run_does_not_need_the_relay_but_a_known_conflict_stops_it() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let id = sample(&db).id;
+    let connector = connected(&db).await;
+    connector.tick(&db).await;
+    let link = connector.inner.lock().await.read(&db).unwrap().links[0].clone();
+    assert!(link.grant.can_edit && !link.suspended);
+    let refused = |result: Result<()>| result.unwrap_err();
+    connector.before_start(&db, &id).await.unwrap();
+    connector.before_remote_start(&db, &id).await.unwrap();
+
+    // The relay fails, refuses further requests or never answers.
+    for status in [500, 429, HANG] {
+        relay.refuse("sync", status);
+        let started = std::time::Instant::now();
+        connector.before_start(&db, &id).await.unwrap();
+        assert!(started.elapsed() < Duration::from_secs(6), "{status}");
+        let error = refused(connector.before_remote_start(&db, &id).await);
+        assert!(error.contains("Cannot confirm"), "{error}");
+    }
+    // An interrupted sync is due again.
+    assert!(connector.inner.lock().await.changed);
+    relay.recover();
+
+    // A newer online version that waits for review stops the run, with the
+    // relay and without it.
+    let shared = connector.inner.lock().await.read(&db).unwrap();
+    let mut conflict = shared.clone();
+    conflict.links[0].conflict = true;
+    connector.inner.lock().await.update(&db, conflict).unwrap();
+    for status in [None, Some(500)] {
+        if let Some(status) = status {
+            relay.refuse("sync", status);
+        }
+        let error = refused(connector.before_start(&db, &id).await);
+        assert!(error.contains("conflicting workflow versions"), "{error}");
+        assert!(connector.before_remote_start(&db, &id).await.is_err());
+    }
+    // Other workflows are not affected.
+    connector.before_start(&db, "other").await.unwrap();
+
+    // Access was revoked on the web, or the credential store is locked.
+    connector.inner.lock().await.update(&db, shared).unwrap();
+    relay.refuse("policy", 401);
+    connector.before_start(&db, &id).await.unwrap();
+    assert!(connector.inner.lock().await.active.is_none());
+    connector.before_start(&db, &id).await.unwrap();
+    assert!(connector.before_remote_start(&db, &id).await.is_err());
+
+    // Something else holds the session, such as an open system prompt.
+    let session = connector.inner.lock().await;
+    connector.before_start(&db, &id).await.unwrap();
+    drop(session);
 }

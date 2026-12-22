@@ -13,6 +13,9 @@ All notable changes are recorded here, following
   release by hand or with apt once; later ones are offered in the app.
 - Show PDF previews in a run's Files panel. The app's content policy blocked
   every one of them.
+- Run a synced workflow from the desktop when the workspace service cannot be
+  reached or access was revoked. A known conflict between versions still has to
+  be resolved first.
 - Contact the workspace service far less often while nothing changes. Changes
   and requests from the web still arrive within seconds. When the service or
   the network is down, the desktop retries less often and reuses its connection.

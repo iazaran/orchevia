@@ -82,6 +82,10 @@ When a computer is unreachable, Home shows its last contact. Unfinished
 runs keep their last known status in Runs until the computer responds.
 The browser cannot confirm approvals or the next scheduled run while
 offline. A disconnected browser does not stop local work.
+A run started on the computer first asks the service for a newer version of
+the workflow. If the service does not answer within a few seconds, the saved
+local version runs. It stops only for a version conflict that is already
+known. A run started in a browser needs the confirmed latest version.
 
 Open **Account & sync** to select the computer. The browser keeps using that
 computer until you change it. Use **Run** to start a workflow without inputs

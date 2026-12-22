@@ -19,6 +19,8 @@
 - In a virtual machine, set the clock ten minutes back and pair it. Expect a
   message with the difference instead of "Invalid pairing code." Then correct
   the clock and expect the warning in Connected devices to go away.
+- Turn off the network and run a synced workflow from the desktop. It must
+  start within a few seconds. Repeat after disconnecting the computer on the web.
 - Preview a PDF from a run in the installed app on Linux and macOS. The policy
   allows embedded documents from `blob:` only. WebKitGTK was checked with this
   policy; the macOS webview was not.
