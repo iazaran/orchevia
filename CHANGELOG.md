@@ -13,6 +13,10 @@ All notable changes are recorded here, following
 - Open **Other changed files** below a run's results to see what else changed in
   its folders while it worked. In a Git repository, files that match the last
   commit and ignored caches stay out.
+- Start Orchevia when you sign in to your computer. With background mode on, it
+  starts without a window and continues your schedules.
+- Keep the computer awake while a workflow runs. Choose **As long as Orchevia is
+  open** for schedules at night, or **Never**. The screen can still turn off.
 
 ## [1.0.3] - 2026-12-22
 

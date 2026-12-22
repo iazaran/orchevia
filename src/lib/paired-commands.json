@@ -46,6 +46,7 @@
   "desktop_info": "read",
   "install_update": "local",
   "quit_app": "local",
+  "set_start_at_login": "local",
   "cancel_quit": "local",
   "open_external_url": "local",
   "open_link": "local",

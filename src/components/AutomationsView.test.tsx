@@ -252,6 +252,59 @@ it('offers an in-app quit for desktops without a tray', async () => {
   );
 });
 
+it('starts at sign-in and keeps the computer awake as chosen', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const start = vi.spyOn(backend, 'setStartAtLogin').mockResolvedValue();
+  vi.spyOn(backend, 'desktopInfo').mockResolvedValue({
+    platform: 'linux',
+    arch: 'x86_64',
+    installKind: 'apt',
+    inPlaceUpdates: false,
+    startAtLogin: false,
+    canKeepAwake: true,
+  });
+  await backend.setSetting('power.keepAwake', 'always');
+  useAppStore.setState({
+    workflows: [],
+    schedules: [],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+    backgroundMode: true,
+  });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  const name = 'Start Orchevia when you sign in to this computer';
+  const login = await screen.findByRole('switch', { name });
+  expect(login).toHaveAttribute('aria-checked', 'false');
+  expect(screen.getByText(/wait until you open Orchevia/)).toBeVisible();
+  await user.click(login);
+  expect(start).toHaveBeenCalledWith(true);
+  expect(login).toHaveAttribute('aria-checked', 'true');
+  expect(screen.getByText(/starts without a window/)).toBeVisible();
+  // A failure leaves the switch as it was and says why.
+  start.mockRejectedValue(new Error('Could not remove the file'));
+  await user.click(login);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not remove');
+  expect(login).toHaveAttribute('aria-checked', 'true');
+
+  const awake = screen.getByLabelText('Keep the computer awake');
+  await waitFor(() => expect(awake).toHaveValue('always'));
+  await user.selectOptions(awake, 'Never');
+  expect(await backend.getSetting('power.keepAwake')).toBe('never');
+});
+
+it('hides what this computer cannot do', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const info = vi.spyOn(backend, 'desktopInfo');
+  render(<AutomationsView />);
+  await waitFor(() => expect(info).toHaveBeenCalled());
+  expect(screen.queryByRole('switch', { name: /sign in/ })).toBeNull();
+  expect(screen.queryByLabelText('Keep the computer awake')).toBeNull();
+});
+
 it('shows and edits a one-time schedule in local time', async () => {
   localStorage.clear();
   __setMockBackendForTests();
