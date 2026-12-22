@@ -15,7 +15,10 @@ All notable changes are recorded here, following
   Steps that use a shell need Git for Windows, and Orchevia says so when it is missing.
   The installer is not signed, so Windows shows a warning. Read [how to install it, what
   differs and what was not tested](docs/windows.md) first.
-- On Windows, setup shows the install commands, paths and shortcuts for Windows.
+- Install commands and example paths fit the computer that runs your workflows, also when
+  you use it from a browser on another system.
+- When a release has no installer for Windows, Orchevia says so there instead of offering
+  the update.
 
 ## [1.4.0] - 2026-12-22
 

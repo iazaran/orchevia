@@ -9,7 +9,8 @@ tried on real computers yet. Please
 
 1. Open the [latest release](https://github.com/iazaran/orchevia/releases/latest) and
    download `Orchevia-windows-x86_64-setup.exe` under **Assets**. A release without
-   this file has no Windows preview: take the newest one that has it.
+   this file has no Windows preview: take the newest one that has it. The app itself
+   tells you about an update only when it has this file.
 2. Open the file. It installs Orchevia for you only and needs no administrator.
 3. The installer is not signed with a certificate, so Windows may show
    **Windows protected your PC**. Check the download first, as below. If you trust it,
@@ -55,10 +56,15 @@ that nobody has tried on a real computer yet.
   the Linux system (WSL) that `C:\Windows\System32\bash.exe` starts. So a workflow does
   the same here as on the other systems. Without Git for Windows the step fails and says
   what to install. A script file that starts with `#!` runs with the program named there.
+- **PowerShell scripts.** Windows does not run `.ps1` files until you allow it, and the
+  step then says that running scripts is disabled. Microsoft explains
+  [how to allow it](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_execution_policies).
 - **Paths.** You can type `C:\work\notes` or `C:/work/notes`. A file or folder input
   reaches a workflow as `C:/work/notes`, because a shell reads `\` in another way. A
   workflow that names a folder of another system, such as `/home/me/project`, cannot run
-  until you choose a folder of this computer.
+  until you choose a folder of this computer. A path without its drive, such as
+  `\work`, or without its first `\`, such as `C:work`, is refused: it would mean
+  another folder each time.
 - **Stopping a step.** On Linux and macOS a program gets two seconds to finish its work.
   On Windows it stops at once.
 - **Long prompts.** Windows limits the length of a command. A tool that takes its
@@ -67,6 +73,12 @@ that nobody has tried on a real computer yet.
 - **Batch files.** Windows cannot pass a line break to a `.cmd` or `.bat` file. The step
   then fails and says so. Tools that npm installed do not have this limit. Muse Code
   has it, so it does not work with Orchevia on Windows yet.
+  A batch file from outside your project finds other programs only in your `PATH`, not
+  in the project folder. A batch file inside the project also finds those beside it.
+- **Private files.** Only you and Windows itself can open a backup or a saved copy of a
+  result, also in a shared folder. A drive that cannot keep a file private, such as many
+  USB sticks, is refused. Save the file in one of your own folders and copy it from there.
+- **Results.** A file that Windows marks as hidden is not shown as a result.
 - **Sleep.** On battery, some laptops go to sleep although Orchevia asks Windows not to.
 
 ## Use it in a terminal

@@ -1,4 +1,4 @@
-# Desktop 1.4.0
+# Desktop 1.5.0
 
 What changed, and what to check by hand on a real computer.
 
@@ -35,11 +35,24 @@ release. [Windows preview](../docs/windows.md) says what should work.
 - Use project folders with a space, with a letter such as `é`, on another drive and in
   OneDrive. The steps must work there, and **Files** must list and open the results.
 - Give each run its own worktree, in a project with long file names.
+- Run a step with a `.ps1` script file and an input as its argument, before and after
+  you allow scripts in PowerShell. Before, the step must fail with the message of Windows.
+  After, an input such as `; calc` must reach the script as text.
+- Let a step print `Output: report.pdf` for a file called `Report.pdf`. **Files** must
+  show it once. Mark it as hidden in its properties: it must be gone from **Files**.
+- Change a file of the project after a run ended. It must not be in the **Other changes**
+  of that run.
 - Open the PDF, image and HTML results of a run in Orchevia, then with **Open** and
   **Open folder**.
 
 ### Around the app
 
+- Save a backup and a copy of a result in a folder that everybody may read, such as
+  `C:\Users\Public\Documents`. In **Properties → Security**, only you and SYSTEM may be
+  listed. Then save one on a USB stick with exFAT: the message must say what to do.
+- Connect the phone, then change the permissions of its browser a few times. It must
+  stay connected. After **Disconnect**, the Credential Manager must have no entry with
+  the id of this connection.
 - Turn on notifications and let a run wait for approval. The notification must say
   Orchevia, and a click must show the window.
 - Turn on background mode and close the window. The icon must be near the clock, and its
@@ -59,4 +72,6 @@ release. [Windows preview](../docs/windows.md) says what should work.
 - Use the app at 125% and 200% scale, in light and dark mode, and with a high contrast
   theme. Nothing may be cut off.
 - Work through a run with the keyboard only, and once with Narrator.
+- Pair a browser on Linux or macOS with this computer. Setup and the folder fields there
+  must show Windows paths and commands too.
 - Setup must show Windows paths, PowerShell commands and Ctrl instead of ⌘.
