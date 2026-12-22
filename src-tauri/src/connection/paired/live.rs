@@ -7,7 +7,8 @@ use super::super::{
     Connector,
 };
 use super::*;
-use futures_util::{future::BoxFuture, stream::FuturesUnordered, FutureExt, SinkExt, StreamExt};
+use futures_util::{future::BoxFuture, FutureExt, SinkExt, StreamExt};
+use tokio::task::JoinSet;
 use tokio_tungstenite::{
     connect_async_with_config,
     tungstenite::{client::IntoClientRequest, protocol::WebSocketConfig, Message as Frame},
@@ -68,13 +69,13 @@ fn prepare_tls() {
 }
 
 /// Runs one decrypted refresh and returns its plain result.
-type Refresh<'a> = dyn Fn(Access, Request) -> BoxFuture<'a, Result<Value>> + Sync + 'a;
+type Refresh = Arc<dyn Fn(Access, Request) -> BoxFuture<'static, Result<Value>> + Send + Sync>;
 
 async fn stream(
     connector: &Connector,
     root: &Access,
     wake: &mpsc::Sender<()>,
-    refresh: &Refresh<'_>,
+    refresh: &Refresh,
     ping: Duration,
 ) -> Result<()> {
     prepare_tls();
@@ -117,15 +118,17 @@ async fn stream(
     }
     connector.live_opened(root).await?;
     let mut seen = HashMap::new();
-    let mut work = FuturesUnordered::new();
+    // Every read is a task of its own. Polled by this loop, a read could get the
+    // session while the loop waits for the session too: neither would continue.
+    let mut work: JoinSet<Option<(Access, Frame)>> = JoinSet::new();
     let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
     let mut check = tokio::time::interval(Duration::from_secs(1));
     let mut pong = Instant::now();
     let mut pulse = Pulse::new(ping, Instant::now(), Utc::now().timestamp_millis());
     loop {
         let frame = tokio::select! {
-            Some(result) = work.next(), if !work.is_empty() => {
-                let Some((access,frame)): Option<(Access,Frame)> = result else {continue};
+            Some(result) = work.join_next(), if !work.is_empty() => {
+                let Ok(Some((access,frame))) = result else {continue};
                 if access.check(&*connector.inner.lock().await).is_err() {continue;}
                 Some(frame)
             },
@@ -163,7 +166,7 @@ async fn stream(
                         let Ok(packet) = serde_json::from_str::<Incoming>(&text) else {continue};
                         if !connected::identifier(&packet.from) {continue;}
                         let Some(access) = root.channel(&*connector.inner.lock().await,Some(&packet.recipient)) else {continue};
-                        if let Some(job)=query(refresh,access,packet,&nonce,&mut seen) {work.push(job);}
+                        if let Some(job)=query(refresh,access,packet,&nonce,&mut seen) {work.spawn(job);}
                         continue;
                     }
                     Frame::Pong(_) => {pong=Instant::now();continue;}
@@ -180,15 +183,15 @@ async fn stream(
     }
 }
 
-// The bounded set is dropped with this particular socket. A slow disk
+// The bounded set ends with this particular socket. A slow disk
 // read cannot block the ping loop or another member's pending refresh.
-fn query<'a>(
-    refresh: &'a Refresh<'_>,
+fn query(
+    refresh: &Refresh,
     access: Access,
     packet: Incoming,
     nonce: &str,
     seen: &mut HashMap<(String, String), i64>,
-) -> Option<BoxFuture<'a, Option<(Access, Frame)>>> {
+) -> Option<BoxFuture<'static, Option<(Access, Frame)>>> {
     let message = Message {
         id: packet.id,
         ciphertext: packet.ciphertext,
@@ -210,6 +213,7 @@ fn query<'a>(
     {
         return None;
     }
+    let refresh = refresh.clone();
     Some(
         async move {
             let reply = match tokio::time::timeout(
@@ -249,10 +253,11 @@ pub(super) async fn listen(app: tauri::AppHandle, wake: mpsc::Sender<()>) {
             continue;
         };
         let started = Instant::now();
-        let read = |access: Access, request: Request| {
-            let app = app.clone();
+        let reader = app.clone();
+        let read: Refresh = Arc::new(move |access, request| {
+            let app = reader.clone();
             async move { refresh(&app, &access, request).await }.boxed()
-        };
+        });
         let _ = stream(&state.connector, &root, &wake, &read, pace::PING).await;
         let was_live = state.connector.live_closed().await;
         if was_live {
@@ -267,18 +272,39 @@ pub(super) async fn listen(app: tauri::AppHandle, wake: mpsc::Sender<()>) {
     }
 }
 
-/// One live connection without the app around it.
+/// One live connection without the app around it. `answer` replaces what the
+/// commands do.
 #[cfg(test)]
 pub(in crate::connection) async fn connect(
     connector: &Connector,
     wake: &mpsc::Sender<()>,
     ping: Duration,
+    answer: impl Fn() -> BoxFuture<'static, Result<Value>> + Send + Sync + 'static,
 ) -> Result<()> {
     let root = Access::current(&*connector.inner.lock().await).ok_or(LOCKED)?;
-    let refresh = |_, _| async { Err(INVALID.to_owned()) }.boxed();
+    let refresh: Refresh = Arc::new(move |_, _| answer());
     let result = stream(connector, &root, wake, &refresh, ping).await;
     connector.live_closed().await;
     result
+}
+
+/// What a browser sends to read something over the connection `nonce`.
+#[cfg(test)]
+pub(in crate::connection) async fn question(
+    connector: &Connector,
+    browser: &str,
+    nonce: &str,
+    id: &str,
+) -> String {
+    let session = connector.inner.lock().await;
+    let root = Access::current(&session).unwrap();
+    let access = root.channel(&session, Some(browser)).unwrap();
+    let expires = Utc::now().timestamp_millis() + 40_000;
+    let request = json!({"cmd":"list_runs","args":{},"expires":expires});
+    let sealed = access
+        .seal_at(id, &request, &format!("peek.{nonce}.tab"), false)
+        .unwrap();
+    json!({"from":"tab","recipient":browser,"id":id,"box":sealed["box"]}).to_string()
 }
 
 #[cfg(test)]
