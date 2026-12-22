@@ -19,7 +19,7 @@ All notable changes are recorded here, following
 - 17 more app setups (MCP), 93 in total: HubSpot, Asana, Box, DeepL, n8n, WordPress.com,
   Shopify developer docs, Zotero, Chrome DevTools, Postman, SonarQube, Datadog,
   Elasticsearch, BigQuery, Kubernetes, Terraform Registry and Home Assistant. Setups that
-  can change things are marked, and read-only ones are used where the service has them.
+  only read are marked **Read-only**.
 - Five more AI CLIs, 36 in total: CodeBuddy Code, Command Code, Deep Agents Code, gptme and
   MiMo Code.
 - New model suggestions: Claude Opus 5.6 and Sonnet 5.6, Gemini 3.8 Flash and the current

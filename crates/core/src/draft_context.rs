@@ -78,7 +78,7 @@ pub fn known_tools(tools: &[McpToolInfo]) -> Vec<KnownTool> {
 
 fn first_sentence(text: &str) -> String {
     let line = one_line(text, 400);
-    let end = line.find(". ").map_or(line.len(), |at| at);
+    let end = line.find(". ").unwrap_or(line.len());
     one_line(line[..end].trim_end_matches('.'), 120)
 }
 
