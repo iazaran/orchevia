@@ -77,6 +77,14 @@ export interface RunExecution {
   memory?: RunMemory;
   /** Paused because AI steps wait for the person's answers (v0.5.3). */
   questionsPause?: QuestionsPause;
+  /** The file this run was started from, when its workflow is not saved in Orchevia. */
+  file?: RunFile;
+}
+/** Mirrors `RunFile`. */
+export interface RunFile {
+  /** The name of the workflow in it. */
+  name: string;
+  path: string;
 }
 /** Mirrors `QuestionsPause`. */
 export interface QuestionsPause {

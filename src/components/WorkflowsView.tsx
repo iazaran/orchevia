@@ -30,7 +30,9 @@ import {
 import { CopyButton } from './CopyButton';
 import type { McpServerConfig } from '../lib/integrations';
 import { StepAppPicker } from './StepAppPicker';
-import { getBackend } from '../lib/backend';
+import { OpenFromProject, SaveToProject } from './ProjectFiles';
+import type { Imported } from './importWorkflow';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
 import {
   DRAFTER_STORAGE_KEY,
@@ -737,18 +739,25 @@ export function WorkflowsView(): React.JSX.Element {
     wf: StoredWorkflow['definition'],
     notes: string[],
   ): Promise<void> => {
-    const backend = getBackend();
-    const stored = await backend.saveWorkflow(wf);
+    const stored = await getBackend().saveWorkflow(wf);
+    const intro = `Imported '${stored.name}' with ${String(wf.nodes.length)} steps.`;
+    await showImported({ stored, intro, notes });
+  };
+
+  const showImported = async ({ stored, intro, notes }: Imported): Promise<void> => {
     await refreshWorkflows();
     selectWorkflow(stored.id);
-    const issues = await backend.validateWorkflow(stored.definition).catch(() => []);
+    const issues = await getBackend()
+      .validateWorkflow(stored.definition)
+      .catch(() => []);
     setValidation(issues);
     setTransferOpen(false);
+    setProjectDialog(null);
     const errors = issues.filter((issue) => issue.severity === 'error').length;
     const parts = [
-      `Imported '${stored.name}' with ${String(wf.nodes.length)} steps.`,
+      intro,
       notes.length > 0
-        ? `${String(notes.length)} conversion note${notes.length === 1 ? '' : 's'}: ${notes[0] ?? ''}`
+        ? `${String(notes.length)} note${notes.length === 1 ? '' : 's'}: ${notes[0] ?? ''}`
         : '',
       errors > 0
         ? `${String(errors)} validation error${errors === 1 ? '' : 's'} to fix before it runs; select a step to see them.`
@@ -1300,6 +1309,9 @@ export function WorkflowsView(): React.JSX.Element {
   const [jsonBusy, setJsonBusy] = useState(false);
   const [jsonModal, setJsonModal] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [projectDialog, setProjectDialog] = useState<
+    { kind: 'open'; folder: string } | { kind: 'save'; workflow: StoredWorkflow } | null
+  >(null);
   const [jsonText, setJsonText] = useState('');
   const [jsonEdited, setJsonEdited] = useState(false);
   const [jsonError, setJsonError, , jsonErrorEvent] = useNoticeMessage('error');
@@ -1577,6 +1589,50 @@ export function WorkflowsView(): React.JSX.Element {
     setDrafterPick(null);
     setShowGenerator(true);
   };
+  const openProjectDialog = (kind: 'open' | 'save'): void => {
+    void (async () => {
+      // Files are compared with what is saved, so save the last edits first.
+      const status = activeSaveState?.status;
+      if (active !== null && (status === 'saving' || status === 'error'))
+        await saveActiveWorkflow();
+      const workflow = useAppStore.getState().workflows.find((w) => w.id === active?.id);
+      if (kind === 'save') {
+        if (workflow !== undefined) setProjectDialog({ kind, workflow });
+        return;
+      }
+      const link = workflow
+        ? await getBackend()
+            .projectFileLink(workflow.id)
+            .catch(() => null)
+        : null;
+      const folder = link?.folder ?? workflow?.definition.defaults?.repoDir ?? '';
+      setProjectDialog({ kind, folder });
+    })().catch((err: unknown) => {
+      setRunMessage(errorMessage(err), 'error');
+    });
+  };
+  const projectActions: MenuItem[] = [
+    {
+      id: 'project-open',
+      label: 'Open from a project folder…',
+      icon: 'folder',
+      title: 'Import workflows that a team keeps in its project, for example in Git',
+      onSelect: () => {
+        openProjectDialog('open');
+      },
+    },
+    {
+      id: 'project-save',
+      label: 'Save to project folder…',
+      icon: 'folder',
+      title: 'Write this workflow to a file in the project, to share it with a team',
+      disabled: active === null,
+      onSelect: () => {
+        openProjectDialog('save');
+      },
+    },
+  ];
+
   const compactActions: MenuItem[] = compact
     ? [
         {
@@ -1760,6 +1816,8 @@ export function WorkflowsView(): React.JSX.Element {
                   setTransferOpen(true);
                 },
               },
+              // Files of this computer are not for a paired browser.
+              ...(pairedBrowser() ? [] : projectActions),
               {
                 id: 'json',
                 label: 'Edit as JSON',
@@ -1795,6 +1853,24 @@ export function WorkflowsView(): React.JSX.Element {
           workflow={active?.definition ?? null}
           onClose={() => setTransferOpen(false)}
           onImport={importTransferred}
+        />
+      )}
+      {projectDialog?.kind === 'open' && (
+        <OpenFromProject
+          initialFolder={projectDialog.folder}
+          onClose={() => setProjectDialog(null)}
+          onOpen={showImported}
+        />
+      )}
+      {projectDialog?.kind === 'save' && (
+        <SaveToProject
+          workflow={projectDialog.workflow}
+          onClose={() => setProjectDialog(null)}
+          onOpen={showImported}
+          onSaved={(path) => {
+            setProjectDialog(null);
+            setRunMessage(`Saved ${path}`);
+          }}
         />
       )}
       {startMode !== null && active !== null && (

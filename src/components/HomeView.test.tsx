@@ -607,3 +607,16 @@ it('finds older active runs and distinguishes repeated runs by start time in the
   expect(entries.length).toBeGreaterThan(1);
   expect(entries[0]?.textContent).not.toBe(entries[1]?.textContent);
 });
+
+it('names a run of a workflow file by the workflow in the file', () => {
+  seed();
+  const run = {
+    ...useAppStore.getState().runs[0]!,
+    workflowId: 'file-1',
+    execution: { options: {}, file: { name: 'Team check', path: '/r/team.json' } },
+  };
+  useAppStore.setState({ runs: [run] });
+  render(<HomeView />);
+  expect(screen.getAllByText(/Team check/).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/file-1/)).toBeNull();
+});

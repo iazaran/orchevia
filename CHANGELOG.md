@@ -25,6 +25,10 @@ topic=releases`, with `orchevia list` and `orchevia status`. When Orchevia is
   open, it does the run and the command shows the progress. Otherwise the command
   does the run itself, also without a display. It has
   [exit codes and JSON output](docs/command-line.md) for scripts.
+- Keep a team's workflows [in a project folder](docs/project-workflows.md), for
+  example in Git. **Save to project folder** writes a file that gives small
+  differences. **Open from a project folder** shows what is new or changed, and never
+  replaces your version without asking.
 
 ### Changed
 

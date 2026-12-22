@@ -649,7 +649,8 @@ export function HomeView(): React.JSX.Element {
 
   const nameOf = useMemo(() => {
     const names = new Map(workflows.map((w) => [w.id, w.name]));
-    return (run: StoredRun): string => names.get(run.workflowId) ?? run.workflowId;
+    return (run: StoredRun): string =>
+      names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId;
   }, [workflows]);
   const liveRuns = running.slice(0, LIVE_LIMIT);
   const progress = useLiveProgress(liveRuns.map((r) => r.id));

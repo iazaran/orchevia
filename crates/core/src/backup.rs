@@ -125,6 +125,8 @@ fn write_backup(source: &Path, target: &Path, version: &str) -> Result<(), Strin
         "workspace_versions",
         "workspace_checks",
         "run_requests",
+        // The person approved these files on this computer.
+        "approved_files",
     ] {
         conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))
             .map_err(|e| e.to_string())?;

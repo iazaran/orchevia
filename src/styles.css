@@ -5202,6 +5202,9 @@ details[open] > .gen-summary::after {
   border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border-soft));
   background: color-mix(in srgb, var(--warning) 7%, var(--bg-1));
 }
+.transfer-notes + .transfer-output {
+  margin-top: 12px;
+}
 .transfer-notes ul {
   margin: 6px 0 0;
   padding-left: 18px;
@@ -5209,6 +5212,29 @@ details[open] > .gen-summary::after {
   color: var(--text-1);
   display: grid;
   gap: 4px;
+}
+.project-files {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.project-files > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+}
+.project-file {
+  display: grid;
+  flex: 1 1 240px;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .modal-actions {
   display: flex;

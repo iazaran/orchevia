@@ -167,7 +167,7 @@ export function CommandPalette({
         .sort((a, b) => runPriority(b) - runPriority(a))
         .map((run) => ({
           id: `past-run-${run.id}`,
-          label: `${names.get(run.workflowId) ?? run.workflowId} · ${!runsCurrent && unfinished(run) ? 'unconfirmed' : run.status} · ${formatTime(run.startedAt)}`,
+          label: `${names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId} · ${!runsCurrent && unfinished(run) ? 'unconfirmed' : run.status} · ${formatTime(run.startedAt)}`,
           group: 'Run',
           icon: 'runs' as const,
           keywords: 'history result',

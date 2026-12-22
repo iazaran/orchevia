@@ -21,6 +21,13 @@ test('every desktop command has an explicit paired browser policy and route', ()
     if (!['read', 'local', 'live', 'limited'].includes(kind))
       assert.equal(commands[kind], 'read', cmd);
   }
-  for (const cmd of ['quit_app', 'workspace_action', 'install_update', 'save_text_as'])
+  for (const cmd of [
+    'quit_app',
+    'workspace_action',
+    'install_update',
+    'save_text_as',
+    'read_project_file',
+    'save_project_file',
+  ])
     assert.equal(commands[cmd], 'local');
 });

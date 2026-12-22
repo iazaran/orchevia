@@ -214,11 +214,30 @@ database, and every run has exactly one owner (`ownership.rs`):
 
 Only the app has a scheduler, and `app.lock` allows one app per database.
 
+## Workflow files in a project
+
+`project_files.rs` reads and writes [`.orchevia/workflows/*.json`](project-workflows.md);
+`src/lib/project-files.ts` is its twin for the browser preview. Both use the import and
+export of Simple JSON.
+
+- `workflow_files` links a workflow to one file. It keeps the text of the file and the
+  workflow from when both were last the same, so either side can be compared with it.
+  Layout, key order and canvas positions are not changes.
+- A review shows one text of the file, and its hash (`stamp`) comes with it. Linking is
+  refused when the file changed since.
+- A save refuses to replace text that nobody here has seen. It writes a temporary file
+  in the same folder and renames it.
+- `approved_files` holds a hash of the real path and the text of each trusted file.
+  `RunTarget::workflow` checks it in the process that runs the file.
+- `orchevia run --file` needs a row in `workflows` for its runs. That row has
+  `file_path`, is not listed as a workflow, and goes away with its last run.
+
 ## Persistence
 
 - SQLite (bundled build, WAL mode, foreign keys on). Location: Tauri `app_data_dir`
   (`~/.local/share/dev.orchevia.app/orchevia.db` on Linux).
 - Tables: `workflows(id, name, definition JSON, created_at, updated_at)`,
+  `workflow_files`, `approved_files`, `run_requests`,
   `runs(id, workflow_id, status, started_at, finished_at, inputs JSON)`,
   `node_results(run_id, node_id, status, exit_code, stdout, stderr, error,
 attempt, duration_ms, structured_json, …)`,

@@ -16,3 +16,9 @@ Checks by hand. Use a separate home folder, never your own data.
   Kill the app: the command reports a failed run.
 - Turn on **Start when you sign in** and background mode, then sign in again: no
   window opens.
+- Project folder: save a workflow to a Git repository, commit it and open it on a
+  second computer or home folder. Change it on both sides and try **Use newer
+  version** and **Keep mine as a copy**. Save again: `git diff` shows only the change.
+- `orchevia run --file`: refused with a list of steps, then run with `--trust`, then
+  without it. Change the file: it is refused again. Try it with the app open too.
+- A paired browser has no **project folder** entries in **More**.

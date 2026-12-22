@@ -13,6 +13,7 @@ use orchevia_core::{
     engine::{CancellationRegistry, Engine},
     mcp::McpServerConfig,
     process::CommandSpec,
+    project_files,
     prompt::referenced_variables,
     tools::{default_tools, discover_tools, ToolStatus},
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
@@ -115,6 +116,63 @@ pub fn decode_workflow_document(
         &default_role_map(&state),
         &format!("wf-{}", Uuid::new_v4().simple()),
     )
+}
+
+// -- Workflow files in a project folder --------------------------------------
+
+#[tauri::command(async)]
+pub fn list_project_files(
+    state: State<AppState>,
+    folder: String,
+) -> Result<project_files::ProjectFolder, String> {
+    project_files::list(&state.db, &folder)
+}
+
+#[tauri::command(async)]
+pub fn read_project_file(
+    folder: String,
+    file: String,
+) -> Result<project_files::ProjectFileContent, String> {
+    project_files::read(&folder, &file)
+}
+
+#[tauri::command(async)]
+pub fn link_project_file(
+    state: State<AppState>,
+    workflow_id: String,
+    folder: String,
+    file: String,
+    stamp: String,
+) -> Result<(), String> {
+    project_files::link(&state.db, &workflow_id, &folder, &file, &stamp)
+}
+
+#[tauri::command(async)]
+pub fn project_file_link(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Option<project_files::ProjectLink>, String> {
+    project_files::linked(&state.db, &workflow_id)
+}
+
+#[tauri::command(async)]
+pub fn preview_project_save(
+    state: State<AppState>,
+    workflow_id: String,
+    folder: String,
+    file: String,
+) -> Result<project_files::ProjectSave, String> {
+    project_files::preview_save(&state.db, &workflow_id, &folder, &file)
+}
+
+#[tauri::command(async)]
+pub fn save_project_file(
+    state: State<AppState>,
+    workflow_id: String,
+    folder: String,
+    file: String,
+) -> Result<(), String> {
+    project_files::save(&state.db, &workflow_id, &folder, &file)
 }
 
 // -- Workflows ---------------------------------------------------------------
@@ -1762,16 +1820,7 @@ pub async fn scan_work_signals(
 /// Role → profile map from configured profiles, completed by accepted
 /// role preferences (accepted existing profile choices precede first-role fallback).
 fn default_role_map(state: &State<AppState>) -> std::collections::HashMap<String, String> {
-    role_map_for_db(&state.db)
-}
-
-fn role_map_for_db(db: &SqliteDb) -> std::collections::HashMap<String, String> {
-    // Profiles whose CLI is on this computer come first (v0.5.3).
-    orchevia_core::memory::resolve_role_defaults_with(
-        &db.list_agent_profiles().unwrap_or_default(),
-        &db.list_preferences().unwrap_or_default(),
-        |profile| orchevia_core::tools::find_executable(&profile.effective_executable()).is_some(),
-    )
+    orchevia_core::memory::role_map_for_db(&state.db)
 }
 
 #[tauri::command]
@@ -2805,7 +2854,7 @@ mod tests {
         );
     }
 
-    use super::{custom_models_key, parse_custom_models, role_map_for_db, AppState};
+    use super::{custom_models_key, parse_custom_models, AppState};
 
     #[cfg(unix)]
     #[tokio::test]
@@ -2878,7 +2927,7 @@ mod tests {
             note: String::new(),
         })
         .expect("preference");
-        assert!(!role_map_for_db(&db).contains_key("deepReview"));
+        assert!(!orchevia_core::memory::role_map_for_db(&db).contains_key("deepReview"));
     }
 
     #[test]

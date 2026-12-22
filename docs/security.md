@@ -129,6 +129,15 @@ can read the configuration, including any embedded secrets.
 - Orchevia does **not** sandbox commands: a `rm -rf` node does what it says. The
   mitigation is visibility (preview + history), not containment. Read workflows before
   running them, especially imported ones.
+- A workflow file in a project folder can come from anybody who can write to the
+  repository. The app imports it only after a review. `orchevia run --file` runs it only
+  when the person trusted exactly this text of exactly this file, with `--trust` or by
+  importing or saving it in the app. The process that runs the file checks this itself,
+  so the open app does not rely on the command. The answer is stored as a hash of the
+  real path and the text, and it is left out of backups. Scripts that the workflow starts are
+  not part of the check. [How it works](./project-workflows.md#run-a-file-without-importing-it).
+- Project files are read and written only directly in `.orchevia/workflows`, never through
+  a link, and a paired browser has no access to them.
 - Third-party CLIs (Claude Code, Codex) act under their own permissions and may send
   prompt/repo content to their providers. Orchevia cannot make them offline and does
   not claim to.

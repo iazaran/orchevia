@@ -231,6 +231,14 @@ import {
 } from './updates';
 import { KEEP_AWAKE_SETTING, parseKeepAwake } from './keep-awake';
 import type { BackupSummary } from './backup';
+import {
+  MockProjectFiles,
+  type MockProjectData,
+  type ProjectFileContent,
+  type ProjectFolder,
+  type ProjectLink,
+  type ProjectSave,
+} from './project-files';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
@@ -287,6 +295,25 @@ export interface Backend {
     base?: Workflow,
     nodeIds?: Record<string, string>,
   ): Promise<Workflow>;
+  /** The workflow files in a project folder, compared with the workflows here. */
+  listProjectFiles(folder: string): Promise<ProjectFolder>;
+  readProjectFile(folder: string, file: string): Promise<ProjectFileContent>;
+  /** Remember that a workflow was just imported from the file with this stamp. */
+  linkProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void>;
+  projectFileLink(workflowId: string): Promise<ProjectLink | null>;
+  /** What a save would write. Refuses what `saveProjectFile` refuses. */
+  previewProjectSave(
+    workflowId: string,
+    folder: string,
+    file: string,
+  ): Promise<ProjectSave>;
+  /** Never replaces a file that changed in the folder. */
+  saveProjectFile(workflowId: string, folder: string, file: string): Promise<void>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
   /** `copyOf` names the workflow that this new one was copied from. */
@@ -605,6 +632,33 @@ class TauriBackend implements Backend {
     nodeIds?: Record<string, string>,
   ): Promise<Workflow> {
     return this.invoke('decode_workflow_document', { json, base, nodeIds });
+  }
+  listProjectFiles(folder: string): Promise<ProjectFolder> {
+    return this.invoke('list_project_files', { folder });
+  }
+  readProjectFile(folder: string, file: string): Promise<ProjectFileContent> {
+    return this.invoke('read_project_file', { folder, file });
+  }
+  linkProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    return this.invoke('link_project_file', { workflowId, folder, file, stamp });
+  }
+  projectFileLink(workflowId: string): Promise<ProjectLink | null> {
+    return this.invoke('project_file_link', { workflowId });
+  }
+  previewProjectSave(
+    workflowId: string,
+    folder: string,
+    file: string,
+  ): Promise<ProjectSave> {
+    return this.invoke('preview_project_save', { workflowId, folder, file });
+  }
+  saveProjectFile(workflowId: string, folder: string, file: string): Promise<void> {
+    return this.invoke('save_project_file', { workflowId, folder, file });
   }
   listWorkflows(): Promise<StoredWorkflow[]> {
     return this.invoke('list_workflows');
@@ -1286,6 +1340,42 @@ class MockBackend implements Backend {
       nodeIds,
     );
   }
+  /** Public so that tests and dev data can write files as a colleague would. */
+  readonly projectFiles = new MockProjectFiles({
+    workflows: () => [...this.workflows.values()],
+    profiles: () => [...this.profiles.values()],
+    roles: () => this.roleMapDefault(),
+    changed: () => {
+      this.persist();
+    },
+  });
+  async listProjectFiles(folder: string): Promise<ProjectFolder> {
+    return this.projectFiles.list(folder);
+  }
+  async readProjectFile(folder: string, file: string): Promise<ProjectFileContent> {
+    return this.projectFiles.read(folder, file);
+  }
+  async linkProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    this.projectFiles.link(workflowId, folder, file, stamp);
+  }
+  async projectFileLink(workflowId: string): Promise<ProjectLink | null> {
+    return this.projectFiles.linked(workflowId);
+  }
+  async previewProjectSave(
+    workflowId: string,
+    folder: string,
+    file: string,
+  ): Promise<ProjectSave> {
+    return this.projectFiles.preview(workflowId, folder, file);
+  }
+  async saveProjectFile(workflowId: string, folder: string, file: string): Promise<void> {
+    this.projectFiles.save(workflowId, folder, file);
+  }
   private storageKey(): string {
     return 'orchevia.mock-backend.v1';
   }
@@ -1321,7 +1411,9 @@ class MockBackend implements Backend {
         memories?: Memory[];
         memoryEntries?: [string, MemoryEntry[]][];
         memoryEntryCounter?: number;
+        projectFiles?: MockProjectData;
       };
+      if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
       this.runs = data.runs ?? [];
       this.results = new Map(data.results ?? []);
       this.runWorkflows = new Map(data.runWorkflows ?? []);
@@ -1414,6 +1506,7 @@ class MockBackend implements Backend {
                 memoryEntries: [...this.memoryEntries.entries()],
                 memoryEntryCounter: this.memoryEntryCounter,
               }),
+          projectFiles: this.projectFiles.data(),
         }),
       );
     } catch {
@@ -1470,6 +1563,7 @@ class MockBackend implements Backend {
     }
     const removed = this.workflows.delete(id);
     if (removed) {
+      this.projectFiles.forget(id);
       // Its schedules and watchers go with it (mirrors the engine).
       for (const [key, schedule] of this.schedules)
         if (schedule.workflowId === id) this.schedules.delete(key);

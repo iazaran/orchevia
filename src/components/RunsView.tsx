@@ -225,6 +225,12 @@ function RunFacts({
           {counts.cancelled > 0 && <> · {String(counts.cancelled)} cancelled</>}
         </dd>
       </div>
+      {run.execution?.file !== undefined && (
+        <div>
+          <dt>Workflow file</dt>
+          <dd style={{ overflowWrap: 'anywhere' }}>{run.execution.file.path}</dd>
+        </div>
+      )}
       <div>
         <dt>Agent attempts</dt>
         <dd>

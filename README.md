@@ -332,6 +332,9 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   guards, a notification inbox and opt-in background mode. [Save inputs per
   automation](./docs/scheduling.md#inputs-for-schedules-and-watchers) or follow
   workflow defaults. Write-capable automations require explicit trust.
+- **Workflows in your repository.** Keep a team's workflows as files in the project,
+  see what changed in Git, and choose which version to use.
+  [Share workflows in a project folder](./docs/project-workflows.md)
 - **Command line.** `orchevia run "Weekly notes"` starts a workflow from a terminal,
   a script or cron, with clear exit codes and JSON output. It works without a
   display. [Commands and exit codes](./docs/command-line.md)
@@ -381,6 +384,7 @@ passing test never merges anything unless you add that write step.
 | Choose a path or pause for a decision             | Condition / Human Approval | Condition or approval message        |
 
 More: [running from the terminal](docs/command-line.md),
+[workflows in a project folder](docs/project-workflows.md),
 [execution semantics](docs/execution.md), [agent profiles and permissions](docs/agents.md),
 [memory between runs](docs/run-memory.md), [scheduling](docs/scheduling.md),
 [workflow costs](docs/workflow-costs.md) and the [workflow schema](docs/workflow-schema.md).

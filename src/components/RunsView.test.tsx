@@ -1912,7 +1912,11 @@ it('shows a run started in the background while nothing else runs', async () => 
 
 it('titles a run of a deleted workflow with the name saved in the run', async () => {
   const backend = __setMockBackendForTests();
-  const run = { ...liveRun('orphan', 'succeeded'), workflowId: 'wf-gone' };
+  const run = {
+    ...liveRun('orphan', 'succeeded'),
+    workflowId: 'wf-gone',
+    execution: { options: {}, file: { name: 'Nightly checks', path: '/r/nightly.json' } },
+  };
   const other = { ...liveRun('orphan-2', 'failed'), workflowId: 'wf-gone' };
   vi.spyOn(backend, 'listRuns').mockResolvedValue([run, other]);
   vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
@@ -1939,6 +1943,7 @@ it('titles a run of a deleted workflow with the name saved in the run', async ()
   await waitFor(() => expect(screen.queryByText('wf-gone')).toBeNull());
   // The header and both list rows.
   expect(screen.getAllByText('Nightly checks')).toHaveLength(3);
+  expect(screen.getByText('/r/nightly.json')).toBeVisible();
 });
 
 async function renderRun(

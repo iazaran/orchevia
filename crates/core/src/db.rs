@@ -223,6 +223,10 @@ impl<'a> NewNodeResult<'a> {
     }
 }
 
+/// Files that were run without importing them exist only for their runs.
+const FORGET_FILES_WITHOUT_RUNS: &str = "DELETE FROM workflows
+     WHERE file_path IS NOT NULL AND id NOT IN (SELECT workflow_id FROM runs)";
+
 /// Thread-safe SQLite wrapper. Tauri commands share one instance.
 pub struct SqliteDb {
     conn: Mutex<Connection>,
@@ -439,6 +443,7 @@ impl SqliteDb {
         )?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS recovery_requests (request_id TEXT PRIMARY KEY, source_run_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, choices TEXT NOT NULL); CREATE TABLE IF NOT EXISTS recovery_results (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, node_id TEXT NOT NULL, visit INTEGER NOT NULL, definition TEXT NOT NULL, PRIMARY KEY(run_id,node_id,visit));")?;
         conn.execute_batch(crate::run_requests::TABLE)?;
+        conn.execute_batch(crate::project_files::TABLES)?;
         // Milestone 3 columns (idempotent for existing databases).
         for (table, column, ddl) in [
             ("runs", "inputs", "TEXT NOT NULL DEFAULT '{}'"),
@@ -447,6 +452,9 @@ impl SqliteDb {
             // The process that executes the run (v1.2.0), see `ownership`.
             ("runs", "owner", "TEXT"),
             ("runs", "cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
+            // Set for a file that is run without importing it (v1.2.0). Its
+            // runs need the row, but it is not one of the person's workflows.
+            ("workflows", "file_path", "TEXT"),
             ("node_results", "attempt", "INTEGER NOT NULL DEFAULT 1"),
             ("node_results", "duration_ms", "INTEGER NOT NULL DEFAULT 0"),
             (
@@ -946,7 +954,7 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let row: Option<(String, String, String, String, String)> = conn
             .query_row(
-                "SELECT id, name, definition, created_at, updated_at FROM workflows WHERE id = ?1",
+                "SELECT id, name, definition, created_at, updated_at FROM workflows WHERE id = ?1 AND file_path IS NULL",
                 params![id],
                 |row| {
                     Ok((
@@ -979,7 +987,7 @@ impl SqliteDb {
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let mut stmt = conn.prepare(
-            "SELECT id, name, definition, created_at, updated_at FROM workflows ORDER BY updated_at DESC",
+            "SELECT id, name, definition, created_at, updated_at FROM workflows WHERE file_path IS NULL ORDER BY updated_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -2096,6 +2104,7 @@ impl SqliteDb {
         }
         conn.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
         let changed = conn.execute("DELETE FROM runs WHERE id = ?1", params![id])?;
+        conn.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
         Ok(changed > 0)
     }
 
@@ -2114,6 +2123,7 @@ impl SqliteDb {
             "DELETE FROM runs WHERE status NOT IN ('running', 'paused')",
             [],
         )?;
+        conn.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
         let kept: i64 = conn.query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))?;
         Ok((removed, kept as usize))
     }

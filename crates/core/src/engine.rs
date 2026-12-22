@@ -671,6 +671,7 @@ impl Engine {
             consumed_agent_attempts: 0,
             usage_pause: None,
             questions_pause: None,
+            file: source.execution.file.clone(),
             // A new run: its own cutoff and rounds. Unhandled feedback of
             // the failed run is carried over as pending. A reused publishing
             // step stands for what the failed run already published, so a
@@ -1268,6 +1269,13 @@ impl Engine {
                 resolved_limits: run_controls::resolve_limits(workflow.limits.as_ref(), options),
                 workspace,
                 memory,
+                file: self
+                    .db
+                    .workflow_file_path(&workflow.id)?
+                    .map(|path| run_controls::RunFile {
+                        name: workflow.name.clone(),
+                        path,
+                    }),
                 ..RunExecution::default()
             },
         )?;

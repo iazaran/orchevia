@@ -127,5 +127,11 @@
   "save_backup": "local",
   "choose_backup": "local",
   "discard_backup": "local",
-  "restore_backup": "local"
+  "restore_backup": "local",
+  "list_project_files": "local",
+  "read_project_file": "local",
+  "link_project_file": "local",
+  "project_file_link": "local",
+  "preview_project_save": "local",
+  "save_project_file": "local"
 }

@@ -29,6 +29,7 @@ pub mod ownership;
 pub mod permissions;
 pub mod process;
 pub mod project_detect;
+pub mod project_files;
 pub mod prompt;
 pub mod questions;
 pub mod review;
