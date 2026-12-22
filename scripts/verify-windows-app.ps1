@@ -35,6 +35,13 @@ function Assert([bool] $Holds, [string] $What) {
   if (-not $Holds) { throw "Wrong: $What" }
   Write-Host "ok - $What"
 }
+# Go on after a problem that does not get in the way of the next checks.
+$problems = [System.Collections.Generic.List[string]]::new()
+function Check([bool] $Holds, [string] $What, $Seen = '') {
+  if ($Holds) { Write-Host "ok - $What"; return }
+  Write-Host "WRONG - $What`n  exit code $LASTEXITCODE, output: $Seen"
+  $problems.Add($What)
+}
 
 $setup = @(Get-ChildItem (Join-Path $Bundle 'nsis') -Filter '*-setup.exe' -File)
 Assert ($setup.Count -eq 1) 'one installer was built'
@@ -54,9 +61,9 @@ Assert ($entry.Name -eq 'Orchevia') 'the Start menu names the app, which notific
 try {
   # The terminal command alone, before the app ever ran.
   $output = & $command --help
-  Assert ($LASTEXITCODE -eq 0 -and "$output" -match 'orchevia run') 'orchevia --help answers'
-  & $command no-such-word 2>$null | Out-Null
-  Assert ($LASTEXITCODE -eq 2) 'a wrong word gives exit code 2'
+  Check ($LASTEXITCODE -eq 0 -and "$output" -match 'orchevia run') 'orchevia --help answers' $output
+  $output = & $command no-such-word 2>&1
+  Check ($LASTEXITCODE -eq 2 -and "$output" -match 'no-such-word') 'a wrong word gives exit code 2 and says why' $output
 
   # The app opens its database, shows its window and keeps running.
   $process = Start-Process $app -PassThru
@@ -65,7 +72,7 @@ try {
   Start-Sleep -Seconds 10
   $process.Refresh()
   Assert (-not $process.HasExited) 'the app keeps running'
-  Assert ($process.MainWindowTitle -eq 'Orchevia') 'its window has its name'
+  Check ($process.MainWindowTitle -eq 'Orchevia') 'its window has its name' $process.MainWindowTitle
   if ($Screenshot) {
     Add-Type -AssemblyName System.Drawing, System.Windows.Forms
     $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -76,16 +83,17 @@ try {
 
   # A second start shows the open window and ends.
   $second = Start-Process $app -PassThru
-  Assert ($second.WaitForExit(20000)) 'a second start ends by itself'
-  Assert (@(Get-App).Count -eq 1) 'one copy is open'
+  Check ($second.WaitForExit(20000)) 'a second start ends by itself'
+  Check (@(Get-App).Count -eq 1) 'one copy is open' (@(Get-App).Id)
 
   # The terminal command beside the open app, which has a sample workflow.
   $output = & $command list
-  Assert ($LASTEXITCODE -eq 0 -and "$output" -ne '') "orchevia list answers beside the app: $output"
-  $listed = & $command list --json | ConvertFrom-Json
-  $sample = $listed.workflows[0].name
-  $output = & $command run $sample
-  Assert ($LASTEXITCODE -eq 0) "the app runs '$sample' for a terminal: $output"
+  Check ($LASTEXITCODE -eq 0 -and "$output" -ne '') 'orchevia list answers beside the app' $output
+  $output = & $command list --json
+  Assert ("$output" -match '"name"') "orchevia list --json names a workflow: $output"
+  $sample = ("$output" | ConvertFrom-Json).workflows[0].name
+  $output = & $command run $sample 2>&1
+  Check ($LASTEXITCODE -eq 0) "the app runs '$sample' for a terminal" $output
 
   # The same in a console window, where nothing is redirected.
   $screenText = Join-Path $env:RUNNER_TEMP 'console.txt'
@@ -98,18 +106,19 @@ try {
 "@
   $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inConsole))
   Start-Process conhost.exe -ArgumentList "powershell.exe -NoProfile -EncodedCommand $encoded" -Wait
-  $text = Get-Content $screenText -Raw
-  Assert ($text.Contains($sample)) 'orchevia list writes to a console window'
+  $text = if (Test-Path $screenText) { Get-Content $screenText -Raw } else { 'nothing was written' }
+  Check ("$text".Contains($sample)) 'orchevia list writes to a console window' $text
 
   # Closing the window ends the app.
   $process.Refresh()
   $process.CloseMainWindow() | Out-Null
-  Assert ($process.WaitForExit(30000)) 'closing the window ends the app'
+  Check ($process.WaitForExit(30000)) 'closing the window ends the app'
+  Get-App | Stop-Process -Force
   Wait-Until 'no copy is left' 20 { -not (Get-App) } | Out-Null
 
   # The terminal command without the app.
-  $output = & $command run $sample
-  Assert ($LASTEXITCODE -eq 0) "a terminal runs '$sample' without the app: $output"
+  $output = & $command run $sample 2>&1
+  Check ($LASTEXITCODE -eq 0) "a terminal runs '$sample' without the app" $output
 }
 catch {
   Get-App | Format-List Id, MainWindowTitle, StartTime, Path | Out-Host
@@ -126,6 +135,7 @@ Set-ItemProperty $runKey -Name Orchevia -Value "`"$app`" --background"
 Start-Process (Join-Path $folder 'uninstall.exe') -ArgumentList '/S' -Wait
 Wait-Until 'the program is gone' 60 { -not (Test-Path $app) } | Out-Null
 Wait-Until 'the uninstall entry is gone' 30 { -not (Test-Path $uninstallKey) } | Out-Null
-Assert (-not (Get-ItemProperty $runKey -Name Orchevia -ErrorAction SilentlyContinue)) 'nothing starts at sign-in any more'
-Assert (Test-Path $database) 'the data stays'
+Check (-not (Get-ItemProperty $runKey -Name Orchevia -ErrorAction SilentlyContinue)) 'nothing starts at sign-in any more'
+Check (Test-Path $database) 'the data stays'
+if ($problems.Count -gt 0) { throw "Wrong: $($problems -join '; ')" }
 Write-Host 'Installed, started, used from a terminal and uninstalled Orchevia.'

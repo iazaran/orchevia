@@ -143,26 +143,29 @@ pub fn use_console() {
         AttachConsole, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE,
         STD_HANDLE, STD_OUTPUT_HANDLE,
     };
-    let connected = |stream: STD_HANDLE| {
+    let connected = |stream: STD_HANDLE| -> Option<HANDLE> {
         // SAFETY: both calls only ask about a handle of this process, and
         // answer for one that is missing or closed too.
         let handle: HANDLE = unsafe { GetStdHandle(stream) };
-        !handle.is_null()
+        (!handle.is_null()
             && handle != INVALID_HANDLE_VALUE
-            && unsafe { GetFileType(handle) } != FILE_TYPE_UNKNOWN
+            && unsafe { GetFileType(handle) } != FILE_TYPE_UNKNOWN)
+            .then_some(handle)
     };
-    // Asked before a console is there, which could change the answers.
-    let missing: Vec<STD_HANDLE> = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
-        .into_iter()
-        .filter(|stream| !connected(*stream))
-        .collect();
+    // Asked now, because the console takes the place of a file or a pipe too.
+    let streams = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|stream| (stream, connected(stream)));
     // SAFETY: it takes no pointers. Without a console there, or with one of its
     // own, nothing changes.
     if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } == 0 {
         return;
     }
     let name: Vec<u16> = "CONOUT$\0".encode_utf16().collect();
-    for stream in missing {
+    for (stream, before) in streams {
+        if let Some(handle) = before {
+            // SAFETY: the handle was open above and nothing here closes it.
+            unsafe { SetStdHandle(stream, handle) };
+            continue;
+        }
         // SAFETY: the name ends in zero and lives during the call; the other
         // pointers are optional. The handle stays open until the process ends,
         // as standard output does.

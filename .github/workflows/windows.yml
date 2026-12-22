@@ -38,6 +38,7 @@ jobs:
         with:
           workspaces: . -> target
           shared-key: windows-core
+          cache-on-failure: true
       - run: cargo clippy -p orchevia-core --locked --all-targets -- -D warnings
       - if: '!cancelled()'
         run: cargo test -p orchevia-core --locked --no-fail-fast
@@ -62,6 +63,7 @@ jobs:
         with:
           workspaces: . -> target
           shared-key: windows-app
+          cache-on-failure: true
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: cargo clippy -p orchevia --locked --all-targets -- -D warnings
