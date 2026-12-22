@@ -1,4 +1,4 @@
-import { nestedProgress } from './nested';
+import { nestedProgress, readableOutput } from './nested';
 import { parseTestCounts } from './step-summary';
 import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 
@@ -36,13 +36,15 @@ export function finalStepIds(workflow: Workflow | null): Set<string> {
 export function reportResult(
   workflow: Workflow | null,
   results: StoredNodeResult[],
+  printed: (row: StoredNodeResult, type: string) => boolean = (row) =>
+    row.stdout.trim() !== '',
 ): StoredNodeResult | undefined {
   const nodes = new Map((workflow?.nodes ?? []).map((node) => [node.id, node]));
   const finals = finalStepIds(workflow);
   const withOutput = results
     .filter(
       (row) =>
-        row.stdout.trim() !== '' &&
+        printed(row, nodes.get(row.nodeId)?.type ?? '') &&
         row.status !== 'skipped' &&
         !isBookkeeping(row) &&
         row.status !== 'asking' &&
@@ -170,6 +172,10 @@ export function resultSection(text: string): string | null {
 
 const VERDICT = /^(?:PASS|FAIL)$/i;
 
+/** Stands in every report of a dry run, in the app or outside it
+ * (`DRY_RUN_NOTE` in `run_report.rs`; `src/test/final-result.json` pins both). */
+export const DRY_RUN_NOTE = '**Dry run. These results are simulated.**';
+
 /** How the items of a list went, for a step that runs a workflow for each. */
 function itemCounts(row: StoredNodeResult): string | null {
   const progress = nestedProgress(row);
@@ -226,9 +232,7 @@ export function stepOutcomeReport(
     return `| \`${label}\` | ${detail === null ? outcome : `${outcome} · ${detail}`} |`;
   });
   return [
-    dryRun
-      ? '**Dry run. These results are simulated.**'
-      : '**How each step ended, from the run’s own records**',
+    dryRun ? DRY_RUN_NOTE : '**How each step ended, from the run’s own records**',
     '',
     '| Step | Outcome |',
     '| --- | --- |',
@@ -269,6 +273,83 @@ export function outcomePlace(
     });
   return quietAfter ? 'first' : 'hide';
 }
+
+/** One part of a full report. */
+export interface ReportPart {
+  heading?: string;
+  text: string;
+  /** Written by Orchevia; the rest is what a step printed. */
+  own: boolean;
+}
+
+export interface RunReport {
+  /** The step whose output the report has. */
+  row: StoredNodeResult | undefined;
+  place: ReturnType<typeof outcomePlace>;
+  /** Whether it lists how each step ended. */
+  outcomes: boolean;
+  /** Never empty. */
+  parts: ReportPart[];
+}
+
+/** Whether a command printed the log of a known test runner, in any stream. */
+const isTestLog = (row: StoredNodeResult, type: string | undefined): boolean =>
+  type === 'command' && parseTestCounts(`${row.stdout}\n${row.stderr}`) !== null;
+
+/**
+ * The full report of a finished run, or null when there is nothing to report.
+ * What the page shows, what Copy gives and what is saved all come from here.
+ */
+export function runReport(
+  workflow: Workflow | null,
+  results: StoredNodeResult[],
+  run: { succeeded: boolean; dryRun: boolean },
+): RunReport | null {
+  // Some test runners write everything to stderr.
+  const row = reportResult(
+    workflow,
+    results,
+    (r, type) => r.stdout.trim() !== '' || isTestLog(r, type),
+  );
+  const node = workflow?.nodes.find((n) => n.id === row?.nodeId);
+  const output = row && { ...row, stdout: readableOutput(row) };
+  // A run that ended well gets a report even when its last step stayed quiet:
+  // how each step ended.
+  const place =
+    run.succeeded && workflow !== null ? outcomePlace(output, workflow, results) : 'hide';
+  const table =
+    workflow !== null && place !== 'hide'
+      ? stepOutcomeReport(workflow, results, run.dryRun)
+      : null;
+  const parts: ReportPart[] = [];
+  if (table !== null) parts.push({ text: table, own: true });
+  else if (run.dryRun && output !== undefined)
+    parts.push({ text: DRY_RUN_NOTE, own: true });
+  if (output !== undefined) {
+    const label = stepLabel(output.nodeId, node?.label);
+    if (output.stdout.trim() !== '')
+      parts.push({
+        ...(table === null ? {} : { heading: label }),
+        text: output.stdout,
+        own: false,
+      });
+    if (output.stderr.trim() !== '' && isTestLog(output, node?.type))
+      parts.push({ heading: `${label} · stderr`, text: output.stderr, own: false });
+  }
+  return parts.length === 0 ? null : { row, place, outcomes: table !== null, parts };
+}
+
+/** The full report as one Markdown text. */
+export const reportMarkdown = ({ parts }: RunReport): string =>
+  parts
+    .map(({ heading, text }) =>
+      heading === undefined ? text : `## ${heading}\n\n${text}`,
+    )
+    .join('\n\n');
+
+/** What a report link holds: what the step printed, marked after a dry run. */
+export const sharedReportText = (stdout: string, dryRun: boolean): string =>
+  dryRun && stdout.trim() !== '' ? `${DRY_RUN_NOTE}\n\n${stdout}` : stdout;
 
 export interface ReportField {
   key: string;

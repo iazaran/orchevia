@@ -13,6 +13,7 @@ import { resultMetadata, type SpendPause, type UsagePause } from '../lib/run-con
 import { playbookField, successfulCommand } from '../lib/memory';
 import { NODE_KIND_META, type Workflow } from '../lib/workflow';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -40,17 +41,17 @@ import {
 import {
   answersSentText,
   isBookkeeping,
-  outcomePlace,
   reportFields,
   rawReport,
+  reportMarkdown,
   reportPreview,
-  reportResult,
   resultSection,
   resultStepIds,
   runProgress,
+  runReport,
+  sharedReportText,
   stepCounts,
   stepLabel,
-  stepOutcomeReport,
   stepStatusText,
   waitsBelow,
 } from '../lib/run-report';
@@ -1881,25 +1882,13 @@ export function RunsView(): React.JSX.Element {
                   )}
                 {(() => {
                   if (!finished || updatingFinalSteps) return null;
-                  const reported = reportResult(runWorkflow, results);
-                  const report = reported && {
-                    ...reported,
-                    stdout: readableOutput(reported),
-                  };
-                  // A run that ended well gets a report even when its last
-                  // step stayed quiet: how each step ended.
-                  const place =
-                    activeRun.status === 'succeeded' && runWorkflow !== null
-                      ? outcomePlace(report, runWorkflow, results)
-                      : 'hide';
-                  const outcomes =
-                    runWorkflow !== null && place !== 'hide'
-                      ? stepOutcomeReport(
-                          runWorkflow,
-                          results,
-                          activeRun.execution?.options.dryRun === true,
-                        )
-                      : null;
+                  const dryRun = activeRun.execution?.options.dryRun === true;
+                  const full = runReport(runWorkflow, results, {
+                    succeeded: activeRun.status === 'succeeded',
+                    dryRun,
+                  });
+                  const report = full?.row;
+                  const outcomes = full?.outcomes === true;
                   // A rejected approval stops a run as surely as a failed step.
                   const failedRow =
                     activeRun.status === 'failed'
@@ -1911,7 +1900,7 @@ export function RunsView(): React.JSX.Element {
                   // cannot be told apart from a real report.
                   if (
                     snapshot.failed === true ||
-                    (report === undefined && failedRow === undefined && outcomes === null)
+                    (full === null && failedRow === undefined)
                   )
                     return null;
                   const reportNode = report ? nodeFor(report.nodeId) : null;
@@ -1928,22 +1917,21 @@ export function RunsView(): React.JSX.Element {
                           n.type === 'workflow' &&
                           n.config.forEach === undefined,
                       ))
-                      ? resultSection(report.stdout)
+                      ? resultSection(readableOutput(report))
                       : null;
                   const reportName =
-                    outcomes !== null || report === undefined
+                    outcomes || report === undefined
                       ? null
                       : (reportNode?.label ?? report.nodeId);
                   // What the dialog, Copy and Save as all give.
-                  const fullText = [
-                    outcomes,
-                    outcomes !== null && report !== undefined
-                      ? `## ${reportNode?.label ?? report.nodeId}`
-                      : null,
-                    report?.stdout,
-                  ]
-                    .filter((part) => typeof part === 'string')
-                    .join('\n\n');
+                  const fullText = full === null ? '' : reportMarkdown(full);
+                  const own = full?.parts.filter((part) => part.own) ?? [];
+                  const [printed] = full?.parts.filter((part) => !part.own) ?? [];
+                  // A link holds the recorded output of the step alone.
+                  const shared =
+                    report === undefined || report.stdout.trim() === ''
+                      ? ''
+                      : sharedReportText(report.stdout, dryRun);
                   const copyReport = (): void => {
                     const runId = activeRun.id;
                     try {
@@ -1993,7 +1981,7 @@ export function RunsView(): React.JSX.Element {
                             </span>
                             <div>
                               <h3>Report</h3>
-                              {outcomes !== null ? (
+                              {outcomes ? (
                                 <span className="run-report-source">
                                   from the last result of each step
                                 </span>
@@ -2027,21 +2015,21 @@ export function RunsView(): React.JSX.Element {
                             )}
                           </Notice>
                         )}
-                        {outcomes !== null && (
-                          <div className="report-preview report-result">
-                            <MarkdownText text={outcomes} allowRaw={false} />
+                        {own.map(({ text }) => (
+                          <div key={text} className="report-preview report-result">
+                            <MarkdownText text={text} allowRaw={false} />
                           </div>
-                        )}
-                        {outcomes !== null && report !== undefined && (
+                        ))}
+                        {outcomes && report !== undefined && (
                           <p className="field-hint">
-                            {place === 'only'
+                            {full.place === 'only'
                               ? 'The full report has the output '
                               : 'Last text output, '}
                             {reportSource}
                           </p>
                         )}
-                        {report !== undefined &&
-                          place !== 'only' &&
+                        {printed !== undefined &&
+                          full?.place !== 'only' &&
                           (shortResult !== null ? (
                             // The short result the step ended with (v0.6.0);
                             // the full reply opens below.
@@ -2050,7 +2038,7 @@ export function RunsView(): React.JSX.Element {
                             </div>
                           ) : (
                             <div className="report-preview">
-                              <ReportBody text={reportPreview(report.stdout)} />
+                              <ReportBody text={reportPreview(printed.text)} />
                             </div>
                           ))}
                         <div className="run-report-actions">
@@ -2062,11 +2050,11 @@ export function RunsView(): React.JSX.Element {
                               <button className="btn btn-ghost" onClick={downloadReport}>
                                 Save as .md…
                               </button>
-                              {mayEdit() && report !== undefined && (
+                              {mayEdit() && shared !== '' && (
                                 <button
                                   className="btn btn-ghost"
                                   onClick={() => {
-                                    setSharing(report.id);
+                                    setSharing(report?.id ?? null);
                                   }}
                                 >
                                   Share report link
@@ -2081,7 +2069,7 @@ export function RunsView(): React.JSX.Element {
                           runId={activeRun.id}
                           resultId={report.id}
                           title={workflowName}
-                          text={report.stdout}
+                          text={shared}
                           onClose={() => {
                             setSharing(null);
                           }}
@@ -2103,13 +2091,16 @@ export function RunsView(): React.JSX.Element {
                             Report — {reportName ?? workflowName}
                           </h3>
                           <div className="modal-body">
-                            {outcomes !== null && (
-                              <MarkdownText text={outcomes} allowRaw={false} />
-                            )}
-                            {outcomes !== null && report !== undefined && (
-                              <h4>{reportNode?.label ?? report.nodeId}</h4>
-                            )}
-                            {report !== undefined && <ReportBody text={report.stdout} />}
+                            {full?.parts.map(({ heading, text, own: ours }, index) => (
+                              <Fragment key={index}>
+                                {heading !== undefined && <h4>{heading}</h4>}
+                                {ours ? (
+                                  <MarkdownText text={text} allowRaw={false} />
+                                ) : (
+                                  <ReportBody text={text} />
+                                )}
+                              </Fragment>
+                            ))}
                           </div>
                           <div className="modal-footer">
                             <button className="btn btn-primary" onClick={copyReport}>

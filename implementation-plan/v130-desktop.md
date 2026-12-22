@@ -31,7 +31,9 @@ What changed, and what to check by hand on a real computer.
   and name what it may still publish.
 - Step outcomes: run a workflow whose last command prints nothing. The report must be a
   table with each step and how it ended, readable at 390 px. End another run with a test
-  command: the table must show the test counts, and **Open full report** the whole log.
+  command: the table must show the test counts, and **Open full report** the whole log,
+  also when the test runner writes to stderr as Jest does. Copy and Save must give the
+  same text. In a dry run each of them, and a shared link, must start by saying so.
 - Plan names: in **Usage & costs**, open **Your plans** and type in the plan name of
   Claude Code and Codex. The list must offer the current names, and a name saved before
   the update, such as "Max 5×", must stay.

@@ -9,6 +9,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use chrono::{SecondsFormat, Utc};
 use orchevia_core::{
     db::RunStatus,
+    run_report::shared_text,
     shared_reports::{SharedReport, MAX_SHARED_REPORTS},
 };
 use ring::{
@@ -104,7 +105,7 @@ impl Content {
             .map_err(failed)?
             .into_iter()
             .find(|row| row.id == result_id)
-            .map(|row| row.stdout)
+            .map(|row| shared_text(&row.stdout, run.execution.options.dry_run))
             .filter(|text| !text.trim().is_empty())
             .ok_or("This run has no report.")?;
         // The name shown in Runs: today's, or the saved one of a deleted workflow.

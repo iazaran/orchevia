@@ -240,8 +240,10 @@ When a run succeeds but its last working step printed nothing, or only a test lo
 or FAIL, or data such as JSON, the report is a table with the last result of each step.
 It comes from the recorded results: no AI writes or checks it. Text from an earlier step
 stays below the table, because it cannot confirm what the final step did. **Open full
-report**, **Copy** and **Save as .md…** include the table and the full text. The report
-of a dry run says that its results are simulated.
+report**, **Copy** and **Save as .md…** give the same: the table and the full text. After
+a test command they also have what the test runner wrote to stderr. The report of a dry
+run always says that its results are simulated, also in a shared link. The table is only in
+Runs: `orchevia run` and a shared link give what a step printed.
 
 Open **Raw** for the original text, **Open full report** for the expanded view
 or **Save as .md…** for a Markdown copy. Check links and receipts before treating

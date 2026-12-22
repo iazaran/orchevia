@@ -1425,8 +1425,9 @@ it('names a rejected approval as the step a run stopped at', async () => {
 
 async function renderRunWith(
   status: RunStatus,
-  rows: { nodeId: string; status: string; stdout?: string }[],
+  rows: { nodeId: string; status: string; stdout?: string; stderr?: string }[],
   nodes: Workflow['nodes'],
+  extra: Partial<StoredRun> = {},
 ): Promise<void> {
   const backend = __setMockBackendForTests();
   const run: StoredRun = {
@@ -1435,6 +1436,7 @@ async function renderRunWith(
     status,
     startedAt: '2026-10-23T10:00:00.000Z',
     finishedAt: '2026-10-23T10:05:00.000Z',
+    ...extra,
   };
   const results: StoredNodeResult[] = rows.map((r, index) => ({
     id: index + 1,
@@ -1442,7 +1444,7 @@ async function renderRunWith(
     nodeId: r.nodeId,
     status: r.status,
     stdout: r.stdout ?? '',
-    stderr: '',
+    stderr: r.stderr ?? '',
     startedAt: run.startedAt,
   }));
   vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
@@ -1530,6 +1532,41 @@ it('keeps the last text a step wrote below the outcomes of a quiet ending', asyn
   expect(within(report).getByRole('table')).toHaveTextContent('send');
   expect(report).toHaveTextContent('Last text output, from step 1 · write');
   expect(report).toHaveTextContent('The brief is ready.');
+});
+
+it('marks a dry run wherever its report is shown, saved or shared', async () => {
+  await renderRunWith(
+    'succeeded',
+    [{ nodeId: 'write', status: 'succeeded', stdout: 'Published the release.' }],
+    [node('start', 'start'), node('write', 'agent'), node('end', 'end')],
+    { execution: { options: { dryRun: true } } },
+  );
+  const note = 'Dry run. These results are simulated.';
+  const report = within(await screen.findByRole('region', { name: 'Run report' }));
+  expect(report.getByText(note)).toBeVisible();
+  const user = userEvent.setup();
+  const saved = vi.spyOn(getBackend(), 'saveTextAs').mockResolvedValue(null);
+  await user.click(report.getByRole('button', { name: 'Save as .md…' }));
+  expect(saved.mock.calls[0]?.[1]).toBe(`**${note}**\n\nPublished the release.`);
+  await user.click(report.getByRole('button', { name: 'Open full report' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent(note);
+  await user.click(screen.getByRole('button', { name: 'Close report' }));
+  await user.click(report.getByRole('button', { name: 'Share report link' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent(note);
+});
+
+it('shows the log of a test runner that writes to stderr', async () => {
+  await renderRunWith(
+    'failed',
+    [{ nodeId: 'test', status: 'failed', stderr: 'Tests: 1 failed, 2 total' }],
+    [node('start', 'start'), node('test', 'command'), node('end', 'end')],
+  );
+  const report = within(await screen.findByRole('region', { name: 'Run report' }));
+  expect(report.getByText(/1 failed, 2 total/)).toBeVisible();
+  // A link holds what the step printed to stdout, and that is nothing.
+  expect(report.queryByRole('button', { name: 'Share report link' })).toBeNull();
+  await userEvent.setup().click(report.getByRole('button', { name: 'Open full report' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('test · stderr');
 });
 
 it('calls a step stopped by a cancel cancelled, not failed', async () => {

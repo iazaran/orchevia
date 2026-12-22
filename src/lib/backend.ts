@@ -110,7 +110,12 @@ import {
   type MemoryEntry,
   type RunMemory,
 } from './run-memory';
-import { FINAL_RESULT_SECTION, finalStepIds, resultStepIds } from './run-report';
+import {
+  FINAL_RESULT_SECTION,
+  finalStepIds,
+  resultStepIds,
+  sharedReportText,
+} from './run-report';
 import {
   canOpenFile,
   isListedRunFile,
@@ -4634,7 +4639,7 @@ class MockBackend implements Backend {
           this.workflows.get(run.workflowId)?.name ??
           this.runWorkflows.get(runId)?.name ??
           run.workflowId,
-        text: row?.stdout,
+        text: row && sharedReportText(row.stdout, run.execution?.options.dryRun === true),
         finished: ['succeeded', 'failed', 'cancelled'].includes(run.status),
         finishedAt: run.finishedAt ?? null,
       },
