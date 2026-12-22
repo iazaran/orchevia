@@ -391,11 +391,7 @@ pub fn scan_folder(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>
                 .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
                 .map_or(0, |at| at.as_nanos());
             found.push(FoundFile {
-                path: path
-                    .strip_prefix(root)
-                    .unwrap_or(&path)
-                    .to_string_lossy()
-                    .into_owned(),
+                path: crate::paths::with_slashes(path.strip_prefix(root).unwrap_or(&path)),
                 stamp: format!("{}:{modified}", meta.len()),
                 empty: meta.len() == 0,
                 changed: change_times(&meta),
@@ -554,6 +550,7 @@ impl FolderState {
     }
 }
 
+/// With `/` on every system: a shell reads `\` as more than part of a name.
 pub fn full_path(folder: &str, path: &str) -> String {
-    Path::new(folder).join(path).to_string_lossy().into_owned()
+    crate::paths::with_slashes(&Path::new(folder).join(path))
 }

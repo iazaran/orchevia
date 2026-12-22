@@ -27,6 +27,7 @@ import { errorMessage } from '../lib/errors';
 import {
   inputPathKind,
   isMotif,
+  programName,
   setWorkflowDefaults,
   validateWorkflowLocal,
 } from '../lib/workflow';
@@ -160,7 +161,7 @@ export function TemplatesView(): React.JSX.Element {
     ? profiles.filter(
         (p) =>
           p.adapter === 'claude' &&
-          (!p.executable || p.executable.split('/').at(-1) === 'claude'),
+          (!p.executable || programName(p.executable) === 'claude'),
       )
     : profiles;
   const unassignedRoles =

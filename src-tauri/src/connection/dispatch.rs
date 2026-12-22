@@ -353,7 +353,10 @@ fn browse(
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if hidden(&name) || (!kind.is_file() && !kind.is_dir()) {
+        if hidden(&name)
+            || orchevia_core::paths::is_hidden_by_system(&entry.path())
+            || (!kind.is_file() && !kind.is_dir())
+        {
             continue;
         }
         items.push(json!({"name":name,"path":entry.path(),"folder":kind.is_dir()}));

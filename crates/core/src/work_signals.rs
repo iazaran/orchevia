@@ -679,7 +679,7 @@ fn programs_in(line: &str) -> Vec<String> {
                 )
         });
         if let Some(program) = program {
-            let name = program.rsplit('/').next().unwrap_or(program).to_lowercase();
+            let name = crate::workflow::program_name(program);
             if !name.is_empty() {
                 programs.push(name);
             }
@@ -972,7 +972,7 @@ mod tests {
     #[test]
     fn programs_in_splits_parts_and_skips_wrappers() {
         assert_eq!(
-            programs_in("sudo apt update; A=1 time /opt/bin/FFmpeg -i x | grep y"),
+            programs_in(r"sudo apt update; A=1 time C:\bin\FFmpeg.exe -i x | /bin/grep y"),
             ["apt", "ffmpeg", "grep"]
         );
     }

@@ -3,7 +3,7 @@
 // summaries printed by the runner, tool inputs and results the CLI reported
 // (`agentDigest`), finding blocks and stored decisions. Text the agent wrote
 // about itself is returned separately so the page can label it.
-import type { StoredNodeResult, WorkflowNode } from './workflow';
+import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
 import { answersOf, isSkippedAnswer, roundOf } from './questions';
 
 export interface DigestFile {
@@ -265,7 +265,7 @@ function commandCore(segment: string): string {
   }
   const match = /^(\S+)(\s.*)?$/s.exec(rest);
   if (match === null) return rest;
-  const program = (match[1] ?? '').split('/').pop() ?? '';
+  const program = programName(match[1] ?? '');
   return match[2] === undefined ? program : `${program} ${match[2].trimStart()}`;
 }
 

@@ -10,6 +10,7 @@ import type { RunExecution } from './run-controls';
 import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
 import { clauseOp, isVerdict } from './conditions';
 import { errorMessage } from './errors';
+import { joinPath } from './paths';
 import { validateToolRules } from './permissions';
 
 export const CURRENT_SCHEMA_VERSION = 6;
@@ -1027,6 +1028,15 @@ const WITH_VALUE = ['-c', '-r', '--repo', '--git-dir', '--work-tree'];
 const OPTION_REACH = 6;
 
 /**
+ * The program that a path or a name means: `git` for `/usr/bin/git` and for
+ * `C:\Program Files\Git\cmd\git.exe`. Mirrors `program_name`.
+ */
+export function programName(exe: string): string {
+  const name = exe.trim().split(/[/\\]/).at(-1) ?? '';
+  return name.toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, '');
+}
+
+/**
  * Commands that plainly publish, read from the program and its arguments as
  * written (including `env … git push` and `bash -c "… git push"`), with
  * options allowed between the words. Mirrors `command_publishes`.
@@ -1037,7 +1047,7 @@ export function commandPublishes(executable: string, args: string[]): boolean {
     .toLowerCase()
     .split(/[\s;&|()"']+/)
     .filter((word) => word !== '')
-    .map((word) => word.split('/').pop() ?? word);
+    .map(programName);
   const phraseAt = (start: number, parts: string[]): boolean => {
     let at = start;
     for (const [index, part] of parts.entries()) {
@@ -1166,12 +1176,12 @@ export const SETUP_ISSUE_CODES: readonly string[] = [
 ];
 
 /**
- * Whether a script path names its own root (`/…` or `~/…`) instead of
+ * Whether a script path names its own root (`/…`, `~/…` or `C:\…`) instead of
  * resolving against the step's working folder. Mirrors Rust
- * `script_path_is_rooted`: on Linux and macOS `C:\…` is a relative name.
+ * `script_path_is_rooted`, also for a workflow from another system.
  */
 export function scriptPathIsRooted(path: string): boolean {
-  return /^(?:\/|~\/)/.test(path.trim());
+  return /^(?:\/|~\/|\\\\|[A-Za-z]:[/\\])/.test(path.trim());
 }
 
 /** The folder a Command step runs in: its own folder, else the workflow default. */
@@ -1194,7 +1204,7 @@ export function resolveScriptPath(path: string, workingFolder?: string): string 
   const script = path.trim();
   const folder = (workingFolder ?? '').trim().replace(/[/\\]+$/, '');
   if (script === '' || folder === '' || scriptPathIsRooted(script)) return script;
-  return `${folder}/${script}`;
+  return joinPath(folder, script);
 }
 
 /**
@@ -1251,7 +1261,7 @@ export function toScriptMode(config: NodeConfig): NodeConfig {
   if (config.scriptFile !== undefined) return config;
   const exe = (config.executable ?? '').trim();
   const [first, ...rest] = config.args ?? [];
-  const interpreter = exe === '' || INTERPRETERS.includes(exe.split(/[/\\]/).pop() ?? '');
+  const interpreter = exe === '' || INTERPRETERS.includes(programName(exe));
   // Only something that looks like a file (`ci.sh`, `scripts/ci`) becomes
   // the script; a bare word may be a subcommand.
   const fileLike = first !== undefined && /[/\\]|\.[A-Za-z0-9]+$/.test(first.trim());
@@ -1654,11 +1664,7 @@ const SHELL_RUN_DATA_MESSAGE =
  * `shell_script_with_run_data`): values passed after the script stay one argument.
  */
 export function shellScriptWithRunData(node: WorkflowNode): boolean {
-  const baseOf = (exe: string): string => {
-    const trimmed = exe.trim();
-    return trimmed.split(/[/\\]/).at(-1) ?? trimmed;
-  };
-  let base = baseOf(node.config.executable ?? '');
+  let base = programName(node.config.executable ?? '');
   let args = node.config.args ?? [];
   // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
   if (base === 'env') {
@@ -1670,7 +1676,7 @@ export function shellScriptWithRunData(node: WorkflowNode): boolean {
       else if (arg.startsWith('-') || arg.includes('=')) i += 1;
       else break;
     }
-    base = baseOf(args[i] ?? '');
+    base = programName(args[i] ?? '');
     args = args.slice(i + 1);
   }
   if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return false;

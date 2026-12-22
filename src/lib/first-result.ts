@@ -116,8 +116,3 @@ export function prepareSample(
     ),
   };
 }
-
-/** A folder the backend can open: a full path, on any system. */
-export function isFullPath(path: string): boolean {
-  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path);
-}

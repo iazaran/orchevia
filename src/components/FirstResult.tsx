@@ -4,7 +4,6 @@ import { getBackend, pairedBrowser } from '../lib/backend';
 import { formatSpan } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
 import {
-  isFullPath,
   prepareSample,
   readerProfile,
   readerTools,
@@ -13,6 +12,7 @@ import {
   type SampleId,
 } from '../lib/first-result';
 import { completeOnboarding } from '../lib/onboarding';
+import { isFullPath } from '../lib/paths';
 import { reportResult, runProgress } from '../lib/run-report';
 import type { StoredNodeResult, StoredRun, StoredWorkflow } from '../lib/workflow';
 import { useAppStore } from '../store';

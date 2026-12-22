@@ -727,19 +727,12 @@ describe('script-file Command steps', () => {
     expect(commandWorkingFolder({})).toBeUndefined();
     expect(resolveScriptPath('ci.sh', '/repo')).toBe('/repo/ci.sh');
     expect(resolveScriptPath('ci.sh')).toBe('ci.sh');
-    for (const rooted of ['/opt/x.sh', ' ~/x.sh']) {
+    expect(resolveScriptPath('ci.sh', 'C:\\work\\')).toBe('C:\\work\\ci.sh');
+    for (const rooted of ['/opt/x.sh', ' ~/x.sh', 'C:\\x.ps1', 'd:/x.sh', '\\\\srv\\x']) {
       expect(scriptPathIsRooted(rooted), rooted).toBe(true);
       expect(resolveScriptPath(rooted, '/repo')).toBe(rooted.trim());
     }
-    for (const relative of [
-      'x.sh',
-      './x.sh',
-      '~x',
-      '~',
-      'C:x',
-      'C:\\x.ps1',
-      '\\\\srv\\x',
-    ])
+    for (const relative of ['x.sh', './x.sh', '~x', '~', 'C:x', '\\x.ps1'])
       expect(scriptPathIsRooted(relative), relative).toBe(false);
   });
 

@@ -1579,7 +1579,7 @@ impl Watcher {
         } else if folder {
             if !std::path::Path::new(&self.repo_dir).is_absolute() {
                 errors.push("The folder to watch must be a full path.".to_string());
-            } else if !crate::watch::safe_value(&self.repo_dir) {
+            } else if !crate::watch::safe_value(&crate::watch::full_path(&self.repo_dir, "")) {
                 errors.push(
                     "The folder path has characters that are not safe in a workflow, such as quotes or $."
                         .to_string(),

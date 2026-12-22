@@ -3,6 +3,8 @@
  * `crates/core/src/outputs.rs` and `crates/core/src/workspace.rs`.
  */
 
+import { isFullPath, joinPath } from './paths';
+
 export type RunFileKind =
   'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'text' | 'document' | 'other';
 
@@ -336,7 +338,7 @@ export function validateWorkspaceRoot(value: string): string | null {
     /[\0\n\r]/.test(value)
   )
     return 'The workspace folder must be one line of at most 1024 bytes.';
-  if (!trimmed.startsWith('/')) return 'The workspace folder must be an absolute path.';
+  if (!isFullPath(trimmed)) return 'The workspace folder must be an absolute path.';
   return null;
 }
 
@@ -513,5 +515,5 @@ export function workspaceFolderName(name: string, id: string): string {
 
 /** `<root>/<Workflow name>`, the folder folderless steps run in. */
 export function workspaceFolder(root: string, name: string, id: string): string {
-  return `${root.replace(/[/\\]+$/, '')}/${workspaceFolderName(name, id)}`;
+  return joinPath(root, workspaceFolderName(name, id));
 }

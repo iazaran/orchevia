@@ -17,7 +17,7 @@ pub const PLACES: &str = "Choose a visible folder inside your home or workspace.
 const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ash", "ksh"];
 
 /// Programs that run the file they get, or another program with it.
-const RUNNERS: [&str; 41] = [
+const RUNNERS: [&str; 49] = [
     "fish",
     "csh",
     "tcsh",
@@ -59,6 +59,14 @@ const RUNNERS: [&str; 41] = [
     "podman",
     "java",
     "source",
+    "py",
+    "pythonw",
+    "wsl",
+    "cscript",
+    "wscript",
+    "mshta",
+    "rundll32",
+    "start",
 ];
 
 /// Git commands that take names of branches, tags, commits and files, and run
@@ -93,10 +101,9 @@ fn inputs_of(text: &str) -> impl Iterator<Item = String> {
 
 /// `python3` for `/usr/bin/python3.12`, without its version: `python`.
 fn program(word: &str) -> String {
-    let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
-    let name = name.strip_suffix(".exe").unwrap_or(name);
-    name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
-        .to_lowercase()
+    crate::workflow::program_name(word)
+        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
+        .to_string()
 }
 
 /// `NAME=value`, as `env` takes it before the program.
@@ -268,6 +275,13 @@ pub fn visible(
     workspace: Option<&Path>,
     requested: &Path,
 ) -> Result<(PathBuf, PathBuf), String> {
+    let known = |root: &Path| requested.starts_with(root);
+    if crate::paths::is_elsewhere(&requested.to_string_lossy())
+        && !known(home)
+        && !workspace.is_some_and(known)
+    {
+        return Err(PLACES.into());
+    }
     let home = crate::paths::real(home).map_err(|_| PLACES)?;
     let path = crate::paths::real(requested).map_err(|_| PLACES)?;
     let workspace = workspace.and_then(|path| crate::paths::real(path).ok());
@@ -279,7 +293,11 @@ pub fn visible(
             .ok_or(PLACES)?
     };
     let inside = path.strip_prefix(&root).map_err(|_| PLACES)?;
-    if inside.iter().any(|name| hidden(&name.to_string_lossy())) {
+    let hidden_on_the_way = path
+        .ancestors()
+        .take_while(|path| *path != root)
+        .any(crate::paths::is_hidden_by_system);
+    if hidden_on_the_way || inside.iter().any(|name| hidden(&name.to_string_lossy())) {
         return Err(PLACES.into());
     }
     Ok((path, root))
@@ -351,11 +369,16 @@ pub fn check(
             ));
         }
         let allowed = |part: &String| {
+            // Before anything looks at it.
+            if crate::paths::is_elsewhere(part) {
+                return false;
+            }
             let path = PathBuf::from(workspace::clean_path_input(part));
             if path.is_absolute() {
                 visible_or_new(home, root, &path)
             } else {
-                !path.components().any(|part| part == Component::ParentDir)
+                crate::paths::is_relative(&path)
+                    && !path.components().any(|part| part == Component::ParentDir)
             }
         };
         if uses.paths.contains(&input.name) && !parts.iter().all(allowed) {
@@ -538,6 +561,58 @@ mod tests {
                 .expect("link");
             assert!(!check(&at(&home, "link/b.md")));
             assert!(!check(&at(&home, "link/new.md")));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn every_spelling_of_a_windows_path_is_checked() {
+        let home = tempfile::tempdir().expect("home");
+        let hidden = home.path().join("hidden");
+        std::fs::create_dir_all(home.path().join("Work")).expect("folder");
+        std::fs::create_dir_all(home.path().join("AppData")).expect("folder");
+        std::fs::create_dir_all(&hidden).expect("folder");
+        let hide = std::process::Command::new("attrib")
+            .arg("+h")
+            .arg(&hidden)
+            .status();
+        assert!(hide.expect("attrib").success());
+        let w = workflow(
+            &[("type", &["{{input.doc}}"])],
+            json!([{"name": "doc", "kind": "file"}]),
+        );
+        let check = |value: &str| {
+            super::check(
+                &w,
+                &Tree::new(),
+                &fill(&[("doc", value)]),
+                home.path(),
+                None,
+            )
+        };
+        let root = home.path().to_str().expect("path");
+        for good in [
+            "docs\\a.md".to_string(),
+            format!("{root}\\work\\new.md"),
+            format!("{}/WORK/new.md", root.replace('\\', "/")),
+        ] {
+            assert_eq!(check(&good), Ok(()), "{good}");
+        }
+        for bad in [
+            "\\Windows\\win.ini".to_string(),
+            "C:secret.md".to_string(),
+            "..\\x.md".to_string(),
+            "C:\\Windows\\win.ini".to_string(),
+            "\\\\localhost\\C$\\Windows\\win.ini".to_string(),
+            "//localhost/share/x.md".to_string(),
+            "\\\\.\\C:".to_string(),
+            "\"\\\\localhost\\share\\x.md\"".to_string(),
+            format!("{root}\\work\\..\\..\\x.md"),
+            format!("{root}\\appdata\\x.md"),
+            format!("{root}\\AppData.\\x.md"),
+            format!("{root}\\hidden\\x.md"),
+        ] {
+            assert!(check(&bad).is_err(), "{bad}");
         }
     }
 

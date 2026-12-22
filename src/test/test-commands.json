@@ -8,6 +8,7 @@
     "python3 -m unittest discover",
     "go test ./...",
     "./gradlew test",
+    ".\\gradlew.bat test",
     "/usr/local/bin/pytest tests",
     "cd app && npm run test -- --ci",
     "cargo build && cargo test && echo ok",

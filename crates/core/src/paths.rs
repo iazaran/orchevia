@@ -75,6 +75,68 @@ pub(crate) fn of_open_file(_file: &File) -> Option<PathBuf> {
     None
 }
 
+/// Whether the path starts from the folder it is used in. On Windows `\work`
+/// and `C:work` are not absolute, but do not start there either.
+pub fn is_relative(path: &Path) -> bool {
+    !matches!(
+        path.components().next(),
+        Some(std::path::Component::Prefix(_) | std::path::Component::RootDir)
+    )
+}
+
+/// Whether a look at this path would ask another computer or a device:
+/// `\\server\share`, `\\.\COM1`. Windows signs the person in there on its own.
+pub fn is_elsewhere(path: &str) -> bool {
+    let slash = |c: char| matches!(c, '/' | '\\');
+    let path = path.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''));
+    cfg!(windows) && path.starts_with(slash) && path[1..].starts_with(slash)
+}
+
+/// Whether Windows itself hides the file or folder.
+pub fn is_hidden_by_system(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
+        std::fs::symlink_metadata(path)
+            .is_ok_and(|found| found.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// The path with `/` between its parts, as shared files and the interface
+/// write it on every system.
+pub(crate) fn with_slashes(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
+}
+
+/// A path that a program wrote. On Windows, the tools of Git for Windows write
+/// `/c/work` for `C:\work`.
+pub(crate) fn from_output(text: &str) -> PathBuf {
+    if cfg!(windows) {
+        if let Some(path) = drive_path(text) {
+            return path.into();
+        }
+    }
+    text.into()
+}
+
+fn drive_path(text: &str) -> Option<String> {
+    let mut parts = text.strip_prefix('/')?.splitn(2, '/');
+    let (drive, rest) = (parts.next()?, parts.next()?);
+    let letter = drive.len() == 1 && drive.bytes().all(|b| b.is_ascii_alphabetic());
+    letter.then(|| format!("{}:/{rest}", drive.to_ascii_uppercase()))
+}
+
 /// Whether two open files are one file.
 #[cfg(unix)]
 pub(crate) fn same_file(a: &File, b: &File) -> io::Result<bool> {
@@ -241,6 +303,26 @@ mod tests {
         }
         for name in ["console", "com0", "com10", "nulls.txt", ".env", "a.b", "é"] {
             assert!(!unusable_on_windows(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_drive_as_git_for_windows_writes_it_is_understood() {
+        assert_eq!(drive_path("/c/work/a.md").as_deref(), Some("C:/work/a.md"));
+        for other in ["/work/a.md", "/c", "c/work", "", "/1/a"] {
+            assert_eq!(drive_path(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_relative_path_names_no_root() {
+        for relative in ["a/b", "../a", "./a", ""] {
+            assert!(is_relative(Path::new(relative)), "{relative}");
+        }
+        assert!(!is_relative(Path::new("/a")));
+        #[cfg(windows)]
+        for rooted in ["\\a", "C:a", "C:\\a", "\\\\server\\a"] {
+            assert!(!is_relative(Path::new(rooted)), "{rooted}");
         }
     }
 

@@ -722,16 +722,25 @@ pub struct ValidationIssue {
 
 const SHELL_RUN_DATA_MESSAGE: &str = "This step puts run data ({{node.…}} or {{ticket.…}}) inside a shell script, where a ticket's text or an agent's reply could run as commands. Pass it after the script instead (bash -c 'echo \"$1\"' orchevia \"{{node.x.output}}\") and read it as $1.";
 
+/// The program that a path or a name means: `git` for `/usr/bin/git` and for
+/// `C:\Program Files\Git\cmd\git.exe`. Mirrored by `programName` in
+/// `src/lib/workflow.ts`.
+pub fn program_name(exe: &str) -> String {
+    let exe = exe.trim();
+    let name = exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_lowercase();
+    [".exe", ".cmd", ".bat", ".com"]
+        .iter()
+        .find_map(|extension| name.strip_suffix(extension))
+        .unwrap_or(&name)
+        .to_string()
+}
+
 /// A shell's `-c` script holds `{{node.…}}` or `{{ticket.…}}`: text from a
 /// ticket or an agent would be parsed as shell. Values passed after the
 /// script (`bash -c '…"$1"…' orchevia "{{node.x.output}}"`) stay one argument.
 pub fn shell_script_with_run_data(node: &Node) -> bool {
     const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
-    let base = |exe: &str| {
-        let exe = exe.trim();
-        exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_string()
-    };
-    let mut exe = base(node.config.executable.as_deref().unwrap_or(""));
+    let mut exe = program_name(node.config.executable.as_deref().unwrap_or(""));
     let mut args: &[String] = &node.config.args;
     // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
     if exe == "env" {
@@ -748,7 +757,7 @@ pub fn shell_script_with_run_data(node: &Node) -> bool {
         let Some(shell) = args.get(i) else {
             return false;
         };
-        exe = base(shell);
+        exe = program_name(shell);
         args = &args[i + 1..];
     }
     if !SHELLS.contains(&exe.as_str()) {
@@ -970,11 +979,12 @@ pub fn command_publishes(executable: &str, args: &[String]) -> bool {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase();
-    let words: Vec<&str> = line
+    let words: Vec<String> = line
         .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '"' | '\''))
         .filter(|w| !w.is_empty())
-        .map(|w| w.rsplit('/').next().unwrap_or(w))
+        .map(program_name)
         .collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
     PUBLISHING.iter().any(|phrase| {
         let parts: Vec<&str> = phrase.split(' ').collect();
         (0..words.len()).any(|start| phrase_at(&words, start, &parts))
@@ -1026,13 +1036,19 @@ pub const SETUP_ISSUE_CODES: &[&str] = &[
     "nested-workflow-required",
 ];
 
-/// Whether a script path names its own root (`/…` or `~/…`) instead of
+/// Whether a script path names its own root (`/…`, `~/…` or `C:\…`) instead of
 /// resolving against the step's working folder. Purely textual, so validation
-/// agrees with the TypeScript twin. Orchevia runs on Linux and macOS, where
-/// `C:\…` and `\…` are relative names, as the engine treats them.
+/// agrees with the TypeScript twin, also for a workflow from another system.
 pub fn script_path_is_rooted(path: &str) -> bool {
     let path = path.trim();
-    path.starts_with('/') || path.starts_with("~/")
+    path.starts_with('/') || path.starts_with("~/") || names_a_drive(path)
+}
+
+/// `C:\…` or `C:/…`, or a folder of another computer, `\\server\…`.
+fn names_a_drive(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    path.starts_with(r"\\")
+        || matches!(bytes, [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 /// Resolve a Command step's script path: `~/` against `home`, absolute paths
@@ -1047,13 +1063,22 @@ pub fn resolve_script_file(
         return Err("This step has no script file to run.".to_string());
     }
     if let Some(rest) = path.strip_prefix("~/") {
-        return home
-            .map(|home| home.join(rest))
-            .ok_or_else(|| format!("Cannot expand '~' in '{path}': HOME is not set."));
+        return home.map(|home| home.join(rest)).ok_or_else(|| {
+            format!(
+                "Cannot expand '~' in '{path}': {} is not set.",
+                crate::paths::HOME
+            )
+        });
     }
     let candidate = std::path::Path::new(path);
-    if candidate.is_absolute() {
+    // On Windows `/opt/x.sh` starts at the drive, not in the working folder.
+    if candidate.is_absolute() || path.starts_with('/') {
         return Ok(candidate.to_path_buf());
+    }
+    if names_a_drive(path) {
+        return Err(format!(
+            "Script file '{path}' is a path of a Windows computer. Choose the script on this one."
+        ));
     }
     match working_dir.map(str::trim).filter(|dir| !dir.is_empty()) {
         Some(dir) => Ok(std::path::Path::new(dir).join(candidate)),
@@ -4018,11 +4043,21 @@ mod script_file_tests {
     use std::path::{Path, PathBuf};
 
     #[test]
-    fn only_slash_and_home_paths_are_rooted_as_in_the_engine() {
-        for rooted in ["/usr/bin/x.sh", " ~/bin/x.sh"] {
+    fn a_rooted_path_never_starts_from_the_working_folder() {
+        for rooted in [
+            "/usr/bin/x.sh",
+            " ~/bin/x.sh",
+            "C:\\x.ps1",
+            "d:/x.sh",
+            "\\\\server\\x.ps1",
+        ] {
             assert!(script_path_is_rooted(rooted), "{rooted}");
+            let found = resolve_script_file(rooted, Some("work"), Some(Path::new("/home/me")));
+            assert!(
+                !found.is_ok_and(|path| path.starts_with("work")),
+                "{rooted}"
+            );
         }
-        // Windows-style names are relative on Linux and macOS, as in the engine.
         for relative in [
             "scripts/x.sh",
             "./x.sh",
@@ -4030,8 +4065,7 @@ mod script_file_tests {
             "~x.sh",
             "~",
             "C:x",
-            "C:\\x.ps1",
-            "\\\\server\\x.ps1",
+            "\\x.ps1",
         ] {
             assert!(!Path::new(relative.trim()).is_absolute(), "{relative}");
             assert!(!script_path_is_rooted(relative), "{relative}");
@@ -4056,7 +4090,7 @@ mod script_file_tests {
         let relative = resolve_script_file("ci.sh", Some("  "), Some(home)).unwrap_err();
         assert!(relative.contains("no working folder"), "{relative}");
         let no_home = resolve_script_file("~/ci.sh", Some("/repo"), None).unwrap_err();
-        assert!(no_home.contains("HOME"), "{no_home}");
+        assert!(no_home.contains(crate::paths::HOME), "{no_home}");
         assert!(resolve_script_file(" ", Some("/repo"), Some(home)).is_err());
     }
 

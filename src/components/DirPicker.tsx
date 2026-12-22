@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { isFullPath } from '../lib/paths';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { useDraftText } from './DraftText';
@@ -75,9 +76,7 @@ export function BrowseButton({
         const selected = await open({
           directory: pick === 'folder',
           multiple: false,
-          ...(current.startsWith('/') || /^[A-Za-z]:[\\/]/.test(current)
-            ? { defaultPath: current }
-            : {}),
+          ...(isFullPath(current) ? { defaultPath: current } : {}),
         });
         if (typeof selected === 'string' && selected !== '') onPicked(selected);
       } catch {

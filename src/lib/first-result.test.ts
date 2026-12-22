@@ -6,14 +6,9 @@ import {
   WELL_KNOWN_ROLES,
   type AgentProfile,
 } from './agents';
-import {
-  isFullPath,
-  prepareSample,
-  readerProfile,
-  readerTools,
-  sampleFor,
-} from './first-result';
+import { prepareSample, readerProfile, readerTools, sampleFor } from './first-result';
 import { defaultDrafter, drafterOptions, liveDrafter } from './generation';
+import { isFullPath } from './paths';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
 import type { ToolStatus } from './workflow';
 

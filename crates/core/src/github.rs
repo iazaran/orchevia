@@ -100,7 +100,7 @@ pub fn default_executable() -> String {
 /// Whether the GitHub CLI resolves (honors the test override).
 pub fn cli_available() -> bool {
     let exe = default_executable();
-    if exe.contains('/') {
+    if exe.contains('/') || (cfg!(windows) && exe.contains('\\')) {
         return std::path::Path::new(&exe).is_file();
     }
     crate::tools::find_executable(&exe).is_some()

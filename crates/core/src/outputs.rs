@@ -365,7 +365,23 @@ fn requested_paths(prompt: &str) -> Vec<String> {
     paths
 }
 
+/// The name without what only Windows has: a drive, and `\` between folders.
+fn without_drive(name: &str) -> std::borrow::Cow<'_, str> {
+    if !cfg!(windows) {
+        return name.into();
+    }
+    let drive = |(drive, _): &(&str, &str)| {
+        drive.len() == 1 && drive.bytes().all(|b| b.is_ascii_alphabetic())
+    };
+    let path = name.split_once(':').filter(drive);
+    path.map_or(name, |(_, path)| path)
+        .replace('\\', "/")
+        .into()
+}
+
 fn file_token(name: &str) -> bool {
+    let name = without_drive(name);
+    let name = name.as_ref();
     let ext = extension(Path::new(name));
     !ext.is_empty()
         && ext.len() <= 16
@@ -379,7 +395,7 @@ fn declared_path(name: &str) -> bool {
     file_token(name)
         || (!name.is_empty()
             && name.len() <= 1024
-            && name
+            && without_drive(name)
                 .chars()
                 .all(|c| c.is_alphanumeric() || "/._-".contains(c)))
 }
@@ -823,17 +839,23 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
             returned_paths(&row.stdout, &metadata, false)
         };
         for path in paths {
-            let path = Path::new(&path);
+            let path = crate::paths::from_output(&path);
+            // Windows accepts several spellings of one path.
+            let found = cfg!(windows)
+                .then(|| crate::paths::real(&path).ok())
+                .flatten();
             let rel = if path.is_absolute() {
-                let Ok(rel) = path
+                let Some(rel) = path
                     .strip_prefix(&folder)
                     .or_else(|_| path.strip_prefix(&canonical))
+                    .ok()
+                    .or_else(|| found.as_ref()?.strip_prefix(&canonical).ok())
                 else {
                     continue;
                 };
                 rel
             } else {
-                path
+                &path
             };
             if listed(rel) {
                 requested.insert(canonical.join(rel));
@@ -927,7 +949,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
             .filter(|_| crate::paths::real(&path).is_ok_and(|real| real == path))
         else {
             if finished && requested.contains(&path) && missing.len() < MAX_FILES {
-                missing.push(rel.to_string_lossy().into_owned());
+                missing.push(crate::paths::with_slashes(rel));
             }
             continue;
         };
@@ -935,7 +957,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
             kind: kind_of(&path),
             path: path.to_string_lossy().into_owned(),
             folder: folder.to_string_lossy().into_owned(),
-            rel_path: rel.to_string_lossy().into_owned(),
+            rel_path: crate::paths::with_slashes(rel),
             size: meta.len(),
             modified_at: DateTime::<Utc>::from(modified),
         });
@@ -1061,7 +1083,7 @@ pub fn list_changed_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, Strin
                     kind: kind_of(&path),
                     path: path.to_string_lossy().into_owned(),
                     folder: folder.to_string_lossy().into_owned(),
-                    rel_path: rel.to_string_lossy().into_owned(),
+                    rel_path: crate::paths::with_slashes(rel),
                     size: meta.len(),
                     modified_at: DateTime::<Utc>::from(modified),
                 };

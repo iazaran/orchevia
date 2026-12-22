@@ -222,6 +222,7 @@ fn check_name(file: &str) -> Result<(), String> {
         && file.len() > ".json".len()
         && file.ends_with(".json")
         && !file.starts_with('.')
+        && !(cfg!(windows) && crate::paths::unusable_on_windows(file))
         && !file
             .chars()
             .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'));
@@ -351,9 +352,9 @@ fn to_this_computer(document: &mut Value, project: &Path) {
             "." => "",
             path => path.strip_prefix("./")?,
         };
-        let full = project.join(inside);
-        stays_inside(Path::new(inside))
-            .then(|| full.to_str().map(|path| path.trim_end_matches('/').into()))?
+        // Its parts, joined as this system does it and without a last `/`.
+        let full: PathBuf = project.join(inside).components().collect();
+        stays_inside(Path::new(inside)).then(|| full.to_str().map(str::to_string))?
     });
 }
 
@@ -371,9 +372,8 @@ fn to_any_computer(document: &mut Value, project: &Path) {
         let inside = [path, &real]
             .into_iter()
             .filter_map(|path| path.strip_prefix(project).ok())
-            .find(|inside| stays_inside(inside))?
-            .to_str()?;
-        Some(match inside {
+            .find(|inside| stays_inside(inside) && inside.to_str().is_some())?;
+        Some(match crate::paths::with_slashes(inside).as_str() {
             "" => ".".into(),
             inside => format!("./{inside}"),
         })

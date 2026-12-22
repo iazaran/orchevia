@@ -115,7 +115,8 @@ fn shorten_message(text: &str) -> String {
 
 /// The last two path components, enough to recognise a file.
 fn short_path(path: &str) -> String {
-    let parts: Vec<&str> = path.rsplit('/').filter(|p| !p.is_empty()).take(2).collect();
+    let parts = path.rsplit(['/', '\\']).filter(|p| !p.is_empty()).take(2);
+    let parts: Vec<&str> = parts.collect();
     parts.into_iter().rev().collect::<Vec<_>>().join("/")
 }
 
@@ -123,14 +124,22 @@ fn short_path(path: &str) -> String {
 /// show the command itself.
 fn unwrap_shell(command: &str) -> String {
     let trimmed = command.trim();
-    let mut parts = trimmed.splitn(3, ' ');
-    let (Some(shell), Some(flag), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
+    // `"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'ls'`
+    let quoted = trimmed.strip_prefix('"').and_then(|c| c.split_once("\" "));
+    let Some((shell, options)) = quoted.or_else(|| trimmed.split_once(' ')) else {
         return trimmed.to_string();
     };
-    let name = shell.rsplit('/').next().unwrap_or(shell);
-    if !matches!(name, "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish")
-        || !matches!(flag, "-c" | "-lc" | "-lic" | "-ic")
-    {
+    let Some((flag, rest)) = options.split_once(' ') else {
+        return trimmed.to_string();
+    };
+    let wrapper = match crate::workflow::program_name(shell).as_str() {
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish" => {
+            matches!(flag, "-c" | "-lc" | "-lic" | "-ic")
+        }
+        "powershell" | "pwsh" => flag.eq_ignore_ascii_case("-command"),
+        _ => false,
+    };
+    if !wrapper {
         return trimmed.to_string();
     }
     let rest = rest.trim();
@@ -274,11 +283,10 @@ fn command_core(segment: &str) -> String {
             break;
         }
     }
+    let name = crate::workflow::program_name;
     match rest.split_once(char::is_whitespace) {
-        Some((program, tail)) => {
-            format!("{} {tail}", program.rsplit('/').next().unwrap_or(program))
-        }
-        None => rest.rsplit('/').next().unwrap_or(&rest).to_string(),
+        Some((program, tail)) => format!("{} {tail}", name(program)),
+        None => name(&rest),
     }
 }
 
@@ -1306,6 +1314,15 @@ mod tests {
         assert_eq!(unwrap_shell("/usr/bin/zsh -lc 'ls -la'"), "ls -la");
         assert_eq!(unwrap_shell("bash -c \"cargo test\""), "cargo test");
         assert_eq!(unwrap_shell("git status"), "git status");
+        for windows in [
+            r#""C:\Program Files\PowerShell\7\pwsh.exe" -Command 'git status'"#,
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -Command 'git status'",
+            r#""C:\Program Files\Git\bin\bash.exe" -lc "git status""#,
+        ] {
+            assert_eq!(unwrap_shell(windows), "git status");
+        }
+        assert_eq!(unwrap_shell("git commit -m 'x'"), "git commit -m 'x'");
+        assert_eq!(short_path(r"C:\a\b\c.rs"), "b/c.rs");
         assert_eq!(short_path("/a/b/c/d.rs"), "c/d.rs");
     }
 

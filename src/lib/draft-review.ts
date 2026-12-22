@@ -16,6 +16,7 @@ import type { McpServerConfig } from './integrations';
 import { clauseOp } from './conditions';
 import { exerciseRoutes, type ExampleRoute } from './example-routes';
 import type { WorkflowLookup } from './nested';
+import { isFullPath } from './paths';
 import {
   classifyEdgeLabel,
   commandArgv,
@@ -232,7 +233,7 @@ export function reviewDraft(
     if (issue.severity === 'error') risks.add(issue.message);
   const fileKey = (r: DraftResource): string =>
     JSON.stringify([
-      r.name.startsWith('/') ? '' : (r.directory ?? ''),
+      isFullPath(r.name) ? '' : (r.directory ?? ''),
       r.name.replace(/^\.\//, ''),
     ]);
   for (const node of wf.nodes) {

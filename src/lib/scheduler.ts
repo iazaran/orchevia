@@ -3,6 +3,7 @@ import { hasFullAccess, referencedVariables, usesBrowser } from './agents';
 import type { AgentProfile } from './agents';
 import { resolveRunInputs, validateMotif, type Workflow } from './workflow';
 import { errorMessage } from './errors';
+import { isFullPath } from './paths';
 import {
   checkCron,
   nextRun,
@@ -586,7 +587,7 @@ export function validateWatcher(watcher: Watcher): string[] {
         ? 'Watcher needs a folder to watch.'
         : 'Watcher needs a repository directory.',
     );
-  else if (folder && !watcher.repoDir.startsWith('/'))
+  else if (folder && !isFullPath(watcher.repoDir))
     errors.push('The folder to watch must be a full path.');
   else if (folder && !safeValue(watcher.repoDir))
     errors.push(
@@ -631,6 +632,9 @@ export function validateWatcher(watcher: Watcher): string[] {
 export function normalizeWatcher(watcher: Watcher): Watcher {
   const { branch, label, pattern, prNumber, ...rest } = watcher;
   const { kind } = watcher;
+  // Its files go into commands, where `\` is more than part of a name.
+  if (kind === 'folderChanged' && /^(?:[A-Za-z]:|\\)\\/.test(rest.repoDir))
+    rest.repoDir = rest.repoDir.replaceAll('\\', '/');
   const keep = (value: string | undefined, used: boolean): string | undefined =>
     (used && value?.trim()) || undefined;
   const kept = {

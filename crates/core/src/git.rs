@@ -600,7 +600,7 @@ pub fn file_diff(root: &str, path: &str, max_lines: usize) -> Result<String, Str
         return Err("File path is too long.".to_string());
     }
     let p = std::path::Path::new(trimmed);
-    if p.is_absolute() || trimmed.contains("..") || trimmed.starts_with('~') {
+    if !crate::paths::is_relative(p) || trimmed.contains("..") || trimmed.starts_with('~') {
         return Err("File path must be repo-relative without '..'.".to_string());
     }
     let out = git(root, &["diff", "HEAD", "--", trimmed], 15)?;
