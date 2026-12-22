@@ -4,6 +4,7 @@
 //! goes through these commands.
 
 use orchevia_core::scheduler::RunStarter;
+use orchevia_core::worktree::Leaving;
 use orchevia_core::{
     agents::{
         build_agent_command, discover_agent_skills, preview_agent_command as format_agent_preview,
@@ -349,7 +350,16 @@ pub fn get_workflow_version(
 
 #[tauri::command]
 pub async fn delete_workflow(state: State<'_, AppState>, id: String) -> Result<bool, String> {
-    let deleted = state.db.delete_workflow(&id).map_err(|e| e.to_string())?;
+    let db = Arc::clone(&state.db);
+    let deleted = tauri::async_runtime::spawn_blocking(move || {
+        // Its runs go with it, and what they left on disk only when Git has it.
+        db.may_delete_workflow(&id)?;
+        orchevia_core::worktree::release_deleted(&db, Leaving::Workflow(&id));
+        db.delete_workflow(&id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
     state.connector.after_save(&state.db).await;
     Ok(deleted)
 }
@@ -1811,17 +1821,23 @@ pub async fn open_run_worktree(state: State<'_, AppState>, run_id: String) -> Re
     .map_err(|e| e.to_string())?
 }
 
-/// The worktree folders that deleting a run, or clearing all finished ones,
-/// removes only when Git has everything in them. Asked before the person
+/// The worktree folders that deleting a run, all runs of a workflow or every
+/// finished one removes only when Git has everything in them. Asked before the person
 /// confirms, because the runs a step started have folders too.
 #[tauri::command]
 pub async fn run_worktree_folders(
     state: State<'_, AppState>,
     run_id: Option<String>,
+    workflow_id: Option<String>,
 ) -> Result<Vec<String>, String> {
     let db = Arc::clone(&state.db);
     tauri::async_runtime::spawn_blocking(move || {
-        orchevia_core::worktree::folders_leaving(&db, run_id.as_deref())
+        let leaving = match (&run_id, &workflow_id) {
+            (Some(id), _) => Leaving::Run(id),
+            (None, Some(id)) => Leaving::Workflow(id),
+            (None, None) => Leaving::Finished,
+        };
+        orchevia_core::worktree::folders_leaving(&db, leaving)
     })
     .await
     .map_err(|e| e.to_string())
@@ -1843,7 +1859,7 @@ pub fn delete_run(state: State<AppState>, run_id: String) -> Result<bool, String
                 )
         });
     if finished {
-        orchevia_core::worktree::release_deleted(&state.db, Some(&run_id));
+        orchevia_core::worktree::release_deleted(&state.db, Leaving::Run(&run_id));
     }
     state.db.delete_run(&run_id).map_err(|e| e.to_string())
 }
@@ -1858,7 +1874,7 @@ pub struct ClearedRuns {
 /// Delete all finished runs and their results. Running/paused runs are kept.
 #[tauri::command(async)]
 pub fn clear_finished_runs(state: State<AppState>) -> Result<ClearedRuns, String> {
-    orchevia_core::worktree::release_deleted(&state.db, None);
+    orchevia_core::worktree::release_deleted(&state.db, Leaving::Finished);
     let (removed, kept) = state.db.clear_finished_runs().map_err(|e| e.to_string())?;
     Ok(ClearedRuns { removed, kept })
 }

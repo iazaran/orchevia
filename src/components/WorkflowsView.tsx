@@ -36,6 +36,7 @@ import type { Imported } from './importWorkflow';
 import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
+import { runFoldersLeaving } from '../lib/leaving-folders';
 import { NESTED_CODES, workflowsUsing } from '../lib/nested';
 import {
   DRAFTER_STORAGE_KEY,
@@ -963,25 +964,32 @@ export function WorkflowsView(): React.JSX.Element {
     const automations =
       schedules.filter((s) => s.workflowId === id).length +
       watchers.filter((w) => w.workflowId === id).length;
-    void confirmDialog({
-      title: `Delete '${name}'?`,
-      message: `Deleting removes this workflow and its run history${
-        automations > 0
-          ? `, and the ${String(automations)} schedule${automations === 1 ? '' : 's'} or watcher${automations === 1 ? '' : 's'} that run${automations === 1 ? 's' : ''} it`
-          : ''
-      }.${usedBy(id, workflows)} Cancel running or paused runs first.`,
-      confirmLabel: 'Delete',
-      danger: true,
-    }).then((ok) => {
-      if (!ok) return;
-      void deleteWorkflow(id)
-        .then(() =>
-          Promise.all([refreshWorkflows(), useAppStore.getState().refreshAutomations()]),
-        )
-        .catch((err: unknown) => {
-          setRunMessage(errorMessage(err), 'error');
-        });
-    });
+    const ask = (folders: string): Promise<boolean> =>
+      confirmDialog({
+        title: `Delete '${name}'?`,
+        message: `Deleting removes this workflow and its run history${
+          automations > 0
+            ? `, and the ${String(automations)} schedule${automations === 1 ? '' : 's'} or watcher${automations === 1 ? '' : 's'} that run${automations === 1 ? 's' : ''} it`
+            : ''
+        }.${usedBy(id, workflows)} Cancel running or paused runs first.${folders}`,
+        confirmLabel: 'Delete',
+        danger: true,
+      });
+    void runFoldersLeaving(null, id)
+      .then(ask)
+      .then((ok) => {
+        if (!ok) return;
+        void deleteWorkflow(id)
+          .then(() =>
+            Promise.all([
+              refreshWorkflows(),
+              useAppStore.getState().refreshAutomations(),
+            ]),
+          )
+          .catch((err: unknown) => {
+            setRunMessage(errorMessage(err), 'error');
+          });
+      });
   };
 
   const repairRequest = useMemo(() => {

@@ -16,6 +16,7 @@
 //! above owns a shared folder and cleans it up.
 
 use crate::agents::{AgentProfile, WorkingDirMode};
+pub use crate::budget::Leaving;
 use crate::db::{RunStatus, SqliteDb};
 use crate::git::git;
 use crate::run_controls::RunExecution;
@@ -646,7 +647,8 @@ pub(crate) fn for_recovery(
                 .into(),
         );
     }
-    if !worktree.created {
+    // Orchevia may have closed between making the folder and noting it.
+    if !worktree.created && verify(worktree).is_err() {
         return plan(db, workflow, new_id, &source.inputs);
     }
     verify(worktree)?;
@@ -654,6 +656,7 @@ pub(crate) fn for_recovery(
         return Err("Another run still works in the worktree of this run. Let it finish, or cancel it first.".into());
     }
     Ok(Some(RunWorktree {
+        created: true,
         kept: None,
         ..worktree.clone()
     }))
@@ -1109,45 +1112,30 @@ pub fn open_for_run(db: &SqliteDb, run_id: &str) -> Result<(), String> {
     crate::desktop::open_path(Path::new(&worktree.path))
 }
 
-/// The worktrees that belong to runs which leave the history: one run with
-/// everything it started, or with `None` every run that is finished. A folder
-/// that another run still needs is not one of them.
-fn leaving_with(db: &SqliteDb, leaving: Option<&str>) -> Vec<(String, RunWorktree)> {
+/// The worktrees that belong to runs which leave the history. A folder that
+/// another run still needs is not one of them.
+fn leaving_with(db: &SqliteDb, leaving: Leaving<'_>) -> Vec<(String, RunWorktree)> {
     let runs = db.runs_with_worktree().unwrap_or_default();
-    let family = leaving.map(|id| {
-        let mut family = db.runs_below(id).unwrap_or_default();
-        family.insert(id.to_string());
-        family
-    });
-    // Runs that a step started stay and go with the first run above them.
-    let stays: std::collections::HashSet<&str> = runs
+    if runs.is_empty() {
+        return Vec::new();
+    }
+    let gone = db.runs_leaving(leaving).unwrap_or_default();
+    let kept: Vec<&str> = runs
         .iter()
-        .map(|(id, _, _)| id.as_str())
-        .filter(|id| match &family {
-            Some(family) => !family.contains(*id),
-            None => !matches!(
-                db.first_run(id).and_then(|first| db.run_status(&first)),
-                Ok(Some(
-                    RunStatus::Succeeded | RunStatus::Failed | RunStatus::Cancelled
-                ))
-            ),
-        })
+        .filter(|(id, _, _)| !gone.contains(id))
+        .map(|(_, _, worktree)| worktree.path.as_str())
         .collect();
     runs.iter()
         .filter(|(id, _, worktree)| {
-            !stays.contains(id.as_str())
-                && worktree.owned()
-                && !runs
-                    .iter()
-                    .any(|(other, _, w)| w.path == worktree.path && stays.contains(other.as_str()))
+            gone.contains(id) && worktree.owned() && !kept.contains(&worktree.path.as_str())
         })
         .map(|(id, _, worktree)| (id.clone(), worktree.clone()))
         .collect()
 }
 
-/// The folders that deleting a run, or clearing the finished ones, removes
-/// when Git has everything in them and leaves on disk otherwise.
-pub fn folders_leaving(db: &SqliteDb, leaving: Option<&str>) -> Vec<String> {
+/// The folders that deleting these runs removes when Git has everything in
+/// them, and leaves on disk otherwise.
+pub fn folders_leaving(db: &SqliteDb, leaving: Leaving<'_>) -> Vec<String> {
     let mut folders: Vec<String> = leaving_with(db, leaving)
         .into_iter()
         .map(|(_, worktree)| worktree.path)
@@ -1159,9 +1147,8 @@ pub fn folders_leaving(db: &SqliteDb, leaving: Option<&str>) -> Vec<String> {
 }
 
 /// Before finished runs leave the history: remove their worktrees when Git
-/// has everything in them. Others stay on disk. A folder that a run outside
-/// `leaving` still needs is not touched.
-pub fn release_deleted(db: &SqliteDb, leaving: Option<&str>) {
+/// has everything in them. Others stay on disk.
+pub fn release_deleted(db: &SqliteDb, leaving: Leaving<'_>) {
     for (id, _) in leaving_with(db, leaving) {
         let _one = CLEANING.lock().unwrap_or_else(|e| e.into_inner());
         // Another run in this list may have shared it and be done already.

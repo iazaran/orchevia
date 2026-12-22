@@ -505,6 +505,15 @@ async fn an_interrupted_run_keeps_its_worktree_for_recovery() {
     .await
     .unwrap()
     .unwrap();
+    // It did not even get to note that the folder is there.
+    execution.worktree.as_mut().unwrap().created = false;
+    b.db.connection()
+        .unwrap()
+        .execute(
+            "UPDATE runs SET execution_json = ?1 WHERE id = 'run-cut'",
+            [serde_json::to_string(&execution).unwrap()],
+        )
+        .unwrap();
     b.db.close_runs_without_process(|_| false).unwrap();
     release_unfinished(&b.db);
     let path = b.worktree("run-cut").path;
@@ -658,11 +667,11 @@ async fn cancelling_a_waiting_run_and_deleting_runs_tidy_up_safely() {
         assert_eq!(b.status(id), RunStatus::Failed);
         let path = b.worktree(id).path;
         assert!(Path::new(&path).is_dir());
-        release_deleted(&b.db, Some(id));
+        release_deleted(&b.db, Leaving::Run(id));
         assert_eq!(Path::new(&path).exists(), stays, "{id}");
     }
     let kept = b.worktree("run-fail-b").path;
-    release_deleted(&b.db, None);
+    release_deleted(&b.db, Leaving::Finished);
     assert!(Path::new(&kept).is_dir());
 }
 
