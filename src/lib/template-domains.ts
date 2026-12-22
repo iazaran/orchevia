@@ -58,7 +58,8 @@ export const TEMPLATE_DOMAINS: readonly DomainInfo[] = [
   {
     id: 'start',
     label: 'Getting started',
-    blurb: 'A first run with a command and an approval, and a skill that asks you first.',
+    blurb:
+      'Samples that only read, a first run with an approval, and a skill that asks first.',
     categories: ['getting-started'],
   },
 ];

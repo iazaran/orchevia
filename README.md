@@ -111,13 +111,18 @@ over the old one. Your workflows and history are kept.
 
 ## Your first workflow
 
-1. Install Orchevia. In the welcome screen, choose **Try a sample without AI**,
-   then **Create and open it**. On Home, the same sample is **Try First Workflow**.
-2. Choose **Run → Start run**. In **Runs**, open **Print a message** to see its output.
-   Choose **Approve & continue** to finish the run.
-3. To try your own AI, open **Settings → General → Run setup again**. On
-   **Your AI**, search for the tool you use, follow its install and sign-in
-   steps and choose **Check again**. Review the helpers under **Your setup**.
+1. Install and open Orchevia. The first screen offers one ready sample and says
+   what will run, with which tool and in which folder. Nothing runs before you
+   choose its button.
+   - Signed in to Claude Code or Codex: it explains a folder you choose and its
+     three next steps. The step can only read files and uses your own plan.
+   - Without AI: it shows what changed in a Git project, or checks this computer.
+2. Read the result there. Choose **Change this workflow** to edit the sample, or
+   **Describe your own work** to draft a new one.
+3. The setup questions are optional. Open them from **Get set up** on Home or
+   **Settings → General → Run setup again**. On **Your AI**, search for the tool
+   you use, follow its install and sign-in steps and choose **Check again**.
+   Review the helpers under **Your setup**.
 4. Choose **Notes to a Follow-up Email** at the top of **Templates**. Review
    the Writer and choose **Create workflow**. Choose **Run**, paste a few notes
    and start the run. Read the draft and checklist in **Runs**. Nothing is sent
@@ -220,7 +225,7 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 36 templates for code, content, research, media
+**Start from a template.** Search 39 templates for code, content, research, media
 and data. Choose a helper and check the apps each step needs. If nothing
 matches, **Draft from this search** opens your words in the workflow editor.
 

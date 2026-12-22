@@ -1034,7 +1034,13 @@ export function TemplatesView(): React.JSX.Element {
               {optionalRepository && (
                 <details
                   className="preview-details field"
-                  open={useTarget.template.workflow.defaults?.repoDir ? true : undefined}
+                  // This one explains the folder: show where to choose it.
+                  open={
+                    useTarget.template.workflow.defaults?.repoDir ||
+                    useTarget.template.id === 'explain-project'
+                      ? true
+                      : undefined
+                  }
                 >
                   <summary>
                     Project folder ·{' '}

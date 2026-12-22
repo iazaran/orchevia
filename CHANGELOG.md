@@ -6,6 +6,23 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- See a first result as soon as you open Orchevia for the first time. One button
+  runs a ready sample that only reads: with a signed-in Claude Code or Codex it
+  explains the folder you choose and its three next steps; without AI it shows
+  what changed in a Git project, or checks your computer. The screen says what
+  will run, with which tool and on whose plan before you click, and shows the
+  result when it ends.
+- Three templates under **Getting started**: **Explain a Project**, **What Changed
+  in a Project** and **Check This Computer**.
+
+### Changed
+
+- The setup questions no longer come first. Answer them when you want, from the
+  first screen, **Get set up** on Home or **Settings → General → Run setup
+  again**. If you already went through setup, nothing changes for you.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

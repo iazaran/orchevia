@@ -12,6 +12,11 @@ export function isDesktop(): boolean {
   );
 }
 
+/** Whether a folder or file can be picked here; the browser preview cannot. */
+export function canBrowse(): boolean {
+  return isDesktop() || pairedBrowser() !== null;
+}
+
 /**
  * Browse… for a folder or a file with the system picker (Tauri dialog
  * plugin). Files are never filtered by type: agents read far more than text.
@@ -23,6 +28,8 @@ export function BrowseButton({
   onPicked,
   disabled = false,
   label,
+  text = 'Browse…',
+  className = 'btn',
 }: {
   pick: 'folder' | 'file';
   /** The current value; the picker opens there when it is a full path. */
@@ -31,6 +38,9 @@ export function BrowseButton({
   disabled?: boolean;
   /** Accessible name, e.g. "Browse for Document to translate". */
   label?: string;
+  /** Shown text, when picking does more than fill in a field. */
+  text?: string;
+  className?: string;
 }): React.JSX.Element | null {
   const [busy, setBusy] = useState(false);
   const browser = pairedBrowser();
@@ -81,7 +91,7 @@ export function BrowseButton({
     <>
       <button
         type="button"
-        className="btn"
+        className={className}
         style={{ whiteSpace: 'nowrap' }}
         disabled={busy || disabled}
         onClick={browse}
@@ -92,7 +102,7 @@ export function BrowseButton({
         }
         {...(label === undefined ? {} : { 'aria-label': label })}
       >
-        {busy ? '…' : 'Browse…'}
+        {busy ? '…' : text}
       </button>
       {browser && (folders || error) && (
         <Modal

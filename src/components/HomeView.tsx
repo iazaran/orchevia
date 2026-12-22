@@ -465,11 +465,12 @@ function usePersonalProfile(): PersonalProfile | null | undefined {
  * tell it.
  */
 function ForYou({
+  profile,
   onDraft,
 }: {
+  profile: PersonalProfile | null | undefined;
   onDraft: (goal: string) => void;
 }): React.JSX.Element | null {
-  const profile = usePersonalProfile();
   const workflows = useAppStore((s) => s.workflows);
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
   const setView = useAppStore((s) => s.setView);
@@ -605,6 +606,10 @@ export function HomeView(): React.JSX.Element {
   const setTemplateDomain = useAppStore((s) => s.setTemplateDomain);
   const setTemplateQuery = useAppStore((s) => s.setTemplateQuery);
   const setPendingIntent = useAppStore((s) => s.setPendingIntent);
+  const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const firstResultOpen = useAppStore((s) => s.firstResultOpen);
+  const setFirstResultOpen = useAppStore((s) => s.setFirstResultOpen);
+  const personal = usePersonalProfile();
   const goalInput = useRef<HTMLTextAreaElement>(null);
   const [goal, setGoal] = useState('');
   const [now, setNow] = useState(() => Date.now());
@@ -694,7 +699,16 @@ export function HomeView(): React.JSX.Element {
       (a, b) => priority(b.id) - priority(a.id) || b.updatedAt.localeCompare(a.updatedAt),
     )
     .slice(0, 6);
-  const steps = [
+  // Setup saves its answers even when it is skipped, so nothing saved means
+  // the person started with a sample and has not opened setup yet.
+  const neverSetUp = personal === null;
+  const steps: {
+    done: boolean;
+    label: string;
+    hint: string;
+    actionLabel?: string;
+    action: () => void;
+  }[] = [
     {
       done: profiles.length > 0,
       label: 'Connect an AI agent',
@@ -706,13 +720,23 @@ export function HomeView(): React.JSX.Element {
     {
       done: runs.length > 0,
       label: 'Run your first workflow',
-      hint: 'Try a local command and an approval without signing in.',
-      actionLabel: 'Try First Workflow',
-      action: () => {
-        setTemplateQuery('First Workflow');
-        setTemplateDomain('start');
-        setView('templates');
-      },
+      ...(neverSetUp
+        ? {
+            hint: 'Run a ready sample that only reads, with or without AI.',
+            actionLabel: 'Run a sample',
+            action: () => {
+              setFirstResultOpen(true);
+            },
+          }
+        : {
+            hint: 'Try a local command and an approval without signing in.',
+            actionLabel: 'Try First Workflow',
+            action: () => {
+              setTemplateQuery('First Workflow');
+              setTemplateDomain('start');
+              setView('templates');
+            },
+          }),
     },
     {
       done: schedules.length + watchers.length > 0,
@@ -1098,8 +1122,9 @@ export function HomeView(): React.JSX.Element {
 
         {mayEdit() && (
           <>
-            <WhatsNew />
-            <ForYou onDraft={draft} />
+            {/* Read after the first screen closes, which marks it as seen. */}
+            {!firstResultOpen && <WhatsNew />}
+            <ForYou profile={personal} onDraft={draft} />
           </>
         )}
 
@@ -1139,6 +1164,23 @@ export function HomeView(): React.JSX.Element {
                 </li>
               ))}
             </ol>
+            {neverSetUp && (
+              <div className="home-setup-more">
+                <span className="field-hint">
+                  Optional: say what you work on and choose permissions, notifications and
+                  apps.
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setWizardOpen(true);
+                  }}
+                >
+                  Answer setup questions
+                </button>
+              </div>
+            )}
           </section>
         )}
 

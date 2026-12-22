@@ -166,7 +166,10 @@ interface AppState {
    */
   pendingIntent: WorkflowIntent | null;
   setPendingIntent: (intent: WorkflowIntent | null) => void;
-  /** Whether the setup wizard is open (first start, Home, Settings, Search). */
+  /** Whether the first screen with a ready sample is open (first start, Home). */
+  firstResultOpen: boolean;
+  setFirstResultOpen: (open: boolean) => void;
+  /** Whether the setup wizard is open (first screen, Home, Settings, Search). */
   wizardOpen: boolean;
   setWizardOpen: (open: boolean) => void;
   /** Whether the keyboard shortcuts sheet is open (?, Search, Settings). */
@@ -403,6 +406,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       return;
     }
     set({ pendingIntent });
+  },
+  firstResultOpen: false,
+  setFirstResultOpen: (firstResultOpen) => {
+    set({ firstResultOpen: firstResultOpen && mayEdit() });
   },
   wizardOpen: false,
   setWizardOpen: (wizardOpen) => {

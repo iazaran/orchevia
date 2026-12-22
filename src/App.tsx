@@ -4,6 +4,7 @@ import { ViewErrorBoundary } from './components/ErrorBoundary';
 import { Notice, NoticeHost } from './components/Notice';
 import { AgentsView } from './components/AgentsView';
 import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
+import { FirstResult } from './components/FirstResult';
 import { InboxView } from './components/InboxView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { useTheme } from './components/ThemeToggle';
@@ -25,6 +26,7 @@ import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, viewAllowed, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
 import { errorMessage } from './lib/errors';
+import { onboardingCompleted } from './lib/onboarding';
 import { readLocal, writeLocal } from './lib/storage';
 import { getBackend, mayEdit, pairedBrowser } from './lib/backend';
 import { AccessNote } from './components/EditOnly';
@@ -60,6 +62,7 @@ export function App(): React.JSX.Element {
   const runsCurrent = useAppStore((s) => s.runsCurrent);
   const runningCount = runsCurrent ? running.length : 0;
   const { theme, setTheme } = useTheme();
+  const firstResultOpen = useAppStore((s) => s.firstResultOpen);
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -236,10 +239,10 @@ export function App(): React.JSX.Element {
     let alive = true;
     const check = async (): Promise<void> => {
       try {
-        const done = await getBackend().getSetting('onboarding.completed');
-        if (alive) useAppStore.getState().setWizardOpen(done !== '1');
+        const done = await onboardingCompleted();
+        if (alive) useAppStore.getState().setFirstResultOpen(!done);
       } catch {
-        if (alive) useAppStore.getState().setWizardOpen(false);
+        if (alive) useAppStore.getState().setFirstResultOpen(false);
       }
     };
     void check();
@@ -449,6 +452,7 @@ export function App(): React.JSX.Element {
         <UpdateBanner />
         <AccessNote />
         <NoticeHost />
+        {firstResultOpen && <FirstResult />}
         {wizardOpen && (
           <OnboardingWizard
             onClose={() => {

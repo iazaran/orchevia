@@ -10,6 +10,7 @@ import {
   type AgentProfile,
 } from './agents';
 import type { Backend } from './backend';
+import { READER_ROLE } from './first-result';
 import { TICKET_TOOLS, type McpServerConfig } from './integrations';
 import {
   commandArgv,
@@ -619,6 +620,16 @@ export type DrafterChoice =
   | { kind: 'profile'; id: string }
   | { kind: 'new'; adapter: Exclude<AdapterKind, 'custom'> };
 
+type DrafterProfile = Pick<AgentProfile, 'id' | 'adapter' | 'role'>;
+
+/**
+ * The helper of the first sample only reads files, on a quick model. It never
+ * drafts, so a CLI that has no other profile gets one made for drafting.
+ */
+function withoutReaders<T extends DrafterProfile>(profiles: readonly T[]): T[] {
+  return profiles.filter((p) => p.role !== READER_ROLE);
+}
+
 export const DRAFTER_STORAGE_KEY = 'orchevia.genDrafter.v1';
 
 export function drafterValue(choice: DrafterChoice): string {
@@ -641,24 +652,24 @@ export function parseDrafter(value: string | null): DrafterChoice | null {
  */
 export function liveDrafter(
   value: string | null,
-  profiles: readonly Pick<AgentProfile, 'id' | 'adapter'>[],
+  profiles: readonly DrafterProfile[],
 ): DrafterChoice | null {
   const choice = parseDrafter(value);
   if (choice === null) return null;
+  const drafters = withoutReaders(profiles);
   const live =
     choice.kind === 'profile'
-      ? profiles.some((p) => p.id === choice.id)
-      : !profiles.some((p) => p.adapter === choice.adapter);
+      ? drafters.some((p) => p.id === choice.id)
+      : !drafters.some((p) => p.adapter === choice.adapter);
   return live ? choice : null;
 }
 
 /** The picker's entries: every profile, then each built-in CLI with none. */
-export function drafterOptions(
-  profiles: readonly Pick<AgentProfile, 'id' | 'adapter'>[],
-): DrafterChoice[] {
+export function drafterOptions(profiles: readonly DrafterProfile[]): DrafterChoice[] {
+  const drafters = withoutReaders(profiles);
   return [
-    ...profiles.map((p): DrafterChoice => ({ kind: 'profile', id: p.id })),
-    ...BUILTIN_ADAPTERS.filter((a) => !profiles.some((p) => p.adapter === a)).map(
+    ...drafters.map((p): DrafterChoice => ({ kind: 'profile', id: p.id })),
+    ...BUILTIN_ADAPTERS.filter((a) => !drafters.some((p) => p.adapter === a)).map(
       (adapter): DrafterChoice => ({ kind: 'new', adapter }),
     ),
   ];
@@ -670,8 +681,8 @@ export function drafterOptions(
  * an installed CLI; then a new profile on the first installed CLI; then any
  * profile; then a new Claude Code profile.
  */
-export function defaultDrafter<T extends Pick<AgentProfile, 'id' | 'adapter' | 'role'>>(
-  profiles: readonly T[],
+export function defaultDrafter<T extends DrafterProfile>(
+  all: readonly T[],
   installed: readonly AdapterKind[],
   mode: 'generate' | 'assist',
   saved: {
@@ -681,6 +692,7 @@ export function defaultDrafter<T extends Pick<AgentProfile, 'id' | 'adapter' | '
   } = {},
   available: (profile: T) => boolean | null = (p) => installed.includes(p.adapter),
 ): DrafterChoice {
+  const profiles = withoutReaders(all);
   if (mode === 'assist' && saved.assistance != null) {
     const choice = liveDrafter(`profile:${saved.assistance}`, profiles);
     if (choice !== null) return choice;

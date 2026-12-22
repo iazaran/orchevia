@@ -2,20 +2,43 @@
 
 Orchevia connects the AI tools you already use into a visible sequence, for code
 and for everyday work: a YouTube script, a trip plan, a weekly briefing, customer
-replies. Setup asks what you do and prepares the rest; you choose when to run and
-where a human decision belongs.
+replies. A ready sample shows you a first result; you choose when to run and where
+a human decision belongs.
 
-## Start without an AI account
+## See a first result
 
-1. Install the desktop app using the [README downloads](../README.md#download).
-   Pick your platform there; every link points to the latest release.
-2. Choose **Try a sample without AI** on Welcome and **Create and open it** on
-   Ready. If you already finished setup, choose **Try First Workflow** on Home,
-   **Use template**, then **Create workflow**.
-3. Choose **Run** and check the workflow name at the top of the form.
+Install the desktop app using the [README downloads](../README.md#download). The
+first screen offers one ready sample. **What will run** names the workflow, the
+tool, the folder and what it may do. Nothing runs before you choose the button.
+
+| What Orchevia finds                              | What the sample does                                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Claude Code or Codex, signed in                  | **Explain a Project**: what the folder you choose is, how it is organized and three next steps         |
+| No AI tool, and you choose a Git project         | **What Changed in a Project**: the branch, files that are not committed yet and the ten latest commits |
+| No AI tool, and no folder or one without commits | **Check This Computer**: the system, the free space and which common tools your workflows can use      |
+
+- Every sample only reads. The AI sample runs one step with a helper named
+  **Claude Code — Reader** or **Codex — Reader**: Claude Code gets only its file
+  reading tools, and Codex runs in its read-only sandbox. This holds even if you
+  later allow full access for all helpers.
+- The AI step uses your own plan, and what it reads goes to your AI provider. The
+  samples without AI send nothing. Choose **No AI** if you prefer those.
+- The result shows on the same screen and in **Runs**. **Change this workflow**
+  opens the sample in the editor: it is an ordinary workflow, also available in
+  **Templates**. **Describe your own work** starts a new one.
+- **Answer setup questions** opens the setup described
+  [below](#add-the-tools-you-need). **Skip** goes to Home. You can do both later from
+  **Get set up** on Home. Until you answer, each AI tool follows its own permission
+  settings, system notifications are off and no app is connected.
+
+## Try a run with an approval
+
+1. In **Templates**, choose **First Workflow**, then **Create workflow**. It needs
+   no AI account.
+2. Choose **Run** and check the workflow name at the top of the form.
    Choose **Start run** to execute the local echo commands. To try the routing
    first, choose **Dry run**.
-4. Orchevia opens **Runs** at the new run. Open **Print a message** to see
+3. Orchevia opens **Runs** at the new run. Open **Print a message** to see
    `Hello from Orchevia`, then choose **Approve & continue**. The run succeeds
    and **Finish the run** shows `Approval received`. Select **Show on canvas** to
    see the graph saved with the run. On a small screen, use the **Minimap**
@@ -133,9 +156,10 @@ confirm that a draft, review or other external action was submitted.
 
 ## Add the tools you need
 
-Setup opens on first launch. Choose **Settings → General → Run setup again**
-or search for **Open setup** in the command palette to return. Select any step at
-the top to jump to it.
+Setup is optional. Open it with **Answer setup questions** on the first screen or
+under **Get set up** on Home, with **Settings → General → Run setup again**, or
+search for **Open setup** in the command palette. Select any step at the top to
+jump to it.
 
 1. **Your work.** Pick what you do (developer, CTO, CPO, YouTuber, travel agent or
    tour leader, coach, a local business and more), what you want help with and

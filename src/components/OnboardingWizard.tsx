@@ -50,7 +50,7 @@ import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
 import { DirPicker } from './DirPicker';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
-import { WHATS_NEW, WHATS_NEW_SETTING } from '../lib/whats-new';
+import { completeOnboarding } from '../lib/onboarding';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
 import { Modal } from './Modal';
@@ -1732,11 +1732,7 @@ export function OnboardingWizard({
         PERSONAL_SETTING,
         serializePersonalProfile({ ...profile, ideas }),
       );
-      const backend = getBackend();
-      // First setup: everything is new, so there is no "What's new" to show.
-      if ((await backend.getSetting('onboarding.completed')) !== '1')
-        await backend.setSetting(WHATS_NEW_SETTING, WHATS_NEW.version);
-      await backend.setSetting('onboarding.completed', '1');
+      await completeOnboarding();
       onClose();
       return true;
     } catch (err) {
