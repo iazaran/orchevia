@@ -109,6 +109,17 @@ describe('undo and redo', () => {
     expect(draft().name).toBe('A');
   });
 
+  it('does not add typing to an earlier change when its first key changed nothing', () => {
+    edit({ name: 'Moved' });
+    focusField();
+    edit({ name: 'Moved' });
+    edit({ name: 'Moved x' });
+    edit({ name: 'Moved xy' });
+    expect(steps()).toBe(2);
+    store().undoWorkflow();
+    expect(draft().name).toBe('Moved');
+  });
+
   it('counts each choice in a list, and typing after an undo is a new step', () => {
     focusField('select');
     edit({ name: 'one' });

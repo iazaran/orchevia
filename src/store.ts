@@ -932,12 +932,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
   updateActiveWorkflow: (workflow) => {
     const before = editableWorkflow(workflow.id);
     if (before === undefined) return;
-    const steps = recordStep(
-      get().undoSteps[workflow.id],
-      before.definition,
-      workflow,
-      continuesTyping(workflow.id),
-    );
+    const earlier = get().undoSteps[workflow.id];
+    const continues = continuesTyping(workflow.id);
+    const steps = recordStep(earlier, before.definition, workflow, continues);
+    // A first key that changed nothing made no step for the next to continue.
+    if (!continues && steps === earlier) typing = null;
     set({ undoSteps: { ...get().undoSteps, [workflow.id]: steps } });
     replaceDraft(workflow);
   },
