@@ -553,7 +553,7 @@ async fn a_timeout_never_claims_that_a_working_run_was_cancelled() {
     assert_eq!(app.runs_to_cancel().unwrap(), ["run-1"]);
 }
 
-/// The package was updated while an app from before 1.2.0 is still open.
+/// The package was updated while an app from before 1.1.0 is still open.
 #[tokio::test]
 async fn commands_leave_the_runs_of_an_older_open_app_alone() {
     let home = Home::new();

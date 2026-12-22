@@ -1,5 +1,5 @@
 // The settings of a step that runs another workflow, once or for each item of
-// a list (v1.3.0).
+// a list (v1.1.0).
 import { useId } from 'react';
 import { MAX_NESTED_ITEMS, nestedSaveProblem } from '../lib/nested';
 import {

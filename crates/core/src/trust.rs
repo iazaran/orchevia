@@ -156,7 +156,7 @@ pub fn workflow_risks_with_profiles(
     risks
 }
 
-/// What the workflows below one can do, apart from reading (v1.3.0).
+/// What the workflows below one can do, apart from reading (v1.1.0).
 pub fn nested_risks(below: &Tree, profiles: &[AgentProfile]) -> BTreeSet<RiskCategory> {
     below
         .values()

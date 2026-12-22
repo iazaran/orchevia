@@ -135,7 +135,7 @@ before it.
 - A failure route that leaves both loops ends them: the steps after the loops
   that it does not lead to are skipped.
 
-## Running another workflow (v1.3.0)
+## Running another workflow (v1.1.0)
 
 A **Run a workflow** step starts another of your workflows as a run of its own, with
 its own steps, folder, approvals and limits. The step waits for it. Its result is the
@@ -176,7 +176,7 @@ continue by themselves.
 in use by a run that works waits for it. If that run is paused, the item fails with a
 message, because the wait could last for days.
 
-With [a worktree for each run](./integrations.md#a-worktree-for-each-run-v130), the
+With [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110), the
 setting of the workflow that runs decides:
 
 | The workflow below                                                         | Where it works                                                                                                                                                                |

@@ -1996,7 +1996,7 @@ export const MCP_PRESETS: McpPreset[] = [
     tools: [{ name: 'search_openai_docs', args: 'query' }],
     source: 'https://developers.openai.com/learn/docs-mcp',
   },
-  // Checked in December 2026 (v1.4.0).
+  // Checked in December 2026 (v1.1.0).
   {
     id: 'hubspot',
     name: 'HubSpot',

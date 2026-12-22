@@ -117,8 +117,8 @@ Good to know:
 
 - If the command is killed (`kill -9`), its run is marked failed when you next use
   Orchevia or `orchevia status`. Steps that were at work may go on for a while.
-- Do not open a version before 1.2.0 while a command works. It does not know about
-  commands and marks their runs failed. Continue a paused run of a command with 1.2.0
+- Do not open a version before 1.1.0 while a command works. It does not know about
+  commands and marks their runs failed. Continue a paused run of a command with 1.1.0
   or later too, and not in an older version that is still open: a command could
   mark that run failed while it works.
 - Cancelling stops the programs of the steps that are at work. A program that an

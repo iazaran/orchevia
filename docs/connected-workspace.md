@@ -92,7 +92,7 @@ itself. Orchevia also puts a note in the Inbox when a browser asks.
 Approve only a browser that you just opened yourself. If you do not know it,
 **Decline** it and check who can sign in to your account, including through your
 email. A request that nobody answers disappears after seven days. Browsers that you
-used before 1.2.0 keep full control until you change it.
+used before 1.1.0 keep full control until you change it.
 If a session is too old to register a new browser, sign out and sign back in.
 
 **Pause new browsers** keeps current ones working and stops new requests. New

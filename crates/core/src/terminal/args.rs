@@ -118,7 +118,7 @@ fn from_the_desktop(args: &[String]) -> usize {
 }
 
 /// A file or an address that a desktop hands over. It opens the app, as before
-/// 1.2.0, and never runs anything.
+/// 1.1.0, and never runs anything.
 fn is_path_or_address(word: &str) -> bool {
     std::path::Path::new(word).is_absolute()
         || word.split_once("://").is_some_and(|(scheme, _)| {

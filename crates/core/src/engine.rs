@@ -250,7 +250,7 @@ enum TaskOutcome {
     Incomplete,
     /// An AI step asked the person questions (v0.5.3). Its visit goes on once
     /// they answer; until then it neither finishes nor runs again. Also a step
-    /// whose own run waits for the person (v1.3.0).
+    /// whose own run waits for the person (v1.1.0).
     Asking,
     /// A step that runs a workflow for each item goes on with the next one.
     NextItem,
@@ -3686,7 +3686,7 @@ enum RunOutcome {
     /// Feedback needs the person before a checkpoint.
     FeedbackPaused(String),
     /// Nothing else can run while AI steps wait for answers (v0.5.3), or
-    /// steps for a run they started that waits for the person (v1.3.0).
+    /// steps for a run they started that waits for the person (v1.1.0).
     /// `seen` is the newest result row the scheduler read: answers recorded
     /// after it are new and keep the run going.
     QuestionsPaused {

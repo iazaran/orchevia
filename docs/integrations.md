@@ -26,7 +26,7 @@ Safety rules enforced by the adapter (not just the UI):
   is inside the repository (as git resolves it) and `~/` is your home folder.
 - Branch names are validated; conflicts block branch creation.
 
-## A worktree for each run (v1.3.0)
+## A worktree for each run (v1.1.0)
 
 Select the canvas background and turn on **Give each run its own Git worktree** below
 the project folder. It is off unless you choose it, or create a workflow from the
@@ -51,7 +51,7 @@ the project folder. It is off unless you choose it, or create a workflow from th
   it. Orchevia never forces a removal and never deletes a branch.
 - A run that a **Run a workflow** step starts has its own worktree when its workflow
   has this setting. Otherwise it works in the worktree of the run above, when both use
-  the same repository. See [Folders](./execution.md#running-another-workflow-v130).
+  the same repository. See [Folders](./execution.md#running-another-workflow-v110).
 - When such a run fails, it keeps its folder as long as you can recover the first run.
   Once the first run succeeds or is cancelled, the folder goes by the same rule as
   others.
@@ -355,7 +355,7 @@ credentials, private code and personal data out of the query.
 The commands, flags, variables and tool names were checked against each project's
 README or registry entry in November 2026, and the setups added in 0.5.2, 0.5.3 and
 0.6.0 in December 2026 (every remote one answered and offered browser sign-in). The 17
-setups added in 1.4.0 were checked against each vendor's documentation in December 2026.
+setups added in 1.1.0 were checked against each vendor's documentation in December 2026.
 Asana, Box and HubSpot ask you to register your own app first; use the redirect URL
 `http://localhost:3334/oauth/callback` there. Port 3334 has to be free while you sign in.
 Kubernetes is read-only only when your configuration file has the line `read_only = true`.

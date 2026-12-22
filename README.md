@@ -40,7 +40,7 @@ Start a workflow before you leave your desk. On your phone, follow each step,
 check the result and approve the next action. You can also open your workspace
 from another computer.
 
-1. Install **Orchevia Desktop 1.2.0** or newer. Open **Settings → General →
+1. Install **Orchevia Desktop 1.1.0** or newer. Open **Settings → General →
    Connected devices**, sign in with Google, scan the QR code with your phone and
    compare the numbers.
 2. Choose what each device may do: **View only**, **Run and approve** or
@@ -174,10 +174,12 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.4.0** drafts workflows from what you already have. A draft knows your apps and
-their tools, your other workflows and your AI helpers, and has chosen the ones that clearly
-fit. While you type a goal, Home shows what you already have for it. There are 17 more app
-setups, five more AI CLIs and the current models.
+**Version 1.1.0** is a big step. Pair a phone with a QR code, get an alert when a run needs
+you, and approve it there. Drafts start from the apps, workflows and AI helpers you already
+have. A workflow can run other workflows, and each ticket can have its own Git worktree.
+Undo, history, backups, monthly budgets and `orchevia run` in a terminal are new too, with
+17 more app setups and five more AI CLIs. Install it once by hand or with apt: versions
+1.0.0 to 1.0.2 could not check for updates.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.

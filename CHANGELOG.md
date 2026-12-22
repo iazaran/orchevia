@@ -6,18 +6,40 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
-## [1.4.0] - 2026-12-22
+## [1.1.0] - 2026-12-22
+
+Install this version once by hand or with apt: versions 1.0.0 to 1.0.2 could not
+check for updates. Later versions are offered in the app again.
 
 ### Added
 
-- Drafting a workflow now starts from what you already have: your apps and their tools, your
-  other workflows, the programs on this computer and the kind of project in your folder. The
-  AI gets names and short descriptions. Keys, addresses and file contents are left out.
+**Start sooner**
+
+- See a first result as soon as you open Orchevia for the first time. One button
+  runs a ready sample that only reads: with a signed-in Claude Code or Codex it
+  explains the folder you choose and its three next steps. Without AI it shows what
+  changed in a Git project, or checks your computer. The screen says what will run,
+  with which tool and on whose plan, before you click.
+- Three templates under **Getting started**: **Explain a Project**, **What Changed
+  in a Project** and **Check This Computer**.
+- An install script for Debian and Ubuntu that you can read before you run it. It adds
+  the signed package repository, so `sudo apt upgrade` updates Orchevia too.
+
+**Drafts that know your setup**
+
+- Drafting a workflow starts from what you already have: your apps and their tools, your
+  other workflows, the programs on this computer and the kind of project in your folder.
+  The AI gets names and short descriptions. Keys, addresses and file contents are left out.
 - When one app, workflow or helper clearly fits a step of a draft, the preview has already
   chosen it and says so. You can still change it.
-- A draft can use your other workflows with the step **Run a workflow**.
 - While you type a goal, Orchevia shows workflows and templates that you already have for
   it, so you may not need a draft at all.
+- The review of a draft lists example routes: the steps a run takes when all goes well,
+  when a step fails, when a review gives no clear PASS or FAIL, and when a loop never
+  ends. No step runs for this.
+
+**AI tools, apps and models**
+
 - 17 more app setups (MCP), 93 in total: HubSpot, Asana, Box, DeepL, n8n, WordPress.com,
   Shopify developer docs, Zotero, Chrome DevTools, Postman, SonarQube, Datadog,
   Elasticsearch, BigQuery, Kubernetes, Terraform Registry and Home Assistant. Setups that
@@ -26,18 +48,131 @@ All notable changes are recorded here, following
   MiMo Code.
 - New model suggestions: Claude Opus 5.6 and Sonnet 5.6, Gemini 3.8 Flash and the current
   Muse models.
+- Orchevia remembers the last **Check setup** of each AI profile, with its time. It says
+  **Check again** when the profile, its CLI or the signed-in account changed since.
+
+**Build workflows**
+
+- Run one workflow from another with the new step **Run a workflow**, once or for each item
+  of a list. Fill in its inputs with the same variables as in other steps, and use its
+  results in later steps. When an item fails, the step stops, or goes on and reports which
+  items failed. Limits, cancelling and dry runs include the runs that a step starts.
+- Give each run its own Git worktree: turn it on below the project folder in a workflow's
+  settings. The run works in a separate folder with the last commit, so your own checkout
+  stays as it is and several tickets can run at once. After the run, Orchevia removes the
+  folder only when Git has all of the work. A failed run keeps it, so you can recover the
+  run. With a list of tickets, each item can have a worktree of its own.
+- Let an AI review decide with a strict condition: **is exactly PASS or FAIL**. Any other
+  reply fails the step instead of picking a branch. New AI drafts use it. Conditions you
+  already have do not change.
+- An approval can show what it is about: its text takes variables, such as
+  `{{input.ticket}}` or the result of an earlier step.
+- Undo and redo changes to a workflow with two toolbar buttons, **Ctrl/⌘ + Z** and
+  **Ctrl/⌘ + Shift + Z** (or **Ctrl + Y**).
+- See earlier versions of a workflow under **History** in the workflow's menu. Look at one
+  next to a list of what differs, then restore it or save it as a copy.
+
+**Run and follow**
+
+- Search every run by workflow name, input value or run ID, filter by status and workflow,
+  and load runs older than the newest 100.
+- A step that runs a workflow lists the runs it started, with their state and a button to
+  open each one. When one of them needs an approval or an answer, the first run waits for
+  it and then goes on by itself.
+- Open **Other changed files** below a run's results to see what else changed in its
+  folders while it worked.
+- See the most AI attempts a run can make before you start it, counting every branch, loop,
+  retry and workflow that a step runs. After three attempts with a reported cost on each
+  model, the form also shows a cost range.
+- A successful run always has a report. When its last step printed nothing useful, the
+  report lists how each step ended. Orchevia builds this list without AI.
+- Set a monthly budget for AI steps under **Usage & costs**. Orchevia tells you at 80 and
+  100 percent, and can hold schedules and watchers with AI steps until the next month.
+
+**Schedules, watchers and alerts**
+
+- Run a weekly schedule on any set of days, in the time zone of a city you choose. When the
+  clocks change, a time that does not exist that day runs at the first valid moment after
+  it, and a time that exists twice runs once.
+- Start a workflow when checks fail on a branch or on your own pull requests, when someone
+  opens an issue, or when files arrive or change in a folder. A folder watcher needs no
+  GitHub sign-in and can look every 30 seconds.
+- Get approvals and failures on your phone (through the ntfy app), in Slack, Discord or
+  Microsoft Teams, by email, or at any other webhook. Your computer sends them itself, and
+  the addresses stay in its credential store.
+- Start Orchevia when you sign in to your computer. With background mode on, it starts
+  without a window and continues your schedules.
+- Keep the computer awake while a workflow runs. Choose **As long as Orchevia is open** for
+  schedules at night, or **Never**. The screen can still turn off.
+
+**Your phone and other browsers**
+
+- Pair a phone by scanning a QR code in **Connected devices**, then compare the numbers on
+  both screens. No code to type.
+- Choose what each phone or browser may do: **View only**, **Run and approve** or **Full
+  control**. Change it at any time. The computer checks every request.
+- Get an alert on a paired phone or browser when a run needs you or fails, also while the
+  page is closed. Your computer encrypts each alert for that browser. No extra app is
+  needed. Try it with **Send a sample approval**.
+- See what each browser changed, ran or approved here in **What browsers did here**. The
+  list stays on this computer for up to 90 days.
+- Share a run report with a link. In **Runs**, choose **Share report link**, see exactly
+  what will be shared and choose 1, 7 or 30 days. Anyone with the link can read the report,
+  without an account. Your computer encrypts it, so Orchevia cannot read it. Delete a link
+  at any time. This needs a connected computer.
+
+**Terminal, teams and backup**
+
+- Run a workflow from the terminal with `orchevia run "Weekly notes"`, and see your
+  workflows and runs with `orchevia list` and `orchevia status`. This also works without
+  a display, and has [exit codes and JSON output](docs/command-line.md) for scripts.
+- Keep a team's workflows [in a project folder](docs/project-workflows.md), for example in
+  Git. **Save to project folder** writes a file that gives small differences. **Open from a
+  project folder** shows what is new or changed, and never replaces your version without
+  asking.
+- Run such a file without importing it: `orchevia run --file <path>`. Orchevia shows what
+  the file does, and asks you to trust it first and again after each change.
+- Save everything to one backup file and restore it, also on another computer. Orchevia
+  checks the file first, keeps a copy of what it replaces and leaves schedules switched
+  off. It also makes a copy before each update.
 
 ### Changed
 
+- A new browser that signs in to your account now waits until you approve it on the
+  computer. Both screens show the same code to compare. Before, a fresh sign-in was enough.
+  Browsers you already use keep their access.
+- The setup questions no longer come first. Answer them when you want, from the first
+  screen, **Get set up** on Home or **Settings → General → Run setup again**. If you already
+  went through setup, nothing changes for you.
 - Drafts are ready sooner. Orchevia remembers the tools of your apps for a day, or for 30
   days when your goal is not about the app, and starts at most four apps for one draft.
 - When a draft has a mistake that Orchevia can describe, it asks the same AI once to correct
   it before you see the preview. A correction that drops a step or an approval is not used.
-- Cursor CLI is now found under its new name `cursor-agent` first.
-- The install command for Grok and OpenCode follows their new addresses, and model lists
-  work with OpenCode 2.
-- On a phone or tablet that you paired, buttons and switches are easier to tap, and cards
-  are only as tall as their text.
+- Orchevia contacts the workspace service far less often with **Full workspace** while
+  nothing changes. Changes and requests from the web still arrive within seconds. A single
+  browser without a live connection may wait up to 15 seconds for its first answer after a
+  quiet period.
+- The workspace opens without waiting for the tool and GitHub sign-in checks. They finish in
+  the background.
+- The **Ticket to Draft PR** template gives each run its own worktree, and asks for an
+  optional setup command such as `npm ci`. Workflows you already made stay as they are.
+- Before you delete a workflow, Orchevia names the other workflows that run it. Before you
+  delete runs, it names the worktree folders that may stay.
+- A schedule or watcher also checks what the workflows below its workflow may do. If one of
+  them changes later and may do more, it stops until you review and save it again.
+- **Your plans** suggests the current plan names: Claude Pro, Max, Ultra, Team and
+  Enterprise, and also ChatGPT Go. The cost guide says how Claude steps are billed when you
+  sign in and when you use an API key.
+- The report of a dry run says that its results are simulated, also when you copy, save or
+  share it. The report of a test command also has what the test runner wrote to stderr.
+- Cursor CLI is found under its new name `cursor-agent` first. The install command for Grok
+  and OpenCode follows their new addresses, and model lists work with OpenCode 2.
+- On a phone, **Runs** shows the list or one run, with the question of an approval next to
+  its buttons. Buttons and switches are easier to tap, and cards are only as tall as their
+  text.
+- An unknown argument, such as `orchevia --verison`, shows a short error instead of opening
+  the app. A workflow file with a step type that this version does not know is refused with
+  a message to update Orchevia.
 
 ### Removed
 
@@ -46,229 +181,38 @@ All notable changes are recorded here, following
 
 ### Fixed
 
+- Check for updates again from the installed app. Versions 1.0.0 to 1.0.2 could not reach
+  GitHub, so they never offered a newer version.
+- Show PDF previews in a run's Files panel. The app's content policy blocked every one of
+  them.
+- Keep answering the web when a page reads something while the desktop syncs. The two could
+  wait for each other. Then the web showed the computer as offline and **Connected devices**
+  stopped responding until Orchevia was restarted.
+- Run a synced workflow from the desktop when the workspace service cannot be reached or
+  access was revoked. A known conflict between versions still has to be resolved first.
+- Offer **Use newer version** and **Keep mine as a copy** when a workflow was also saved
+  somewhere else. Retry save could never succeed there.
+- Codex steps that lose the connection and recover no longer count as failed. A failed Codex
+  turn now follows the step's failure route instead of stopping the run.
+- Keep the question settings of generated workflows. Settings that a draft asks for and
+  Orchevia does not support are listed in the preview.
+- Refine keeps a step's memory and publishing settings, and no longer reports a changed
+  workflow when only the order of its settings differs.
+- Wait for the first look at the installed AI tools before generating a workflow, instead of
+  reporting them as missing.
 - Grok also installs a program with the name `agent`. Orchevia no longer shows Cursor CLI as
   installed because of it, and a Cursor profile that uses the old name `agent` stops with a
   clear message when that name is a link to Grok.
-- A browser with **Run and approve** can no longer use a relative file name to reach a
-  hidden file, or a place outside the folder of the step through a link.
-- On a phone, long inputs no longer push the template cards off the side of the screen.
-
-## [1.3.0] - 2026-12-22
-
-### Added
-
-- See a first result as soon as you open Orchevia for the first time. One button
-  runs a ready sample that only reads: with a signed-in Claude Code or Codex it
-  explains the folder you choose and its three next steps; without AI it shows
-  what changed in a Git project, or checks your computer. The screen says what
-  will run, with which tool and on whose plan before you click, and shows the
-  result when it ends.
-- Three templates under **Getting started**: **Explain a Project**, **What Changed
-  in a Project** and **Check This Computer**.
-- An install script for Debian and Ubuntu that you can read before you run it. It
-  adds the signed package repository and installs Orchevia, so `sudo apt upgrade`
-  updates it with your other packages.
-- Run one workflow from another with the new step **Run a workflow**. Fill in its
-  inputs with the same variables as in other steps, and use its result in later
-  steps.
-- The step can go through a list: a JSON list, or one item for each line, from an
-  input or an earlier step. The workflow then runs once for each item, one after
-  another, and later steps get all results in order. When an item fails, the step
-  stops, or goes on and reports which items failed.
-- In Runs, the step lists the runs it started, with their state and a button to
-  open each one. When one of them needs an approval or an answer, the first run
-  waits for it and then goes on by itself.
-- In a project folder, the step names the file of the other workflow, so your team gets
-  both. `orchevia run --file` runs the files beside it too, and asks you to trust all of
-  them together.
-- An approval can show what it is about: its text now takes variables, such as
-  `{{input.ticket}}` or the result of an earlier step.
-- Limits, cancelling and dry runs include the runs that a step starts. When such a run
-  stops at a limit and you give it more, the runs above it get as much more. Recovering
-  a failed run keeps the items that are already done, and continues the failed item
-  where it stopped.
-- Give each run its own Git worktree: turn it on below the project folder in a
-  workflow's settings. The run then works in a separate folder with the last commit,
-  so your own checkout stays as it is and several tickets can run at once. After the
-  run, Orchevia removes the folder only when Git has all of the work. A failed run
-  keeps it, so you can recover the run.
-- With a list of tickets, each item can have a worktree of its own: turn it on in the
-  workflow that the step runs. If only the first workflow has it on, the runs below work
-  in the same worktree.
-- Before you delete a run or a workflow, or clear finished runs, Orchevia names the
-  worktree folders that may stay, also those of the runs that its steps started.
-- Let an AI review decide with a strict condition: **is exactly PASS or FAIL**. Any
-  other reply fails the step instead of picking a branch. New AI drafts use it for
-  such decisions. Conditions you already have do not change.
-- See the most AI attempts a run can make before you start it, counting every branch,
-  loop, retry, round of questions and workflow that a step runs. If only the run knows
-  how long a list is, the form counts one item and says so. After three attempts with a reported cost on
-  each model, the form also shows a cost range. The **Usage limits** dialog shows the
-  same line while you set a limit.
-- Orchevia remembers the last **Check setup** of each AI profile, with its time. It says
-  **Check again** when the profile, its CLI or the signed-in account changed since.
-- The review of a generated workflow lists example routes: the steps a run takes when all
-  goes well, when a step fails, when a review gives no clear PASS or FAIL, and when a loop
-  never ends. No step runs for this. The review also shows the most AI attempts of a run,
-  and warns when a branch looks for PASS or FAIL in free text. For a step that runs a
-  workflow, it says whether that one publishes or needs you.
-- In **Runs**, a successful run always has a report. When its last step printed nothing,
-  or only a test log, PASS or FAIL, or data, the report lists how each step ended.
-  Orchevia builds this list from the run’s own records, without AI.
-
-### Changed
-
-- The setup questions no longer come first. Answer them when you want, from the
-  first screen, **Get set up** on Home or **Settings → General → Run setup
-  again**. If you already went through setup, nothing changes for you.
-- The README and the first-run guide show the simplest way to install on each system
-  first, and what to do when macOS blocks the first start.
-- Deleting a workflow names the other workflows that run it.
-- A schedule or watcher also checks what the workflows below its workflow may do,
-  and shows it before you save. If one of them changes later and may do more, the
-  schedule or watcher stops until you review and save it again.
-- A workflow file with a step type that this version does not know is refused with
-  a message to update Orchevia.
-- The **Ticket to Draft PR** template now gives each run its own worktree, and asks
-  for an optional setup command such as `npm ci`. Workflows you already made stay as
-  they are.
-- **Your plans** suggests the current plan names: Claude Pro, Max, Ultra, Team and
-  Enterprise, and also ChatGPT Go. Names you saved stay as they are. The cost guide now
-  says how Claude steps are billed when you sign in and when you use an API key.
-- The report of a dry run says that its results are simulated, also when you copy, save
-  or share it. The report of a test command also has what the test runner wrote to
-  stderr, as Jest does.
-
-## [1.2.0] - 2026-12-22
-
-### Added
-
-- Pair a phone by scanning a QR code in **Connected devices**, then compare the
-  numbers on both screens. No code to type.
-- Choose what each phone or browser may do: **View only**, **Run and approve** or
-  **Full control**. Change it at any time. The computer checks every request.
-- Get an alert on a paired phone or browser when a run needs you or fails, also
-  while the page is closed. Your computer encrypts each alert for that browser. No
-  extra app or account is needed. Try it with **Send a sample approval**.
-- See what each browser changed, ran or approved here in **What browsers did
-  here**. The list stays on this computer for up to 90 days.
-- Share a run report with a link. In **Runs**, choose **Share report link**, see
-  exactly what will be shared and choose 1, 7 or 30 days. Anyone with the link can
-  read the report in a browser, without an account. Your computer encrypts it, so
-  Orchevia cannot read it. Delete a link at any time in the same place or in
-  Settings. This needs a connected computer.
-- Run a workflow from the terminal: `orchevia run "Weekly notes" --input
-topic=releases`, with `orchevia list` and `orchevia status`. When Orchevia is
-  open, it does the run and the command shows the progress. Otherwise the command
-  does the run itself, also without a display. It has
-  [exit codes and JSON output](docs/command-line.md) for scripts.
-- Keep a team's workflows [in a project folder](docs/project-workflows.md), for
-  example in Git. **Save to project folder** writes a file that gives small
-  differences. **Open from a project folder** shows what is new or changed, and never
-  replaces your version without asking.
-- Run such a file without importing it: `orchevia run --file <path>`. Orchevia shows
-  what the file does with a code for this version, and asks you to trust it first and
-  again after each change.
-
-### Changed
-
-- A new browser that signs in to your account now waits until you approve it on the
-  computer. Both screens show the same code to compare. Before, a fresh sign-in was
-  enough. Browsers you already use keep their access.
-- On a phone, **Runs** shows the list or one run, with the question of an approval
-  next to its buttons.
-- An unknown argument, such as `orchevia --verison`, shows a short error instead
-  of opening the app.
-
-### Fixed
-
-- The access you chose while pairing is used at once. A check in the background
-  could hide it until you opened the settings again.
-- Disconnecting a computer while the service does not answer is finished later, so
-  that nothing of it stays online.
-
-## [1.1.0] - 2026-12-22
-
-### Added
-
-- Search every run by workflow name, input value or run ID, filter by status and
-  workflow, and load runs older than the newest 100.
-- Open **Other changed files** below a run's results to see what else changed in
-  its folders while it worked. In a Git repository, files that match the last
-  commit and ignored caches stay out.
-- Run a weekly schedule on any set of days.
-- Set the time zone of a schedule by city, such as Brussels or New York. When the
-  clocks change, a time that does not exist that day runs at the first valid
-  moment after it, and a time that exists twice runs once.
-- Start a workflow when checks fail on a branch or on your own pull requests, when
-  someone opens an issue, or when files arrive or change in a folder. A folder
-  watcher needs no GitHub sign-in and can look every 30 seconds.
-- Undo and redo changes to a workflow with two toolbar buttons,
-  **Ctrl/⌘ + Z** and **Ctrl/⌘ + Shift + Z** (or **Ctrl + Y**). Typing in one field
-  and dragging one step count as one change each. Text fields keep their own undo.
-- See earlier versions of a workflow under **History** in the workflow's menu.
-  Look at one next to a list of what differs, then restore it or save it as a
-  copy. Orchevia keeps versions while you edit, before larger changes, before a
-  change from another device, and when a run used one.
-- Start Orchevia when you sign in to your computer. With background mode on, it
-  starts without a window and continues your schedules.
-- Get approvals and failures on your phone (through the ntfy app), in Slack,
-  Discord or Microsoft Teams, by email, or at any other webhook. Your computer
-  sends them itself, and the addresses stay in its credential store.
-- Set a monthly budget for AI steps under **Usage & costs**. Orchevia tells you at
-  80 and 100 percent, and can hold schedules and watchers with AI steps until the
-  next month.
-- Save everything to one backup file and restore it, also on another computer.
-  Orchevia checks the file first, keeps a copy of what it replaces and leaves
-  schedules switched off. It also makes a copy before each update.
-- Keep the computer awake while a workflow runs. Choose **As long as Orchevia is
-  open** for schedules at night, or **Never**. The screen can still turn off.
-
-## [1.0.3] - 2026-12-22
-
-### Fixed
-
-- Check for updates again from the installed app. Versions 1.0.0 to 1.0.2
-  could not reach GitHub, so they never offered a newer version. Install this
-  release by hand or with apt once; later ones are offered in the app.
-- Show PDF previews in a run's Files panel. The app's content policy blocked
-  every one of them.
-- Run a synced workflow from the desktop when the workspace service cannot be
-  reached or access was revoked. A known conflict between versions still has to
-  be resolved first.
-- Contact the workspace service far less often with **Full workspace** while
-  nothing changes. Changes and requests from the web still arrive within
-  seconds. Workflows that allow remote checks or starts keep the usual pace.
-  When the service or the network is down, the desktop retries less often and
-  reuses its connection. A single browser without a live connection may wait up
-  to 15 seconds for its first answer after a quiet period.
-- Keep answering the web when a page reads something while the desktop syncs.
-  The two could wait for each other. Then the web showed the computer as offline
-  and **Connected devices** stopped responding until Orchevia was restarted.
-- End browser access that you withdraw on the web at once, also when the rest of
-  that sync fails.
-- Confirm the latest version before a browser starts a schedule with **Run now**,
-  as for other starts from a browser.
-- Do not reopen the credential store's password prompt after you close it. The
-  desktop works locally and asks again when you choose **Reconnect** or
-  **Sync now**.
-- Say when a wrong clock on this computer or in the browser is the reason that
-  pairing, a secure connection or a request from the browser fails.
+- End browser access that you withdraw on the web at once, also when the rest of that sync
+  fails. Disconnecting a computer while the service does not answer is finished later.
+- Confirm the latest version before a browser starts a schedule with **Run now**, as for
+  other starts from a browser.
+- Do not reopen the credential store's password prompt after you close it. Choose
+  **Reconnect** or **Sync now** to be asked again.
+- Say when a wrong clock on this computer or in the browser is the reason that pairing, a
+  secure connection or a request from the browser fails.
 - Stop asking repeatedly about a new browser that this computer cannot add.
-- Open the workspace without waiting for the tool and GitHub sign-in checks.
-  They finish in the background.
-- Offer **Use newer version** and **Keep mine as a copy** when a workflow was
-  also saved somewhere else. Retry save could never succeed there. This includes
-  a workflow that changed while you edited its JSON.
-- Codex steps that lose the connection and recover no longer count as failed. A
-  failed Codex turn now follows the step's failure route instead of stopping
-  the run.
-- Wait for the first look at the installed AI tools before generating a workflow,
-  instead of reporting them as missing.
-- Keep the question settings of generated workflows. Settings that a draft
-  asks for and Orchevia does not support are listed in the preview.
-- Refine keeps a step's memory and publishing settings, and no longer reports a
-  changed workflow when only the order of its settings differs.
+- On a phone, long inputs no longer push the template cards off the side of the screen.
 
 ## [1.0.2] - 2026-12-21
 
@@ -2317,12 +2261,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.4.0...HEAD
-[1.4.0]: https://github.com/iazaran/orchevia/compare/v1.3.0...v1.4.0
-[1.3.0]: https://github.com/iazaran/orchevia/compare/v1.2.0...v1.3.0
-[1.2.0]: https://github.com/iazaran/orchevia/compare/v1.1.0...v1.2.0
-[1.1.0]: https://github.com/iazaran/orchevia/compare/v1.0.3...v1.1.0
-[1.0.3]: https://github.com/iazaran/orchevia/compare/v1.0.2...v1.0.3
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/iazaran/orchevia/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/iazaran/orchevia/compare/v1.0.0...v1.0.2
 [1.0.0]: https://github.com/iazaran/orchevia/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/iazaran/orchevia/compare/v0.7.6...v0.8.0

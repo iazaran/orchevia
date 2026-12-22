@@ -1,6 +1,6 @@
 # Orchevia desktop 1.0.x
 
-- For 1.0.3, use an installed package, not `pnpm dev`: the browser preview has
+- For 1.1.0, use an installed package, not `pnpm dev`: the browser preview has
   no content policy, which is how the update check broke unnoticed. Open
   Settings → General → Updates, choose Check now and expect an answer.
 - The live socket opens with `?idle=1`. A relay that supports it answers
@@ -24,7 +24,7 @@
 - Preview a PDF from a run in the installed app on Linux and macOS. The policy
   allows embedded documents from `blob:` only. WebKitGTK was checked with this
   policy; the macOS webview was not.
-- For 1.0.3, start with a slow or offline `gh`: the workspace must open at once
+- For 1.1.0, start with a slow or offline `gh`: the workspace must open at once
   and Settings → Tools fill in later. Edit one workflow in two windows or in a
   paired browser: the second save offers both versions, and the copy keeps the
   edits. A Codex step must survive a short network loss.

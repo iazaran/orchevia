@@ -107,7 +107,7 @@ pub(super) struct Roster {
 struct Stored {
     grant: String,
     /// Only for an older version, which would let each new browser do
-    /// everything: always false from 1.2.0 on.
+    /// everything: always false from 1.1.0 on.
     accepting: bool,
     /// Whether new browsers may ask here. Missing in what an older version
     /// saved.
@@ -579,7 +579,7 @@ mod tests {
     fn an_older_version_finds_only_browsers_that_may_do_everything() {
         let member =
             r#"{"answer":"a","confirmation":null,"secret":"s","kind":"Mobile","created":1}"#;
-        // Stored by 1.1.0: everyone in it was allowed to do everything.
+        // Stored by 1.0.x: everyone in it was allowed to do everything.
         let old = format!(r#"{{"grant":"epoch","accepting":true,"members":{{"a":{member}}}}}"#);
         let mut roster = Roster::decode(&old).unwrap();
         assert_eq!(roster.level("a"), Some(Level::Full));

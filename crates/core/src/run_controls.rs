@@ -87,7 +87,7 @@ pub struct RunExecution {
     /// waiting, and its Files still look in the right place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
-    /// The run's own Git worktree (v1.3.0), when the workflow asks for one.
+    /// The run's own Git worktree (v1.1.0), when the workflow asks for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::worktree::RunWorktree>,
     /// The memory this run continues, as it read when the run started.
@@ -97,7 +97,7 @@ pub struct RunExecution {
     /// Answering resumes the run; approving cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub questions_pause: Option<QuestionsPause>,
-    /// The step of another run that started this one (v1.3.0).
+    /// The step of another run that started this one (v1.1.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nested: Option<crate::nested::Origin>,
     /// Paused because a run this one started waits for the person. It goes on
@@ -105,7 +105,7 @@ pub struct RunExecution {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_pause: Option<crate::nested::ChildPause>,
     /// The file this run was started from, when its workflow is not saved in
-    /// Orchevia (v1.2.0).
+    /// Orchevia (v1.1.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<RunFile>,
 }
