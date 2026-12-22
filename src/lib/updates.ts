@@ -33,7 +33,7 @@ export interface DesktopInfo {
   platform: string;
   arch: string;
   /** `apt` (.deb kept up to date by the apt repository), `deb`, `appimage`,
-   * `app` (macOS) or `unknown`. */
+   * `app` (macOS), `setup` (the Windows installer) or `unknown`. */
   installKind: string;
   /** This copy can download a signed update and replace itself (AppImage and
    * macOS builds that carry the update key). */
@@ -209,7 +209,9 @@ export function assetFor(
         ? `Orchevia-linux-${desktop.arch}.deb`
         : desktop.platform === 'linux' && desktop.installKind === 'appimage'
           ? `Orchevia-linux-${desktop.arch}.AppImage`
-          : undefined;
+          : desktop.platform === 'windows'
+            ? `Orchevia-windows-${desktop.arch}-setup.exe`
+            : undefined;
   return name === undefined ? undefined : release.assets.find((a) => a.name === name);
 }
 
@@ -244,6 +246,9 @@ export function installSteps(desktop: DesktopInfo | null, assetName?: string): s
     case 'app':
       // Each download is quarantined again, and the build is not notarized.
       return `Quit Orchevia, open ${file} and drag Orchevia into Applications, replacing the old copy. If macOS blocks the first launch, close the warning and choose Open Anyway in System Settings → Privacy & Security (System Preferences → Security & Privacy on macOS 12 and earlier).`;
+    case 'setup':
+      // The installer has no certificate, so SmartScreen asks each time.
+      return `Quit Orchevia, then open ${file} and follow it. If Windows shows “Windows protected your PC”, choose More info, then Run anyway.`;
     default:
       return 'Download the installer for your system from the release page and install it over the current version.';
   }

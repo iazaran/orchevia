@@ -5,7 +5,8 @@ import {
   ADAPTER_LABELS,
   ADAPTERS,
   ADAPTER_KINDS,
-  AGENT_INSTALL,
+  agentInstall,
+  presetInstall,
   AGENT_SETUP_GUIDE,
   AGENT_SIGN_IN,
   CUSTOM_CLI_PRESETS,
@@ -81,6 +82,7 @@ import {
   useSetupChecks,
   type SetupCheckState,
 } from './SetupCheck';
+import { useOnWindows } from './useOnWindows';
 
 /** The observed field of each role a preference can set (Rust `preference_key`). */
 const ROLE_PREFERENCE_FIELDS: Partial<Record<string, string>> = {
@@ -431,6 +433,7 @@ export function AgentsView(): React.JSX.Element {
     }
   };
 
+  const onWindows = useOnWindows();
   const catalog = new Map<string, CatalogAgent>();
   for (const id of BUILTIN_ADAPTERS) {
     const tool = toolsById.get(id);
@@ -439,7 +442,7 @@ export function AgentsView(): React.JSX.Element {
       label: ADAPTER_LABELS[id],
       executable: ADAPTERS[id].executable,
       notes: ADAPTERS[id].notes,
-      install: AGENT_INSTALL[id],
+      install: agentInstall(id, onWindows),
       signIn: AGENT_SIGN_IN[id],
       profiles: [],
       create: () => emptyForm(id, profiles, tools),
@@ -454,7 +457,7 @@ export function AgentsView(): React.JSX.Element {
       label: preset.name,
       executable: presetExecutable(preset, tools),
       notes: preset.notes,
-      install: preset.install,
+      install: presetInstall(preset, onWindows),
       profiles: [],
       create: () => withUniqueName(profileFromPreset(preset, tools), profiles),
       ...(tool === undefined ? {} : { tool }),

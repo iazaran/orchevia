@@ -5,6 +5,7 @@ import { isFullPath } from '../lib/paths';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { useDraftText } from './DraftText';
+import { examplePath } from '../lib/system';
 
 export function isDesktop(): boolean {
   return (
@@ -231,7 +232,7 @@ export function DirPicker({
         <input
           id={id}
           className="input"
-          placeholder={placeholder ?? '/path/to/repo'}
+          placeholder={placeholder ?? examplePath('repo')}
           value={shown}
           onChange={(e) => {
             setDraft(e.target.value);

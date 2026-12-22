@@ -32,8 +32,12 @@ import {
   permissionLevels,
   readPermissionDefault,
   withAppDefault,
+  agentInstall,
+  BUILTIN_ADAPTERS,
   CUSTOM_CLI_PRESETS,
+  installIsCommand,
   presetExecutable,
+  presetInstall,
   presetToolId,
   profileFromPreset,
   profileOptionLabel,
@@ -422,6 +426,22 @@ describe('more AI CLIs', () => {
     }
     // Ollama needs no account and keeps the model in its own arguments.
     expect(CUSTOM_CLI_PRESETS.find((p) => p.id === 'ollama')?.extraArgs[0]).toBe('run');
+  });
+
+  it('shows no command for a Unix shell on Windows', () => {
+    const windows = [
+      ...BUILTIN_ADAPTERS.map((id) => agentInstall(id, true)),
+      ...CUSTOM_CLI_PRESETS.map((preset) => presetInstall(preset, true)),
+    ];
+    for (const install of windows) {
+      expect(install).not.toMatch(/curl|bash|\| sh/);
+      expect(install.trim()).not.toBe('');
+    }
+    expect(installIsCommand(agentInstall('claude', true))).toBe(true);
+    expect(installIsCommand(agentInstall('opencode', true))).toBe(false);
+    expect(agentInstall('codex', true)).toBe(agentInstall('codex', false));
+    for (const preset of CUSTOM_CLI_PRESETS)
+      expect(presetInstall(preset, false)).toBe(preset.install);
   });
 
   it('runs a preset under the name it was found by', () => {

@@ -45,6 +45,7 @@ import {
   templateDomain,
   templateNeeds,
 } from '../lib/template-domains';
+import { examplePath } from '../lib/system';
 
 const STARTER_TEMPLATE = 'first-workflow';
 
@@ -815,7 +816,7 @@ export function TemplatesView(): React.JSX.Element {
                     id="tpl-repo"
                     label="Repository folder (required)"
                     value={useTarget.repoDir}
-                    placeholder="/path/to/your/project"
+                    placeholder={examplePath('project')}
                     onChange={(repoDir) => {
                       setUseTarget({ ...useTarget, repoDir });
                     }}

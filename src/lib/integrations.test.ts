@@ -120,6 +120,8 @@ describe('MCP presets', () => {
     if (slack === undefined) throw new Error('fixture');
     expect(mcpEnvSnippet(slack)).toContain('# Set one of these:');
     expect(mcpEnvSnippet(slack)).toContain('export SLACK_MCP_XOXB_TOKEN="…"');
+    expect(mcpEnvSnippet(slack, true)).toContain('\nsetx SLACK_MCP_XOXB_TOKEN "…"');
+    expect(mcpEnvSnippet(slack, true)).not.toMatch(/export|profile/);
     const fetch = MCP_PRESETS.find((p) => p.id === 'fetch');
     if (fetch === undefined) throw new Error('fixture');
     expect(mcpEnvSnippet(fetch)).toBe('');

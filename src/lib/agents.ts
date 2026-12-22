@@ -117,6 +117,29 @@ export const AGENT_INSTALL: Record<Exclude<AdapterKind, 'custom'>, string> = {
   opencode: 'npm install -g opencode-ai',
 };
 
+/** The same on Windows, where the vendor documents another way (Dec 2026). */
+const WINDOWS_INSTALL: Partial<typeof AGENT_INSTALL> = {
+  claude: 'irm https://claude.ai/install.ps1 | iex',
+  muse: 'irm https://dev.meta.ai/install.ps1 | iex',
+  antigravity: 'irm https://antigravity.google/cli/install.ps1 | iex',
+  opencode:
+    'Download the program for Windows from opencode.ai/docs and add its folder to your PATH.',
+};
+
+export function agentInstall(
+  adapter: Exclude<AdapterKind, 'custom'>,
+  windows: boolean,
+): string {
+  return (windows ? WINDOWS_INSTALL[adapter] : undefined) ?? AGENT_INSTALL[adapter];
+}
+
+/** A command for another shell is no help on Windows, and vendors differ. */
+export function presetInstall(preset: CustomCliPreset, windows: boolean): string {
+  return windows && /^curl /.test(preset.install)
+    ? `Follow the Windows instructions on the site of ${preset.name}.`
+    : preset.install;
+}
+
 /**
  * More AI CLIs that run through the Custom CLI contract (extra arguments,
  * then the prompt as the last argument). Each one prefills a Custom profile
@@ -154,7 +177,7 @@ export function profilePreset(profile: AgentProfile): CustomCliPreset | undefine
 }
 
 export function installIsCommand(install: string): boolean {
-  return /^(?:npm|curl|python|uv) /.test(install);
+  return /^(?:npm|curl|python|uv|irm) /.test(install);
 }
 export const CLI_PRESET_TOOL_PREFIX = 'cli-';
 

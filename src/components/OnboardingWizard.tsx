@@ -3,7 +3,8 @@ import { ProfilePlan } from './ProfilePlan';
 import { getBackend } from '../lib/backend';
 import {
   ADAPTERS,
-  AGENT_INSTALL,
+  agentInstall,
+  presetInstall,
   AGENT_SETUP_GUIDE,
   AGENT_SIGN_IN,
   profileInstalled,
@@ -61,6 +62,7 @@ import { CopyButton } from './CopyButton';
 import { McpEditor, McpServerCard, WorkspaceSection } from './EnvironmentView';
 import { Icon } from './Icon';
 import { Switch } from './Switch';
+import { examplePath, windowOnWindows } from '../lib/system';
 
 const STEPS = [
   'Welcome',
@@ -100,10 +102,16 @@ const IS_MAC = /mac/i.test(navigator.platform);
 /** How to open a terminal on this computer, for people who never have. */
 const OPEN_TERMINAL = IS_MAC
   ? 'Open Terminal: press ⌘ Space, type Terminal, press Return.'
-  : 'Open a terminal: press Ctrl+Alt+T, or open Terminal from your apps.';
+  : windowOnWindows()
+    ? 'Open PowerShell: press the Windows key, type PowerShell, press Enter.'
+    : 'Open a terminal: press Ctrl+Alt+T, or open Terminal from your apps.';
 
 /** How to install the GitHub CLI on this computer's system. */
-const GH_INSTALL_COMMAND = IS_MAC ? 'brew install gh' : 'sudo apt install gh';
+const GH_INSTALL_COMMAND = IS_MAC
+  ? 'brew install gh'
+  : windowOnWindows()
+    ? 'winget install --id GitHub.cli --source winget'
+    : 'sudo apt install gh';
 
 function unique<T>(items: readonly T[]): T[] {
   return [...new Set(items)];
@@ -124,14 +132,14 @@ function subscriptionCli(sub: AiSubscription): {
     return {
       name: ADAPTERS[sub.adapter].name,
       toolId: sub.adapter,
-      install: AGENT_INSTALL[sub.adapter],
+      install: agentInstall(sub.adapter, windowOnWindows()),
       signIn: AGENT_SIGN_IN[sub.adapter],
     };
   const preset = CUSTOM_CLI_PRESETS.find((p) => p.id === sub.preset);
   return {
     name: preset?.name ?? sub.label,
     toolId: preset === undefined ? '' : presetToolId(preset),
-    install: preset?.install ?? '',
+    install: preset === undefined ? '' : presetInstall(preset, windowOnWindows()),
     signIn: preset?.setup ?? '',
   };
 }
@@ -524,7 +532,8 @@ function AiStep({
                   {command && <li>{OPEN_TERMINAL}</li>}
                   {command ? (
                     <li>
-                      Review this command, then paste it and press Return.
+                      Review this command, then paste it and press{' '}
+                      {IS_MAC ? 'Return' : 'Enter'}.
                       <div className="wizard-command">
                         <code>{cli.install}</code>
                         <CopyButton
@@ -534,8 +543,8 @@ function AiStep({
                       </div>
                       {needsNode && (
                         <span className="field-hint">
-                          Needs Node.js: if the terminal says “npm: command not found”,
-                          install the LTS version from nodejs.org first.
+                          Needs Node.js: if the terminal does not find npm, install the
+                          LTS version from nodejs.org first.
                         </span>
                       )}
                     </li>
@@ -983,7 +992,7 @@ function SetupStep({
                 id="setup-repo-dir"
                 label="Project folder for the code workflows (optional)"
                 value={repoDir}
-                placeholder="/path/to/your/project"
+                placeholder={examplePath('project')}
                 onChange={onRepoDir}
               />
               <p className="field-hint">

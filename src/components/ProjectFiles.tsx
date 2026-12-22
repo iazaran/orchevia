@@ -19,6 +19,7 @@ import { JsonView } from './JsonEditor';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { decodeAsNew, takeFromProject, type Imported } from './importWorkflow';
+import { examplePath } from '../lib/system';
 
 const STATES: Record<ProjectFileState, { label: string; tag: string }> = {
   new: { label: 'New', tag: 'tag-blue' },
@@ -235,7 +236,7 @@ export function OpenFromProject({
           id="project-folder"
           label="Project folder"
           value={path}
-          placeholder="/path/to/project"
+          placeholder={examplePath('project')}
           onChange={(next) => {
             setPath(next.trim());
             setFolder(null);
@@ -454,7 +455,7 @@ export function SaveToProject({
           id="project-save-folder"
           label="Project folder"
           value={link?.folder ?? ''}
-          placeholder="/path/to/project"
+          placeholder={examplePath('project')}
           onChange={(folder) => {
             change({ folder: folder.trim() });
           }}

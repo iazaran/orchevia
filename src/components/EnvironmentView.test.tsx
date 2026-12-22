@@ -285,7 +285,9 @@ it('chooses where folderless steps run and lists media tools apart', async () =>
   const media = screen.getByRole('heading', { name: 'Media and documents' });
   expect(media).toBeInTheDocument();
   expect(
-    screen.getByText('sudo apt install ffmpeg · brew install ffmpeg'),
+    screen.getByText(
+      'sudo apt install ffmpeg · brew install ffmpeg · winget install ffmpeg',
+    ),
   ).toBeInTheDocument();
   const workspace = screen.getByRole('region', { name: 'Workspace' });
   const field = within(workspace).getByLabelText(/Workspace folder/);

@@ -49,6 +49,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { workspaceFolder } from '../lib/outputs';
 import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
+import { examplePath } from '../lib/system';
 
 /** Kinds of step that can publish (the rest only route or wait). */
 const WORKING_KINDS = new Set([
@@ -1251,7 +1252,7 @@ export function NodeInspector(): React.JSX.Element | null {
             id="wf-default-repo"
             label="Project or repository folder"
             value={workflow.defaults?.repoDir ?? ''}
-            placeholder="/path/to/project (optional)"
+            placeholder={`${examplePath('project')} (optional)`}
             onChange={(v) => {
               updateActiveWorkflow(
                 setWorkflowDefaults(workflow, v, workflow.defaults?.branch ?? ''),

@@ -44,6 +44,8 @@ import {
   validateWorkspaceRoot,
   WORKSPACE_ROOT_SETTING,
 } from '../lib/outputs';
+import { examplePath } from '../lib/system';
+import { useOnWindows } from './useOnWindows';
 
 function isMediaTool(id: string): boolean {
   return MEDIA_TOOLS.some((tool) => tool.id === id);
@@ -134,7 +136,7 @@ export function WorkspaceSection({
           id={idPrefix === 'env' ? 'workspace-root' : `${idPrefix}-workspace-root`}
           label="Workspace folder (blank = Documents/Orchevia in your home folder)"
           value={value}
-          placeholder={workspaceRoot ?? '/path/to/folder'}
+          placeholder={workspaceRoot ?? examplePath('folder')}
           onChange={setDraft}
           onPicked={save}
         />
@@ -1066,7 +1068,7 @@ function McpPresetPicker({
 }
 
 function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
-  const snippet = mcpEnvSnippet(preset);
+  const snippet = mcpEnvSnippet(preset, useOnWindows());
   const names = [...preset.env, ...(preset.envOptional ?? [])];
   return (
     <div className="mcp-guide">

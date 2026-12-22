@@ -256,7 +256,7 @@ export const MCP_PRESETS: McpPreset[] = [
     readOnly: false,
     needs: 'uv and pandoc; TeX Live (xelatex) for PDF',
     steps: [
-      'Install pandoc (apt install pandoc, brew install pandoc).',
+      'Install pandoc (apt install pandoc, brew install pandoc, winget install --id JohnMacFarlane.Pandoc).',
       'For PDF output also install TeX Live with xelatex.',
     ],
     tools: [
@@ -2117,15 +2117,20 @@ export function mcpSetupUpdate(server: McpServerConfig): McpSetupUpdate | null {
   };
 }
 
-/** `export NAME="…"` lines for a preset's variables, for the user's shell profile. */
-export function mcpEnvSnippet(preset: McpPreset): string {
+/** `export NAME="…"` lines for a preset's variables, for the user's shell
+ * profile. On Windows the `setx` command keeps them. */
+export function mcpEnvSnippet(preset: McpPreset, windows = false): string {
   const names = [...preset.env, ...(preset.envOptional ?? [])];
   if (names.length === 0) return '';
+  const set = (name: string): string =>
+    windows ? `setx ${name} "…"` : `export ${name}="…"`;
   return [
-    `# ${preset.name}: add to ~/.profile, ~/.zshenv or ~/.bashrc, then restart Orchevia.`,
+    windows
+      ? `# ${preset.name}: run in PowerShell, then restart Orchevia.`
+      : `# ${preset.name}: add to ~/.profile, ~/.zshenv or ~/.bashrc, then restart Orchevia.`,
     ...(preset.envAnyOf === true ? ['# Set one of these:'] : []),
-    ...preset.env.map((name) => `export ${name}="…"`),
-    ...(preset.envOptional ?? []).map((name) => `# export ${name}="…"  (optional)`),
+    ...preset.env.map(set),
+    ...(preset.envOptional ?? []).map((name) => `# ${set(name)}  (optional)`),
   ].join('\n');
 }
 

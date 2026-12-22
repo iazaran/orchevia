@@ -22,6 +22,7 @@ import { errorMessage } from '../lib/errors';
 import { MarkdownText } from './Markdown';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { Switch } from './Switch';
+import { examplePath } from '../lib/system';
 
 export function MemoryView(): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
@@ -690,7 +691,7 @@ export function MemoryView(): React.JSX.Element {
               id="playbook-repo"
               label="Playbook repository"
               value={repoDir}
-              placeholder="/path/to/repository"
+              placeholder={examplePath('repository')}
               onChange={(dir) => {
                 changeRepo(dir);
               }}
