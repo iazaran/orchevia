@@ -6,22 +6,6 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
-## [1.2.0] - 2026-12-22
-
-### Added
-
-- A preview for Windows 11 on computers with an Intel or AMD processor. It installs for
-  you only, without an administrator. Runs, schedules, watchers and `orchevia` in a
-  terminal are tested on GitHub's Windows computers. Notifications, the tray icon and
-  connected devices are there too, but nobody has tried them on a real computer yet.
-  Steps that use `bash`, `sh` or Git need Git for Windows, and Orchevia says so when it is
-  missing. The installer is not signed, so Windows may show a warning. Read
-  [how to install it, what differs and what was not tested](docs/windows.md) first.
-- Install commands and most example paths fit the computer that runs your workflows, also
-  when you use it from a browser on another system.
-- When a release has no installer for Windows, Orchevia says so there instead of offering
-  the update.
-
 ## [1.1.0] - 2026-12-22
 
 Install this version once by hand or with apt: versions 1.0.0 to 1.0.2 could not
@@ -151,6 +135,20 @@ check for updates. Later versions are offered in the app again.
 - Save everything to one backup file and restore it, also on another computer. Orchevia
   checks the file first, keeps a copy of what it replaces and leaves schedules switched
   off. It also makes a copy before each update.
+
+**Windows preview**
+
+- A preview for Windows 11 on computers with an Intel or AMD processor. It installs for
+  you only, without an administrator. Runs, schedules, watchers and `orchevia` in a
+  terminal are tested on GitHub's Windows computers. Notifications, the tray icon and
+  connected devices are there too, but nobody has tried them on a real computer yet.
+  Steps that use `bash`, `sh` or Git need Git for Windows, and Orchevia says so when it is
+  missing. The installer is not signed, so Windows may show a warning. Read
+  [how to install it, what differs and what was not tested](docs/windows.md) first.
+- Install commands and most example paths fit the computer that runs your workflows, also
+  when you use it from a browser on another system.
+- When a release has no installer for Windows, Orchevia says so there instead of offering
+  the update.
 
 ### Changed
 
@@ -2277,8 +2275,7 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.2.0...HEAD
-[1.2.0]: https://github.com/iazaran/orchevia/compare/v1.1.0...v1.2.0
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.1.0...HEAD
 [1.1.0]: https://github.com/iazaran/orchevia/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/iazaran/orchevia/compare/v1.0.0...v1.0.2
 [1.0.0]: https://github.com/iazaran/orchevia/compare/v0.8.0...v1.0.0

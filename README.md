@@ -177,9 +177,13 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.2.0** adds a preview for Windows 11. Install commands and example paths now fit
-the computer that runs your workflows, also when you use it from a browser on another
-system.
+**Version 1.1.0** is a big step. Pair a phone with a QR code, get an alert when a run needs
+you, and approve it there. Drafts start from the apps, workflows and AI helpers you already
+have. A workflow can run other workflows, and each ticket can have its own Git worktree.
+Undo, history, backups, monthly budgets and `orchevia run` in a terminal are new too, with
+17 more app setups and five more AI CLIs. There is also a first
+[preview for Windows 11](./docs/windows.md). Install it once by hand or with apt: versions
+1.0.0 to 1.0.2 could not check for updates.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.

@@ -2068,11 +2068,14 @@ mod tests {
             .set_modified(SystemTime::now() - Duration::from_secs(86_400))
             .unwrap();
         let since = SystemTime::now() - Duration::from_secs(60);
-        assert!(changed_within(
-            &std::fs::metadata(file).unwrap(),
-            since,
-            None
-        ));
+        let copy = std::fs::metadata(file).unwrap();
+        assert!(changed_within(&copy, since, None));
+        // Made after the run ended, so it replaced what the run left.
+        #[cfg(windows)]
+        {
+            let hours = |count: u64| SystemTime::now() - Duration::from_secs(count * 3600);
+            assert!(!changed_within(&copy, hours(48), Some(hours(1))));
+        }
     }
 
     #[test]
