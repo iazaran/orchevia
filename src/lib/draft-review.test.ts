@@ -5,6 +5,7 @@ import type { ConditionClause } from './conditions';
 import { createEmptyWorkflow, type Workflow, type WorkflowNode } from './workflow';
 import { reviewAssignments, type GenerationPreview } from './generation';
 import { reviewDraft } from './draft-review';
+import type { ExampleRoute } from './example-routes';
 import { codexTool, claudeTool } from '../test/cli-models';
 
 const codex = createDefaultProfile('codex'),
@@ -185,6 +186,90 @@ it('walks example routes: a failed step, an unclear verdict and a loop', () => {
   const loose = review(draft);
   expect(loose.risks.join(' ')).toContain('decision looks for PASS in free text');
   expect(loose.routes.map((r) => r.kind)).toEqual(['works', 'fails', 'repeats']);
+});
+it('lets a condition in an example route read what the example did', () => {
+  const draft = fixture();
+  const gate = step('gate', 'condition');
+  draft.workflow.nodes.push(gate);
+  draft.workflow.edges = draft.workflow.edges.filter((e) => e.source !== 'draft');
+  draft.workflow.edges.push(
+    edge('draft', 'end', 'success'),
+    edge('draft', 'gate', 'failure'),
+    edge('gate', 'publish', 'true'),
+    edge('gate', 'end', 'false'),
+  );
+  const failed = (...clauses: ConditionClause[]): ExampleRoute => {
+    gate.config.condition = { logic: 'and', clauses };
+    return review(draft).routes.find((r) => r.kind === 'fails')!;
+  };
+  for (const clause of [
+    { left: 'node.draft.status', op: 'equals', right: 'failed' },
+    { left: 'node.draft.exitCode', op: 'notEquals', right: '0' },
+  ] as const) {
+    const route = failed(clause);
+    expect(route.steps.map((s) => s.label)).toEqual([
+      'setup',
+      'draft',
+      'gate',
+      'publish',
+      'end',
+    ]);
+    expect(route.published).toEqual(['publish']);
+  }
+  const quiet = failed({ left: 'node.draft.status', op: 'equals', right: 'succeeded' });
+  expect(quiet.reachesEnd).toBe(true);
+  expect([...quiet.published, ...quiet.mayPublish]).toEqual([]);
+
+  // Only a real run knows what a step says, so the example stops there.
+  const says = { left: 'node.draft.output', op: 'contains', right: 'x' } as const;
+  const open = failed(says);
+  expect(open.outcome).toContain('depends on “gate”');
+  expect(open.reachesEnd).toBe(false);
+  expect(open.published).toEqual([]);
+  expect(open.mayPublish).toEqual(['publish']);
+  // Which code a failed step ends with is not known either, only that it is not 0.
+  const code = failed({ left: 'node.draft.exitCode', op: 'equals', right: '2' });
+  expect([code.reachesEnd, code.mayPublish]).toEqual([false, ['publish']]);
+  // Unless another part of the condition settles it.
+  const settled = failed(says, { left: 'node.setup.status', op: 'equals', right: 'no' });
+  expect(settled.reachesEnd).toBe(true);
+  // That alone is no reason to call the draft broken.
+  draft.workflow.edges.push({ ...edge('draft', 'gate'), id: 'draft-worked' });
+  draft.workflow.edges = draft.workflow.edges.filter(
+    (e) => !(e.source === 'draft' && e.target === 'end'),
+  );
+  failed(says);
+  expect(review(draft).routes[0]?.outcome).toContain('depends on “gate”');
+  expect(review(draft).risks.join(' ')).not.toContain('reach End');
+});
+it('repeats a loop for a step that keeps failing', () => {
+  const draft = fixture();
+  const check = step('check', 'command', { executable: 'make', maxVisits: 2 });
+  const passed = step('passed', 'condition', {
+    maxVisits: 2,
+    condition: {
+      logic: 'and',
+      clauses: [{ left: 'node.check.status', op: 'equals', right: 'succeeded' }],
+    },
+  });
+  const fix = step('fix', 'command', { executable: 'make', maxVisits: 2 });
+  draft.workflow.nodes = [step('start', 'start'), check, passed, fix, step('end', 'end')];
+  draft.workflow.edges = [
+    edge('start', 'check'),
+    edge('check', 'passed', 'success'),
+    { ...edge('check', 'passed', 'failure'), id: 'check-failed' },
+    edge('passed', 'end', 'true'),
+    edge('passed', 'fix', 'false'),
+    edge('fix', 'check'),
+  ];
+  const { routes } = review(draft);
+  expect(
+    routes.map((r) => [r.steps.map((s) => `${s.label}${String(s.times)}`), r.outcome]),
+  ).toEqual([
+    [['check1', 'passed1', 'end1'], 'The run reaches End.'],
+    [['check2', 'passed2', 'fix2'], 'The run stops at its visit limit.'],
+    [['check2', 'passed2', 'fix2'], 'The run stops at its visit limit.'],
+  ]);
 });
 it('skips example routes for a draft that cannot run or is very large', () => {
   const draft = fixture();

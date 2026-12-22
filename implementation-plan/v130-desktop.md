@@ -24,6 +24,9 @@ What changed, and what to check by hand on a real computer.
 - Example routes: generate a workflow with a review and a loop. The review must list
   **Example routes** for the normal run, a failed step, an unclear verdict and the loop,
   and the same steps must follow in a dry run. No CLI may start while the review is open.
+  Add a condition that publishes only when a step failed: the route of that failed step
+  must show the publication. A condition on the text of a reply must end the route there
+  and name what it may still publish.
 - Step outcomes: run a workflow whose last command prints nothing. The report must be a
   table with each step and how it ended, readable at 390 px. End another run with a test
   command: the table must show the test counts, and **Open full report** the whole log.
