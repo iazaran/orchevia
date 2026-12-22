@@ -254,6 +254,15 @@ Existing profiles display their current names; deleted profiles retain their IDs
 and history without a saved identity stays unknown. This replaces the usage panel
 on Agents, which now focuses on configuring profiles.
 
+**Monthly budget** (v1.1.0) adds up the dollars that the CLIs reported for AI steps of
+this calendar month (UTC). Providers with a monthly plan or free use in **Your plans**
+do not count, because their steps have no price of their own. Orchevia adds an Inbox
+entry, and sends your alerts, at 80 and at 100 percent, once each month. With
+**Hold schedules and watchers** on, automations with AI steps skip their starts from
+100 percent until the next month or a higher budget. Runs that have started continue,
+and you can still start workflows yourself. Steps without a reported amount are counted
+and shown, so a budget is a guide and not a billing limit.
+
 **Estimated cost** follows **Your plans**. In **Settings → AI agents**,
 choose **Plan & usage** on an agent's card, or open **Usage & costs → Your plans**.
 Choose a monthly plan with the fee and optional name, pay per use, free/local,

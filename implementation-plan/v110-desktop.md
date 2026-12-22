@@ -42,3 +42,7 @@
   workflow with an approval and expect one message in each. Break one address and
   expect the reason next to it, while the others still arrive. Restart and check
   that a real event still arrives without entering the address again.
+- Monthly budget: set one slightly above this month's reported cost, run a Claude
+  step and expect one Inbox entry at 80 percent and one at 100. With the hold on, a
+  schedule with an AI step shows why it was skipped, a schedule without one still
+  runs, and Run now still works. Raise the budget: the next slot runs again.

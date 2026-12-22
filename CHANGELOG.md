@@ -25,6 +25,9 @@ All notable changes are recorded here, following
 - Get approvals and failures on your phone (through the ntfy app), in Slack,
   Discord or Microsoft Teams, by email, or at any other webhook. Your computer
   sends them itself, and the addresses stay in its credential store.
+- Set a monthly budget for AI steps under **Usage & costs**. Orchevia tells you at
+  80 and 100 percent, and can hold schedules and watchers with AI steps until the
+  next month.
 - Save everything to one backup file and restore it, also on another computer.
   Orchevia checks the file first, keeps a copy of what it replaces and leaves
   schedules switched off. It also makes a copy before each update.

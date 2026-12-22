@@ -324,6 +324,7 @@ fn main() {
             commands::submit_step_feedback,
             commands::list_run_feedback,
             commands::usage_summary,
+            commands::budget_status,
             commands::run_stamps,
             commands::adapter_capabilities,
             commands::approve_run,

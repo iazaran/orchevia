@@ -128,6 +128,7 @@ pub(super) async fn dispatch(
             arg!("text"),
         )?),
         "list_run_feedback" => encode(commands::list_run_feedback(state, arg!("runId"))?),
+        "budget_status" => encode(commands::budget_status(state)?),
         "usage_summary" => encode(commands::usage_summary(state, arg!("filter"))?),
         "run_stamps" => encode(commands::run_stamps(state, arg!("since"))?),
         "adapter_capabilities" => encode(commands::adapter_capabilities(state)?),

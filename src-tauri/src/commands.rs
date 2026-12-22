@@ -1310,6 +1310,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::abilities::ABILITIES_SETTING,
     "usage.plans",
     "usage.planShare",
+    orchevia_core::budget::SETTING,
     orchevia_core::workspace::WORKSPACE_ROOT_SETTING,
     orchevia_core::work_signals::PERSONAL_SETTING,
     // The release whose What's new card on Home was closed.
@@ -1392,7 +1393,20 @@ pub fn set_setting(state: State<AppState>, key: String, value: String) -> Result
     if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
         orchevia_core::awake::configure(orchevia_core::awake::KeepAwake::parse(&value)?);
     }
+    if key == orchevia_core::budget::SETTING {
+        orchevia_core::budget::forget_told(&state.db);
+        // Schedules may start again.
+        state.scheduler_wake.notify_one();
+    }
     Ok(())
+}
+
+/// The monthly budget for AI steps and what this month has cost so far.
+#[tauri::command]
+pub fn budget_status(
+    state: State<AppState>,
+) -> Result<orchevia_core::budget::BudgetStatus, String> {
+    orchevia_core::budget::status(&state.db, chrono::Utc::now()).map_err(|e| e.to_string())
 }
 
 /// Start Orchevia when the person signs in to this computer, or stop doing so.

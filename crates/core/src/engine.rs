@@ -1362,6 +1362,9 @@ impl Engine {
             break result;
         };
         drop(awake);
+        if !simulated {
+            crate::budget::check(&self.db, chrono::Utc::now());
+        }
         match result {
             Ok(RunOutcome::Finished(status)) => {
                 if !simulated {

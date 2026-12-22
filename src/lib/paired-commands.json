@@ -26,6 +26,7 @@
   "submit_step_feedback": "live",
   "list_run_feedback": "read",
   "usage_summary": "read",
+  "budget_status": "read",
   "run_stamps": "read",
   "adapter_capabilities": "read",
   "cancel_run": "live",

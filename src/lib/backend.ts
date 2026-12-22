@@ -268,6 +268,12 @@ import {
   MAX_ATTEMPTS_LIMIT,
 } from './workflow';
 import type { UsageFilter, UsageProviderDay, UsageSummary } from './usage';
+import {
+  BUDGET_SETTING,
+  countsForBudget,
+  parseBudget,
+  type BudgetStatus,
+} from './budget';
 import type { RunStamp } from './dashboard';
 import {
   MAX_PERSONAL_BYTES,
@@ -280,6 +286,7 @@ import {
 import { WHATS_NEW_SETTING } from './whats-new';
 import {
   emptyUsageSummary,
+  parsePlans,
   recordedPlanProvider,
   emptyUsageCoverage,
   measuredUsage,
@@ -362,6 +369,8 @@ export interface Backend {
     extension?: number,
   ): Promise<void>;
   usageSummary(filter?: UsageFilter): Promise<UsageSummary>;
+  /** The monthly budget and what this month has cost so far. */
+  budgetStatus(): Promise<BudgetStatus>;
   /**
    * Status and times of every run started at or after `since` (RFC 3339),
    * newest first: Home's figures count the whole window, never the capped
@@ -746,6 +755,9 @@ class TauriBackend implements Backend {
   }
   answerQuestions(runId: string, resultId: number, answers: Answer[]): Promise<void> {
     return this.invoke('answer_step_questions', { runId, resultId, answers });
+  }
+  budgetStatus(): Promise<BudgetStatus> {
+    return this.invoke('budget_status');
   }
   usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
     return this.invoke('usage_summary', { filter: filter ?? null });
@@ -3191,7 +3203,28 @@ class MockBackend implements Backend {
       }));
   }
 
-  async usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
+  async budgetStatus(): Promise<BudgetStatus> {
+    const month = new Date().toISOString().slice(0, 7);
+    const { providerDays } = await this.summarizeUsage({
+      from: `${month}-01T00:00:00Z`,
+    });
+    const plans = parsePlans(await this.getSetting('usage.plans'));
+    const budget = parseBudget((await this.getSetting(BUDGET_SETTING)) ?? '');
+    const status: BudgetStatus = { month, spentUsd: 0, unknownAttempts: 0 };
+    if (budget !== null) status.budget = budget;
+    for (const day of providerDays) {
+      if (!countsForBudget(plans, day.planProvider)) continue;
+      status.spentUsd += day.reportedUsd;
+      status.unknownAttempts += day.agentAttempts - day.reportedUsdAttempts;
+    }
+    return status;
+  }
+
+  usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
+    return this.summarizeUsage(filter);
+  }
+
+  private async summarizeUsage(filter?: UsageFilter): Promise<UsageSummary> {
     const summary = emptyUsageSummary();
     const applied = filter ?? {};
     const boundary = (value: string | undefined, name: string): number | undefined => {
@@ -4517,6 +4550,7 @@ class MockBackend implements Backend {
         PERMISSION_DEFAULT_SETTING,
         ABILITIES_SETTING,
         'usage.plans',
+        BUDGET_SETTING,
         'usage.planShare',
         WORKSPACE_ROOT_SETTING,
         PERSONAL_SETTING,

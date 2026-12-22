@@ -66,7 +66,7 @@ pub enum PauseReason {
 }
 
 /// Events the engine/scheduler can raise.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum NotifyEvent {
     ApprovalNeeded {
         run_id: String,
@@ -93,6 +93,14 @@ pub enum NotifyEvent {
         watcher: String,
         detail: String,
     },
+    /// The monthly budget for AI steps is nearly or fully used.
+    Budget {
+        reached: bool,
+        spent_usd: f64,
+        monthly_usd: f64,
+        /// Schedules and watchers wait now.
+        holds: bool,
+    },
 }
 
 /// Decide whether an event notifies under the user's prefs. Pure and tested.
@@ -104,6 +112,8 @@ pub fn should_notify(prefs: &NotificationPrefs, event: &NotifyEvent) -> bool {
         NotifyEvent::WorkflowSucceeded { .. } => false,
         NotifyEvent::ActionableFindings { .. } => prefs.on_actionable_findings,
         NotifyEvent::FeedbackNeedsAction { .. } => prefs.on_feedback_needs_action,
+        // Setting a budget asks for it.
+        NotifyEvent::Budget { .. } => true,
     }
 }
 
@@ -169,6 +179,28 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
         NotifyEvent::FeedbackNeedsAction { watcher, detail } => (
             "Review feedback".to_string(),
             format!("Watcher '{watcher}': {detail}"),
+            None,
+        ),
+        NotifyEvent::Budget {
+            reached,
+            spent_usd,
+            monthly_usd,
+            holds,
+        } => (
+            if *reached {
+                "Monthly AI budget used up"
+            } else {
+                "Monthly AI budget almost used up"
+            }
+            .to_string(),
+            format!(
+                "AI steps cost USD {spent_usd:.2} of your USD {monthly_usd:.2} budget this month.{}",
+                match (reached, holds) {
+                    (true, true) => " Schedules and watchers with AI steps wait until next month or a higher budget. You can still start workflows yourself.",
+                    (true, false) => " Workflows keep running.",
+                    _ => "",
+                }
+            ),
             None,
         ),
     }
@@ -279,6 +311,7 @@ fn kind_label(event: &NotifyEvent) -> String {
         NotifyEvent::WorkflowSucceeded { .. } => "success".to_string(),
         NotifyEvent::ActionableFindings { .. } => "findings".to_string(),
         NotifyEvent::FeedbackNeedsAction { .. } => "feedback".to_string(),
+        NotifyEvent::Budget { .. } => "budget".to_string(),
     }
 }
 

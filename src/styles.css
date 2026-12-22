@@ -4701,6 +4701,43 @@ details[open] > .gen-summary::after {
 .usage-plan-share .usage-plan-note {
   flex: 1 1 220px;
 }
+.budget-bar {
+  max-width: 420px;
+  height: 8px;
+  margin: 8px 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.budget-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.budget-bar.is-near span {
+  background: var(--warning);
+}
+
+.budget-bar.is-over span {
+  background: var(--danger);
+}
+
+.budget-form {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  margin-top: 12px;
+}
+
+.budget-hold {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.usage-budget:focus,
 .usage-plans:focus,
 .usage-plan-row:focus {
   outline: 2px solid var(--accent);

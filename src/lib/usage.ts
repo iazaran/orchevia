@@ -8,6 +8,7 @@
  * - usage hints the CLI itself printed (tokens/cost/duration patterns).
  */
 
+import { BUDGET_SETTING, parseBudget } from './budget';
 import {
   ADAPTER_KINDS,
   ADAPTER_LABELS,
@@ -459,6 +460,8 @@ export function validateUsageSetting(key: string, value: string): void {
       throw new Error("Orchevia's share must be a percentage from 0 to 100.");
   } else if (key === 'usage.plans') {
     validatePlans(value);
+  } else if (key === BUDGET_SETTING) {
+    parseBudget(value);
   }
 }
 
