@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createDefaultProfile } from './agents';
-import { attemptGroups, costOf, stepAttempts } from './attempts';
-import { createEmptyWorkflow, type NodeConfig } from './workflow';
+import { costOf, countAttempts, stepAttempts } from './attempts';
+import { createEmptyWorkflow, type NodeConfig, type Workflow } from './workflow';
 
 it('counts visits, retries and question rounds of a step', () => {
   expect(stepAttempts({})).toBe(1);
@@ -23,10 +23,83 @@ it('groups AI steps by model and leaves unknown models apart', () => {
   add('b', { agentProfileId: 'c2' });
   add('d', { agentProfileId: 'x' });
   add('e', { agentProfileId: 'gone' });
-  expect(attemptGroups(workflow, [claude, twin, codex])).toEqual([
-    { attempts: 3, model: { adapter: 'claude', name: 'opus' } },
-    { attempts: 2 },
-  ]);
+  expect(countAttempts(workflow, [claude, twin, codex], () => undefined)).toEqual({
+    groups: [
+      {
+        workflowId: workflow.id,
+        attempts: 3,
+        model: { adapter: 'claude', name: 'opus' },
+      },
+      { workflowId: workflow.id, attempts: 2 },
+    ],
+    below: false,
+    openList: false,
+  });
+});
+
+it('counts the AI steps of the workflows a step runs, for each item', () => {
+  const flow = (id: string, nodes: [string, NodeConfig][]): Workflow => ({
+    ...createEmptyWorkflow(id),
+    id,
+    nodes: nodes.map(([type, config], i) => ({
+      id: String(i),
+      type: type as 'agent',
+      position: { x: 0, y: 0 },
+      config,
+    })),
+  });
+  const saved = [
+    flow('deep', [['agent', { maxVisits: 2 }]]),
+    flow('child', [
+      ['agent', {}],
+      ['workflow', { workflowId: 'deep', forEach: '{{input.files}}' }],
+    ]),
+    flow('quiet', [['command', { executable: 'ls' }]]),
+  ];
+  const count = (
+    config: NodeConfig,
+    inputs: Record<string, string> = {},
+  ): { attempts: number; below: boolean; openList: boolean } => {
+    const { groups, ...rest } = countAttempts(
+      flow('top', [
+        ['agent', {}],
+        ['workflow', config],
+      ]),
+      [],
+      (id) => saved.find((w) => w.id === id),
+      inputs,
+    );
+    return { attempts: groups.reduce((sum, g) => sum + g.attempts, 0), ...rest };
+  };
+  const known = { below: true, openList: false };
+  // One run: the child's own step, and one item of a list only it knows.
+  expect(count({ workflowId: 'child' })).toEqual({
+    attempts: 4,
+    below: true,
+    openList: true,
+  });
+  // The step gives the child its list, so its length is known.
+  const files = { files: 'a\nb\nc' };
+  expect(count({ workflowId: 'child', workflowInputs: files })).toEqual({
+    attempts: 1 + 1 + 3 * 2,
+    ...known,
+  });
+  const each = { workflowId: 'deep', forEach: '{{input.tickets}}', maxVisits: 2 };
+  expect(count(each, { tickets: '["A-1","A-2"]' })).toEqual({
+    attempts: 1 + 2 * 2 * 2,
+    ...known,
+  });
+  expect(count(each, { tickets: ' ' })).toMatchObject({ attempts: 5, openList: true });
+  expect(count({ workflowId: 'deep', forEach: '{{node.0.output}}' })).toMatchObject({
+    openList: true,
+  });
+  // Nothing to add: no AI step there, or no such workflow, or itself.
+  for (const workflowId of ['quiet', 'gone', 'top'])
+    expect(count({ workflowId, forEach: '{{node.0.output}}' })).toEqual({
+      attempts: 1,
+      below: false,
+      openList: false,
+    });
 });
 
 it('prices the cheapest and the most expensive attempts within the limit', () => {

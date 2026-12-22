@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests } from '../lib/backend';
 import { emptyUsageSummary, type UsageSummary } from '../lib/usage';
-import { createEmptyWorkflow, type Workflow } from '../lib/workflow';
+import { createEmptyWorkflow, type StoredWorkflow, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AttemptEstimate } from './AttemptEstimate';
 
@@ -27,7 +27,7 @@ const usage = (samples: number[], model = 'opus'): UsageSummary => ({
 });
 
 beforeEach(() => {
-  useAppStore.setState({ profiles: [profile] });
+  useAppStore.setState({ profiles: [profile], workflows: [] });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -79,4 +79,41 @@ it.each([
   });
   expect(await screen.findByText(/A cost range appears after 3/)).toBeInTheDocument();
   expect(screen.queryByText(/USD/)).toBeNull();
+});
+
+it('counts the workflows a step runs, and says when a list has no known length', async () => {
+  const backend = __setMockBackendForTests();
+  const read = vi.spyOn(backend, 'usageSummary').mockResolvedValue(usage([1, 1, 1]));
+  const child = looping();
+  const top = createEmptyWorkflow('Top');
+  top.inputs = [{ name: 'tickets' }];
+  top.nodes.push({
+    id: 'each',
+    type: 'workflow',
+    position: { x: 0, y: 0 },
+    config: { workflowId: child.id, forEach: '{{input.tickets}}' },
+  });
+  useAppStore.setState({
+    workflows: [{ id: child.id, definition: child } as StoredWorkflow],
+  });
+  const { rerender } = render(<AttemptEstimate workflow={top} limit={30} />);
+  expect(
+    screen.getByText('Up to 4 AI attempts with one item in each list'),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/for up to 50 items/)).toBeInTheDocument();
+  expect(screen.getByText(/pauses the run after 30/)).toBeInTheDocument();
+  expect(await screen.findByText(/USD 4\.00/)).toBeInTheDocument();
+  // The costs come from the runs of the workflow that has the AI step.
+  expect(read).toHaveBeenCalledExactlyOnceWith({
+    workflowIds: [child.id],
+    adapters: ['claude'],
+    models: ['opus'],
+  });
+  const inputs = { tickets: 'A-1\nA-2\nA-3' };
+  rerender(<AttemptEstimate workflow={top} inputs={inputs} limit={30} />);
+  expect(screen.getByText('Up to 12 AI attempts')).toBeInTheDocument();
+  expect(screen.getByText(/round of questions and workflow it runs/)).toBeInTheDocument();
+  expect(screen.queryByText(/pauses the run/)).toBeNull();
+  expect(screen.getByText(/USD 12\.00/)).toBeInTheDocument();
+  expect(read).toHaveBeenCalledOnce();
 });

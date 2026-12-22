@@ -226,6 +226,7 @@ export function StartRunDialog({
           <ToolGrantNotice workflow={everyStep} style={{ marginBottom: 12 }} />
           <AttemptEstimate
             workflow={workflow}
+            inputs={inputs}
             limit={
               attempts.trim() !== ''
                 ? Number(attempts)
