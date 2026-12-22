@@ -247,12 +247,11 @@ mod on_windows {
     /// A batch file that belongs to the project may start what is beside it. One
     /// from elsewhere must not pick up a program that a project put there.
     pub(crate) fn trust_own_folder(command: &mut Command, dir: &Path) {
-        let inside = |batch: &Path| {
-            let (batch, dir) = (crate::paths::real(batch), crate::paths::real(dir));
-            matches!((batch, dir), (Ok(batch), Ok(dir)) if batch.starts_with(dir))
-        };
-        let own =
-            is_batch(Path::new(command.get_program())) && inside(Path::new(command.get_program()));
+        let batch = Path::new(command.get_program());
+        let own = is_batch(batch)
+            && crate::paths::real(batch)
+                .and_then(|batch| Ok(batch.starts_with(crate::paths::real(dir)?)))
+                .unwrap_or(false);
         if own && std::env::var_os(ONLY_THE_SEARCH_PATH).is_none() {
             command.env_remove(ONLY_THE_SEARCH_PATH);
         }

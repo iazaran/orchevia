@@ -350,7 +350,7 @@ async fn a_folder_that_links_elsewhere_is_not_used_or_removed() {
     // The last worktree took its empty parent with it.
     assert!(!parent.exists());
     let elsewhere = tempfile::tempdir().unwrap();
-    std::os::unix::fs::symlink(elsewhere.path(), parent).unwrap();
+    crate::process::test_support::symlink(elsewhere.path(), parent).unwrap();
     let error = b
         .engine
         .start_run(&wf, "second", &HashMap::new())
@@ -359,10 +359,15 @@ async fn a_folder_that_links_elsewhere_is_not_used_or_removed() {
     assert!(error.contains("is a link to"), "{error}");
     assert!(elsewhere.path().is_dir());
     // The folder for all worktrees may be on another disk.
-    std::fs::remove_file(parent).unwrap();
+    // On Windows a link to a folder goes like a folder.
+    if cfg!(windows) {
+        std::fs::remove_dir(parent).unwrap();
+    } else {
+        std::fs::remove_file(parent).unwrap();
+    }
     let all = b.workspace.path().join(PARENT);
     std::fs::remove_dir(&all).unwrap();
-    std::os::unix::fs::symlink(elsewhere.path(), &all).unwrap();
+    crate::process::test_support::symlink(elsewhere.path(), &all).unwrap();
     b.run(&wf, "third").await;
     assert_eq!(b.status("third"), RunStatus::Succeeded);
     assert!(b.worktree("third").removed.is_some());

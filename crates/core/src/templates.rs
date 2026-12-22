@@ -4143,7 +4143,7 @@ done
         assert!(text(&report).contains("\nNo commits yet.\n"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn test_git(dir: &std::path::Path, args: &[&str]) -> String {
         let out = std::process::Command::new("git")
             .args(["-c", "user.name=T", "-c", "user.email=t@t"])
