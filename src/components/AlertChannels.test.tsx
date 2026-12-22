@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it, vi } from 'vitest';
-import { __setMockBackendForTests } from '../lib/backend';
+import { expect, it, vi, type MockInstance } from 'vitest';
+import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import type { AlertChannel } from '../lib/alerts';
 import { AlertChannels } from './AlertChannels';
 import { ConfirmHost } from './ConfirmDialog';
@@ -14,10 +14,17 @@ const phone: AlertChannel = {
   target: 'ntfy.sh',
 };
 
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the spies' types say more than a written one
-function open(channels: AlertChannel[]) {
+interface Opened {
+  user: ReturnType<typeof userEvent.setup>;
+  save: MockInstance<Backend['saveAlertChannel']>;
+  test: MockInstance<Backend['testAlertChannel']>;
+  remove: MockInstance<Backend['deleteAlertChannel']>;
+  onMessage: ReturnType<typeof vi.fn>;
+}
+
+function open(channels: AlertChannel[]): Opened {
   const backend = __setMockBackendForTests();
-  const list = vi.spyOn(backend, 'listAlertChannels').mockResolvedValue(channels);
+  vi.spyOn(backend, 'listAlertChannels').mockResolvedValue(channels);
   const save = vi
     .spyOn(backend, 'saveAlertChannel')
     .mockImplementation((channel) =>
@@ -32,7 +39,7 @@ function open(channels: AlertChannel[]) {
       <AlertChannels onMessage={onMessage} />
     </>,
   );
-  return { user: userEvent.setup(), list, save, test, remove, onMessage };
+  return { user: userEvent.setup(), save, test, remove, onMessage };
 }
 
 it('adds a phone with an address nobody guesses and sends a test', async () => {
