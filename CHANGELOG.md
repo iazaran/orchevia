@@ -85,6 +85,9 @@ topic=releases`, with `orchevia list` and `orchevia status`. When Orchevia is
   When the service or the network is down, the desktop retries less often and
   reuses its connection. A single browser without a live connection may wait up
   to 15 seconds for its first answer after a quiet period.
+- Keep answering the web when a page reads something while the desktop syncs.
+  The two could wait for each other. Then the web showed the computer as offline
+  and **Connected devices** stopped responding until Orchevia was restarted.
 - End browser access that you withdraw on the web at once, also when the rest of
   that sync fails.
 - Confirm the latest version before a browser starts a schedule with **Run now**,

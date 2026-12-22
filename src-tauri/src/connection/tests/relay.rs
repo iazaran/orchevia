@@ -1,7 +1,7 @@
 //! A small relay on this computer, for tests of what the desktop sends and
 //! when. It answers the device routes and can open the live socket.
 use super::super::*;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{FutureExt, SinkExt, StreamExt};
 use orchevia_core::db::RunStatus;
 use std::{cell::Cell, collections::BTreeMap, sync::Mutex as Lock};
 use tokio::{
@@ -49,6 +49,8 @@ struct Shared {
     pings: u32,
     /// Stop answering `ping`, like a network that went away.
     silent: bool,
+    /// What this computer sent to browsers over the live connection.
+    answers: Vec<String>,
 }
 #[derive(Clone, Default)]
 pub(in crate::connection) struct Relay(Arc<Lock<Shared>>);
@@ -238,6 +240,9 @@ impl Relay {
                         if answer {
                             socket.send(Message::text("pong")).await.unwrap();
                         }
+                    }
+                    Some(Ok(Message::Text(text))) => {
+                        self.0.lock().unwrap().answers.push(text.to_string());
                     }
                     Some(Ok(_)) => {}
                     _ => return,
@@ -509,7 +514,8 @@ async fn go_live(
     let (local, url) = (connector.clone(), origin().unwrap().to_owned());
     let task = tokio::spawn(async move {
         use_origin(url);
-        paired::live::connect(&local, &wake, ping).await
+        let refuse = || async { Err("Not here.".to_owned()) }.boxed();
+        paired::live::connect(&local, &wake, ping, refuse).await
     });
     let relay = relay.clone();
     until("a live socket", || relay.0.lock().unwrap().socket.is_some()).await;
@@ -613,6 +619,58 @@ async fn the_sync_loop_answers_a_hint_within_seconds_and_then_rests() {
     until("a sync", || synced(&relay) > 0).await;
     syncing.abort();
     assert!(socket.await.unwrap().is_err());
+}
+
+#[tokio::test]
+async fn a_read_that_waits_for_the_session_does_not_stop_the_connection() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let connector = Arc::new(connected(&db).await);
+    let secret = reports::generate().unwrap();
+    let roster = members::Roster::new("grant".into()).with("phone", secret);
+    connector.inner.lock().await.roster = Some(Arc::new(roster));
+    // The read starts, and asks for the session only when the test says so.
+    let (started, mut start) = unbounded_channel();
+    let go = Arc::new(tokio::sync::Notify::new());
+    let (wake, _mail) = tokio::sync::mpsc::channel(1);
+    let (local, url) = (connector.clone(), origin().unwrap().to_owned());
+    let (reader, held) = (connector.clone(), go.clone());
+    let task = tokio::spawn(async move {
+        use_origin(url);
+        let read = move || {
+            let (reader, held, started) = (reader.clone(), held.clone(), started.clone());
+            async move {
+                started.send(()).unwrap();
+                held.notified().await;
+                Ok(json!(reader.inner.lock().await.generation))
+            }
+            .boxed()
+        };
+        paired::live::connect(&local, &wake, Duration::from_secs(60), read).await
+    });
+    let server = relay.clone();
+    until("a live socket", move || {
+        server.0.lock().unwrap().socket.is_some()
+    })
+    .await;
+    until_channel(&connector, Channel::Open).await;
+    let (_, protocols) = relay.0.lock().unwrap().handshakes[0].clone();
+    let nonce = protocols.rsplit('.').next().unwrap().to_owned();
+    relay.say(&paired::live::question(&connector, "phone", &nonce, "read").await);
+    start.recv().await.unwrap();
+
+    // A sync holds the session. First the read waits for it, then the
+    // connection's own check, which runs every second.
+    let session = connector.inner.lock().await;
+    go.notify_one();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    drop(session);
+    let free = tokio::time::timeout(Duration::from_secs(3), connector.inner.lock()).await;
+    assert!(free.is_ok(), "nobody can use the session any more");
+    drop(free);
+    until("the answer", || !relay.0.lock().unwrap().answers.is_empty()).await;
+    assert!(!task.is_finished());
+    task.abort();
 }
 
 #[tokio::test]
