@@ -6,6 +6,14 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- Share a run report with a link. In **Runs**, choose **Share report link**, see
+  exactly what will be shared and choose 1, 7 or 30 days. Anyone with the link can
+  read the report in a browser, without an account. Your computer encrypts it, so
+  Orchevia cannot read it. Delete a link at any time in the same place or in
+  Settings. This needs a connected computer.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

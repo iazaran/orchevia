@@ -121,6 +121,19 @@ their dependencies and working folders must also be trustworthy. Turn
 off the relevant permission on desktop or disconnect a suspect device.
 Removing reports cannot recall previously decrypted copies.
 
+A **report link** is separate from the permissions above. It works for anyone
+who has it, without an account or a paired browser. Each link uses a fresh
+AES-256-GCM key and a random 128-bit id. The id and a version name are
+authenticated. The key exists after `#` in the link, which browsers do not send
+to a server, and in the local database of the computer that made it. Backups
+leave it out. The service stores the encrypted report, the id and the end date,
+and it gives the same answer for an unknown, an expired and a deleted link. It
+can see when a link is opened and from which network. The page that decrypts the
+report comes from the service, so a compromised service could read the reports
+that somebody opens during that time. The page treats the report as hostile text:
+no raw HTML, no images, and every link shows its address. A paired browser with
+Full workspace can create, see and delete links, like the computer itself.
+
 Setup transfers use a fresh local AES-256-GCM key per copy. The account
 and copy ID are authenticated. Keep the recovery key off the service and
 review restored commands before use. Anyone with the encrypted copy and key

@@ -63,6 +63,7 @@ import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
 import { Notice, useNoticeMessage } from './Notice';
 import { RememberRunButton, RunMemoryChip } from './RememberRun';
+import { ShareReportDialog } from './SharedReports';
 import { PermissionDenials } from './PermissionDenials';
 import { permissionDeniedFrom } from '../lib/permissions';
 import { errorMessage } from '../lib/errors';
@@ -1053,6 +1054,7 @@ export function RunsView(): React.JSX.Element {
     </div>
   );
   const [reportOpen, setReportOpen] = useState(false);
+  const [sharing, setSharing] = useState<number | null>(null);
   // The run whose report was just copied.
   const [copiedReportRun, setCopiedReportRun] = useState<string | null>(null);
   const copiedReport = copiedReportRun !== null && copiedReportRun === activeRunId;
@@ -1860,10 +1862,29 @@ export function RunsView(): React.JSX.Element {
                               <button className="btn btn-ghost" onClick={downloadReport}>
                                 Save as .md…
                               </button>
+                              <button
+                                className="btn btn-ghost"
+                                onClick={() => {
+                                  setSharing(report.id);
+                                }}
+                              >
+                                Share report link
+                              </button>
                             </div>
                           )}
                         </div>
                       </section>
+                      {report !== undefined && sharing === report.id && (
+                        <ShareReportDialog
+                          runId={activeRun.id}
+                          resultId={report.id}
+                          title={workflowName}
+                          text={report.stdout}
+                          onClose={() => {
+                            setSharing(null);
+                          }}
+                        />
+                      )}
                       {reportOpen && report !== undefined && (
                         <Modal
                           label="Run report"
