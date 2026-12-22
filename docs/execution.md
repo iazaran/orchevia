@@ -143,7 +143,9 @@ result of that run: what its last step before End said.
 
 **Values.** Each input of the chosen workflow has a field that takes the same variables
 as other steps. An empty field uses the input's default. A result that is not there,
-because its step was skipped, fails the step instead of passing an empty text.
+because its step was skipped, fails the step instead of passing an empty text. When you
+choose another workflow, every value stays. The step names the values that the chosen
+workflow has no input for, so you can copy or remove them.
 
 **A list.** With **Run once for each item of a list** the step reads a list from its
 **List** field: a JSON list, alone or in the last code block of a text, or one item for

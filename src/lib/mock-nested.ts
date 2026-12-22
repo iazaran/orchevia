@@ -11,6 +11,7 @@ import {
   type NestedProgress,
 } from './nested';
 import { finalStepIds, reportResult } from './run-report';
+import { trimLikeRust } from './trim';
 import type { StoredNodeResult, Workflow } from './workflow';
 
 /** Runs one run can start, with the runs that those start (`MAX_RUNS`). */
@@ -54,7 +55,7 @@ export function resultText(
   rows: readonly StoredNodeResult[],
 ): string {
   const succeeded = rows.filter((row) => row.status === 'succeeded');
-  return reportResult(workflow, succeeded)?.stdout.trim() ?? '';
+  return trimLikeRust(reportResult(workflow, succeeded)?.stdout ?? '');
 }
 
 /** The step's result once its items ended, or it stopped at one. */

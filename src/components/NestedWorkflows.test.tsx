@@ -148,16 +148,52 @@ describe('the settings of a step that runs a workflow', () => {
     expect(config()).toEqual({ workflowId: 'leaf' });
   });
 
-  it('keeps matching values on another choice and names the rest', async () => {
+  it('keeps every value on another choice and names those without an input', async () => {
     const user = userEvent.setup();
+    const values = { topic: 'cats', file: '{{item}}' };
     await open(
-      { workflowId: 'gone', workflowInputs: { topic: 'cats', old: 'x' } },
+      // As a draft leaves it: the name of the input was a guess.
+      { workflowInputs: values, forEach: 'a' },
+      line('other', 'Other', [say()]),
       line('leaf', 'Leaf', [say(['{{input.topic}}'])], topic),
     );
     const choice = screen.getByRole('combobox', { name: 'Workflow to run' });
-    expect(choice).toHaveDisplayValue('Not found. Choose another one');
+    // A wrong first choice loses nothing either.
+    await user.selectOptions(choice, 'other');
+    expect(screen.getAllByRole('button', { name: 'Remove this value' })).toHaveLength(2);
     await user.selectOptions(choice, 'leaf');
-    expect(config().workflowInputs).toEqual({ topic: 'cats' });
+    expect(config()).toEqual({
+      workflowId: 'leaf',
+      forEach: 'a',
+      workflowInputs: values,
+    });
+    expect(screen.getByRole('combobox', { name: 'Topic (required)' })).toHaveValue(
+      'cats',
+    );
+    expect(screen.getByText(/has no input “file”/)).toHaveTextContent('{{item}}');
+    const issues = await backend.validateWorkflow(
+      useAppStore.getState().workflows.find((w) => w.id === 'top')!.definition,
+    );
+    expect(issues.map((i) => i.code)).toContain('nested-input-unknown');
+  });
+
+  it('takes any legal input name', async () => {
+    const user = userEvent.setup();
+    const inputs = ['constructor', '__proto__'].map((name) => ({ name, required: true }));
+    await open(
+      { workflowId: 'leaf' },
+      line('leaf', 'Leaf', [say(['{{input.constructor}}'])], { inputs }),
+    );
+    for (const { name } of inputs) {
+      const field = screen.getByRole('combobox', { name: `${name} (required)` });
+      expect(field).toHaveValue('');
+      await user.type(field, 'cats');
+      expect(field).toHaveValue('cats');
+    }
+    expect(Object.entries(config().workflowInputs ?? {})).toEqual([
+      ['constructor', 'cats'],
+      ['__proto__', 'cats'],
+    ]);
   });
 
   it('removes a value for an input that is not there any more', async () => {
@@ -212,9 +248,7 @@ describe('runs a step started', () => {
     const report = screen.getByRole('region', { name: 'Run report' });
     expect(within(report).getByRole('heading', { name: '1. one' })).toBeInTheDocument();
 
-    await user.click(
-      within(list).getByRole('button', { name: 'Open the run of 2. two' }),
-    );
+    await user.click(within(list).getByRole('button', { name: 'Open run for 2. two' }));
     expect(await screen.findByText(/item 2 of 2: two/)).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByRole('region', { name: 'Run details' })).toHaveFocus(),
@@ -228,6 +262,52 @@ describe('runs a step started', () => {
       await screen.findByRole('button', { name: 'Open the run of “Top”' }),
     );
     await waitFor(() => expect(useAppStore.getState().activeRunId).toBe(id));
+  }, 20_000);
+
+  it('says so when a run below is not there any more', async () => {
+    const user = userEvent.setup();
+    const id = await start(line('leaf', 'Leaf', [say()]), { forEach: 'one\ntwo' });
+    await until(id, 'succeeded');
+    await show(id);
+    const list = await screen.findByRole('list', { name: 'Runs of Leaf' });
+    const get = vi.spyOn(backend, 'getRun');
+    get.mockRejectedValue(new Error('The computer is offline.'));
+    await user.click(within(list).getByRole('button', { name: 'Open run for 1. one' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+    // Not proof that it is gone, so it can be tried again.
+    expect(within(list).getAllByRole('button')).toHaveLength(2);
+
+    get.mockResolvedValue(null);
+    await user.click(within(list).getByRole('button', { name: 'Open run for 1. one' }));
+    expect(
+      await within(list).findByText('run not available any more'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/It may have been deleted/)).toBeInTheDocument();
+    expect(within(list).getAllByRole('button')).toHaveLength(1);
+    expect(useAppStore.getState().activeRunId).toBe(id);
+    expect(screen.getByRole('region', { name: 'Run details' })).toHaveFocus();
+  }, 20_000);
+
+  it('shows an old dry run that stored other data under the same name', async () => {
+    await saveAll(line('odd', 'Odd', [say()]));
+    const { runId } = await backend.runWorkflow('odd');
+    await until(runId, 'succeeded');
+    const rows = await backend.getRunResults(runId);
+    const odd = { workflowName: 'Leaf', results: [null] };
+    const fine = { workflowName: 'Leaf', results: [{ status: 'succeeded' }] };
+    for (const nested of [odd, fine]) {
+      vi.spyOn(backend, 'getRunResults').mockResolvedValue(
+        rows.map((row) => ({ ...row, structuredJson: JSON.stringify({ nested }) })),
+      );
+      await act(async () => {
+        await useAppStore.getState().refreshRuns();
+        await useAppStore.getState().selectRun(runId);
+      });
+      const { unmount } = render(<RunsView />);
+      expect(await screen.findByRole('list', { name: 'Steps' })).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'Runs of Leaf' })).toBeNull();
+      unmount();
+    }
   }, 20_000);
 
   it('a waiting run below holds this one and is one click away', async () => {

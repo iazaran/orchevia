@@ -744,31 +744,54 @@ export function RunsView(): React.JSX.Element {
     if (opened !== undefined && document.activeElement === document.body)
       detailsRef.current?.focus({ preventScroll: true });
   }, [opened]);
+  // A run below, or the one that started this one, whose link was followed. The
+  // details keep the keyboard then: the button that was pressed is gone there.
+  const followed = useRef<string | null>(null);
+  // Runs that were not there any more when their link was followed.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const openDetails = async (id: string): Promise<void> => {
+    const from = useAppStore.getState().activeRunId;
     opening.current = id;
     try {
       // An older run from a search is not in the recent list yet.
       if (runs.some((run) => run.id === id)) await selectRun(id);
       else await openRunInRuns(id);
     } catch (err: unknown) {
-      if (mounted.current && useAppStore.getState().activeRunId === id) {
+      const active = (): string | null => useAppStore.getState().activeRunId;
+      if (active() === id) {
+        if (!mounted.current) return;
         setUnavailable(id);
         setActionError(errorMessage(err));
+        return;
       }
+      // It never opened, so the run it was opened from has to say why.
+      const missing = await getBackend()
+        .getRun(id)
+        .then(
+          (run) => run === null,
+          () => false,
+        );
+      if (!mounted.current || active() !== from || opening.current !== id) return;
+      setActionError(
+        missing
+          ? 'That run is not there any more. It may have been deleted.'
+          : errorMessage(err),
+      );
+      if (missing) setGone((ids) => new Set(ids).add(id));
+      if (followed.current === id) detailsRef.current?.focus({ preventScroll: true });
+      followed.current = null;
     } finally {
       if (opening.current === id) opening.current = null;
     }
   };
-  // Following a link between a run and those it started keeps the keyboard in
-  // the details: the button that was pressed is gone there.
-  const followed = useRef(false);
   const openRelated = (id: string): void => {
-    followed.current = true;
+    followed.current = id;
     void openDetails(id);
   };
   useEffect(() => {
-    if (followed.current) detailsRef.current?.focus();
-    followed.current = false;
+    if (followed.current !== null && followed.current === activeRunId)
+      detailsRef.current?.focus();
+    followed.current = null;
   }, [activeRunId]);
   const heldByRun = activeRun === null ? null : heldBy(activeRun);
   const detailsReady =
@@ -2141,7 +2164,7 @@ export function RunsView(): React.JSX.Element {
                     const denied = permissionDeniedFrom(r.structuredJson);
                     const textUsageHints = extractUsageHints(r.stdout, r.stderr);
                     const profile = profileForNode(r.nodeId);
-                    const nested = nestedProgress(r);
+                    const nested = node?.type === 'workflow' ? nestedProgress(r) : null;
                     // The last step (usually the report) opens expanded; the rest
                     // collapse long logs behind a toggle.
                     const isLast = index === results.length - 1;
@@ -2391,6 +2414,7 @@ export function RunsView(): React.JSX.Element {
                             <NestedRuns
                               progress={nested}
                               live={running && !finished}
+                              gone={gone}
                               onOpen={openRelated}
                             />
                           )}

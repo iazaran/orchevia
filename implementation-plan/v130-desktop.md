@@ -36,7 +36,8 @@ What changed, and what to check by hand on a real computer.
 - Run a workflow: make a workflow with one input and a Command step. In a second
   workflow add **Run a workflow**, choose the first one and fill in its input with a
   result of an earlier step. Run it. The step must show one run with **Open run**, and
-  that run must link back.
+  that run must link back. Choose another workflow in the step and then the first one
+  again: the value you filled in must still be there.
 - For each item: turn on the list, give three lines and use `{{item}}` in the value.
   Expect three runs one after another and one readable result for each. Make the second
   item fail: with **Stop** the third never starts, with **Go on** the step succeeds and
@@ -54,6 +55,7 @@ What changed, and what to check by hand on a real computer.
   delete, a folder with uncommitted work is still there and a clean one is gone.
 - AI attempts with a list: open the start form of an outer workflow whose list comes from
   an input. It must count one item and say so, then change with the lines you fill in.
+  A list that comes from the default of an input of the inner workflow counts its lines.
 - Verdict from another workflow: let the inner workflow end with an AI step that replies
   exactly PASS or FAIL and check it in the outer one with **is exactly PASS or FAIL**.
 - Approval below: put a Human Approval in the inner workflow. The outer run must wait
