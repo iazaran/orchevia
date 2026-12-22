@@ -104,8 +104,7 @@ import { WorkflowHistory } from './WorkflowHistory';
 import { isTextField, undoShortcutFor } from '../lib/shortcuts';
 import { formatRelative, formatTime } from '../lib/time';
 import type { WorkflowVersionContent } from '../lib/workflow-history';
-import { examplePath } from '../lib/system';
-import { useOnWindows } from './useOnWindows';
+import { useSystem } from './useSystem';
 
 function explainGenerationError(raw: string): string {
   if (raw.includes('Ticket nodes need a ticketKey')) {
@@ -411,13 +410,13 @@ export function WorkflowsView(): React.JSX.Element {
     drafter.kind === 'new'
       ? tools.some((t) => t.id === drafter.adapter && !t.installed)
       : drafterProfile !== undefined && profileInstalled(drafterProfile, tools) === false;
-  const onWindows = useOnWindows();
+  const system = useSystem();
   const drafterPreset =
     drafterProfile === undefined ? undefined : profilePreset(drafterProfile);
   const install =
     drafterAdapter !== undefined && drafterAdapter !== 'custom'
-      ? agentInstall(drafterAdapter, onWindows)
-      : drafterPreset && presetInstall(drafterPreset, onWindows);
+      ? agentInstall(drafterAdapter, system)
+      : drafterPreset && presetInstall(drafterPreset, system);
   const signIn =
     drafterAdapter !== undefined && drafterAdapter !== 'custom'
       ? AGENT_SIGN_IN[drafterAdapter]
@@ -2390,7 +2389,7 @@ export function WorkflowsView(): React.JSX.Element {
                     id="gen-repo-dir"
                     label="Repository directory"
                     value={genRepoDir}
-                    placeholder={knownFolders[0] ?? examplePath('repo')}
+                    placeholder={knownFolders[0]}
                     onChange={(dir) => {
                       cancelBranchLookup();
                       if (dir.trim() !== genRepoDir.trim()) setGenBranch('');
@@ -2923,7 +2922,7 @@ export function WorkflowsView(): React.JSX.Element {
                 id="samples-commitpr-dir"
                 label="Repository directory"
                 value={commitPrDir}
-                placeholder={knownFolders[0] ?? examplePath('repo')}
+                placeholder={knownFolders[0]}
                 onChange={setCommitPrDir}
               />
               <BranchPicker

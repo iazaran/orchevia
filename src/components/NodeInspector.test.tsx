@@ -585,6 +585,18 @@ it('switches a Command step between a command and a script file without losing a
   });
   expect(config()).toEqual({ scriptFile: 'tools/check.sh', args: ['--fast'] });
   expect(await screen.findByText('bash /repo/tools/check.sh --fast')).toBeInTheDocument();
+  // Windows cannot place a path without its drive, and the engine refuses it.
+  expect(screen.queryByText(/not a full path on Windows/)).toBeNull();
+  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+  fireEvent.change(screen.getByLabelText('Script path'), {
+    target: { value: '/repo/tools/check.sh' },
+  });
+  expect(screen.getByText(/not a full path on Windows/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Script path'), {
+    target: { value: 'tools/check.sh' },
+  });
+  expect(screen.queryByText(/not a full path on Windows/)).toBeNull();
+  platform.mockRestore();
   // Back to a command: the same file still runs, as bash's first argument.
   fireEvent.click(screen.getByRole('radio', { name: 'Command' }));
   expect(config()).toEqual({ executable: 'bash', args: ['tools/check.sh', '--fast'] });

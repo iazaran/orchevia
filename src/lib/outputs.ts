@@ -299,28 +299,41 @@ export const MEDIA_TOOLS = [
     id: 'ffmpeg',
     name: 'FFmpeg',
     use: 'Cut, resize, convert and caption video and audio.',
-    install: 'sudo apt install ffmpeg · brew install ffmpeg · winget install ffmpeg',
+    install: {
+      linux: 'sudo apt install ffmpeg',
+      macos: 'brew install ffmpeg',
+      windows: 'winget install ffmpeg',
+    },
   },
   {
     id: 'imagemagick',
     name: 'ImageMagick',
     use: 'Resize, crop, convert and watermark images.',
-    install:
-      'sudo apt install imagemagick · brew install imagemagick · winget install ImageMagick.Q16-HDRI',
+    install: {
+      linux: 'sudo apt install imagemagick',
+      macos: 'brew install imagemagick',
+      windows: 'winget install ImageMagick.Q16-HDRI',
+    },
   },
   {
     id: 'pandoc',
     name: 'Pandoc',
     use: 'Turn Markdown into Word, PDF, slides or HTML.',
-    install:
-      'sudo apt install pandoc · brew install pandoc · winget install --id JohnMacFarlane.Pandoc',
+    install: {
+      linux: 'sudo apt install pandoc',
+      macos: 'brew install pandoc',
+      windows: 'winget install --id JohnMacFarlane.Pandoc',
+    },
   },
   {
     id: 'python',
     name: 'Python',
     use: 'Lets agents analyze spreadsheets and draw charts.',
-    install:
-      'sudo apt install python3 · brew install python · python.org/downloads for Windows',
+    install: {
+      linux: 'sudo apt install python3',
+      macos: 'brew install python',
+      windows: 'python.org/downloads',
+    },
   },
 ] as const;
 

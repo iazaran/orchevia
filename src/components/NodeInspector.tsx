@@ -28,6 +28,7 @@ import {
   inputPathKind,
   inputValueKind,
   isPublicationStep,
+  scriptPathNeedsDrive,
   toCommandMode,
   toScriptMode,
   type NodeConfig,
@@ -50,6 +51,7 @@ import { workspaceFolder } from '../lib/outputs';
 import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
 import { examplePath } from '../lib/system';
+import { useSystem } from './useSystem';
 
 /** Kinds of step that can publish (the rest only route or wait). */
 const WORKING_KINDS = new Set([
@@ -1101,6 +1103,7 @@ export function NodeInspector(): React.JSX.Element | null {
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const abilities = useAppStore((s) => s.agentAbilities);
   const workspaceRoot = useAppStore((s) => s.workspaceRoot);
+  const system = useSystem();
   // Each preview remembers its workflow and step: no other step shows it.
   const [preview, setPreviewState] = useState<{ key: string; text: string } | null>(null);
   const [agentPreview, setAgentPreviewState] = useState<{
@@ -1252,7 +1255,7 @@ export function NodeInspector(): React.JSX.Element | null {
             id="wf-default-repo"
             label="Project or repository folder"
             value={workflow.defaults?.repoDir ?? ''}
-            placeholder={`${examplePath('project')} (optional)`}
+            placeholder={`${examplePath('project', system)} (optional)`}
             onChange={(v) => {
               updateActiveWorkflow(
                 setWorkflowDefaults(workflow, v, workflow.defaults?.branch ?? ''),
@@ -1737,6 +1740,13 @@ export function NodeInspector(): React.JSX.Element | null {
                 {commandFolder === undefined ? '' : ` (${commandFolder})`}; ~/ is your
                 home folder. The path is used as written: pass values as arguments.
               </span>
+              {system === 'windows' &&
+                scriptPathNeedsDrive(node.config.scriptFile ?? '') && (
+                  <Notice inline>
+                    This is not a full path on Windows. Start it with the drive, such as
+                    C:\work\ci.sh, or write it from the working folder.
+                  </Notice>
+                )}
               <div className="field">
                 <label className="field-label" htmlFor="node-exe">
                   Run with

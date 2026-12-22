@@ -430,18 +430,27 @@ describe('more AI CLIs', () => {
 
   it('shows no command for a Unix shell on Windows', () => {
     const windows = [
-      ...BUILTIN_ADAPTERS.map((id) => agentInstall(id, true)),
-      ...CUSTOM_CLI_PRESETS.map((preset) => presetInstall(preset, true)),
+      ...BUILTIN_ADAPTERS.map((id) => agentInstall(id, 'windows')),
+      ...CUSTOM_CLI_PRESETS.map((preset) => presetInstall(preset, 'windows')),
     ];
     for (const install of windows) {
       expect(install).not.toMatch(/curl|bash|\| sh/);
       expect(install.trim()).not.toBe('');
     }
-    expect(installIsCommand(agentInstall('claude', true))).toBe(true);
-    expect(installIsCommand(agentInstall('opencode', true))).toBe(false);
-    expect(agentInstall('codex', true)).toBe(agentInstall('codex', false));
+    expect(installIsCommand(agentInstall('claude', 'windows'))).toBe(true);
+    expect(installIsCommand(agentInstall('opencode', 'windows'))).toBe(false);
+    expect(agentInstall('codex', 'windows')).toBe(agentInstall('codex', 'linux'));
     for (const preset of CUSTOM_CLI_PRESETS)
-      expect(presetInstall(preset, false)).toBe(preset.install);
+      expect(presetInstall(preset, 'macos')).toBe(preset.install);
+  });
+
+  it('shows no command of one system while the system is not known', () => {
+    for (const id of BUILTIN_ADAPTERS)
+      expect(agentInstall(id, null)).not.toMatch(/curl|bash|irm|iex/);
+    for (const preset of CUSTOM_CLI_PRESETS)
+      expect(presetInstall(preset, null)).not.toMatch(/curl|bash/);
+    expect(installIsCommand(agentInstall('claude', null))).toBe(false);
+    expect(installIsCommand(agentInstall('codex', null))).toBe(true);
   });
 
   it('runs a preset under the name it was found by', () => {

@@ -14,6 +14,7 @@ import {
   type CliModel,
   type Workflow,
 } from './workflow';
+import type { System } from './system';
 import { uniqueName } from './unique-name';
 import { validateToolRules } from './permissions';
 import { isQuestionRow } from './questions';
@@ -126,16 +127,24 @@ const WINDOWS_INSTALL: Partial<typeof AGENT_INSTALL> = {
     'Download the program for Windows from opencode.ai/docs and add its folder to your PATH.',
 };
 
+/** `system` is the one of the computer that runs the workflows, or `null` while
+ * a paired browser does not know it. */
 export function agentInstall(
   adapter: Exclude<AdapterKind, 'custom'>,
-  windows: boolean,
+  system: System | null,
 ): string {
-  return (windows ? WINDOWS_INSTALL[adapter] : undefined) ?? AGENT_INSTALL[adapter];
+  const windows = WINDOWS_INSTALL[adapter];
+  if (windows === undefined) return AGENT_INSTALL[adapter];
+  if (system === null)
+    return `Follow the instructions on the site of ${ADAPTERS[adapter].name}.`;
+  return system === 'windows' ? windows : AGENT_INSTALL[adapter];
 }
 
 /** A command for another shell is no help on Windows, and vendors differ. */
-export function presetInstall(preset: CustomCliPreset, windows: boolean): string {
-  return windows && /^curl /.test(preset.install)
+export function presetInstall(preset: CustomCliPreset, system: System | null): string {
+  if (!/^curl /.test(preset.install)) return preset.install;
+  if (system === null) return `Follow the instructions on the site of ${preset.name}.`;
+  return system === 'windows'
     ? `Follow the Windows instructions on the site of ${preset.name}.`
     : preset.install;
 }

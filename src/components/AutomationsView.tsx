@@ -54,7 +54,6 @@ import type { DesktopInfo } from '../lib/updates';
 import { AlertChannels } from './AlertChannels';
 import { Switch } from './Switch';
 import { Segmented } from './Segmented';
-import { examplePath } from '../lib/system';
 
 function emptySchedule(workflowId: string): Schedule {
   return {
@@ -1718,7 +1717,7 @@ function WatcherEditor({
           label={
             form.kind === 'folderChanged' ? 'Folder to watch' : 'Repository directory'
           }
-          placeholder={examplePath(form.kind === 'folderChanged' ? 'folder' : 'repo')}
+          example={form.kind === 'folderChanged' ? 'folder' : 'repo'}
           value={form.repoDir}
           onChange={(repoDir) => set({ repoDir })}
         />

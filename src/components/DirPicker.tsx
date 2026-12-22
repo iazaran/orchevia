@@ -6,6 +6,7 @@ import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { useDraftText } from './DraftText';
 import { examplePath } from '../lib/system';
+import { useSystem } from './useSystem';
 
 export function isDesktop(): boolean {
   return (
@@ -204,6 +205,7 @@ export function DirPicker({
   label,
   value,
   placeholder,
+  example = 'repo',
   onChange,
   onPicked,
   pick = 'folder',
@@ -212,7 +214,9 @@ export function DirPicker({
   id: string;
   label: string;
   value: string;
-  placeholder?: string;
+  placeholder?: string | undefined;
+  /** The last part of the path shown while there is no `placeholder`. */
+  example?: string;
   onChange: (v: string) => void;
   onPicked?: (path: string) => void;
   /** What the system picker chooses. */
@@ -222,6 +226,7 @@ export function DirPicker({
 }): React.JSX.Element {
   // Callers store the path trimmed; keep a typed space (`My Repo`) visible.
   const [shown, setDraft] = useDraftText(value, (text) => text.trim());
+  const system = useSystem();
 
   return (
     <div className="field">
@@ -232,7 +237,7 @@ export function DirPicker({
         <input
           id={id}
           className="input"
-          placeholder={placeholder ?? examplePath('repo')}
+          placeholder={placeholder ?? examplePath(example, system)}
           value={shown}
           onChange={(e) => {
             setDraft(e.target.value);

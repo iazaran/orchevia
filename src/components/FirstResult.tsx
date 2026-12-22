@@ -20,7 +20,6 @@ import { BrowseButton, canBrowse, DirPicker } from './DirPicker';
 import { MarkdownText } from './Markdown';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
-import { examplePath } from '../lib/system';
 
 const RUN_LABELS: Record<SampleId, string> = {
   'explain-project': 'Explain this project',
@@ -308,7 +307,7 @@ function ChooseSample({
               label={
                 reader === undefined ? 'Git project (optional)' : 'Folder to explain'
               }
-              placeholder={examplePath('project')}
+              example="project"
               value={typed}
               onChange={onFolder}
             />
