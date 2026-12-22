@@ -23,3 +23,12 @@
   a workflow, then open the same folder with 1.0.3 again. Both must work.
 - History in a paired browser: with Full workspace the panel must work the same.
   With only Run inputs and options, no earlier version may be reachable.
+- Start at sign-in: turn on **Start when you sign in**, sign out and in again.
+  With background mode on, no window opens and the tray icon shows. Opening
+  Orchevia from the app menu shows the window. With background mode off, the
+  window opens. Install an update from a copy that started without a window: the
+  window must open after the restart. Turn it off and check that the file is gone.
+- Keep awake: start a run with a long step and list the inhibitors with
+  `gnome-session-inhibit -l`, `systemd-inhibit --list` or `pmset -g assertions`.
+  Orchevia is listed until the run ends or waits for an approval. End Orchevia
+  with `kill -9` and check that the entry disappears.

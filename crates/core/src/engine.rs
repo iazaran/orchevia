@@ -1272,6 +1272,8 @@ impl Engine {
         let scheduled = run_id.starts_with("run-sched-");
         let workflow_name = workflow.name.clone();
         let flag = self.cancel.flag_for(&run_id);
+        // Until this run ends or waits for a person.
+        let awake = crate::awake::running();
         let simulated = self
             .db
             .get_run(&run_id)
@@ -1359,6 +1361,7 @@ impl Engine {
             }
             break result;
         };
+        drop(awake);
         match result {
             Ok(RunOutcome::Finished(status)) => {
                 if !simulated {

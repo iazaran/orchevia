@@ -87,6 +87,23 @@ fn request_quit(app: &tauri::AppHandle) {
     }
 }
 
+fn started_at_login(args: &[String]) -> bool {
+    args.iter()
+        .skip(1)
+        .any(|arg| arg == orchevia_core::login_start::BACKGROUND_ARG)
+}
+
+/// Whether to start without a window: at sign-in, with background mode on.
+fn start_hidden(db: &SqliteDb, args: &[String]) -> bool {
+    let show = db
+        .get_setting(commands::SHOW_WINDOW_ONCE)
+        .is_ok_and(|value| value.as_deref() == Some("1"));
+    if show {
+        let _ = db.set_setting(commands::SHOW_WINDOW_ONCE, "0");
+    }
+    !show && background_mode(db) && started_at_login(args)
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -99,8 +116,11 @@ fn main() {
     let app = tauri::Builder::default()
         // First: a second launch (app menu, dock, desktop file) shows the
         // running window instead of starting another app and scheduler.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            show_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // The start at sign-in may find a copy that is open already.
+            if !started_at_login(&argv) {
+                show_main_window(app);
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -126,6 +146,16 @@ fn main() {
                 if existing.is_empty() {
                     let _ = db.upsert_workflow(&orchevia_core::workflow::sample_workflow());
                 }
+            }
+            orchevia_core::awake::configure(orchevia_core::awake::KeepAwake::from_setting(
+                db.get_setting(orchevia_core::awake::KEEP_AWAKE_SETTING)
+                    .unwrap_or_default()
+                    .as_deref(),
+            ));
+            // A new AppImage has a new file name. A development build must not
+            // take over the entry of the installed app.
+            if !cfg!(debug_assertions) {
+                orchevia_core::login_start::refresh();
             }
             let state = AppState::new(Arc::clone(&db));
             // Manual controls and automation must address the same active runs.
@@ -215,6 +245,17 @@ fn main() {
                     _ => {}
                 })
                 .build(app)?;
+            // Last, so that a window never opens on a workspace that failed to
+            // load, and never flashes when Orchevia starts without one.
+            let args: Vec<String> = std::env::args_os()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            let hidden = start_hidden(&db, &args);
+            for config in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+                    .visible(!hidden)
+                    .build()?;
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -343,6 +384,7 @@ fn main() {
             commands::save_custom_models,
             commands::get_setting,
             commands::set_setting,
+            commands::set_start_at_login,
             commands::diagnostics_bundle,
             commands::role_map_default,
             commands::list_templates,

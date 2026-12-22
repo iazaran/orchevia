@@ -935,8 +935,14 @@ pub async fn install_update(
     update
         .install(bytes)
         .map_err(|e| format!("Could not install the update: {e}"))?;
+    // This copy may have been started without a window.
+    let _ = state.db.set_setting(SHOW_WINDOW_ONCE, "1");
     app.restart()
 }
+
+/// Set before a restart that the person waits for. A restart keeps the
+/// arguments of the first start, which may ask for no window.
+pub const SHOW_WINDOW_ONCE: &str = "window.showOnce";
 
 fn no_running_runs(state: &State<'_, AppState>) -> Result<(), String> {
     let running = state
@@ -1193,6 +1199,7 @@ pub fn set_notification_prefs(
 
 const ALLOWED_SETTINGS: &[&str] = &[
     "background.mode",
+    orchevia_core::awake::KEEP_AWAKE_SETTING,
     "notifications.os",
     "ui.theme",
     "ui.sidebarCollapsed",
@@ -1282,7 +1289,17 @@ fn get_setting_for_db(db: &SqliteDb, key: &str) -> Result<Option<String>, String
 
 #[tauri::command]
 pub fn set_setting(state: State<AppState>, key: String, value: String) -> Result<(), String> {
-    set_setting_for_db(&state.db, &key, &value)
+    set_setting_for_db(&state.db, &key, &value)?;
+    if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
+        orchevia_core::awake::configure(orchevia_core::awake::KeepAwake::parse(&value)?);
+    }
+    Ok(())
+}
+
+/// Start Orchevia when the person signs in to this computer, or stop doing so.
+#[tauri::command]
+pub fn set_start_at_login(enabled: bool) -> Result<(), String> {
+    orchevia_core::login_start::set_enabled(enabled)
 }
 
 fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), String> {
@@ -1291,6 +1308,9 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == "updates.check" && value != "0" && value != "1" {
         return Err("Update checks are on ('1') or off ('0').".to_string());
+    }
+    if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
+        orchevia_core::awake::KeepAwake::parse(value)?;
     }
     if key == "updates.dismissedVersion" && orchevia_core::updates::parse_version(value).is_none() {
         return Err(format!("'{value}' is not a release version."));

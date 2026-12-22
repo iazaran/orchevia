@@ -237,6 +237,7 @@ import {
   type WorkflowVersion,
   type WorkflowVersionContent,
 } from './workflow-history';
+import { KEEP_AWAKE_SETTING, parseKeepAwake } from './keep-awake';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
@@ -464,6 +465,8 @@ export interface Backend {
   setSetting(key: string, value: string): Promise<void>;
   /** Tray, platform and install facts for Background mode and Updates. */
   desktopInfo(): Promise<DesktopInfo>;
+  /** Start Orchevia when the person signs in to this computer, or stop. */
+  setStartAtLogin(enabled: boolean): Promise<void>;
   /** Quit the app (the only way out of background mode without a tray). */
   quitApp(): Promise<void>;
   /** Open one of Orchevia's own GitHub pages in the browser. */
@@ -936,6 +939,9 @@ class TauriBackend implements Backend {
   }
   desktopInfo(): Promise<DesktopInfo> {
     return this.invoke('desktop_info');
+  }
+  setStartAtLogin(enabled: boolean): Promise<void> {
+    return this.invoke('set_start_at_login', { enabled });
   }
   quitApp(): Promise<void> {
     return this.invoke('quit_app');
@@ -4455,6 +4461,7 @@ class MockBackend implements Backend {
     if (
       ![
         'background.mode',
+        KEEP_AWAKE_SETTING,
         'notifications.os',
         'ui.theme',
         'ui.sidebarCollapsed',
@@ -4478,6 +4485,8 @@ class MockBackend implements Backend {
     this.validateSettingKey(key);
     if (key === 'updates.check' && value !== '0' && value !== '1')
       throw new Error("Update checks are on ('1') or off ('0').");
+    if (key === KEEP_AWAKE_SETTING && parseKeepAwake(value) !== value)
+      throw new Error("Keep awake is 'never', 'runs' or 'always'.");
     if (key === 'updates.dismissedVersion' && parseVersion(value) === null)
       throw new Error(`'${value}' is not a release version.`);
     if (key === PERMISSION_DEFAULT_SETTING) parsePermissionDefault(value);
@@ -4509,6 +4518,10 @@ class MockBackend implements Backend {
       installKind: 'unknown',
       inPlaceUpdates: false,
     };
+  }
+
+  async setStartAtLogin(_enabled: boolean): Promise<void> {
+    throw new Error('Starting at sign-in is available in the desktop app.');
   }
 
   async quitApp(): Promise<void> {

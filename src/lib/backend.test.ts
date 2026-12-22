@@ -1450,6 +1450,12 @@ it('mirrors desktop integration commands', async () => {
   });
   await expect(backend.installUpdate('9.9.9')).rejects.toThrow('cannot update itself');
   await expect(backend.quitApp()).rejects.toThrow('desktop app');
+  await expect(backend.setStartAtLogin(true)).rejects.toThrow('desktop app');
+  await backend.setSetting('power.keepAwake', 'always');
+  expect(await backend.getSetting('power.keepAwake')).toBe('always');
+  await expect(backend.setSetting('power.keepAwake', 'sometimes')).rejects.toThrow(
+    "'never', 'runs' or 'always'",
+  );
   await expect(backend.openExternalUrl('https://example.com/')).rejects.toThrow(
     "Only Orchevia's own GitHub pages",
   );

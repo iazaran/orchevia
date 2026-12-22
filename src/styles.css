@@ -3780,6 +3780,18 @@ details[open] > .gen-summary::after {
   flex-wrap: wrap;
 }
 
+.background-card-option {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.background-card-option select {
+  width: auto;
+}
+
 .background-card-actions {
   display: flex;
   align-items: center;

@@ -125,9 +125,21 @@ copy ever runs, so there is only one scheduler. Quit from the tray menu or with
 Some desktops show no tray icons, for example GNOME without the AppIndicator
 extension (`sudo apt install gnome-shell-extension-appindicator`, then log out
 and back in). Orchevia detects this, says so on the card, and the first time the
-window hides it sends a desktop notification explaining how to get back. No
-autostart is installed — reboot means relaunch, and missed schedules apply
-their policy on boot.
+window hides it sends a desktop notification explaining how to get back.
+
+**Start when you sign in** is off at first. When you turn it on, Orchevia writes
+one file in your own account: `~/.config/autostart/orchevia.desktop` on Linux,
+or `~/Library/LaunchAgents/dev.orchevia.app.login.plist` on macOS. Turning it
+off deletes the file. With background mode on, Orchevia starts without a window.
+Schedules that were missed while the computer was off follow their missed-run
+policy.
+
+**Keep the computer awake** stops automatic sleep **While a workflow runs**. A run
+that waits for your answer or approval does not count. Choose **As long as
+Orchevia is open** if schedules should also start while nobody uses the computer,
+or **Never**. The screen can still turn off and lock. Closing a laptop, an empty
+battery or choosing Suspend yourself still puts the computer to sleep. Linux
+needs `gnome-session-inhibit` or `systemd-inhibit`, which most desktops include.
 
 Successful runs and routine schedule starts stay in Runs. They create no
 Inbox entry, desktop alert or popup. Failures, blocked schedules and actionable

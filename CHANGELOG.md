@@ -20,6 +20,10 @@ All notable changes are recorded here, following
   Look at one next to a list of what differs, then restore it or save it as a
   copy. Orchevia keeps versions while you edit, before larger changes, before a
   change from another device, and when a run used one.
+- Start Orchevia when you sign in to your computer. With background mode on, it
+  starts without a window and continues your schedules.
+- Keep the computer awake while a workflow runs. Choose **As long as Orchevia is
+  open** for schedules at night, or **Never**. The screen can still turn off.
 
 ## [1.0.3] - 2026-12-22
 
