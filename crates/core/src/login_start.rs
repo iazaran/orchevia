@@ -17,7 +17,7 @@ struct Entry {
 }
 
 /// Quote an `Exec` argument. The desktop entry format has two levels: quotes
-/// inside the argument, then backslashes in any value. `%` starts a field code.
+/// inside the argument, then backslashes in any value.
 fn exec_argument(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
@@ -27,7 +27,6 @@ fn exec_argument(text: &str) -> String {
                 out.push(c);
             }
             '\\' => out.push_str("\\\\\\\\"),
-            '%' => out.push_str("%%"),
             c => out.push(c),
         }
     }
@@ -74,6 +73,8 @@ fn entry(platform: &str, home: Option<&Path>, config: Option<&OsStr>, exe: &Path
     // The formats are text. A path that is not would start something else.
     let exe = exe.to_str().filter(|exe| !exe.contains(['\n', '\r']))?;
     match platform {
+        // Desktops look for a file with the escaped `%%` in its name.
+        "linux" if exe.contains('%') => None,
         "linux" => {
             let config = config
                 .map(PathBuf::from)
@@ -235,10 +236,7 @@ mod tests {
     #[test]
     fn paths_keep_their_meaning_in_both_formats() {
         assert_eq!(exec_argument("/a b/c"), "\"/a b/c\"");
-        assert_eq!(
-            exec_argument(r#"/a"$`\%"#),
-            "\"/a\\\\\"\\\\$\\\\`\\\\\\\\%%\""
-        );
+        assert_eq!(exec_argument(r#"/a"$`\"#), "\"/a\\\\\"\\\\$\\\\`\\\\\\\\\"");
         assert!(launch_agent("/A & B/<x>").contains("<string>/A &amp; B/&lt;x&gt;</string>"));
         let config = OsStr::new("/etc/me");
         let custom = entry("linux", None, Some(config), Path::new("/x")).unwrap();
@@ -248,6 +246,7 @@ mod tests {
         let ignored = entry("linux", Some(home), Some(relative), Path::new("/x")).unwrap();
         assert!(ignored.path.starts_with("/home/me/.config"));
         assert!(entry("linux", Some(home), None, Path::new("/a\nExec=b")).is_none());
+        assert!(entry("linux", Some(home), None, Path::new("/50%/x")).is_none());
         assert!(entry("linux", None, None, Path::new("/x")).is_none());
         assert!(entry("windows", Some(home), None, Path::new("/x")).is_none());
         assert_eq!(replaced(Path::new("/bin/sh")), None);
