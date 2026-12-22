@@ -5,6 +5,7 @@ import { __setMockBackendForTests } from '../lib/backend';
 import { describeBackup } from '../lib/backup';
 import { BackupSection } from './BackupSection';
 import { ConfirmHost } from './ConfirmDialog';
+import * as store from '../store';
 
 const backup = {
   createdAt: '2026-12-22T10:00:00Z',
@@ -77,4 +78,19 @@ it('describes a plain database file without inventing a date', () => {
   expect(describeBackup({ workflows: 1, runs: 0, automations: 2 })).toBe(
     'This file has 1 workflow, 0 runs and 2 schedules and watchers.',
   );
+});
+
+it('never restores over edits that are not saved, and says what a backup lacks', async () => {
+  const backend = __setMockBackendForTests();
+  vi.spyOn(store, 'saveOpenEdits').mockResolvedValue(['Daily digest']);
+  const choose = vi.spyOn(backend, 'chooseBackup');
+  vi.spyOn(backend, 'saveBackup').mockResolvedValue('/media/disk/a.db');
+  const user = open();
+  await user.click(screen.getByRole('button', { name: 'Restore a backup' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Open Daily digest');
+  expect(choose).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Save a backup' }));
+  expect(
+    await screen.findByText(/without the unsaved edits in Daily digest/),
+  ).toBeVisible();
 });

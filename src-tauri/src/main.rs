@@ -129,14 +129,16 @@ fn main() {
             let db_path = default_db_path(app.handle());
             // Before anything opens the database: a backup the person chose
             // to restore, or a copy in case this version changes the file.
-            for note in orchevia_core::backup::on_start(&db_path, orchevia_core::updates::current_version()) {
-                eprintln!("[backup] {note}");
-            }
+            let notes = orchevia_core::backup::on_start(&db_path, orchevia_core::updates::current_version());
             let db = SqliteDb::open(&db_path).unwrap_or_else(|e| {
                 eprintln!("Failed to open database at {}: {e}", db_path.display());
                 std::process::exit(1);
             });
             orchevia_core::backup::remember_version(&db, orchevia_core::updates::current_version());
+            for note in notes {
+                eprintln!("[backup] {note}");
+                let _ = db.push_notification("update", "Backup", &note, None);
+            }
             // Runs left in `running` state by a previous session (crash or
             // quit mid-run) can never resume safely: the child processes are
             // gone. Mark them failed so history stays truthful; their

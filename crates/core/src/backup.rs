@@ -23,6 +23,9 @@ const BACKUP_CREATED: &str = "backup.createdAt";
 const KEEP: usize = 2;
 const BEFORE_UPDATE: &str = "before-update-";
 const BEFORE_RESTORE: &str = "before-restore-";
+/// A confirmed restore is for the restart that follows. Later, the current
+/// database may hold newer work.
+const CONFIRMED_FOR: std::time::Duration = std::time::Duration::from_secs(3600);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,7 +111,9 @@ fn check(conn: &Connection) -> Result<(), String> {
     }
 }
 
-fn write_backup(source: &Path, target: &Path, version: &str) -> Result<(), String> {
+/// A copy that stays in this folder is made at start, before the window, so it
+/// skips the second pass over the file.
+fn write_backup(source: &Path, target: &Path, version: &str, leaves: bool) -> Result<(), String> {
     let source = Connection::open_with_flags(
         source,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -135,8 +140,10 @@ fn write_backup(source: &Path, target: &Path, version: &str) -> Result<(), Strin
         )
         .map_err(|e| e.to_string())?;
     }
-    // Deleted pages may still hold what was dropped above.
-    conn.execute_batch("VACUUM").map_err(|e| e.to_string())?;
+    if leaves {
+        // Deleted pages may still hold what was dropped above.
+        conn.execute_batch("VACUUM").map_err(|e| e.to_string())?;
+    }
     conn.close().map_err(|(_, e)| e.to_string())?;
     std::fs::File::open(target)
         .and_then(|file| file.sync_all())
@@ -162,7 +169,7 @@ pub fn save(db_path: &Path, target: &Path, version: &str) -> Result<(), String> 
         ".orchevia-{}.tmp",
         &uuid::Uuid::new_v4().simple().to_string()[..12]
     ));
-    let result = write_backup(db_path, &partial, version)
+    let result = write_backup(db_path, &partial, version, true)
         .and_then(|()| std::fs::rename(&partial, target).map_err(|e| e.to_string()));
     if result.is_err() {
         remove(&partial);
@@ -226,8 +233,8 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
     let conn = copy(&original, next).map_err(failed)?;
     drop(original);
     conn.execute(
-        "DELETE FROM settings WHERE key IN (?1, ?2, ?3)",
-        [BACKUP_VERSION, BACKUP_CREATED, LAST_VERSION],
+        "DELETE FROM settings WHERE key IN (?1, ?2)",
+        [BACKUP_VERSION, BACKUP_CREATED],
     )
     .map_err(|e| failed(e.to_string()))?;
     let runs = conn
@@ -257,6 +264,8 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
         }
     }
     State::default().save(&db)?;
+    // An older version must not put this file in place.
+    remember_version(&db, version);
     db.set_setting(crate::login_start::SHOW_WINDOW_ONCE, "1")
         .map_err(read)?;
     let body = if paused == 0 {
@@ -268,6 +277,14 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
     };
     db.push_notification("update", "Your backup was restored", &body, None)
         .map_err(read)?;
+    // Everything above must be in the one file that is put in place later.
+    db.connection()
+        .and_then(|conn| Ok(alone(&conn)?))
+        .map_err(read)?;
+    drop(db);
+    std::fs::File::open(next)
+        .and_then(|file| file.sync_all())
+        .map_err(|e| failed(e.to_string()))?;
     Ok(BackupSummary {
         created_at,
         version: made_by,
@@ -281,9 +298,15 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
 pub fn confirm(db_path: &Path) -> Result<(), String> {
     let next = candidate(db_path);
     // Closed since `prepare`, so everything is in the main file.
-    if !next.is_file() {
+    let [_, changes, _] = with_companions(&next);
+    if !next.is_file() || changes.exists() {
         return Err("Choose the backup file again.".into());
     }
+    std::fs::File::options()
+        .write(true)
+        .open(&next)
+        .and_then(|file| file.set_modified(std::time::SystemTime::now()))
+        .map_err(|e| format!("Could not prepare it: {e}"))?;
     std::fs::rename(&next, ready(db_path)).map_err(|e| format!("Could not prepare it: {e}"))
 }
 
@@ -299,7 +322,7 @@ pub fn on_start(db_path: &Path, version: &str) -> Vec<String> {
     let mut notes = Vec::new();
     discard(db_path);
     let result = if ready(db_path).is_file() {
-        put_in_place(db_path).map_err(|e| format!("The backup was not restored: {e}"))
+        put_in_place(db_path, version).map_err(|e| format!("The backup was not restored: {e}"))
     } else {
         copy_before_update(db_path, version)
             .map_err(|e| format!("No copy was made before the update: {e}"))
@@ -337,41 +360,82 @@ fn automatic_copy(db_path: &Path, kind: &str) -> Result<PathBuf, String> {
     )))
 }
 
-fn put_in_place(db_path: &Path) -> Result<(), String> {
+fn put_in_place(db_path: &Path, version: &str) -> Result<(), String> {
     let next = ready(db_path);
+    let result = replace(db_path, &next, version);
+    if result.is_err() {
+        // Never tried again at a later start, when there is newer work.
+        remove(&next);
+    }
+    result
+}
+
+fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
+    if !db_path.exists() {
+        // The last start stopped between the two renames below.
+        return std::fs::rename(next, db_path).map_err(|e| e.to_string());
+    }
+    let confirmed = next.metadata().and_then(|meta| meta.modified()).ok();
+    if confirmed.is_none_or(|at| at.elapsed().is_ok_and(|age| age > CONFIRMED_FOR)) {
+        return Err("Orchevia did not restart in time. Choose the backup again.".into());
+    }
+    let prepared_by = Connection::open(next)
+        .map(|conn| setting(&conn, LAST_VERSION))
+        .map_err(|e| e.to_string())?;
+    if prepared_by.is_some_and(|by| crate::updates::is_newer(&by, version)) {
+        return Err("A newer version of Orchevia prepared it. Update Orchevia first.".into());
+    }
     let old = automatic_copy(db_path, BEFORE_RESTORE)?;
-    if db_path.exists() {
-        // One file if possible. If not, the companions move with it.
-        if let Ok(conn) = Connection::open(db_path) {
-            let _ = conn.pragma_update(None, "journal_mode", "DELETE");
-        }
-    }
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let mut result = Ok(());
-    for (from, to) in with_companions(db_path)
+    let files = with_companions(db_path)
         .into_iter()
-        .zip(with_companions(&old))
-    {
-        if !from.exists() {
-            continue;
-        }
-        match std::fs::rename(&from, &to) {
-            Ok(()) => moved.push((from, to)),
-            Err(e) => {
-                result = Err(e.to_string());
-                break;
-            }
-        }
-    }
-    let result = result.and_then(|()| std::fs::rename(&next, db_path).map_err(|e| e.to_string()));
+        .zip(with_companions(&old));
+    let result = match into_one_file(db_path) {
+        // A damaged database cannot be tidied up, only set aside as it is.
+        Ok(()) | Err(None) => files
+            .filter(|(from, _)| from.exists())
+            .try_for_each(|(from, to)| {
+                std::fs::rename(&from, &to)?;
+                moved.push((from, to));
+                Ok(())
+            })
+            .and_then(|()| std::fs::rename(next, db_path))
+            .map_err(|e: std::io::Error| e.to_string()),
+        Err(Some(error)) => Err(error),
+    };
     if result.is_err() {
         for (from, to) in moved {
             let _ = std::fs::rename(to, from);
         }
-        // Not tried again at every start.
-        remove(&next);
     }
     result
+}
+
+/// Bring the recent changes into the main file, so that one rename moves
+/// everything. `None` when the file is damaged.
+fn into_one_file(db_path: &Path) -> Result<(), Option<String>> {
+    let failed = |e: rusqlite::Error| match e.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) => None,
+        _ => Some(e.to_string()),
+    };
+    let conn = Connection::open(db_path).map_err(failed)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(failed)?;
+    alone(&conn).map_err(failed)?;
+    conn.close().map_err(|(_, e)| failed(e))
+}
+
+/// Fails while another program uses the database, or without room on the disk.
+fn alone(conn: &Connection) -> rusqlite::Result<()> {
+    let mode: String = conn.query_row("PRAGMA journal_mode = DELETE", [], |row| row.get(0))?;
+    if mode.eq_ignore_ascii_case("delete") {
+        Ok(())
+    } else {
+        Err(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+            Some("The database is in use.".into()),
+        ))
+    }
 }
 
 fn copy_before_update(db_path: &Path, version: &str) -> Result<(), String> {
@@ -391,11 +455,31 @@ fn copy_before_update(db_path: &Path, version: &str) -> Result<(), String> {
     }
     let target = automatic_copy(db_path, BEFORE_UPDATE)?;
     // Versions before 1.1.0 did not record theirs.
-    let result = write_backup(db_path, &target, previous.as_deref().unwrap_or(""));
+    let result = write_backup(db_path, &target, previous.as_deref().unwrap_or(""), false);
     if result.is_err() {
         remove(&target);
     }
     result
+}
+
+/// Exactly the names [`automatic_copy`] gives: a file someone saved in the same
+/// folder is never removed.
+fn automatic_name(name: &str, kind: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix(kind)
+        .and_then(|rest| rest.strip_suffix(".db"))
+    else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('-').collect();
+    let [day, time, end] = parts.as_slice() else {
+        return false;
+    };
+    let digits = |text: &str, len| text.len() == len && text.bytes().all(|b| b.is_ascii_digit());
+    digits(day, 8)
+        && digits(time, 6)
+        && end.len() == 6
+        && end.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn prune(folder: &Path, kind: &str) {
@@ -408,7 +492,7 @@ fn prune(folder: &Path, kind: &str) {
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(kind) && name.ends_with(".db"))
+                .is_some_and(|name| automatic_name(name, kind))
         })
         .collect();
     copies.sort();
@@ -612,5 +696,87 @@ mod tests {
             assert_eq!(copies(&path, BEFORE_UPDATE), expected, "{version}");
         }
         assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Mine"]);
+    }
+
+    /// Two workspaces with a confirmed restore of "Mine" over "Theirs".
+    fn confirmed(dir: &Path) -> (PathBuf, SqliteDb) {
+        let (path, _db) = workspace(&dir.join("a"), "Mine");
+        let file = dir.join("backup");
+        save(&path, &file, VERSION).unwrap();
+        let (other, open) = workspace(&dir.join("b"), "Theirs");
+        prepare(&other, &file, VERSION).unwrap();
+        let [_, changes, _] = with_companions(&candidate(&other));
+        assert!(!changes.exists(), "everything is in the one file");
+        confirm(&other).unwrap();
+        (other, open)
+    }
+
+    #[test]
+    fn a_restore_waits_for_no_other_program_and_is_never_tried_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, open) = confirmed(dir.path());
+        // Something still reads the database when the app starts again.
+        let reader = open.connection().unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT * FROM workflows")
+            .unwrap();
+        let notes = on_start(&path, VERSION);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        reader.execute_batch("COMMIT").unwrap();
+        drop(reader);
+        assert_eq!(names(&open), ["Theirs"]);
+        drop(open);
+        assert!(!ready(&path).exists());
+        assert!(on_start(&path, VERSION).is_empty());
+        assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Theirs"]);
+    }
+
+    #[test]
+    fn a_restore_belongs_to_the_restart_that_follows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, open) = confirmed(dir.path());
+        drop(open);
+        let hours_ago = std::time::SystemTime::now() - 2 * CONFIRMED_FOR;
+        let file = std::fs::File::options()
+            .write(true)
+            .open(ready(&path))
+            .unwrap();
+        file.set_modified(hours_ago).unwrap();
+        drop(file);
+        let notes = on_start(&path, VERSION);
+        assert!(notes[0].contains("Choose the backup again"), "{notes:?}");
+        assert!(!ready(&path).exists());
+        assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Theirs"]);
+
+        // An older version does not know what the newer one prepared.
+        let dir = tempfile::tempdir().unwrap();
+        let (path, open) = confirmed(dir.path());
+        drop(open);
+        let notes = on_start(&path, "1.0.9");
+        assert!(notes[0].contains("Update Orchevia first"), "{notes:?}");
+        assert_eq!(names(&SqliteDb::open(&path).unwrap()), ["Theirs"]);
+    }
+
+    #[test]
+    fn only_automatic_copies_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "before-update-20261201-101010-0a1b2c.db",
+            "before-update-20261202-101010-0a1b2c.db",
+            "before-update-20261203-101010-0a1b2c.db",
+            "before-update-mine.db",
+            "before-update-20261201-101010-0a1b2c copy.db",
+            "before-update-20261201-keep.db",
+        ] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        prune(dir.path(), BEFORE_UPDATE);
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left.len(), 5, "{left:?}");
+        assert!(!left.contains(&"before-update-20261201-101010-0a1b2c.db".to_string()));
     }
 }
