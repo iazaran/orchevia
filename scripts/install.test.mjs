@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -18,6 +19,8 @@ import { test } from 'node:test';
 const source = readFileSync('scripts/install.sh', 'utf8');
 const site = 'https://iazaran.github.io/orchevia/apt';
 const debian = 'ID=debian\nVERSION_ID="13"\n';
+const pinned = /^key_sha256=[0-9a-f]{64}$/m;
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
 /**
  * Runs a copy of the script whose system folders point into a temporary one,
@@ -30,7 +33,9 @@ function sandbox(t) {
   const log = join(root, 'log');
   for (const dir of ['bin', 'tmp', 'etc/apt/sources.list.d', 'usr/share/keyrings'])
     mkdirSync(join(root, dir), { recursive: true });
+  assert.match(source, pinned);
   const copy = source
+    .replace(pinned, `key_sha256=${sha256('signing key')}`)
     .replaceAll('/etc/', `${root}/etc/`)
     .replaceAll('/usr/', `${root}/usr/`);
   const code = copy.replace(/^#.*$/gm, '').replaceAll(root, '');
@@ -50,7 +55,7 @@ function sandbox(t) {
   const command = (name, body) => {
     writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   };
-  for (const tool of ['mktemp', 'rm', 'install']) {
+  for (const tool of ['mktemp', 'rm', 'install', 'sha256sum']) {
     const real = [`/usr/bin/${tool}`, `/bin/${tool}`].find((path) => existsSync(path));
     assert.ok(real, `This test needs ${tool}`);
     symlinkSync(real, join(bin, tool));
@@ -63,13 +68,17 @@ function sandbox(t) {
     'echo "apt-get $*" >>"$FAKE_LOG"\n' +
       'case " $* " in *" ${FAKE_APT_FAILS:-none} "*) exit 100 ;; esac',
   );
-  command(
-    'curl',
-    'echo "curl $*" >>"$FAKE_LOG"\n' +
-      '[ -z "${FAKE_CURL_FAILS:-}" ] || exit 22\n' +
-      'while [ "$1" != -o ]; do shift; done\n' +
-      'printf "%s" "${FAKE_KEY-signing key}" >"$2"',
-  );
+  for (const [tool, option] of [
+    ['curl', '-o'],
+    ['wget', '-O'],
+  ])
+    command(
+      tool,
+      `echo "${tool} $*" >>"$FAKE_LOG"\n` +
+        '[ -z "${FAKE_DOWNLOAD_FAILS:-}" ] || exit 22\n' +
+        `while [ "$1" != ${option} ]; do shift; done\n` +
+        'printf "%s" "${FAKE_KEY-signing key}" >"$2"',
+    );
   writeFileSync(join(root, 'etc/os-release'), debian);
 
   const run = (env = {}, { args = [], piped = false } = {}) => {
@@ -179,18 +188,68 @@ test('the install script accepts Debian and Ubuntu families only', (t) => {
   writeFileSync(release, debian);
   refuse({ FAKE_ARCH: 'arm64' }, /needs an x86_64 system/);
   rmSync(join(box.bin, 'curl'));
-  refuse({}, /curl is missing/);
+  rmSync(join(box.bin, 'wget'));
+  refuse({}, /curl and wget are missing/);
 });
 
-test('the install script changes nothing when the key does not arrive', (t) => {
+test('the install script uses wget on a system without curl', (t) => {
   const box = sandbox(t);
-  for (const env of [{ FAKE_CURL_FAILS: '1' }, { FAKE_KEY: '' }]) {
-    const result = box.run(env);
-    assert.equal(result.status, 1);
-    assert.match(result.output, /Nothing was changed/);
-    assert.equal(result.log.length, 1);
-    assert.deepEqual(box.installed(), nothing);
-  }
+  rmSync(join(box.bin, 'curl'));
+  const result = box.run();
+  assert.equal(result.status, 0, result.output);
+  assert.match(
+    result.log[0],
+    /^wget -q --https-only -O \/tmp\/[^/]+\/key https:\/\/[^ ]+\/orchevia-archive-keyring\.gpg$/,
+  );
+  assert.deepEqual(box.installed(), everything);
+});
+
+test('the install script changes nothing unless exactly the known key arrives', (t) => {
+  const box = sandbox(t);
+  const wrong = [
+    { FAKE_DOWNLOAD_FAILS: '1' },
+    { FAKE_KEY: '' },
+    { FAKE_KEY: '<html>Not found</html>' },
+    { FAKE_KEY: 'signing key and another one' },
+  ];
+  const refused = () => {
+    for (const env of wrong) {
+      const result = box.run(env);
+      assert.equal(result.status, 1);
+      assert.match(result.output, /Nothing was changed/);
+      assert.equal(result.log.length, 1);
+    }
+  };
+  refused();
+  assert.deepEqual(box.installed(), nothing);
+  // An installation that works keeps its key.
+  assert.equal(box.run().status, 0);
+  refused();
+  assert.deepEqual(box.installed(), everything);
+  const keyring = join(box.root, 'usr/share/keyrings/orchevia-archive-keyring.gpg');
+  assert.equal(readFileSync(keyring, 'utf8'), 'signing key');
+});
+
+test('Pages publishes a key only with the script that knows it', (t) => {
+  const pages = readFileSync('.github/workflows/pages.yml', 'utf8');
+  const check = /^ +digest=\$\(sha256sum[\s\S]*?^ +\}$/m.exec(pages)?.[0];
+  assert.ok(check);
+  const root = mkdtempSync(join(tmpdir(), 'orchevia-pages-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['_site/apt', 'scripts'])
+    mkdirSync(join(root, dir), { recursive: true });
+  writeFileSync(join(root, '_site/apt/orchevia-archive-keyring.gpg'), 'a key');
+  const publish = (digest) => {
+    writeFileSync(
+      join(root, 'scripts/install.sh'),
+      source.replace(pinned, `key_sha256=${digest}`),
+    );
+    return spawnSync('bash', ['-ec', check], { cwd: root, encoding: 'utf8' });
+  };
+  assert.equal(publish(sha256('a key')).status, 0);
+  const refused = publish(sha256('another key'));
+  assert.equal(refused.status, 1);
+  assert.ok(refused.stdout.includes(`key_sha256=${sha256('a key')}`));
 });
 
 test('the install script stops at the first step that fails', (t) => {
