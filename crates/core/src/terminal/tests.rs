@@ -670,7 +670,7 @@ async fn a_file_runs_only_after_the_person_trusts_it() {
     std::fs::write(&file, changed).unwrap();
     assert_eq!(home.call(&line[..3]).await.code, NOT_STARTED);
     let link = home.dir.path().join("link.json");
-    std::os::unix::fs::symlink(&file, &link).unwrap();
+    crate::process::test_support::symlink(&file, &link).unwrap();
     let link = link.display().to_string();
     let refused = home.call(&["run", "--file", &link, "--trust"]).await;
     assert_eq!(refused.code, NOT_STARTED);

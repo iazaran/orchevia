@@ -2393,7 +2393,7 @@ pub async fn generate_workflow(
     let repo_dir = repo_dir
         .as_deref()
         .map(|dir| {
-            std::fs::canonicalize(dir)
+            orchevia_core::paths::real(dir)
                 .map(|path| path.to_string_lossy().into_owned())
                 .map_err(|e| e.to_string())
         })

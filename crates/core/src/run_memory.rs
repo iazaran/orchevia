@@ -2125,7 +2125,7 @@ mod tests {
         assert!(CompactionGuard::claim(&db, "mem-guard").is_some());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn two_processes_never_summarize_one_memory_together() {
         let dir = tempfile::tempdir().unwrap();
@@ -2425,10 +2425,10 @@ mod tests {
         assert!(db.find_memory_by_name("never made").unwrap().is_none());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_summarizer_folds_older_runs_into_the_summary() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let cli = dir.path().join("summarizer");
         let seen = dir.path().join("prompt");

@@ -5,6 +5,7 @@ use crate::agents::AgentProfile;
 use crate::db::{RunFilter, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
 use crate::engine::{CancellationRegistry, Engine};
 use crate::nested::{self, progress_of, Progress};
+use crate::process::test_support::PermissionsExt;
 use crate::run_controls::{RecoveryChoice, RunOptions};
 use crate::schedule::{MissedPolicy, Schedule, ScheduleKind, Watcher, WatcherKind};
 use crate::scheduler::{
@@ -15,7 +16,6 @@ use crate::workflow::Workflow;
 use crate::worktree::{self, RunWorktree};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -1287,7 +1287,7 @@ struct Repo {
 impl Repo {
     fn new() -> Self {
         let bench = Bench::new();
-        let base = bench.dir.path().canonicalize().expect("real");
+        let base = crate::paths::real(bench.dir.path()).expect("real");
         let project = base.join("project");
         std::fs::create_dir(&project).expect("project");
         git(

@@ -830,16 +830,16 @@ gmail@openai-curated-remote          installed, enabled  0.1.10  x\n";
         assert!(detect_abilities(AdapterKind::Gemini, None, Duration::from_secs(1)).is_err());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn fake_cli(dir: &tempfile::TempDir, name: &str, body: &str) -> String {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         let path = dir.path().join(name);
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("script");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         path.to_string_lossy().into_owned()
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn detection_runs_only_the_listing_commands() {
         let dir = tempfile::tempdir().expect("dir");

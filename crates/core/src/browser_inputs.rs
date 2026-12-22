@@ -268,9 +268,9 @@ pub fn visible(
     workspace: Option<&Path>,
     requested: &Path,
 ) -> Result<(PathBuf, PathBuf), String> {
-    let home = home.canonicalize().map_err(|_| PLACES)?;
-    let path = requested.canonicalize().map_err(|_| PLACES)?;
-    let workspace = workspace.and_then(|path| path.canonicalize().ok());
+    let home = crate::paths::real(home).map_err(|_| PLACES)?;
+    let path = crate::paths::real(requested).map_err(|_| PLACES)?;
+    let workspace = workspace.and_then(|path| crate::paths::real(path).ok());
     let root = if path.starts_with(&home) {
         home
     } else {
@@ -532,9 +532,10 @@ mod tests {
         assert!(!check(&at(&home, ".key")));
         assert!(!check(&at(&away, "b.md")));
         assert!(!check("../../secret"));
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
-            std::os::unix::fs::symlink(away.path(), home.path().join("link")).expect("link");
+            crate::process::test_support::symlink(away.path(), home.path().join("link"))
+                .expect("link");
             assert!(!check(&at(&home, "link/b.md")));
             assert!(!check(&at(&home, "link/new.md")));
         }

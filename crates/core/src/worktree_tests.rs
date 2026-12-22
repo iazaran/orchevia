@@ -55,9 +55,7 @@ impl Bench {
     }
 
     fn dir(&self) -> String {
-        self.project
-            .path()
-            .canonicalize()
+        crate::paths::real(self.project.path())
             .unwrap()
             .to_string_lossy()
             .into_owned()
@@ -166,7 +164,7 @@ async fn a_run_works_in_its_own_checkout_and_removes_it_once_git_has_the_work() 
     );
     let worktree = b.worktree("run-one");
     assert_eq!(b.stdout("run-one", "work"), worktree.path);
-    let parent = b.workspace.path().canonicalize().unwrap().join(PARENT);
+    let parent = crate::paths::real(b.workspace.path()).unwrap().join(PARENT);
     assert!(Path::new(&worktree.path).starts_with(parent));
     assert!(
         worktree.path.ends_with("/DEMO-42-runone"),

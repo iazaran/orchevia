@@ -1863,12 +1863,12 @@ mod tick_tests {
         assert!(!db.list_notifications(10, false).expect("notes").is_empty());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     #[allow(clippy::await_holding_lock)] // existing process-global gh fixture lock
     async fn feedback_retries_unhandled_comments_after_start_failure() {
+        use crate::process::test_support::PermissionsExt;
         use crate::schedule::{Watcher, WatcherKind};
-        use std::os::unix::fs::PermissionsExt;
         use std::sync::atomic::{AtomicBool, Ordering};
 
         struct RetryStarter {
@@ -2015,11 +2015,11 @@ fi
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod reliability_tests {
     use super::*;
+    use crate::process::test_support::PermissionsExt;
     use crate::workflow::{sample_workflow, GitHubOp};
-    use std::os::unix::fs::PermissionsExt;
     use std::sync::Mutex;
 
     struct Recorder {

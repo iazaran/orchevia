@@ -515,10 +515,10 @@ impl Drop for ProbeDir {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use crate::process::test_support::PermissionsExt;
 
     fn stub(dir: &Path, body: &str) -> String {
         let cli = dir.join("stub-cli");

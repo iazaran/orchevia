@@ -77,7 +77,7 @@ pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String,
 pub fn inside_repository(dir: &std::path::Path) -> bool {
     // Where the folder really is: a link from inside a repository to a folder
     // outside one starts Codex outside the repository.
-    let resolved = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let resolved = crate::paths::real(dir).unwrap_or_else(|_| dir.to_path_buf());
     resolved
         .ancestors()
         .any(|folder| folder.join(".git").exists())
@@ -168,7 +168,7 @@ pub fn file_states(dir: &std::path::Path, files: &[std::path::PathBuf]) -> Optio
     }
     // Only Git's line ending is trimmed: a folder name may end in a space.
     let top = git(dir.to_str()?, &["rev-parse", "--show-toplevel"], 10).ok()?;
-    let root = std::fs::canonicalize(top.strip_suffix('\n').unwrap_or(&top)).ok()?;
+    let root = crate::paths::real(top.strip_suffix('\n').unwrap_or(&top)).ok()?;
     let root_str = root.to_str()?;
     let probe = rel_string(&dir.strip_prefix(&root).ok()?.join(IGNORE_PROBE))?;
     let spec = CommandSpec {
@@ -743,8 +743,7 @@ pub fn worktree_remove(root: &str, path: &str) -> Result<String, String> {
 
 fn same_path(a: &str, b: &str) -> bool {
     let norm = |p: &str| {
-        std::path::Path::new(p)
-            .canonicalize()
+        crate::paths::real(p)
             .map(|c| c.to_string_lossy().into_owned())
             .unwrap_or_else(|_| p.to_string())
     };
@@ -793,7 +792,7 @@ mod tests {
         let Some(dir) = fresh_repo() else {
             return;
         };
-        let root = std::fs::canonicalize(dir.path()).expect("canonical");
+        let root = crate::paths::real(dir.path()).expect("canonical");
         std::fs::write(root.join(".gitignore"), "*.log\n").expect("write");
         std::fs::write(root.join("a.txt"), "hello\n").expect("write");
         let mut files = vec![root.join("a.txt"), root.join("x.log")];
@@ -1021,14 +1020,14 @@ mod tests {
         assert!(discover_root(&missing).is_none());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_link_out_of_a_repository_is_outside_it() {
         let repo = tempfile::tempdir().unwrap();
         std::fs::create_dir(repo.path().join(".git")).unwrap();
         let outside = tempfile::tempdir().unwrap();
         let link = repo.path().join("drafts");
-        std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+        crate::process::test_support::symlink(outside.path(), &link).unwrap();
         assert!(inside_repository(repo.path()));
         assert!(!inside_repository(&link));
     }

@@ -191,7 +191,7 @@ fn project_folder(workflow: &Workflow) -> Option<&str> {
 /// Where `dir` is inside the worktree, when it is part of the repository.
 fn moved(worktree: &RunWorktree, dir: &str) -> Option<String> {
     let dir = Path::new(dir.trim());
-    let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let real = crate::paths::real(dir).unwrap_or_else(|_| dir.to_path_buf());
     let rel = real.strip_prefix(&worktree.repo).ok()?;
     let target = if rel.as_os_str().is_empty() {
         PathBuf::from(&worktree.path)
@@ -314,7 +314,7 @@ fn new_path(
     }
     std::fs::create_dir_all(&parent)
         .map_err(|e| format!("Could not create the folder {}: {e}", parent.display()))?;
-    let parent = parent.canonicalize().map_err(|e| e.to_string())?;
+    let parent = crate::paths::real(parent).map_err(|e| e.to_string())?;
     let label = ticket(workflow, inputs)
         .or_else(|| Some(slug(&workflow.name, 40)).filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "run".into());
@@ -435,8 +435,7 @@ pub fn plan(
             "{project} is not a Git repository, so this run works in that folder itself."
         ))));
     };
-    let repo = Path::new(&root)
-        .canonicalize()
+    let repo = crate::paths::real(&root)
         .map_err(|e| format!("Could not open the repository {root}: {e}"))?;
     let mut worktree = RunWorktree {
         repo: repo
@@ -460,18 +459,15 @@ pub fn plan(
 
 /// Git's own folder for a worktree, read without running Git.
 fn admin_dir(path: &Path) -> Option<PathBuf> {
-    if path.canonicalize().ok()?.as_path() != path {
+    if crate::paths::real(path).ok()? != path {
         return None;
     }
     let link = path.join(".git");
     let text = std::fs::read_to_string(&link).ok()?;
-    let admin = path
-        .join(text.trim().strip_prefix("gitdir:")?.trim())
-        .canonicalize()
-        .ok()?;
+    let admin = crate::paths::real(path.join(text.trim().strip_prefix("gitdir:")?.trim())).ok()?;
     let back = std::fs::read_to_string(admin.join("gitdir")).ok()?;
-    let back = admin.join(back.trim()).canonicalize().ok()?;
-    (back == link.canonicalize().ok()?).then_some(admin)
+    let back = crate::paths::real(admin.join(back.trim())).ok()?;
+    (back == crate::paths::real(link).ok()?).then_some(admin)
 }
 
 /// The folder is still the worktree Orchevia made for this run.

@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(KeepAwake::from_setting(Some("never")), KeepAwake::Never);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn the_tool_ends_when_its_input_closes() {
         let mut child = Command::new("cat")

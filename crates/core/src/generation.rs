@@ -185,7 +185,7 @@ pub fn check_draft_resources(
     }
     let root = repo
         .filter(|dir| Path::new(dir).is_absolute())
-        .and_then(|dir| std::fs::canonicalize(dir).ok());
+        .and_then(|dir| crate::paths::real(dir).ok());
     Ok(requests
         .iter()
         .map(|item| {

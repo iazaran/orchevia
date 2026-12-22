@@ -27,7 +27,7 @@ struct Setup {
 
 fn setup() -> Setup {
     let dir = tempfile::tempdir().expect("folder");
-    let real = dir.path().canonicalize().expect("path");
+    let real = crate::paths::real(dir.path()).expect("path");
     std::fs::create_dir_all(real.join(".orchevia/workflows")).expect("folders");
     let db = SqliteDb::open_in_memory().expect("database");
     let mine: AgentProfile = serde_json::from_value(json!({
@@ -309,7 +309,7 @@ fn a_first_save_creates_the_folder_and_warns_about_private_things() {
 
 #[test]
 fn nothing_outside_the_folder_is_read_or_written() {
-    use std::os::unix::fs::symlink;
+    use crate::process::test_support::symlink;
     let setup = setup();
     let outside = tempfile::tempdir().unwrap();
     let secret = outside.path().join("secret.json");

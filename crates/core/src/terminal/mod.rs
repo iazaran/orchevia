@@ -752,5 +752,5 @@ fn existing_path(here: &Path, value: &str) -> Option<String> {
         .flatten()
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests;

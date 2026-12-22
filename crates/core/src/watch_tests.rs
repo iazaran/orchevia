@@ -3,6 +3,7 @@
 
 use crate::db::{RunStatus, SqliteDb};
 use crate::github::GH_BIN_TEST_LOCK;
+use crate::process::test_support::PermissionsExt;
 use crate::schedule::{Watcher, WatcherKind};
 use crate::scheduler::{
     validate_dispatch_inputs, validate_watcher_workflow, RunStarter, Scheduler,
@@ -11,7 +12,6 @@ use crate::watch::*;
 use crate::workflow::{sample_workflow, Workflow};
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -595,9 +595,13 @@ fn the_folder_walk_skips_hidden_tools_links_and_unfinished_downloads() {
         write_old(&root.join(name), "x");
     }
     write_old(&dir.path().join("outside/secret.txt"), "x");
-    std::os::unix::fs::symlink(dir.path().join("outside"), root.join("link")).expect("link");
-    std::os::unix::fs::symlink(dir.path().join("outside/secret.txt"), root.join("l.txt"))
+    crate::process::test_support::symlink(dir.path().join("outside"), root.join("link"))
         .expect("link");
+    crate::process::test_support::symlink(
+        dir.path().join("outside/secret.txt"),
+        root.join("l.txt"),
+    )
+    .expect("link");
     let scan = |pattern| -> Vec<String> {
         scan_folder(&root.to_string_lossy(), pattern)
             .expect("scan")

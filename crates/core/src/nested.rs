@@ -1572,6 +1572,6 @@ impl Engine {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 #[path = "nested_tests.rs"]
 mod tests;

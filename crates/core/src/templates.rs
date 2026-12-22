@@ -3156,7 +3156,7 @@ mod tests {
     /// a fake Jira MCP server, a fake `gh`, and a temp repository with a local
     /// `origin`. Each must finish as a new user would run it after "Use
     /// template": the repository chosen, the run form filled in.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     // Test-only serialization of the process-global `ORCHEVIA_GH_BIN`, as in
     // the engine's fake-gh tests: a single blocking holder, never contended.
@@ -3164,7 +3164,7 @@ mod tests {
     async fn builtins_run_end_to_end() {
         use crate::db::{RunStatus, SqliteDb};
         use crate::engine::{CancellationRegistry, Engine};
-        use std::os::unix::fs::PermissionsExt;
+        use crate::process::test_support::PermissionsExt;
         use std::path::Path;
         use std::sync::Arc;
 
@@ -3172,7 +3172,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let root = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(root.path()).unwrap();
+        let root = crate::paths::real(root.path()).unwrap();
         let state = root.join("state");
         std::fs::create_dir_all(&state).unwrap();
         let script = |name: &str, body: String| {
@@ -3776,7 +3776,7 @@ done
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn the_copy_step_never_replaces_or_writes_through_existing_files() {
         let script = copy_input_file(0.0).config.args[1].clone();
@@ -3805,7 +3805,7 @@ done
         // A link where the next name would go is skipped, never written through.
         let target = outside.path().join("target.csv");
         std::fs::write(&target, "outside").unwrap();
-        std::os::unix::fs::symlink(&target, inputs.join("2-sales.csv")).unwrap();
+        crate::process::test_support::symlink(&target, inputs.join("2-sales.csv")).unwrap();
         let first = copy();
         assert!(first.ends_with("inputs/3-sales.csv"), "{first}");
         assert_eq!(
@@ -3850,7 +3850,7 @@ done
         assert!(String::from_utf8_lossy(&out.stdout).contains("inputs/"));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn video_steps_never_write_through_a_link() {
         let template = builtin_templates()
@@ -3867,7 +3867,8 @@ done
         ] {
             let target = outside.path().join(file);
             std::fs::write(&target, "mine").unwrap();
-            std::os::unix::fs::symlink(&target, work.path().join("cuts").join(file)).unwrap();
+            crate::process::test_support::symlink(&target, work.path().join("cuts").join(file))
+                .unwrap();
             let node = template.workflow.nodes.iter().find(|n| n.id == id).unwrap();
             let out = std::process::Command::new("bash")
                 .args([
@@ -4041,7 +4042,7 @@ done
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn change_report_steps_handle_new_projects_changes_and_other_folders() {
         let steps = change_report().workflow.nodes;

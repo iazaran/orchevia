@@ -69,7 +69,7 @@ pub struct ProjectMemoryContext {
 }
 
 pub fn project_scope(repo_dir: &str) -> Result<String, String> {
-    let path = std::fs::canonicalize(repo_dir.trim())
+    let path = crate::paths::real(repo_dir.trim())
         .map_err(|e| format!("Cannot resolve repository directory: {e}"))?;
     if !path.is_dir() {
         return Err("Repository directory must be a directory.".into());

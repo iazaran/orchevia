@@ -179,8 +179,8 @@ pub fn save(db_path: &Path, target: &Path, version: &str) -> Result<(), String> 
     let parent = target
         .parent()
         .ok_or_else(|| "Choose a folder for the backup.".to_string())?;
-    let same_folder = match (parent.canonicalize(), db_path.parent()) {
-        (Ok(chosen), Some(own)) => own.canonicalize().is_ok_and(|own| own == chosen),
+    let same_folder = match (crate::paths::real(parent), db_path.parent()) {
+        (Ok(chosen), Some(own)) => crate::paths::real(own).is_ok_and(|own| own == chosen),
         _ => false,
     };
     if same_folder {
