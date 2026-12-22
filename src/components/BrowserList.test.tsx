@@ -22,7 +22,10 @@ function browser(more: Partial<BrowserMember>): BrowserMember {
     ...more,
   };
 }
-function show(browsers: BrowserMember[]): ReturnType<typeof vi.fn> {
+function show(browsers: BrowserMember[]): {
+  act: ReturnType<typeof vi.fn>;
+  user: ReturnType<typeof userEvent.setup>;
+} {
   const act = vi.fn(() => Promise.resolve());
   render(
     <>
