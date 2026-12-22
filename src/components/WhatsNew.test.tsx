@@ -34,7 +34,9 @@ describe('WhatsNew', () => {
     expect(
       await screen.findByRole('heading', { name: `New in Orchevia ${version}` }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Open Workflows' }));
+    // Several items of one release may lead to the same place.
+    const [open] = screen.getAllByRole('button', { name: 'Open Workflows' });
+    await user.click(open!);
     expect(useAppStore.getState().view).toBe('workflows');
     await user.click(screen.getByRole('button', { name: "Close what's new" }));
     expect(screen.queryByRole('heading', { name: /New in Orchevia/ })).toBeNull();
