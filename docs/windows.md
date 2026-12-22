@@ -35,7 +35,10 @@ Windows. Quit Orchevia, then open the new installer.
 **Remove:** use **Settings → Apps → Installed apps** in Windows. Your workflows and runs
 stay in `%APPDATA%\dev.orchevia.app`. Delete that folder too if you do not want them.
 
-## What works
+## What you can use
+
+Nearly everything is there. [The list at the end](#what-was-not-tested) names the parts
+that nobody has tried on a real computer yet.
 
 - Workflows with every kind of step, schedules, watchers, templates and memory.
 - AI tools that have a Windows version. Orchevia looks in your `PATH` and in the usual

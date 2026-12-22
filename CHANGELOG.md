@@ -9,11 +9,12 @@ All notable changes are recorded here, following
 ### Added
 
 - A preview for Windows 11 on computers with an Intel or AMD processor. It installs for
-  you only, without an administrator. Runs, schedules, notifications, the tray icon,
-  connected devices and `orchevia` in a terminal work there. Steps that use a shell need
-  Git for Windows, and Orchevia says so when it is missing. The installer is not signed,
-  so Windows shows a warning. Read [what works, what differs and what was not
-  tested](docs/windows.md) first.
+  you only, without an administrator. Runs, schedules, watchers and `orchevia` in a
+  terminal are tested on GitHub's Windows computers. Notifications, the tray icon and
+  connected devices are there too, but nobody has tried them on a real computer yet.
+  Steps that use a shell need Git for Windows, and Orchevia says so when it is missing.
+  The installer is not signed, so Windows shows a warning. Read [how to install it, what
+  differs and what was not tested](docs/windows.md) first.
 - On Windows, setup shows the install commands, paths and shortcuts for Windows.
 
 ## [1.3.0] - 2026-12-22
