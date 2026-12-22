@@ -6,6 +6,8 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
 ### Added
 
 - Drafting a workflow now starts from what you already have: your apps and their tools, your
@@ -34,6 +36,8 @@ All notable changes are recorded here, following
 - Cursor CLI is now found under its new name `cursor-agent` first.
 - The install command for Grok and OpenCode follows their new addresses, and model lists
   work with OpenCode 2.
+- On a phone or tablet that you paired, buttons and switches are easier to tap, and cards
+  are only as tall as their text.
 
 ### Removed
 
@@ -44,6 +48,7 @@ All notable changes are recorded here, following
 
 - Grok also installs a program with the name `agent`. Orchevia no longer shows Cursor CLI as
   installed because of it.
+- On a phone, long inputs no longer push the template cards off the side of the screen.
 
 ## [1.3.0] - 2026-12-22
 

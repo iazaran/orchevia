@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RunTimeline } from './components/RunTimeline';
 import { ThemeToggle } from './components/ThemeToggle';
 import type { StoredNodeResult, StoredRun, Workflow } from './lib/workflow';
@@ -319,6 +319,11 @@ it('matches collapsed card heights across groups and can shrink after reflow', a
   tall = 64;
   alignCards(container);
   expect(cards[1]?.style.minHeight).toBe('92px');
+  // On a phone they are one below the other, and each keeps its own height.
+  vi.stubGlobal('innerWidth', 375);
+  alignCards(container);
+  expect(cards.map((c) => c.style.minHeight)).toEqual(['', '', '']);
+  vi.unstubAllGlobals();
 });
 
 it('keeps graph backgrounds and focus controls legible with an explicit app theme', () => {
@@ -326,4 +331,16 @@ it('keeps graph backgrounds and focus controls legible with an explicit app them
   expect(canvas).toContain('--xy-background-color: var(--bg-0)');
   expect(canvas).toContain('--xy-controls-button-color: var(--text-1)');
   expect(rule('.workflows-layout[data-panel] .inspector')).toContain('z-index: 1');
+});
+
+it('gives fingers room on a phone or tablet', () => {
+  // A paired phone shows this interface. With a mouse nothing changes.
+  const touch = Array.from(sheet.sheet?.cssRules ?? []).find(
+    (item): item is CSSMediaRule =>
+      item instanceof CSSMediaRule && item.conditionText === '(pointer: coarse)',
+  );
+  const first = touch?.cssRules[0]?.cssText ?? '';
+  expect(first).toContain('min-height: 40px');
+  for (const control of ['.btn', '.filter-chip', '.switch', '.modal-dismiss'])
+    expect(first, control).toContain(control);
 });

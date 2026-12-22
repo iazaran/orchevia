@@ -8230,6 +8230,13 @@ details[open] > .gen-summary::after {
   .home-for-you-offer {
     flex-wrap: wrap;
   }
+  /* The text keeps the first line, and the button goes below it. */
+  .home-for-you-offer > div {
+    flex-basis: calc(100% - 54px);
+  }
+  .home-hero .textarea {
+    min-height: 104px;
+  }
 }
 
 /* Settings navigation */
@@ -9668,6 +9675,11 @@ textarea.textarea,
   .app-shell :is(.settings-card, .settings-about, .tool-card, .settings-updates) {
     padding: 12px;
   }
+  /* A column that may wrap takes the width of its longest line instead of the
+     card's. */
+  .app-shell :is(.template-card, .mcp-server-card, .automation-card) {
+    flex-wrap: nowrap;
+  }
   .app-shell :is(input, select, textarea),
   .modal-body :is(input, select, textarea) {
     max-width: 100%;
@@ -9945,4 +9957,50 @@ textarea.textarea,
   height: 168px;
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+
+/* A paired phone or tablet shows this interface too. Fingers need more room
+   than a mouse. */
+@media (pointer: coarse) {
+  :is(
+    .btn:not(.btn-inline),
+    .filter-chip,
+    .switch,
+    .segmented-option,
+    .card-dismiss,
+    .notice-dismiss,
+    .modal-dismiss
+  ) {
+    min-height: 40px;
+  }
+  :is(.card-dismiss, .notice-dismiss, .modal-dismiss) {
+    min-width: 40px;
+  }
+  .btn.btn-inline {
+    min-height: 32px;
+  }
+  .card-dismiss {
+    top: 4px;
+    right: 4px;
+  }
+  .notice-dismiss {
+    top: 2px;
+    right: 2px;
+  }
+  .modal-dismiss {
+    top: 10px;
+    right: 10px;
+  }
+  .filter-chips {
+    gap: 8px;
+  }
+  summary {
+    min-height: 32px;
+    align-content: center;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 20px;
+    height: 20px;
+  }
 }
