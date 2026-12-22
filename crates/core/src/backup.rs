@@ -462,6 +462,26 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_holds_the_earlier_versions_of_each_workflow() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, db) = workspace(&dir.path().join("a"), "First");
+        let mut workflow = db.list_workflows().unwrap().remove(0).definition;
+        workflow.name = "Second".into();
+        db.upsert_workflow(&workflow).unwrap();
+        let file = dir.path().join("My backup.orchevia-backup");
+        save(&path, &file, VERSION).unwrap();
+        let (other, open) = workspace(&dir.path().join("b"), "Theirs");
+        prepare(&other, &file, VERSION).unwrap();
+        drop(open);
+        let restored = SqliteDb::open(&candidate(&other)).unwrap();
+        assert_eq!(names(&restored), ["Second"]);
+        let kept = restored.list_workflow_versions(&workflow.id).unwrap();
+        assert_eq!(kept.len(), 1);
+        let version = restored.get_workflow_version(&workflow.id, kept[0].id);
+        assert_eq!(version.unwrap().unwrap().definition.name, "First");
+    }
+
+    #[test]
     fn a_backup_comes_back_on_another_computer() {
         let dir = tempfile::tempdir().unwrap();
         let (path, db) = workspace(&dir.path().join("a"), "Mine");
