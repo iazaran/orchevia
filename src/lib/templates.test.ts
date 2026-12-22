@@ -1,5 +1,9 @@
 import { expect, it, vi } from 'vitest';
-import { builtinTemplates, instantiateTemplateLocal } from './templates';
+import {
+  builtinTemplates,
+  instantiateTemplateLocal,
+  templateNeedsRepository,
+} from './templates';
 import { __setMockBackendForTests } from './backend';
 import { createDefaultProfile } from './agents';
 import { missingToolGrants } from './permissions';
@@ -25,9 +29,9 @@ it('creates independent workflow clones on repeated template use', () => {
   expect(first.nodes.map((n) => n.id)).not.toEqual(second.nodes.map((n) => n.id));
 });
 
-it('mirrors thirty-six portable templates, required commands and role setup', () => {
+it('mirrors thirty-nine portable templates, required commands and role setup', () => {
   const templates = builtinTemplates();
-  expect(templates).toHaveLength(36);
+  expect(templates).toHaveLength(39);
   for (const template of templates) {
     const roles = Object.fromEntries(
       template.workflow.nodes.flatMap((n) =>
@@ -94,6 +98,13 @@ it('starts the first workflow without a repository or agent profile', () => {
     'approval',
     'command',
     'end',
+  ]);
+});
+
+it('asks for a project only for the sample that reads Git', () => {
+  const samples = builtinTemplates().filter((t) => t.category === 'getting-started');
+  expect(samples.filter(templateNeedsRepository).map((t) => t.id)).toEqual([
+    'change-report',
   ]);
 });
 

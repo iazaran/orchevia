@@ -14,11 +14,11 @@ walkthrough and the [changelog](./CHANGELOG.md) for release history.
 | Execution       | Parallel branches and joins, bounded loops, retries, approvals, dry runs, failed-run recovery, usage limits, feedback and interactive questions                                 |
 | Runs            | Activity and Timing views, step logs, reports with links, review comparisons, plan estimates and CLI-reported usage                                                             |
 | Integrations    | Git and GitHub operations, Jira and Shortcut tickets, 76 MCP setups including Microsoft Learn and OpenAI Docs, server checks and n8n import and export                          |
-| Reuse           | 36 built-in templates, searchable by kind, portable JSON, project playbooks with command detection and generation history                                                       |
+| Reuse           | 39 built-in templates, searchable by kind, portable JSON, project playbooks with command detection and generation history                                                       |
 | Outputs         | Workspace folders, previews of returned files, Save a copy, media and document tool detection                                                                                   |
 | Automation      | Schedules and watchers with saved inputs, [Motif change reports](./docs/scheduling.md#motif-change-reports), optional Claude briefings, Inbox and background mode               |
 | Memory          | Named memories, bounded context, run notes, optional summary compaction and editable summaries                                                                                  |
-| Onboarding      | Setup for your work, CLI discovery, workspace and app connections, system, light and dark themes                                                                                |
+| Onboarding      | A first result from a read-only sample, optional setup for your work, CLI discovery, workspace and app connections, system, light and dark themes                               |
 | Delivery        | Linux and macOS installers, checksums, signed in-place updates, APT repository, optional Developer ID signing and notarization, weekly CLI canary and website demo              |
 
 ## Current priorities

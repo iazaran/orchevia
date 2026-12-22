@@ -1,6 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { __setMockBackendForTests } from '../lib/backend';
+import { __setMockBackendForTests, getBackend } from '../lib/backend';
+import {
+  EMPTY_PROFILE,
+  PERSONAL_SETTING,
+  serializePersonalProfile,
+} from '../lib/personal';
 import { builtinTemplates } from '../lib/templates';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { localDayStart } from '../lib/dashboard';
@@ -72,11 +77,32 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   expect(useAppStore.getState().view).toBe('templates');
 });
 
-it('takes a new user straight to the account-free First Workflow template', () => {
+it('offers a person who has not opened setup a sample and the setup questions', async () => {
   seed();
-  useAppStore.setState({ runs: [] });
+  useAppStore.setState({ runs: [], firstResultOpen: false, wizardOpen: false });
   render(<HomeView />);
   const setup = screen.getByRole('region', { name: /Get set up/ });
+  fireEvent.click(await within(setup).findByRole('button', { name: 'Run a sample' }));
+  expect(useAppStore.getState().firstResultOpen).toBe(true);
+  fireEvent.click(within(setup).getByRole('button', { name: 'Answer setup questions' }));
+  expect(useAppStore.getState().wizardOpen).toBe(true);
+  useAppStore.setState({ firstResultOpen: false, wizardOpen: false });
+});
+
+it('takes a person who went through setup to the First Workflow template', async () => {
+  seed();
+  // Skipping setup saves empty answers too.
+  await getBackend().setSetting(
+    PERSONAL_SETTING,
+    serializePersonalProfile(EMPTY_PROFILE),
+  );
+  useAppStore.setState({ runs: [] });
+  render(<HomeView />);
+  await screen.findByRole('region', { name: 'Make Orchevia yours' });
+  const setup = screen.getByRole('region', { name: /Get set up/ });
+  expect(
+    within(setup).queryByRole('button', { name: 'Answer setup questions' }),
+  ).toBeNull();
   fireEvent.click(within(setup).getByRole('button', { name: 'Try First Workflow' }));
   expect(useAppStore.getState().templateDomain).toBe('start');
   expect(useAppStore.getState().templateQuery).toBe('First Workflow');

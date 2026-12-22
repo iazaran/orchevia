@@ -153,12 +153,18 @@ export function templateRoleSteps(
 /**
  * Software templates work in a repository: commands, Git, GitHub or agents
  * that edit files. Content, research, media and data templates write their
- * files in the workflow's workspace folder unless a folder is chosen.
+ * files in the workflow's workspace folder unless a folder is chosen. Any
+ * template that runs Git needs a repository.
  */
 export function templateNeedsRepository(template: WorkflowTemplate): boolean {
   const domain = templateDomain(template.category);
   if (domain !== 'software' && domain !== 'other')
-    return template.workflow.nodes.some((n) => n.type === 'git' || n.type === 'github');
+    return template.workflow.nodes.some(
+      (n) =>
+        n.type === 'git' ||
+        n.type === 'github' ||
+        (n.type === 'command' && n.config.executable === 'git'),
+    );
   return template.workflow.nodes.some(
     (n) =>
       n.type === 'command' ||

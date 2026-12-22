@@ -1487,6 +1487,48 @@ mod tests {
 
     use super::*;
 
+    /// The helpers the first screen makes (`src/lib/first-result.ts`) must
+    /// stay unable to change files, whatever was allowed for every helper.
+    #[test]
+    fn first_sample_helpers_only_read_even_with_full_access_for_the_app() {
+        let mut profiles: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../src/test/reader-profiles.json")).unwrap();
+        let app = AppAgentSettings {
+            permission: PermissionLevel::FullAccess,
+            abilities: crate::abilities::AppAbilities {
+                browser: true,
+                allowed_tools: vec!["WebFetch".into(), "Bash".into()],
+            },
+        };
+        let mut commands = Vec::new();
+        for profile in &mut profiles {
+            profile["id"] = "reader".into();
+            let profile: AgentProfile = serde_json::from_value(profile.clone()).unwrap();
+            assert_eq!(profile.validate(), Vec::<String>::new());
+            assert!(!crate::workflow::well_known_roles().contains(&profile.role.clone().unwrap()));
+            commands.push(
+                build_agent_command(&profile.for_run(&app), "Explain", None)
+                    .unwrap()
+                    .args,
+            );
+        }
+        let has = |args: &[String], want: &[&str]| args.windows(want.len()).any(|w| w == want);
+        assert!(has(&commands[0], &["--tools", "Read,Glob,Grep"]));
+        assert!(has(&commands[0], &["--strict-mcp-config"]));
+        assert!(has(&commands[0], &["--no-chrome"]));
+        assert!(has(&commands[1], &["--sandbox", "read-only"]));
+        for args in &commands {
+            for grant in [
+                "--allowedTools",
+                "--chrome",
+                "--dangerously-skip-permissions",
+                "--dangerously-bypass-approvals-and-sandbox",
+            ] {
+                assert!(!has(args, &[grant]), "{args:?}");
+            }
+        }
+    }
+
     #[test]
     fn new_adapters_use_headless_text_and_keep_cli_permissions() {
         for (kind, executable, expected) in [

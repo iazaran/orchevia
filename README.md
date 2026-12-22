@@ -56,16 +56,41 @@ and shared reports are encrypted between the computer and browser.
 
 ## Download
 
-Pick the installer for your machine from the **[latest release](https://github.com/iazaran/orchevia/releases/latest)**:
+Every link below is the [latest release](https://github.com/iazaran/orchevia/releases/latest).
 
-| Platform              | Installer                                                                                                                                                                                                |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS · Apple Silicon | [Orchevia-macos-arm64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-arm64.dmg)                                                                                        |
-| macOS · Intel         | [Orchevia-macos-x86_64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-x86_64.dmg)                                                                                      |
-| Linux · x86_64        | [AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage) · [.deb](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.deb) |
+| Your computer                            | Download                                                                                                                      | Then                                       |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Debian, Ubuntu and systems based on them | [Orchevia-linux-x86_64.deb](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.deb)           | Install it with the command below          |
+| Mac with Apple silicon (M1 or newer)     | [Orchevia-macos-arm64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-arm64.dmg)             | Open it and drag Orchevia to Applications  |
+| Mac with an Intel processor              | [Orchevia-macos-x86_64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-x86_64.dmg)           | Open it and drag Orchevia to Applications  |
+| Other Linux                              | [Orchevia-linux-x86_64.AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage) | Allow it to run as a program, then open it |
 
-**Debian and Ubuntu:** install from the signed apt repository instead, and
-`sudo apt upgrade` keeps Orchevia up to date:
+The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubuntu
+24.04, and older systems may not run them.
+
+### Debian and Ubuntu
+
+Open a terminal in the folder with the download and run:
+
+```bash
+sudo apt install ./Orchevia-linux-x86_64.deb
+```
+
+To update Orchevia together with your other packages, add its signed package
+repository. A [short script](./scripts/install.sh) does this and installs the app.
+Read it, then run it:
+
+```bash
+curl -fsSLO https://iazaran.github.io/orchevia/install.sh
+less install.sh
+sh install.sh
+```
+
+After that, `sudo apt update && sudo apt upgrade` brings new versions. The first
+lines of the script say what it changes and how to remove it.
+
+<details>
+<summary><strong>Add the repository without the script</strong></summary>
 
 ```bash
 curl -fsSL https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg \
@@ -76,13 +101,28 @@ echo "deb [arch=amd64 signed-by=/usr/share/keyrings/orchevia-archive-keyring.gpg
 sudo apt update && sudo apt install orchevia
 ```
 
-| Checksums | [SHA256SUMS](https://github.com/iazaran/orchevia/releases/latest/download/SHA256SUMS) |
+</details>
+
+### First start on a Mac
+
+macOS may block the first start with a warning that it cannot verify Orchevia,
+because Apple has not checked (notarized) this app. If you trust the download, close
+the warning and choose **Open Anyway** in **System Settings → Privacy & Security**
+(**System Preferences → Security & Privacy** on macOS 12 and earlier). You can also
+run `xattr -dr com.apple.quarantine /Applications/Orchevia.app`.
+
+### Other Linux systems
+
+```bash
+chmod +x Orchevia-linux-x86_64.AppImage
+./Orchevia-linux-x86_64.AppImage
+```
 
 <details>
-<summary><strong>Install steps and checksum verification</strong></summary>
+<summary><strong>Check the download</strong></summary>
 
-Download your installer and `SHA256SUMS` into the same folder, keep the published file
-names, and check for an `OK` line:
+Download [SHA256SUMS](https://github.com/iazaran/orchevia/releases/latest/download/SHA256SUMS) into the same folder, keep the published file
+names, and look for an `OK` line:
 
 ```bash
 # Linux
@@ -91,34 +131,37 @@ sha256sum -c SHA256SUMS --ignore-missing
 shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 
-- **macOS:** open the DMG and drag Orchevia to Applications. For ad-hoc builds,
-  macOS may block the first launch with a warning that it cannot verify Orchevia.
-  Close the warning, then choose **Open Anyway** in **System Settings → Privacy &
-  Security** (**System Preferences → Security & Privacy** on macOS 12 and earlier), or
-  run `xattr -dr com.apple.quarantine /Applications/Orchevia.app`. If an older copy says it
-  "is damaged", that was a signing bug fixed in v0.1.21: install the latest DMG, or run
-  the same command.
-- **Linux (.deb):** `sudo apt install ./Orchevia-linux-x86_64.deb`
-- **Linux (AppImage):** `chmod +x Orchevia-linux-x86_64.AppImage`, then run it.
+</details>
+
+<details>
+<summary><strong>Updates</strong></summary>
 
 Orchevia tells you when a new version is ready (a banner, an Inbox entry and the
 installer link under **Settings → General → Updates**, where you can also turn the check
 off). From v0.1.24, AppImage and macOS copies can choose **Install and restart** there:
-Orchevia downloads the signed update, checks its signature and restarts. With the apt
-repository run `sudo apt update && sudo apt upgrade`; otherwise install the new file
-over the old one. Your workflows and history are kept.
+Orchevia downloads the signed update, checks its signature and restarts. With the
+package repository run `sudo apt update && sudo apt upgrade`; otherwise install the
+new file over the old one. Your workflows and history are kept.
+
+If an older Mac copy says it "is damaged", that was a signing bug fixed in v0.1.21:
+install the latest DMG, or run the `xattr` command above.
 
 </details>
 
 ## Your first workflow
 
-1. Install Orchevia. In the welcome screen, choose **Try a sample without AI**,
-   then **Create and open it**. On Home, the same sample is **Try First Workflow**.
-2. Choose **Run → Start run**. In **Runs**, open **Print a message** to see its output.
-   Choose **Approve & continue** to finish the run.
-3. To try your own AI, open **Settings → General → Run setup again**. On
-   **Your AI**, search for the tool you use, follow its install and sign-in
-   steps and choose **Check again**. Review the helpers under **Your setup**.
+1. Install and open Orchevia. The first screen offers one ready sample and says
+   what will run, with which tool and in which folder. Nothing runs before you
+   choose its button.
+   - Signed in to Claude Code or Codex: it explains a folder you choose and its
+     three next steps. The step can only read files and uses your own plan.
+   - Without AI: it shows what changed in a Git project, or checks this computer.
+2. Read the result there. Choose **Change this workflow** to edit the sample, or
+   **Describe your own work** to draft a new one.
+3. The setup questions are optional. Open them from **Get set up** on Home or
+   **Settings → General → Run setup again**. On **Your AI**, search for the tool
+   you use, follow its install and sign-in steps and choose **Check again**.
+   Review the helpers under **Your setup**.
 4. Choose **Notes to a Follow-up Email** at the top of **Templates**. Review
    the Writer and choose **Create workflow**. Choose **Run**, paste a few notes
    and start the run. Read the draft and checklist in **Runs**. Nothing is sent
@@ -220,7 +263,7 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 36 templates for code, content, research, media
+**Start from a template.** Search 39 templates for code, content, research, media
 and data. Choose a helper and check the apps each step needs. If nothing
 matches, **Draft from this search** opens your words in the workflow editor.
 

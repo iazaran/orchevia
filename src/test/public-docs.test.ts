@@ -116,6 +116,35 @@ describe('public documentation', () => {
     );
   });
 
+  it('shows the .deb first, then an install script that matches the manual steps', () => {
+    const order = [
+      'sudo apt install ./Orchevia-linux-x86_64.deb',
+      'curl -fsSLO https://iazaran.github.io/orchevia/install.sh\nless install.sh\nsh install.sh',
+      '| sudo tee /etc/apt/sources.list.d/orchevia.list',
+    ].map((text) => readme.indexOf(text));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    const script = readFileSync('scripts/install.sh', 'utf8');
+    for (const value of [
+      'repository=https://iazaran.github.io/orchevia/apt',
+      'keyring=/usr/share/keyrings/orchevia-archive-keyring.gpg',
+      'list=/etc/apt/sources.list.d/orchevia.list',
+    ])
+      expect(script).toContain(`\n${value}\n`);
+  });
+
+  it('names only files the release publishes', () => {
+    const release = readFileSync('.github/workflows/release.yml', 'utf8');
+    for (const file of ['README.md', 'docs/getting-started.md']) {
+      const names = Array.from(
+        readFileSync(file, 'utf8').matchAll(/Orchevia-(?:linux|macos)-\w+\.[A-Za-z]+/g),
+        ([name]) => name,
+      );
+      expect([...new Set(names)].sort()).toEqual([...installers].sort());
+    }
+    for (const name of installers) expect(release).toContain(name);
+  });
+
   it('links to existing local guides and sections from Markdown', () => {
     const guides = readdirSync('docs').filter((name) => name.endsWith('.md'));
     const check = (file: string, target: string): void => {

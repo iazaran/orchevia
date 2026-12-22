@@ -58,12 +58,18 @@ Claude Code and Codex. On macOS, check both the arm64 and the Intel DMG (Intel o
 Intel Mac, or under Rosetta).
 
 **Install and first launch.** Install the release file as the README describes
-(`.deb` via `apt` or the file, AppImage made executable, DMG dragged to
-Applications). Orchevia opens setup on Home. **Settings → Tools & folders** lists
+(`.deb` via the file, and via the install script on a fresh Debian or Ubuntu system;
+AppImage made executable; DMG dragged to Applications). Orchevia opens the first screen on Home. **Settings → Tools & folders** lists
 Git and the GitHub CLI. **Settings → AI agents** lists the installed AI CLIs.
 
-**First Workflow without an AI account.** In a fresh profile, skip setup and follow
-[Start without an AI account](./getting-started.md#start-without-an-ai-account).
+**First result.** In a fresh profile, follow
+[See a first result](./getting-started.md#see-a-first-result) once with a signed-in
+Claude Code or Codex and once with **No AI**. Check that nothing runs before the
+click, that the result appears on the same screen and that `git status` in the
+chosen project is unchanged.
+
+**First Workflow without an AI account.** Follow
+[Try a run with an approval](./getting-started.md#try-a-run-with-an-approval).
 Check that the run waits after printing `Hello from Orchevia`, succeeds after
 **Approve & continue**, and shows `Approval received` when you select
 **Open full report** above the Report preview.

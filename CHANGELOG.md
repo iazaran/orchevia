@@ -8,6 +8,17 @@ All notable changes are recorded here, following
 
 ### Added
 
+- See a first result as soon as you open Orchevia for the first time. One button
+  runs a ready sample that only reads: with a signed-in Claude Code or Codex it
+  explains the folder you choose and its three next steps; without AI it shows
+  what changed in a Git project, or checks your computer. The screen says what
+  will run, with which tool and on whose plan before you click, and shows the
+  result when it ends.
+- Three templates under **Getting started**: **Explain a Project**, **What Changed
+  in a Project** and **Check This Computer**.
+- An install script for Debian and Ubuntu that you can read before you run it. It
+  adds the signed package repository and installs Orchevia, so `sudo apt upgrade`
+  updates it with your other packages.
 - Run one workflow from another with the new step **Run a workflow**. Fill in its
   inputs with the same variables as in other steps, and use its result in later
   steps.
@@ -52,6 +63,11 @@ All notable changes are recorded here, following
 
 ### Changed
 
+- The setup questions no longer come first. Answer them when you want, from the
+  first screen, **Get set up** on Home or **Settings → General → Run setup
+  again**. If you already went through setup, nothing changes for you.
+- The README and the first-run guide show the simplest way to install on each system
+  first, and what to do when macOS blocks the first start.
 - Deleting a workflow names the other workflows that run it.
 - A schedule or watcher also checks what the workflows below its workflow may do,
   and shows it before you save. If one of them changes later and may do more, the
