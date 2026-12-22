@@ -385,9 +385,8 @@ async fn execute(
             .connector
             .before_remote_start(&state.db, &workflow)
             .await?;
-        if scheduled(&state.db, &request.args)? != workflow {
-            return Err(CONFLICT.into());
-        }
+        // Another device may still change the schedule. Start only this one.
+        request.args["workflowId"] = json!(workflow);
     } else if cmd == "start_form" {
         let workflow = {
             let session = state.connector.inner.lock().await;

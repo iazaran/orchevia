@@ -965,6 +965,87 @@ it('continues with the same copy when keeping both versions failed halfway', asy
   expect(await savedNames(backend)).toEqual(['Edited here (copy)', 'Saved elsewhere']);
 });
 
+it('never writes over a copy that someone has edited since', async () => {
+  for (const change of ['elsewhere', 'answer lost', 'unsaved here'] as const) {
+    const { backend, stored } = await conflicted('Halfway');
+    const { resolveSaveConflict } = useAppStore.getState();
+    const save = backend.saveWorkflow.bind(backend);
+    if (change === 'answer lost')
+      vi.spyOn(backend, 'saveWorkflow').mockImplementationOnce(async (...args) => {
+        await save(...args);
+        throw new Error('offline');
+      });
+    else vi.spyOn(backend, 'listWorkflows').mockRejectedValueOnce(new Error('offline'));
+    await expect(resolveSaveConflict(stored.id, 'copy')).rejects.toThrow('offline');
+    const first = (await backend.listWorkflows()).find(
+      (w) => w.name === 'Edited here (copy)',
+    );
+    if (first === undefined) throw new Error('no copy');
+    const edited = { ...first.definition, name: 'Edited copy' };
+    if (change === 'unsaved here')
+      useAppStore.setState((state) => ({
+        workflows: [
+          { ...first, name: edited.name, definition: edited },
+          ...state.workflows,
+        ],
+        workflowSaveStates: {
+          ...state.workflowSaveStates,
+          [first.id]: { status: 'saving', error: null },
+        },
+      }));
+    else await save({ ...edited });
+    await resolveSaveConflict(stored.id, 'copy');
+    const { workflows } = useAppStore.getState();
+    expect(new Set(workflows.map((w) => w.id)).size).toBe(workflows.length);
+    if (change === 'unsaved here')
+      expect(workflows.find((w) => w.id === first.id)?.name).toBe('Edited copy');
+    else expect(await savedNames(backend)).toContain('Edited copy');
+    expect(await savedNames(backend)).toContain('Edited here (copy)');
+  }
+});
+
+it('lists a copy once when a refresh already showed it', async () => {
+  const { backend, stored } = await conflicted('Halfway');
+  vi.spyOn(backend, 'listWorkflows').mockRejectedValueOnce(new Error('offline'));
+  const { resolveSaveConflict } = useAppStore.getState();
+  await expect(resolveSaveConflict(stored.id, 'copy')).rejects.toThrow('offline');
+  const listed = (await backend.listWorkflows()).filter(
+    (w) => w.name === 'Edited here (copy)',
+  );
+  expect(listed).toHaveLength(1);
+  useAppStore.setState((state) => ({
+    workflows: [...listed, ...state.workflows],
+  }));
+  await resolveSaveConflict(stored.id, 'copy');
+  expect(useAppStore.getState().workflows.map((w) => w.name)).toEqual([
+    'Edited here (copy)',
+    'Saved elsewhere',
+  ]);
+});
+
+it('waits for the latest check of command-line tools', async () => {
+  const backend = __setMockBackendForTests();
+  const answers: (() => void)[] = [];
+  vi.spyOn(backend, 'detectTools').mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        answers.push(() => {
+          resolve([]);
+        });
+      }),
+  );
+  useAppStore.setState({ tools: [], toolsChecked: false });
+  const { refreshTools } = useAppStore.getState();
+  const first = refreshTools();
+  const second = refreshTools();
+  answers[0]?.();
+  await first;
+  expect(useAppStore.getState().toolsChecked).toBe(false);
+  answers[1]?.();
+  await second;
+  expect(useAppStore.getState().toolsChecked).toBe(true);
+});
+
 it('ends the first wait for command-line tools even when the check fails', async () => {
   const backend = __setMockBackendForTests();
   vi.spyOn(backend, 'detectTools').mockRejectedValue(new Error('no shell'));

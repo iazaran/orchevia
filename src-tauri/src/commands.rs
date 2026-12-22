@@ -809,12 +809,10 @@ pub fn delete_schedule(state: State<AppState>, id: String) -> Result<bool, Strin
 pub async fn fire_schedule_now(
     state: State<'_, AppState>,
     id: String,
+    // The workflow that was confirmed for this start, if one was.
+    workflow_id: Option<String>,
 ) -> Result<RunStarted, String> {
-    let schedule = state
-        .db
-        .get_schedule(&id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Unknown schedule '{id}'."))?;
+    let schedule = schedule_to_fire(&state.db, &id, workflow_id.as_deref())?;
     let inputs = orchevia_core::scheduler::schedule_inputs(&state.db, &schedule, true)?;
     let starter = EngineStarter {
         db: Arc::clone(&state.db),
@@ -830,6 +828,21 @@ pub async fn fire_schedule_now(
         chrono::Utc::now(),
     );
     Ok(RunStarted { run_id })
+}
+
+fn schedule_to_fire(
+    db: &SqliteDb,
+    id: &str,
+    confirmed: Option<&str>,
+) -> Result<orchevia_core::schedule::Schedule, String> {
+    let schedule = db
+        .get_schedule(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Unknown schedule '{id}'."))?;
+    if confirmed.is_some_and(|workflow| workflow != schedule.workflow_id) {
+        return Err("This schedule now starts another workflow. Refresh and try again.".into());
+    }
+    Ok(schedule)
 }
 
 /// GitHub's answer about the latest release, for the app window and a paired
@@ -2745,6 +2758,28 @@ mod tests {
                 .as_deref(),
             Some("0.6.1")
         );
+    }
+
+    #[test]
+    fn a_confirmed_start_never_starts_another_workflow() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        for id in ["first", "second"] {
+            let mut workflow = orchevia_core::workflow::sample_workflow();
+            workflow.id = id.into();
+            db.upsert_workflow(&workflow).unwrap();
+        }
+        let schedule: orchevia_core::schedule::Schedule = serde_json::from_value(
+            serde_json::json!({"id": "s", "name": "Nightly", "workflowId": "first", "enabled": true, "kind": {"kind": "interval", "everySecs": 3600}}),
+        )
+        .unwrap();
+        db.upsert_schedule(&schedule).unwrap();
+        let start = |confirmed| super::schedule_to_fire(&db, "s", confirmed);
+        assert_eq!(start(None).unwrap().workflow_id, "first");
+        assert!(start(Some("first")).is_ok());
+        assert!(start(Some("second"))
+            .unwrap_err()
+            .contains("another workflow"));
+        assert!(super::schedule_to_fire(&db, "none", None).is_err());
     }
 
     #[test]

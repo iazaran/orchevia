@@ -607,8 +607,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const tools = await backend.detectTools();
       if (request === toolRefreshSequence) set({ tools, checkedExecutables: [] });
     } finally {
-      // A failed check ends the wait too: its error is shown.
-      set({ toolsChecked: true });
+      // A failed check ends the wait too: its error is shown. An older check
+      // says nothing about the one that replaced it.
+      if (request === toolRefreshSequence) set({ toolsChecked: true });
     }
   },
 
@@ -1038,16 +1039,36 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const backend = getBackend();
     const draft = (): Workflow | undefined =>
       get().workflows.find((w) => w.id === id)?.definition;
+    // Trying again after a failure continues with the same copy, unless
+    // someone has edited that one since: then it stays as it is.
+    const startCopy = async (): Promise<{ id: string; updatedAt?: string }> => {
+      const earlier = conflictCopies.get(id);
+      if (earlier !== undefined) {
+        const found = await backend.getWorkflow(earlier.id);
+        // After a lost answer its revision is unknown. An untouched copy still
+        // has the one it was created with.
+        const expected = earlier.updatedAt ?? found?.createdAt;
+        const edits = get().workflowSaveStates[earlier.id];
+        if (
+          found?.updatedAt === expected &&
+          (edits === undefined || edits.status === 'saved')
+        ) {
+          if (found) earlier.updatedAt = found.updatedAt;
+          return earlier;
+        }
+      }
+      const next = { id: newId('wf') };
+      conflictCopies.set(id, next);
+      return next;
+    };
     let copy: StoredWorkflow | null = null;
     let newer: StoredWorkflow | undefined;
     try {
+      const started = choice === 'copy' ? await startCopy() : null;
       let latest: Workflow | undefined;
       do {
         latest = draft();
-        if (choice === 'copy' && latest !== undefined) {
-          // Trying again after a failure continues with the same copy.
-          const started = conflictCopies.get(id) ?? { id: newId('wf') };
-          conflictCopies.set(id, started);
+        if (started !== null && latest !== undefined) {
           copy = await backend.saveWorkflow(
             { ...latest, id: started.id, name: copyName(latest.name) },
             started.updatedAt,
@@ -1067,8 +1088,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const current = get();
     const open = current.activeWorkflowId === id;
     const workflows = current.workflows.flatMap((w) =>
-      w.id === id ? (newer ? [newer] : []) : [w],
+      w.id === id ? (newer ? [newer] : []) : w.id === copy?.id ? [] : [w],
     );
+    // A refresh after an earlier try may have listed the copy already.
     if (copy) workflows.unshift(copy);
     workflowReplacements.delete(id);
     set({

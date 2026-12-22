@@ -316,27 +316,19 @@ fn ignored_fields(json: &str, proposal: &GenerationProposal) -> Vec<String> {
             _ => false,
         }
     }
-    /// Some fields are also understood as `allow_dirty`, not only `allowDirty`.
-    fn camel(key: &str) -> String {
-        let mut out = String::new();
-        let mut upper = false;
-        for c in key.chars() {
-            if c == '_' {
-                upper = true;
-            } else if std::mem::take(&mut upper) {
-                out.extend(c.to_uppercase());
-            } else {
-                out.push(c);
-            }
+    /// The one field that is also understood under another name.
+    fn other_name(key: &str) -> &str {
+        match key {
+            "allow_dirty" => "allowDirty",
+            _ => key,
         }
-        out
     }
     fn compare(source: &Value, known: &Value, path: &str, out: &mut Vec<String>) {
         match (source, known) {
             (Value::Object(fields), Value::Object(_)) => {
                 for (key, value) in fields {
                     let path = format!("{path}{}{key}", if path.is_empty() { "" } else { "." });
-                    match known.get(key).or_else(|| known.get(camel(key))) {
+                    match known.get(other_name(key)) {
                         Some(known) => compare(value, known, &path, out),
                         None if empty(value) => {}
                         None => out.push(path),
@@ -2271,6 +2263,11 @@ Good luck!"#;
         let alias = r#"{"name":"w","nodes":[{"key":"s","type":"start"},{"key":"g","type":"git","config":{"gitOp":{"op":"checkout","name":"x","allow_dirty":true}}},{"key":"e","type":"finish"}],"edges":[{"from":"s","to":"g"},{"from":"g","to":"e"}]}"#;
         let ignored = parse_proposal(alias).unwrap().ignored;
         assert!(ignored.is_empty(), "{ignored:?}");
+        // A name that only looks like a known one was not understood.
+        let similar = r#"{"name":"w","nodes":[{"key":"s","type":"start"},{"key":"c","type":"command","config":{"requires_files":["input.json"]}},{"key":"e","type":"finish"}],"edges":[{"from":"s","to":"c"},{"from":"c","to":"e"}]}"#;
+        let ignored = parse_proposal(similar).unwrap().ignored;
+        assert_eq!(ignored.len(), 1, "{ignored:?}");
+        assert!(ignored[0].contains("requires_files"), "{ignored:?}");
     }
 
     #[test]
