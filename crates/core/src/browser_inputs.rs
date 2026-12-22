@@ -373,7 +373,12 @@ pub fn check(
             if crate::paths::is_elsewhere(part) {
                 return false;
             }
-            let path = PathBuf::from(workspace::clean_path_input(part));
+            let path = workspace::clean_path_input(part);
+            // `file:////server/share` named another computer as well.
+            if crate::paths::is_elsewhere(&path) {
+                return false;
+            }
+            let path = PathBuf::from(path);
             if path.is_absolute() {
                 visible_or_new(home, root, &path)
             } else {
@@ -607,6 +612,7 @@ mod tests {
             "//localhost/share/x.md".to_string(),
             "\\\\.\\C:".to_string(),
             "\"\\\\localhost\\share\\x.md\"".to_string(),
+            "file:////localhost/share/x.md".to_string(),
             format!("{root}\\work\\..\\..\\x.md"),
             format!("{root}\\appdata\\x.md"),
             format!("{root}\\AppData.\\x.md"),

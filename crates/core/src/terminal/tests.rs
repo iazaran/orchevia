@@ -157,13 +157,7 @@ fn serve(db: Arc<SqliteDb>) -> tokio::task::JoinHandle<()> {
 
 /// The run's process ids, written by its step.
 fn is_running(pid: &str) -> bool {
-    std::process::Command::new("ps")
-        .args(["-o", "stat=", "-p", pid.trim()])
-        .output()
-        .is_ok_and(|ps| {
-            let state = String::from_utf8_lossy(&ps.stdout);
-            !state.trim().is_empty() && !state.trim().starts_with('Z')
-        })
+    crate::process::test_support::running(pid.trim().parse().expect("a process id"))
 }
 
 #[tokio::test]
@@ -595,8 +589,11 @@ async fn secrets_stay_out_of_lists_and_errors() {
     assert_eq!(shown[1]["default"], "news");
     assert!(!home.call(&["list"]).await.out.contains("hunter2"));
 
-    let line = ["run", "w", "--json", "--input", "secret_file=/no/private"];
-    let done = home.call(&line).await;
+    let file = format!(
+        "secret_file={}",
+        crate::process::test_support::full("/no/private")
+    );
+    let done = home.call(&["run", "w", "--json", "--input", &file]).await;
     assert_eq!(done.code, NOT_STARTED);
     assert!(
         done.err.contains("is not there: [redacted]"),
@@ -797,6 +794,12 @@ fn a_file_input_is_read_from_where_the_person_is() {
     assert_eq!(existing_path(dir.path(), "notes.md"), Some(full.clone()));
     assert_eq!(existing_path(dir.path(), &full), Some(full));
     assert_eq!(existing_path(dir.path(), "other.md"), None);
+}
+
+/// An AppImage is a file of Linux.
+#[cfg(unix)]
+#[test]
+fn an_app_image_works_where_it_was_started() {
     let path = |text: &str| Some(PathBuf::from(text));
     let inside = PathBuf::from("/tmp/.mount_Orche/usr");
     let mount = path("/tmp/.mount_Orche");

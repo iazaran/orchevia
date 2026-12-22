@@ -1299,10 +1299,12 @@ fn copy_optional_file(y: f64) -> Node {
     copy_file_step(y, true)
 }
 
+/// `pwd -W` is `C:/work` in the shell of Git for Windows, where `/c/work` would
+/// mean nothing to other programs. Other shells do not know the option.
 fn copy_file_step(y: f64, optional: bool) -> Node {
     let script = format!(
         r#"set -eu
-{}case "$1" in /*) src=$1 ;; *) src=./$1 ;; esac
+{}case "$1" in /*|[A-Za-z]:[/\\]*) src=$1 ;; *) src=./$1 ;; esac
 if [ ! -f "$src" ]; then echo "No file at $1" >&2; exit 1; fi
 if [ -L inputs ]; then echo "inputs is a link; refusing to copy through it" >&2; exit 1; fi
 mkdir -p inputs
@@ -1315,7 +1317,7 @@ while [ -e "$dest" ] || [ -L "$dest" ]; do
   dest="inputs/$n-$name"
 done
 if [ ! -e "$dest" ]; then (set -C; cat -- "$src" > "$dest"); fi
-echo "$(pwd -P)/$dest""#,
+echo "$(pwd -W 2>/dev/null || pwd -P)/$dest""#,
         if optional {
             "if [ -z \"$1\" ]; then exit 0; fi\n"
         } else {
@@ -1454,7 +1456,7 @@ fn image_set() -> Template {
 fn video_cut(id: &str, x: f64, label: &str, w: u32, h: u32, file: &str) -> Node {
     let script = format!(
         r#"set -eu
-case "$1" in /*) src=$1 ;; *) src=./$1 ;; esac
+case "$1" in /*|[A-Za-z]:[/\\]*) src=$1 ;; *) src=./$1 ;; esac
 if [ ! -f "$src" ]; then echo "No video file at $1" >&2; exit 1; fi
 if [ -L cuts ]; then echo "cuts is a link; refusing to write through it" >&2; exit 1; fi
 mkdir -p cuts
@@ -1494,7 +1496,7 @@ fn social_video_cuts() -> Template {
             &[
                 "-c",
                 r#"set -eu
-case "$1" in /*) src=$1 ;; *) src=./$1 ;; esac
+case "$1" in /*|[A-Za-z]:[/\\]*) src=$1 ;; *) src=./$1 ;; esac
 if [ ! -f "$src" ]; then echo "No video file at $1" >&2; exit 1; fi
 if [ -L cuts ]; then echo "cuts is a link; refusing to write through it" >&2; exit 1; fi
 mkdir -p cuts
@@ -2980,6 +2982,7 @@ fn ticket_to_pr() -> Template {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process::test_support::program;
 
     fn roles() -> HashMap<String, String> {
         crate::workflow::well_known_roles()
@@ -3164,7 +3167,7 @@ mod tests {
     async fn builtins_run_end_to_end() {
         use crate::db::{RunStatus, SqliteDb};
         use crate::engine::{CancellationRegistry, Engine};
-        use crate::process::test_support::PermissionsExt;
+        use crate::process::test_support::{in_script, pwd, PermissionsExt};
         use std::path::Path;
         use std::sync::Arc;
 
@@ -3181,7 +3184,7 @@ mod tests {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
             path.to_string_lossy().into_owned()
         };
-        let state_dir = state.to_string_lossy();
+        let state_dir = in_script(&state);
         // Headless Claude stand-in: the first deep review reports a P1 finding,
         // later reviews say "No P0/P1 issues found.", other steps edit a file.
         let claude = script(
@@ -3490,15 +3493,14 @@ done
             {
                 let worktree = db.get_run(&run_id).unwrap().unwrap().execution.worktree;
                 let expected = if template.id == "motif-briefing" {
-                    Path::new(std::path::MAIN_SEPARATOR_STR).to_path_buf()
+                    crate::paths::real(std::path::MAIN_SEPARATOR_STR).unwrap()
                 } else if let Some(worktree) = worktree {
                     Path::new(&worktree.path).to_path_buf()
                 } else {
                     repo.clone()
                 };
                 assert!(
-                    row.stdout.lines().next()
-                        == Some(format!("cwd={}", expected.to_string_lossy()).as_str()),
+                    row.stdout.lines().next() == Some(format!("cwd={}", pwd(&expected)).as_str()),
                     "{} {} ran in an unexpected directory: {}",
                     template.id,
                     row.node_id,
@@ -3786,11 +3788,13 @@ done
         let source = source_dir.path().join("sales.csv");
         std::fs::write(&source, "new").unwrap();
         let copy = || {
-            let out = std::process::Command::new("bash")
-                .args(["-c", &script, "orchevia", &source.to_string_lossy()])
-                .current_dir(work.path())
-                .output()
-                .unwrap();
+            let out = program(
+                "bash",
+                &["-c", &script, "orchevia", &source.to_string_lossy()],
+            )
+            .current_dir(work.path())
+            .output()
+            .unwrap();
             assert!(
                 out.status.success(),
                 "{}",
@@ -3819,8 +3823,7 @@ done
         assert!(copy().ends_with("inputs/sales.csv"));
         // A file named "-" is a file, never standard input.
         std::fs::write(work.path().join("-"), "dash").unwrap();
-        let out = std::process::Command::new("bash")
-            .args(["-c", &script, "orchevia", "-"])
+        let out = program("bash", &["-c", &script, "orchevia", "-"])
             .current_dir(work.path())
             .stdin(std::process::Stdio::null())
             .output()
@@ -3831,8 +3834,7 @@ done
         // An optional file left blank copies nothing; a required one fails.
         let optional = copy_optional_file(0.0).config.args[1].clone();
         let blank = |script: &str| {
-            std::process::Command::new("bash")
-                .args(["-c", script, "orchevia", ""])
+            program("bash", &["-c", script, "orchevia", ""])
                 .current_dir(work.path())
                 .output()
                 .unwrap()
@@ -3842,11 +3844,13 @@ done
         assert!(out.stdout.is_empty());
         assert!(!blank(&script).status.success());
         // Given a file, the optional step copies it like the required one.
-        let out = std::process::Command::new("bash")
-            .args(["-c", &optional, "orchevia", &source.to_string_lossy()])
-            .current_dir(work.path())
-            .output()
-            .unwrap();
+        let out = program(
+            "bash",
+            &["-c", &optional, "orchevia", &source.to_string_lossy()],
+        )
+        .current_dir(work.path())
+        .output()
+        .unwrap();
         assert!(String::from_utf8_lossy(&out.stdout).contains("inputs/"));
     }
 
@@ -3870,18 +3874,20 @@ done
             crate::process::test_support::symlink(&target, work.path().join("cuts").join(file))
                 .unwrap();
             let node = template.workflow.nodes.iter().find(|n| n.id == id).unwrap();
-            let out = std::process::Command::new("bash")
-                .args([
+            let out = program(
+                "bash",
+                &[
                     "-c",
                     &node.config.args[1],
                     "orchevia",
                     "talk.mp4",
                     "0",
                     "30",
-                ])
-                .current_dir(work.path())
-                .output()
-                .unwrap();
+                ],
+            )
+            .current_dir(work.path())
+            .output()
+            .unwrap();
             assert!(!out.status.success(), "{id}");
             assert!(
                 String::from_utf8_lossy(&out.stderr).contains("is a link; refusing"),

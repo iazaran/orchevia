@@ -176,12 +176,13 @@ async fn spend_pause_survives_reopen_and_cancellation_prevents_continuation() {
 
 #[tokio::test]
 async fn dry_run_loops_use_each_visit_and_never_write_a_sentinel() {
+    use crate::process::test_support::in_script;
     let (db, engine, mut wf) = setup();
     let dir = tempfile::tempdir().unwrap();
     let sentinel = dir.path().join("sentinel");
     wf.nodes.remove(2);
     wf.nodes[1].config.executable = Some("sh".into());
-    wf.nodes[1].config.args = vec!["-c".into(), format!("touch '{}'", sentinel.display())];
+    wf.nodes[1].config.args = vec!["-c".into(), format!("touch {}", in_script(&sentinel))];
     wf.nodes[1].config.max_visits = Some(3);
     let condition=serde_json::from_value(json!({"id":"c","type":"condition","config":{"maxVisits":3,"condition":{"logic":"and","clauses":[{"left":"node.a.output","op":"equals","right":"again"}]}}})).unwrap();
     wf.nodes.insert(2, condition);
@@ -952,8 +953,9 @@ async fn reuse_finds_a_branch_result_after_an_earlier_pass_skipped_it() {
 #[tokio::test]
 async fn dry_runs_show_the_script_command_they_would_run_without_looking_it_up() {
     let (db, engine, mut wf) = setup();
+    let repo = crate::process::test_support::full("/no/such/repo");
     wf.defaults = Some(crate::workflow::WorkflowDefaults {
-        repo_dir: Some("/no/such/repo".into()),
+        repo_dir: Some(repo.clone()),
         branch: None,
         ..Default::default()
     });
@@ -973,7 +975,7 @@ async fn dry_runs_show_the_script_command_they_would_run_without_looking_it_up()
     assert_eq!(meta["simulated"], true);
     assert_eq!(
         meta["command"],
-        "bash /no/such/repo/scripts/ci.sh --name saved"
+        format!("bash {repo}/scripts/ci.sh --name saved")
     );
     // Only the engine writes the command; fixtures cannot fake one.
     let faked = json!({"dryRun":true,"fixtures":{

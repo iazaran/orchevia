@@ -168,9 +168,13 @@ fn write_backup(source: &Path, target: &Path, version: &str, leaves: bool) -> Re
         conn.execute_batch("VACUUM").map_err(|e| e.to_string())?;
     }
     conn.close().map_err(|(_, e)| e.to_string())?;
-    std::fs::File::open(target)
-        .and_then(|file| file.sync_all())
-        .map_err(|e| e.to_string())
+    on_disk(target).map_err(|e| e.to_string())
+}
+
+/// Wait until the content of `file` is on the disk. Windows does this only for
+/// a file that is open for writing.
+fn on_disk(file: &Path) -> std::io::Result<()> {
+    std::fs::File::options().write(true).open(file)?.sync_all()
 }
 
 /// Save a backup of the database at `db_path` to `target`, which may replace
@@ -306,9 +310,7 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
         .and_then(|conn| Ok(alone(&conn)?))
         .map_err(read)?;
     drop(db);
-    std::fs::File::open(next)
-        .and_then(|file| file.sync_all())
-        .map_err(|e| failed(e.to_string()))?;
+    on_disk(next).map_err(|e| failed(e.to_string()))?;
     Ok(BackupSummary {
         created_at,
         version: made_by,

@@ -1254,8 +1254,7 @@ fn lists_and_checks_match_the_ui() {
 // -- With a Git worktree for each run ----------------------------------------
 
 fn git(dir: &Path, script: &str) -> String {
-    let out = std::process::Command::new("sh")
-        .args(["-c", script])
+    let out = crate::process::test_support::program("sh", &["-c", script])
         .current_dir(dir)
         .output()
         .expect("sh");
@@ -1293,7 +1292,7 @@ impl Repo {
         git(
             &project,
             "git init -q -b main && git config user.email t@example.com && git config user.name T \
-             && echo one > a.txt && git add . && git commit -qm init && echo personal > a.txt",
+             && git config core.autocrlf false && echo one > a.txt && git add . && git commit -qm init && echo personal > a.txt",
         );
         Self {
             bench,
@@ -1304,7 +1303,7 @@ impl Repo {
 
     /// A saved workflow in the project folder.
     fn saved(&self, id: &str, worktree: bool, steps: Vec<Value>) -> Workflow {
-        let places = self.places.to_string_lossy();
+        let places = crate::paths::with_slashes(&self.places);
         let text = serde_json::to_string(&steps).expect("steps");
         let steps = serde_json::from_str(&text.replace("$PLACES", &places)).expect("steps");
         let mut workflow = self.bench.flow(id, steps);
@@ -1320,7 +1319,10 @@ impl Repo {
         let text = std::fs::read_to_string(&self.places).unwrap_or_default();
         text.lines()
             .filter_map(|line| line.split_once(' '))
-            .map(|(item, dir)| (item.to_string(), PathBuf::from(dir)))
+            .map(|(item, dir)| {
+                let dir = crate::process::test_support::printed_folder(dir);
+                (item.to_string(), dir)
+            })
             .collect()
     }
 
@@ -1454,7 +1456,7 @@ async fn a_run_without_a_worktree_shares_the_one_above() {
     // A folder outside the repository stays the one it is.
     let elsewhere = repo.bench.saved("elsewhere", vec![place("work", "true")]);
     let steps = serde_json::to_string(&elsewhere).expect("json");
-    let steps = steps.replace("$PLACES", &repo.places.to_string_lossy());
+    let steps = steps.replace("$PLACES", &crate::paths::with_slashes(&repo.places));
     repo.bench
         .save(&serde_json::from_str(&steps).expect("back"));
     let top = repo.saved(

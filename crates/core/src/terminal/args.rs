@@ -320,7 +320,7 @@ mod tests {
             vec!["-AppleLanguages", "(nl)", "--background"],
             vec!["--sm-client-id", "10c0"],
             vec!["--sm-client-id=10c0"],
-            vec!["/home/me/notes.json"],
+            vec![crate::process::test_support::full("/home/me/notes.json").as_str()],
             vec!["file:///home/me/notes.json", "run", "w"],
             vec!["orchevia://open", "--help"],
             vec!["--background", "/home/me"],

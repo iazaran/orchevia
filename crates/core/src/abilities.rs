@@ -840,6 +840,7 @@ gmail@openai-curated-remote          installed, enabled  0.1.10  x\n";
     #[cfg(any(unix, windows))]
     #[test]
     fn detection_runs_only_the_listing_commands() {
+        use crate::process::test_support::in_script;
         let dir = tempfile::tempdir().expect("dir");
         let log = dir.path().join("calls");
         let claude = fake_cli(
@@ -847,7 +848,7 @@ gmail@openai-curated-remote          installed, enabled  0.1.10  x\n";
             "claude",
             &format!(
                 "echo \"$*\" >> {}\nif [ \"$1 $2\" = \"mcp list\" ]; then\n  echo 'Checking MCP server health…'\n  echo 'claude.ai Slack: https://mcp.slack.com/mcp - ✔ Connected'\nelse\n  exit 9\nfi",
-                log.display()
+                in_script(&log)
             ),
         );
         let found = detect_abilities(AdapterKind::Claude, Some(&claude), Duration::from_secs(10))
@@ -866,7 +867,7 @@ gmail@openai-curated-remote          installed, enabled  0.1.10  x\n";
         let codex = fake_cli(
             &dir,
             "codex",
-            &format!("echo \"$*\" >> {}\n", codex_log.display()),
+            &format!("echo \"$*\" >> {}\n", in_script(&codex_log)),
         );
         let codex_body = std::fs::read_to_string(&codex).expect("script")
             + "case \"$*\" in\n  'mcp list --json') echo '[{\"name\":\"docs\",\"enabled\":true,\"transport\":{\"url\":\"https://d.example/mcp\"}}]' ;;\n  'plugin list') echo 'chrome@openai-bundled   installed, enabled  1  x' ;;\n  *) exit 9 ;;\nesac\n";

@@ -254,7 +254,7 @@ async fn a_folder_check_starts_one_run_for_each_settled_new_file() {
     assert!(bench.check().await.contains("stay the same"));
     assert!(bench.started().is_empty(), "a new file waits for one check");
     bench.check().await;
-    let path = bench.path("a b (1).pdf").to_string_lossy().into_owned();
+    let path = crate::paths::with_slashes(&bench.path("a b (1).pdf"));
     assert_eq!(bench.values("filePath"), [path]);
     assert_eq!(bench.started()[0]["watcherKind"], "FolderChanged");
     assert_eq!(bench.started()[0]["repoDir"], bench.watcher().repo_dir);
@@ -1050,7 +1050,11 @@ fn shared_watcher_rules_match_the_interface() {
             "{name:?} {pattern:?}"
         );
     }
-    for (raw, errors) in cases.watchers {
+    for (mut raw, errors) in cases.watchers {
+        // The cases have full paths of Linux and macOS.
+        if let Some(folder) = raw["repoDir"].as_str().filter(|dir| dir.starts_with('/')) {
+            raw["repoDir"] = crate::process::test_support::full(folder).into();
+        }
         let watcher: Watcher = serde_json::from_value(raw.clone()).expect("watcher");
         assert_eq!(watcher.validate(), errors, "{raw}");
     }

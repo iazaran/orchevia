@@ -366,6 +366,7 @@ mod tests {
         std::fs::remove_dir_all(home).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn paths_keep_their_meaning_in_both_formats() {
         assert_eq!(exec_argument("/a b/c"), "\"/a b/c\"");

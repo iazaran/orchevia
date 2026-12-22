@@ -690,7 +690,7 @@ token=$(cat orchevia-setup-check.txt)
 printf '{{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000002"}}\n'
 printf '{{"type":"item.completed","item":{{"type":"agent_message","text":"%s"}}}}\n' "$token"
 printf '{{"type":"turn.completed","usage":{{"input_tokens":3,"output_tokens":1}}}}\n'"#,
-                args.display()
+                crate::process::test_support::in_script(&args)
             ),
         );
         let report = check_agent_setup(&profile(

@@ -1127,7 +1127,11 @@ pub fn list_changed_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, Strin
 /// Resolve only a path that this run currently lists: an output, or one of the
 /// other changes. This gates preview, open, reveal and save.
 pub fn run_file(db: &SqliteDb, run_id: &str, path: &str) -> Result<RunFile, String> {
-    let named = |files: RunFiles| files.files.into_iter().find(|f| f.path == path);
+    // Windows writes one path with `/` and with `\`.
+    let asked = Path::new(path);
+    let same =
+        |file: &RunFile| file.path == path || (cfg!(windows) && Path::new(&file.path) == asked);
+    let named = |files: RunFiles| files.files.into_iter().find(same);
     if let Some(file) = named(list_run_files(db, run_id)?) {
         return Ok(file);
     }
@@ -1763,6 +1767,13 @@ mod tests {
         }
     }
 
+    /// Quotes are not allowed in names on Windows.
+    const REVIEW: &str = if cfg!(windows) {
+        "review 'final' résumé.md"
+    } else {
+        "review \"final\" résumé.md"
+    };
+
     #[test]
     fn in_a_repository_other_changes_are_what_git_sees_as_new_or_changed() {
         let has_git = std::process::Command::new("git")
@@ -1803,7 +1814,7 @@ mod tests {
         // Written again without a change, as a checkout does with every file.
         std::fs::write(root.join("server.conf"), "listen 80;\n").unwrap();
         std::fs::write(root.join("app.php"), "<?php echo 1;\n").unwrap();
-        std::fs::write(root.join("review \"final\" résumé.md"), "# Review").unwrap();
+        std::fs::write(root.join(REVIEW), "# Review").unwrap();
         // Committed by the run: the commit is the record.
         std::fs::write(root.join("CHANGES.txt"), "done").unwrap();
         git_in(&root, &["add", "CHANGES.txt"]);
@@ -1825,7 +1836,7 @@ mod tests {
                 "out/results.json",
                 "reports/audit.pdf",
                 "reports/summary.csv",
-                "review \"final\" résumé.md",
+                REVIEW,
                 "site/index.md",
             ]
         );

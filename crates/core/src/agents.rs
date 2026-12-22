@@ -9,8 +9,9 @@ use crate::process::CommandSpec;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-// Linux limits a single argv string to 128 KiB on 4 KiB-page systems.
-const MAX_ARG_PROMPT_BYTES: usize = 120 * 1024;
+// Linux limits a single argv string to 128 KiB on 4 KiB-page systems, Windows a
+// whole command line to 32 KiB.
+const MAX_ARG_PROMPT_KIB: usize = if cfg!(windows) { 28 } else { 120 };
 
 /// Supported AI CLI adapters. Serialized lowercase for stability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1236,9 +1237,9 @@ pub fn build_text_agent_command(
             | AdapterKind::Antigravity
             | AdapterKind::Gemini
             | AdapterKind::Custom
-    ) && prompt.len() > MAX_ARG_PROMPT_BYTES
+    ) && prompt.len() > MAX_ARG_PROMPT_KIB * 1024
     {
-        return Err(format!("{} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in 120 KiB.", profile.adapter.display_name()));
+        return Err(format!("{} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in {MAX_ARG_PROMPT_KIB} KiB.", profile.adapter.display_name()));
     }
     let mut args: Vec<String> = Vec::new();
     let stdin = match profile.adapter {
@@ -1612,7 +1613,11 @@ mod tests {
             ..claude_profile()
         };
         let error = build_agent_command(&profile, &"💬".repeat(32_000), None).unwrap_err();
-        assert!(error.contains("prompt must fit in 120 KiB"), "{error}");
+        let limit = if cfg!(windows) { 28 } else { 120 };
+        assert!(
+            error.contains(&format!("prompt must fit in {limit} KiB")),
+            "{error}"
+        );
         // A Custom CLI (Ollama, LLM…) gets the prompt as its last argument too.
         let custom = AgentProfile {
             adapter: AdapterKind::Custom,

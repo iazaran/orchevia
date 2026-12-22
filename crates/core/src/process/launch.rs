@@ -211,19 +211,23 @@ mod on_windows {
     }
 
     pub(crate) fn command(exe: &str, args: &[String]) -> Command {
-        let path = Path::new(exe);
-        if !crate::tools::has_program_extension(path) {
-            if let Some((program, mut all)) = script(path) {
-                all.extend_from_slice(args);
-                // An interpreter that is a script itself is not looked into.
-                if crate::tools::has_program_extension(Path::new(&program)) {
-                    return command(&program, &all);
-                }
+        // The interpreter of a script may be a script. Linux follows four.
+        let (mut exe, mut args) = (exe.to_string(), args.to_vec());
+        for _ in 0..4 {
+            let path = Path::new(&exe);
+            if crate::tools::has_program_extension(path) {
+                break;
             }
+            let Some((program, mut all)) = script(path) else {
+                break;
+            };
+            all.append(&mut args);
+            (exe, args) = (program, all);
         }
+        let path = Path::new(&exe);
         if let Some(program) = unix_program(path) {
             let mut command = Command::new(&program);
-            for arg in args {
+            for arg in &args {
                 command.raw_arg(unix_argument(arg));
             }
             command.env("PATH", unix_path(&program));
@@ -352,5 +356,99 @@ mod tests {
         ] {
             assert_eq!(npm_target(text), None, "{text}");
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod start_tests {
+    use crate::process::test_support::program;
+    use crate::process::{run_command, CommandSpec};
+    use std::path::Path;
+    use std::time::Duration;
+
+    const ARGUMENTS: [&str; 14] = [
+        "",
+        "two words",
+        "*",
+        "?.txt",
+        "~",
+        "C:\\a\\b\\",
+        "a\\\\\"b",
+        "it's \"quoted\"",
+        "first line\nsecond line",
+        "%PATH% ^& $HOME `x` $(y)",
+        "@file",
+        "/c/work",
+        "{a,b}",
+        "é 👍",
+    ];
+
+    fn run(exe: &Path, args: &[&str]) -> Result<String, String> {
+        let spec = CommandSpec {
+            executable: exe.to_string_lossy().into_owned(),
+            args: args.iter().map(|arg| (*arg).to_string()).collect(),
+            working_dir: None,
+            stdin: None,
+        };
+        let result =
+            run_command(&spec, Some(Duration::from_secs(20))).map_err(|e| e.to_string())?;
+        assert_eq!(result.exit_code, Some(0), "{}", result.stderr);
+        Ok(result.stdout)
+    }
+
+    #[test]
+    fn a_shell_gets_each_argument_as_it_is() {
+        let mut args = vec!["-c", "printf '[%s]' \"$@\"", "sh"];
+        args.extend(ARGUMENTS);
+        let expected: String = ARGUMENTS.iter().map(|arg| format!("[{arg}]")).collect();
+        for shell in ["bash", "sh"] {
+            let output = program(shell, &args).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+        }
+    }
+
+    /// As npm installs Codex and Gemini CLI. Windows would refuse the line break.
+    #[test]
+    fn a_program_from_npm_gets_each_argument_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("node_modules/x")).unwrap();
+        std::fs::write(
+            dir.path().join("node_modules/x/cli.js"),
+            "process.stdout.write(JSON.stringify(process.argv.slice(2)))",
+        )
+        .unwrap();
+        let shim = dir.path().join("x.cmd");
+        std::fs::write(
+            &shim,
+            "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\n\
+             SETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  \
+             SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  \
+             SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL \
+             || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\x\\cli.js\" %*\r\n",
+        )
+        .unwrap();
+        let printed = run(&shim, &ARGUMENTS).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Vec<String>>(&printed).unwrap(),
+            ARGUMENTS
+        );
+    }
+
+    #[test]
+    fn a_batch_file_never_runs_its_arguments_and_says_what_it_cannot_take() {
+        let dir = tempfile::tempdir().unwrap();
+        let batch = dir.path().join("say.cmd");
+        std::fs::write(&batch, "@echo off\r\necho [%1]\r\n").unwrap();
+        let printed = run(&batch, &["x & echo injected"]).unwrap();
+        assert_eq!(printed.trim(), "[\"x & echo injected\"]");
+        let error = run(&batch, &["two\nlines"]).unwrap_err();
+        assert!(error.contains("batch file"), "{error}");
+        assert!(error.contains("line break"), "{error}");
+    }
+
+    #[test]
+    fn a_command_that_is_too_long_says_so() {
+        let error = run(Path::new("sh"), &["-c", &"x".repeat(40_000)]).unwrap_err();
+        assert!(error.contains("32,767"), "{error}");
     }
 }

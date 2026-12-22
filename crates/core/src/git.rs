@@ -141,8 +141,11 @@ pub enum FileState {
 /// learn whether a new file in a folder would be ignored.
 const IGNORE_PROBE: &str = "orchevia-listing-probe";
 /// Path bytes per Git call, well under any argument limit, so the reply
-/// stays far below the captured-output cap.
-const PATHSPEC_BYTES: usize = 32 * 1024;
+/// stays far below the captured-output cap. Windows takes 32 KiB for the whole
+/// command line.
+const PATHSPEC_BYTES: usize = if cfg!(windows) { 20 * 1024 } else { 32 * 1024 };
+/// What a path costs beyond its own bytes: `:(literal)`, a space and quotes.
+const PATHSPEC_EXTRA: usize = if cfg!(windows) { 13 } else { 0 };
 
 /// `/`-separated relative path, or `None` for anything but plain UTF-8 names.
 fn rel_string(path: &std::path::Path) -> Option<String> {
@@ -246,7 +249,7 @@ fn batches<'a>(paths: impl IntoIterator<Item = (usize, &'a str)>) -> Vec<Vec<(us
     let mut bytes = 0usize;
     for (index, path) in paths {
         batch.push((index, path));
-        bytes += path.len();
+        bytes += path.len() + PATHSPEC_EXTRA;
         if bytes >= PATHSPEC_BYTES {
             all.push(std::mem::take(&mut batch));
             bytes = 0;
@@ -815,14 +818,18 @@ mod tests {
         assert_eq!(states[1], FileState::Ignored);
         assert!(states[2..402].iter().all(|s| *s == FileState::Changed));
         assert_eq!(states[402], FileState::Unknown);
-        // A folder named like pathspec magic is still asked about.
-        let odd = root.join(":(exclude)new");
-        std::fs::create_dir_all(&odd).expect("mkdir");
-        std::fs::write(odd.join("a.md"), "x").expect("write");
-        assert_eq!(
-            file_states(&odd, &[odd.join("a.md")]),
-            Some(vec![FileState::Changed])
-        );
+        // A folder named like pathspec magic is still asked about. Windows has
+        // no such names.
+        #[cfg(unix)]
+        {
+            let odd = root.join(":(exclude)new");
+            std::fs::create_dir_all(&odd).expect("mkdir");
+            std::fs::write(odd.join("a.md"), "x").expect("write");
+            assert_eq!(
+                file_states(&odd, &[odd.join("a.md")]),
+                Some(vec![FileState::Changed])
+            );
+        }
         // Outside a repository there is nothing to go by.
         let plain = tempfile::tempdir().expect("tempdir");
         assert_eq!(
@@ -930,7 +937,11 @@ mod tests {
         let wt = dir.path().join("wt-feature").to_string_lossy().into_owned();
         worktree_add(&root, &wt, Some("wt-branch")).expect("add");
         let list = worktree_list(&root).expect("list");
-        assert!(list.iter().any(|w| w.path == wt));
+        let is_new = |w: &WorktreeInfo| {
+            crate::paths::real(&w.path).ok() == crate::paths::real(&wt).ok()
+                && (cfg!(windows) || w.path == wt)
+        };
+        assert!(list.iter().any(is_new));
         // Dirty worktree removal is refused (no force flag exists).
         std::fs::write(std::path::Path::new(&wt).join("new.txt"), "x\n").expect("write");
         assert!(worktree_remove(&root, &wt).is_err());
@@ -938,6 +949,7 @@ mod tests {
         worktree_remove(&root, &wt).expect("remove when clean");
         let relisted = worktree_list(&root).expect("relist");
         assert!(!relisted.iter().any(|w| w.path == wt));
+        assert_eq!(relisted.len(), list.len() - 1);
         // Main worktree can never be removed through this path.
         assert!(worktree_remove(&root, &root).is_err());
     }
@@ -969,7 +981,10 @@ mod tests {
             std::path::Path::new(&home).join("wt/x").to_string_lossy()
         );
         assert_eq!(worktree_path("/repo", "/abs/wt").unwrap(), "/abs/wt");
-        assert_eq!(worktree_path("/repo", "wt").unwrap(), "/repo/wt");
+        assert_eq!(
+            worktree_path("/repo", "wt").unwrap().replace('\\', "/"),
+            "/repo/wt"
+        );
         assert!(worktree_path("/repo", "  ").is_err());
     }
 

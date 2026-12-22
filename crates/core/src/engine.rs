@@ -4236,7 +4236,9 @@ fn command_invocation(
     } else {
         executable
     };
-    let mut argv = vec![path.to_string_lossy().into_owned()];
+    // A shell script on Windows looks for its folder with `dirname "$0"`, which
+    // knows only `/`. The other interpreters take both.
+    let mut argv = vec![crate::paths::with_slashes(&path)];
     argv.extend(args);
     Ok((interpreter, argv))
 }
@@ -7413,13 +7415,11 @@ async fn run_command_with_output(
             };
         }
     };
-    let mut cmd = tokio::process::Command::from(crate::process::command(&resolved, args));
+    let mut cmd = crate::process::command(&resolved, args);
     if let Some(dir) = working_dir {
-        cmd.current_dir(dir);
-        if let Some(pwd) = crate::process::child_pwd(dir) {
-            cmd.env("PWD", pwd);
-        }
+        crate::process::start_in(&mut cmd, dir);
     }
+    let mut cmd = tokio::process::Command::from(cmd);
     cmd.stdin(if stdin.is_some() {
         std::process::Stdio::piped()
     } else {
@@ -8698,7 +8698,10 @@ mod tests {
         let rows = db.list_node_results("agent-repo").unwrap();
         let agent = rows.iter().rev().find(|r| r.node_id == "agent1").unwrap();
         assert_eq!(agent.status, "succeeded", "{:?}", agent.error);
-        assert_eq!(agent.stdout.trim(), repo.to_string_lossy());
+        assert_eq!(
+            agent.stdout.trim(),
+            crate::process::test_support::pwd(&repo)
+        );
     }
 
     #[test]
@@ -8760,8 +8763,9 @@ mod tests {
                 .map_err(|e| e.to_string())
         };
         let folder = dir.path().to_string_lossy().into_owned();
-        let missing = dir.path().join("gone.docx").to_string_lossy().into_owned();
-        let err = start("path-missing", &missing, &folder).unwrap_err();
+        let missing = dir.path().join("gone.docx");
+        let err = start("path-missing", &missing.to_string_lossy(), &folder).unwrap_err();
+        let missing = crate::paths::with_slashes(&missing);
         assert!(
             err.contains(&format!(
                 "Workflow input 'doc' names a file that is not there: {missing}"
@@ -8778,11 +8782,12 @@ mod tests {
             "{err}"
         );
         // A pasted file manager URI or quoted path is stored as the plain path.
-        let uri = format!("file://{}", doc.to_string_lossy().replace(' ', "%20"));
+        let written = crate::paths::with_slashes(&doc).replace(' ', "%20");
+        let uri = format!("file:///{}", written.trim_start_matches('/'));
         start("path-uri", &uri, &format!("'{folder}'")).expect("the file is there");
         let run = db.get_run("path-uri").unwrap().unwrap();
-        assert_eq!(run.inputs["doc"], doc.to_string_lossy());
-        assert_eq!(run.inputs["out"], folder);
+        assert_eq!(run.inputs["doc"], crate::paths::with_slashes(&doc));
+        assert_eq!(run.inputs["out"], crate::paths::with_slashes(dir.path()));
         // Relative paths are for the steps to resolve; blank optional inputs pass.
         start("path-relative", "notes/plan.md", "").expect("relative paths start");
         // `~/` is spelled out from the home folder.
@@ -8793,15 +8798,15 @@ mod tests {
         let run = db.get_run("path-home").unwrap().unwrap();
         assert_eq!(
             run.inputs["doc"],
-            home.join("orchevia-input.txt").to_string_lossy()
+            crate::paths::with_slashes(&home.join("orchevia-input.txt"))
         );
-        assert_eq!(run.inputs["out"], home.to_string_lossy());
+        assert_eq!(run.inputs["out"], crate::paths::with_slashes(&home));
         // A picked file whose name ends in a space is that file, not its sibling.
         let spaced = dir.path().join("notes.txt ");
         std::fs::write(&spaced, "x").unwrap();
         start("path-exact", &spaced.to_string_lossy(), "").expect("the file is there");
         let run = db.get_run("path-exact").unwrap().unwrap();
-        assert_eq!(run.inputs["doc"], spaced.to_string_lossy());
+        assert_eq!(run.inputs["doc"], crate::paths::with_slashes(&spaced));
     }
 
     #[tokio::test]
@@ -8828,7 +8833,10 @@ mod tests {
         assert_eq!(agent.status, "succeeded", "{:?}", agent.error);
         let expected = root_path.join("Launch kit - spring (fagent)");
         assert!(expected.is_dir());
-        assert_eq!(agent.stdout.trim(), expected.to_string_lossy());
+        assert_eq!(
+            agent.stdout.trim(),
+            crate::process::test_support::pwd(&expected)
+        );
     }
 
     #[cfg(any(unix, windows))]
@@ -9009,9 +9017,10 @@ mod tests {
     ) -> AgentProfile {
         use crate::process::test_support::PermissionsExt;
         let cli = dir.join("fake-cli");
-        let state = shell_escape::unix::escape(dir.join("count").to_string_lossy()).into_owned();
-        let argv = shell_escape::unix::escape(dir.join("argv").to_string_lossy()).into_owned();
-        let input = shell_escape::unix::escape(dir.join("stdin").to_string_lossy()).into_owned();
+        use crate::process::test_support::in_script;
+        let state = in_script(dir.join("count"));
+        let argv = in_script(dir.join("argv"));
+        let input = in_script(dir.join("stdin"));
         let output = match adapter {
             crate::agents::AdapterKind::Claude => "printf '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"%s\"}\\n' \"$sid\"\nprintf '{\"type\":\"result\",\"is_error\":false,\"session_id\":\"%s\",\"result\":\"FINAL MATERIAL=no\",\"usage\":{\"input_tokens\":11,\"output_tokens\":2}}\\n' \"$sid\"",
             _ => "printf '{\"type\":\"thread.started\",\"thread_id\":\"%s\"}\\n' \"$sid\"\nprintf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"FINAL MATERIAL=no\"}}' '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":11,\"cached_input_tokens\":8,\"output_tokens\":2}}'",
@@ -9532,8 +9541,7 @@ mod tests {
         let profile = fake_session_profile(dir.path(), crate::agents::AdapterKind::Claude);
         let cli = dir.path().join("fake-cli");
         let script = std::fs::read_to_string(&cli).unwrap();
-        let active =
-            shell_escape::unix::escape(dir.path().join("active").to_string_lossy()).into_owned();
+        let active = crate::process::test_support::in_script(dir.path().join("active"));
         std::fs::write(
             &cli,
             script.replace(
@@ -11957,23 +11965,24 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
         let row = rows.iter().find(|r| r.node_id == "script").unwrap();
         assert_eq!(row.status, "succeeded", "{row:?}");
         let resolved = repo.path().join("scripts/greet.sh");
+        let resolved = crate::paths::with_slashes(&resolved);
+        // The folder without links, except where `pwd` keeps the short names.
+        #[cfg(unix)]
         let cwd = crate::paths::real(repo.path()).unwrap();
+        #[cfg(windows)]
+        let cwd = repo.path();
         assert_eq!(
             row.stdout,
-            format!("{}|one two|you|{}", resolved.display(), cwd.display())
+            format!(
+                "{resolved}|one two|you|{}",
+                crate::process::test_support::pwd(cwd)
+            )
         );
         // Run details record the real argv: interpreter, resolved path, args.
         let meta: serde_json::Value = serde_json::from_str(&row.structured_json).unwrap();
         assert_eq!(
             meta["command"],
-            command_preview(
-                "bash",
-                &[
-                    resolved.to_string_lossy().into_owned(),
-                    "one two".into(),
-                    "you".into()
-                ]
-            )
+            command_preview("bash", &[resolved, "one two".into(), "you".into()])
         );
     }
 
@@ -12037,7 +12046,8 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
         assert_eq!(row.stdout.trim_end(), "ran");
     }
 
-    #[cfg(any(unix, windows))]
+    // Windows has no pipes among its files.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_pipe_is_refused_as_a_script_instead_of_blocking() {
         let repo = tempfile::tempdir().unwrap();
@@ -14318,7 +14328,10 @@ exit 1
         let script = dir.path().join("gh");
         std::fs::write(
             &script,
-            format!("#!/bin/sh\nstate={}\n{script_body}", dir.path().display()),
+            format!(
+                "#!/bin/sh\nstate={}\n{script_body}",
+                crate::process::test_support::in_script(dir.path())
+            ),
         )
         .expect("write");
         #[cfg(unix)]
@@ -14564,7 +14577,10 @@ esac
         let script = dir.join("gh");
         std::fs::write(
             &script,
-            format!("#!/bin/sh\nstate={}\n{body}", dir.display()),
+            format!(
+                "#!/bin/sh\nstate={}\n{body}",
+                crate::process::test_support::in_script(dir)
+            ),
         )
         .expect("write");
         #[cfg(unix)]

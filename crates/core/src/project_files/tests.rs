@@ -94,7 +94,8 @@ fn a_file_goes_through_every_state() {
     assert!(file.risks.contains(&RiskCategory::ExternalTool));
 
     let workflow = setup.import("notes.json");
-    let docs = format!("{}/docs", setup.folder);
+    let docs = Path::new(&setup.folder).join("docs");
+    let docs = docs.to_string_lossy().into_owned();
     assert_eq!(
         workflow.defaults.unwrap().repo_dir.as_deref(),
         Some(setup.folder.as_str())
@@ -356,7 +357,8 @@ fn a_folder_that_leaves_the_project_stays_as_it_is() {
             .to_string()
     };
     for (file, here) in [(".", "/work/app"), ("./a/b", "/work/app/a/b")] {
-        assert_eq!(folder(file, to_this_computer), here);
+        let found = folder(file, to_this_computer);
+        assert_eq!(found, here.replace('/', std::path::MAIN_SEPARATOR_STR));
         assert_eq!(folder(here, to_any_computer), file);
     }
     for path in [

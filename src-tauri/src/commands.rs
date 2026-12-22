@@ -3118,7 +3118,7 @@ mod tests {
 
     use super::{custom_models_key, parse_custom_models, AppState};
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn manual_controls_cancel_scheduler_runs_with_partial_output() {
         use orchevia_core::{db::RunStatus, scheduler::RunStarter, workflow::NodeKind};

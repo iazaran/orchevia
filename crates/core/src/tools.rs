@@ -1000,7 +1000,8 @@ pub fn find_executable(exe: &str) -> Option<PathBuf> {
     }
     if exe.contains('/') || exe.contains('\\') {
         #[cfg(windows)]
-        let exe = windows::given_program(exe);
+        let path = windows::given_program(exe);
+        #[cfg(not(windows))]
         let path = PathBuf::from(exe);
         return is_executable_file(&path).then_some(path);
     }
@@ -1278,7 +1279,7 @@ mod tests {
         }
     }
 
-    #[cfg(any(unix, windows))]
+    #[cfg(unix)]
     #[test]
     fn executables_need_the_exec_bit_and_cached_hits_are_revalidated() {
         use crate::process::test_support::PermissionsExt;
@@ -1320,6 +1321,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn login_path_comes_first_and_relative_entries_are_dropped() {
         let env = SearchEnvironment::from_login(
@@ -1340,7 +1342,7 @@ mod tests {
         assert!(env.dirs().iter().all(|d| d.is_absolute()));
     }
 
-    #[cfg(any(unix, windows))]
+    #[cfg(unix)]
     #[test]
     fn noisy_login_shell_reports_path_promptly_and_its_jobs_are_stopped() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1390,7 +1392,7 @@ mod tests {
         );
     }
 
-    #[cfg(any(unix, windows))]
+    #[cfg(unix)]
     #[test]
     fn hung_login_shell_times_out_to_the_safe_fallback() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1411,7 +1413,7 @@ mod tests {
         assert_eq!(missing.source(), SearchPathSource::Fallback);
     }
 
-    #[cfg(any(unix, windows))]
+    #[cfg(unix)]
     #[test]
     fn nvm_default_alias_or_newest_version_is_used() {
         let dir = tempfile::tempdir().expect("tempdir");

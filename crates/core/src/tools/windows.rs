@@ -162,6 +162,9 @@ pub fn well_known_dirs(home: Option<&Path>) -> Vec<PathBuf> {
         ("LOCALAPPDATA", "pnpm"),
         ("LOCALAPPDATA", r"Volta\bin"),
         ("LOCALAPPDATA", r"Programs\OpenAI\Codex\bin"),
+        ("LOCALAPPDATA", r"Programs\muse"),
+        ("LOCALAPPDATA", r"agy\bin"),
+        ("LOCALAPPDATA", r"Python\bin"),
         ("LOCALAPPDATA", r"Microsoft\WinGet\Links"),
         ("ProgramFiles", r"WinGet\Links"),
         ("ProgramData", r"chocolatey\bin"),
@@ -203,4 +206,72 @@ pub(super) fn registered_path() -> Option<OsString> {
     let person = text(Of::Person, "Environment", "Path");
     let parts: Vec<String> = [computer, person].into_iter().flatten().collect();
     (!parts.is_empty()).then(|| parts.join(";").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_means_the_program_that_windows_can_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        // What npm leaves behind for one command.
+        let script = file("tool", "#!/bin/sh\n");
+        file("tool.ps1", "");
+        assert_eq!(program_in(dir.path(), "tool"), Some(script));
+        let batch = file("tool.cmd", "@echo off\r\n");
+        assert_eq!(program_in(dir.path(), "tool"), Some(batch.clone()));
+        let program = file("tool.exe", "");
+        assert_eq!(program_in(dir.path(), "tool"), Some(program));
+        assert_eq!(program_in(dir.path(), "tool.cmd"), Some(batch));
+        let versioned = file("python3.12.exe", "");
+        assert_eq!(program_in(dir.path(), "python3.12"), Some(versioned));
+        let python = file("python.exe", "");
+        assert_eq!(program_in(dir.path(), "python3"), Some(python));
+        // A document is no program, with or without an extension.
+        file("notes", "text");
+        file("page.js", "");
+        assert_eq!(program_in(dir.path(), "notes"), None);
+        assert_eq!(program_in(dir.path(), "page"), None);
+    }
+
+    #[test]
+    fn the_shell_is_the_one_of_git_for_windows() {
+        for name in ["bash", "sh", "/bin/sh", "/usr/bin/bash"] {
+            let found = crate::tools::find_executable(name).expect(name);
+            assert!(!in_windows_folder(&found), "{found:?}");
+            let args = ["-c".to_string(), "uname -s".to_string()];
+            let output = crate::process::command(found.to_str().unwrap(), &args)
+                .output()
+                .unwrap();
+            let system = String::from_utf8_lossy(&output.stdout).into_owned();
+            assert!(system.starts_with("M"), "{found:?} {system}");
+        }
+        let windows = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32");
+        assert_eq!(program_in(&windows, "sort"), None);
+        assert!(program_in(&windows, "where").is_some());
+    }
+
+    #[test]
+    fn a_missing_shell_names_git_for_windows() {
+        assert_eq!(unix_tool(&[], "no-such-tool"), None);
+        let message = missing_unix_tool("/bin/bash").unwrap();
+        assert!(message.contains("https://gitforwindows.org"), "{message}");
+        assert_eq!(missing_unix_tool("codex"), None);
+    }
+
+    #[test]
+    fn programs_are_looked_for_where_their_installers_put_them() {
+        let home = tempfile::tempdir().unwrap();
+        let dirs = well_known_dirs(Some(home.path()));
+        for expected in [r".local\bin", r"AppData\Roaming\npm", r"scoop\shims"] {
+            assert!(dirs.contains(&home.path().join(expected)), "{expected}");
+        }
+        assert!(dirs.iter().all(|dir| dir.is_absolute()));
+    }
 }

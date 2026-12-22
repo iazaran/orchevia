@@ -1,5 +1,6 @@
 use super::*;
 use crate::engine::{CancellationRegistry, Engine};
+use crate::process::test_support::{in_script, pwd};
 use crate::run_controls::{RecoveryChoice, RunOptions};
 use crate::workflow::CURRENT_SCHEMA_VERSION;
 use serde_json::json;
@@ -12,8 +13,7 @@ struct Bench {
 }
 
 fn sh(dir: &Path, script: &str) -> String {
-    let out = std::process::Command::new("sh")
-        .args(["-c", script])
+    let out = crate::process::test_support::program("sh", &["-c", script])
         .current_dir(dir)
         .output()
         .unwrap();
@@ -32,7 +32,7 @@ impl Bench {
         sh(
             bench.project.path(),
             "git init -q -b main && git config user.email t@example.com && git config user.name T \
-             && mkdir app && echo one > a.txt && echo two > app/b.txt && printf '.env\\nnode_modules/\\n' > .gitignore \
+             && git config core.autocrlf false && mkdir app && echo one > a.txt && echo two > app/b.txt && printf '.env\\nnode_modules/\\n' > .gitignore \
              && git add . && git commit -qm init && echo personal > a.txt",
         );
         bench
@@ -163,11 +163,11 @@ async fn a_run_works_in_its_own_checkout_and_removes_it_once_git_has_the_work() 
         b.errors("run-one")
     );
     let worktree = b.worktree("run-one");
-    assert_eq!(b.stdout("run-one", "work"), worktree.path);
+    assert_eq!(b.stdout("run-one", "work"), pwd(&worktree.path));
     let parent = crate::paths::real(b.workspace.path()).unwrap().join(PARENT);
     assert!(Path::new(&worktree.path).starts_with(parent));
     assert!(
-        worktree.path.ends_with("/DEMO-42-runone"),
+        Path::new(&worktree.path).ends_with("DEMO-42-runone"),
         "{}",
         worktree.path
     );
@@ -209,7 +209,7 @@ async fn without_the_setting_or_in_a_dry_run_nothing_changes() {
     b.engine.execute(wf.clone(), "dry".into()).await;
     wf.defaults.as_mut().unwrap().worktree = false;
     b.run(&wf, "plain").await;
-    assert_eq!(b.stdout("plain", "work"), b.dir());
+    assert_eq!(b.stdout("plain", "work"), pwd(b.dir()));
     for run in ["dry", "plain"] {
         let run = b.db.get_run(run).unwrap().unwrap();
         assert!(run.execution.worktree.is_none());
@@ -318,7 +318,10 @@ async fn an_approval_after_a_restart_continues_in_the_same_worktree() {
         .await
         .unwrap();
     assert_eq!(b.status("run-wait"), RunStatus::Succeeded);
-    assert_eq!(b.stdout("run-wait", "read"), format!("one\nmore\n{path}"));
+    assert_eq!(
+        b.stdout("run-wait", "read"),
+        format!("one\nmore\n{}", pwd(&path))
+    );
 
     // The folder went away, or another checkout took its place, meanwhile.
     for (id, replace) in [("run-gone", false), ("run-swap", true)] {
@@ -355,7 +358,7 @@ async fn a_recovery_continues_in_the_failed_runs_worktree() {
     let b = Bench::new();
     let flag = b.workspace.path().join("fixed");
     let (kind, write) = command(COMMIT);
-    let (_, check) = command(&format!("test -f '{}' && pwd", flag.display()));
+    let (_, check) = command(&format!("test -f {} && pwd", in_script(&flag)));
     let wf = b.workflow(&[("write", kind, write), ("check", kind, check)]);
     b.run(&wf, "run-first").await;
     assert_eq!(b.status("run-first"), RunStatus::Failed);
@@ -386,7 +389,7 @@ async fn a_recovery_continues_in_the_failed_runs_worktree() {
         "{}",
         b.errors("run-again")
     );
-    assert_eq!(b.stdout("run-again", "check"), path);
+    assert_eq!(b.stdout("run-again", "check"), pwd(&path));
     // Its end cleans up for both, and the failed run knows.
     assert!(!Path::new(&path).exists());
     assert!(b.worktree("run-first").removed.is_some());
@@ -427,7 +430,7 @@ async fn an_interrupted_run_keeps_its_worktree_for_recovery() {
         .recover_run("run-cut", "run-new", &choices, &plan.fingerprint, "r")
         .unwrap();
     b.engine.execute(wf, "run-new".into()).await;
-    assert_eq!(b.stdout("run-new", "work"), path);
+    assert_eq!(b.stdout("run-new", "work"), pwd(&path));
 }
 
 #[tokio::test]
@@ -437,7 +440,7 @@ async fn a_folder_without_git_is_used_as_it_is_and_says_so() {
     let wf = b.workflow(&[("work", kind, config)]);
     b.run(&wf, "run-plain").await;
     assert_eq!(b.status("run-plain"), RunStatus::Succeeded);
-    assert_eq!(b.stdout("run-plain", "work"), b.dir());
+    assert_eq!(b.stdout("run-plain", "work"), pwd(b.dir()));
     let worktree = b.worktree("run-plain");
     assert!(worktree.path.is_empty());
     let note = worktree.note.unwrap();
@@ -504,7 +507,7 @@ async fn a_project_folder_inside_the_repository_maps_to_the_same_folder() {
     b.run(&wf, "run-sub").await;
     assert_eq!(
         b.stdout("run-sub", "work"),
-        format!("{}/app\ntwo", b.worktree("run-sub").path)
+        format!("{}/app\ntwo", pwd(b.worktree("run-sub").path))
     );
     let worktree = RunWorktree {
         repo: b.dir(),

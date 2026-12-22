@@ -319,6 +319,18 @@ pub(crate) fn child_pwd(dir: &str) -> Option<&str> {
     std::path::Path::new(dir).is_absolute().then_some(dir)
 }
 
+/// Let `cmd` start in `dir`. Windows has no `PWD` of its own, and the shell of
+/// Git for Windows writes paths there in its own way (`/c/work`), so a child
+/// gets none and finds out itself.
+pub(crate) fn start_in(cmd: &mut std::process::Command, dir: &str) {
+    cmd.current_dir(dir);
+    if cfg!(windows) {
+        cmd.env_remove("PWD");
+    } else if let Some(pwd) = child_pwd(dir) {
+        cmd.env("PWD", pwd);
+    }
+}
+
 /// Write `input` to a child's stdin on a detached thread, then close it (EOF).
 /// A child that exits without reading produces `EPIPE`, which is ignored; the
 /// writer never delays result collection.
@@ -368,10 +380,7 @@ pub(crate) fn run_observed(
     let started = Instant::now();
     let mut cmd = command(&exe, &spec.args);
     if let Some(dir) = spec.working_dir.as_deref() {
-        cmd.current_dir(dir);
-        if let Some(pwd) = child_pwd(dir) {
-            cmd.env("PWD", pwd);
-        }
+        start_in(&mut cmd, dir);
     }
     // Avoid interactive prompts inheriting the terminal.
     cmd.stdin(if spec.stdin.is_some() {
@@ -608,6 +617,54 @@ pub(crate) mod test_support {
     pub(crate) fn program(name: &str, args: &[&str]) -> std::process::Command {
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
         super::command(&crate::tools::require_executable(name).expect(name), &args)
+    }
+
+    /// `path` for the text of a shell script.
+    pub(crate) fn in_script(path: impl AsRef<Path>) -> String {
+        shell_escape::unix::escape(crate::paths::with_slashes(path.as_ref()).into()).into_owned()
+    }
+
+    /// What `pwd` prints in this folder.
+    #[cfg(unix)]
+    pub(crate) fn pwd(folder: impl AsRef<Path>) -> String {
+        folder.as_ref().to_string_lossy().into_owned()
+    }
+
+    /// The folder that `pwd` printed.
+    #[cfg(unix)]
+    pub(crate) fn printed_folder(pwd: &str) -> std::path::PathBuf {
+        pwd.into()
+    }
+
+    /// What `pwd` of Git for Windows prints in this folder.
+    #[cfg(windows)]
+    pub(crate) fn pwd(folder: impl AsRef<Path>) -> String {
+        let printed = cygpath("-u", folder.as_ref().to_str().expect("text"));
+        // Only a drive ends in a slash there: `/d/`.
+        printed.trim_end_matches('/').to_string()
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn printed_folder(pwd: &str) -> std::path::PathBuf {
+        cygpath("-w", pwd).into()
+    }
+
+    #[cfg(windows)]
+    fn cygpath(to: &str, path: &str) -> String {
+        let output = program("cygpath", &[to, path])
+            .output()
+            .expect("cygpath is part of Git for Windows");
+        assert!(output.status.success(), "{path}");
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    /// `/work/app` as a full path of this system.
+    pub(crate) fn full(path: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_string()
+        }
     }
 
     /// The process id a test script wrote to `file` (`echo $! > file`).
@@ -858,7 +915,27 @@ mod tests {
             stdin: None,
         };
         let out = run_command(&spec, Some(Duration::from_secs(10))).unwrap();
+        #[cfg(unix)]
         assert!(out.stdout.lines().any(|line| line == format!("PWD={path}")));
+        #[cfg(windows)]
+        {
+            assert!(!out.stdout.contains("PWD="), "{}", out.stdout);
+            let spec = CommandSpec {
+                executable: "sh".into(),
+                args: vec!["-c".into(), "pwd; cd ..; pwd".into()],
+                ..spec
+            };
+            let out = run_command(&spec, Some(Duration::from_secs(10))).unwrap();
+            let above = dir.path().parent().unwrap();
+            assert_eq!(
+                out.stdout,
+                format!(
+                    "{}\n{}\n",
+                    test_support::pwd(&path),
+                    test_support::pwd(above)
+                )
+            );
+        }
         assert_eq!(child_pwd("relative/dir"), None);
     }
 

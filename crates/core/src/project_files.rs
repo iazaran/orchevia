@@ -810,7 +810,7 @@ fn prepare_save(
         .into_iter()
         .flatten()
         .filter_map(Path::to_str)
-        .any(|path| path.len() > 1 && text.contains(path));
+        .any(|path| path.len() > 1 && names_folder(&text, path));
     if personal {
         notes
             .push("The file names folders of this computer. Other people do not have them.".into());
@@ -840,6 +840,16 @@ fn prepare_save(
         text,
         notes,
     })
+}
+
+/// Whether the JSON `text` has this folder in it. On Windows that is with `/`,
+/// or with `\` as JSON writes it, in capitals or not.
+fn names_folder(text: &str, folder: &str) -> bool {
+    if !cfg!(windows) {
+        return text.contains(folder);
+    }
+    let same = |text: &str| text.replace("\\\\", "/").replace('\\', "/").to_lowercase();
+    same(text).contains(&same(folder))
 }
 
 /// Same text as in `src/lib/project-files.ts`, so the app can offer a way out.

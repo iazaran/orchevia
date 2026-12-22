@@ -488,16 +488,15 @@ mod tests {
     #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn speed_probe_reads_initialization_only_and_handles_out_of_order_replies() {
-        let mut claude = tokio::process::Command::new("sh");
-        claude.args(["-c", r#"
+        use crate::process::test_support::program;
+        let claude = program("sh", &["-c", r#"
             case "$*" in *'--model opus'*'--settings {"fastMode":true}'*) ;; *) exit 1;; esac
             read -r init
             case "$init" in *'"subtype":"initialize"'*) ;; *) exit 1;; esac
             echo '{"type":"control_response","response":{"request_id":"1","response":{"fast_mode_state":"on","account":{"apiProvider":"firstParty","subscriptionType":"max"},"models":[{"value":"opus","supportsFastMode":true}]}}}'
-        "#, "claude"]);
+        "#, "claude"]).into();
         assert_eq!(check(AdapterKind::Claude, "opus", claude).await, Some(true));
-        let mut codex = tokio::process::Command::new("sh");
-        codex.args(["-c", r#"
+        let codex = program("sh", &["-c", r#"
             test "$*" = 'app-server --stdio' || exit 1
             for method in initialize initialized account/read model/list; do
                 read -r line
@@ -505,7 +504,7 @@ mod tests {
             done
             echo '{"id":2,"result":{"data":[{"model":"gpt","hidden":false,"serviceTiers":[{"id":"priority"}]}]}}'
             echo '{"id":1,"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}}'
-        "#, "codex"]);
+        "#, "codex"]).into();
         assert_eq!(check(AdapterKind::Codex, "gpt", codex).await, Some(true));
     }
 

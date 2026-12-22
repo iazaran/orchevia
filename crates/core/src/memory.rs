@@ -510,7 +510,8 @@ mod tests {
         assert!(project_key("repo:/a", "unknown").is_err());
         assert!(project_scope("/does/not/exist/orchevia").is_err());
         let scope = project_scope(".").unwrap();
-        assert!(scope.starts_with("repo:/"));
+        let folder = scope.strip_prefix("repo:").unwrap();
+        assert!(std::path::Path::new(folder).is_absolute(), "{scope}");
     }
     #[test]
     fn project_suggestions_are_scoped_and_rejections_stay_quiet() {
