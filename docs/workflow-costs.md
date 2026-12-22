@@ -240,6 +240,13 @@ at most. Each AI step counts its visits, times its attempts per visit, times one
 its rounds of questions. All branches are added up, so most runs need far fewer.
 Corrections after your feedback come on top.
 
+A step that runs another workflow adds the AI steps of that workflow, for each of its
+visits and each item of its list. The length of a list is known when it is written in the
+step or comes from an input you filled in. Otherwise the line counts one item and says
+so: each further item adds the same number again, for up to 50 items. The cost range then
+is for one item in each list, too. The costs of a workflow below come from earlier
+attempts of that workflow.
+
 After three attempts with a reported cost on each model of the workflow, the form also
 shows a cost range. It uses the middle half of the costs that the CLI reported for this
 workflow and multiplies them by the attempts, or by the limit when that is lower. This

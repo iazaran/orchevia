@@ -112,6 +112,9 @@
   index allows one run per item), one item per dispatch, and holds or resumes the runs
   above. The first run stores all definitions below it. `src/lib/nested.ts` mirrors the
   checks and the list rules.
+- `worktree.rs`: the Git worktree of a run. Its owner cleans it up; a run below without
+  one shares it (`plan_below`). A failed run below keeps its own until the first run can
+  no longer be recovered (`release`).
 - The engine reports failures and actionable findings. Scheduled runs carry the `run-sched-` prefix.
 - Tauri: tray (generated icon, Show/Quit), hide-on-close background mode,
   start at sign-in (`login_start.rs`), keeping the computer awake (`awake.rs`),

@@ -199,7 +199,9 @@ Accepting a generated workflow saves it for editing; it never runs the graph.
 - `defaults.worktree` (optional boolean, off when absent): each run works in its own
   Git worktree of the project folder's repository. The saved workflow and the run's
   snapshot keep the original folders. The run records its folder in
-  `execution.worktree` (`repo`, `path`, `owner`, then `note`, `kept` or `removed`).
+  `execution.worktree` (`repo`, `path`, `owner`, then `note`, `kept` or `removed`). A
+  run in the folder of the run that started it has `shared: true` and the `owner` of
+  that run.
 - Validation refuses `worktreeAdd` and `worktreeRemove` steps in such a workflow
   (`git-worktree-managed`).
 - No schema bump: older versions ignore the field and run in the project folder.

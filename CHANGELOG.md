@@ -19,17 +19,24 @@ All notable changes are recorded here, following
   open each one. When one of them needs an approval or an answer, the first run
   waits for it and then goes on by itself.
 - Limits, cancelling and dry runs include the runs that a step starts. Recovering
-  a failed run keeps the items that are already done.
+  a failed run keeps the items that are already done, and continues the failed item
+  where it stopped.
 - Give each run its own Git worktree: turn it on below the project folder in a
   workflow's settings. The run then works in a separate folder with the last commit,
   so your own checkout stays as it is and several tickets can run at once. After the
   run, Orchevia removes the folder only when Git has all of the work. A failed run
   keeps it, so you can recover the run.
+- With a list of tickets, each item can have a worktree of its own: turn it on in the
+  workflow that the step runs. If only the first workflow has it on, the runs below work
+  in the same worktree.
+- Before you delete a run or clear finished runs, Orchevia names the worktree folders
+  that may stay, also those of the runs that its steps started.
 - Let an AI review decide with a strict condition: **is exactly PASS or FAIL**. Any
   other reply fails the step instead of picking a branch. New AI drafts use it for
   such decisions. Conditions you already have do not change.
 - See the most AI attempts a run can make before you start it, counting every branch,
-  loop, retry and round of questions. After three attempts with a reported cost on
+  loop, retry, round of questions and workflow that a step runs. If only the run knows
+  how long a list is, the form counts one item and says so. After three attempts with a reported cost on
   each model, the form also shows a cost range. The **Usage limits** dialog shows the
   same line while you set a limit.
 - Orchevia remembers the last **Check setup** of each AI profile, with its time. It says
@@ -37,7 +44,8 @@ All notable changes are recorded here, following
 - The review of a generated workflow lists example routes: the steps a run takes when all
   goes well, when a step fails, when a review gives no clear PASS or FAIL, and when a loop
   never ends. No step runs for this. The review also shows the most AI attempts of a run,
-  and warns when a branch looks for PASS or FAIL in free text.
+  and warns when a branch looks for PASS or FAIL in free text. For a step that runs a
+  workflow, it says whether that one publishes or needs you.
 - A successful run always has a report. When its last step printed nothing, or only a test
   log, PASS or FAIL, or data, the report lists how each step ended. Orchevia builds this
   list from the run’s own records, without AI.

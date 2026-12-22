@@ -49,6 +49,14 @@ the project folder. It is off unless you choose it, or create a workflow from th
   `target`. Otherwise it stays, and the run says why.
 - A failed run keeps its folder. Remove it from the run's page once you do not need
   it. Orchevia never forces a removal and never deletes a branch.
+- A run that a **Run a workflow** step starts has its own worktree when its workflow
+  has this setting. Otherwise it works in the worktree of the run above, when both use
+  the same repository. See [Folders](./execution.md#running-another-workflow-v130).
+- When such a run fails, it keeps its folder as long as you can recover the first run.
+  Once the first run succeeds or is cancelled, the folder goes by the same rule as
+  others.
+- Deleting a run also removes the folders of the runs it started, by the same rule. The
+  question before it names every folder that may stay.
 - If the project folder is not in a Git repository, the run works in the project
   folder itself and says so. If the repository has no commit yet, or the workspace
   folder is inside a repository, the run does not start.

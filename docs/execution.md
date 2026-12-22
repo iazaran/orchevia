@@ -172,6 +172,18 @@ continue by themselves.
 in use by a run that works waits for it. If that run is paused, the item fails with a
 message, because the wait could last for days.
 
+With [a worktree for each run](./integrations.md#a-worktree-for-each-run-v130), the
+setting of the workflow that runs decides:
+
+| The workflow below                                                         | Where it works                                                                                                                                                                |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Has the setting on                                                         | In a worktree of its own, one for each item. It starts from the last commit of the project folder, so it does not have the files of the run above. It waits for no other run. |
+| Has it off, the run above has a worktree, and both use the same repository | In the worktree of the run above. It sees the files there, and your checkout stays as it is. The run above removes the folder at its end.                                     |
+| Has it off otherwise                                                       | In its project folder, as usual.                                                                                                                                              |
+
+To hand work from one item to the next, commit it on a branch or leave the setting off
+for the workflow below.
+
 **Usage limits and cost.** AI attempts and reported spend of the runs below count for the
 limits of the runs above. A run below gets its own saved limits, but never more than what
 is left above it. In **Usage & costs** and in the monthly budget each step counts once,
@@ -179,13 +191,22 @@ in the run where it ran.
 
 **Cancel, restart, recover.** Cancelling a run cancels the runs below it. Cancelling a run
 below fails that item. After a restart, runs that waited still wait. Runs that worked are
-closed as failed, with those above them, and no item starts again by itself. **Recover
-failed run** on the first run keeps the items that succeeded with the same values, and
-starts the rest when you choose **Execute again** for the step. A run below is recovered
-and deleted only with the run that started it.
+closed as failed, with those above and below them, and no item starts again by itself.
+**Recover failed run** on the first run keeps the items that succeeded with the same
+values. When you choose **Execute again** for the step, the item that failed continues
+where it stopped, in the same folder: it uses the results of the steps that succeeded
+and starts at the one that failed. If its worktree is gone, it starts from its first
+step. The items after it then run. A run below is recovered and deleted only with the
+run that started it.
+
+**Strict conditions.** **is exactly PASS or FAIL** works on the result of the step, when
+the last step of the other workflow gives that reply. Orchevia then does not ask that
+step for a short result, which would add text to the reply. A list of results is never PASS or FAIL, so such a condition fails
+after a step with a list.
 
 **Dry run.** The step goes through the other workflow as a dry run: its steps succeed, its
-approvals are given and nothing real starts. A fixture for the step replaces that.
+approvals are given and nothing real starts. A step that a strict condition reads
+replies PASS. A fixture for the step replaces that.
 
 **Import, export and Generate.** The step keeps the id of the workflow. On another
 computer, or after that workflow is deleted, the step asks you to choose one. Generate

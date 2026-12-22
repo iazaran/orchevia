@@ -38,12 +38,28 @@ What changed, and what to check by hand on a real computer.
   Expect three runs one after another and one readable result for each. Make the second
   item fail: with **Stop** the third never starts, with **Go on** the step succeeds and
   names it.
+- Worktree for each item: turn on the worktree in the inner workflow, let it make a
+  branch and a commit, and run a list of three tickets. Each item must have its own
+  folder, and `git status` in your checkout must stay the same. Let the second item fail
+  with an uncommitted file. Its folder stays, and its run says that recovering the first
+  run continues there. Recover the first run: the second item goes on in that folder with
+  its branch, and the third gets a new one.
+- Worktree of the outer run only: the inner run must say that it works in the worktree of
+  the run that started it, see the files of the steps before it, and have no **Remove
+  worktree…** button.
+- Delete a run with a kept inner folder: the question must name the folder. After the
+  delete, a folder with uncommitted work is still there and a clean one is gone.
+- AI attempts with a list: open the start form of an outer workflow whose list comes from
+  an input. It must count one item and say so, then change with the lines you fill in.
+- Verdict from another workflow: let the inner workflow end with an AI step that replies
+  exactly PASS or FAIL and check it in the outer one with **is exactly PASS or FAIL**.
 - Approval below: put a Human Approval in the inner workflow. The outer run must wait
   with **Open the waiting run**, Home must list only the inner run, and approving there
   must continue both. Do the same with a question from an AI step.
 - Restart: close Orchevia while the second of three items works, then open it again.
   Both runs must be failed and nothing may start by itself. Recover the outer run with
-  **Execute again**: the first item is kept, the second and third run. Then restart while
+  **Execute again**: the first item is kept, the second continues at the step that
+  worked, and the third runs. Then restart while
   an inner approval waits: it must still wait, and approving it must continue the outer
   run.
 - Loops: let the inner workflow run the outer one. The choice must be off in the list,
