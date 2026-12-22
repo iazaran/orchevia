@@ -22,6 +22,9 @@ All notable changes are recorded here, following
   change from another device, and when a run used one.
 - Start Orchevia when you sign in to your computer. With background mode on, it
   starts without a window and continues your schedules.
+- Save everything to one backup file and restore it, also on another computer.
+  Orchevia checks the file first, keeps a copy of what it replaces and leaves
+  schedules switched off. It also makes a copy before each update.
 - Keep the computer awake while a workflow runs. Choose **As long as Orchevia is
   open** for schedules at night, or **Never**. The screen can still turn off.
 

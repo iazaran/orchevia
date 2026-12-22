@@ -63,7 +63,7 @@ impl From<DbError> for EngineError {
 /// Why a run or continuation was refused while an update installs; the
 /// scheduler keeps a slot refused this way for after the restart.
 pub const UPDATE_INSTALLING: &str =
-    "Orchevia is installing an update and restarts in a moment; start this run after the restart.";
+    "Orchevia restarts in a moment; start this run after the restart.";
 
 /// Registry of cancellation flags for in-flight runs. Its lock also admits
 /// new runs and continuations, so an update can stop admitting them and then

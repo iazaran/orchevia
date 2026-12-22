@@ -8,7 +8,7 @@ use orchevia_core::db::SqliteDb;
 use std::sync::Arc;
 use tauri::Manager;
 
-fn default_db_path(app_handle: &tauri::AppHandle) -> std::path::PathBuf {
+pub(crate) fn default_db_path(app_handle: &tauri::AppHandle) -> std::path::PathBuf {
     app_handle
         .path()
         .app_data_dir()
@@ -96,10 +96,10 @@ fn started_at_login(args: &[String]) -> bool {
 /// Whether to start without a window: at sign-in, with background mode on.
 fn start_hidden(db: &SqliteDb, args: &[String]) -> bool {
     let show = db
-        .get_setting(commands::SHOW_WINDOW_ONCE)
+        .get_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE)
         .is_ok_and(|value| value.as_deref() == Some("1"));
     if show {
-        let _ = db.set_setting(commands::SHOW_WINDOW_ONCE, "0");
+        let _ = db.set_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE, "0");
     }
     !show && background_mode(db) && started_at_login(args)
 }
@@ -126,10 +126,16 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let db_path = default_db_path(app.handle());
+            // Before anything opens the database: a backup the person chose
+            // to restore, or a copy in case this version changes the file.
+            for note in orchevia_core::backup::on_start(&db_path, orchevia_core::updates::current_version()) {
+                eprintln!("[backup] {note}");
+            }
             let db = SqliteDb::open(&db_path).unwrap_or_else(|e| {
                 eprintln!("Failed to open database at {}: {e}", db_path.display());
                 std::process::exit(1);
             });
+            orchevia_core::backup::remember_version(&db, orchevia_core::updates::current_version());
             // Runs left in `running` state by a previous session (crash or
             // quit mid-run) can never resume safely: the child processes are
             // gone. Mark them failed so history stays truthful; their
@@ -367,6 +373,10 @@ fn main() {
             commands::open_external_url,
             commands::open_link,
             commands::save_text_as,
+            commands::save_backup,
+            commands::choose_backup,
+            commands::discard_backup,
+            commands::restore_backup,
             commands::latest_release,
             commands::record_update_notice,
             commands::list_watchers,

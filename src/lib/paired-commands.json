@@ -125,5 +125,9 @@
   "delete_memory_entry": "list_memories",
   "remember_run": "live",
   "summarize_memory": "live",
-  "save_text_as": "local"
+  "save_text_as": "local",
+  "save_backup": "local",
+  "choose_backup": "local",
+  "discard_backup": "local",
+  "restore_backup": "local"
 }

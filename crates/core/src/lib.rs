@@ -9,6 +9,7 @@ mod agent_output;
 pub mod agent_speed;
 pub mod agents;
 pub mod awake;
+pub mod backup;
 pub mod conditions;
 pub mod connected;
 pub mod db;

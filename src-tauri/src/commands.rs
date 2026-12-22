@@ -936,13 +936,11 @@ pub async fn install_update(
         .install(bytes)
         .map_err(|e| format!("Could not install the update: {e}"))?;
     // This copy may have been started without a window.
-    let _ = state.db.set_setting(SHOW_WINDOW_ONCE, "1");
+    let _ = state
+        .db
+        .set_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE, "1");
     app.restart()
 }
-
-/// Set before a restart that the person waits for. A restart keeps the
-/// arguments of the first start, which may ask for no window.
-pub const SHOW_WINDOW_ONCE: &str = "window.showOnce";
 
 fn no_running_runs(state: &State<'_, AppState>) -> Result<(), String> {
     let running = state
@@ -960,6 +958,107 @@ fn no_running_runs(state: &State<'_, AppState>) -> Result<(), String> {
         if running == 1 { "" } else { "s" },
         if running == 1 { "it" } else { "them" }
     ))
+}
+
+/// Save everything Orchevia stores to one file the person picks. `None` when
+/// the dialog was cancelled.
+#[tauri::command]
+pub async fn save_backup(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = format!(
+            "Orchevia backup {}.db",
+            chrono::Local::now().format("%Y-%m-%d")
+        );
+        let Some(chosen) = app
+            .dialog()
+            .file()
+            .set_file_name(name)
+            .add_filter("Orchevia backup", &["db"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = chosen
+            .into_path()
+            .map_err(|e| format!("Cannot save there: {e}"))?;
+        orchevia_core::backup::save(
+            &crate::default_db_path(&app),
+            &path,
+            orchevia_core::updates::current_version(),
+        )?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Pick a backup and check it. Nothing is replaced before `restore_backup`.
+/// `automatic` starts in the folder of the copies that Orchevia made itself.
+#[tauri::command]
+pub async fn choose_backup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    automatic: bool,
+) -> Result<Option<orchevia_core::backup::BackupSummary>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    restore_allowed(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app.dialog().file().add_filter("Orchevia backup", &["db"]);
+        if automatic {
+            let folder = orchevia_core::backup::folder(&crate::default_db_path(&app));
+            if !folder.is_dir() {
+                return Err(
+                    "There is no automatic copy yet. Orchevia makes one before an update or \
+                     a restore."
+                        .into(),
+                );
+            }
+            dialog = dialog.set_directory(folder);
+        }
+        let Some(chosen) = dialog.blocking_pick_file() else {
+            return Ok(None);
+        };
+        let path = chosen
+            .into_path()
+            .map_err(|e| format!("Cannot read it: {e}"))?;
+        orchevia_core::backup::prepare(
+            &crate::default_db_path(&app),
+            &path,
+            orchevia_core::updates::current_version(),
+        )
+        .map(Some)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Forget the file from `choose_backup`.
+#[tauri::command]
+pub fn discard_backup(app: tauri::AppHandle) {
+    orchevia_core::backup::discard(&crate::default_db_path(&app));
+}
+
+/// Restart with the file from `choose_backup`.
+#[tauri::command]
+pub fn restore_backup(app: tauri::AppHandle, state: State<AppState>) -> Result<(), String> {
+    let _hold = state.cancel.hold_admission();
+    restore_allowed(&state)?;
+    orchevia_core::backup::confirm(&crate::default_db_path(&app))?;
+    app.restart()
+}
+
+fn restore_allowed(state: &State<'_, AppState>) -> Result<(), String> {
+    no_running_runs(state)?;
+    // The web would keep a computer that can no longer answer.
+    if orchevia_core::connected::State::device_id_for_cleanup(&state.db).is_some() {
+        return Err(
+            "Disconnect this computer from the web workspace first. You can connect it again \
+             after the restore."
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 /// Quit from inside the app: on desktops without a tray (GNOME without the

@@ -32,3 +32,8 @@
   `gnome-session-inhibit -l`, `systemd-inhibit --list` or `pmset -g assertions`.
   Orchevia is listed until the run ends or waits for an approval. End Orchevia
   with `kill -9` and check that the entry disappears.
+- Backup: save one, change a workflow, restore the file. Expect one confirmation
+  with the date and counts, a restart with a visible window, the old workflow,
+  schedules switched off and an Inbox entry. Restore the automatic copy to come
+  back. With a running workflow or a connected web workspace, the page must say
+  what to do first. Restore the file on a second computer as well.

@@ -284,12 +284,27 @@ The browser follows these routing scenarios but does not prove native concurrenc
 
 ## Backing up workflows and run history
 
-In **More → Import / Export**, choose **Export** and **Orchevia Simple JSON**
-to move a workflow definition between profiles. A desktop backup also needs the
-app-data folder. Quit Orchevia before copying or restoring it so SQLite and its
-journal files stay together.
-On Linux the folder is `dev.orchevia.app` under `$XDG_DATA_HOME`, which defaults
-to `~/.local/share`. On macOS it is `~/Library/Application Support/dev.orchevia.app`.
+**Settings → General → Backup → Save a backup** writes one file with your
+workflows, runs, automations, templates, memories and settings. It contains
+prompts and results, so keep it private. It does not contain keys from the
+computer's keyring or the connection to a web workspace.
+
+**Restore a backup** first checks the file and shows what it holds. After you
+confirm, Orchevia restarts with it. Schedules and watchers start switched off, so
+that two computers never do the same work. Finish running workflows and disconnect
+the web workspace before a restore. A file from a newer Orchevia needs that
+version or a later one.
+
+Orchevia also makes a copy before the first start of another version and before
+each restore. It keeps the last two of each in the `backups` folder of its app
+data. On Linux the app data is `dev.orchevia.app` under `$XDG_DATA_HOME`, which
+defaults to `~/.local/share`. On macOS it is
+`~/Library/Application Support/dev.orchevia.app`. If Orchevia cannot start, quit it,
+move `orchevia.db` and the files whose names start with `orchevia.db-` away, and
+copy a backup there as `orchevia.db`.
+
+To move one workflow, use **More → Import / Export**, choose **Export** and
+**Orchevia Simple JSON**.
 
 Copy the workspace folder separately to keep files that runs made there. Its path
 is shown in **Settings → Tools & folders → Workspace**. Restore the folders with
