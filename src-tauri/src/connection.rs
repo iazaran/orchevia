@@ -321,7 +321,9 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
 }
 const TOO_LARGE: &str = "Workspace response is too large.";
 const INVALID_BODY: &str = "Invalid workspace response.";
-async fn read_json<T: serde::de::DeserializeOwned>(mut response: reqwest::Response) -> Result<T> {
+pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
+    mut response: reqwest::Response,
+) -> Result<T> {
     let mut data = Vec::new();
     while let Some(chunk) = response
         .chunk()

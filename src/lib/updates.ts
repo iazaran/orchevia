@@ -142,8 +142,21 @@ export function parseLatestRelease(json: unknown): LatestRelease | null {
   return release;
 }
 
-/** Ask GitHub for the latest release. One 15 s timeout covers the headers
- * and the body, so a stalled connection never leaves a check pending. */
+/** Compare GitHub's answer with the running version. */
+export function readUpdateCheck(current: string, body: unknown): UpdateCheck {
+  const latest = parseLatestRelease(body);
+  if (latest === null) throw new Error('GitHub returned an unexpected release format.');
+  return {
+    current,
+    latest,
+    updateAvailable: isNewer(latest.version, current),
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+/** Ask GitHub for the latest release from the browser preview; the desktop app
+ * uses its `latest_release` command. One 15 s timeout covers the headers and
+ * the body, so a stalled connection never leaves a check pending. */
 export async function fetchUpdateCheck(
   current: string,
   fetchImpl: typeof fetch = fetch,
@@ -171,14 +184,7 @@ export async function fetchUpdateCheck(
     } catch {
       throw new Error("Could not read GitHub's answer to the update check.");
     }
-    const latest = parseLatestRelease(body);
-    if (latest === null) throw new Error('GitHub returned an unexpected release format.');
-    return {
-      current,
-      latest,
-      updateAvailable: isNewer(latest.version, current),
-      checkedAt: new Date().toISOString(),
-    };
+    return readUpdateCheck(current, body);
   } finally {
     clearTimeout(timer);
   }

@@ -23,23 +23,7 @@ pub(super) async fn dispatch(
         };
     }
     match cmd {
-        "latest_release" => {
-            // One fixed public endpoint, no redirects, account or browser data.
-            let response = reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(std::time::Duration::from_secs(15))
-                .build()
-                .map_err(|_| "Network unavailable.")?
-                .get("https://api.github.com/repos/iazaran/orchevia/releases/latest")
-                .header("User-Agent", "Orchevia")
-                .send()
-                .await
-                .map_err(|_| "Could not reach GitHub.")?;
-            if !response.status().is_success() {
-                return Err("No published release found.".into());
-            }
-            super::read_json(response).await
-        }
+        "latest_release" => commands::latest_release().await,
         "browse_folder" => {
             let home = app
                 .path()

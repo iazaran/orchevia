@@ -6,6 +6,12 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Fixed
+
+- Check for updates again from the installed app. Versions 1.0.0 to 1.0.2
+  could not reach GitHub, so they never offered a newer version. Install this
+  release by hand or with apt once; later ones are offered in the app.
+
 ## [1.0.2] - 2026-12-21
 
 The v1.0.1 release stopped at version validation before building installers.

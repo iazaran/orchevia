@@ -135,8 +135,9 @@ can read the configuration, including any embedded secrets.
 - Automatic update checks use an unauthenticated
   `GET` to GitHub's releases API for this repository, shortly after launch and
   twice a day. It carries nothing about you or your work beyond what any HTTPS
-  request does (IP address, user agent), and nothing installs automatically. Turn
-  it off in Settings → General → Updates. Installing an update also downloads
+  request does (IP address, user agent), and nothing installs automatically. The
+  native process sends it: the window's content policy allows no outside
+  requests. Turn it off in Settings → General → Updates. Installing an update also downloads
   the selected release. The app opens this repository's pages in your
   browser, and a link you click in agent output, a run report or a file preview
   only after showing its address (`http`, `https` and `mailto` only; v0.5.0).

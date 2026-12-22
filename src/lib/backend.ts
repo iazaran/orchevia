@@ -225,6 +225,7 @@ import {
   fetchUpdateCheck,
   isNewer,
   parseVersion,
+  readUpdateCheck,
   type DesktopInfo,
   type UpdateCheck,
 } from './updates';
@@ -900,13 +901,10 @@ class TauriBackend implements Backend {
     if (paired && allowedExternalUrl(url)) return this.openLink(url);
     return this.invoke('open_external_url', { url });
   }
-  checkForUpdate(): Promise<UpdateCheck> {
-    if (paired)
-      return fetchUpdateCheck(
-        appVersion,
-        async () => new Response(JSON.stringify(await this.invoke('latest_release'))),
-      );
-    return fetchUpdateCheck(appVersion);
+  // The installed window may not contact GitHub itself (see the CSP in
+  // `tauri.conf.json`), so the native side asks for it.
+  async checkForUpdate(): Promise<UpdateCheck> {
+    return readUpdateCheck(appVersion, await this.invoke('latest_release'));
   }
   recordUpdateNotice(version: string): Promise<boolean> {
     return this.invoke('record_update_notice', { version });

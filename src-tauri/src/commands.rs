@@ -786,6 +786,39 @@ pub async fn fire_schedule_now(
     Ok(RunStarted { run_id })
 }
 
+/// GitHub's answer about the latest release, for the app window and a paired
+/// browser. The window's content policy allows no outside requests, so it asks
+/// here. One fixed public address: no redirects, account or browser data.
+#[tauri::command]
+pub async fn latest_release() -> Result<serde_json::Value, String> {
+    let response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|_| "Network unavailable.")?
+        .get("https://api.github.com/repos/iazaran/orchevia/releases/latest")
+        .header("User-Agent", "Orchevia")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|_| "Could not reach GitHub to check for updates.")?;
+    if let Some(error) = release_refusal(response.status().as_u16()) {
+        return Err(error);
+    }
+    crate::connection::read_json(response)
+        .await
+        .map_err(|_| "Could not read GitHub's answer to the update check.".to_string())
+}
+
+/// Same wording as `fetchUpdateCheck` in `src/lib/updates.ts`.
+fn release_refusal(status: u16) -> Option<String> {
+    match status {
+        200..=299 => None,
+        404 => Some("No published release was found.".into()),
+        _ => Some(format!("GitHub answered {status} to the update check.")),
+    }
+}
+
 /// Tray, platform and install facts for the Background and Updates sections.
 #[tauri::command]
 pub fn desktop_info(
@@ -2461,6 +2494,29 @@ pub fn diagnostics_bundle(state: State<AppState>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn update_check_refusals_say_what_github_answered() {
+        assert_eq!(super::release_refusal(200), None);
+        assert_eq!(
+            super::release_refusal(404).as_deref(),
+            Some("No published release was found.")
+        );
+        // An hourly limit or an outage is not "no release".
+        for status in [302, 403, 503] {
+            assert_eq!(
+                super::release_refusal(status),
+                Some(format!("GitHub answered {status} to the update check."))
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "asks GitHub for the public release"]
+    fn the_latest_release_is_readable() {
+        let body = tauri::async_runtime::block_on(super::latest_release()).unwrap();
+        assert!(body["tag_name"].as_str().unwrap().starts_with('v'));
+    }
+
     #[test]
     fn personal_profile_setting_validates_before_storage() {
         let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();

@@ -322,6 +322,7 @@ fn main() {
             commands::open_external_url,
             commands::open_link,
             commands::save_text_as,
+            commands::latest_release,
             commands::record_update_notice,
             commands::list_watchers,
             commands::save_watcher,

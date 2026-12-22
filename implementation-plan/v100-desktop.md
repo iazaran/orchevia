@@ -1,5 +1,8 @@
 # Orchevia desktop 1.0.x
 
+- For 1.0.3, use an installed package, not `pnpm dev`: the browser preview has
+  no content policy, which is how the update check broke unnoticed. Open
+  Settings → General → Updates, choose Check now and expect an answer.
 - For 1.0.2, check a 40+ step workflow at phone, tablet and desktop widths.
   Jump to a late step, edit its details, return to the graph, fit the full
   workflow and refocus. Check that read-only snapshots stay read-only and
