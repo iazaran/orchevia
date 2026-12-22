@@ -1160,6 +1160,53 @@ fn online_layout_applies_in_place_and_restores_as_a_new_revision() {
 }
 
 #[test]
+fn an_online_change_keeps_the_local_version_and_never_shares_the_history() {
+    use crate::workflow_history::VersionReason;
+    let (db, mut s, first) = synced_flow();
+    let id = first.id.clone();
+    let kept = |db: &SqliteDb| {
+        db.list_workflow_versions(&id)
+            .unwrap()
+            .into_iter()
+            .map(|v| db.get_workflow_version(&id, v.id).unwrap().unwrap())
+            .map(|content| (content.definition, content.version.reason))
+            .collect::<Vec<_>>()
+    };
+    let mut d = s.drafts[0].clone();
+    d.revision += 1;
+    d.graph.name = "Changed online".into();
+    s.receive(&db, incoming(d.clone()), None, NOW + 1).unwrap();
+    assert_eq!(kept(&db), [(first, VersionReason::Remote)]);
+    // Another online change in the same session does not add one per revision.
+    d.revision += 1;
+    d.graph.name = "Changed online again".into();
+    s.receive(&db, incoming(d.clone()), None, NOW + 2).unwrap();
+    assert_eq!(kept(&db).len(), 1);
+    // A value removed from the workflow stays in the history of this computer.
+    let mut w = db.get_workflow(&id).unwrap().unwrap().definition;
+    w.inputs[0].description = Some("only-on-this-computer".into());
+    db.upsert_workflow(&w).unwrap();
+    let mut without = w.clone();
+    without.inputs[0].description = None;
+    db.save_workflow_version(
+        &without,
+        None,
+        crate::workflow_history::Change {
+            reason: VersionReason::Json,
+            remote: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(kept(&db)[0], (w, VersionReason::Json));
+    let sent = s.outgoing(&db, NOW + 3, "n").unwrap().to_string();
+    let pending = s.pending().map(|(_, wire)| wire.to_string());
+    let state = serde_json::to_string(&s).unwrap();
+    for text in [sent, pending.unwrap_or_default(), state] {
+        assert!(!text.contains("only-on-this-computer"));
+    }
+}
+
+#[test]
 fn online_changes_never_overwrite_a_racing_save_or_apply_to_an_unrelated_id() {
     let (db, mut s, mut w) = synced_flow();
     let mut d = s.drafts[0].clone();
@@ -1280,7 +1327,7 @@ fn executable_edits_require_local_acceptance_and_retain_existing_bindings() {
         execution_digest(&changed).unwrap()
     );
     assert!(db
-        .save_workflow_version(&w, Some(latest.updated_at))
+        .save_workflow_version(&w, Some(latest.updated_at), Default::default())
         .is_err());
 }
 

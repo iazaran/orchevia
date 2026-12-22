@@ -113,6 +113,7 @@ import {
   type RunFeedback,
 } from './feedback';
 import {
+  comparisonJson,
   resolveRunInputs,
   isMotif,
   validateMotif,
@@ -229,6 +230,13 @@ import {
   type DesktopInfo,
   type UpdateCheck,
 } from './updates';
+import {
+  keepVersion,
+  type KeptVersion,
+  type ReplaceReason,
+  type WorkflowVersion,
+  type WorkflowVersionContent,
+} from './workflow-history';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
@@ -287,7 +295,19 @@ export interface Backend {
   ): Promise<Workflow>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
-  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow>;
+  /** `reason` names a change that always keeps the version before it. */
+  saveWorkflow(
+    workflow: Workflow,
+    expectedUpdatedAt?: string,
+    reason?: ReplaceReason,
+  ): Promise<StoredWorkflow>;
+  /** Earlier versions, newest first, without their content. */
+  listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]>;
+  /** Null once a version is no longer kept. */
+  getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null>;
   deleteWorkflow(id: string): Promise<boolean>;
   validateWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
   detectTools(): Promise<ToolStatus[]>;
@@ -596,8 +616,21 @@ class TauriBackend implements Backend {
   getWorkflow(id: string): Promise<StoredWorkflow | null> {
     return this.invoke('get_workflow', { id });
   }
-  saveWorkflow(workflow: Workflow, expectedUpdatedAt?: string): Promise<StoredWorkflow> {
-    return this.invoke('save_workflow', { workflow, expectedUpdatedAt });
+  saveWorkflow(
+    workflow: Workflow,
+    expectedUpdatedAt?: string,
+    reason?: ReplaceReason,
+  ): Promise<StoredWorkflow> {
+    return this.invoke('save_workflow', { workflow, expectedUpdatedAt, reason });
+  }
+  listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]> {
+    return this.invoke('list_workflow_versions', { workflowId });
+  }
+  getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null> {
+    return this.invoke('get_workflow_version', { workflowId, versionId });
   }
   deleteWorkflow(id: string): Promise<boolean> {
     return this.invoke('delete_workflow', { id });
@@ -1189,6 +1222,8 @@ class MockBackend implements Backend {
   private observations = new Map<string, number>();
   private userTemplates = new Map<string, WorkflowTemplate>();
   private workflows = new Map<string, StoredWorkflow>();
+  private versions = new Map<string, KeptVersion[]>();
+  private versionCounter = 1;
   private runs: StoredRun[] = [];
   private results = new Map<string, StoredNodeResult[]>();
   private runWorkflows = new Map<string, Workflow>();
@@ -1257,6 +1292,8 @@ class MockBackend implements Backend {
       if (raw === null) return;
       const data = JSON.parse(raw) as {
         workflows: StoredWorkflow[];
+        versions?: [string, KeptVersion[]][];
+        versionCounter?: number;
         runs?: StoredRun[];
         results?: [string, StoredNodeResult[]][];
         runWorkflows?: [string, Workflow][];
@@ -1283,6 +1320,8 @@ class MockBackend implements Backend {
         memoryEntries?: [string, MemoryEntry[]][];
         memoryEntryCounter?: number;
       };
+      this.versions = new Map(data.versions ?? []);
+      this.versionCounter = data.versionCounter ?? 1;
       this.runs = data.runs ?? [];
       this.results = new Map(data.results ?? []);
       this.runWorkflows = new Map(data.runWorkflows ?? []);
@@ -1357,6 +1396,12 @@ class MockBackend implements Backend {
           observations: [...this.observations.entries()],
           templates: [...this.userTemplates.values()],
           workflows: [...this.workflows.values()],
+          ...(this.versions.size === 0
+            ? {}
+            : {
+                versions: [...this.versions.entries()],
+                versionCounter: this.versionCounter,
+              }),
           profiles: [...this.profiles.values()],
           settings: [...this.settings.entries()],
           mcpServers: [...this.mcpServers.values()],
@@ -1392,9 +1437,39 @@ class MockBackend implements Backend {
     return this.workflows.get(id) ?? null;
   }
 
+  async listWorkflowVersions(workflowId: string): Promise<WorkflowVersion[]> {
+    return (this.versions.get(workflowId) ?? []).map(({ id, reason, savedAt }) => ({
+      id,
+      reason,
+      savedAt,
+    }));
+  }
+
+  async getWorkflowVersion(
+    workflowId: string,
+    versionId: number,
+  ): Promise<WorkflowVersionContent | null> {
+    const kept = this.versions.get(workflowId)?.find((v) => v.id === versionId);
+    if (!kept) return null;
+    const { id, reason, savedAt, definition } = kept;
+    return structuredClone({ id, reason, savedAt, definition });
+  }
+
+  /** The snapshot a run stored equals this version of its workflow. */
+  private usedByRun(stored: StoredWorkflow): boolean {
+    const content = comparisonJson(stored.definition);
+    return this.runs.some(
+      (run) =>
+        run.workflowId === stored.id &&
+        run.startedAt >= stored.updatedAt &&
+        comparisonJson(this.runWorkflows.get(run.id)) === content,
+    );
+  }
+
   async saveWorkflow(
     workflow: Workflow,
     expectedUpdatedAt?: string,
+    reason?: ReplaceReason,
   ): Promise<StoredWorkflow> {
     const existing = this.workflows.get(workflow.id);
     if (expectedUpdatedAt && existing?.updatedAt !== expectedUpdatedAt)
@@ -1413,6 +1488,15 @@ class MockBackend implements Backend {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
+    if (existing) {
+      const kept = keepVersion(this.versions.get(workflow.id) ?? [], existing, workflow, {
+        id: this.versionCounter++,
+        reason,
+        ran: this.usedByRun(existing),
+        now,
+      });
+      if (kept.length > 0) this.versions.set(workflow.id, kept);
+    }
     this.workflows.set(workflow.id, stored);
     this.persist();
     return stored;
@@ -1431,6 +1515,7 @@ class MockBackend implements Backend {
     }
     const removed = this.workflows.delete(id);
     if (removed) {
+      this.versions.delete(id);
       // Its schedules and watchers go with it (mirrors the engine).
       for (const [key, schedule] of this.schedules)
         if (schedule.workflowId === id) this.schedules.delete(key);

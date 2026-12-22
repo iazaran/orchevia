@@ -10,6 +10,8 @@
   "list_workflows": "read",
   "get_workflow": "read",
   "save_workflow": "list_workflows",
+  "list_workflow_versions": "read",
+  "get_workflow_version": "read",
   "delete_workflow": "list_workflows",
   "validate_workflow_cmd": "read",
   "detect_tools": "read",

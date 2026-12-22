@@ -831,6 +831,8 @@ mod tests {
             "approve_run",
             "list_runs",
             "save_schedule",
+            "list_workflow_versions",
+            "get_workflow_version",
         ] {
             request.cmd = name.into();
             assert!(authorize(&fixture(false), &request, 90).is_err());

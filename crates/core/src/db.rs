@@ -17,6 +17,7 @@ use crate::notify::{Notification, NotificationPrefs};
 use crate::run_controls::{RunExecution, SpendPause};
 use crate::schedule::Schedule;
 use crate::workflow::Workflow;
+use crate::workflow_history::{self, Change};
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -406,8 +407,12 @@ impl SqliteDb {
              CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_entries_run ON memory_entries(memory_id, run_id);",
         )?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS recovery_requests (request_id TEXT PRIMARY KEY, source_run_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, choices TEXT NOT NULL); CREATE TABLE IF NOT EXISTS recovery_results (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, node_id TEXT NOT NULL, visit INTEGER NOT NULL, definition TEXT NOT NULL, PRIMARY KEY(run_id,node_id,visit));")?;
+        // Earlier workflow versions (v1.1.0). An older app ignores both.
+        conn.execute_batch(workflow_history::TABLE)?;
         // Milestone 3 columns (idempotent for existing databases).
         for (table, column, ddl) in [
+            // Equals `updated_at` while another device wrote the stored version.
+            ("workflows", "remote_at", "TEXT"),
             ("runs", "inputs", "TEXT NOT NULL DEFAULT '{}'"),
             ("runs", "execution_json", "TEXT NOT NULL DEFAULT '{}'"),
             ("runs", "workflow_definition", "TEXT"),
@@ -830,15 +835,27 @@ impl SqliteDb {
     // -- Workflows ----------------------------------------------------------
 
     pub fn upsert_workflow(&self, workflow: &Workflow) -> DbResult<StoredWorkflow> {
-        self.save_workflow_version(workflow, None)
+        self.save_workflow_version(workflow, None, Change::default())
     }
 
+    /// Save over the version the caller last saw, and keep that version in
+    /// the workflow's history when it should stay reachable.
     pub fn save_workflow_version(
         &self,
         workflow: &Workflow,
         expected: Option<DateTime<Utc>>,
+        change: Change,
     ) -> DbResult<StoredWorkflow> {
-        let now = Utc::now();
+        self.save_workflow_at(workflow, expected, change, Utc::now())
+    }
+
+    pub(crate) fn save_workflow_at(
+        &self,
+        workflow: &Workflow,
+        expected: Option<DateTime<Utc>>,
+        change: Change,
+        now: DateTime<Utc>,
+    ) -> DbResult<StoredWorkflow> {
         let definition = serde_json::to_string(workflow)?;
         let mut conn = self
             .conn
@@ -880,17 +897,19 @@ impl SqliteDb {
                 });
             }
         }
+        workflow_history::keep(&tx, workflow, change, now)?;
         let created_at = existing.map(|r| r.0).unwrap_or_else(|| now.to_rfc3339());
         tx.execute(
-            "INSERT INTO workflows (id, name, definition, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name, definition = excluded.definition, updated_at = excluded.updated_at",
+            "INSERT INTO workflows (id, name, definition, created_at, updated_at, remote_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, definition = excluded.definition, updated_at = excluded.updated_at, remote_at = excluded.remote_at",
             params![
                 workflow.id,
                 workflow.name,
                 definition,
                 created_at,
-                now.to_rfc3339()
+                now.to_rfc3339(),
+                change.remote.then(|| now.to_rfc3339())
             ],
         )?;
         tx.commit()?;
@@ -3568,13 +3587,13 @@ mod tests {
                 &std::collections::HashMap::new(),
             )
             .expect("run");
+            workflow.name = "Saved later".into();
+            db.upsert_workflow(&workflow).expect("edit");
             db.conn
                 .lock()
                 .expect("connection")
                 .execute("ALTER TABLE runs DROP COLUMN workflow_definition", [])
                 .expect("legacy schema");
-            workflow.name = "Saved later".into();
-            db.upsert_workflow(&workflow).expect("edit");
         }
         let db = SqliteDb::open(&path).expect("migrate old database");
         assert_eq!(

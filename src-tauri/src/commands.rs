@@ -16,6 +16,7 @@ use orchevia_core::{
     prompt::referenced_variables,
     tools::{default_tools, discover_tools, ToolStatus},
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
+    workflow_history::{Change, VersionReason, WorkflowVersion, WorkflowVersionContent},
 };
 use std::sync::Arc;
 use tauri::State;
@@ -129,11 +130,27 @@ pub fn get_workflow(state: State<AppState>, id: String) -> Result<Option<StoredW
     state.db.get_workflow(&id).map_err(|e| e.to_string())
 }
 
+/// `reason` names a change that always keeps the version before it, such as
+/// a restore. Leave it out for ordinary edits.
 #[tauri::command]
 pub async fn save_workflow(
     state: State<'_, AppState>,
     workflow: Workflow,
     expected_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    reason: Option<VersionReason>,
+) -> Result<StoredWorkflow, String> {
+    let change = Change {
+        reason: reason.unwrap_or_default(),
+        remote: false,
+    };
+    save_change(state, workflow, expected_updated_at, change).await
+}
+
+pub(crate) async fn save_change(
+    state: State<'_, AppState>,
+    workflow: Workflow,
+    expected_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    change: Change,
 ) -> Result<StoredWorkflow, String> {
     if workflow.schema_version > CURRENT_SCHEMA_VERSION {
         return Err(format!(
@@ -143,10 +160,34 @@ pub async fn save_workflow(
     }
     let saved = state
         .db
-        .save_workflow_version(&workflow, expected_updated_at)
+        .save_workflow_version(&workflow, expected_updated_at, change)
         .map_err(|e| e.to_string())?;
     state.connector.after_save(&state.db).await;
     Ok(saved)
+}
+
+/// The kept earlier versions of a workflow, newest first, without definitions.
+#[tauri::command]
+pub fn list_workflow_versions(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Vec<WorkflowVersion>, String> {
+    state
+        .db
+        .list_workflow_versions(&workflow_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_workflow_version(
+    state: State<AppState>,
+    workflow_id: String,
+    version_id: i64,
+) -> Result<Option<WorkflowVersionContent>, String> {
+    state
+        .db
+        .get_workflow_version(&workflow_id, version_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

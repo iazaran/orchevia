@@ -3,7 +3,11 @@
 mod graph;
 mod setup;
 mod sync;
-use crate::{db::SqliteDb, workflow::Workflow};
+use crate::{
+    db::SqliteDb,
+    workflow::Workflow,
+    workflow_history::{self, Change},
+};
 use chrono::Utc;
 pub use graph::{digest, execution_digest, identifier, safe_text, Graph};
 use rusqlite::{params, OptionalExtension};
@@ -452,14 +456,21 @@ impl State {
                     mark_display(&tx, &w.id)?;
                 }
                 let definition = serde_json::to_string(w).map_err(storage)?;
+                let now = Utc::now();
+                let change = Change {
+                    remote: true,
+                    ..Change::default()
+                };
+                workflow_history::keep(&tx, w, change, now).map_err(storage)?;
                 tx.execute(
-                    "UPDATE workflows SET name=?,definition=?,updated_at=? WHERE id=?",
-                    params![w.name, definition, Utc::now().to_rfc3339(), w.id],
+                    "UPDATE workflows SET name=?1,definition=?2,updated_at=?3,remote_at=?3 WHERE id=?4",
+                    params![w.name, definition, now.to_rfc3339(), w.id],
                 )
                 .map_err(storage)?;
             }
             // Keep private, executable history in SQLite only. Never serialize
-            // these snapshots into a workspace view, export or sync request.
+            // these snapshots, or workflow_history, into a workspace view,
+            // export or sync request.
             tx.execute("DELETE FROM workspace_versions WHERE share NOT IN (SELECT json_extract(value,'$.grant.id') FROM json_each(?,'$.links'))",[&encoded]).map_err(storage)?;
             // Keep only an opaque pointer to an acknowledged draft, never a grant,
             // pairing secret or workflow body. Re-pairing still requires consent.

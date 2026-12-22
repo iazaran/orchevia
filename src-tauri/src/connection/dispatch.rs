@@ -3,6 +3,7 @@
 //! with the registered desktop commands.
 use crate::commands::{self, AppState};
 use orchevia_core::connected::Result;
+use orchevia_core::workflow_history::{Change, VersionReason};
 use serde_json::{json, Value};
 use tauri::Manager;
 
@@ -46,9 +47,26 @@ pub(super) async fn dispatch(
         )?),
         "list_workflows" => encode(commands::list_workflows(state)?),
         "get_workflow" => encode(commands::get_workflow(state, arg!("id"))?),
-        "save_workflow" => encode(
-            commands::save_workflow(state, arg!("workflow"), arg!("expectedUpdatedAt")).await?,
-        ),
+        "save_workflow" => {
+            let reason: Option<VersionReason> = arg!("reason");
+            let change = Change {
+                reason: reason.unwrap_or_default(),
+                remote: true,
+            };
+            encode(
+                commands::save_change(state, arg!("workflow"), arg!("expectedUpdatedAt"), change)
+                    .await?,
+            )
+        }
+        // Whoever may read a workflow in full may read its earlier versions.
+        "list_workflow_versions" => {
+            encode(commands::list_workflow_versions(state, arg!("workflowId"))?)
+        }
+        "get_workflow_version" => encode(commands::get_workflow_version(
+            state,
+            arg!("workflowId"),
+            arg!("versionId"),
+        )?),
         "delete_workflow" => encode(commands::delete_workflow(state, arg!("id")).await?),
         "validate_workflow_cmd" => encode(commands::validate_workflow_cmd(arg!("workflow"))?),
         "detect_tools" => encode(commands::detect_tools().await?),

@@ -786,6 +786,19 @@ export function parseWorkflowJson(text: string): Workflow {
   return parsed as Workflow;
 }
 
+/** JSON to compare two values with. The order of their keys does not count. */
+export function comparisonJson(value: unknown): string | undefined {
+  return JSON.stringify(value, (_key, item: unknown) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+    const record = item as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, record[key]]),
+    );
+  });
+}
+
 /** "Name (copy)", within the length a shared workflow name may have. */
 export function copyName(name: string): string {
   return (
