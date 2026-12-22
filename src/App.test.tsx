@@ -60,7 +60,7 @@ it('starts a new person with a sample instead of the setup questions', async () 
   expect(within(setup).getByText('Run your first workflow').closest('li')).toHaveClass(
     'done',
   );
-  expect(await backend.getSetting('onboarding.completed')).toBe('1');
+  expect(await backend.getSetting('onboarding.completed')).toBe('later');
   expect(screen.queryByRole('heading', { name: /New in Orchevia/ })).toBeNull();
   // The setup questions wait here until the person wants them.
   await user.click(within(setup).getByRole('button', { name: 'Answer setup questions' }));

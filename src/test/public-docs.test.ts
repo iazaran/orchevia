@@ -85,7 +85,7 @@ describe('public documentation', () => {
 
   it('keeps the documented signed apt commands usable', () => {
     const readmeApt = required(
-      /```bash\n(curl -fsSL https:\/\/iazaran\.github\.io\/orchevia\/apt[\s\S]*?)\n```/.exec(
+      /```bash\n(wget -qO- https:\/\/iazaran\.github\.io\/orchevia\/apt[\s\S]*?)\n```/.exec(
         readme,
       )?.[1],
       'README apt block',
@@ -96,7 +96,7 @@ describe('public documentation', () => {
     // Only spaces may follow a continuation: a blank line would end the command.
     const commands = readmeApt.replace(/ \\\n[ \t]*/g, ' ').split('\n');
     expect(commands).toEqual([
-      'curl -fsSL https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg | sudo tee /usr/share/keyrings/orchevia-archive-keyring.gpg > /dev/null',
+      'wget -qO- https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg | sudo tee /usr/share/keyrings/orchevia-archive-keyring.gpg > /dev/null',
       expect.stringMatching(
         /^echo ".*" ".*" \| sudo tee \/etc\/apt\/sources\.list\.d\/orchevia\.list$/,
       ),
@@ -119,7 +119,8 @@ describe('public documentation', () => {
   it('shows the .deb first, then an install script that matches the manual steps', () => {
     const order = [
       'sudo apt install ./Orchevia-linux-x86_64.deb',
-      'curl -fsSLO https://iazaran.github.io/orchevia/install.sh\nless install.sh\nsh install.sh',
+      // A new Debian or Ubuntu has wget, not curl.
+      'wget -O install.sh https://iazaran.github.io/orchevia/install.sh\nless install.sh\nsh install.sh',
       '| sudo tee /etc/apt/sources.list.d/orchevia.list',
     ].map((text) => readme.indexOf(text));
     expect(order).not.toContain(-1);

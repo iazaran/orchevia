@@ -21,19 +21,27 @@ What changed, and what to check by hand on a real computer.
 - Remembered setup check: check a profile, restart Orchevia, and expect the result with
   its time. Change the model, update the CLI, or sign in with another account: the row
   must say **Check again** and what changed. Put the model back: the result returns.
+  Sign in with another account in a terminal, then check without a refresh: the result
+  must stay after a refresh and must not say that the account changed.
 - Example routes: generate a workflow with a review and a loop. The review must list
   **Example routes** for the normal run, a failed step, an unclear verdict and the loop,
   and the same steps must follow in a dry run. No CLI may start while the review is open.
+  Add a condition that publishes only when a step failed: the route of that failed step
+  must show the publication. A condition on the text of a reply must end the route there
+  and name what it may still publish.
 - Step outcomes: run a workflow whose last command prints nothing. The report must be a
   table with each step and how it ended, readable at 390 px. End another run with a test
-  command: the table must show the test counts, and **Open full report** the whole log.
+  command: the table must show the test counts, and **Open full report** the whole log,
+  also when the test runner writes to stderr as Jest does. Copy and Save must give the
+  same text. In a dry run each of them, and a shared link, must start by saying so.
 - Plan names: in **Usage & costs**, open **Your plans** and type in the plan name of
   Claude Code and Codex. The list must offer the current names, and a name saved before
   the update, such as "Max 5×", must stay.
 - Run a workflow: make a workflow with one input and a Command step. In a second
   workflow add **Run a workflow**, choose the first one and fill in its input with a
   result of an earlier step. Run it. The step must show one run with **Open run**, and
-  that run must link back.
+  that run must link back. Choose another workflow in the step and then the first one
+  again: the value you filled in must still be there.
 - For each item: turn on the list, give three lines and use `{{item}}` in the value.
   Expect three runs one after another and one readable result for each. Make the second
   item fail: with **Stop** the third never starts, with **Go on** the step succeeds and
@@ -51,6 +59,7 @@ What changed, and what to check by hand on a real computer.
   delete, a folder with uncommitted work is still there and a clean one is gone.
 - AI attempts with a list: open the start form of an outer workflow whose list comes from
   an input. It must count one item and say so, then change with the lines you fill in.
+  A list that comes from the default of an input of the inner workflow counts its lines.
 - Verdict from another workflow: let the inner workflow end with an AI step that replies
   exactly PASS or FAIL and check it in the outer one with **is exactly PASS or FAIL**.
 - Approval below: put a Human Approval in the inner workflow. The outer run must wait

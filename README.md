@@ -81,7 +81,7 @@ repository. A [short script](./scripts/install.sh) does this and installs the ap
 Read it, then run it:
 
 ```bash
-curl -fsSLO https://iazaran.github.io/orchevia/install.sh
+wget -O install.sh https://iazaran.github.io/orchevia/install.sh
 less install.sh
 sh install.sh
 ```
@@ -93,7 +93,7 @@ lines of the script say what it changes and how to remove it.
 <summary><strong>Add the repository without the script</strong></summary>
 
 ```bash
-curl -fsSL https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg \
+wget -qO- https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/orchevia-archive-keyring.gpg > /dev/null
 echo "deb [arch=amd64 signed-by=/usr/share/keyrings/orchevia-archive-keyring.gpg]" \
   "https://iazaran.github.io/orchevia/apt stable main" \

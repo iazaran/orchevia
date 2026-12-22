@@ -16,11 +16,14 @@ const STATUS: Record<string, string> = {
 export function NestedRuns({
   progress,
   live,
+  gone,
   onOpen,
 }: {
   progress: NestedProgress;
   /** The step still works or waits. */
   live: boolean;
+  /** Runs that are not there any more. */
+  gone: ReadonlySet<string>;
   onOpen: (runId: string) => void;
 }): React.JSX.Element {
   const { items, results, workflowName } = progress;
@@ -69,10 +72,13 @@ export function NestedRuns({
                 {result.reused === true && (
                   <span className="step-label">kept from the earlier run</span>
                 )}
-                {runId !== undefined && (
+                {runId !== undefined && gone.has(runId) && (
+                  <span className="step-label">run not available any more</span>
+                )}
+                {runId !== undefined && !gone.has(runId) && (
                   <button
                     className={`btn ${live && result.status === 'paused' ? 'btn-primary' : 'btn-ghost'}`}
-                    aria-label={`Open the run of ${name}`}
+                    aria-label={`Open run for ${name}`}
                     onClick={() => onOpen(runId)}
                   >
                     Open run

@@ -22,6 +22,12 @@ set -eu
 
 repository=https://iazaran.github.io/orchevia/apt
 keyring=/usr/share/keyrings/orchevia-archive-keyring.gpg
+# The SHA-256 of that key file. A download that differs is never installed.
+# It comes from the file that scripts/build-apt-repo.sh publishes:
+#   sha256sum orchevia-archive-keyring.gpg
+# With a new signing key, change it in the same commit. The Pages workflow
+# refuses to publish a script and a key that do not belong together.
+key_sha256=7b43f1a4537aa6689d5cd09fe2105e7fb581d0cdafe34b4d98f74144c7cf71d2
 list=/etc/apt/sources.list.d/orchevia.list
 
 stop() {
@@ -34,6 +40,15 @@ admin() {
   if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi
 }
 
+# Download $1 to the file $2. A new system often has only wget.
+download() {
+  if command -v curl >/dev/null; then
+    curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1"
+  else
+    wget -q --https-only -O "$2" "$1"
+  fi
+}
+
 main() {
   [ "$#" -eq 0 ] || stop "this script has no options. Open it to read what it does."
 
@@ -44,9 +59,11 @@ main() {
     *" debian "* | *" ubuntu "*) ;;
     *) stop "this system is not Debian, Ubuntu or based on them. Use the AppImage." ;;
   esac
-  for tool in curl dpkg apt-get; do
+  for tool in dpkg apt-get sha256sum; do
     command -v "$tool" >/dev/null || stop "$tool is missing. Install it first."
   done
+  command -v curl >/dev/null || command -v wget >/dev/null ||
+    stop "curl and wget are missing. Install one of them first."
   [ "$(dpkg --print-architecture)" = amd64 ] || stop "Orchevia needs an x86_64 system."
   [ "$(id -u)" -eq 0 ] || command -v sudo >/dev/null ||
     stop "sudo is missing. Run this script as root."
@@ -57,10 +74,10 @@ main() {
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   trap 'exit 1' HUP INT TERM
-  curl --proto '=https' --tlsv1.2 -fsSL \
-    -o "$work/key" "$repository/orchevia-archive-keyring.gpg" ||
+  download "$repository/orchevia-archive-keyring.gpg" "$work/key" ||
     stop "the signing key could not be downloaded. Nothing was changed."
-  [ -s "$work/key" ] || stop "the signing key is empty. Nothing was changed."
+  echo "$key_sha256  $work/key" | sha256sum -c >/dev/null 2>&1 ||
+    stop "the download is not the Orchevia signing key. Nothing was changed. Download this script again and retry."
   echo "deb [arch=amd64 signed-by=$keyring] $repository stable main" >"$work/list"
 
   admin install -m 644 "$work/key" "$keyring"

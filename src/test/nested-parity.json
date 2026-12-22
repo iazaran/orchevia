@@ -21,6 +21,10 @@
       "items": []
     },
     {
+      "text": "\u0085one\u0085\n\ufefftwo\n\u0085",
+      "items": ["one", "\ufefftwo"]
+    },
+    {
       "text": "one",
       "items": ["one"]
     },

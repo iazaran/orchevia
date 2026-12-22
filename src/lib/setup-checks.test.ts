@@ -76,6 +76,7 @@ it('keeps the outcome and the time of a check, not its settings', async () => {
       { id: 'broken', setup: setup() },
     ],
     ['p', 'broken'],
+    () => Promise.resolve(new Map([['p', setup()]])),
   );
   const saved = readLastChecks();
   expect(Object.keys(saved)).toEqual(['p']);
@@ -84,6 +85,41 @@ it('keeps the outcome and the time of a check, not its settings', async () => {
   const text = localStorage.getItem('orchevia.setupChecks.v1') ?? '';
   expect(text).not.toMatch(/secret|claude|ab12/);
   expect(useSetupCheckStore.getState().busy).toBe(false);
+});
+
+it('remembers a check with the account and version it ran with', async () => {
+  const backend = __setMockBackendForTests();
+  const other = { ...tool, catalog: { ...tool.catalog!, accountTag: 'cd34' } };
+  let seen: ToolStatus[] | Error = [other];
+  let during: ToolStatus[] | Error = seen;
+  backend.checkAgentSetup = (id) => {
+    seen = during;
+    return Promise.resolve({
+      profileId: id,
+      profileName: id,
+      status: 'passed',
+      durationMs: 1,
+      items: [],
+    });
+  };
+  const check = async (): Promise<ReturnType<typeof currentSetup>> => {
+    // What an earlier look found is another account.
+    await runSetupChecks([{ id: 'p', setup: setup() }], ['p'], () =>
+      seen instanceof Error
+        ? Promise.reject(seen)
+        : Promise.resolve(new Map([['p', setup({}, seen)]])),
+    );
+    return readLastChecks().p!.setup;
+  };
+  expect(await check()).toEqual(setup({}, [other]));
+
+  // Signed in elsewhere while it ran: nobody knows which account it used.
+  during = [tool];
+  const { profile: settings, cli } = setup();
+  expect(await check()).toEqual({ profile: settings, cli });
+  // The same for a look that failed, and the result is still there.
+  seen = during = new Error('No answer');
+  expect(await check()).toEqual({ profile: settings });
 });
 
 it('ignores damaged history', () => {

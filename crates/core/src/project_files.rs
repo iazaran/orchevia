@@ -6,6 +6,7 @@
 //! followed. A file from a repository is somebody else's work until the person
 //! says otherwise, see [`is_approved`].
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -56,7 +57,11 @@ pub struct ProjectFile {
     pub state: FileState,
     /// How many steps do something, without Start and End.
     pub steps: usize,
+    /// Together with the workflows that its steps run.
     pub risks: Vec<RiskCategory>,
+    /// One of those was not found, so nobody can tell yet what it does.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing_workflow: bool,
     /// The workflow here that belongs to the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workflow_id: Option<String>,
@@ -576,14 +581,30 @@ pub fn list(db: &SqliteDb, folder: &str) -> Result<ProjectFolder, String> {
         })
         .collect();
     let path = project.display().to_string();
+    let open = |file: &str| {
+        let text = read_file(&project, file)?.ok_or("The file is gone.")?;
+        let here = |file: &str| helpers.id_of(&project, file);
+        let workflow = decode(&text, &project, &helpers, "file", here)?;
+        Ok::<_, String>((text, workflow))
+    };
+    // What a step runs after an import: a workflow here, or else the file beside
+    // it that is not here yet. Many files may name one, which is read once.
+    let beside = RefCell::new(HashMap::new());
+    let find = |id: &str| match file_beside(id) {
+        None => {
+            let stored = saved.iter().find(|stored| stored.id == id);
+            stored.map(|stored| stored.definition.clone())
+        }
+        Some(file) => {
+            let mut beside = beside.borrow_mut();
+            let read = beside.entry(file.to_string());
+            read.or_insert_with(|| open(file).ok().map(|(_, workflow)| workflow))
+                .clone()
+        }
+    };
     let mut files = Vec::new();
     for file in names {
-        let read = read_file(&project, &file).and_then(|text| {
-            let text = text.ok_or("The file is gone.")?;
-            let here = |file: &str| helpers.id_of(&project, file);
-            let workflow = decode(&text, &project, &helpers, "file", here)?;
-            Ok((text, workflow))
-        });
+        let read = open(&file);
         let (text, workflow) = match read {
             Ok(read) => read,
             Err(problem) => {
@@ -593,6 +614,7 @@ pub fn list(db: &SqliteDb, folder: &str) -> Result<ProjectFolder, String> {
                     state: FileState::New,
                     steps: 0,
                     risks: Vec::new(),
+                    missing_workflow: false,
                     workflow_id: None,
                     stamp: None,
                     problem: Some(problem),
@@ -640,6 +662,7 @@ pub fn list(db: &SqliteDb, folder: &str) -> Result<ProjectFolder, String> {
                 None => (FileState::New, None),
             },
         };
+        let (risks, missing_workflow) = risks_with_below(&workflow, &helpers, &find);
         files.push(ProjectFile {
             file,
             state,
@@ -648,7 +671,8 @@ pub fn list(db: &SqliteDb, folder: &str) -> Result<ProjectFolder, String> {
                 .iter()
                 .filter(|node| !matches!(node.kind, NodeKind::Start | NodeKind::End))
                 .count(),
-            risks: risks(&workflow, &helpers),
+            risks,
+            missing_workflow,
             name: workflow.name,
             workflow_id,
             stamp: Some(hash(&text)),
@@ -666,6 +690,23 @@ pub fn risks(workflow: &Workflow, helpers: &Helpers) -> Vec<RiskCategory> {
     crate::trust::workflow_risks_with_profiles(workflow, &helpers.effective)
         .into_iter()
         .collect()
+}
+
+/// [`risks`] and those of the workflows below, and whether one was not found.
+fn risks_with_below(
+    workflow: &Workflow,
+    helpers: &Helpers,
+    find: &dyn Fn(&str) -> Option<Workflow>,
+) -> (Vec<RiskCategory>, bool) {
+    let missing = Cell::new(false);
+    let below = crate::nested::load(workflow, &|id| {
+        let found = find(id);
+        missing.set(missing.get() || found.is_none());
+        found
+    });
+    let mut all = crate::trust::nested_risks(&below, &helpers.effective);
+    all.extend(risks(workflow, helpers));
+    (all.into_iter().collect(), missing.get())
 }
 
 /// One file, to review before it is imported.

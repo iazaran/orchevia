@@ -317,7 +317,16 @@ mod tests {
         assert_eq!(eval("PASS"), Ok(true));
         assert_eq!(eval("PASS\n"), Ok(true));
         assert_eq!(eval("FAIL"), Ok(false));
-        for reply in ["", "pass", "Verdict: PASS", "BYPASS", "PASS\nFAIL"] {
+        // The same edges as in `conditions.test.ts`.
+        assert_eq!(eval("\u{85}PASS\u{a0}"), Ok(true));
+        for reply in [
+            "",
+            "pass",
+            "Verdict: PASS",
+            "BYPASS",
+            "PASS\nFAIL",
+            "\u{feff}PASS",
+        ] {
             assert!(eval(reply).unwrap_err().contains("PASS or FAIL"), "{reply}");
         }
         // One unreadable reply fails the step, whatever the other clause says.

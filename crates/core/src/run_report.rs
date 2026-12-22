@@ -3,6 +3,19 @@
 use crate::db::StoredNodeResult;
 use crate::workflow::Workflow;
 
+/// Stands before every report of a dry run, in the app or outside it
+/// (`DRY_RUN_NOTE` in `run-report.ts`; `src/test/final-result.json` pins both).
+pub const DRY_RUN_NOTE: &str = "**Dry run. These results are simulated.**";
+
+/// The text of a report that leaves the app, marked after a dry run.
+pub fn shared_text(text: &str, dry_run: bool) -> String {
+    if dry_run && !text.trim().is_empty() {
+        format!("{DRY_RUN_NOTE}\n\n{text}")
+    } else {
+        text.to_string()
+    }
+}
+
 /// Mirrors reportResult in src/lib/run-report.ts. Only the final selected
 /// result is eligible. Error streams and tool events are never attached.
 pub fn report<'a>(w: &Workflow, rows: &'a [StoredNodeResult]) -> Option<&'a str> {
@@ -22,6 +35,19 @@ mod tests {
     use super::*;
     use crate::db::{NewNodeResult, RunStatus, SqliteDb};
     use std::collections::HashMap;
+
+    #[test]
+    fn a_dry_run_says_so_like_the_app() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/test/final-result.json")).unwrap();
+        assert_eq!(fixture["dryRunNote"], DRY_RUN_NOTE);
+        assert_eq!(shared_text("Done.", false), "Done.");
+        assert_eq!(
+            shared_text("Done.", true),
+            format!("{DRY_RUN_NOTE}\n\nDone.")
+        );
+        assert_eq!(shared_text(" \n", true), " \n");
+    }
 
     #[test]
     fn the_report_is_the_last_result_that_leads_to_the_end() {

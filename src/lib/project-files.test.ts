@@ -3,6 +3,7 @@ import { __setMockBackendForTests } from './backend';
 import {
   CHANGED_IN_FOLDER,
   projectFileName,
+  projectFileRisks,
   toAnyComputer,
   toThisComputer,
   type ProjectFile,
@@ -10,6 +11,7 @@ import {
 import { createDefaultProfile } from './agents';
 import { checkNested } from './nested';
 import { fileBeside, isProjectFileName } from './project-file-name';
+import { RISK_LABELS } from './scheduler';
 import { newId, type Workflow } from './workflow';
 
 const FOLDER = '/work/app';
@@ -293,6 +295,43 @@ it('lets files name each other, opened in any order', async () => {
   const again = await importFile('all.json');
   expect(await target(again.id)).toBe(notes.id);
   expect(await states()).toEqual(['same', 'same']);
+});
+
+it('shows what the workflows that a file runs can do', async () => {
+  const push = JSON.stringify({
+    version: 1,
+    name: 'Publish',
+    nodes: [
+      { key: 'push', type: 'command', config: { executable: 'git', args: ['push'] } },
+    ],
+    edges: [],
+  });
+  const of = async (name: string): Promise<string[]> => {
+    const { files } = await backend.listProjectFiles(FOLDER);
+    return projectFileRisks(files.find((f) => f.file === name)!);
+  };
+  const reads = [RISK_LABELS.readOnly];
+  const missing = [...reads, expect.stringContaining('was not found')];
+  const publishes = [...reads, RISK_LABELS.localWrite, RISK_LABELS.remoteWrite];
+  write('all.json', runs('All', './middle.json'));
+  // Nobody can tell what a workflow that is not there does.
+  expect(await of('all.json')).toEqual(missing);
+  write('middle.json', runs('Middle', './publish.json'));
+  expect(await of('all.json')).toEqual(missing);
+  write('publish.json', '{');
+  expect(await of('all.json')).toEqual(missing);
+  // Files beside it count, also through another one.
+  write('publish.json', push);
+  expect(await of('all.json')).toEqual(publishes);
+  // So do the workflows here that the files became.
+  await importFile('publish.json');
+  await importFile('middle.json');
+  expect(await of('all.json')).toEqual(publishes);
+  // An id of another computer says nothing here, and a file may name itself.
+  write('other.json', runs('Other', 'wf-elsewhere'));
+  expect(await of('other.json')).toEqual(missing);
+  write('self.json', runs('Self', './self.json'));
+  expect(await of('self.json')).toEqual(reads);
 });
 
 it('says when the other workflow has no file', async () => {

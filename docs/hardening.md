@@ -58,8 +58,8 @@ Debian and Ubuntu users can install from the signed apt repository at
 `https://iazaran.github.io/orchevia/apt` (key `orchevia-archive-keyring.gpg`
 there), so `sudo apt upgrade` installs new versions; the app then suggests that
 command instead of a download. The [install script](../scripts/install.sh) sets this
-up: it downloads over HTTPS only, limits the key to this repository with `signed-by`,
-and never removes another package.
+up: it downloads over HTTPS, installs only the signing key whose SHA-256 it holds, limits
+that key to this repository with `signed-by`, and never removes another package.
 
 Since v0.1.24 AppImage and macOS copies can also install an update in place:
 **Settings → General → Updates → Install and restart** (after a confirmation, never on

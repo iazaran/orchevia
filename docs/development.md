@@ -358,8 +358,8 @@ gh workflow run pages.yml --ref main
 
 The same deployment serves `scripts/install.sh` at
 `https://iazaran.github.io/orchevia/install.sh`. The script adds this repository and
-installs the package. `scripts/install.test.mjs` runs a copy with fake `curl`, `sudo`
-and `apt-get` commands in a temporary folder. Never run it from a test directly. The
+installs the package. `scripts/install.test.mjs` runs a copy with fake `curl`, `wget`,
+`sudo` and `apt-get` commands in a temporary folder. Never run it from a test directly. The
 README's manual commands and the script write the same two files, so change both
 together.
 
@@ -372,6 +372,9 @@ serving the previous version until a later run succeeds, so check
 Pull requests run the same script with a throwaway key and check the signature
 with `gpgv`. If the key ever changes, users must download the new
 `orchevia-archive-keyring.gpg`; keep a backup of the secret key outside GitHub.
+`scripts/install.sh` installs only the key file whose SHA-256 it holds in `key_sha256`,
+so change that value together with the secret (a longer validity of the same key changes
+the file too). The deployment stops with the new value when they differ.
 
 ## Complete local quality gate
 
