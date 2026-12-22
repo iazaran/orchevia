@@ -44,6 +44,7 @@ import {
   validateWorkspaceRoot,
   WORKSPACE_ROOT_SETTING,
 } from '../lib/outputs';
+import { examplePath } from '../lib/system';
 import { useSystem } from './useSystem';
 
 function isMediaTool(id: string): boolean {
@@ -1139,6 +1140,7 @@ export function McpEditor({
   idPrefix?: string;
 }): React.JSX.Element {
   const [form, setForm] = useState<McpServerConfig>(initial);
+  const system = useSystem();
   const isNew = initial.name.trim() === '' && initial.command.trim() === '';
   const [picking, setPicking] = useState(isNew);
   const [presetId, setPresetId] = useState<string | null>(
@@ -1215,7 +1217,7 @@ export function McpEditor({
             id={`${idPrefix}-cmd`}
             className="input input-mono"
             value={form.command}
-            placeholder="npx / uvx / docker / /path/to/server"
+            placeholder={`npx / uvx / docker / ${examplePath('server', system)}`}
             onChange={(e) => {
               set({ command: e.target.value });
             }}

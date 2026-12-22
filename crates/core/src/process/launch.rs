@@ -235,6 +235,12 @@ mod on_windows {
             .ok()?;
         let (name, mut args) = interpreter(std::str::from_utf8(&line).ok()?)?;
         let program = crate::tools::find_executable(&name)?;
+        // Without this, PowerShell reads the path and the arguments as commands.
+        let powershell =
+            ["powershell", "pwsh"].contains(&crate::workflow::program_name(&name).as_str());
+        if powershell && !args.iter().any(|arg| arg.eq_ignore_ascii_case("-file")) {
+            args.push("-File".to_string());
+        }
         // A Unix shell looks for the folder of the script with `dirname "$0"`.
         args.push(path.to_str()?.replace('\\', "/"));
         Some((program.to_str()?.to_string(), args))

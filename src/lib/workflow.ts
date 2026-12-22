@@ -1224,6 +1224,11 @@ export function scriptPathFromPicked(picked: string, workingFolder?: string): st
   return picked;
 }
 
+/** A Windows batch file, by its name (mirrors Rust `is_batch_file`). */
+function isBatchFile(path: string): boolean {
+  return /\.(cmd|bat)$/i.test(path.trim());
+}
+
 /**
  * The program and arguments that run a script file, so that the arguments reach
  * it as they are (mirrors Rust `script_invocation`): PowerShell needs `-File`,
@@ -1231,7 +1236,7 @@ export function scriptPathFromPicked(picked: string, workingFolder?: string): st
  */
 function scriptArgv(interpreter: string, script: string, args: string[]): string[] {
   const program = programName(interpreter);
-  if (program === 'cmd') return [script, ...args];
+  if (program === 'cmd' && isBatchFile(script)) return [script, ...args];
   const file = POWERSHELL.includes(program) ? ['-File'] : [];
   return [interpreter, ...file, script, ...args];
 }
@@ -1303,12 +1308,20 @@ export function toScriptMode(config: NodeConfig): NodeConfig {
  * Why a script step cannot become a plain command without changing what it
  * runs, or `null`. Command arguments reach the program as they are, with no
  * shell to expand `~`, so `bash ~/bin/check.sh` would look for a folder
- * literally named `~`.
+ * literally named `~`. A batch file becomes the program itself, and the name of a
+ * program without its folder is looked for in the `PATH`.
  */
 export function commandModeBlocker(config: NodeConfig): string | null {
-  return (config.scriptFile ?? '').trim().startsWith('~/')
-    ? 'A script under ~/ cannot become a plain command: command arguments are not expanded like a shell would. Change the path to a full path first.'
-    : null;
+  const script = (config.scriptFile ?? '').trim();
+  if (script.startsWith('~/'))
+    return 'A script under ~/ cannot become a plain command: command arguments are not expanded like a shell would. Change the path to a full path first.';
+  if (
+    programName(config.executable ?? '') === 'cmd' &&
+    isBatchFile(script) &&
+    !scriptPathIsRooted(script)
+  )
+    return 'A batch file cannot become a plain command by its name alone: another program with that name could run. Change the path to a full path first.';
+  return null;
 }
 
 /**
@@ -1690,7 +1703,8 @@ const WINDOWS_SHELL_RUN_DATA_MESSAGE =
 
 /**
  * The arguments that PowerShell reads as a command (mirrors Rust
- * `powershell_command`): all after `-Command`, which may be shortened to `-c`.
+ * `powershell_command`): all after `-Command`, which may be shortened to `-c`, or
+ * the one after `-EncodedCommand`.
  * Without an option in front, a text is a command for the PowerShell of Windows
  * (`own`) and a file for version 6 and later. What follows a file is only data.
  */
@@ -1703,7 +1717,12 @@ function powershellCommand(args: string[], own: boolean): string[] {
       value = false;
     } else if (name === '' || 'file'.startsWith(name)) return [];
     else if ('command'.startsWith(name)) return args.slice(at + 1);
-    else if (name === 'cwa' || 'commandwithargs'.startsWith(name))
+    else if (
+      name === 'cwa' ||
+      name === 'ec' ||
+      'commandwithargs'.startsWith(name) ||
+      'encodedcommand'.startsWith(name)
+    )
       return args.slice(at + 1, at + 2);
     // `-NoProfile` and the like stand alone. Others take a value.
     else value = !(name.startsWith('no') || name === 'sta' || name === 'mta');

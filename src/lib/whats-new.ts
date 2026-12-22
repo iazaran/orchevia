@@ -19,34 +19,19 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.4.0',
+  version: '1.5.0',
   items: [
     {
-      id: 'connected-drafts',
-      icon: 'sparkle',
-      title: 'Drafts that know your setup',
-      text: 'A new draft uses the apps, workflows and AI helpers you already have, and has chosen the ones that clearly fit.',
-      action: { label: 'Draft a workflow', view: 'home' },
-    },
-    {
-      id: 'already-there',
-      icon: 'search',
-      title: 'Find what you already have',
-      text: 'While you type a goal on Home, Orchevia shows your workflows and templates for it. You may not need a draft.',
-      action: { label: 'Open Home', view: 'home' },
-    },
-    {
-      id: 'more-apps',
-      icon: 'plug',
-      title: 'Connect 17 more apps',
-      text: 'HubSpot, Asana, Box, DeepL, n8n, Home Assistant and others are ready to set up. 93 in total.',
-      action: { label: 'Open Apps', view: 'apps' },
-    },
-    {
-      id: 'more-clis',
+      id: 'windows',
       icon: 'terminal',
-      title: 'Five more AI tools and new models',
-      text: 'CodeBuddy Code, Command Code, Deep Agents Code, gptme and MiMo Code, and the current Claude, Gemini and Muse models.',
+      title: 'A preview for Windows 11',
+      text: 'Orchevia now also has an installer for Windows. It is a first version, so tell us what does not work.',
+    },
+    {
+      id: 'right-computer',
+      icon: 'plug',
+      title: 'Install commands for the right computer',
+      text: 'Setup shows the commands and paths of the computer that runs your workflows, also in a browser on another system.',
       action: { label: 'Open AI agents', view: 'agents' },
     },
   ],

@@ -1830,7 +1830,7 @@ export function NodeInspector(): React.JSX.Element | null {
             placeholder={
               workflow.defaults?.repoDir ??
               (workspaceRoot === null
-                ? '/path/to/project'
+                ? examplePath('project', system)
                 : workspaceFolder(workspaceRoot, workflow.name, workflow.id))
             }
             onChange={(v) => {
@@ -2269,7 +2269,7 @@ export function NodeInspector(): React.JSX.Element | null {
               placeholder={
                 workflow.defaults?.repoDir ??
                 (workspaceRoot === null
-                  ? '/path/to/project'
+                  ? examplePath('project', system)
                   : workspaceFolder(workspaceRoot, workflow.name, workflow.id))
               }
               onChange={(v) => {

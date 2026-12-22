@@ -10,10 +10,10 @@ import {
   parsePersonalProfile,
   type PersonalProfile,
 } from '../lib/personal';
-import { GUIDE_URL, ISSUES_URL } from '../lib/updates';
+import { GUIDE_URL, ISSUES_URL, lacksInstaller } from '../lib/updates';
 import { BrandMark, Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
-import { UpdatesSection } from './Updates';
+import { UpdatesSection, useDesktopInfo } from './Updates';
 import { BackupSection } from './BackupSection';
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
@@ -174,6 +174,7 @@ export function GeneralSettings({
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   const updateCheck = useAppStore((s) => s.updateCheck);
+  const desktop = useDesktopInfo();
   const [profile, setProfile] = useState<PersonalProfile | null | undefined>(undefined);
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
@@ -211,7 +212,13 @@ export function GeneralSettings({
       });
   };
   const kinds = profile === null || profile === undefined ? [] : profile.roles;
-  const newer = updateCheck?.updateAvailable === true ? updateCheck.latest.version : null;
+  // Nothing is ready on Windows while the release has no installer for it.
+  const newer =
+    updateCheck?.updateAvailable === true &&
+    desktop !== undefined &&
+    !lacksInstaller(updateCheck.latest, desktop)
+      ? updateCheck.latest.version
+      : null;
 
   return (
     <>
@@ -239,7 +246,7 @@ export function GeneralSettings({
                 className={`status-pill ${newer === null ? 'status-succeeded' : 'status-paused'}`}
               >
                 {newer === null
-                  ? updateCheck === null
+                  ? updateCheck?.updateAvailable !== false
                     ? 'Local-first'
                     : 'Up to date'
                   : `${newer} is ready`}

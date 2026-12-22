@@ -67,7 +67,19 @@ pub(super) fn put(entries: &impl Entries, name: &str, secret: &str) -> Result<()
         tidy(entries, name, set);
         return written;
     }
-    entries.write(name, &[set, count])?;
+    if let Err(error) = entries.write(name, &[set, count]) {
+        // A store can report a failure after it kept the entry. Then the new
+        // pieces are the secret.
+        let unused = match entries.read(name) {
+            Ok(entry) => entry.first() != Some(&set),
+            Err(Error::NoEntry) => true,
+            Err(_) => false,
+        };
+        if unused {
+            tidy(entries, name, set);
+        }
+        return Err(error);
+    }
     tidy(entries, name, if set == first { second } else { first });
     Ok(())
 }
@@ -204,8 +216,10 @@ mod tests {
                 let memory = Memory::default();
                 put(&memory, "a", &secret(before)).unwrap();
                 memory.writes.set(Some(writes));
+                let entries = memory.entries.borrow().len();
                 assert!(put(&memory, "a", &secret(8000)).is_err());
                 assert_eq!(get(&memory, "a").unwrap(), secret(before));
+                assert_eq!(memory.entries.borrow().len(), entries, "nothing left");
                 memory.writes.set(None);
                 delete(&memory, "a").unwrap();
                 assert!(memory.entries.borrow().is_empty());

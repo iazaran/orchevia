@@ -177,10 +177,9 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.4.0** drafts workflows from what you already have. A draft knows your apps and
-their tools, your other workflows and your AI helpers, and has chosen the ones that clearly
-fit. While you type a goal, Home shows what you already have for it. There are 17 more app
-setups, five more AI CLIs and the current models.
+**Version 1.5.0** adds a preview for Windows 11. Install commands and example paths now fit
+the computer that runs your workflows, also when you use it from a browser on another
+system.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.

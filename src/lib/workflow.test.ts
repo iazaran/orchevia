@@ -727,6 +727,11 @@ describe('script-file Command steps', () => {
     expect(
       commandArgv({ executable: 'cmd.exe', scriptFile: 'C:\\ci.bat', args: ['/c calc'] }),
     ).toEqual(['C:\\ci.bat', '/c calc']);
+    // Somebody's own program with that name keeps its script.
+    expect(commandArgv({ executable: '/opt/cmd', scriptFile: '/repo/ci' })).toEqual([
+      '/opt/cmd',
+      '/repo/ci',
+    ]);
   });
 
   it('knows a script path that Windows cannot place', () => {
@@ -830,5 +835,10 @@ describe('script-file Command steps', () => {
     expect(commandModeBlocker({ scriptFile: '/home/me/bin/check.sh' })).toBeNull();
     expect(commandModeBlocker({ scriptFile: 'scripts/ci.sh' })).toBeNull();
     expect(commandModeBlocker({ executable: 'npm' })).toBeNull();
+    // `ci.bat` alone would run whatever has that name in the PATH.
+    const batch = (scriptFile: string) =>
+      commandModeBlocker({ executable: 'cmd.exe', scriptFile });
+    expect(batch('ci.bat')).toContain('full path');
+    expect(batch('C:\\work\\ci.bat')).toBeNull();
   });
 });

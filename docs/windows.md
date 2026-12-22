@@ -64,17 +64,20 @@ that nobody has tried on a real computer yet.
   workflow that names a folder of another system, such as `/home/me/project`, cannot run
   until you choose a folder of this computer. A path without its drive, such as
   `\work`, or without its first `\`, such as `C:work`, is refused: it would mean
-  another folder each time.
+  another folder each time. The same counts for a program such as `/opt/tool`. Only
+  `/bin` and `/usr/bin` work: they mean the tools of Git for Windows.
 - **Stopping a step.** On Linux and macOS a program gets two seconds to finish its work.
   On Windows it stops at once.
 - **Long prompts.** Windows limits the length of a command. A tool that takes its
   prompt as an argument gets at most 28 KiB, instead of 120 KiB. Claude Code and Codex
   read the prompt another way and have no such limit.
 - **Batch files.** Windows cannot pass a line break to a `.cmd` or `.bat` file. The step
-  then fails and says so. Tools that npm installed do not have this limit. Muse Code
-  has it, so it does not work with Orchevia on Windows yet.
+  then fails and says so. Most tools that npm installed do not have this limit, because
+  Orchevia starts the program behind their `.cmd` file. Muse Code has it, so it does not
+  work with Orchevia on Windows yet.
   A batch file from outside your project finds other programs only in your `PATH`, not
-  in the project folder. A batch file inside the project also finds those beside it.
+  in the project folder. One inside the working folder of the step also finds the
+  programs that are in that folder.
 - **Private files.** Only you and Windows itself can open a backup or a saved copy of a
   result, also in a shared folder. A drive that cannot keep a file private, such as many
   USB sticks, is refused. Save the file in one of your own folders and copy it from there.

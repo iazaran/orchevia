@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { __setMockBackendForTests } from '../lib/backend';
 import { useAppStore } from '../store';
+import { GeneralSettings } from './SettingsView';
 import { UpdateBanner, UpdatesSection } from './Updates';
 import { ConfirmHost } from './ConfirmDialog';
 
@@ -158,10 +159,12 @@ it('offers Windows only a release that has its installer', async () => {
   const view = render(
     <>
       <UpdateBanner />
-      <UpdatesSection />
+      <GeneralSettings theme="system" setTheme={() => undefined} />
     </>,
   );
   expect(await screen.findByText(/no installer for Windows yet/)).toBeVisible();
+  expect(screen.getByText(/0\.2\.0 is published/)).toBeVisible();
+  expect(screen.queryByText(/is available/)).toBeNull();
   expect(screen.getByRole('button', { name: 'All releases' })).toBeVisible();
   expect(screen.queryByText(/is ready/)).toBeNull();
   expect(screen.queryByText(/Quit Orchevia/)).toBeNull();

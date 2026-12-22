@@ -3412,6 +3412,14 @@
             }
           },
           {
+            "id": "ps-encoded",
+            "type": "command",
+            "config": {
+              "executable": "powershell",
+              "args": ["-NoProfile", "-enc", "{{node.start.output}}"]
+            }
+          },
+          {
             "id": "ps-file",
             "type": "command",
             "config": {
@@ -3495,6 +3503,11 @@
           {
             "id": "e8",
             "source": "ps-env",
+            "target": "ps-encoded"
+          },
+          {
+            "id": "e8b",
+            "source": "ps-encoded",
             "target": "ps-file"
           },
           {
@@ -3559,6 +3572,11 @@
           "code": "command-shell-run-data",
           "severity": "warning",
           "nodeId": "ps-env"
+        },
+        {
+          "code": "command-shell-run-data",
+          "severity": "warning",
+          "nodeId": "ps-encoded"
         }
       ]
     },

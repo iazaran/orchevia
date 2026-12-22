@@ -1142,7 +1142,7 @@ pub fn find_executable(exe: &str) -> Option<PathBuf> {
     }
     if exe.contains('/') || exe.contains('\\') {
         #[cfg(windows)]
-        let path = windows::given_program(exe);
+        let path = windows::given_program(exe)?;
         #[cfg(not(windows))]
         let path = PathBuf::from(exe);
         return is_executable_file(&path).then_some(path);
@@ -1167,11 +1167,7 @@ pub fn resolve_executable(exe: &str) -> Option<String> {
     }
     if trimmed.contains('/') || trimmed.contains('\\') {
         #[cfg(windows)]
-        return Some(
-            windows::given_program(trimmed)
-                .to_string_lossy()
-                .into_owned(),
-        );
+        return windows::given_program(trimmed).map(|path| path.to_string_lossy().into_owned());
         #[cfg(not(windows))]
         return Some(trimmed.to_string());
     }

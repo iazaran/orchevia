@@ -1150,7 +1150,13 @@ impl Engine {
                 dry_run,
             ) {
                 let path = std::path::Path::new(value);
-                let problem = if !path.is_absolute() {
+                let problem = if !path.is_absolute() && !crate::paths::is_relative(path) {
+                    // `C:notes.txt` and `\work` depend on where Orchevia itself is.
+                    Some(format!(
+                        "Workflow input '{}' needs a full path on Windows. Start it with the drive, such as C:\\work\\notes.txt: {value}",
+                        input.name
+                    ))
+                } else if !path.is_absolute() {
                     None
                 } else if !path.exists() {
                     Some(format!(
@@ -4264,8 +4270,10 @@ fn script_invocation(
 ) -> (String, Vec<String>) {
     let program = crate::workflow::program_name(&interpreter);
     // `cmd` looks for its own options in everything after its name. A batch
-    // file is a program that starts without it.
-    if program == "cmd" {
+    // file is a program that starts without it. On Linux and macOS, `cmd` can be
+    // somebody's own program for other scripts.
+    let batch = crate::workflow::is_batch_file(&script.to_string_lossy());
+    if program == "cmd" && (batch || cfg!(windows)) {
         return (script.to_string_lossy().into_owned(), args);
     }
     let mut argv = Vec::with_capacity(args.len() + 2);
@@ -12096,17 +12104,21 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
 
     #[test]
     fn arguments_never_become_commands_of_a_script_interpreter() {
-        let run = |interpreter: &str| {
+        let run_file = |interpreter: &str, path: &str| {
             let args = vec!["; calc".to_string()];
-            let path = std::path::Path::new("/repo/ci.ps1");
+            let path = std::path::Path::new(path);
             let (program, args) = script_invocation(interpreter.into(), path, args);
             format!("{program} {}", args.join(" "))
         };
+        let run = |interpreter: &str| run_file(interpreter, "/repo/ci.ps1");
         assert_eq!(run("bash"), "bash /repo/ci.ps1 ; calc");
         for shell in ["powershell", "pwsh", r"C:\Windows\PowerShell.EXE"] {
             assert_eq!(run(shell), format!("{shell} -File /repo/ci.ps1 ; calc"));
         }
-        assert_eq!(run("cmd.exe"), "/repo/ci.ps1 ; calc");
+        assert_eq!(run_file("cmd.exe", "/repo/ci.BAT"), "/repo/ci.BAT ; calc");
+        // Somebody's own program with that name keeps its script.
+        #[cfg(unix)]
+        assert_eq!(run("/opt/cmd"), "/opt/cmd /repo/ci.ps1 ; calc");
     }
 
     /// What a workflow gives a script of Windows arrives in one piece and is

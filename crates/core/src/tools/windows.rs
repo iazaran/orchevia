@@ -87,15 +87,22 @@ pub(super) fn is_shell(name: &str) -> bool {
 }
 
 /// A full path as a person or a workflow gives it: without the extension, or
-/// from Linux, where every system has `/bin/sh`.
-pub(super) fn given_program(path: &str) -> PathBuf {
+/// from Linux, where every system has `/bin/sh`. `None` for one that starts
+/// at the root of whatever drive Orchevia is on: `/bin/sh` without Git for
+/// Windows would be `C:\bin\sh.exe`, which anybody on this computer can put there.
+pub(super) fn given_program(path: &str) -> Option<PathBuf> {
     let unix = ["/usr/bin/", "/bin/"]
         .iter()
         .find_map(|folder| path.strip_prefix(folder))
         .filter(|name| !name.contains(['/', '\\']));
-    unix.and_then(|name| unix_tool(super::search_environment().dirs(), name))
-        .or_else(|| with_extension(Path::new(path)))
-        .unwrap_or_else(|| PathBuf::from(path))
+    if let Some(name) = unix {
+        return unix_tool(super::search_environment().dirs(), name);
+    }
+    let path = Path::new(path);
+    if path.has_root() && !path.is_absolute() {
+        return None;
+    }
+    Some(with_extension(path).unwrap_or_else(|| path.to_path_buf()))
 }
 
 /// `name` from Git for Windows.
@@ -263,6 +270,10 @@ mod tests {
         let message = missing_unix_tool("/bin/bash").unwrap();
         assert!(message.contains("https://gitforwindows.org"), "{message}");
         assert_eq!(missing_unix_tool("codex"), None);
+        // Never a program at the root of a drive.
+        assert_eq!(given_program("/bin/no-such-tool"), None);
+        assert_eq!(given_program(r"\tools\codex.exe"), None);
+        assert!(given_program(r"C:\tools\codex.exe").is_some());
     }
 
     #[test]

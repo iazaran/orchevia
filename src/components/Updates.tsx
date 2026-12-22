@@ -48,7 +48,7 @@ export function useAutomaticUpdateChecks(): void {
 }
 
 /** `undefined` until the desktop answers, `null` when it cannot. */
-function useDesktopInfo(): DesktopInfo | null | undefined {
+export function useDesktopInfo(): DesktopInfo | null | undefined {
   const [desktop, setDesktop] = useState<DesktopInfo | null>();
   useEffect(() => {
     let alive = true;
@@ -231,7 +231,7 @@ export function UpdatesSection(): React.JSX.Element {
             : check === null
               ? 'Not checked yet.'
               : available !== null
-                ? `Orchevia ${available.version} is available (checked ${formatTime(check.checkedAt)}).`
+                ? `Orchevia ${available.version} is ${lacking ? 'published' : 'available'} (checked ${formatTime(check.checkedAt)}).`
                 : `You have the latest version (checked ${formatTime(check.checkedAt)}).`}
       </p>
       {available !== null && (

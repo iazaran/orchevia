@@ -739,6 +739,13 @@ pub fn program_name(exe: &str) -> String {
         .to_string()
 }
 
+/// Whether the name is one of a Windows batch file. Mirrored by `isBatchFile` in
+/// `src/lib/workflow.ts`.
+pub fn is_batch_file(path: &str) -> bool {
+    let path = path.trim().to_ascii_lowercase();
+    path.ends_with(".cmd") || path.ends_with(".bat")
+}
+
 /// The warning for a shell's `-c` script that holds `{{node.…}}` or
 /// `{{ticket.…}}`: text from a ticket or an agent would be parsed as shell.
 /// Values passed after the script (`bash -c '…"$1"…' orchevia
@@ -793,7 +800,7 @@ fn shell_run_data_problem(node: &Node) -> Option<&'static str> {
 }
 
 /// The arguments that PowerShell reads as a command: all after `-Command`,
-/// which may be shortened to `-c`. Without an option in front, a text is a
+/// which may be shortened to `-c`, or the one after `-EncodedCommand`. Without an option in front, a text is a
 /// command for the PowerShell of Windows (`own`) and a file for version 6 and
 /// later. What follows a file is only data. Mirrored by `powershellCommand`.
 fn powershell_command(args: &[String], own: bool) -> &[String] {
@@ -811,7 +818,11 @@ fn powershell_command(args: &[String], own: bool) -> &[String] {
             return &[];
         } else if "command".starts_with(name) {
             return &args[at + 1..];
-        } else if name == "cwa" || "commandwithargs".starts_with(name) {
+        } else if name == "cwa"
+            || name == "ec"
+            || "commandwithargs".starts_with(name)
+            || "encodedcommand".starts_with(name)
+        {
             return args.get(at + 1..at + 2).unwrap_or_default();
         } else {
             // `-NoProfile` and the like stand alone. Others take a value.
@@ -1112,6 +1123,8 @@ pub fn resolve_script_file(
         return Err("This step has no script file to run.".to_string());
     }
     if let Some(rest) = path.strip_prefix("~/") {
+        // `~//opt/x.sh` would leave the home folder.
+        let rest = rest.trim_start_matches(['/', '\\']);
         return home.map(|home| home.join(rest)).ok_or_else(|| {
             format!(
                 "Cannot expand '~' in '{path}': {} is not set.",

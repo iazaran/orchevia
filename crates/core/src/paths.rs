@@ -180,6 +180,17 @@ pub fn unusable_on_windows(name: &str) -> bool {
         || numbered("LPT")
 }
 
+/// Whether Windows would look for a device, or for another file, instead of a
+/// part of this path: `C:\work\NUL`. Nothing may look at such a path first.
+pub fn names_a_device(path: &Path) -> bool {
+    use std::path::Component;
+    let unusable = |part: Component<'_>| {
+        matches!(part, Component::Normal(name)
+        if name.to_str().is_none_or(unusable_on_windows))
+    };
+    cfg!(windows) && path.components().any(unusable)
+}
+
 #[cfg(windows)]
 mod windows {
     use super::unusable_on_windows;

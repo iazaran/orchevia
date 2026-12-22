@@ -333,25 +333,23 @@ pub fn visible(
             .filter(|root| root.parent().is_some() && path.starts_with(root))
             .ok_or(PLACES)?
     };
-    let inside = path.strip_prefix(&root).map_err(|_| PLACES)?;
-    if hidden_below(&root, &path) || inside.iter().any(|name| hidden(&name.to_string_lossy())) {
+    if hidden_below(&root, &path) {
         return Err(PLACES.into());
     }
     Ok((path, root))
 }
 
-/// Whether Windows hides something on the way from `root` to `path`, which are
-/// real paths: a browser may write `AppData` as `appdata` there.
+/// Whether something is hidden on the way from `root` to `path`, which are real
+/// paths: a link can lead to it, and a browser may write `AppData` as `appdata`
+/// on Windows.
 fn hidden_below(root: &Path, path: &Path) -> bool {
     let by_name = |path: &Path| {
         path.file_name()
             .is_some_and(|name| hidden(&name.to_string_lossy()))
     };
-    cfg!(windows)
-        && path
-            .ancestors()
-            .take_while(|path| *path != root)
-            .any(|path| by_name(path) || crate::paths::is_hidden_by_system(path))
+    path.ancestors()
+        .take_while(|path| *path != root)
+        .any(|path| by_name(path) || crate::paths::is_hidden_by_system(path))
 }
 
 pub fn hidden(name: &str) -> bool {
@@ -475,6 +473,9 @@ pub fn check(
                 return false;
             }
             let path = PathBuf::from(path);
+            if crate::paths::names_a_device(&path) {
+                return false;
+            }
             if path.is_absolute() {
                 visible_or_new(home, root, &path)
             } else {
@@ -750,6 +751,12 @@ mod tests {
             };
             assert!(relative("a.md") && relative("./new/out.md"));
             assert!(!relative("link/b.md") && !relative("link/new.md"));
+            crate::process::test_support::symlink(
+                home.path().join(".key"),
+                home.path().join("plain.md"),
+            )
+            .expect("link");
+            assert!(!relative("plain.md"));
             assert!(!check(&at(&home, "link/b.md")));
             assert!(!check(&at(&home, "link/new.md")));
         }
@@ -791,6 +798,8 @@ mod tests {
         }
         for bad in [
             "\\Windows\\win.ini".to_string(),
+            "NUL".to_string(),
+            "docs\\com1.md".to_string(),
             "C:secret.md".to_string(),
             "..\\x.md".to_string(),
             "C:\\Windows\\win.ini".to_string(),

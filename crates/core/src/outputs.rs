@@ -578,6 +578,10 @@ fn shown(folder: &Path, path: &Path) -> bool {
 /// for one outside. `folder` is what the step was given, `canonical` where it is.
 fn named_result(folder: &Path, canonical: &Path, name: &str) -> Option<PathBuf> {
     let path = crate::paths::from_output(name);
+    // `COM1` is a device in every folder.
+    if crate::paths::names_a_device(&path) {
+        return None;
+    }
     let rel = if crate::paths::is_relative(&path) {
         &path
     } else {
@@ -586,15 +590,11 @@ fn named_result(folder: &Path, canonical: &Path, name: &str) -> Option<PathBuf> 
             .ok()
             .or_else(|| below_other_spelling(&path, folder, canonical))?
     };
-    // `COM1` is a device in every folder.
-    let device = |part: std::path::Component<'_>| {
-        matches!(part, std::path::Component::Normal(name)
-            if name.to_str().is_none_or(crate::paths::unusable_on_windows))
-    };
-    if cfg!(windows) && rel.components().any(device) {
-        return None;
-    }
-    listed(rel).then(|| spelled(canonical.join(rel)))
+    let path = listed(rel).then(|| spelled(canonical.join(rel)))?;
+    // `CARGO.LOCK` is the `Cargo.lock` on the disk.
+    path.strip_prefix(canonical)
+        .is_ok_and(listed)
+        .then_some(path)
 }
 
 /// Windows accepts several spellings of the step folder, and only a look at the
@@ -636,7 +636,7 @@ fn owned_paths(folder: &Path, run_id: &str, candidates: &mut BTreeSet<PathBuf>) 
     {
         return false;
     }
-    let owned = folder.join("outputs").join(run_id);
+    let owned = spelled(folder.join("outputs").join(run_id));
     if crate::paths::real(&owned).as_ref().ok() != Some(&owned) || !shown(folder, &owned) {
         return false;
     }
@@ -716,15 +716,21 @@ fn status_changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
 /// Windows the second time is the one it was made, which also stays when
 /// somebody edits the file after the run: then its content is not the run's.
 fn changed_within(meta: &std::fs::Metadata, since: SystemTime, until: Option<SystemTime>) -> bool {
-    let times = change_times(meta);
-    let edited_later = || times[0].zip(until).is_some_and(|(at, end)| at > end);
-    if cfg!(windows) && edited_later() {
+    if cfg!(windows) && replaced_later(meta, until) {
         return false;
     }
-    times
+    change_times(meta)
         .into_iter()
         .flatten()
         .any(|at| at >= since && until.is_none_or(|end| at <= end))
+}
+
+/// Whether the file has another content since the run ended. On Windows also a
+/// copy that kept an older modification time: it was made later.
+fn replaced_later(meta: &std::fs::Metadata, until: Option<SystemTime>) -> bool {
+    let [modified, made] = change_times(meta);
+    let later = |at: Option<SystemTime>| at.zip(until).is_some_and(|(at, end)| at > end);
+    later(modified) || (cfg!(windows) && later(made))
 }
 
 /// The two times [`changed_within`] looks at: modified and status changed.
@@ -992,10 +998,11 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         let meta = std::fs::symlink_metadata(&path).ok();
         // A new run or the user may have replaced a deliverable since this
         // run ended. It no longer belongs here and was not a failed delivery.
-        if let (Some(end), Some(m)) = (until, meta.as_ref()) {
-            if m.is_file() && m.modified().is_ok_and(|time| time > end) {
-                continue;
-            }
+        if meta
+            .as_ref()
+            .is_some_and(|m| m.is_file() && replaced_later(m, until))
+        {
+            continue;
         }
         let meta = meta.filter(|m| m.is_file() && changed_within(m, since, until));
         let Some((meta, modified)) = meta
@@ -2126,6 +2133,7 @@ mod tests {
                 r"\\?\UNC\203.0.113.7\share\report.pdf",
                 "COM1",
                 "out/nul",
+                r"C:\elsewhere\COM1\report.pdf",
             ] {
                 assert_eq!(named(name), None, "{name}");
             }

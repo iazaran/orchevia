@@ -81,7 +81,7 @@ concrete use case, fit the existing architecture, and include tests and document
 - Developer workflows come first. Content, research, media and data work is in scope
   when it runs the same local agents and tools with reviews and approvals; general
   SaaS automation (app-to-app triggers, hosted webhooks) stays with tools like n8n.
-- Linux x86_64 and macOS Apple Silicon/Intel are the initial targets. Windows is not
-  currently supported.
+- Linux x86_64 and macOS Apple Silicon/Intel are the main targets. Windows 11 on Intel
+  and AMD is a preview.
 - Git and GitHub tasks belong in workflows; a separate file-browser Git client is
   outside the current scope.
