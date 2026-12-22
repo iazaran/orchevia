@@ -1268,8 +1268,8 @@ async fn start_item(
                 }));
             }
             // It goes on where it stopped, in its folder. When that folder is
-            // gone, the item starts from its first step.
-            RunStatus::Failed => {
+            // gone, or no step began, the item starts from its first step.
+            RunStatus::Failed if !db.list_node_results(&earlier.id)?.is_empty() => {
                 let above = parent.execution.worktree.as_ref();
                 let folder = crate::worktree::for_recovery(db, &target, &earlier, &run_id, above);
                 stopped = folder.is_ok().then_some(earlier.id);

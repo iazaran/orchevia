@@ -2204,6 +2204,7 @@ class MockBackend implements Backend {
   }
 
   private canContinue(source: StoredRun, parentRunId: string): boolean {
+    if (!this.results.get(source.id)?.length) return false;
     try {
       this.recoveredWorktree(source, parentRunId);
       return true;

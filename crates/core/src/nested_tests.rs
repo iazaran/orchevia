@@ -1611,6 +1611,36 @@ async fn an_item_without_its_old_folder_starts_again() {
 }
 
 #[tokio::test]
+async fn an_item_that_never_began_a_step_starts_again() {
+    let bench = Bench::new();
+    bench.saved("child", vec![note("work", "worked")]);
+    let top = bench.saved("parent", vec![runs("call", "child", each("a"))]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Succeeded);
+    // As if the application stopped right after the item's run was made.
+    let child = bench.children("top").remove(0).id;
+    let conn = bench.db.connection().expect("db");
+    conn.execute("DELETE FROM node_results WHERE run_id = ?1", [&child])
+        .expect("rows");
+    drop(conn);
+    for id in [child.as_str(), "top"] {
+        bench.db.finish_run(id, RunStatus::Failed).expect("failed");
+    }
+    let engine = bench.engine();
+    let plan = engine.preview_recovery("top").expect("plan");
+    let choices = plan
+        .nodes
+        .iter()
+        .map(|n| (n.node_id.clone(), RecoveryChoice::Replay))
+        .collect();
+    engine
+        .recover_run("top", "again", &choices, &plan.fingerprint, "again")
+        .expect("recover");
+    engine.execute(top, "again".into()).await;
+    assert_eq!(bench.get("again").status, RunStatus::Succeeded);
+    assert_eq!(bench.children("again")[0].execution.recovered_from, None);
+}
+
+#[tokio::test]
 async fn folders_of_failed_items_go_once_no_recovery_can_use_them() {
     let repo = Repo::new();
     repo.saved(
@@ -1658,8 +1688,11 @@ async fn folders_of_failed_items_go_once_no_recovery_can_use_them() {
     // Deleting the first run names the folder that stays, and keeps it.
     let folder = repo.worktree(&children[1].id).path;
     let db = &repo.bench.db;
-    assert_eq!(worktree::folders_leaving(db, Some("top")), [folder.clone()]);
-    assert_eq!(worktree::folders_leaving(db, None), [folder.clone()]);
+    assert_eq!(
+        worktree::folders_leaving(db, Some("top")),
+        [folder.as_str()]
+    );
+    assert_eq!(worktree::folders_leaving(db, None), [folder.as_str()]);
     worktree::release_deleted(db, Some("top"));
     assert!(db.delete_run("top").expect("deleted"));
     assert!(Path::new(&folder).join("new.txt").is_file());
