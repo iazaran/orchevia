@@ -50,7 +50,8 @@ function itemCount(config: NodeConfig, vars: Record<string, string>): number | n
 /**
  * Every AI attempt a run can make, with those of the workflows that its steps
  * run. `inputs` are the values the person gave so far: a list that comes from
- * one of them has a known length.
+ * one of them has a known length. A workflow below also uses the defaults of its
+ * own inputs, as in a run; the ones of `workflow` can still change.
  */
 export function countAttempts(
   workflow: Workflow,
@@ -62,13 +63,14 @@ export function countAttempts(
   const count: AttemptCount = { groups: [], below: false, openList: false };
   const add = (
     current: Workflow,
-    given: Readonly<Record<string, string>>,
+    /** A value that only the run knows is null. */
+    given: ReadonlyMap<string, string | null>,
     times: number,
     above: readonly string[],
   ): void => {
     const vars: Record<string, string> = { 'workflow.name': current.name };
-    for (const [name, value] of Object.entries(given))
-      if (value.trim() !== '') vars[`input.${name}`] = value;
+    for (const [name, value] of given)
+      if (value !== null && value.trim() !== '') vars[`input.${name}`] = value;
     for (const { type, config } of current.nodes) {
       if (type === 'agent') {
         const profile = profiles.find((p) => p.id === config.agentProfileId);
@@ -89,10 +91,14 @@ export function countAttempts(
       const target = find(id);
       if (target === undefined || above.includes(id)) continue;
       const items = itemCount(config, vars);
-      const values: Record<string, string> = {};
+      const values = new Map<string, string | null>();
+      for (const input of target.inputs ?? [])
+        if (input.default !== undefined) values.set(input.name, input.default);
       for (const [name, template] of Object.entries(config.workflowInputs ?? {})) {
+        // An empty field leaves the default, as in a run.
+        if (template.trim() === '') continue;
         const value = renderPromptStrict(template, vars);
-        if (!('error' in value)) values[name] = value.rendered;
+        values.set(name, 'error' in value ? null : value.rendered);
       }
       const before = groups.size;
       const attempts = [...groups.values()].reduce((sum, g) => sum + g.attempts, 0);
@@ -104,7 +110,7 @@ export function countAttempts(
       if (items === null) count.openList = true;
     }
   };
-  add(workflow, inputs, 1, [workflow.id]);
+  add(workflow, new Map(Object.entries(inputs)), 1, [workflow.id]);
   count.groups = [...groups.values()].filter((group) => group.attempts > 0);
   return count;
 }
