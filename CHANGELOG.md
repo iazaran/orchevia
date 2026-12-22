@@ -15,6 +15,9 @@ All notable changes are recorded here, following
   commit and ignored caches stay out.
 - Start Orchevia when you sign in to your computer. With background mode on, it
   starts without a window and continues your schedules.
+- Get approvals and failures on your phone (through the ntfy app), in Slack,
+  Discord or Microsoft Teams, by email, or at any other webhook. Your computer
+  sends them itself, and the addresses stay in its credential store.
 - Save everything to one backup file and restore it, also on another computer.
   Orchevia checks the file first, keeps a copy of what it replaces and leaves
   schedules switched off. It also makes a copy before each update.

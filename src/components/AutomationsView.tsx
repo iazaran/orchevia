@@ -41,6 +41,7 @@ import {
   type KeepAwake,
 } from '../lib/keep-awake';
 import type { DesktopInfo } from '../lib/updates';
+import { AlertChannels } from './AlertChannels';
 import { Switch } from './Switch';
 import { Segmented } from './Segmented';
 
@@ -704,6 +705,8 @@ export function AutomationsView(): React.JSX.Element {
           }}
           onMessage={setMessage}
         />
+        {/* Addresses stay on the computer that sends the alerts. */}
+        {!pairedBrowser() && <AlertChannels onMessage={setMessage} />}
       </div>
     </>
   );

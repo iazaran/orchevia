@@ -231,6 +231,7 @@ import {
 } from './updates';
 import { KEEP_AWAKE_SETTING, parseKeepAwake } from './keep-awake';
 import type { BackupSummary } from './backup';
+import type { AlertAddress, AlertChannel } from './alerts';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
@@ -447,6 +448,15 @@ export interface Backend {
   setSetting(key: string, value: string): Promise<void>;
   /** Tray, platform and install facts for Background mode and Updates. */
   desktopInfo(): Promise<DesktopInfo>;
+  /** Services outside the app that get approvals and failures. */
+  listAlertChannels(): Promise<AlertChannel[]>;
+  /** Add (empty id) or change one; null keeps its stored address. */
+  saveAlertChannel(
+    channel: AlertChannel,
+    address: AlertAddress | null,
+  ): Promise<AlertChannel>;
+  deleteAlertChannel(id: string): Promise<void>;
+  testAlertChannel(id: string): Promise<void>;
   /** Start Orchevia when the person signs in to this computer, or stop. */
   setStartAtLogin(enabled: boolean): Promise<void>;
   /** Quit the app (the only way out of background mode without a tray). */
@@ -917,6 +927,21 @@ class TauriBackend implements Backend {
   }
   desktopInfo(): Promise<DesktopInfo> {
     return this.invoke('desktop_info');
+  }
+  listAlertChannels(): Promise<AlertChannel[]> {
+    return this.invoke('list_alert_channels');
+  }
+  saveAlertChannel(
+    channel: AlertChannel,
+    address: AlertAddress | null,
+  ): Promise<AlertChannel> {
+    return this.invoke('save_alert_channel', { channel, address });
+  }
+  deleteAlertChannel(id: string): Promise<void> {
+    return this.invoke('delete_alert_channel', { id });
+  }
+  testAlertChannel(id: string): Promise<void> {
+    return this.invoke('test_alert_channel', { id });
   }
   setStartAtLogin(enabled: boolean): Promise<void> {
     return this.invoke('set_start_at_login', { enabled });
@@ -4455,6 +4480,26 @@ class MockBackend implements Backend {
       installKind: 'unknown',
       inPlaceUpdates: false,
     };
+  }
+
+  // The preview has no credential store and sends nothing.
+  async listAlertChannels(): Promise<AlertChannel[]> {
+    return [];
+  }
+
+  async saveAlertChannel(
+    _channel: AlertChannel,
+    _address: AlertAddress | null,
+  ): Promise<AlertChannel> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async deleteAlertChannel(_id: string): Promise<void> {
+    throw new Error('Alerts are available in the desktop app.');
+  }
+
+  async testAlertChannel(_id: string): Promise<void> {
+    throw new Error('Alerts are available in the desktop app.');
   }
 
   async setStartAtLogin(_enabled: boolean): Promise<void> {

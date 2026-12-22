@@ -22,3 +22,8 @@
   schedules switched off and an Inbox entry. Restore the automatic copy to come
   back. With a running workflow or a connected web workspace, the page must say
   what to do first. Restore the file on a second computer as well.
+- Alerts: under Automations → Notifications, add a phone with ntfy, a Slack
+  webhook and an email account. Each one must receive the first test. Start a
+  workflow with an approval and expect one message in each. Break one address and
+  expect the reason next to it, while the others still arrive. Restart and check
+  that a real event still arrives without entering the address again.

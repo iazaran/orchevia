@@ -925,14 +925,8 @@ impl Scheduler {
     fn notify(&self, kind: &str, title: &str, body: &str, run_id: Option<&str>) {
         let _ = self.db.push_notification(kind, title, body, run_id);
         let prefs = self.db.get_notification_prefs().unwrap_or_default();
-        let os_enabled = self
-            .db
-            .get_setting("notifications.os")
-            .ok()
-            .flatten()
-            .is_some_and(|v| v == "1");
-        if os_enabled && prefs.on_failure {
-            crate::notify::dispatch_os(title, body);
+        if prefs.on_failure {
+            crate::notify::announce(&self.db, kind, title, body, run_id);
         }
     }
 

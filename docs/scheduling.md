@@ -149,6 +149,27 @@ Scheduler and watcher desktop notifications follow the same switch as every
 other event (Notification preferences → desktop notifications) and the
 **Failures** preference.
 
+## Alerts on your phone and in chat
+
+**Automations → Notifications → Add a service** sends the events you chose above
+to places outside the app:
+
+| Service                         | What you need                                                                                |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| Phone (ntfy app)                | The free ntfy app, subscribed to the topic Orchevia suggests. Your own ntfy server works too |
+| Slack, Discord, Microsoft Teams | An incoming webhook address of the channel                                                   |
+| Email                           | Your mail server, port 465 or 587, a user name and an app password                           |
+| Other webhook                   | Any address that accepts a POST request with JSON                                            |
+
+A message says what the Inbox entry says: what happened, the name of the workflow
+or watcher, and a short reason. It holds no prompts and no results. Your computer sends each message
+itself, so it must be on and connected. If a service is busy, Orchevia tries twice
+more. If a message does not arrive, the reason appears next to the service.
+
+The JSON of other webhooks has `app`, `event`, `title`, `body`, `runId` and `sentAt`.
+Events are `approval`, `failure`, `findings`, `feedback`, `schedule-blocked`,
+`schedule-failed`, `watcher-error`, `workspace` and `test`.
+
 ## Watchers (triggers)
 
 Three trigger kinds, evaluated separately from execution:

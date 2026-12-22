@@ -214,8 +214,52 @@ fn applescript_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Check prefs, persist to the Notification Center, and best-effort dispatch
-/// to the OS (only when the user enabled system notifications in settings).
+/// An event on its way out of this computer, to services the person added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outgoing {
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    pub run_id: Option<String>,
+}
+
+type Forwarder = Box<dyn Fn(Outgoing) + Send + Sync>;
+static FORWARDER: std::sync::OnceLock<Forwarder> = std::sync::OnceLock::new();
+
+/// The app sends events on, because only it has a network client and the
+/// credential store. It must return at once. Only the first call counts.
+pub fn set_forwarder(forward: impl Fn(Outgoing) + Send + Sync + 'static) {
+    let _ = FORWARDER.set(Box::new(forward));
+}
+
+/// Tell the person outside the app: as a system notification when they turned
+/// those on, and through the services they added. Blocks for a moment.
+pub fn announce(
+    db: &crate::db::SqliteDb,
+    kind: &str,
+    title: &str,
+    body: &str,
+    run_id: Option<&str>,
+) {
+    if let Some(forward) = FORWARDER.get() {
+        forward(Outgoing {
+            kind: kind.to_string(),
+            title: title.to_string(),
+            body: body.to_string(),
+            run_id: run_id.map(str::to_string),
+        });
+    }
+    let os_enabled = db
+        .get_setting("notifications.os")
+        .ok()
+        .flatten()
+        .is_some_and(|v| v == "1");
+    if os_enabled {
+        dispatch_os(title, body);
+    }
+}
+
+/// Check prefs, persist to the Notification Center and announce the event.
 /// Never fails the caller; never used in unit tests with OS dispatch on.
 pub fn emit_event(db: &crate::db::SqliteDb, event: &NotifyEvent) {
     let prefs = db.get_notification_prefs().unwrap_or_default();
@@ -223,16 +267,9 @@ pub fn emit_event(db: &crate::db::SqliteDb, event: &NotifyEvent) {
         return;
     }
     let (title, body, run_id) = render_event(event);
-    let _ = db.push_notification(&kind_label(event), &title, &body, run_id.as_deref());
-    let os_enabled = db
-        .get_setting("notifications.os")
-        .ok()
-        .flatten()
-        .map(|v| v == "1")
-        .unwrap_or(false);
-    if os_enabled {
-        dispatch_os(&title, &body);
-    }
+    let kind = kind_label(event);
+    let _ = db.push_notification(&kind, &title, &body, run_id.as_deref());
+    announce(db, &kind, &title, &body, run_id.as_deref());
 }
 
 fn kind_label(event: &NotifyEvent) -> String {

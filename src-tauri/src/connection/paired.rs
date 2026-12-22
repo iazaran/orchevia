@@ -556,18 +556,10 @@ async fn enroll(
         let title = "New browser with Full workspace";
         let body = "Review the browser list in Settings → General → Connected devices.";
         let _ = state.db.push_notification("workspace", title, body, None);
-        if state
-            .db
-            .get_setting("notifications.os")
-            .ok()
-            .flatten()
-            .as_deref()
-            == Some("1")
-        {
-            tauri::async_runtime::spawn_blocking(move || {
-                orchevia_core::notify::dispatch_os(title, body)
-            });
-        }
+        let db = Arc::clone(&state.db);
+        tauri::async_runtime::spawn_blocking(move || {
+            orchevia_core::notify::announce(&db, "workspace", title, body, None);
+        });
     }
     Ok(added)
 }
