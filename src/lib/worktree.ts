@@ -70,6 +70,22 @@ export function previewWorktree(
   };
 }
 
+/**
+ * A run that a step started, without a worktree of its own, works in the one of
+ * the run above when their folders are in the same repository (`plan_below`).
+ */
+export function sharedWorktree(
+  workflow: Workflow,
+  above?: RunWorktree,
+): RunWorktree | undefined {
+  if (above === undefined || !hasWorktree(above)) return undefined;
+  const bound = bindWorktree(workflow, above);
+  if (JSON.stringify(bound) === JSON.stringify(workflow)) return undefined;
+  const { kept: _kept, ...worktree } = above;
+  void _kept;
+  return { ...worktree, shared: true };
+}
+
 /** The folder is there, as far as the run knows. */
 export const hasWorktree = (worktree?: RunWorktree): boolean =>
   worktree?.path !== undefined &&
@@ -88,9 +104,25 @@ export interface WorktreeText {
 export function worktreeText(
   worktree: RunWorktree,
   status: RunStatus,
+  /** A step of another run started this one. */
+  nested = false,
 ): WorktreeText | null {
   if (worktree.path === undefined)
     return worktree.note === undefined ? null : { text: worktree.note };
+  const live = status === 'running' || status === 'paused' || status === 'pending';
+  if (worktree.shared === true) {
+    if (worktree.created !== true && !live) return null;
+    const { removed } = worktree;
+    if (removed === undefined)
+      return {
+        text: `${live ? 'Works' : 'Worked'} in the worktree of the run that started it:`,
+        code: worktree.path,
+      };
+    const text = 'Worked in the worktree of the run that started it, now removed.';
+    return removed.branch === undefined
+      ? { text }
+      : { text: `${text} The work is on branch`, code: removed.branch };
+  }
   if (worktree.removed !== undefined) {
     const { branch, commit } = worktree.removed;
     if (commit === undefined) return { text: 'Its worktree folder no longer exists.' };
@@ -99,15 +131,26 @@ export function worktreeText(
       : { text: 'Its worktree was removed. The work is on branch', code: branch };
   }
   const code = worktree.path;
-  if (status === 'running' || status === 'paused' || status === 'pending')
-    return { text: 'Works in its own worktree:', code };
+  if (live) return { text: 'Works in its own worktree:', code };
   if (worktree.created !== true) return null;
   if (worktree.kept !== undefined)
     return { text: 'Its worktree was kept:', code, more: worktree.kept };
   return status === 'failed'
     ? {
-        text: 'Its worktree was kept, so you can recover the run:',
+        text: nested
+          ? 'Its worktree was kept. Recover the first run to continue here:'
+          : 'Its worktree was kept, so you can recover the run:',
         code,
       }
     : { text: 'Its worktree:', code };
+}
+
+/** What deleting a run says about the worktree folders it may leave behind. */
+export function leavingFolders(folders: readonly string[]): string {
+  if (folders.length === 0) return '';
+  const shown = folders.slice(0, 3).join(', ');
+  const more = folders.length > 3 ? ` and ${String(folders.length - 3)} more` : '';
+  return folders.length === 1
+    ? ` Its worktree goes too when Git has everything in it. Otherwise the folder stays: ${shown}`
+    : ` ${String(folders.length)} worktrees go too when Git has everything in them. Otherwise the folders stay: ${shown}${more}`;
 }

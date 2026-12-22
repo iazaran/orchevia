@@ -26,7 +26,8 @@ export function RunWorktree({
 }): React.JSX.Element | null {
   const [busy, setBusy] = useState(false);
   const worktree = run.execution?.worktree;
-  const line = worktree === undefined ? null : worktreeText(worktree, run.status);
+  const nested = run.execution?.nested !== undefined;
+  const line = worktree === undefined ? null : worktreeText(worktree, run.status, nested);
   if (worktree === undefined || line === null) return null;
   const present = hasWorktree(worktree) && pairedBrowser() === null;
   const finished = ['succeeded', 'failed', 'cancelled'].includes(run.status);
@@ -35,7 +36,11 @@ export function RunWorktree({
     const sure = await confirmDialog({
       title: 'Remove this worktree?',
       message: `Orchevia removes ${worktree.path ?? 'the folder'} only when Git has all of its changes and commits.${
-        run.status === 'failed' ? ' You cannot recover this run afterwards.' : ''
+        run.status !== 'failed'
+          ? ''
+          : nested
+            ? ' If you recover the first run, this one starts from its first step.'
+            : ' You cannot recover this run afterwards.'
       }`,
       confirmLabel: 'Remove',
       danger: true,
@@ -92,7 +97,7 @@ export function RunWorktree({
           >
             Open folder
           </button>
-          {finished && (
+          {finished && worktree.shared !== true && (
             <button
               type="button"
               className="btn btn-ghost btn-inline danger-hover"

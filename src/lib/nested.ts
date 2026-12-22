@@ -3,6 +3,7 @@
  * `crates/core/src/nested.rs`; `src/test/nested-parity.json` pins both to the
  * same answers.
  */
+import { clauseOp } from './conditions';
 import { validateWorkflowLocal } from './workflow';
 import type {
   ItemFailure,
@@ -95,6 +96,16 @@ export function nestedSteps(workflow: Workflow): { node: WorkflowNode; id: strin
   return workflow.nodes
     .filter((node) => node.type === 'workflow')
     .map((node) => ({ node, id: (node.config.workflowId ?? '').trim() }));
+}
+
+/** The steps whose reply a strict condition of the workflow reads. */
+export function strictSources(workflow: Workflow): Set<string> {
+  const clauses = workflow.nodes.flatMap((n) => n.config.condition?.clauses ?? []);
+  return new Set(
+    clauses
+      .filter((clause) => clauseOp(clause) === 'verdictIs')
+      .map((clause) => /^node\.(.+?)(?:\.output)?$/.exec(clause.left.trim())?.[1] ?? ''),
+  );
 }
 
 export type WorkflowLookup = (id: string) => Workflow | undefined;

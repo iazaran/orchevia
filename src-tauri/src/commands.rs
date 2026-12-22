@@ -1648,6 +1648,22 @@ pub async fn open_run_worktree(state: State<'_, AppState>, run_id: String) -> Re
     .map_err(|e| e.to_string())?
 }
 
+/// The worktree folders that deleting a run, or clearing all finished ones,
+/// removes only when Git has everything in them. Asked before the person
+/// confirms, because the runs a step started have folders too.
+#[tauri::command]
+pub async fn run_worktree_folders(
+    state: State<'_, AppState>,
+    run_id: Option<String>,
+) -> Result<Vec<String>, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        orchevia_core::worktree::folders_leaving(&db, run_id.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// Delete one finished run and its node results. Running/paused runs are
 /// refused — cancel first, so the engine never writes into a deleted run.
 #[tauri::command(async)]
@@ -1657,10 +1673,11 @@ pub fn delete_run(state: State<AppState>, run_id: String) -> Result<bool, String
         .get_run(&run_id)
         .map_err(|e| e.to_string())?
         .is_some_and(|run| {
-            !matches!(
-                run.status,
-                orchevia_core::db::RunStatus::Running | orchevia_core::db::RunStatus::Paused
-            )
+            run.execution.nested.is_none()
+                && !matches!(
+                    run.status,
+                    orchevia_core::db::RunStatus::Running | orchevia_core::db::RunStatus::Paused
+                )
         });
     if finished {
         orchevia_core::worktree::release_deleted(&state.db, Some(&run_id));

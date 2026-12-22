@@ -97,3 +97,23 @@ it('says why a worktree stays', async () => {
     );
   });
 });
+
+it('leaves the folder of the run above to that run', () => {
+  const nested = { parentRunId: 'top', nodeId: 'each', resultId: 1, index: 0, total: 1 };
+  const worktree = { repo: '/code/app', path: '/work/wt', owner: 'top', created: true };
+  const child = (extra: object): StoredRun => ({
+    ...run,
+    status: 'failed',
+    execution: { options: {}, nested, worktree: { ...worktree, ...extra } },
+  });
+  const view = (extra: object): React.JSX.Element => (
+    <RunWorktree run={child(extra)} onMessage={vi.fn()} onChanged={vi.fn()} />
+  );
+  const { rerender } = render(view({ shared: true }));
+  expect(screen.getByText(/worktree of the run that started it/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Open folder' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Remove worktree/ })).toBeNull();
+  rerender(view({}));
+  expect(screen.getByText(/Recover the first run/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Remove worktree/ })).toBeInTheDocument();
+});

@@ -4,8 +4,13 @@
  */
 import type { FixtureResult, ResolvedLimits } from './run-controls';
 import { isEffectful } from './run-controls';
-import { nestedProgress, type NestedItemResult, type NestedProgress } from './nested';
-import { reportResult } from './run-report';
+import {
+  nestedProgress,
+  strictSources,
+  type NestedItemResult,
+  type NestedProgress,
+} from './nested';
+import { finalStepIds, reportResult } from './run-report';
 import type { StoredNodeResult, Workflow } from './workflow';
 
 /** Runs one run can start, with the runs that those start (`MAX_RUNS`). */
@@ -102,9 +107,15 @@ export function nestedOutcome(progress: NestedProgress): {
 
 /**
  * A dry run goes through the other workflow too: its steps succeed with a
- * made-up result and its approvals are given.
+ * made-up result and its approvals are given. A step that a strict condition
+ * reads replies PASS, and so do the last steps when `decides`.
  */
-export function simulatedFixtures(workflow: Workflow): Record<string, FixtureResult[]> {
+export function simulatedFixtures(
+  workflow: Workflow,
+  decides = false,
+): Record<string, FixtureResult[]> {
+  const strict = strictSources(workflow);
+  if (decides) for (const id of finalStepIds(workflow)) strict.add(id);
   return Object.fromEntries(
     workflow.nodes
       .filter(
@@ -117,7 +128,11 @@ export function simulatedFixtures(workflow: Workflow): Record<string, FixtureRes
         const visits = Math.min(100, Math.max(1, node.config.maxVisits ?? 1));
         const result: FixtureResult = {
           status: approval ? 'approved' : 'succeeded',
-          stdout: approval ? '' : `Simulated result of '${node.label ?? node.id}'.`,
+          stdout: approval
+            ? ''
+            : strict.has(node.id)
+              ? 'PASS'
+              : `Simulated result of '${node.label ?? node.id}'.`,
         };
         return [node.id, Array.from({ length: visits }, () => ({ ...result }))];
       }),

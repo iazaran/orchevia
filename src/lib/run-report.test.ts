@@ -14,6 +14,7 @@ import {
   stepLabel,
   stepOutcomeReport,
   timelineBarStatus,
+  waitsBelow,
 } from './run-report';
 import { createEmptyWorkflow, type StoredNodeResult, type Workflow } from './workflow';
 
@@ -87,6 +88,71 @@ describe('step outcomes', () => {
       'succeeded · FAIL',
     );
     expect(stepOutcomeReport(workflow, [row(5, '__spend_guard', '')], false)).toBeNull();
+  });
+
+  it('count the items of a step that runs a workflow for each', () => {
+    const nested = ticketWorkflow();
+    nested.nodes.push({
+      id: 'each',
+      type: 'workflow',
+      position: { x: 0, y: 0 },
+      config: {},
+    });
+    const report = (statuses: string[], items?: string[], stdout = '[]'): string | null =>
+      stepOutcomeReport(nested, [listRow(statuses, items, stdout)], false);
+    expect(report(['succeeded', 'failed'], ['a', 'b', 'c'])).toContain(
+      '| `each` | succeeded · 1 of 3 items succeeded, 1 failed, 1 not run |',
+    );
+    expect(report(['succeeded'], ['a'])).toContain('· 1 of 1 item succeeded |');
+    // One run without a list says what its result says.
+    expect(report(['succeeded'], undefined, 'PASS')).toContain('succeeded · PASS |');
+    expect(report(['succeeded'], undefined, 'Done.')).toContain('| succeeded |');
+  });
+});
+
+/** The row of a step that runs a workflow, with how each run went. */
+function listRow(
+  statuses: string[],
+  items: string[] | undefined,
+  stdout = '',
+  status = 'succeeded',
+): StoredNodeResult {
+  const nested = {
+    workflowId: 'leaf',
+    workflowName: 'Leaf',
+    ...(items === undefined ? {} : { items }),
+    results: statuses.map((s, i) => ({ runId: `r${String(i)}`, status: s })),
+  };
+  return {
+    ...row(9, 'each', stdout, status),
+    structuredJson: JSON.stringify({ nested }),
+  };
+}
+
+it('a step waits with the run below it, or between two items with its own run', () => {
+  const items = ['a', 'b'];
+  const between = listRow(['succeeded'], items, '', 'running');
+  expect(waitsBelow(between, false)).toBe(false);
+  expect(waitsBelow(between, true)).toBe(true);
+  expect(waitsBelow(listRow(['paused'], items, '', 'running'), false)).toBe(true);
+  expect(waitsBelow(listRow(['succeeded'], items), true)).toBe(false);
+  // Another step that still works next to a waiting one is not waiting.
+  expect(waitsBelow(row(1, 'review', '', 'running'), true)).toBe(false);
+
+  const workflow = ticketWorkflow();
+  workflow.nodes.push({
+    id: 'each',
+    type: 'workflow',
+    position: { x: 0, y: 0 },
+    config: {},
+  });
+  expect(runProgress(workflow, [between], true)).toMatchObject({
+    running: [],
+    waiting: ['each'],
+  });
+  expect(runProgress(workflow, [between])).toMatchObject({
+    running: ['each'],
+    waiting: [],
   });
 });
 

@@ -94,6 +94,8 @@ export interface RunWorktree {
   /** The run it was made for. */
   owner?: string;
   created?: boolean;
+  /** It is the folder of the run that started this one, which cleans it up. */
+  shared?: boolean;
   /** Why this run works in the project folder itself. */
   note?: string;
   /** Why the folder stayed after the run. */

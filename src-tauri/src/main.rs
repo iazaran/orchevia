@@ -351,6 +351,7 @@ fn main() {
             commands::save_run_file,
             commands::remove_run_worktree,
             commands::open_run_worktree,
+            commands::run_worktree_folders,
             commands::delete_run,
             commands::clear_finished_runs,
             commands::preview_command,

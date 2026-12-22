@@ -247,6 +247,137 @@ describe('a step that runs a workflow, in the browser preview', () => {
     expect(again[1]?.reused).toBeUndefined();
   });
 
+  /** A step that fails while the input `none` is not a number. */
+  const issue = {
+    id: 'issue',
+    type: 'github' as const,
+    config: { githubOp: { op: 'issueDetails' as const, number: 0 }, workingDir: '/repo' },
+  };
+  const tree = (worktree: boolean): Partial<Workflow> => ({
+    defaults: { repoDir: '/repo', ...(worktree ? { worktree } : {}) },
+  });
+
+  it('an item has its own worktree, and a recovery continues in it', async () => {
+    const inputs = [{ name: 'topic' }, { name: 'issueNumber' }];
+    const steps = [command('say'), issue];
+    await backend.saveWorkflow(line('leaf', steps, { inputs, ...tree(true) }));
+    await backend.saveWorkflow(
+      line(
+        'top',
+        [
+          calls('leaf', {
+            forEach: '1\nnone',
+            workflowInputs: { topic: 'x', issueNumber: '{{item}}' },
+          }),
+        ],
+        tree(true),
+      ),
+    );
+    const { runId } = await backend.runWorkflow('top');
+    const top = (await until(runId, 'failed')).execution?.worktree;
+    const ids =
+      nestedProgress(await last(runId))?.results.map((r) => r.runId ?? '') ?? [];
+    const trees = await Promise.all(
+      ids.map(async (id) => (await backend.getRun(id))?.execution?.worktree),
+    );
+    expect(new Set([top, ...trees].map((t) => t?.path)).size).toBe(3);
+    expect(trees.map((t) => t?.shared)).toEqual([undefined, undefined]);
+    // The one that failed keeps its folder for the recovery of the first run.
+    expect(trees.map((t) => t?.removed !== undefined)).toEqual([true, false]);
+    const left = [top?.path, trees[1]?.path].sort();
+    expect(await backend.runWorktreeFolders(runId)).toEqual(left);
+    expect(await backend.runWorktreeFolders(null)).toEqual(left);
+
+    const plan = await backend.previewRecovery(runId);
+    const choices = { each: 'replay' as const };
+    const next = await backend.recoverRun(runId, choices, plan.fingerprint, 'again');
+    await until(next.runId, 'failed');
+    const again = nestedProgress(await last(next.runId))?.results[1]?.runId ?? '';
+    const run = await backend.getRun(again);
+    expect(run?.execution).toMatchObject({
+      recoveredFrom: ids[1],
+      nested: { parentRunId: next.runId },
+      worktree: { path: trees[1]?.path },
+    });
+    const rows = await backend.getRunResults(again);
+    expect(rows.find((r) => r.nodeId === 'say')?.structuredJson).toContain('reusedFrom');
+    // The first run still has these folders, and the next one too.
+    expect(await backend.runWorktreeFolders(runId)).toEqual([]);
+    await backend.deleteRun(runId);
+    expect(await backend.runWorktreeFolders(next.runId)).toEqual(left);
+  });
+
+  it('a run without a worktree works in the one above, which cleans it up', async () => {
+    await backend.saveWorkflow(line('leaf', [command('say'), gate], topic));
+    await backend.saveWorkflow(line('top', [calls('leaf')], tree(true)));
+    const { runId } = await backend.runWorkflow('top');
+    const above = (await until(runId, 'paused')).execution?.worktree;
+    const child = await childOf(runId);
+    const shared = (await backend.getRun(child))?.execution?.worktree;
+    expect(shared).toMatchObject({ path: above?.path, owner: runId, shared: true });
+    await expect(backend.removeRunWorktree(child, false)).rejects.toThrow(
+      /belongs to the run that started this one/,
+    );
+    await backend.approveRun(child, true);
+    await until(runId, 'succeeded');
+    for (const id of [runId, child])
+      expect((await backend.getRun(id))?.execution?.worktree?.removed).toBeDefined();
+  });
+
+  it('a waiting run whose first run was interrupted can go on after a recovery', async () => {
+    await backend.saveWorkflow(line('leaf', [command('say'), gate], topic));
+    await backend.saveWorkflow(line('top', [calls('leaf')]));
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'paused');
+    const child = await childOf(runId);
+    const stored = JSON.parse(
+      localStorage.getItem('orchevia.mock-backend.v1') ?? '{}',
+    ) as {
+      runs: StoredRun[];
+    };
+    for (const run of stored.runs) if (run.id === runId) run.status = 'running';
+    localStorage.setItem('orchevia.mock-backend.v1', JSON.stringify(stored));
+    backend = __setMockBackendForTests();
+    expect((await backend.getRun(child))?.status).toBe('failed');
+    expect((await backend.listWorkflows()).length).toBeGreaterThan(1);
+    const plan = await backend.previewRecovery(runId);
+    const choices = { each: 'replay' as const };
+    const next = await backend.recoverRun(runId, choices, plan.fingerprint, 'again');
+    await until(next.runId, 'paused');
+    const again = await childOf(next.runId);
+    expect((await backend.getRun(again))?.execution?.recoveredFrom).toBe(child);
+    await backend.approveRun(again, true);
+    await until(next.runId, 'succeeded');
+  });
+
+  it('a strict condition reads the result of the other workflow', async () => {
+    const verdict = {
+      left: 'node.each.output',
+      op: 'equals' as const,
+      right: 'PASS',
+      strict: true,
+    };
+    const check = {
+      id: 'check',
+      type: 'condition' as const,
+      config: { condition: { logic: 'and' as const, clauses: [verdict] } },
+    };
+    await backend.saveWorkflow(line('leaf', [command('say')], topic));
+    await backend.saveWorkflow(line('mid', [calls('leaf')]));
+    const top = line('top', [calls('mid', { workflowInputs: {} }), check]);
+    for (const edge of top.edges) if (edge.source === 'check') edge.label = 'true';
+    top.edges.push({ id: 'no', source: 'check', target: 'end', label: 'false' });
+    await backend.saveWorkflow(top);
+    const { runId } = await backend.runWorkflow('top', undefined, { dryRun: true });
+    await until(runId, 'succeeded');
+    expect((await last(runId)).stdout).toBe('PASS');
+    expect((await last(runId, 'check')).stdout).toBe('true');
+    // The preview's made-up reply is neither word, so a real run stops there.
+    const real = await backend.runWorkflow('top');
+    await until(real.runId, 'failed');
+    expect((await last(real.runId, 'check')).error).toMatch(/exactly PASS or FAIL/);
+  });
+
   it('goes on after a failed item when asked to, and reports it', async () => {
     await backend.saveWorkflow(
       line(

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createDefaultProfile } from '../lib/agents';
@@ -12,6 +12,7 @@ import {
 } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AutomationsView } from './AutomationsView';
+import { ConfirmHost } from './ConfirmDialog';
 import { HomeView } from './HomeView';
 import { NodeInspector } from './NodeInspector';
 import { StartRunDialog } from './RunControls';
@@ -242,6 +243,54 @@ describe('runs a step started', () => {
     await user.click(open);
     await user.click(await screen.findByRole('button', { name: 'Approve & continue' }));
     await until(id, 'succeeded');
+  }, 20_000);
+
+  it('waits, not works, while its own run is paused between two items', async () => {
+    const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
+    const ask = {
+      id: 'ask',
+      type: 'agent' as const,
+      config: { agentProfileId: profile.id, prompt: 'Hi', workingDir: '/repo' },
+    };
+    await saveAll(
+      line('leaf', 'Leaf', [ask]),
+      line('top', 'Top', [
+        { id: 'run', type: 'workflow', config: { workflowId: 'leaf', forEach: 'a\nb' } },
+      ]),
+    );
+    const { runId } = await backend.runWorkflow('top', undefined, {
+      maxAgentAttempts: 1,
+    });
+    await until(runId, 'paused');
+    await show(runId);
+    const details = await screen.findByRole('region', { name: 'Run details' });
+    expect(await within(details).findByText(/1 of 2 done/)).toBeInTheDocument();
+    expect(within(details).queryByText('running')).toBeNull();
+    expect(within(details).queryByText(/1 running/)).toBeNull();
+    expect(within(details).getAllByText('waiting').length).toBeGreaterThan(0);
+  }, 20_000);
+
+  it('deleting names the worktree folders that may stay, also those below', async () => {
+    const user = userEvent.setup();
+    const id = await start(line('leaf', 'Leaf', [say()]), { forEach: 'one\ntwo' });
+    await until(id, 'succeeded');
+    const read = vi
+      .spyOn(backend, 'runWorktreeFolders')
+      .mockResolvedValue(['/work/a', '/work/b']);
+    const remove = vi.spyOn(backend, 'deleteRun');
+    await show(id);
+    render(<ConfirmHost />);
+    await user.click(screen.getByRole('button', { name: `Delete run '${id}'` }));
+    expect(await screen.findByText(/folders stay: \/work\/a, \/work\/b/)).toBeVisible();
+    expect(read).toHaveBeenCalledExactlyOnceWith(id);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(remove).not.toHaveBeenCalled();
+
+    // An older version on the computer cannot answer: the rule still shows.
+    read.mockRejectedValue(new Error('Unknown command'));
+    await user.click(screen.getByRole('button', { name: /Clear finished/ }));
+    expect(await screen.findByText(/only when Git has everything/)).toBeVisible();
+    expect(read).toHaveBeenLastCalledWith(null);
   }, 20_000);
 
   it('Home names the waiting run once, and counts a running one once', async () => {

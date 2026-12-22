@@ -52,7 +52,11 @@ export function RunTimeline({
   const latest = new Map<string, number>();
   for (const entry of entries) latest.set(entry.nodeId, entry.id);
   const active: string[] = [];
-  const held = new Set(results.filter(waitsBelow).map((row) => row.id));
+  const held = new Set(
+    results
+      .filter((row) => waitsBelow(row, run.status === 'paused'))
+      .map((row) => row.id),
+  );
   for (const entry of entries) {
     if (live && entry.status === 'running' && !held.has(entry.id))
       active.push(stepLabel(entry.nodeId, nodes.get(entry.nodeId)?.label));

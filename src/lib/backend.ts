@@ -7,6 +7,7 @@ import {
   nestedProgress,
   nestedSaveProblem,
   nestedSteps,
+  strictSources,
   type NestedItemResult,
   type NestedOrigin,
   type NestedProgress,
@@ -103,7 +104,7 @@ import {
   type MemoryEntry,
   type RunMemory,
 } from './run-memory';
-import { FINAL_RESULT_SECTION, resultStepIds } from './run-report';
+import { FINAL_RESULT_SECTION, finalStepIds, resultStepIds } from './run-report';
 import {
   canOpenFile,
   isListedRunFile,
@@ -273,7 +274,7 @@ import type { BackupSummary } from './backup';
 import type { AlertAddress, AlertChannel } from './alerts';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
-import { bindWorktree, hasWorktree, previewWorktree } from './worktree';
+import { bindWorktree, hasWorktree, previewWorktree, sharedWorktree } from './worktree';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
 import type {
   GroupedFinding,
@@ -444,6 +445,12 @@ export interface Backend {
   removeRunWorktree(runId: string, ignoredToo: boolean): Promise<WorktreeRemoval>;
   /** Show a run's own worktree in the file manager. */
   openRunWorktree(runId: string): Promise<void>;
+  /**
+   * The worktree folders that deleting a run, or with null clearing all
+   * finished ones, removes only when Git has everything in them. The runs that
+   * its steps started have folders too.
+   */
+  runWorktreeFolders(runId: string | null): Promise<string[]>;
   deleteRun(runId: string): Promise<boolean>;
   clearFinishedRuns(): Promise<{ removed: number; kept: number }>;
   previewCommand(executable: string, args: string[]): Promise<string>;
@@ -866,6 +873,9 @@ class TauriBackend implements Backend {
   }
   openRunWorktree(runId: string): Promise<void> {
     return this.invoke('open_run_worktree', { runId });
+  }
+  runWorktreeFolders(runId: string | null): Promise<string[]> {
+    return this.invoke('run_worktree_folders', { runId });
   }
   deleteRun(runId: string): Promise<boolean> {
     return this.invoke('delete_run', { runId });
@@ -1476,9 +1486,7 @@ class MockBackend implements Backend {
             );
           }
         }
-      // A run that waits for the person, but whose first run was interrupted,
-      // has nothing left to go on with (`close_orphaned_runs`).
-      for (const id of interrupted) this.endNestedRuns(id);
+      this.closeOrphanedRuns();
       for (const p of data.preferences ?? []) {
         validatePreference(p);
         this.preferences.set(p.key, p);
@@ -1824,20 +1832,23 @@ class MockBackend implements Backend {
       }
     }
     const runId = `run-mock-${String(this.counter++)}`;
+    const above = this.runs.find((r) => r.id === nested?.origin.parentRunId);
     const worktree =
       runOptions.dryRun === true || motif
         ? undefined
-        : previewWorktree(
-            wf.definition,
-            runId,
-            mockTicketKey(
-              effectiveInputs.ticket ??
-                effectiveInputs.ticketKey ??
-                effectiveInputs.ticket_key ??
-                '',
-            ),
-            this.mockRoot(),
-          );
+        : wf.definition.defaults?.worktree !== true
+          ? sharedWorktree(wf.definition, above?.execution?.worktree)
+          : previewWorktree(
+              wf.definition,
+              runId,
+              mockTicketKey(
+                effectiveInputs.ticket ??
+                  effectiveInputs.ticketKey ??
+                  effectiveInputs.ticket_key ??
+                  '',
+              ),
+              this.mockRoot(),
+            );
     const run: StoredRun = {
       id: runId,
       workflowId,
@@ -1896,6 +1907,46 @@ class MockBackend implements Backend {
       used.usd += reportedSpend(workflow, rows).reportedUsd;
     }
     return used;
+  }
+
+  /**
+   * A run that waits for the person, but whose first run was interrupted, ended
+   * with it. It failed, so that recovering the first run goes on there.
+   */
+  private closeOrphanedRuns(): void {
+    const open = ['running', 'paused'];
+    for (;;) {
+      const orphan = this.runs.find((run) => {
+        const id = run.execution?.nested?.parentRunId;
+        const parent = this.runs.find((r) => r.id === id);
+        return (
+          run.status === 'paused' && parent !== undefined && !open.includes(parent.status)
+        );
+      });
+      if (orphan === undefined) return;
+      orphan.status = 'failed';
+      orphan.finishedAt = new Date().toISOString();
+      this.closeOpenFeedback(
+        orphan.id,
+        'The run was cancelled before this feedback was handled.',
+      );
+      const rows = this.results.get(orphan.id) ?? [];
+      for (const row of rows) if (row.status === 'running') row.status = 'cancelled';
+      // Not saved from here: the rest of the data is still being read.
+      rows.push({
+        id: rows.length + 1,
+        runId: orphan.id,
+        nodeId: 'run',
+        status: 'failed',
+        stdout: '',
+        stderr: '',
+        startedAt: orphan.finishedAt,
+        finishedAt: orphan.finishedAt,
+        error:
+          'Application restarted while the run that started this one was in progress.',
+      });
+      this.results.set(orphan.id, rows);
+    }
   }
 
   /** A run ended: what it started ends with it (`Engine::end_nested`). */
@@ -2084,8 +2135,14 @@ class MockBackend implements Backend {
         );
       inputs[name] = value.rendered;
     }
-    const earlier = this.keptItem(run, node, row, progress, target, inputs, index);
-    if (earlier !== null) return earlier;
+    const earlier = this.earlierRun(run, node, row, progress, target, inputs, index);
+    if (earlier?.status === 'succeeded')
+      return {
+        runId: earlier.id,
+        status: 'succeeded',
+        output: resultText(target, this.results.get(earlier.id) ?? []),
+        reused: true,
+      };
     if (this.runsBelow(this.firstRun(run).id).length >= MAX_NESTED_RUNS)
       return failed(
         `This run already started ${String(MAX_NESTED_RUNS)} runs of other workflows, the most it can.`,
@@ -2116,24 +2173,29 @@ class MockBackend implements Backend {
         );
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    const nested = {
+      origin: {
+        parentRunId: run.id,
+        nodeId: node.id,
+        resultId: row.id,
+        index,
+        total: nestedTotal(progress),
+        ...(item === undefined ? {} : { item: item.slice(0, 120) }),
+      },
+      limits: dryRun ? own : limitsBelow(own, run.execution?.resolvedLimits ?? {}, used),
+    };
     try {
+      // A failed item goes on where it stopped, in its folder. When that folder
+      // is gone, the item starts from its first step.
+      if (earlier?.status === 'failed' && this.canContinue(earlier, run.id))
+        return { runId: this.continueNested(earlier, nested), status: 'running' };
       const runId = this.startRun(
         { definition: target },
         inputs,
-        dryRun ? { dryRun, fixtures: simulatedFixtures(target) } : {},
-        {
-          origin: {
-            parentRunId: run.id,
-            nodeId: node.id,
-            resultId: row.id,
-            index,
-            total: nestedTotal(progress),
-            ...(item === undefined ? {} : { item: item.slice(0, 120) }),
-          },
-          limits: dryRun
-            ? own
-            : limitsBelow(own, run.execution?.resolvedLimits ?? {}, used),
-        },
+        dryRun
+          ? { dryRun, fixtures: simulatedFixtures(target, this.decides(nested.origin)) }
+          : {},
+        nested,
       );
       return { runId, status: 'running' };
     } catch (error) {
@@ -2141,8 +2203,28 @@ class MockBackend implements Backend {
     }
   }
 
-  /** The result this item already has in the run that this one recovers. */
-  private keptItem(
+  private canContinue(source: StoredRun, parentRunId: string): boolean {
+    try {
+      this.recoveredWorktree(source, parentRunId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Whether a strict condition above reads this run's result (`decides`). */
+  private decides(origin: NestedOrigin): boolean {
+    const workflow = this.runWorkflows.get(origin.parentRunId);
+    if (origin.item !== undefined || workflow === undefined) return false;
+    if (strictSources(workflow).has(origin.nodeId)) return true;
+    if (!finalStepIds(workflow).has(origin.nodeId)) return false;
+    const parent = this.runs.find((r) => r.id === origin.parentRunId);
+    const above = parent?.execution?.nested;
+    return above !== undefined && this.decides(above);
+  }
+
+  /** The run this item had in the run that this one recovers. */
+  private earlierRun(
     run: StoredRun,
     node: WorkflowNode,
     row: StoredNodeResult,
@@ -2150,7 +2232,7 @@ class MockBackend implements Backend {
     target: Workflow,
     inputs: Record<string, string>,
     index: number,
-  ): NestedItemResult | null {
+  ): StoredRun | null {
     const source = run.execution?.recoveredFrom;
     // Only the first visit continues the failed run; a loop starts afresh.
     const again = (this.results.get(run.id) ?? []).some(
@@ -2163,19 +2245,13 @@ class MockBackend implements Backend {
     const child = this.runs.find((r) => r.id === runId);
     if (
       earlier === null ||
-      runId === undefined ||
-      child?.status !== 'succeeded' ||
+      child === undefined ||
       earlier.workflowId !== target.id ||
       earlier.items?.[index] !== progress.items?.[index] ||
       !sameContent(child.inputs ?? {}, resolveRunInputs(target.inputs ?? [], inputs))
     )
       return null;
-    return {
-      runId,
-      status: 'succeeded',
-      output: resultText(target, this.results.get(runId) ?? []),
-      reused: true,
-    };
+    return child;
   }
 
   private async simulate(workflow: Workflow, runId: string): Promise<void> {
@@ -2484,12 +2560,19 @@ class MockBackend implements Backend {
         return;
       }
       if (node.type === 'condition') {
-        const outcome =
-          node.config.condition === undefined ||
-          evalCondition(
-            node.config.condition,
-            mockVariables(workflow, runId, results, run.inputs ?? {}),
-          );
+        let outcome: boolean;
+        try {
+          outcome =
+            node.config.condition === undefined ||
+            evalCondition(
+              node.config.condition,
+              mockVariables(workflow, runId, results, run.inputs ?? {}),
+            );
+        } catch (error) {
+          this.pushResult(runId, nodeId, 'failed', '').error =
+            `Condition error: ${errorMessage(error)}`;
+          continue;
+        }
         // Like the engine's condition rows: the branch is also structured.
         const row = this.pushResult(runId, nodeId, 'succeeded', String(outcome));
         row.structuredJson = JSON.stringify({ branch: String(outcome) });
@@ -2733,7 +2816,11 @@ class MockBackend implements Backend {
           if (runMemory !== undefined && node.config.includeMemory !== false)
             prompt += memoryAgentSection(runMemory);
           // The workflow's last word gets a short, formatted result.
-          const resultStep = resultStepIds(workflow).has(nodeId);
+          // A strict condition above reads the reply: no summary may follow it.
+          const origin = run?.execution?.nested;
+          const resultStep =
+            resultStepIds(workflow).has(nodeId) &&
+            (origin === undefined || !this.decides(origin));
           if (resultStep) prompt += FINAL_RESULT_SECTION;
           // The questions this visit asked with their answers, then whether
           // it may ask (more), as the engine writes them.
@@ -2978,7 +3065,7 @@ class MockBackend implements Backend {
       throw new Error('Only failed runs can be recovered.');
     if (isNestedRun(run))
       throw new Error(
-        'A step of another run started this one. Recover that run: it keeps the items that succeeded.',
+        'A step of another run started this one. Recover that run: it keeps the items that succeeded and continues the one that failed.',
       );
     const workflow = this.runWorkflows.get(runId);
     if (!workflow) throw new Error('Run snapshot is unavailable.');
@@ -2998,6 +3085,64 @@ class MockBackend implements Backend {
       Object.keys(choices).length !== plan.nodes.length
     )
       throw new Error('Recovery plan changed or a step decision is missing.');
+    return { runId: this.recoverNow(plan, choices, requestId) };
+  }
+
+  /** Continue a failed run that a step started (`Engine::continue_nested`). */
+  private continueNested(
+    source: StoredRun,
+    nested: { origin: NestedOrigin; limits: ResolvedLimits },
+  ): string {
+    const workflow = this.runWorkflows.get(source.id);
+    if (!workflow) throw new Error('Run snapshot is unavailable.');
+    const rows = this.results.get(source.id) ?? [];
+    const plan = recoveryPlan(source, workflow, rows);
+    const choices: Record<string, RecoveryChoice> = {};
+    for (const node of plan.nodes)
+      choices[node.nodeId] = node.choices.includes('reuse') ? 'reuse' : 'replay';
+    // A step that uses the work of one that runs again runs again too.
+    for (;;) {
+      const changed = Object.keys(choices).filter((id) => choices[id] !== 'reuse');
+      const stale = recoveryPlan(source, workflow, rows, changed).nodes.filter(
+        (n) => n.affected && choices[n.nodeId] === 'reuse',
+      );
+      if (stale.length === 0) break;
+      for (const node of stale) choices[node.nodeId] = 'replay';
+    }
+    return this.recoverNow(plan, choices, `step-${String(this.counter)}`, nested);
+  }
+
+  /** The worktree a recovery works in, or why it cannot (`for_recovery`). */
+  private recoveredWorktree(
+    source: StoredRun,
+    parentRunId?: string,
+  ): RunWorktree | undefined {
+    const worktree = source.execution?.worktree;
+    if (worktree?.shared === true) {
+      const above = this.runs.find((r) => r.id === parentRunId)?.execution?.worktree;
+      if (above === undefined || !hasWorktree(above) || above.path !== worktree.path)
+        throw new Error('The run that starts this one works in another folder now.');
+      return structuredClone(worktree);
+    }
+    // The same worktree, with the files of the steps it reuses.
+    if (worktree?.removed !== undefined)
+      throw new Error(
+        'The worktree of this run was removed, so the run cannot continue in it. Start a new run instead.',
+      );
+    if (worktree?.path !== undefined && this.worktreeInUse(worktree.path))
+      throw new Error(
+        'Another run still works in the worktree of this run. Let it finish, or cancel it first.',
+      );
+    return structuredClone(worktree);
+  }
+
+  private recoverNow(
+    plan: RecoveryPlan,
+    choices: Record<string, RecoveryChoice>,
+    requestId: string,
+    nested?: { origin: NestedOrigin; limits: ResolvedLimits },
+  ): string {
+    const runId = plan.sourceRunId;
     for (const node of plan.nodes)
       if (!node.choices.includes(choices[node.nodeId] ?? ('invalid' as RecoveryChoice)))
         throw new Error(`Invalid recovery decision for '${node.label}'.`);
@@ -3020,7 +3165,7 @@ class MockBackend implements Backend {
         Object.entries(choices).some(([id, choice]) => existing.choices[id] !== choice)
       )
         throw new Error('Recovery request already used with different decisions.');
-      return { runId: existing.runId };
+      return existing.runId;
     }
     const childId = `run-mock-${String(this.counter++)}`;
     // A reused publishing step stands for what the failed run already
@@ -3040,29 +3185,22 @@ class MockBackend implements Backend {
       (isMotif(workflow) && !source.execution?.options.dryRun)
     )
       this.ensureMockWorkspaceFree(source.workflowId, workflow.name);
-    // The same worktree, with the files of the steps it reuses.
-    const worktree = source.execution?.worktree;
-    if (worktree?.removed !== undefined)
-      throw new Error(
-        'The worktree of this run was removed, so the run cannot continue in it. Start a new run instead.',
-      );
-    if (worktree?.path !== undefined && this.worktreeInUse(worktree.path))
-      throw new Error(
-        'Another run still works in the worktree of this run. Let it finish, or cancel it first.',
-      );
+    const worktree = this.recoveredWorktree(source, nested?.origin.parentRunId);
     const execution = {
       options: structuredClone(source.execution?.options ?? {}),
       recoveredFrom: runId,
       recoveryChoices: { ...choices },
       ...(workspace === undefined ? {} : { workspace }),
-      ...(worktree === undefined ? {} : { worktree: structuredClone(worktree) }),
+      ...(worktree === undefined ? {} : { worktree }),
+      ...(nested === undefined ? {} : { nested: nested.origin }),
       // The same memory text: a recovery continues what the failed run knew.
       ...(source.execution?.memory === undefined
         ? {}
         : { memory: structuredClone(source.execution.memory) }),
       // Recovery is new execution under the same effective limits; reused
       // results are never re-charged.
-      resolvedLimits: structuredClone(source.execution?.resolvedLimits ?? {}),
+      resolvedLimits:
+        nested?.limits ?? structuredClone(source.execution?.resolvedLimits ?? {}),
       consumedAgentAttempts: 0,
       ...(reusedPublication
         ? {
@@ -3130,7 +3268,7 @@ class MockBackend implements Backend {
     );
     this.persist();
     void this.simulate(workflow, childId);
-    return { runId: childId };
+    return childId;
   }
   async continueSpendRun(
     runId: string,
@@ -4523,24 +4661,77 @@ class MockBackend implements Backend {
       ...(branch === undefined || branch === '' ? {} : { branch }),
     };
     for (const { execution } of runs)
-      if (execution?.worktree) execution.worktree = { ...worktree, removed };
+      if (execution?.worktree)
+        execution.worktree = {
+          ...worktree,
+          ...(execution.worktree.shared === undefined
+            ? {}
+            : { shared: execution.worktree.shared }),
+          removed,
+        };
   }
 
-  /** Mirrors `worktree::release`: a failed run keeps it for its recovery. */
+  /**
+   * Mirrors `worktree::release`: a failed run keeps it for its recovery, or for
+   * the recovery of the first run above it.
+   */
   private releaseMockWorktree(runId: string): void {
     const run = this.runs.find((r) => r.id === runId);
-    const worktree = run?.execution?.worktree;
+    if (run === undefined) return;
+    const over = (r: StoredRun): boolean =>
+      r.status === 'succeeded' || r.status === 'cancelled';
+    const above = run.execution?.nested?.parentRunId;
     if (
-      worktree !== undefined &&
-      hasWorktree(worktree) &&
-      (run?.status === 'succeeded' || run?.status === 'cancelled') &&
-      !this.worktreeInUse(worktree.path)
+      !over(run) &&
+      (run.status !== 'failed' || above === undefined || !over(this.firstRun(run)))
     )
-      this.removeMockWorktree(worktree);
+      return;
+    const worktree = run.execution?.worktree;
+    if (worktree !== undefined && hasWorktree(worktree)) {
+      if (worktree.shared === true) {
+        if (above !== undefined) this.releaseMockWorktree(above);
+      } else if (!this.worktreeInUse(worktree.path)) this.removeMockWorktree(worktree);
+    }
+    if (above !== undefined) return;
+    for (const child of this.runsBelow(runId)) {
+      const own = child.execution?.worktree;
+      if (own !== undefined && own.shared !== true && hasWorktree(own))
+        this.releaseMockWorktree(child.id);
+    }
+  }
+
+  async runWorktreeFolders(runId: string | null): Promise<string[]> {
+    const open = (r: StoredRun): boolean =>
+      r.status === 'running' || r.status === 'paused';
+    const leaving = new Set(
+      this.runs
+        .filter((r) =>
+          runId === null ? !open(this.firstRun(r)) : this.firstRun(r).id === runId,
+        )
+        .map((r) => r.id),
+    );
+    const staying = new Set(
+      this.runs.filter((r) => !leaving.has(r.id)).map((r) => r.execution?.worktree?.path),
+    );
+    const folders = this.runs.flatMap((r) => {
+      const worktree = r.execution?.worktree;
+      return leaving.has(r.id) &&
+        worktree?.path !== undefined &&
+        worktree.shared !== true &&
+        hasWorktree(worktree) &&
+        !staying.has(worktree.path)
+        ? [worktree.path]
+        : [];
+    });
+    return [...new Set(folders)].sort();
   }
 
   async removeRunWorktree(runId: string, _ignoredToo: boolean): Promise<WorktreeRemoval> {
     const worktree = this.endedWorktree(runId);
+    if (worktree.shared === true)
+      throw new Error(
+        'This worktree belongs to the run that started this one. Remove it there.',
+      );
     if (this.worktreeInUse(worktree.path))
       throw new Error(
         'A run still works in this worktree. Let it finish, or cancel it first.',

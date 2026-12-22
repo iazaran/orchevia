@@ -221,6 +221,9 @@ pub(super) async fn dispatch(
         "open_run_file" => encode(
             commands::open_run_file(state, arg!("runId"), arg!("path"), arg!("reveal")).await?,
         ),
+        "run_worktree_folders" => {
+            encode(commands::run_worktree_folders(state, arg!("runId")).await?)
+        }
         "delete_run" => encode(commands::delete_run(state, arg!("runId"))?),
         "clear_finished_runs" => encode(commands::clear_finished_runs(state)?),
         "preview_command" => encode(commands::preview_command(arg!("executable"), arg!("args"))?),

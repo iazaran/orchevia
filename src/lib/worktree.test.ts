@@ -5,7 +5,14 @@ import {
   setWorkflowWorktree,
   type Workflow,
 } from './workflow';
-import { bindWorktree, hasWorktree, previewWorktree, worktreeText } from './worktree';
+import {
+  bindWorktree,
+  hasWorktree,
+  leavingFolders,
+  previewWorktree,
+  sharedWorktree,
+  worktreeText,
+} from './worktree';
 
 const project = (): Workflow => {
   const workflow = setWorkflowDefaults(createEmptyWorkflow('Fix a bug'), '/code/app', '');
@@ -87,4 +94,49 @@ it('says where a run works and what became of the folder', () => {
   expect(hasWorktree(worktree)).toBe(true);
   expect(hasWorktree(removed)).toBe(false);
   expect(hasWorktree(undefined)).toBe(false);
+});
+
+it('shares the worktree of the run above when the folders match', () => {
+  const above = {
+    repo: '/code/app',
+    path: '/work/wt',
+    owner: 'top',
+    created: true,
+    kept: 'Files changed.',
+  };
+  const shared = sharedWorktree(project(), above);
+  expect(shared).toEqual({
+    repo: '/code/app',
+    path: '/work/wt',
+    owner: 'top',
+    created: true,
+    shared: true,
+  });
+  expect(sharedWorktree(project(), undefined)).toBeUndefined();
+  expect(sharedWorktree(project(), { ...above, repo: '/code/other' })).toBeUndefined();
+  expect(sharedWorktree(createEmptyWorkflow('Notes'), above)).toBeUndefined();
+  const removed = { at: '2026-12-22T00:00:00Z', branch: 'fix/a', commit: 'abc' };
+  expect(sharedWorktree(project(), { ...above, removed })).toBeUndefined();
+
+  if (shared === undefined) throw new Error('not shared');
+  expect(worktreeText(shared, 'running', true)?.text).toMatch(
+    /^Works in the worktree of/,
+  );
+  expect(worktreeText(shared, 'failed', true)).toEqual({
+    text: 'Worked in the worktree of the run that started it:',
+    code: '/work/wt',
+  });
+  expect(worktreeText({ ...shared, removed }, 'succeeded', true)?.code).toBe('fix/a');
+  expect(worktreeText(above, 'failed', true)?.text).toBe('Its worktree was kept:');
+  const { kept, ...own } = above;
+  expect(kept).toBeDefined();
+  expect(worktreeText(own, 'failed', true)?.text).toContain('Recover the first run');
+});
+
+it('names the folders that a deleted run may leave', () => {
+  expect(leavingFolders([])).toBe('');
+  expect(leavingFolders(['/a'])).toMatch(/^ Its worktree goes too .* stays: \/a$/);
+  expect(leavingFolders(['/a', '/b', '/c', '/d', '/e'])).toMatch(
+    /^ 5 worktrees go too .* stay: \/a, \/b, \/c and 2 more$/,
+  );
 });

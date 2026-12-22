@@ -5,17 +5,8 @@ import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 /** Kinds whose output is a routing decision ("true", an approval), never a report. */
 const ROUTING = new Set(['start', 'end', 'condition', 'approval']);
 
-/**
- * The step whose output is the run's report. A workflow's last word is the
- * step that leads to an End node (a "Summary" command, a final review),
- * looking past conditions and approvals on the way, since their output is only
- * a branch taken. Without one that printed anything, the last agent output,
- * then the last output of any working step.
- */
-export function reportResult(
-  workflow: Workflow | null,
-  results: StoredNodeResult[],
-): StoredNodeResult | undefined {
+/** The steps an End step follows, looking past conditions and approvals. */
+export function finalStepIds(workflow: Workflow | null): Set<string> {
   const nodes = new Map((workflow?.nodes ?? []).map((node) => [node.id, node]));
   const edges = workflow?.edges ?? [];
   const finals = new Set<string>();
@@ -32,6 +23,22 @@ export function reportResult(
       else finals.add(source.id);
     }
   }
+  return finals;
+}
+
+/**
+ * The step whose output is the run's report. A workflow's last word is the
+ * step that leads to an End node (a "Summary" command, a final review),
+ * looking past conditions and approvals on the way, since their output is only
+ * a branch taken. Without one that printed anything, the last agent output,
+ * then the last output of any working step.
+ */
+export function reportResult(
+  workflow: Workflow | null,
+  results: StoredNodeResult[],
+): StoredNodeResult | undefined {
+  const nodes = new Map((workflow?.nodes ?? []).map((node) => [node.id, node]));
+  const finals = finalStepIds(workflow);
   const withOutput = results
     .filter(
       (row) =>
@@ -163,6 +170,22 @@ export function resultSection(text: string): string | null {
 
 const VERDICT = /^(?:PASS|FAIL)$/i;
 
+/** How the items of a list went, for a step that runs a workflow for each. */
+function itemCounts(row: StoredNodeResult): string | null {
+  const progress = nestedProgress(row);
+  if (progress?.items === undefined || row.status === 'skipped') return null;
+  const total = progress.items.length;
+  const count = (status: string): number =>
+    progress.results.filter((result) => result.status === status).length;
+  const failed = count('failed');
+  const rest = total - count('succeeded') - failed;
+  return [
+    `${String(count('succeeded'))} of ${String(total)} ${total === 1 ? 'item' : 'items'} succeeded`,
+    ...(failed > 0 ? [`${String(failed)} failed`] : []),
+    ...(rest > 0 ? [`${String(rest)} not run`] : []),
+  ].join(', ');
+}
+
 /**
  * How each step ended, as a Markdown table built from the recorded results
  * alone: no AI writes or checks it. A step that ran more than once shows its
@@ -194,9 +217,10 @@ export function stepOutcomeReport(
         ? parseTestCounts(`${row.stdout}\n${row.stderr}`)
         : null;
     const said = ran && VERDICT.test(row.stdout.trim()) ? row.stdout.trim() : null;
+    const items = node?.type === 'workflow' ? itemCounts(row) : null;
     const detail =
       tests === null
-        ? said
+        ? (items ?? said)
         : `${String(tests.passed)} passed, ${String(tests.failed)} failed, ${String(tests.skipped)} skipped`;
     const outcome = stepStatusText(row.status);
     return `| \`${label}\` | ${detail === null ? outcome : `${outcome} · ${detail}`} |`;
@@ -391,11 +415,14 @@ export function timelineBarStatus(status: string): string {
   }
 }
 
-/** Whether a step waits with the run it started, which waits for the person. */
-export function waitsBelow(row: StoredNodeResult): boolean {
-  return (
-    row.status === 'running' && nestedProgress(row)?.results.at(-1)?.status === 'paused'
-  );
+/**
+ * Whether a step that runs a workflow waits: with the run it started, which
+ * waits for the person, or between two items when its own run is `paused`.
+ */
+export function waitsBelow(row: StoredNodeResult, paused: boolean): boolean {
+  if (row.status !== 'running') return false;
+  const progress = nestedProgress(row);
+  return progress !== null && (paused || progress.results.at(-1)?.status === 'paused');
 }
 
 export interface RunProgress {
@@ -418,11 +445,13 @@ export interface RunProgress {
 
 /**
  * Where a run stands, from each step's latest result. A step a loop or a
- * correction runs again counts once, by its latest result.
+ * correction runs again counts once, by its latest result. `paused` says that
+ * the run itself waits.
  */
 export function runProgress(
   workflow: Workflow,
   results: StoredNodeResult[],
+  paused = false,
 ): RunProgress {
   const work = new Map(
     workflow.nodes
@@ -457,7 +486,7 @@ export function runProgress(
       continue;
     }
     if (!work.has(row.nodeId) || isBookkeeping(row)) continue;
-    latest.set(row.nodeId, waitsBelow(row) ? 'paused' : row.status);
+    latest.set(row.nodeId, waitsBelow(row, paused) ? 'paused' : row.status);
   }
   const count = (statuses: string[]): number =>
     [...latest.values()].filter((status) => statuses.includes(status)).length;

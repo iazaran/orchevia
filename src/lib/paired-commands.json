@@ -88,6 +88,7 @@
   "save_run_file": "local",
   "remove_run_worktree": "local",
   "open_run_worktree": "local",
+  "run_worktree_folders": "read",
   "delete_run": "live",
   "clear_finished_runs": "live",
   "preview_command": "read",

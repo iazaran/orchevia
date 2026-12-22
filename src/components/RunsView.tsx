@@ -5,7 +5,7 @@ import { heldBy, isNestedRun, nestedProgress, readableOutput } from '../lib/nest
 import { unfinished } from '../lib/dashboard';
 import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
-import { hasWorktree } from '../lib/worktree';
+import { leavingFolders } from '../lib/worktree';
 import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
@@ -188,7 +188,9 @@ function RunFacts({
   const planCost = useRunPlanCost(run);
   // The same steps the progress bar counts (no Start or End, each step by its
   // latest result), so the header and the bar never disagree.
-  const progress = countingWorkflow ? runProgress(countingWorkflow, results) : null;
+  const progress = countingWorkflow
+    ? runProgress(countingWorkflow, results, run.status === 'paused')
+    : null;
   const counts =
     progress !== null
       ? {
@@ -315,7 +317,7 @@ function RunProgressLine({
   workflow: Workflow;
   results: StoredNodeResult[];
 }): React.JSX.Element | null {
-  const progress = runProgress(workflow, results);
+  const progress = runProgress(workflow, results, run.status === 'paused');
   if (progress.total === 0) return null;
   const live = run.status === 'running' || run.status === 'paused';
   const parts = [
@@ -1207,14 +1209,20 @@ export function RunsView(): React.JSX.Element {
     return `${String(h)}h ${String(m % 60)}m`;
   };
 
-  const removeRun = (runId: string): void => {
-    void confirmDialog({
+  // The runs that steps started have folders too, and go with their first run.
+  const leaving = (runId: string | null): Promise<string> =>
+    getBackend()
+      .runWorktreeFolders(runId)
+      .then(leavingFolders)
+      .catch(
+        () => ' If it has a worktree, that goes too only when Git has everything in it.',
+      );
+
+  const removeRun = async (runId: string): Promise<void> => {
+    const folders = await leaving(runId);
+    await confirmDialog({
       title: 'Delete this run?',
-      message: `Its history and node results are removed. The workflow is kept.${
-        hasWorktree(runs.find((r) => r.id === runId)?.execution?.worktree)
-          ? ' Its worktree goes too when Git has everything in it. Otherwise the folder stays.'
-          : ''
-      }`,
+      message: `Its history and node results are removed. The workflow is kept.${folders}`,
       confirmLabel: 'Delete',
       danger: true,
     }).then((ok) => {
@@ -1233,16 +1241,13 @@ export function RunsView(): React.JSX.Element {
     });
   };
 
-  const clearFinished = (): void => {
+  const clearFinished = async (): Promise<void> => {
+    const folders = await leaving(null);
     const activeStatus = runs.find((r) => r.id === activeRunId)?.status;
     const activeIsKept = activeStatus === 'running' || activeStatus === 'paused';
-    void confirmDialog({
+    await confirmDialog({
       title: 'Clear finished runs?',
-      message: `Every finished run and its node results are removed. Running or paused runs are kept.${
-        runs.some((r) => hasWorktree(r.execution?.worktree))
-          ? ' Worktrees go too when Git has everything in them. Other worktree folders stay.'
-          : ''
-      }`,
+      message: `Every finished run and its node results are removed. Running or paused runs are kept.${folders}`,
       confirmLabel: 'Clear finished',
       danger: true,
     }).then((ok) => {
@@ -1330,7 +1335,7 @@ export function RunsView(): React.JSX.Element {
             className="btn btn-ghost danger-hover"
             disabled={offline || runs.length === 0}
             title="Delete every finished run (running or paused runs are kept)"
-            onClick={clearFinished}
+            onClick={() => void clearFinished()}
           >
             Clear finished
           </button>
@@ -1472,7 +1477,7 @@ export function RunsView(): React.JSX.Element {
                     run.status === 'running' ||
                     run.status === 'paused'
                   }
-                  onClose={() => removeRun(run.id)}
+                  onClose={() => void removeRun(run.id)}
                 />
               </div>
             ))}
@@ -1825,10 +1830,17 @@ export function RunsView(): React.JSX.Element {
                   const reportNode = report ? nodeFor(report.nodeId) : null;
                   // Only a step that was asked for a short result (v0.6.0)
                   // shows one; any other reply may use the heading itself.
+                  // One run of another workflow gives back such a reply.
                   const shortResult =
                     report !== undefined &&
                     runWorkflow !== null &&
-                    resultStepIds(runWorkflow).has(report.nodeId)
+                    (resultStepIds(runWorkflow).has(report.nodeId) ||
+                      runWorkflow.nodes.some(
+                        (n) =>
+                          n.id === report.nodeId &&
+                          n.type === 'workflow' &&
+                          n.config.forEach === undefined,
+                      ))
                       ? resultSection(report.stdout)
                       : null;
                   const reportName =
@@ -2087,7 +2099,7 @@ export function RunsView(): React.JSX.Element {
                     // decision (a later row for the same step).
                     const decided =
                       r.status === 'paused' && lastResult.get(r.nodeId) !== r.id;
-                    const held = waitsBelow(r);
+                    const held = waitsBelow(r, activeRun.status === 'paused');
                     const shownStatus = decided
                       ? 'waited'
                       : held
