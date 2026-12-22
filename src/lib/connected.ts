@@ -390,6 +390,22 @@ export class MockWorkspace {
         this.state = initial();
       }
   }
+  /** What a report link needs. Mirrors `Session::sharing` in `share.rs`. */
+  sharing(): { device: string; issue: string | null } {
+    const device = this.state.workspace.deviceId;
+    if (!device)
+      return {
+        device,
+        issue:
+          'To share a link, connect this computer first in Settings under Connected devices.',
+      };
+    if (this.state.connected) return { device, issue: null };
+    return {
+      device,
+      issue:
+        'This computer is not connected right now. Check Connected devices in Settings.',
+    };
+  }
   async act(
     a: WorkspaceAction,
     preview: (id: string) => Promise<SharePreview>,

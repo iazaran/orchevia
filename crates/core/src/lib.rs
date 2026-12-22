@@ -41,6 +41,7 @@ pub mod run_requests;
 pub mod schedule;
 pub mod scheduler;
 pub mod setup_check;
+pub mod shared_reports;
 pub mod templates;
 pub mod terminal;
 pub mod ticket;

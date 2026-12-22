@@ -9,6 +9,7 @@ mod pace;
 pub(crate) mod paired;
 mod reports;
 mod setup;
+pub(crate) mod share;
 use chrono::Utc;
 use controls::Controls;
 use orchevia_core::{
@@ -448,6 +449,9 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         }
         400 | 404 | 413 | 415 | 422 if path == "drafts" => return Err(DRAFT_REFUSED.into()),
         409 if path == "backup" => return Err(FULL_BACKUP.into()),
+        status @ (404 | 409 | 413) if [share::CREATE, share::DELETE].contains(&path) => {
+            return Err(share::refusal(status).into())
+        }
         429 if path == "mail" => {
             if read_json::<Value>(response)
                 .await

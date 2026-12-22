@@ -36,6 +36,8 @@ struct Shared {
     /// milliseconds. Sends the relay's time in the `Date` header.
     ahead: Option<i64>,
     drafts: BTreeMap<String, Value>,
+    /// Encrypted reports by link id.
+    reports: BTreeMap<String, String>,
     /// What the web lets this computer share, if not everything.
     allowed: Option<Scope>,
     appearance: Value,
@@ -72,6 +74,9 @@ impl Relay {
     }
     pub fn recover(&self) {
         self.0.lock().unwrap().refusals.clear();
+    }
+    pub fn reports(&self) -> BTreeMap<String, String> {
+        self.0.lock().unwrap().reports.clone()
     }
     fn allow(&self, allowed: Scope) {
         self.0.lock().unwrap().allowed = Some(allowed);
@@ -175,6 +180,18 @@ impl Relay {
                 "drafts": shared.drafts.values().collect::<Vec<_>>(), "requests": [],
             }),
             "mail" => json!({"messages": []}),
+            "withdraw" => json!({"ok": true}),
+            "share-report" => {
+                let id = body["id"].as_str().unwrap().to_owned();
+                shared
+                    .reports
+                    .insert(id, body["data"].as_str().unwrap().into());
+                json!({"expires": now + body["days"].as_i64().unwrap() * 86_400_000})
+            }
+            "unshare-report" => {
+                shared.reports.remove(body["id"].as_str().unwrap());
+                json!({"ok": true})
+            }
             "start" => json!({"id": "pc", "code": "abcdef012345", "expires": now + 300_000}),
             other => panic!("unexpected route {other}"),
         };
@@ -258,7 +275,7 @@ pub(in crate::connection) async fn connected(db: &SqliteDb) -> Connector {
     connector
 }
 
-fn sample(db: &SqliteDb) -> orchevia_core::Workflow {
+pub(in crate::connection) fn sample(db: &SqliteDb) -> orchevia_core::Workflow {
     let graph: connected::Graph = serde_json::from_str(include_str!(
         "../../../../crates/core/src/connected/decision.json"
     ))

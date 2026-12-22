@@ -130,6 +130,8 @@ fn write_backup(source: &Path, target: &Path, version: &str, leaves: bool) -> Re
         "workspace_versions",
         "workspace_checks",
         "run_requests",
+        // Holds the keys of report links, which work only from this pairing.
+        "shared_reports",
         // The person approved these files on this computer.
         "approved_files",
     ] {
@@ -604,7 +606,8 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS paired_workspace(singleton INTEGER, state TEXT);
-                 INSERT INTO paired_workspace VALUES(1, 'identity-of-this-computer');",
+                 INSERT INTO paired_workspace VALUES(1, 'identity-of-this-computer');
+                 INSERT INTO shared_reports VALUES('id', 'key-of-a-report-link', 'run', 'T', 'pc', 1, 2);",
             )
             .unwrap();
         // The app keeps the database open, with changes outside the main file.
@@ -612,8 +615,9 @@ mod tests {
         std::fs::write(&file, "an older backup").unwrap();
         save(&path, &file, VERSION).unwrap();
         let bytes = std::fs::read(&file).unwrap();
-        let secret = b"identity-of-this-computer";
-        assert!(!bytes.windows(secret.len()).any(|part| part == secret));
+        for secret in [&b"identity-of-this-computer"[..], b"key-of-a-report-link"] {
+            assert!(!bytes.windows(secret.len()).any(|part| part == secret));
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

@@ -40,6 +40,11 @@ import {
 } from './templates';
 import { readLocal, writeLocal } from './storage';
 import {
+  MockSharedReports,
+  type SharedReport,
+  type SharedReports,
+} from './shared-reports';
+import {
   allowedRounds,
   ANSWERED,
   ASKING,
@@ -429,6 +434,15 @@ export interface Backend {
   /** Search the whole run history, newest first. */
   searchRuns(filter: RunFilter): Promise<StoredRun[]>;
   getRunResults(runId: string): Promise<StoredNodeResult[]>;
+  /** The active report links of this computer, newest first. */
+  listSharedReports(): Promise<SharedReports>;
+  /**
+   * Encrypt the report of a finished run on this computer and make a link that
+   * anyone can open for 1, 7 or 30 days. `resultId` is the result shown as the
+   * report.
+   */
+  shareRunReport(runId: string, resultId: number, days: number): Promise<SharedReport>;
+  deleteSharedReport(id: string): Promise<void>;
   /** The folder under which folderless steps run, in `<root>/<Workflow name>`. */
   workspaceRoot(): Promise<string>;
   /** Verified deliverables, newest first. */
@@ -863,6 +877,15 @@ class TauriBackend implements Backend {
   }
   searchRuns(filter: RunFilter): Promise<StoredRun[]> {
     return this.invoke('search_runs', { filter });
+  }
+  listSharedReports(): Promise<SharedReports> {
+    return this.invoke('list_shared_reports');
+  }
+  shareRunReport(runId: string, resultId: number, days: number): Promise<SharedReport> {
+    return this.invoke('share_run_report', { runId, resultId, days });
+  }
+  deleteSharedReport(id: string): Promise<void> {
+    return this.invoke('delete_shared_report', { id });
   }
   getRunResults(runId: string): Promise<StoredNodeResult[]> {
     return this.invoke('get_run_results', { runId });
@@ -1343,6 +1366,7 @@ function mockImageSvg(name: string, step: string): string {
 
 class MockBackend implements Backend {
   private workspace = new MockWorkspace();
+  private sharedReports = new MockSharedReports();
   async workspacePreview(workflowId: string): Promise<SharePreview> {
     const stored = this.workflows.get(workflowId);
     if (!stored) throw new Error('Workflow no longer available.');
@@ -3837,6 +3861,36 @@ class MockBackend implements Backend {
 
   async getRunResults(runId: string): Promise<StoredNodeResult[]> {
     return this.results.get(runId) ?? [];
+  }
+
+  async listSharedReports(): Promise<SharedReports> {
+    return this.sharedReports.list(this.workspace.sharing());
+  }
+  async shareRunReport(
+    runId: string,
+    resultId: number,
+    days: number,
+  ): Promise<SharedReport> {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) throw new Error('This run is no longer in Orchevia.');
+    const row = this.results.get(runId)?.find((r) => r.id === resultId);
+    return this.sharedReports.create(
+      this.workspace.sharing(),
+      {
+        runId,
+        title:
+          this.workflows.get(run.workflowId)?.name ??
+          this.runWorkflows.get(runId)?.name ??
+          run.workflowId,
+        text: row?.stdout,
+        finished: ['succeeded', 'failed', 'cancelled'].includes(run.status),
+        finishedAt: run.finishedAt ?? null,
+      },
+      days,
+    );
+  }
+  async deleteSharedReport(id: string): Promise<void> {
+    this.sharedReports.delete(this.workspace.sharing(), id);
   }
 
   async workspaceRoot(): Promise<string> {
