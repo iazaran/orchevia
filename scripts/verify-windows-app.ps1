@@ -73,13 +73,6 @@ try {
   $process.Refresh()
   Assert (-not $process.HasExited) 'the app keeps running'
   Check ($process.MainWindowTitle -eq 'Orchevia') 'its window has its name' $process.MainWindowTitle
-  if ($Screenshot) {
-    Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $image = [System.Drawing.Bitmap]::new($screen.Width, $screen.Height)
-    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
-    $image.Save($Screenshot)
-  }
 
   # A second start shows the open window and ends.
   $second = Start-Process $app -PassThru
@@ -108,6 +101,15 @@ try {
   Start-Process conhost.exe -ArgumentList "powershell.exe -NoProfile -EncodedCommand $encoded" -Wait
   $text = if (Test-Path $screenText) { Get-Content $screenText -Raw } else { 'nothing was written' }
   Check ("$text".Contains($sample)) 'orchevia list writes to a console window' $text
+
+  # What a person sees by now: the search for AI tools has to be over.
+  if ($Screenshot) {
+    Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = [System.Drawing.Bitmap]::new($screen.Width, $screen.Height)
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+    $image.Save($Screenshot)
+  }
 
   # Closing the window ends the app.
   $process.Refresh()
