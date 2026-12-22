@@ -1,4 +1,4 @@
-//! A Git worktree for one run (v1.3.0). A workflow can ask for it with
+//! A Git worktree for one run (v1.1.0). A workflow can ask for it with
 //! `defaults.worktree`: each run then works in its own checkout of the
 //! project's repository, so it never touches the branch, the files or the
 //! uncommitted changes of the person's own checkout, and two tickets can run

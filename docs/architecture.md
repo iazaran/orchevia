@@ -213,7 +213,7 @@ database, and every run has exactly one owner (`ownership.rs`):
   be told, also because this process could not get a lock itself, the run counts as
   alive. Closing a run is one transaction that starts with a conditional `UPDATE`, so
   two processes cannot both do it and the next check repeats one that failed.
-- Runs without an owner come from versions before 1.2.0. Only the start of the app
+- Runs without an owner come from versions before 1.1.0. Only the start of the app
   closes them, as before: an older app may still be open while a command works.
 - The app also holds `app.lock`. A command that finds it held never runs an engine:
   it writes a row in `run_requests` (`run_requests.rs`), and the app takes it within

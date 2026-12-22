@@ -54,7 +54,7 @@ pub struct WorkflowDefaults {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
     /// Each run works in its own Git worktree of the project folder's
-    /// repository (v1.3.0). Off unless the person or a template sets it.
+    /// repository (v1.1.0). Off unless the person or a template sets it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub worktree: bool,
 }
@@ -267,7 +267,7 @@ pub struct Node {
 }
 
 /// Supported node kinds: Start/Command/Approval/End (M1), Agent (M2),
-/// Condition (M3), Git/GitHub/Ticket/Mcp integrations (M4), Workflow (v1.3.0).
+/// Condition (M3), Git/GitHub/Ticket/Mcp integrations (M4), Workflow (v1.1.0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NodeKind {
@@ -418,7 +418,7 @@ pub struct NodeConfig {
     /// Needs `ask_questions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_question_rounds: Option<u32>,
-    // -- Run a workflow (v1.3.0) -----------------------------------------
+    // -- Run a workflow (v1.1.0) -----------------------------------------
     /// The id of the workflow this step runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_id: Option<String>,
@@ -634,7 +634,7 @@ pub struct ConditionClause {
 }
 
 /// How a clause is written: `verdictIs` becomes `equals` with `strict`, which
-/// versions before 1.3.0 read as an ordinary comparison.
+/// versions before 1.1.0 read as an ordinary comparison.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SavedClause {

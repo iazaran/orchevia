@@ -37,7 +37,7 @@ moves from manual to automated, or when an installer is added.
   folder and keep running.
 - **Windows**: [`windows.yml`](../.github/workflows/windows.yml) installs, starts, uses
   and removes the [Windows preview](./windows.md) on GitHub's computers. It is not in
-  the matrix: its [manual checks](../implementation-plan/v150-windows.md) are still to do.
+  the matrix: its [manual checks](../implementation-plan/v120-windows.md) are still to do.
 - **Weekly**: [`cli-canary.yml`](../.github/workflows/cli-canary.yml) installs the
   newest Claude Code and Codex and runs, signed out, every command Orchevia builds
   for them (Agent nodes at each permission level and effort, text output, workflow

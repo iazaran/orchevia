@@ -362,7 +362,7 @@ impl SqliteDb {
                created_at TEXT NOT NULL,
                updated_at TEXT NOT NULL
              );
-             -- The tools an app listed when it was last asked (v1.4.0), so a
+             -- The tools an app listed when it was last asked (v1.1.0), so a
              -- draft need not start it again. Can be lost without harm.
              CREATE TABLE IF NOT EXISTS mcp_tools (
                server_id TEXT PRIMARY KEY REFERENCES mcp_servers(id) ON DELETE CASCADE,
@@ -488,7 +488,7 @@ impl SqliteDb {
             ("runs", "inputs", "TEXT NOT NULL DEFAULT '{}'"),
             ("runs", "execution_json", "TEXT NOT NULL DEFAULT '{}'"),
             ("runs", "workflow_definition", "TEXT"),
-            // Runs started by a step of another run (v1.3.0, `nested.rs`).
+            // Runs started by a step of another run (v1.1.0, `nested.rs`).
             // Deleting a run deletes the runs it started.
             (
                 "runs",
@@ -499,10 +499,10 @@ impl SqliteDb {
             ("runs", "item_index", "INTEGER"),
             // The workflows below a run as they were when it started, by id.
             ("runs", "nested_definitions", "TEXT"),
-            // The process that executes the run (v1.2.0), see `ownership`.
+            // The process that executes the run (v1.1.0), see `ownership`.
             ("runs", "owner", "TEXT"),
             ("runs", "cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
-            // Set for a file that is run without importing it (v1.2.0). Its
+            // Set for a file that is run without importing it (v1.1.0). Its
             // runs need the row, but it is not one of the person's workflows.
             ("workflows", "file_path", "TEXT"),
             ("node_results", "attempt", "INTEGER NOT NULL DEFAULT 1"),
@@ -1939,7 +1939,7 @@ impl SqliteDb {
     }
 
     /// Pause a run whose remaining steps wait for answers (v0.5.3), or for a
-    /// run they started that waits for the person (v1.3.0). `false`
+    /// run they started that waits for the person (v1.1.0). `false`
     /// when neither is so any more, or when answers were recorded after
     /// result row `seen`, the newest the scheduler read (they did not resume
     /// the run, which was running): the run goes on and the answered step runs

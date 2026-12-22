@@ -94,7 +94,7 @@ function isProgress(value: unknown): value is NestedProgress {
 
 /**
  * Where a step that runs a workflow is, or null for any other row. Data that
- * does not fit counts as none: a dry run before 1.3.0 could store anything.
+ * does not fit counts as none: a dry run before 1.1.0 could store anything.
  */
 export function nestedProgress(row: StoredNodeResult | undefined): NestedProgress | null {
   if (!row?.structuredJson?.includes('"nested"')) return null;

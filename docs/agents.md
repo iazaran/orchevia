@@ -128,8 +128,8 @@ cannot read or write files, so use them for steps whose answer is the output, su
 as a draft, a summary or a translation of pasted text. These commands were checked
 against each project's documentation in December 2026; Auggie, Cline, Junie, Rovo
 Dev, Qoder and Kilo arrived in 0.5.3, Letta Code, Pi, Hermes, Devin and OpenClaw in
-0.6.0, and CodeBuddy Code, Command Code, Deep Agents Code, gptme and MiMo Code in 1.4.0.
-The Continue CLI is no longer developed and was removed in 1.4.0; a profile that uses it
+0.6.0, and CodeBuddy Code, Command Code, Deep Agents Code, gptme and MiMo Code in 1.1.0.
+The Continue CLI is no longer developed and was removed in 1.1.0; a profile that uses it
 keeps working. ForgeCode is left out: Atlassian's Forge CLI installs a program
 with the same name (`forge`), so finding it on `PATH` could pick the wrong one.
 

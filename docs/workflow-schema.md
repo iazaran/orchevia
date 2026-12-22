@@ -37,7 +37,7 @@ depends only on nodes + edges.
 | `github`    | `githubOp` (required), `workingDir` (required repo dir)                                                                 | PRs, checks, waiting for CI, Actions runs, issues and comments via local `gh`                                   |
 | `ticket`    | `ticketKey` (required, templates ok), `mcpServerId` (required)                                                          | Load a Jira issue or Shortcut story via MCP → `ticket.*` vars                                                   |
 | `mcp`       | `mcpServerId` + `mcpTool` (required), `mcpArgs` (templates ok)                                                          | Call one MCP tool with provenance                                                                               |
-| `workflow`  | `workflowId` (required), `workflowInputs?`, `forEach?`, `onItemFailure?` (`stop` or `continue`)                         | Run another workflow, once or for each item of a list ([details](./execution.md#running-another-workflow-v130)) |
+| `workflow`  | `workflowId` (required), `workflowInputs?`, `forEach?`, `onItemFailure?` (`stop` or `continue`)                         | Run another workflow, once or for each item of a list ([details](./execution.md#running-another-workflow-v110)) |
 | `end`       | —                                                                                                                       | Terminal node; at least one required                                                                            |
 
 Future milestones extend this enum (`test`, `review`, `schedule`, …) with a
@@ -124,7 +124,7 @@ files too large to preview. **Open** uses the default app for supported
 documents and media. **Show in folder** reveals the original. Orchevia
 checks the output again for each action.
 
-### Strict PASS or FAIL conditions (v1.3.0)
+### Strict PASS or FAIL conditions (v1.1.0)
 
 A clause with `"op": "equals"` and `"strict": true` accepts only `PASS` or `FAIL`
 from its variable. Spaces and line breaks around the word do not count; any other text
@@ -135,7 +135,7 @@ fails the step. `right` must be `PASS` or `FAIL` (`condition-verdict-invalid`).
 ```
 
 The text form is `node.review.output verdict PASS`. Imports and AI drafts may also
-write `"op": "verdictIs"`. Versions before 1.3.0 ignore `strict` and compare the text.
+write `"op": "verdictIs"`. Versions before 1.1.0 ignore `strict` and compare the text.
 Generated workflows use it for new steps that compare a whole AI reply with `PASS` or
 `FAIL`. Conditions you already have do not change.
 
@@ -194,7 +194,7 @@ prefers Agent Profiles for AI work but honors a goal that explicitly excludes
 Agent nodes. Such a Command bypasses Agent Profiles and is flagged in preview.
 Accepting a generated workflow saves it for editing; it never runs the graph.
 
-## A worktree for each run (v1.3.0)
+## A worktree for each run (v1.1.0)
 
 - `defaults.worktree` (optional boolean, off when absent): each run works in its own
   Git worktree of the project folder's repository. The saved workflow and the run's
@@ -206,7 +206,7 @@ Accepting a generated workflow saves it for editing; it never runs the graph.
   (`git-worktree-managed`).
 - No schema bump: older versions ignore the field and run in the project folder.
 
-See [a worktree for each run](./integrations.md#a-worktree-for-each-run-v130).
+See [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110).
 
 ## Memory (v0.5.0)
 
@@ -343,7 +343,7 @@ exemptions.
   [integrations.md](./integrations.md).
 - Cancellation sets a flag checked between nodes and kills an in-flight child.
 
-The `workflow` node (1.3.0) keeps schema version 6: versions before 1.3.0 refuse a
+The `workflow` node (1.1.0) keeps schema version 6: versions before 1.1.0 refuse a
 file with a step type they do not know, and never run a part of it. In a data folder
 that such a version opens, the workflow is left out of the list and is not changed.
 

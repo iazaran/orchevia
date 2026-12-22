@@ -134,7 +134,7 @@ fn folder(db_path: &Path) -> PathBuf {
     db_path.with_file_name("locks")
 }
 
-/// Whether the app has this database open. Versions before 1.2.0 hold no lock
+/// Whether the app has this database open. Versions before 1.1.0 hold no lock
 /// and are not seen.
 pub fn app_is_open(db_path: &Path) -> bool {
     // Shared, so that two checks at once never see each other.
@@ -363,7 +363,7 @@ pub fn close_stopped_runs(db: &SqliteDb) {
     close_runs(db, false);
 }
 
-/// `unowned` also closes the runs of versions before 1.2.0. Only the start of
+/// `unowned` also closes the runs of versions before 1.1.0. Only the start of
 /// the app may do that: at that moment no older app can be working on them.
 fn close_runs(db: &SqliteDb, unowned: bool) {
     let closed = db.close_runs_without_process(|owner| match (owner, db.process()) {

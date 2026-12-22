@@ -1,4 +1,4 @@
-//! A step that runs another workflow, once or for each item of a list (v1.3.0).
+//! A step that runs another workflow, once or for each item of a list (v1.1.0).
 //!
 //! Each run of the other workflow is an ordinary run in the same tables, with
 //! its own steps, limits, approvals and questions. It is linked to the result

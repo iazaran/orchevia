@@ -195,7 +195,7 @@ alike), so later workflow edits never change an existing run.
   other possible attempts. Retries receive refreshed guidance, and a node's own
   allowance can only tighten the workflow allowance. Unsupported or incomplete
   observations remain visible coverage limits; these figures are not hard caps.
-- **Runs started by a step (v1.3.0).** The attempts and spend of workflows that a **Run a
+- **Runs started by a step (v1.1.0).** The attempts and spend of workflows that a **Run a
   workflow** step starts count here too, and a limit on the first workflow covers them
   all. If the limit is reached below, that run pauses and the runs above wait. Extending
   it there does not raise the limit above.
@@ -233,7 +233,7 @@ has no verified equivalent flags. Killing a process after a streamed tool event
 never un-runs that tool. No SDK, provider or gateway layer is introduced to
 manufacture enforcement that does not exist.
 
-### The most AI attempts of a run (v1.3.0)
+### The most AI attempts of a run (v1.1.0)
 
 The start form and the **Usage limits** dialog show how many AI attempts a run can make
 at most. Each AI step counts its visits, times its attempts per visit, times one plus

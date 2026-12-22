@@ -32,7 +32,7 @@ export interface ConditionConfig {
 
 /**
  * What a clause does. `verdictIs` (Rust `ConditionOp::VerdictIs`) is saved as
- * a strict `equals`, which versions before 1.3.0 can still read.
+ * a strict `equals`, which versions before 1.1.0 can still read.
  */
 export type ClauseOp = ConditionOp | 'verdictIs';
 

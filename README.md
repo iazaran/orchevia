@@ -40,7 +40,7 @@ Start a workflow before you leave your desk. On your phone, follow each step,
 check the result and approve the next action. You can also open your workspace
 from another computer.
 
-1. Install **Orchevia Desktop 1.2.0** or newer. Open **Settings → General →
+1. Install **Orchevia Desktop 1.1.0** or newer. Open **Settings → General →
    Connected devices**, sign in with Google, scan the QR code with your phone and
    compare the numbers.
 2. Choose what each device may do: **View only**, **Run and approve** or
@@ -177,7 +177,7 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.5.0** adds a preview for Windows 11. Install commands and example paths now fit
+**Version 1.2.0** adds a preview for Windows 11. Install commands and example paths now fit
 the computer that runs your workflows, also when you use it from a browser on another
 system.
 

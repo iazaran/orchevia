@@ -74,15 +74,15 @@ export interface RunExecution {
   feedback?: FeedbackState;
   /** The workspace folder recorded when the run started (v0.4.0). */
   workspace?: string;
-  /** The run's own Git worktree, when the workflow asks for one (v1.3.0). */
+  /** The run's own Git worktree, when the workflow asks for one (v1.1.0). */
   worktree?: RunWorktree;
   /** The memory this run continues, as it read when the run started. */
   memory?: RunMemory;
   /** Paused because AI steps wait for the person's answers (v0.5.3). */
   questionsPause?: QuestionsPause;
-  /** The step of another run that started this one (v1.3.0). */
+  /** The step of another run that started this one (v1.1.0). */
   nested?: NestedOrigin;
-  /** Paused because a run that a step started waits for the person (v1.3.0). */
+  /** Paused because a run that a step started waits for the person (v1.1.0). */
   childPause?: ChildPause;
   /** The file this run was started from, when its workflow is not saved in Orchevia. */
   file?: RunFile;

@@ -1,4 +1,4 @@
-//! What a workflow draft may rely on (v1.4.0): the apps, saved workflows and
+//! What a workflow draft may rely on (v1.1.0): the apps, saved workflows and
 //! programs the person already has, and facts about the folder they chose.
 //!
 //! Orchevia reads all of it before the drafting AI starts, so the AI neither

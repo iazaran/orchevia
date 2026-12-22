@@ -1,5 +1,5 @@
 // The runs a "Run a workflow" step started, and the way back to the run that
-// started one (v1.3.0).
+// started one (v1.1.0).
 import { useEffect, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import type { NestedOrigin, NestedProgress } from '../lib/nested';

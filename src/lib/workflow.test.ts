@@ -836,7 +836,7 @@ describe('script-file Command steps', () => {
     expect(commandModeBlocker({ scriptFile: 'scripts/ci.sh' })).toBeNull();
     expect(commandModeBlocker({ executable: 'npm' })).toBeNull();
     // `ci.bat` alone would run whatever has that name in the PATH.
-    const batch = (scriptFile: string) =>
+    const batch = (scriptFile: string): string | null =>
       commandModeBlocker({ executable: 'cmd.exe', scriptFile });
     expect(batch('ci.bat')).toContain('full path');
     expect(batch('C:\\work\\ci.bat')).toBeNull();

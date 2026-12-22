@@ -19,7 +19,7 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.5.0',
+  version: '1.2.0',
   items: [
     {
       id: 'windows',

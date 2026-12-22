@@ -1,4 +1,4 @@
-# Desktop 1.5.0
+# Desktop 1.2.0
 
 What changed, and what to check by hand on a real computer.
 

@@ -338,7 +338,7 @@ export interface NodeConfig {
   askQuestions?: boolean;
   /** Question rounds one visit may ask, 1–10 (default 3). Needs `askQuestions`. */
   maxQuestionRounds?: number;
-  /** "Run a workflow" steps only (v1.3.0): the id of the workflow to run. */
+  /** "Run a workflow" steps only (v1.1.0): the id of the workflow to run. */
   workflowId?: string;
   /**
    * Values for that workflow's inputs, by input name (`{{…}}` templates). An
@@ -460,7 +460,7 @@ export interface WorkflowDefaults {
   memory?: string;
   /**
    * Each run works in its own Git worktree of the project folder's repository
-   * (v1.3.0). Absent means off.
+   * (v1.1.0). Absent means off.
    */
   worktree?: boolean;
 }
