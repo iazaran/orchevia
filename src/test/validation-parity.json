@@ -37,6 +37,7 @@
     "prompt-unknown-variable",
     "condition-required",
     "condition-unknown-ref",
+    "condition-verdict-invalid",
     "condition-branches-required",
     "git-op-required",
     "motif-invalid",
@@ -1727,6 +1728,75 @@
         { "code": "git-worktree-managed", "severity": "error", "nodeId": "add" },
         { "code": "git-worktree-managed", "severity": "error", "nodeId": "remove" }
       ]
+    },
+    {
+      "name": "a strict condition compares with PASS or FAIL",
+      "workflow": {
+        "nodes": [
+          { "id": "s", "type": "start" },
+          {
+            "id": "decide",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "and",
+                "clauses": [
+                  {
+                    "left": "workflow.name",
+                    "op": "equals",
+                    "right": "MAYBE",
+                    "strict": true
+                  }
+                ]
+              }
+            }
+          },
+          { "id": "yes", "type": "end" },
+          { "id": "no", "type": "end" }
+        ],
+        "edges": [
+          { "id": "1", "source": "s", "target": "decide" },
+          { "id": "2", "source": "decide", "target": "yes", "label": "true" },
+          { "id": "3", "source": "decide", "target": "no", "label": "false" }
+        ]
+      },
+      "issues": [
+        { "code": "condition-verdict-invalid", "severity": "error", "nodeId": "decide" }
+      ]
+    },
+    {
+      "name": "an ordinary comparison may use any text",
+      "workflow": {
+        "nodes": [
+          { "id": "s", "type": "start" },
+          {
+            "id": "decide",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "and",
+                "clauses": [
+                  { "left": "workflow.name", "op": "equals", "right": "MAYBE" },
+                  {
+                    "left": "workflow.name",
+                    "op": "equals",
+                    "right": "FAIL",
+                    "strict": true
+                  }
+                ]
+              }
+            }
+          },
+          { "id": "yes", "type": "end" },
+          { "id": "no", "type": "end" }
+        ],
+        "edges": [
+          { "id": "1", "source": "s", "target": "decide" },
+          { "id": "2", "source": "decide", "target": "yes", "label": "true" },
+          { "id": "3", "source": "decide", "target": "no", "label": "false" }
+        ]
+      },
+      "issues": []
     },
     {
       "name": "branch names follow the git rules",

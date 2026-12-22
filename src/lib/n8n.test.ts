@@ -331,6 +331,26 @@ describe('toN8n', () => {
 });
 
 describe('fromN8n', () => {
+  it('keeps a condition that accepts only PASS or FAIL', () => {
+    const wf = structuredClone(workflow);
+    const strict = {
+      left: 'node.tests.output',
+      op: 'equals' as const,
+      right: 'PASS',
+      strict: true,
+    };
+    wf.nodes.find((n) => n.id === 'gate')!.config.condition = {
+      logic: 'and',
+      clauses: [strict],
+    };
+    const exported = JSON.stringify(toN8n(wf, [codex]).workflow);
+    expect(exported).toContain('Expected PASS or FAIL');
+    const { document } = fromN8n(JSON.parse(exported));
+    expect(
+      document.nodes.find((n) => n.type === 'condition')?.config.condition?.clauses,
+    ).toEqual([{ ...strict, left: 'node.run_tests.output' }]);
+  });
+
   it('round-trips an exported workflow into a valid Orchevia workflow', () => {
     const exported = toN8n(workflow, [codex]).workflow;
     expect(isN8nWorkflow(exported)).toBe(true);

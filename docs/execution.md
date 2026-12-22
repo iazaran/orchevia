@@ -58,7 +58,12 @@ behavior; they are distinguished from unexpected missing terminal responses.
 
 Small deterministic formulas: `<variable> <operator> <literal>`, joined by one
 logic (`and` / `or`; mixing is rejected). Operators: `==`, `!=`, `contains`,
-`not contains`, `>`, `<`, `>=`, `<=`. No scripting, no function calls, no eval.
+`not contains`, `verdict`, `>`, `<`, `>=`, `<=`. No scripting, no function calls, no eval.
+
+**is exactly PASS or FAIL** is for an AI review that decides. Ask the reviewer to
+reply with `PASS` or `FAIL` and nothing else. `PASS` and `FAIL` pick a branch. Any
+other reply, such as `Verdict: PASS`, fails the step, so an unclear answer never
+continues as a decision. Connect a failure edge to handle that case.
 
 Conditions can use `workflow.name`, `workflow.id`, `run.id`, `input.<name>` (declared workflow
 inputs), `node.<id>`, `node.<id>.output`, `node.<id>.status`,

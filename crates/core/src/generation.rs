@@ -604,6 +604,7 @@ fn compile_proposal_inner(
         nodes,
         edges,
     };
+    use_strict_verdicts(&mut workflow, saved, &mut all_repairs);
     // Nodes on a cycle need an explicit visit bound; the model often forgets
     // them, so default instead of rejecting the whole proposal.
     default_cycle_bounds(&mut workflow, &mut all_repairs);
@@ -852,6 +853,59 @@ fn parse_node_kind(kind: &str) -> Result<NodeKind, String> {
         other => Err(format!(
             "Unknown node type '{other}'. Allowed: start, command, approval, agent, condition, git, github, ticket, mcp, end."
         )),
+    }
+}
+
+/// A new step that compares a whole AI reply with PASS or FAIL means a
+/// decision, so any other reply must stop it. Saved steps keep their
+/// comparison, and so does a search inside a longer reply.
+fn use_strict_verdicts(
+    workflow: &mut Workflow,
+    saved: &std::collections::HashSet<String>,
+    repairs: &mut Vec<String>,
+) {
+    use crate::workflow::{is_verdict, ConditionOp};
+    let replies: std::collections::HashSet<String> = workflow
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Agent)
+        .flat_map(|n| [format!("node.{}", n.id), format!("node.{}.output", n.id)])
+        .collect();
+    for node in &mut workflow.nodes {
+        if saved.contains(&node.id) {
+            continue;
+        }
+        let clauses = node
+            .config
+            .condition
+            .iter_mut()
+            .flat_map(|c| &mut c.clauses);
+        let mut changed = false;
+        for clause in clauses {
+            if !replies.contains(&clause.left) || !is_verdict(&clause.right) {
+                continue;
+            }
+            match clause.op {
+                ConditionOp::Equals => {}
+                ConditionOp::NotEquals => {
+                    clause.right = if clause.right == "PASS" {
+                        "FAIL"
+                    } else {
+                        "PASS"
+                    }
+                    .to_string();
+                }
+                _ => continue,
+            }
+            clause.op = ConditionOp::VerdictIs;
+            changed = true;
+        }
+        if changed {
+            repairs.push(format!(
+                "'{}' accepts only PASS or FAIL as the reply. Any other reply fails the step.",
+                node.label.as_deref().unwrap_or(&node.id)
+            ));
+        }
     }
 }
 
@@ -1617,7 +1671,8 @@ Rules (violations are rejected, be precise):
 - For cross-agent handoffs use config.contextRefs ["<completed-node-key>"] (max 16) and contextMaxChars (256-64000, default 12000 combined excerpt characters). These append marked head/tail excerpts and retain full run logs. Include only relevant predecessors; do not also inline the same outputs in the prompt. This is truncation, not semantic summarization; choose a sufficient budget when exact detail matters. Longer sessions may cost more; no guaranteed savings. Preserve existing cost settings when assisting unless the user requests a change. Custom CLI profiles cannot use session groups.
 - Prompts are task instructions, never CLI invocations: no bare `-p`/`--model`/binary names/permission flags inside prompts. Those belong to Agent Profiles, not to the text the agent reads.
 - Labels are short canvas titles: imperative, at most ~60 characters, no file paths, no $VARIABLES, no ticket keys. Details go in the prompt/config, not the label.
-- Condition nodes: config needs "condition" like {{"logic":"or","clauses":[{{"left":"node.<key>.severity","op":"contains","right":"P0"}}]}} plus true/false labeled edges. "op" must be EXACTLY one of (camelCase, no underscores): equals, notEquals, contains, notContains, greater, less, greaterOrEqual, lessOrEqual.
+- Condition nodes: config needs "condition" like {{"logic":"or","clauses":[{{"left":"node.<key>.severity","op":"contains","right":"P0"}}]}} plus true/false labeled edges. "op" must be EXACTLY one of (camelCase, no underscores): equals, notEquals, contains, notContains, greater, less, greaterOrEqual, lessOrEqual, verdictIs.
+- For a yes/no AI review, tell the reviewer to reply with exactly PASS or FAIL and nothing else, and test its output with "op":"verdictIs" and "right":"PASS" or "FAIL". Any other reply fails the Condition instead of picking a branch. Never search for PASS or FAIL inside a longer reply.
 - Keep numbers bounded: timeoutSecs 1-43200 (most AI steps want 3600-14400), maxAttempts 1-10, maxVisits 1-100. Loops need a condition and maxVisits>=2 on the cycle.
 - Reviewers and counts are exact requirements. If asked for Claude Fable once or twice based on findings, run the first Fable review, conditionally run the second Fable review only when its findings justify it, and map both to the Claude Fable profile. If asked for Codex once, include exactly one Codex review after the requested fixes. Never reuse a Codex-mapped role for a Claude review. If no matching role exists, say so in explanation and add a clearly labeled Human Approval setup gate; do not silently substitute a different provider or model.
 - Review loops: use a condition only when a further review depends on findings; do not add unrequested reviewers or repeat reviews.
@@ -2331,6 +2386,52 @@ Good luck!"#;
             clauses.iter().map(|c| c.op).collect::<Vec<_>>(),
             vec![NotContains, GreaterOrEqual, NotEquals, LessOrEqual]
         );
+    }
+
+    #[test]
+    fn only_new_whole_reply_comparisons_become_strict() {
+        let text = r#"{"version":1,"name":"Gate","explanation":"x","nodes":[
+{"key":"start","type":"start"},
+{"key":"rev","type":"agent","label":"Review","config":{"role":"deepReview","prompt":"Reply PASS or FAIL."}},
+{"key":"cond","type":"condition","label":"Gate","config":{"condition":{"logic":"and","clauses":[
+{"left":"node.rev.output","op":"not_equals","right":"PASS"},
+{"left":"node.rev.output","op":"contains","right":"FAIL"},
+{"left":"node.rev.output","op":"equals","right":"yes"},
+{"left":"node.rev.output","op":"verdict_is","right":"FAIL"},
+{"left":"workflow.name","op":"equals","right":"PASS"}]}}},
+{"key":"end","type":"end"}],
+"edges":[{"from":"start","to":"rev"},{"from":"rev","to":"cond"},{"from":"cond","to":"end","label":"true"},{"from":"cond","to":"end","label":"false"}]}"#;
+        let proposal = parse_proposal(text).expect("parse");
+        let clauses = |workflow: &Workflow| -> Vec<(crate::workflow::ConditionOp, String)> {
+            workflow
+                .nodes
+                .iter()
+                .filter_map(|n| n.config.condition.as_ref())
+                .flat_map(|c| c.clauses.iter().map(|c| (c.op, c.right.clone())))
+                .collect()
+        };
+        use crate::workflow::ConditionOp::*;
+        let preview = compile_proposal(&proposal, &role_map(), "wf-1", None).expect("compile");
+        let ops = clauses(&preview.workflow);
+        assert_eq!(ops[0], (VerdictIs, "FAIL".to_string()));
+        assert_eq!(
+            ops[1..].iter().map(|(op, _)| *op).collect::<Vec<_>>(),
+            [Contains, Equals, VerdictIs, Equals]
+        );
+        assert!(preview.repairs.iter().any(|r| r.contains("PASS or FAIL")));
+
+        // A step the person already has keeps its comparison.
+        let mut kept = preview.workflow.clone();
+        for node in &mut kept.nodes {
+            if let Some(condition) = &mut node.config.condition {
+                condition.clauses[0].op = Equals;
+            }
+        }
+        let saved = kept.nodes.iter().map(|n| n.id.clone()).collect();
+        let mut repairs = Vec::new();
+        use_strict_verdicts(&mut kept, &saved, &mut repairs);
+        assert_eq!(clauses(&kept)[0].0, Equals);
+        assert!(repairs.is_empty());
     }
 
     #[test]

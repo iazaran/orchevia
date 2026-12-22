@@ -11,3 +11,6 @@ What changed, and what to check by hand on a real computer.
   continues in the same folder. After the push, the folder is gone and the run names
   the branch. Fail a run with an uncommitted file, recover it, and check that the
   file is still there. Then use **Remove worktree…** and expect the reason why it stays.
+- Strict condition: let an AI step reply with exactly PASS or FAIL and test it with
+  **is exactly PASS or FAIL**. Then ask it for "Verdict: PASS": the Condition must fail
+  with a clear message, and a failure edge must be followed.

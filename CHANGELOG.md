@@ -13,6 +13,9 @@ All notable changes are recorded here, following
   so your own checkout stays as it is and several tickets can run at once. After the
   run, Orchevia removes the folder only when Git has all of the work. A failed run
   keeps it, so you can recover the run.
+- Let an AI review decide with a strict condition: **is exactly PASS or FAIL**. Any
+  other reply fails the step instead of picking a branch. New AI drafts use it for
+  such decisions. Conditions you already have do not change.
 
 ### Changed
 

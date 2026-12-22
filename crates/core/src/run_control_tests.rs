@@ -78,6 +78,55 @@ async fn recovered_agent_output_does_not_import_sessions_or_cost() {
 }
 
 #[tokio::test]
+async fn a_generated_ai_decision_needs_exactly_pass_or_fail() {
+    let proposal=crate::generation::parse_proposal(r#"{"name":"Review before push","nodes":[
+        {"key":"s","type":"start"},
+        {"key":"review","type":"agent","config":{"role":"deepReview","prompt":"Return exactly PASS or FAIL."}},
+        {"key":"gate","type":"condition","config":{"condition":{"logic":"and","clauses":[{"left":"node.review.output","op":"equals","right":"PASS"}]}}},
+        {"key":"push","type":"command","config":{"executable":"must-never-run","publishes":true}},
+        {"key":"end","type":"end"}],
+        "edges":[{"from":"s","to":"review"},{"from":"review","to":"gate"},{"from":"gate","to":"push","label":"true"},{"from":"gate","to":"end","label":"false"},{"from":"push","to":"end"}]}"#).unwrap();
+    let preview = crate::generation::compile_proposal(
+        &proposal,
+        &HashMap::from([("deepReview".into(), "test".into())]),
+        "gated",
+        None,
+    )
+    .unwrap();
+    assert!(preview.blocking_errors().is_empty());
+    for (output, result, pushed) in [
+        ("PASS", RunStatus::Succeeded, true),
+        ("FAIL", RunStatus::Succeeded, false),
+        ("Verdict: PASS", RunStatus::Failed, false),
+        ("BYPASS", RunStatus::Failed, false),
+        ("", RunStatus::Failed, false),
+    ] {
+        let (db, engine, _) = setup();
+        let wf = preview.workflow.clone();
+        db.upsert_workflow(&wf).unwrap();
+        let dry = options(
+            json!({"dryRun":true,"fixtures":{"review":[{"status":"succeeded","stdout":output}],"push":[{"status":"succeeded"}]}}),
+        );
+        engine
+            .start_run_with_options(&wf, "gate-run", &HashMap::new(), &dry)
+            .unwrap();
+        engine.execute(wf, "gate-run".into()).await;
+        assert_eq!(
+            db.get_run("gate-run").unwrap().unwrap().status,
+            result,
+            "{output}"
+        );
+        assert_eq!(
+            db.list_node_results("gate-run")
+                .unwrap()
+                .iter()
+                .any(|r| r.node_id == "push" && r.status == "succeeded"),
+            pushed
+        );
+    }
+}
+
+#[tokio::test]
 async fn spend_pause_survives_reopen_and_cancellation_prevents_continuation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("spend.sqlite");

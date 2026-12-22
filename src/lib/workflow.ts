@@ -8,6 +8,7 @@ import type { RunExecution } from './run-controls';
  */
 
 import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
+import { clauseOp, isVerdict } from './conditions';
 import { errorMessage } from './errors';
 import { validateToolRules } from './permissions';
 
@@ -50,6 +51,8 @@ export interface ConditionClause {
   left: string;
   op: ConditionOp;
   right: string;
+  /** With `equals`: exactly PASS or FAIL, any other text fails the step. */
+  strict?: boolean;
 }
 
 export interface ConditionConfig {
@@ -1051,6 +1054,7 @@ export const VALIDATION_CODES = [
   'prompt-unknown-variable',
   'condition-required',
   'condition-unknown-ref',
+  'condition-verdict-invalid',
   'condition-branches-required',
   'git-op-required',
   'motif-invalid',
@@ -1895,6 +1899,12 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
             error(
               'condition-unknown-ref',
               `Condition references unknown variable: ${problem}`,
+              at,
+            );
+          if (clauseOp(clause) === 'verdictIs' && !isVerdict(clause.right))
+            error(
+              'condition-verdict-invalid',
+              'A strict condition compares with PASS or FAIL.',
               at,
             );
         }

@@ -72,6 +72,50 @@ it('persists valid advanced condition edits before focus leaves the field', asyn
   expect(text).toBe(screen.getByLabelText('Text form (advanced)'));
 });
 
+it('lets a condition accept only PASS or FAIL', async () => {
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Verdict');
+  workflow.nodes.push({
+    id: 'condition',
+    type: 'condition',
+    position: { x: 0, y: 0 },
+    config: {
+      condition: {
+        logic: 'and',
+        clauses: [{ left: 'input.review', op: 'contains', right: 'P0' }],
+      },
+    },
+  });
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'condition',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  fireEvent.change(screen.getByLabelText('Clause 1 operator'), {
+    target: { value: 'verdictIs' },
+  });
+  const value = screen.getByLabelText('Clause 1 value');
+  expect(value).toHaveValue('PASS');
+  expect(value).toHaveAccessibleDescription(/fails this step/);
+  fireEvent.change(value, { target: { value: 'FAIL' } });
+  const saved = async (): Promise<unknown> =>
+    (await backend.getWorkflow(stored.id))?.definition.nodes.find(
+      (n) => n.id === 'condition',
+    )?.config.condition?.clauses[0];
+  await waitFor(async () => {
+    expect(await saved()).toEqual({
+      left: 'input.review',
+      op: 'equals',
+      right: 'FAIL',
+      strict: true,
+    });
+  });
+});
+
 it('offers a separate worktree once a workflow has a project folder', async () => {
   const backend = __setMockBackendForTests();
   const stored = await backend.saveWorkflow(createEmptyWorkflow('Worktrees'));

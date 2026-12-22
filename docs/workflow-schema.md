@@ -123,6 +123,21 @@ files too large to preview. **Open** uses the default app for supported
 documents and media. **Show in folder** reveals the original. Orchevia
 checks the output again for each action.
 
+### Strict PASS or FAIL conditions (v1.3.0)
+
+A clause with `"op": "equals"` and `"strict": true` accepts only `PASS` or `FAIL`
+from its variable. Spaces and line breaks around the word do not count; any other text
+fails the step. `right` must be `PASS` or `FAIL` (`condition-verdict-invalid`).
+
+```json
+{ "left": "node.review.output", "op": "equals", "right": "PASS", "strict": true }
+```
+
+The text form is `node.review.output verdict PASS`. Imports and AI drafts may also
+write `"op": "verdictIs"`. Versions before 1.3.0 ignore `strict` and compare the text.
+Generated workflows use it for new steps that compare a whole AI reply with `PASS` or
+`FAIL`. Conditions you already have do not change.
+
 ### Script files
 
 A Command step can run a script file instead of a long `bash -c '…'` argument:

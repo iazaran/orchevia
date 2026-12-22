@@ -163,6 +163,12 @@ function configShape(value: unknown, raw = false): void {
       };
       const op = String(clause.op);
       clause.op = Object.hasOwn(aliases, op) ? aliases[op] : op;
+      // `verdictIs` is saved as a strict `equals` (see `ClauseOp`).
+      boolField(clause, 'strict');
+      if (['verdictIs', 'verdict_is', 'verdict'].includes(op)) {
+        clause.op = 'equals';
+        clause.strict = true;
+      } else if (clause.op !== 'equals' || clause.strict !== true) delete clause.strict;
       if (
         ![
           'equals',

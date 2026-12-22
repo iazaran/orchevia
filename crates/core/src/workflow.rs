@@ -542,6 +542,10 @@ pub enum ConditionLogic {
 #[serde(rename_all = "camelCase")]
 pub enum ConditionOp {
     Equals,
+    /// Exactly `PASS` or `FAIL`; any other text fails the step. Saved as a
+    /// strict `equals`, so older versions can still open the workflow.
+    #[serde(alias = "verdict_is", alias = "verdict")]
+    VerdictIs,
     /// Accepts `not_equals` (LLMs often emit snake_case in proposals).
     #[serde(alias = "not_equals")]
     NotEquals,
@@ -564,6 +568,7 @@ impl ConditionOp {
     pub fn parse(text: &str) -> Option<Self> {
         match text.to_ascii_lowercase().as_str() {
             "==" | "=" | "eq" | "equals" => Some(ConditionOp::Equals),
+            "verdict" | "verdictis" => Some(ConditionOp::VerdictIs),
             "!=" | "<>" | "ne" => Some(ConditionOp::NotEquals),
             "contains" => Some(ConditionOp::Contains),
             "not contains" | "!contains" | "notcontains" => Some(ConditionOp::NotContains),
@@ -578,6 +583,7 @@ impl ConditionOp {
     pub fn symbol(self) -> &'static str {
         match self {
             ConditionOp::Equals => "==",
+            ConditionOp::VerdictIs => "verdict",
             ConditionOp::NotEquals => "!=",
             ConditionOp::Contains => "contains",
             ConditionOp::NotContains => "not contains",
@@ -591,11 +597,58 @@ impl ConditionOp {
 
 /// One `<variable> <operator> <literal>` comparison.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(from = "SavedClause", into = "SavedClause")]
 pub struct ConditionClause {
     pub left: String,
     pub op: ConditionOp,
     pub right: String,
+}
+
+/// How a clause is written: `verdictIs` becomes `equals` with `strict`, which
+/// versions before 1.3.0 read as an ordinary comparison.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedClause {
+    left: String,
+    op: ConditionOp,
+    right: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    strict: bool,
+}
+
+impl From<SavedClause> for ConditionClause {
+    fn from(saved: SavedClause) -> Self {
+        let op = match saved.op {
+            ConditionOp::Equals if saved.strict => ConditionOp::VerdictIs,
+            op => op,
+        };
+        Self {
+            left: saved.left,
+            op,
+            right: saved.right,
+        }
+    }
+}
+
+impl From<ConditionClause> for SavedClause {
+    fn from(clause: ConditionClause) -> Self {
+        let strict = clause.op == ConditionOp::VerdictIs;
+        Self {
+            left: clause.left,
+            op: if strict {
+                ConditionOp::Equals
+            } else {
+                clause.op
+            },
+            right: clause.right,
+            strict,
+        }
+    }
+}
+
+/// The two answers a strict condition accepts.
+pub(crate) fn is_verdict(text: &str) -> bool {
+    matches!(text, "PASS" | "FAIL")
 }
 
 /// A small boolean formula over run variables (no scripting, no eval).
@@ -775,6 +828,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "prompt-unknown-variable",
     "condition-required",
     "condition-unknown-ref",
+    "condition-verdict-invalid",
     "condition-branches-required",
     "git-op-required",
     "motif-invalid",
@@ -1666,6 +1720,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                                     &mut issues,
                                     "condition-unknown-ref",
                                     format!("Condition references unknown variable: {message}"),
+                                    Some(node.id.clone()),
+                                );
+                            }
+                            if clause.op == ConditionOp::VerdictIs && !is_verdict(&clause.right) {
+                                push_error(
+                                    &mut issues,
+                                    "condition-verdict-invalid",
+                                    "A strict condition compares with PASS or FAIL.".to_string(),
                                     Some(node.id.clone()),
                                 );
                             }
