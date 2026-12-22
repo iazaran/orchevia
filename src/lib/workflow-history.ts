@@ -25,7 +25,7 @@ export interface WorkflowVersionContent extends WorkflowVersion {
 export const VERSION_REASONS: Record<VersionReason, string> = {
   restore: 'Before an older version was restored',
   refine: 'Before a refined draft was applied',
-  json: 'Before a JSON edit',
+  json: 'Before a JSON edit or a newer project file',
   remote: 'Before a change from another device',
   run: 'Used by a run',
   edit: 'Before more edits',

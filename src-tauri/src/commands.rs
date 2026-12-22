@@ -15,6 +15,7 @@ use orchevia_core::{
     process::CommandSpec,
     project_files,
     prompt::referenced_variables,
+    run_requests::chosen_version,
     tools::{default_tools, discover_tools, ToolStatus},
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
     workflow_history::{Change, VersionReason, WorkflowVersion, WorkflowVersionContent},
@@ -222,8 +223,39 @@ pub fn save_project_file(
     workflow_id: String,
     folder: String,
     file: String,
+    stamp: String,
 ) -> Result<(), String> {
-    project_files::save(&state.db, &workflow_id, &folder, &file)
+    project_files::save(&state.db, &workflow_id, &folder, &file, &stamp)
+}
+
+#[tauri::command]
+pub async fn take_project_file(
+    state: State<'_, AppState>,
+    workflow: Workflow,
+    expected_updated_at: chrono::DateTime<chrono::Utc>,
+    copy: Option<Workflow>,
+    folder: String,
+    file: String,
+    stamp: String,
+) -> Result<project_files::ProjectTaken, String> {
+    for workflow in [Some(&workflow), copy.as_ref()].into_iter().flatten() {
+        check_schema(workflow)?;
+    }
+    let taken = project_files::take(
+        &state.db,
+        &workflow,
+        expected_updated_at,
+        copy.as_ref(),
+        &folder,
+        &file,
+        &stamp,
+    )?;
+    if let Some(copy) = &taken.copy {
+        // Only how the copy looks. Everything else is saved already.
+        let _ = orchevia_core::connected::copy_display(&state.db, &workflow.id, &copy.id);
+    }
+    state.connector.after_save(&state.db).await;
+    Ok(taken)
 }
 
 // -- Workflows ---------------------------------------------------------------
@@ -255,6 +287,16 @@ pub async fn save_workflow(
     save_change(state, workflow, expected_updated_at, copy_of, change).await
 }
 
+fn check_schema(workflow: &Workflow) -> Result<(), String> {
+    if workflow.schema_version > CURRENT_SCHEMA_VERSION {
+        return Err(format!(
+            "Unsupported schema version {}.",
+            workflow.schema_version
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) async fn save_change(
     state: State<'_, AppState>,
     workflow: Workflow,
@@ -262,12 +304,7 @@ pub(crate) async fn save_change(
     copy_of: Option<String>,
     change: Change,
 ) -> Result<StoredWorkflow, String> {
-    if workflow.schema_version > CURRENT_SCHEMA_VERSION {
-        return Err(format!(
-            "Unsupported schema version {}.",
-            workflow.schema_version
-        ));
-    }
+    check_schema(&workflow)?;
     if let Some(source) = copy_of {
         orchevia_core::connected::copy_display(&state.db, &source, &workflow.id)?;
     }
@@ -383,20 +420,6 @@ pub async fn run_workflow(
         inputs.unwrap_or_default(),
         options.unwrap_or_default(),
     )
-}
-
-/// Confirming a shared version takes a moment. An undo or another device may
-/// have saved something else since the person chose Run.
-fn chosen_version(
-    stored: orchevia_core::db::StoredWorkflow,
-    updated_at: Option<chrono::DateTime<chrono::Utc>>,
-) -> Result<Workflow, String> {
-    if updated_at.is_some_and(|chosen| chosen != stored.updated_at) {
-        return Err(
-            "This workflow changed just before the start. Check it, then run it again.".into(),
-        );
-    }
-    Ok(stored.definition)
 }
 
 pub(crate) fn start_saved(

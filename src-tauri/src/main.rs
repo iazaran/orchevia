@@ -151,7 +151,9 @@ fn main() {
         Ok(args::Invocation::Open) => open_app(),
         Ok(invocation) => std::process::exit(terminal::execute(invocation)),
         Err(problem) => {
-            eprintln!("{problem}\nSee orchevia --help.");
+            let json = given.iter().any(|arg| arg == "--json");
+            terminal::refuse(json, USAGE, &problem);
+            eprintln!("See orchevia --help.");
             std::process::exit(USAGE);
         }
     }
@@ -353,6 +355,7 @@ fn open_app() {
             commands::project_file_link,
             commands::preview_project_save,
             commands::save_project_file,
+            commands::take_project_file,
             commands::list_workflows,
             commands::get_workflow,
             commands::save_workflow,

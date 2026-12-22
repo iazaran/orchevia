@@ -148,5 +148,6 @@
   "link_project_file": "local",
   "project_file_link": "local",
   "preview_project_save": "local",
-  "save_project_file": "local"
+  "save_project_file": "local",
+  "take_project_file": "local"
 }

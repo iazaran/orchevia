@@ -520,6 +520,10 @@ impl Scheduler {
                             defer(&mut schedule, "an update is installing");
                             self.record_schedule(&before, &schedule, false);
                         }
+                        Err(e) if e == crate::engine::STARTS_BUSY => {
+                            defer(&mut schedule, "another run is starting");
+                            self.record_schedule(&before, &schedule, false);
+                        }
                         Err(e) if e.contains(crate::engine::WORKSPACE_BUSY) => {
                             // A run started by hand took the folder after the
                             // overlap check: wait for it, as an overlap does.

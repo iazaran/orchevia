@@ -71,6 +71,11 @@ impl Setup {
         link(&self.db, "wf-1", &self.folder, file, &content.stamp).expect("link");
         workflow
     }
+    /// Read the preview, then save.
+    fn save(&self, file: &str) -> Result<(), String> {
+        let shown = preview_save(&self.db, "wf-1", &self.folder, file)?;
+        save(&self.db, "wf-1", &self.folder, file, &shown.stamp)
+    }
     fn rename(&self, name: &str) {
         let mut workflow = self.db.get_workflow("wf-1").unwrap().unwrap().definition;
         workflow.name = name.into();
@@ -102,6 +107,8 @@ fn a_file_goes_through_every_state() {
     let file = setup.only();
     assert_eq!(file.state, FileState::Same);
     assert_eq!(file.workflow_id.as_deref(), Some("wf-1"));
+    // The list names the content that it compared.
+    assert_eq!(file.stamp, Some(hash(SIMPLE)));
 
     // Another layout is not a change, moving steps on the canvas neither.
     let compact = serde_json::from_str::<Value>(SIMPLE).unwrap().to_string();
@@ -121,7 +128,7 @@ fn a_file_goes_through_every_state() {
     assert_eq!(setup.only().state, FileState::Same);
     setup.rename("My notes");
     assert_eq!(setup.only().state, FileState::HereChanged);
-    save(&setup.db, "wf-1", &setup.folder, "notes.json").unwrap();
+    setup.save("notes.json").unwrap();
     assert_eq!(setup.only().state, FileState::Same);
 }
 
@@ -131,14 +138,14 @@ fn a_save_changes_only_what_changed() {
     setup.write("notes.json", SIMPLE);
     setup.import("notes.json");
     // The first save brings the file in the fixed layout, and no more.
-    save(&setup.db, "wf-1", &setup.folder, "notes.json").unwrap();
+    setup.save("notes.json").unwrap();
     let first = std::fs::read_to_string(setup.path("notes.json")).unwrap();
     assert!(first.contains("Their helper") && !first.contains("My helper"));
     assert!(first.contains(r#""repoDir": ".""#) && first.contains(r#""workingDir": "./docs""#));
     assert!(!first.contains(&setup.folder) && first.ends_with("}\n"));
     setup.rename("Team notes");
     assert_eq!(setup.only().state, FileState::HereChanged);
-    save(&setup.db, "wf-1", &setup.folder, "notes.json").unwrap();
+    setup.save("notes.json").unwrap();
     let second = std::fs::read_to_string(setup.path("notes.json")).unwrap();
     assert_eq!(second, first.replace("Weekly notes", "Team notes"));
     assert_eq!(setup.only().state, FileState::Same);
@@ -155,10 +162,10 @@ fn a_save_never_replaces_what_somebody_else_wrote() {
     setup.rename("Mine");
     let theirs = SIMPLE.replace("Weekly notes", "Theirs");
     setup.write("notes.json", &theirs);
-    let refused = save(&setup.db, "wf-1", &setup.folder, "notes.json");
+    let refused = setup.save("notes.json");
     assert_eq!(refused.unwrap_err(), CHANGED_IN_FOLDER);
     setup.write("other.json", &theirs);
-    let refused = save(&setup.db, "wf-1", &setup.folder, "other.json").unwrap_err();
+    let refused = setup.save("other.json").unwrap_err();
     assert!(refused.contains("already in this folder"), "{refused}");
     for file in ["notes.json", "other.json"] {
         assert_eq!(
@@ -168,7 +175,7 @@ fn a_save_never_replaces_what_somebody_else_wrote() {
         );
     }
     // A new name moves the link.
-    save(&setup.db, "wf-1", &setup.folder, "mine.json").unwrap();
+    setup.save("mine.json").unwrap();
     let link = linked(&setup.db, "wf-1").unwrap().unwrap();
     assert_eq!(
         (link.folder, link.file),
@@ -178,6 +185,98 @@ fn a_save_never_replaces_what_somebody_else_wrote() {
     let old = read(&setup.folder, "mine.json").unwrap().stamp;
     setup.write("mine.json", &theirs);
     assert!(super::link(&setup.db, "wf-1", &setup.folder, "mine.json", &old).is_err());
+}
+
+#[test]
+fn a_save_writes_only_what_the_preview_showed() {
+    let setup = setup();
+    setup.write("notes.json", SIMPLE);
+    setup.import("notes.json");
+    setup.rename("Mine");
+    let shown = preview_save(&setup.db, "wf-1", &setup.folder, "notes.json").unwrap();
+    // A connected browser saves something else before the click.
+    setup.rename("Changed elsewhere");
+    let refused = save(&setup.db, "wf-1", &setup.folder, "notes.json", &shown.stamp);
+    assert!(refused.unwrap_err().contains("Read the new preview"));
+    let text = || std::fs::read_to_string(setup.path("notes.json")).unwrap();
+    assert_eq!(text(), SIMPLE);
+    setup.save("notes.json").unwrap();
+    assert!(text().contains("Changed elsewhere"));
+}
+
+#[test]
+fn a_write_replaces_only_the_content_it_was_compared_with() {
+    let setup = setup();
+    let project = Path::new(&setup.folder);
+    let write = |before| write_file(project, "a.json", "mine", before);
+    let text = || std::fs::read_to_string(setup.path("a.json")).unwrap();
+    // Somebody creates or changes the file in the last moment.
+    setup.write("a.json", "theirs");
+    assert_eq!(write(None).unwrap_err(), FILE_CHANGED);
+    assert_eq!(write(Some("older")).unwrap_err(), FILE_CHANGED);
+    assert_eq!(text(), "theirs");
+    write(Some("theirs")).unwrap();
+    assert_eq!(text(), "mine");
+    std::fs::remove_file(setup.path("a.json")).unwrap();
+    assert_eq!(write(Some("mine")).unwrap_err(), FILE_CHANGED);
+    write(None).unwrap();
+    let left = std::fs::read_dir(setup.path("a.json").parent().unwrap()).unwrap();
+    assert_eq!((text().as_str(), left.count()), ("mine", 1));
+}
+
+#[test]
+fn the_newer_version_is_taken_completely_or_not_at_all() {
+    let setup = setup();
+    setup.write("notes.json", SIMPLE);
+    setup.import("notes.json");
+    setup.rename("Mine");
+    let mine = setup.db.get_workflow("wf-1").unwrap().unwrap();
+    setup.write("notes.json", &SIMPLE.replace("Weekly notes", "Theirs"));
+    let seen = read(&setup.folder, "notes.json").unwrap().stamp;
+    let named = |id: &str, name: &str| Workflow {
+        id: id.into(),
+        name: name.into(),
+        ..mine.definition.clone()
+    };
+    let (theirs, copy) = (named("wf-1", "Theirs"), named("wf-2", "Mine (copy)"));
+    let folder = setup.folder.as_str();
+    let take = |at, stamp: &str| {
+        super::take(
+            &setup.db,
+            &theirs,
+            at,
+            Some(&copy),
+            folder,
+            "notes.json",
+            stamp,
+        )
+    };
+    let names = || {
+        let mut names: Vec<_> = setup.db.list_workflows().unwrap();
+        names.sort_by(|a, b| a.id.cmp(&b.id));
+        names.into_iter().map(|w| w.name).collect::<Vec<_>>()
+    };
+
+    // The file changed again after the review.
+    setup.write("notes.json", &SIMPLE.replace("Weekly notes", "Other"));
+    assert_eq!(take(mine.updated_at, &seen).unwrap_err(), FILE_CHANGED);
+    assert_eq!(names(), ["Mine"]);
+    // The workflow changed: the copy that was saved first goes away again.
+    let seen = read(&setup.folder, "notes.json").unwrap().stamp;
+    let refused = take(mine.created_at - chrono::Duration::days(1), &seen);
+    assert!(refused.unwrap_err().contains("A newer workflow was saved"));
+    assert_eq!(names(), ["Mine"]);
+    assert_eq!(setup.only().state, FileState::BothChanged);
+
+    let taken = take(mine.updated_at, &seen).unwrap();
+    assert_eq!(taken.stored.name, "Theirs");
+    assert_eq!(taken.copy.unwrap().id, "wf-2");
+    assert_eq!(names(), ["Theirs", "Mine (copy)"]);
+    assert_eq!(setup.only().state, FileState::Same);
+    // The version here stays in the history, also right after another edit.
+    let kept = setup.db.list_workflow_versions("wf-1").unwrap();
+    let last = setup.db.get_workflow_version("wf-1", kept[0].id).unwrap();
+    assert_eq!(last.unwrap().definition.name, "Mine");
 }
 
 #[test]
@@ -204,7 +303,7 @@ fn a_first_save_creates_the_folder_and_warns_about_private_things() {
         .unwrap()
         .notes;
     assert_eq!(notes.len(), 2, "{notes:?}");
-    save(&setup.db, "wf-1", &setup.folder, "a.json").unwrap();
+    setup.save("a.json").unwrap();
     assert_eq!(setup.only().state, FileState::Same);
 }
 
@@ -220,7 +319,7 @@ fn nothing_outside_the_folder_is_read_or_written() {
     assert!(file.problem.unwrap().contains("not a regular file"));
     setup.write("notes.json", SIMPLE);
     setup.import("notes.json");
-    assert!(save(&setup.db, "wf-1", &setup.folder, "linked.json").is_err());
+    assert!(setup.save("linked.json").is_err());
     for name in [
         "../x.json",
         "/tmp/x.json",
@@ -232,17 +331,15 @@ fn nothing_outside_the_folder_is_read_or_written() {
         "",
     ] {
         assert!(read(&setup.folder, name).is_err(), "{name}");
-        assert!(
-            save(&setup.db, "wf-1", &setup.folder, name).is_err(),
-            "{name}"
-        );
+        assert!(setup.save(name).is_err(), "{name}");
     }
     // The folder itself may not lead away either.
     let other = tempfile::tempdir().unwrap();
     symlink(outside.path(), other.path().join(".orchevia")).unwrap();
     let other = other.path().to_str().unwrap();
     assert!(list(&setup.db, other).is_err());
-    assert!(save(&setup.db, "wf-1", other, "a.json").is_err());
+    assert!(preview_save(&setup.db, "wf-1", other, "a.json").is_err());
+    assert!(save(&setup.db, "wf-1", other, "a.json", "").is_err());
     assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1);
     assert!(list(&setup.db, "relative").is_err());
 }

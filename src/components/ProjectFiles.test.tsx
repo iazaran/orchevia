@@ -173,6 +173,73 @@ it('saves to the folder, and asks when the file changed there too', async () => 
   expect(workflows.find((w) => w.id === activeWorkflowId)?.name).toBe('My notes (copy)');
 });
 
+it('never links or takes a file that changed after the person saw it', async () => {
+  const { definition, id } = await linked();
+  backend.projectFiles.forget(id);
+  const open = async (): Promise<void> => {
+    await choose(/Open from a project folder/);
+    await screen.findByLabelText('Project folder');
+    await user.click(screen.getByRole('button', { name: 'Show workflows' }));
+  };
+  await open();
+  const row = await screen.findByRole('button', { name: 'Open Weekly notes' });
+  backend.projectFiles.write(FOLDER, 'notes.json', file('Other'));
+  await user.click(row);
+  // The list shows the file as it is now, and nothing was linked.
+  expect(await screen.findByText(/changed while you looked at it/)).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Review Other' })).toBeEnabled();
+  expect(await backend.projectFileLink(id)).toBeNull();
+
+  const seen = file('Weekly notes');
+  backend.projectFiles.write(FOLDER, 'notes.json', seen);
+  await backend.linkProjectFile(id, FOLDER, 'notes.json', seen);
+  backend.projectFiles.write(FOLDER, 'notes.json', file('Team notes'));
+  await user.click(screen.getByRole('button', { name: 'Show workflows' }));
+  await user.click(await screen.findByRole('button', { name: 'Review Team notes' }));
+  const take = await screen.findByRole('button', { name: 'Use newer version' });
+  backend.projectFiles.write(FOLDER, 'notes.json', file('Even newer'));
+  await user.click(take);
+  expect(await screen.findByText(/changed while you looked at it/)).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Review Even newer' })).toBeEnabled();
+  expect((await backend.getWorkflow(id))?.definition).toEqual(definition);
+});
+
+it('shows the new preview when the workflow changed before the save', async () => {
+  const stored = await linked();
+  await backend.saveWorkflow({ ...stored.definition, name: 'My notes' });
+  await useAppStore.getState().refreshWorkflows();
+  await choose(/Save to project folder/);
+  const saveFile = await screen.findByRole('button', { name: 'Save file' });
+  await waitFor(() => expect(saveFile).toBeEnabled());
+  await backend.saveWorkflow({ ...stored.definition, name: 'Changed elsewhere' });
+  await user.click(saveFile);
+  expect(await screen.findByText(/Read the new preview/)).toBeVisible();
+  await waitFor(() =>
+    expect(document.querySelector('.transfer-output')?.textContent).toContain(
+      'Changed elsewhere',
+    ),
+  );
+  expect(screen.getByText(/Read the new preview/)).toBeVisible();
+  const { stamp } = await backend.readProjectFile(FOLDER, 'notes.json');
+  expect(stamp).toBe(file('Weekly notes'));
+
+  // The same for a file that changes twice.
+  await waitFor(() => expect(saveFile).toBeEnabled());
+  backend.projectFiles.write(FOLDER, 'notes.json', file('Theirs'));
+  await user.click(saveFile);
+  const copy = await screen.findByRole('button', { name: 'Keep mine as a copy' });
+  await waitFor(() => expect(copy).toBeEnabled());
+  backend.projectFiles.write(FOLDER, 'notes.json', file('Theirs again'));
+  await user.click(copy);
+  expect(await screen.findByText(/changed while you looked at it/)).toBeVisible();
+  await waitFor(() =>
+    expect(document.querySelector('.transfer-output')?.textContent).toContain(
+      'Theirs again',
+    ),
+  );
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Changed elsewhere');
+});
+
 it('gives a paired browser no project files', async () => {
   vi.spyOn(backendModule, 'pairedBrowser').mockReturnValue({
     device: 'Studio',

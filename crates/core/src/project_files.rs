@@ -10,16 +10,18 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
-use rusqlite::{params, OptionalExtension};
+use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::agents::AgentProfile;
-use crate::db::{DbResult, SqliteDb};
+use crate::db::{DbResult, SqliteDb, StoredWorkflow};
 use crate::trust::RiskCategory;
 use crate::workflow::{NodeKind, Workflow};
 use crate::workflow_document::{export_document, import_document, DeveloperWorkflow};
+use crate::workflow_history::{Change, VersionReason};
 
 const FOLDERS: [&str; 2] = [".orchevia", "workflows"];
 /// The same limit as for a file that is imported by hand.
@@ -58,6 +60,10 @@ pub struct ProjectFile {
     /// The workflow here that belongs to the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workflow_id: Option<String>,
+    /// Names the content that was compared. Without it, the file cannot be
+    /// opened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
     /// Why the file cannot be opened.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
@@ -95,8 +101,18 @@ pub struct ProjectLink {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSave {
     pub text: String,
+    /// Names exactly this text, for [`save`].
+    pub stamp: String,
     /// What the person should know before the file is shared.
     pub notes: Vec<String>,
+}
+
+/// What [`take`] saved.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTaken {
+    pub stored: StoredWorkflow,
+    pub copy: Option<StoredWorkflow>,
 }
 
 /// What reading a workflow needs to know about this computer.
@@ -237,26 +253,49 @@ fn read_file(project: &Path, file: &str) -> Result<Option<String>, String> {
     }
 }
 
-fn write_file(project: &Path, file: &str, text: &str) -> Result<(), String> {
+/// The content of `file` when it is still the one with this stamp.
+fn read_seen(project: &Path, file: &str, stamp: &str) -> Result<String, String> {
+    read_file(project, file)?
+        .filter(|text| hash(text) == stamp)
+        .ok_or_else(|| FILE_CHANGED.into())
+}
+
+/// Replace `before`, the content that the caller compared with; `None` for a
+/// file that is not there yet. Whatever somebody else wrote since then stays.
+fn write_file(project: &Path, file: &str, text: &str, before: Option<&str>) -> Result<(), String> {
     check_name(file)?;
     std::fs::create_dir_all(project.join(FOLDERS[0]).join(FOLDERS[1]))
         .map_err(|e| format!("Could not create .orchevia/workflows: {e}"))?;
     // Looked at again after creating: `create_dir_all` follows links.
     let folder = files_folder(project)?.ok_or("Could not create .orchevia/workflows.")?;
-    let unfinished = folder.join(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
-    let written = std::fs::OpenOptions::new()
+    let target = folder.join(file);
+    let failed = |e: std::io::Error| format!("Could not write {file}: {e}");
+    // A new file is created in place, which fails when there is one by now.
+    let path = match before {
+        Some(_) => folder.join(format!(".{}.tmp", uuid::Uuid::new_v4().simple())),
+        None => target.clone(),
+    };
+    let mut out = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&unfinished)
-        .and_then(|mut out| {
-            out.write_all(text.as_bytes())?;
-            out.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&unfinished, folder.join(file)));
-    written.map_err(|e| {
-        let _ = std::fs::remove_file(&unfinished);
-        format!("Could not write {file}: {e}")
-    })
+        .open(&path)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => FILE_CHANGED.into(),
+            _ => failed(e),
+        })?;
+    let written = out
+        .write_all(text.as_bytes())
+        .and_then(|()| out.sync_all())
+        .map_err(failed)
+        .and_then(|()| match before {
+            None => Ok(()),
+            Some(_) if read_text(&target)?.as_deref() != before => Err(FILE_CHANGED.into()),
+            Some(_) => std::fs::rename(&path, &target).map_err(failed),
+        });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&path);
+    }
+    written
 }
 
 // -- Content -----------------------------------------------------------------
@@ -495,6 +534,7 @@ pub fn list(db: &SqliteDb, folder: &str) -> Result<ProjectFolder, String> {
                     steps: 0,
                     risks: Vec::new(),
                     workflow_id: None,
+                    stamp: None,
                     problem: Some(problem),
                 });
                 continue;
@@ -550,6 +590,7 @@ pub fn list(db: &SqliteDb, folder: &str) -> Result<ProjectFolder, String> {
             risks: risks(&workflow, &helpers),
             name: workflow.name,
             workflow_id,
+            stamp: Some(hash(&text)),
             problem: None,
         });
     }
@@ -576,8 +617,8 @@ pub fn read(folder: &str, file: &str) -> Result<ProjectFileContent, String> {
     })
 }
 
-/// Remember that a workflow was just imported from a file. The person reviewed
-/// the file, so `orchevia run --file` may run this content too.
+/// Remember that a workflow belongs to a file. The person saw the content with
+/// this stamp, so `orchevia run --file` may run it too.
 pub fn link(
     db: &SqliteDb,
     workflow_id: &str,
@@ -586,27 +627,71 @@ pub fn link(
     stamp: &str,
 ) -> Result<(), String> {
     let project = project(folder)?;
-    let text = read_file(&project, file)?
-        .filter(|text| hash(text) == stamp)
-        .ok_or("The file changed while you looked at it. Open the folder again.")?;
-    remember(db, workflow_id, &project, file, &text)
+    let text = read_seen(&project, file, stamp)?;
+    let workflow = known_workflow(db, workflow_id)?;
+    remember(db, &project, file, &text, &workflow)
+}
+
+/// Give a workflow the version in its project folder: `workflow` is the content
+/// with this stamp, and replaces the version from `expected`. `copy` keeps the
+/// version here as a separate workflow. All of it happens, or nothing.
+pub fn take(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    expected: DateTime<Utc>,
+    copy: Option<&Workflow>,
+    folder: &str,
+    file: &str,
+    stamp: &str,
+) -> Result<ProjectTaken, String> {
+    let project = project(folder)?;
+    let text = read_seen(&project, file, stamp)?;
+    let link = Link::new(&project, file, &text, workflow)?;
+    let save = || -> DbResult<ProjectTaken> {
+        let now = Utc::now();
+        let mut conn = db.connection()?;
+        let tx = conn.transaction()?;
+        let copy = copy
+            .map(|copy| SqliteDb::save_workflow_in(&tx, copy, None, Change::default(), now))
+            .transpose()?;
+        // Always keeps the version that is replaced here.
+        let change = Change {
+            reason: VersionReason::Json,
+            remote: false,
+        };
+        let stored = SqliteDb::save_workflow_in(&tx, workflow, Some(expected), change, now)?;
+        set_link(&tx, &workflow.id, &link)?;
+        approve(&tx, &path_of(&project, file), &text)?;
+        tx.commit()?;
+        Ok(ProjectTaken { stored, copy })
+    };
+    save().map_err(|e| e.to_string())
+}
+
+fn known_workflow(db: &SqliteDb, id: &str) -> Result<Workflow, String> {
+    Ok(db
+        .get_workflow(id)
+        .map_err(|e| e.to_string())?
+        .ok_or("This workflow is no longer in Orchevia.")?
+        .definition)
 }
 
 fn remember(
     db: &SqliteDb,
-    workflow_id: &str,
     project: &Path,
     file: &str,
     text: &str,
+    workflow: &Workflow,
 ) -> Result<(), String> {
-    let stored = db
-        .get_workflow(workflow_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("This workflow is no longer in Orchevia.")?;
-    let link = Link::new(project, file, text, &stored.definition)?;
-    db.set_file_link(workflow_id, &link)
-        .and_then(|()| approve(db, &path_of(project, file), text))
-        .map_err(|e| e.to_string())
+    let link = Link::new(project, file, text, workflow)?;
+    let save = || -> DbResult<()> {
+        let mut conn = db.connection()?;
+        let tx = conn.transaction()?;
+        set_link(&tx, &workflow.id, &link)?;
+        approve(&tx, &path_of(project, file), text)?;
+        Ok(tx.commit()?)
+    };
+    save().map_err(|e| e.to_string())
 }
 
 fn path_of(project: &Path, file: &str) -> PathBuf {
@@ -624,6 +709,9 @@ pub fn linked(db: &SqliteDb, workflow_id: &str) -> Result<Option<ProjectLink>, S
 
 struct Prepared {
     project: PathBuf,
+    workflow: Workflow,
+    /// What is in the file now.
+    there: Option<String>,
     text: String,
     notes: Vec<String>,
 }
@@ -637,16 +725,13 @@ fn prepare_save(
 ) -> Result<Prepared, String> {
     let project = project(folder)?;
     let there = read_file(&project, file)?;
-    let stored = db
-        .get_workflow(workflow_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("This workflow is no longer in Orchevia.")?;
+    let workflow = known_workflow(db, workflow_id)?;
     let link = db
         .link_of(workflow_id)
         .map_err(|e| e.to_string())?
         .filter(|link| Path::new(&link.folder) == project && link.file == file);
     let helpers = Helpers::of(db).map_err(|e| e.to_string())?;
-    let text = encode(&stored.definition, &project, &helpers, link.as_ref())?;
+    let text = encode(&workflow, &project, &helpers, link.as_ref())?;
     if let Some(there) = &there {
         let known = match &link {
             Some(link) => same_file(there, &link.base_file),
@@ -677,8 +762,8 @@ fn prepare_save(
         notes
             .push("The file names folders of this computer. Other people do not have them.".into());
     }
-    if there.is_some_and(|there| {
-        serde_json::from_str::<Value>(&there).is_ok_and(|file| file.get("schemaVersion").is_some())
+    if there.as_ref().is_some_and(|there| {
+        serde_json::from_str::<Value>(there).is_ok_and(|file| file.get("schemaVersion").is_some())
     }) {
         notes.push(
             "The file becomes Orchevia Simple JSON, so its first difference in Git is large."
@@ -687,6 +772,8 @@ fn prepare_save(
     }
     Ok(Prepared {
         project,
+        workflow,
+        there,
         text,
         notes,
     })
@@ -695,6 +782,9 @@ fn prepare_save(
 /// Same text as in `src/lib/project-files.ts`, so the app can offer a way out.
 pub const CHANGED_IN_FOLDER: &str =
     "This workflow also changed in the project folder. Choose Use newer version or Keep mine as a copy.";
+
+/// Same text as in `src/lib/project-files.ts`, so the app can look again.
+pub const FILE_CHANGED: &str = "The file changed while you looked at it. Look at it again.";
 
 /// What [`save`] would write.
 pub fn preview_save(
@@ -705,19 +795,39 @@ pub fn preview_save(
 ) -> Result<ProjectSave, String> {
     let prepared = prepare_save(db, workflow_id, folder, file)?;
     Ok(ProjectSave {
+        stamp: hash(&prepared.text),
         text: prepared.text,
         notes: prepared.notes,
     })
 }
 
-/// Write a workflow to its project folder. A file that changed there since
-/// this workflow was last the same is never replaced.
-pub fn save(db: &SqliteDb, workflow_id: &str, folder: &str, file: &str) -> Result<(), String> {
-    let Prepared { project, text, .. } = prepare_save(db, workflow_id, folder, file)?;
-    if read_file(&project, file)?.as_deref() != Some(text.as_str()) {
-        write_file(&project, file, &text)?;
+/// Write a workflow to its project folder, as the preview with this stamp
+/// showed it. A file that changed there since this workflow was last the same is
+/// never replaced.
+pub fn save(
+    db: &SqliteDb,
+    workflow_id: &str,
+    folder: &str,
+    file: &str,
+    stamp: &str,
+) -> Result<(), String> {
+    let Prepared {
+        project,
+        workflow,
+        there,
+        text,
+        ..
+    } = prepare_save(db, workflow_id, folder, file)?;
+    if hash(&text) != stamp {
+        return Err(
+            "This workflow changed while you looked at it. Read the new preview, then save again."
+                .into(),
+        );
     }
-    remember(db, workflow_id, &project, file, &text)
+    if there.as_ref() != Some(&text) {
+        write_file(&project, file, &text, there.as_deref())?;
+    }
+    remember(db, &project, file, &text, &workflow)
 }
 
 // -- Trust and runs of a file ------------------------------------------------
@@ -733,6 +843,12 @@ pub struct FileRun {
 
 /// Read and check a file as the command line names it.
 pub fn open_to_run(path: &Path) -> Result<(PathBuf, String), String> {
+    if std::fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) {
+        return Err(format!(
+            "{} is a link. Give the path of the file itself.",
+            path.display()
+        ));
+    }
     let real = std::fs::canonicalize(path)
         .map_err(|e| format!("Could not open {}: {e}", path.display()))?;
     let text = read_text(&real)?.ok_or("The file is gone.")?;
@@ -754,6 +870,11 @@ impl FileRun {
         })
     }
 
+    /// Names exactly this content, short enough to read and to type.
+    pub fn code(&self) -> String {
+        hash(&self.text)[..16].to_string()
+    }
+
     pub fn is_approved(&self, db: &SqliteDb) -> DbResult<bool> {
         let found: Option<i64> = db
             .connection()?
@@ -767,13 +888,13 @@ impl FileRun {
     }
 
     pub fn approve(&self, db: &SqliteDb) -> DbResult<()> {
-        approve(db, &self.path, &self.text)
+        approve(&*db.connection()?, &self.path, &self.text)
     }
 
     /// Make the workflow known, so that runs can refer to it. It is not one of
     /// the person's workflows and does not show in their lists.
     pub fn register(&self, db: &SqliteDb) -> DbResult<()> {
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = Utc::now().to_rfc3339();
         db.connection()?.execute(
             "INSERT INTO workflows (id, name, definition, created_at, updated_at, file_path)
              VALUES (?1, ?2, ?3, ?4, ?4, ?5)
@@ -808,10 +929,31 @@ fn approval_key(path: &Path, text: &str) -> String {
     hash(&format!("{}\n{text}", path.display()))
 }
 
-fn approve(db: &SqliteDb, path: &Path, text: &str) -> DbResult<()> {
-    db.connection()?.execute(
+fn approve(conn: &Connection, path: &Path, text: &str) -> DbResult<()> {
+    conn.execute(
         "INSERT OR IGNORE INTO approved_files (key, approved_at) VALUES (?1, ?2)",
-        params![approval_key(path, text), chrono::Utc::now().to_rfc3339()],
+        params![approval_key(path, text), Utc::now().to_rfc3339()],
+    )?;
+    Ok(())
+}
+
+/// A file belongs to one workflow: the last one that was imported from it or
+/// saved to it.
+fn set_link(tx: &Connection, workflow_id: &str, link: &Link) -> DbResult<()> {
+    tx.execute(
+        "DELETE FROM workflow_files WHERE workflow_id = ?1 OR (folder = ?2 AND file = ?3)",
+        params![workflow_id, link.folder, link.file],
+    )?;
+    tx.execute(
+        "INSERT INTO workflow_files (workflow_id, folder, file, base_file, base_workflow)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            workflow_id,
+            link.folder,
+            link.file,
+            link.base_file,
+            link.base_workflow
+        ],
     )?;
     Ok(())
 }
@@ -858,28 +1000,11 @@ impl SqliteDb {
             .optional()?)
     }
 
-    /// A file belongs to one workflow: the last one that was imported from it
-    /// or saved to it.
     fn set_file_link(&self, workflow_id: &str, link: &Link) -> DbResult<()> {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
-        tx.execute(
-            "DELETE FROM workflow_files WHERE workflow_id = ?1 OR (folder = ?2 AND file = ?3)",
-            params![workflow_id, link.folder, link.file],
-        )?;
-        tx.execute(
-            "INSERT INTO workflow_files (workflow_id, folder, file, base_file, base_workflow)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                workflow_id,
-                link.folder,
-                link.file,
-                link.base_file,
-                link.base_workflow
-            ],
-        )?;
-        tx.commit()?;
-        Ok(())
+        set_link(&tx, workflow_id, link)?;
+        Ok(tx.commit()?)
     }
 
     /// The file that a run's workflow came from, for a workflow that is not in

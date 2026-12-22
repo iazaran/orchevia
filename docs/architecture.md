@@ -202,20 +202,25 @@ database, and every run has exactly one owner (`ownership.rs`):
   statement that makes a run `running` also sets it. Continuing a paused run makes
   it the work of the process that continues it.
 - A run is marked failed only when the lock of its owner is free. When that cannot
-  be told, the run counts as alive. Taking over a run is one conditional `UPDATE`,
-  so two processes cannot both do it.
+  be told, also because this process could not get a lock itself, the run counts as
+  alive. Closing a run is one transaction that starts with a conditional `UPDATE`, so
+  two processes cannot both do it and the next check repeats one that failed.
 - Runs without an owner come from versions before 1.2.0. Only the start of the app
-  closes them, as before.
+  closes them, as before: an older app may still be open while a command works.
 - The app also holds `app.lock`. A command that finds it held never runs an engine:
   it writes a row in `run_requests` (`run_requests.rs`), and the app takes it within
   a second (`src-tauri/src/terminal.rs`). A request expires after ten seconds, and
   taking and withdrawing it are atomic, so it cannot start twice or later by
-  surprise. It carries a version number, so an app that cannot read it refuses it.
+  surprise. It carries a version number, so an app that cannot read it refuses it, and
+  the `updatedAt` of a saved workflow, so that only the version the command saw runs.
+  Requests and trusted files never come in with a restored backup.
 - To cancel a run of another process, set `runs.cancel_requested`. Its owner looks
   for that and cancels the run as usual.
 - `turn.lock` is held for a moment while a process opens the database, which may
   change its tables, and while it starts a run, which checks that no other run
-  works in the same folder.
+  works in the same folder. A start that does not get its turn is refused.
+- `memory-<id>.lock` is held while a process summarizes that memory, so that two runs
+  that end together do not pay for the same summary twice.
 - The app replaces the database for a restore only when no command is alive.
   Commands refuse to start while a restore waits.
 
@@ -230,10 +235,14 @@ export of Simple JSON.
 - `workflow_files` links a workflow to one file. It keeps the text of the file and the
   workflow from when both were last the same, so either side can be compared with it.
   Layout, key order and canvas positions are not changes.
-- A review shows one text of the file, and its hash (`stamp`) comes with it. Linking is
-  refused when the file changed since.
+- The list, a review and the preview of a save each come with the hash (`stamp`) of the
+  text they show. Linking, taking the newer version and saving send it back, and are
+  refused when that text changed since.
+- `take_project_file` replaces the workflow, saves the copy, links the file and trusts it
+  in one transaction.
 - A save refuses to replace text that nobody here has seen. It writes a temporary file
-  in the same folder and renames it.
+  in the same folder, reads the old file once more and renames. A new file is created
+  only when there is none by then.
 - `approved_files` holds a hash of the real path and the text of each trusted file.
   `RunTarget::workflow` checks it in the process that runs the file.
 - `orchevia run --file` needs a row in `workflows` for its runs. That row has

@@ -20,8 +20,9 @@ Options for run:
   --no-wait                         Only start it. Orchevia has to be open
   --timeout <minutes>               Cancel the run when it takes longer
   --json                            Print the result as JSON (also for list and status)
-  --trust                           With --file: you read this version of the file
-                                    and trust it
+  --trust=<code>                    With --file: trust the version with this code, which
+                                    Orchevia shows together with what the file does
+  --trust                           With --file: trust whatever is in the file now
 
 Other options:
   -h, --help                        Show this help
@@ -34,7 +35,8 @@ Exit codes of run:
   3    The run waits for you: open Orchevia, then Runs
   4    The run could not start
   124  The time from --timeout is over; the run was cancelled
-  130  You stopped watching; Orchevia continues the run
+  130  You pressed Ctrl+C. The open app continues its run; without the app
+       the run was cancelled
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,13 +66,34 @@ pub enum Source {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunArgs {
     pub source: Source,
-    /// The person has read the file.
-    pub trust: bool,
+    pub trust: Trust,
     /// In the order given; each name once.
     pub inputs: Vec<(String, String)>,
     pub wait: bool,
     pub timeout: Option<Duration>,
     pub json: bool,
+}
+
+/// Which content of a file may run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trust {
+    /// Only what the person trusted before.
+    No,
+    /// Whatever is in the file now.
+    Current,
+    /// The version with this code (see `FileRun::code`).
+    Code(String),
+}
+
+impl Invocation {
+    /// Whether a script reads the answer.
+    pub fn json(&self) -> bool {
+        match self {
+            Self::List { json } | Self::Status { json, .. } => *json,
+            Self::Run(args) => args.json,
+            Self::Open | Self::Help | Self::Version => false,
+        }
+    }
 }
 
 /// How many arguments a desktop passes on its own at the start of `args`.
@@ -92,6 +115,18 @@ fn from_the_desktop(args: &[String]) -> usize {
         true => 2.min(args.len()),
         false => 0,
     }
+}
+
+/// A file or an address that a desktop hands over. It opens the app, as before
+/// 1.2.0, and never runs anything.
+fn is_path_or_address(word: &str) -> bool {
+    std::path::Path::new(word).is_absolute()
+        || word.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+        })
 }
 
 /// Options and plain words, in any order.
@@ -133,6 +168,9 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let Some((command, rest)) = args.split_first() else {
         return Ok(Invocation::Open);
     };
+    if is_path_or_address(command) {
+        return Ok(Invocation::Open);
+    }
     if rest.iter().any(|arg| arg == "--help" || arg == "-h") {
         return Ok(Invocation::Help);
     }
@@ -183,7 +221,7 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
     let mut inputs: Vec<(String, String)> = Vec::new();
     let mut wait: Option<bool> = None;
     let mut file: Option<String> = None;
-    let mut trust = false;
+    let mut trust = Trust::No;
     let mut timeout = None;
     let mut json = false;
     while let Some(word) = words.next() {
@@ -214,6 +252,13 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
                     .ok_or("--timeout takes minutes, at most 10080 (a week).")?;
                 timeout = Some(Duration::from_secs_f64(minutes * 60.0));
             }
+            "--trust" => {
+                trust = match words.attached.map(str::trim) {
+                    None => Trust::Current,
+                    Some("") => return Err("--trust= needs the code of the file.".into()),
+                    Some(code) => Trust::Code(code.to_string()),
+                }
+            }
             _ if words.attached.is_some() => return Err(format!("{word} takes no value.")),
             "--wait" | "--no-wait" => {
                 if wait.replace(word == "--wait") == Some(word != "--wait") {
@@ -221,7 +266,6 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
                 }
             }
             "--json" => json = true,
-            "--trust" => trust = true,
             other if other.starts_with('-') => return Err(format!("Unknown option {other}.")),
             other if workflow.is_none() => workflow = Some(other.to_string()),
             _ => return Err("Put a workflow name with spaces in quotes.".into()),
@@ -231,7 +275,7 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
     if !wait && timeout.is_some() {
         return Err("--timeout needs --wait.".into());
     }
-    if trust && file.is_none() {
+    if trust != Trust::No && file.is_none() {
         return Err("--trust needs --file.".into());
     }
     let source = match (workflow, file) {
@@ -276,6 +320,10 @@ mod tests {
             vec!["-AppleLanguages", "(nl)", "--background"],
             vec!["--sm-client-id", "10c0"],
             vec!["--sm-client-id=10c0"],
+            vec!["/home/me/notes.json"],
+            vec!["file:///home/me/notes.json", "run", "w"],
+            vec!["orchevia://open", "--help"],
+            vec!["--background", "/home/me"],
         ] {
             assert_eq!(read(&line), Ok(Invocation::Open), "{line:?}");
         }
@@ -293,6 +341,8 @@ mod tests {
             (vec!["status"], "Give a run id."),
             (vec!["status", "a", "b"], "There is one word too many: 'b'."),
             (vec![""], "Unknown command ''."),
+            (vec!["notes.json"], "Unknown command 'notes.json'."),
+            (vec!["://x"], "Unknown command '://x'."),
         ] {
             assert_eq!(read(&line), Err(message.into()), "{line:?}");
         }
@@ -327,7 +377,7 @@ mod tests {
             ]),
             Ok(RunArgs {
                 source: Source::Saved("Weekly notes".into()),
-                trust: false,
+                trust: Trust::No,
                 inputs: vec![("topic".into(), "a=b".into()), ("empty".into(), "".into())],
                 wait: true,
                 timeout: Some(Duration::from_secs(90)),
@@ -338,7 +388,11 @@ mod tests {
         let file = run(&["--file", "a b.json", "--trust"]).unwrap();
         assert_eq!(
             (file.source, file.trust),
-            (Source::File("a b.json".into()), true)
+            (Source::File("a b.json".into()), Trust::Current)
+        );
+        assert_eq!(
+            run(&["--trust=1f2e", "--file=a.json"]).unwrap().trust,
+            Trust::Code("1f2e".into())
         );
         // A value may look like an option.
         assert_eq!(
@@ -359,6 +413,7 @@ mod tests {
             (vec!["w", "--wait", "--no-wait"], "not both"),
             (vec!["w", "--no-wait", "--timeout", "5"], "needs --wait"),
             (vec!["w", "--trust"], "needs --file"),
+            (vec!["--file", "a.json", "--trust="], "needs the code"),
             (vec!["w", "--file", "a.json"], "not both"),
             (vec!["--file"], "--file needs a value"),
             (vec!["w", "--timeout", "0"], "minutes"),
