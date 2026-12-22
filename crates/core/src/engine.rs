@@ -528,6 +528,30 @@ fn correction_round_of(row: &StoredNodeResult) -> Option<crate::feedback::Correc
     })
 }
 
+/// The results a recovery with these choices starts from: a step that runs
+/// again or is left out counts as failed after every recorded result, so no
+/// correction marker supersedes it.
+fn with_choices(
+    rows: &[StoredNodeResult],
+    choices: &HashMap<String, RecoveryChoice>,
+) -> Vec<StoredNodeResult> {
+    let mut changed = run_controls::current_results(rows);
+    let Some(last) = rows.last() else {
+        return changed;
+    };
+    for (id, choice) in choices {
+        if *choice != RecoveryChoice::Reuse {
+            changed.push(StoredNodeResult {
+                node_id: id.clone(),
+                status: "failed".into(),
+                id: i64::MAX,
+                ..last.clone()
+            });
+        }
+    }
+    changed
+}
+
 /// What a feedback round decided for the scheduler.
 enum FeedbackStep {
     Continue,
@@ -550,16 +574,21 @@ impl Engine {
         }
         if run.execution.nested.is_some() {
             return Err(EngineError::Validation(
-                "A step of another run started this one. Recover that run: it keeps the items that succeeded.".into(),
+                "A step of another run started this one. Recover that run: it keeps the items that succeeded and continues the one that failed.".into(),
             ));
         }
+        self.recovery_plan_of(&run)
+    }
+
+    fn recovery_plan_of(&self, run: &crate::db::StoredRun) -> Result<RecoveryPlan, EngineError> {
+        let run_id = &run.id;
         let workflow = self.db.get_run_snapshot(run_id)?.ok_or_else(|| {
             EngineError::Validation(
                 "Original run snapshot is unavailable; this legacy run cannot be recovered.".into(),
             )
         })?;
         Ok(run_controls::recovery_plan(
-            &run,
+            run,
             &workflow,
             &self.db.list_node_results(run_id)?,
         ))
@@ -572,6 +601,73 @@ impl Engine {
         choices: &HashMap<String, RecoveryChoice>,
         fingerprint: &str,
         request_id: &str,
+    ) -> Result<String, EngineError> {
+        let plan = self.preview_recovery(source_id)?;
+        if plan.fingerprint != fingerprint {
+            return Err(EngineError::Validation(
+                "Recovery plan changed or a step decision is missing.".into(),
+            ));
+        }
+        self.recover(source_id, new_id, choices, &plan, request_id, None)
+    }
+
+    /// Continue a failed run that a step started, in a new run for the same
+    /// item: the steps that succeeded keep their results, all others run.
+    pub(crate) fn continue_nested(
+        &self,
+        source_id: &str,
+        new_id: &str,
+        from: (crate::nested::Origin, run_controls::ResolvedLimits),
+    ) -> Result<(), EngineError> {
+        let source = self
+            .db
+            .get_run(source_id)?
+            .ok_or_else(|| EngineError::UnknownRun(source_id.into()))?;
+        let plan = self.recovery_plan_of(&source)?;
+        let mut choices: HashMap<String, RecoveryChoice> = plan
+            .nodes
+            .iter()
+            .map(|node| {
+                let reuse = node.choices.contains(&RecoveryChoice::Reuse);
+                let choice = if reuse {
+                    RecoveryChoice::Reuse
+                } else {
+                    RecoveryChoice::Replay
+                };
+                (node.node_id.clone(), choice)
+            })
+            .collect();
+        // A step that uses the work of one that runs again runs again too.
+        let workflow = self.db.get_run_snapshot(source_id)?;
+        let rows = self.db.list_node_results(source_id)?;
+        while let Some(workflow) = &workflow {
+            let expanded =
+                run_controls::recovery_plan(&source, workflow, &with_choices(&rows, &choices));
+            let stale: Vec<String> = expanded
+                .nodes
+                .into_iter()
+                .filter(|n| n.affected && choices.get(&n.node_id) == Some(&RecoveryChoice::Reuse))
+                .map(|n| n.node_id)
+                .collect();
+            if stale.is_empty() {
+                break;
+            }
+            for id in stale {
+                choices.insert(id, RecoveryChoice::Replay);
+            }
+        }
+        self.recover(source_id, new_id, &choices, &plan, new_id, Some(from))?;
+        Ok(())
+    }
+
+    fn recover(
+        &self,
+        source_id: &str,
+        new_id: &str,
+        choices: &HashMap<String, RecoveryChoice>,
+        plan: &RecoveryPlan,
+        request_id: &str,
+        from: Option<(crate::nested::Origin, run_controls::ResolvedLimits)>,
     ) -> Result<String, EngineError> {
         if request_id.trim().is_empty() || request_id.len() > 200 {
             return Err(EngineError::Validation(
@@ -588,8 +684,7 @@ impl Engine {
             )
         })?;
         let rows = self.db.list_node_results(source_id)?;
-        let plan = self.preview_recovery(source_id)?;
-        if plan.fingerprint != fingerprint || choices.len() != plan.nodes.len() {
+        if choices.len() != plan.nodes.len() {
             return Err(EngineError::Validation(
                 "Recovery plan changed or a step decision is missing.".into(),
             ));
@@ -607,20 +702,12 @@ impl Engine {
         }
         // Replay/skip choices invalidate dependent reuse, even upstream of the
         // original failure. Results a correction superseded no longer count.
-        let mut changed_rows = run_controls::current_results(&rows);
-        for (id, choice) in choices {
-            if *choice != RecoveryChoice::Reuse {
-                let mut row = rows.last().cloned().ok_or_else(|| {
-                    EngineError::Validation("Run has no recorded history.".into())
-                })?;
-                row.node_id = id.clone();
-                row.status = "failed".into();
-                // After every recorded result, so no correction marker
-                // supersedes it.
-                row.id = i64::MAX;
-                changed_rows.push(row);
-            }
+        if rows.is_empty() {
+            return Err(EngineError::Validation(
+                "Run has no recorded history.".into(),
+            ));
         }
+        let changed_rows = with_choices(&rows, choices);
         let expanded = run_controls::recovery_plan(&source, &workflow, &changed_rows);
         for node in &expanded.nodes {
             if node.affected && choices.get(&node.node_id) == Some(&RecoveryChoice::Reuse) {
@@ -660,6 +747,11 @@ impl Engine {
                 .clone()
                 .or_else(|| run_workspace(&self.db, &workflow))
         };
+        let (nested, resolved_limits) = match from {
+            Some((origin, limits)) => (Some(origin), limits),
+            None => (None, source.execution.resolved_limits.clone()),
+        };
+        let above = self.worktree_above(nested.as_ref())?;
         let mut execution = RunExecution {
             workspace,
             worktree: None,
@@ -672,11 +764,11 @@ impl Engine {
             spend_pause: None,
             // A recovery is new execution under the same effective limits:
             // reused results are never re-charged, retries and replays count.
-            resolved_limits: source.execution.resolved_limits.clone(),
+            resolved_limits,
             consumed_agent_attempts: 0,
             usage_pause: None,
             questions_pause: None,
-            nested: None,
+            nested,
             child_pause: None,
             // A new run: its own cutoff and rounds. Unhandled feedback of
             // the failed run is carried over as pending. A reused publishing
@@ -710,7 +802,7 @@ impl Engine {
         }
         if !self.db.recovery_request_exists(request_id)? {
             execution.worktree =
-                crate::worktree::for_recovery(&self.db, &workflow, &source, new_id)
+                crate::worktree::for_recovery(&self.db, &workflow, &source, new_id, above.as_ref())
                     .map_err(EngineError::Validation)?;
         }
         let _admitting = self.cancel.flags();
@@ -718,6 +810,20 @@ impl Engine {
         self.db
             .create_recovery_run(new_id, &source, &workflow, &execution, &seeds, request_id)
             .map_err(EngineError::from)
+    }
+
+    /// The worktree of the run whose step starts this one.
+    fn worktree_above(
+        &self,
+        origin: Option<&crate::nested::Origin>,
+    ) -> Result<Option<crate::worktree::RunWorktree>, EngineError> {
+        Ok(match origin {
+            Some(origin) => self
+                .db
+                .get_run(&origin.parent_run_id)?
+                .and_then(|run| run.execution.worktree),
+            None => None,
+        })
     }
 
     /// Steps without a folder share the workflow's workspace folder: two open
@@ -1317,7 +1423,8 @@ impl Engine {
         let worktree = if options.dry_run || motif {
             None
         } else {
-            crate::worktree::plan(&self.db, workflow, run_id, &merged)
+            let above = self.worktree_above(from.as_ref().map(|(origin, _)| origin))?;
+            crate::worktree::plan_below(&self.db, workflow, run_id, &merged, above.as_ref())
                 .map_err(EngineError::Validation)?
         };
         // Checked and created together, so two starts at once cannot both pass.
@@ -1643,7 +1750,13 @@ impl Engine {
         let workflow = bound.as_ref().unwrap_or(workflow);
         let graph = Graph::build(workflow)?;
         let session_locks: SessionLocks = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
-        let final_steps = crate::workflow::result_step_ids(workflow);
+        let mut final_steps = crate::workflow::result_step_ids(workflow);
+        // A strict condition above reads the reply: no summary may follow it.
+        if let Some(origin) = &run.execution.nested {
+            if crate::nested::decides(&self.db, origin)? {
+                final_steps.clear();
+            }
+        }
         let motif = crate::motif::enabled(workflow);
         let mut state = RunState::default();
         for node in workflow.nodes.iter() {

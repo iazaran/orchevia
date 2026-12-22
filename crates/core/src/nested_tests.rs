@@ -12,10 +12,11 @@ use crate::scheduler::{
 };
 use crate::trust::RiskCategory;
 use crate::workflow::Workflow;
+use crate::worktree::{self, RunWorktree};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -182,15 +183,16 @@ impl Bench {
         }
     }
 
-    /// An AI tool that prints `reply` and says it cost 2 dollars.
+    /// An AI tool that prints `reply` and says it cost 2 dollars. It keeps
+    /// what it was asked last in the file `prompt`.
     fn helper(&self, reply: &str) -> AgentProfile {
         let cli: PathBuf = self.dir.path().join("claude");
         let event = json!({"type": "result", "is_error": false, "result": reply,
             "total_cost_usd": 2, "usage": {"input_tokens": 1, "output_tokens": 1}});
         std::fs::write(self.dir.path().join("reply"), format!("{event}\n")).expect("reply");
         let body = format!(
-            "#!/bin/sh\ncat > /dev/null\ncat '{}'\n",
-            self.dir.path().join("reply").display()
+            "#!/bin/sh\ncat > '{0}/prompt'\ncat '{0}/reply'\n",
+            self.dir.path().display()
         );
         std::fs::write(&cli, body).expect("cli");
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("mode");
@@ -861,7 +863,20 @@ async fn a_run_below_an_interrupted_one_no_longer_waits_for_anybody() {
         .expect("running");
     bench.db.close_interrupted_runs().expect("closed");
     assert_eq!(bench.get("top").status, RunStatus::Failed);
-    assert_eq!(bench.get(&child).status, RunStatus::Cancelled);
+    // It ended like the run above, so a recovery asks there again.
+    assert_eq!(bench.get(&child).status, RunStatus::Failed);
+    let engine = bench.engine();
+    let plan = engine.preview_recovery("top").expect("plan");
+    let choices = HashMap::from([("call".to_string(), RecoveryChoice::Replay)]);
+    engine
+        .recover_run("top", "again", &choices, &plan.fingerprint, "again")
+        .expect("recover");
+    engine.execute(top, "again".into()).await;
+    assert_eq!(bench.get("again").status, RunStatus::Paused);
+    let next = bench.children("again").remove(0);
+    assert_eq!(next.execution.recovered_from, Some(child));
+    bench.decide(&next.id, true).await;
+    assert_eq!(bench.ended("again").await.status, RunStatus::Succeeded);
 }
 
 #[test]
@@ -1225,4 +1240,619 @@ fn lists_and_checks_match_the_ui() {
         nested::CODES.iter().map(|code| code.to_string()).collect();
     assert_eq!(seen, codes, "every code needs a case");
     assert_eq!(fixture["codes"], json!(nested::CODES));
+}
+
+// -- With a Git worktree for each run ----------------------------------------
+
+fn git(dir: &Path, script: &str) -> String {
+    let out = std::process::Command::new("sh")
+        .args(["-c", script])
+        .current_dir(dir)
+        .output()
+        .expect("sh");
+    assert!(
+        out.status.success(),
+        "{script}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// Notes the item and the folder it works in outside the repository.
+fn place(id: &str, body: &str) -> Value {
+    script(
+        id,
+        &format!("echo \"$1 $(pwd)\" >> \"$PLACES\"; {body}"),
+        "{{input.topic}}",
+    )
+}
+
+/// A bench whose project folder is a repository with one commit and a change
+/// of the person that nobody committed.
+struct Repo {
+    bench: Bench,
+    project: PathBuf,
+    places: PathBuf,
+}
+
+impl Repo {
+    fn new() -> Self {
+        let bench = Bench::new();
+        let base = bench.dir.path().canonicalize().expect("real");
+        let project = base.join("project");
+        std::fs::create_dir(&project).expect("project");
+        git(
+            &project,
+            "git init -q -b main && git config user.email t@example.com && git config user.name T \
+             && echo one > a.txt && git add . && git commit -qm init && echo personal > a.txt",
+        );
+        Self {
+            bench,
+            project,
+            places: base.join("places"),
+        }
+    }
+
+    /// A saved workflow in the project folder.
+    fn saved(&self, id: &str, worktree: bool, steps: Vec<Value>) -> Workflow {
+        let places = self.places.to_string_lossy();
+        let text = serde_json::to_string(&steps).expect("steps");
+        let steps = serde_json::from_str(&text.replace("$PLACES", &places)).expect("steps");
+        let mut workflow = self.bench.flow(id, steps);
+        let defaults = workflow.defaults.as_mut().expect("defaults");
+        defaults.repo_dir = Some(self.project.to_string_lossy().into_owned());
+        defaults.worktree = worktree;
+        self.bench.save(&workflow);
+        workflow
+    }
+
+    /// The folder of each noted step, by its item.
+    fn places(&self) -> Vec<(String, PathBuf)> {
+        let text = std::fs::read_to_string(&self.places).unwrap_or_default();
+        text.lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(item, dir)| (item.to_string(), PathBuf::from(dir)))
+            .collect()
+    }
+
+    fn worktree(&self, run: &str) -> RunWorktree {
+        let run = self.bench.get(run);
+        run.execution.worktree.expect("worktree")
+    }
+
+    fn assert_project_untouched(&self) {
+        assert_eq!(
+            git(
+                &self.project,
+                "git branch --show-current; cat a.txt; git status --porcelain"
+            ),
+            "main\npersonal\n M a.txt"
+        );
+    }
+
+    /// Recover a run and execute every step again that did not succeed.
+    async fn recover(&self, source: &str, id: &str) -> StoredRun {
+        let engine = self.bench.engine();
+        let plan = engine.preview_recovery(source).expect("plan");
+        let choices = plan
+            .nodes
+            .iter()
+            .map(|node| (node.node_id.clone(), node.choices[0]))
+            .collect();
+        engine
+            .recover_run(source, id, &choices, &plan.fingerprint, id)
+            .expect("recover");
+        let workflow = self.bench.db.get_run_workflow(id).expect("read");
+        engine.execute(workflow.expect("one"), id.into()).await;
+        self.bench.get(id)
+    }
+
+    /// Another app process on the same data.
+    fn restarted(self) -> Self {
+        let file = self.bench.dir.path().join("db.sqlite");
+        let bench = Bench {
+            db: Arc::new(SqliteDb::open(&file).expect("again")),
+            cancel: CancellationRegistry::default(),
+            dir: self.bench.dir,
+        };
+        bench.db.close_interrupted_runs().expect("closed");
+        worktree::release_unfinished(&bench.db);
+        Self { bench, ..self }
+    }
+}
+
+const COMMIT: &str = "git checkout -qb work-$1 && echo $1 >> a.txt && git commit -qam $1";
+
+#[tokio::test]
+async fn each_item_gets_its_own_worktree_and_waits_for_nobody() {
+    let repo = Repo::new();
+    let child = repo.saved(
+        "child",
+        true,
+        vec![place("work", COMMIT), approval("ok"), note("end-note", "x")],
+    );
+    // Another run of the same workflow keeps its folder while it waits.
+    let engine = repo.bench.engine();
+    let inputs = HashMap::from([("topic".to_string(), "by-hand".to_string())]);
+    engine.start_run(&child, "by-hand", &inputs).expect("start");
+    engine.execute(child, "by-hand".into()).await;
+    assert_eq!(repo.bench.get("by-hand").status, RunStatus::Paused);
+
+    repo.saved("child", true, vec![place("work", COMMIT)]);
+    let top = repo.saved(
+        "parent",
+        true,
+        vec![
+            place("first", "echo parent > parent.txt; git add ."),
+            runs("call", "child", each("a\nb")),
+            place(
+                "last",
+                "cat parent.txt; git commit -qm P; git branch parent",
+            ),
+        ],
+    );
+    let run = repo.bench.run(&top, "top").await;
+    assert_eq!(run.status, RunStatus::Succeeded);
+    let places = repo.places();
+    let of = |item: &str| -> Vec<&PathBuf> {
+        let mut dirs: Vec<_> = places
+            .iter()
+            .filter(|p| p.0 == item)
+            .map(|p| &p.1)
+            .collect();
+        dirs.dedup();
+        dirs
+    };
+    // One folder for all steps of a run, and another one for each run.
+    let folders: Vec<_> = ["by-hand", "top", "a", "b"]
+        .iter()
+        .flat_map(|i| of(i))
+        .collect();
+    assert_eq!(folders.len(), 4, "{places:?}");
+    for (index, folder) in folders.iter().enumerate() {
+        assert!(!folders[..index].contains(folder), "{places:?}");
+        assert!(!folder.starts_with(&repo.project), "{places:?}");
+    }
+    // The items start from the last commit, not from the files of the parent.
+    assert_eq!(git(&repo.project, "git show work-b:a.txt"), "one\nb");
+    repo.assert_project_untouched();
+    // Git has the work of each finished run, so their folders are gone.
+    assert!(folders[0].is_dir());
+    assert!(folders[1..].iter().all(|f| !f.exists()), "{places:?}");
+    for child in repo.bench.children("top") {
+        let worktree = repo.worktree(&child.id);
+        assert!(!worktree.shared);
+        let branch = worktree.removed.expect("removed").branch.expect("branch");
+        assert!(["work-a", "work-b"].contains(&branch.as_str()), "{branch}");
+    }
+}
+
+#[tokio::test]
+async fn a_run_without_a_worktree_shares_the_one_above() {
+    let repo = Repo::new();
+    repo.saved("deep", false, vec![place("work", "echo deep >> all.txt")]);
+    repo.saved(
+        "child",
+        false,
+        vec![
+            place("work", "echo child >> all.txt"),
+            runs("call", "deep", json!({})),
+        ],
+    );
+    // A folder outside the repository stays the one it is.
+    let elsewhere = repo.bench.saved("elsewhere", vec![place("work", "true")]);
+    let steps = serde_json::to_string(&elsewhere).expect("json");
+    let steps = steps.replace("$PLACES", &repo.places.to_string_lossy());
+    repo.bench
+        .save(&serde_json::from_str(&steps).expect("back"));
+    let top = repo.saved(
+        "parent",
+        true,
+        vec![
+            place("first", "echo parent > all.txt"),
+            runs("call", "child", each("a")),
+            runs(
+                "other",
+                "elsewhere",
+                json!({"workflowInputs": {"topic": "else"}}),
+            ),
+            place(
+                "last",
+                "cat all.txt; git checkout -qb done; git add .; git commit -qm all",
+            ),
+        ],
+    );
+    let run = repo.bench.run(&top, "top").await;
+    assert_eq!(
+        run.status,
+        RunStatus::Succeeded,
+        "{:?}",
+        repo.bench.row("top", "last")
+    );
+    assert_eq!(
+        repo.bench.row("top", "last").stdout.trim(),
+        "parent\nchild\ndeep"
+    );
+    repo.assert_project_untouched();
+    let folder = PathBuf::from(repo.worktree("top").path);
+    let places = repo.places();
+    for (item, dir) in &places {
+        match item.as_str() {
+            "else" => assert_eq!(dir, &repo.project.parent().expect("base").to_path_buf()),
+            _ => assert_eq!(dir, &folder, "{places:?}"),
+        }
+    }
+    // The run above cleaned it up, and every run that worked there knows.
+    assert!(!folder.exists());
+    let children = repo.bench.children("top");
+    let shared = repo.worktree(&children[0].id);
+    let removed = shared.removed.clone().expect("removed");
+    assert!(shared.shared);
+    assert_eq!(removed.branch.as_deref(), Some("done"));
+    let deep = repo.bench.children(&children[0].id).remove(0);
+    assert!(repo.worktree(&deep.id).shared);
+    assert_eq!(children[1].execution.worktree, None);
+    let error = worktree::remove_for_run(&repo.bench.db, &children[0].id, true);
+    assert!(error.is_err());
+}
+
+/// Fails while the repository's owner has no `go` file next to it.
+const UNTIL_GO: &str = "echo $1 >> \"$PLACES.tries\"; test $1 != b || test -e \"$PLACES.go\"";
+
+#[tokio::test]
+async fn a_recovery_continues_the_failed_item_in_its_worktree() {
+    let repo = Repo::new();
+    // The branch can be made once only, so a second start would fail there.
+    repo.saved(
+        "child",
+        true,
+        vec![place("work", COMMIT), place("check", UNTIL_GO)],
+    );
+    let top = repo.saved(
+        "parent",
+        false,
+        vec![runs("call", "child", each("a\nb\nc"))],
+    );
+    assert_eq!(repo.bench.run(&top, "").await.status, RunStatus::Failed);
+    let children = repo.bench.children("top");
+    let kept = repo.worktree(&children[1].id);
+    assert!(kept.removed.is_none() && kept.kept.is_none());
+    let folder = PathBuf::from(&kept.path);
+    std::fs::write(folder.join("draft.txt"), "half done").expect("draft");
+
+    // After a restart as well: it waits there for the recovery.
+    let repo = repo.restarted();
+    assert!(folder.join("draft.txt").is_file());
+    std::fs::write(format!("{}.go", repo.places.display()), "").expect("go");
+    assert_eq!(
+        repo.recover("top", "again").await.status,
+        RunStatus::Succeeded
+    );
+    let progress = repo.bench.progress("again", "call");
+    let reused: Vec<_> = progress.results.iter().map(|r| r.reused).collect();
+    assert_eq!(reused, [true, false, false]);
+    let again = repo.bench.children("again");
+    assert_eq!(again.len(), 2);
+    assert_eq!(
+        again[0].execution.recovered_from.as_deref(),
+        Some(children[1].id.as_str())
+    );
+    // The commit was kept, the check ran again in the same folder.
+    assert_eq!(repo.bench.row(&again[0].id, "work").status, "succeeded");
+    assert_eq!(git(&repo.project, "git show work-b:a.txt"), "one\nb");
+    let used: Vec<_> = repo.places().into_iter().filter(|p| p.0 == "b").collect();
+    assert_eq!(used.len(), 3, "{used:?}");
+    assert!(used.iter().all(|p| p.1 == folder), "{used:?}");
+    // Git does not have the draft, so the folder stays and both runs say so.
+    assert!(folder.join("draft.txt").is_file());
+    for id in [&children[1].id, &again[0].id] {
+        let reason = repo.worktree(id).kept.expect("kept");
+        assert!(reason.contains("draft.txt"), "{reason}");
+    }
+    repo.assert_project_untouched();
+}
+
+#[tokio::test]
+async fn a_recovery_keeps_parent_and_children_in_the_shared_worktree() {
+    let repo = Repo::new();
+    repo.saved("child", false, vec![place("work", UNTIL_GO)]);
+    let top = repo.saved(
+        "parent",
+        true,
+        vec![
+            place("first", "echo draft > draft.txt"),
+            runs("call", "child", each("a\nb")),
+            place("last", "cat draft.txt; rm draft.txt"),
+        ],
+    );
+    assert_eq!(repo.bench.run(&top, "top").await.status, RunStatus::Failed);
+    let folder = PathBuf::from(repo.worktree("top").path);
+    let repo = repo.restarted();
+    // The first item succeeded, but the folder is not its own to remove.
+    assert!(folder.join("draft.txt").is_file());
+    std::fs::write(format!("{}.go", repo.places.display()), "").expect("go");
+    assert_eq!(
+        repo.recover("top", "again").await.status,
+        RunStatus::Succeeded
+    );
+    assert_eq!(repo.bench.row("again", "last").stdout.trim(), "draft");
+    assert!(repo.places().iter().all(|p| p.1 == folder));
+    assert!(!folder.exists());
+    for run in repo.bench.db.list_all_runs().expect("runs") {
+        let worktree = run.execution.worktree.expect("worktree");
+        assert!(worktree.removed.is_some(), "{}", run.id);
+        assert_eq!(worktree.shared, run.execution.nested.is_some());
+    }
+}
+
+#[tokio::test]
+async fn an_item_without_its_old_folder_starts_again() {
+    let repo = Repo::new();
+    repo.saved(
+        "child",
+        true,
+        vec![place("work", "true"), place("check", UNTIL_GO)],
+    );
+    let top = repo.saved("parent", false, vec![runs("call", "child", each("b"))]);
+    assert_eq!(repo.bench.run(&top, "").await.status, RunStatus::Failed);
+    let child = repo.bench.children("top").remove(0).id;
+    let removal = worktree::remove_for_run(&repo.bench.db, &child, false).expect("answer");
+    assert!(removal.removed);
+    std::fs::write(format!("{}.go", repo.places.display()), "").expect("go");
+    assert_eq!(
+        repo.recover("top", "again").await.status,
+        RunStatus::Succeeded
+    );
+    let again = repo.bench.children("again").remove(0);
+    assert_eq!(again.execution.recovered_from, None);
+    let places = repo.places();
+    assert_eq!(places.len(), 4);
+    assert_ne!(places[1].1, places[2].1);
+}
+
+#[tokio::test]
+async fn folders_of_failed_items_go_once_no_recovery_can_use_them() {
+    let repo = Repo::new();
+    repo.saved(
+        "child",
+        true,
+        vec![place(
+            "work",
+            "test $1 != dirty || echo x > new.txt; test $1 = ok",
+        )],
+    );
+    let mut call = each("clean\ndirty\nok");
+    call["onItemFailure"] = json!("continue");
+    let top = repo.saved(
+        "parent",
+        false,
+        vec![runs("call", "child", call), approval("ok")],
+    );
+    assert_eq!(repo.bench.run(&top, "").await.status, RunStatus::Paused);
+    let children = repo.bench.children("top");
+    let there = |run: &StoredRun| Path::new(&repo.worktree(&run.id).path).is_dir();
+    // The first run may still fail, and its recovery would continue them.
+    assert_eq!(
+        children.iter().map(there).collect::<Vec<_>>(),
+        [true, true, false]
+    );
+    repo.bench.decide("top", true).await;
+    repo.bench.ended("top").await;
+    repo.bench
+        .until("the clean folder goes", |b| {
+            let run = b.get(&children[0].id);
+            run.execution.worktree.is_some_and(|w| w.removed.is_some())
+        })
+        .await;
+    repo.bench
+        .until("the other one says why it stays", |b| {
+            let run = b.get(&children[1].id);
+            run.execution.worktree.is_some_and(|w| w.kept.is_some())
+        })
+        .await;
+    assert_eq!(
+        children.iter().map(there).collect::<Vec<_>>(),
+        [false, true, false]
+    );
+
+    // Deleting the first run names the folder that stays, and keeps it.
+    let folder = repo.worktree(&children[1].id).path;
+    let db = &repo.bench.db;
+    assert_eq!(worktree::folders_leaving(db, Some("top")), [folder.clone()]);
+    assert_eq!(worktree::folders_leaving(db, None), [folder.clone()]);
+    worktree::release_deleted(db, Some("top"));
+    assert!(db.delete_run("top").expect("deleted"));
+    assert!(Path::new(&folder).join("new.txt").is_file());
+    assert!(worktree::folders_leaving(db, None).is_empty());
+}
+
+#[tokio::test]
+async fn deleting_a_run_removes_the_clean_folders_below_it() {
+    let repo = Repo::new();
+    repo.saved("child", true, vec![place("work", "exit 1")]);
+    let top = repo.saved("parent", true, vec![runs("call", "child", each("a"))]);
+    assert_eq!(repo.bench.run(&top, "").await.status, RunStatus::Failed);
+    let child = repo.bench.children("top").remove(0).id;
+    let folders = [repo.worktree("top").path, repo.worktree(&child).path];
+    assert!(folders.iter().all(|f| Path::new(f).is_dir()));
+    let db = &repo.bench.db;
+    assert_eq!(worktree::folders_leaving(db, Some("top")).len(), 2);
+    // An open run keeps the folders of what it started.
+    db.finish_run("top", RunStatus::Paused).expect("open");
+    assert!(worktree::folders_leaving(db, None).is_empty());
+    db.finish_run("top", RunStatus::Failed).expect("failed");
+    worktree::release_deleted(db, None);
+    assert!(folders.iter().all(|f| !Path::new(f).exists()));
+}
+
+#[tokio::test]
+async fn a_waiting_item_goes_on_in_its_folder_after_a_restart() {
+    for own in [true, false] {
+        let repo = Repo::new();
+        repo.saved(
+            "child",
+            own,
+            vec![
+                place("before", "true"),
+                approval("ok"),
+                place("after", "true"),
+            ],
+        );
+        let top = repo.saved(
+            "parent",
+            true,
+            vec![runs("call", "child", each("a")), place("last", "true")],
+        );
+        assert_eq!(repo.bench.run(&top, "top").await.status, RunStatus::Paused);
+        let repo = repo.restarted();
+        let child = repo.bench.children("top").remove(0).id;
+        assert_eq!(repo.worktree(&child).shared, !own);
+        repo.bench.decide(&child, true).await;
+        assert_eq!(repo.bench.ended("top").await.status, RunStatus::Succeeded);
+        let places = repo.places();
+        assert_eq!(places[0], places[1]);
+        assert_eq!(places[2].1, PathBuf::from(repo.worktree("top").path));
+        assert_eq!(places[0].1 == places[2].1, !own);
+        repo.bench
+            .until("both folders go", |b| {
+                let gone = |id: &str| {
+                    let worktree = b.get(id).execution.worktree;
+                    worktree.is_some_and(|w| w.removed.is_some())
+                };
+                gone("top") && gone(&child)
+            })
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn cancelling_removes_the_folders_of_everything_below() {
+    for own in [true, false] {
+        let repo = Repo::new();
+        repo.saved("child", own, vec![place("work", "true"), approval("ok")]);
+        let top = repo.saved("parent", true, vec![runs("call", "child", each("a\nb"))]);
+        assert_eq!(repo.bench.run(&top, "top").await.status, RunStatus::Paused);
+        let child = repo.bench.children("top").remove(0).id;
+        assert!(repo.bench.engine().cancel_run("top").expect("cancel"));
+        repo.bench
+            .until("the folders go", |b| {
+                ["top", child.as_str()].iter().all(|id| {
+                    let worktree = b.get(id).execution.worktree;
+                    worktree.is_some_and(|w| w.removed.is_some_and(|r| r.commit.is_some()))
+                })
+            })
+            .await;
+        assert_eq!(git(&repo.project, "git worktree list | wc -l"), "1");
+    }
+}
+
+// -- A strict condition on the result of another workflow --------------------
+
+/// `call`, then a condition that accepts only PASS or FAIL from it.
+fn judged(bench: &Bench, id: &str, call: Value) -> Workflow {
+    let mut workflow =
+        serde_json::to_value(bench.flow(id, vec![call, note("yes", "yes")])).expect("json");
+    let extra = [
+        json!({"id": "gate", "type": "condition", "position": {"x": 0, "y": 0}, "config": {
+            "condition": {"logic": "and", "clauses": [
+                {"left": "node.call.output", "op": "verdictIs", "right": "PASS"}]}}}),
+        json!({"id": "no", "type": "command", "position": {"x": 0, "y": 0}, "config": {
+            "executable": "sh", "args": ["-c", "echo no >> log"]}}),
+    ];
+    let nodes = workflow["nodes"].as_array_mut().expect("nodes");
+    nodes.extend(extra);
+    workflow["edges"] = json!([
+        {"id": "1", "source": "start", "target": "call"},
+        {"id": "2", "source": "call", "target": "gate"},
+        {"id": "3", "source": "gate", "target": "yes", "label": "true"},
+        {"id": "4", "source": "gate", "target": "no", "label": "false"},
+        {"id": "5", "source": "yes", "target": "end"},
+        {"id": "6", "source": "no", "target": "end"},
+    ]);
+    let workflow = serde_json::from_value(workflow).expect("workflow");
+    bench.save(&workflow);
+    workflow
+}
+
+#[tokio::test]
+async fn a_strict_condition_reads_the_result_of_another_workflow() {
+    for (reply, status, log) in [
+        ("PASS", RunStatus::Succeeded, vec!["yes"]),
+        ("FAIL", RunStatus::Succeeded, vec!["no"]),
+        ("Verdict: PASS", RunStatus::Failed, vec![]),
+    ] {
+        let bench = Bench::new();
+        bench.helper(reply);
+        // The reply goes through two levels, past the approval in between.
+        bench.saved("review", vec![ask("ai", json!({})), approval("ok")]);
+        bench.saved("child", vec![runs("deep", "review", json!({}))]);
+        let top = judged(&bench, "parent", runs("call", "child", json!({})));
+        assert_eq!(bench.run(&top, "").await.status, RunStatus::Paused);
+        let child = bench.children("top").remove(0).id;
+        let review = bench.children(&child).remove(0).id;
+        let prompt = std::fs::read_to_string(bench.dir.path().join("prompt")).expect("asked");
+        assert!(prompt.contains("Work on"), "{prompt}");
+        assert!(!prompt.contains("## Result"), "{prompt}");
+        bench.decide(&review, true).await;
+        assert_eq!(bench.ended("top").await.status, status, "{reply}");
+        assert_eq!(bench.log(), log, "{reply}");
+        if status == RunStatus::Failed {
+            let error = bench.row("top", "gate").error.unwrap_or_default();
+            assert!(error.contains("exactly PASS or FAIL"), "{error}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_a_result_that_a_strict_condition_reads_is_kept_to_one_word() {
+    let bench = Bench::new();
+    bench.helper("PASS");
+    bench.saved("child", vec![ask("ai", json!({}))]);
+    let origin = |parent: &Workflow| {
+        bench.start(parent, "").expect("start");
+        let origin = |item: Option<&str>| nested::Origin {
+            parent_run_id: "top".into(),
+            node_id: "call".into(),
+            result_id: 1,
+            index: 0,
+            total: 1,
+            item: item.map(String::from),
+        };
+        let found =
+            [None, Some("a")].map(|item| nested::decides(&bench.db, &origin(item)).expect("read"));
+        bench.db.finish_run("top", RunStatus::Failed).expect("end");
+        bench.db.delete_run("top").expect("deleted");
+        found
+    };
+    let strict = judged(&bench, "strict", runs("call", "child", json!({})));
+    assert_eq!(origin(&strict), [true, false]);
+    let plain = bench.saved("plain", vec![runs("call", "child", json!({}))]);
+    assert_eq!(origin(&plain), [false, false]);
+
+    bench.run(&plain, "").await;
+    let prompt = std::fs::read_to_string(bench.dir.path().join("prompt")).expect("asked");
+    assert!(prompt.contains("## Result"), "{prompt}");
+    bench.db.delete_run("top").expect("deleted");
+
+    // A dry run follows the branch of PASS instead of stopping at a made-up text.
+    let options = RunOptions {
+        dry_run: true,
+        fixtures: ["yes", "no"]
+            .map(|id| {
+                (
+                    id.to_string(),
+                    serde_json::from_value(json!([{"status": "succeeded", "stdout": id}]))
+                        .expect("fixture"),
+                )
+            })
+            .into(),
+        ..RunOptions::default()
+    };
+    let engine = bench.engine();
+    engine
+        .start_run_with_options(&strict, "top", &HashMap::new(), &options)
+        .expect("start");
+    engine.execute(strict, "top".into()).await;
+    assert_eq!(bench.get("top").status, RunStatus::Succeeded);
+    assert_eq!(bench.row("top", "yes").status, "succeeded");
 }

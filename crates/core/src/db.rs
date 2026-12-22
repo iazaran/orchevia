@@ -1742,7 +1742,8 @@ impl SqliteDb {
         if status != "failed" {
             return Err(DbError::Io("Only failed runs can be recovered.".into()));
         }
-        tx.execute("INSERT INTO runs (id,workflow_id,status,started_at,inputs,workflow_definition,execution_json) VALUES (?1,?2,'running',?3,?4,?5,?6)",params![id,workflow.id,Utc::now().to_rfc3339(),serde_json::to_string(&source.inputs)?,serde_json::to_string(workflow)?,serde_json::to_string(execution)?])?;
+        let origin = execution.nested.as_ref();
+        tx.execute("INSERT INTO runs (id,workflow_id,status,started_at,inputs,workflow_definition,execution_json,parent_run_id,parent_result_id,item_index) VALUES (?1,?2,'running',?3,?4,?5,?6,?7,?8,?9)",params![id,workflow.id,Utc::now().to_rfc3339(),serde_json::to_string(&source.inputs)?,serde_json::to_string(workflow)?,serde_json::to_string(execution)?,origin.map(|o| &o.parent_run_id),origin.map(|o| o.result_id),origin.map(|o| o.index)])?;
         tx.execute(
             "UPDATE runs SET nested_definitions = (SELECT nested_definitions FROM runs WHERE id = ?2) WHERE id = ?1",
             params![id, source.id],

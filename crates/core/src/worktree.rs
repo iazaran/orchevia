@@ -9,6 +9,11 @@
 //! whenever the run starts, resumes or lists its files. A file inside Git's
 //! own folder for the worktree names its owner. Nothing here ever passes
 //! `--force`: a worktree that holds work Git does not have elsewhere stays.
+//!
+//! A run that a step of another run started gets a worktree of its own when
+//! its workflow asks for one. Otherwise it shares the one of the run above, so
+//! it sees that run's files and never works in the person's checkout. The run
+//! above owns a shared folder and cleans it up.
 
 use crate::agents::{AgentProfile, WorkingDirMode};
 use crate::db::{RunStatus, SqliteDb};
@@ -19,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The folder under the workspace folder that holds every run's worktree.
 const PARENT: &str = "Worktrees";
@@ -85,6 +90,9 @@ pub struct RunWorktree {
     pub owner: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub created: bool,
+    /// It is the folder of the run that started this one, which cleans it up.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     /// Why this run works in the project folder itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -136,6 +144,11 @@ impl RunWorktree {
     /// The folder exists as far as the run knows.
     fn present(&self) -> bool {
         self.isolated() && self.created
+    }
+
+    /// The folder is there and this run, not the one above it, cleans it up.
+    fn owned(&self) -> bool {
+        self.present() && !self.shared
     }
 }
 
@@ -342,6 +355,60 @@ fn check_profile(profile: &AgentProfile) -> Result<(), String> {
     ))
 }
 
+/// Every AI agent that works in the repository must follow the step's folder.
+fn check_profiles(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    worktree: &RunWorktree,
+) -> Result<(), String> {
+    let project_dir = workflow
+        .defaults
+        .as_ref()
+        .and_then(|d| d.repo_dir.as_deref());
+    for node in workflow.nodes.iter().filter(|n| n.kind == NodeKind::Agent) {
+        let dir = filled(node.config.working_dir.as_deref()).or(filled(project_dir));
+        if dir.and_then(|dir| moved(worktree, dir)).is_none() {
+            continue;
+        }
+        if let Some(id) = node.config.agent_profile_id.as_deref() {
+            if let Some(profile) = db
+                .get_effective_agent_profile(id)
+                .map_err(|e| e.to_string())?
+            {
+                check_profile(&profile)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Where a run works that a step of another run starts: in its own worktree
+/// when its workflow asks for one, else in the one of the run above when their
+/// folders are in the same repository, else in its usual folders.
+pub(crate) fn plan_below(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    run_id: &str,
+    inputs: &HashMap<String, String>,
+    above: Option<&RunWorktree>,
+) -> Result<Option<RunWorktree>, String> {
+    if enabled(workflow) {
+        return plan(db, workflow, run_id, inputs);
+    }
+    let Some(above) = above.filter(|w| w.present()) else {
+        return Ok(None);
+    };
+    if bind(workflow, Some(above)) == *workflow {
+        return Ok(None);
+    }
+    check_profiles(db, workflow, above)?;
+    Ok(Some(RunWorktree {
+        shared: true,
+        kept: None,
+        ..above.clone()
+    }))
+}
+
 /// Decide where a new run works. Makes nothing yet, except the parent folder.
 /// `None` when the workflow does not ask for a worktree.
 pub fn plan(
@@ -386,24 +453,7 @@ pub fn plan(
     }
     // Any path will do to see which steps work in the repository.
     worktree.path.clone_from(&worktree.repo);
-    let project_dir = workflow
-        .defaults
-        .as_ref()
-        .and_then(|d| d.repo_dir.as_deref());
-    for node in workflow.nodes.iter().filter(|n| n.kind == NodeKind::Agent) {
-        let dir = filled(node.config.working_dir.as_deref()).or(filled(project_dir));
-        if dir.and_then(|dir| moved(&worktree, dir)).is_none() {
-            continue;
-        }
-        if let Some(id) = node.config.agent_profile_id.as_deref() {
-            if let Some(profile) = db
-                .get_effective_agent_profile(id)
-                .map_err(|e| e.to_string())?
-            {
-                check_profile(&profile)?;
-            }
-        }
-    }
+    check_profiles(db, workflow, &worktree)?;
     worktree.path = new_path(db, &repo, workflow, run_id, inputs)?;
     Ok(Some(worktree))
 }
@@ -547,16 +597,24 @@ pub(crate) fn check_step(
 }
 
 /// The worktree a recovery of `source` works in: the same folder, with the
-/// files of the steps it reuses.
+/// files of the steps it reuses. `above` is the worktree of the run that
+/// starts the recovery, when a step does.
 pub(crate) fn for_recovery(
     db: &SqliteDb,
     workflow: &Workflow,
     source: &crate::db::StoredRun,
     new_id: &str,
+    above: Option<&RunWorktree>,
 ) -> Result<Option<RunWorktree>, String> {
     let Some(worktree) = source.execution.worktree.as_ref() else {
         return Ok(None);
     };
+    if worktree.shared {
+        return match plan_below(db, workflow, new_id, &source.inputs, above)? {
+            Some(shared) if shared.path == worktree.path => Ok(Some(shared)),
+            _ => Err("The run that starts this one works in another folder now.".into()),
+        };
+    }
     if worktree.path.is_empty() {
         return Ok(Some(worktree.clone()));
     }
@@ -733,6 +791,10 @@ fn remove(worktree: &RunWorktree, found: &Leftovers) -> Result<RemovedWorktree, 
     })
 }
 
+/// One folder at a time, so two runs that end together never both look at the
+/// folder they share.
+static CLEANING: Mutex<()> = Mutex::new(());
+
 /// Remove the worktree when Git has everything in it. Records the outcome on
 /// every run that shares the folder. `Ok(None)` when it was removed, else the
 /// reason it stayed and, when only ignored files are in the way, their names.
@@ -777,22 +839,70 @@ fn clean_up(
     next.kept = outcome.as_ref().map(|(reason, _)| reason.clone());
     for (id, _, shared) in db.runs_with_worktree().map_err(|e| e.to_string())? {
         if shared.path == worktree.path {
-            db.set_run_worktree(&id, &next).map_err(|e| e.to_string())?;
+            let record = RunWorktree {
+                shared: shared.shared,
+                ..next.clone()
+            };
+            db.set_run_worktree(&id, &record)
+                .map_err(|e| e.to_string())?;
         }
     }
     Ok(outcome)
 }
 
+/// The run ended and no recovery will continue in its folder.
+fn over(status: RunStatus) -> bool {
+    matches!(status, RunStatus::Succeeded | RunStatus::Cancelled)
+}
+
 /// After a run ended: remove its worktree when nothing in it would be lost.
-/// A failed run keeps it, because a recovery continues there.
+/// A failed run keeps it, because a recovery continues there. A failed run
+/// that a step started keeps it as long as the first run can be recovered.
 pub fn release(db: &SqliteDb, run_id: &str) {
     let Ok(Some(run)) = db.get_run(run_id) else {
         return;
     };
-    if !matches!(run.status, RunStatus::Succeeded | RunStatus::Cancelled) {
+    let above = run.execution.nested.as_ref();
+    let recoverable = || {
+        let first = db.first_run(run_id).and_then(|id| db.run_status(&id));
+        !first.is_ok_and(|status| status.is_some_and(over))
+    };
+    if !over(run.status) && (run.status != RunStatus::Failed || above.is_none() || recoverable()) {
         return;
     }
-    let Some(worktree) = run.execution.worktree.filter(RunWorktree::present) else {
+    match run.execution.worktree.as_ref() {
+        // The run above may have ended before this one let go of the folder.
+        Some(worktree) if worktree.present() && worktree.shared => {
+            if let Some(above) = above {
+                release(db, &above.parent_run_id);
+            }
+        }
+        Some(worktree) if worktree.present() => tidy(db, run_id),
+        _ => {}
+    }
+    if above.is_some() {
+        return;
+    }
+    let below = db.runs_below(run_id).unwrap_or_default();
+    if below.is_empty() {
+        return;
+    }
+    for (id, _, worktree) in db.runs_with_worktree().unwrap_or_default() {
+        if below.contains(&id) && worktree.owned() && worktree.kept.is_none() {
+            release(db, &id);
+        }
+    }
+}
+
+/// Remove the run's own worktree if nothing works there or would be lost.
+fn tidy(db: &SqliteDb, run_id: &str) {
+    let _one = CLEANING.lock().unwrap_or_else(|e| e.into_inner());
+    // As it is now: another run that shares the folder may have removed it.
+    let run = db.get_run(run_id).ok().flatten();
+    let Some(worktree) = run
+        .and_then(|run| run.execution.worktree)
+        .filter(RunWorktree::owned)
+    else {
         return;
     };
     if in_use(db, &worktree.path).unwrap_or(true) {
@@ -822,7 +932,7 @@ pub(crate) fn release_soon(db: &Arc<SqliteDb>, run_id: &str) {
 /// the person may work there now.
 pub fn release_unfinished(db: &SqliteDb) {
     for (id, _, worktree) in db.runs_with_worktree().unwrap_or_default() {
-        if worktree.present() && worktree.kept.is_none() {
+        if worktree.owned() && worktree.kept.is_none() {
             release(db, &id);
         }
     }
@@ -846,7 +956,13 @@ pub fn remove_for_run(
     run_id: &str,
     ignored_too: bool,
 ) -> Result<WorktreeRemoval, String> {
+    let _one = CLEANING.lock().unwrap_or_else(|e| e.into_inner());
     let worktree = ended_worktree(db, run_id)?;
+    if worktree.shared {
+        return Err(
+            "This worktree belongs to the run that started this one. Remove it there.".into(),
+        );
+    }
     if in_use(db, &worktree.path)? {
         return Err(
             "A run still works in this worktree. Let it finish, or cancel it first.".into(),
@@ -872,29 +988,66 @@ pub fn open_for_run(db: &SqliteDb, run_id: &str) -> Result<(), String> {
     crate::desktop::open_path(Path::new(&worktree.path))
 }
 
+/// The worktrees that belong to runs which leave the history: one run with
+/// everything it started, or with `None` every run that is finished. A folder
+/// that another run still needs is not one of them.
+fn leaving_with(db: &SqliteDb, leaving: Option<&str>) -> Vec<(String, RunWorktree)> {
+    let runs = db.runs_with_worktree().unwrap_or_default();
+    let family = leaving.map(|id| {
+        let mut family = db.runs_below(id).unwrap_or_default();
+        family.insert(id.to_string());
+        family
+    });
+    // Runs that a step started stay and go with the first run above them.
+    let stays: std::collections::HashSet<&str> = runs
+        .iter()
+        .map(|(id, _, _)| id.as_str())
+        .filter(|id| match &family {
+            Some(family) => !family.contains(*id),
+            None => !matches!(
+                db.first_run(id).and_then(|first| db.run_status(&first)),
+                Ok(Some(
+                    RunStatus::Succeeded | RunStatus::Failed | RunStatus::Cancelled
+                ))
+            ),
+        })
+        .collect();
+    runs.iter()
+        .filter(|(id, _, worktree)| {
+            !stays.contains(id.as_str())
+                && worktree.owned()
+                && !runs
+                    .iter()
+                    .any(|(other, _, w)| w.path == worktree.path && stays.contains(other.as_str()))
+        })
+        .map(|(id, _, worktree)| (id.clone(), worktree.clone()))
+        .collect()
+}
+
+/// The folders that deleting a run, or clearing the finished ones, removes
+/// when Git has everything in them and leaves on disk otherwise.
+pub fn folders_leaving(db: &SqliteDb, leaving: Option<&str>) -> Vec<String> {
+    let mut folders: Vec<String> = leaving_with(db, leaving)
+        .into_iter()
+        .map(|(_, worktree)| worktree.path)
+        .filter(|path| Path::new(path).symlink_metadata().is_ok())
+        .collect();
+    folders.sort();
+    folders.dedup();
+    folders
+}
+
 /// Before finished runs leave the history: remove their worktrees when Git
 /// has everything in them. Others stay on disk. A folder that a run outside
 /// `leaving` still needs is not touched.
 pub fn release_deleted(db: &SqliteDb, leaving: Option<&str>) {
-    let runs = db.runs_with_worktree().unwrap_or_default();
-    let stays = |id: &str, status: RunStatus| match leaving {
-        Some(leaving) => id != leaving,
-        None => matches!(status, RunStatus::Running | RunStatus::Paused),
-    };
-    for (id, status, worktree) in &runs {
-        if stays(id, *status)
-            || !worktree.present()
-            || runs
-                .iter()
-                .any(|(other, status, w)| w.path == worktree.path && stays(other, *status))
-        {
-            continue;
-        }
+    for (id, _) in leaving_with(db, leaving) {
+        let _one = CLEANING.lock().unwrap_or_else(|e| e.into_inner());
         // Another run in this list may have shared it and be done already.
-        let current = db.get_run(id).ok().flatten();
+        let current = db.get_run(&id).ok().flatten();
         if let Some(worktree) = current
             .and_then(|run| run.execution.worktree)
-            .filter(RunWorktree::present)
+            .filter(RunWorktree::owned)
         {
             let _ = clean_up(db, &worktree, false);
         }
