@@ -445,6 +445,7 @@ impl SqliteDb {
         conn.execute_batch("CREATE TABLE IF NOT EXISTS recovery_requests (request_id TEXT PRIMARY KEY, source_run_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, choices TEXT NOT NULL); CREATE TABLE IF NOT EXISTS recovery_results (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, node_id TEXT NOT NULL, visit INTEGER NOT NULL, definition TEXT NOT NULL, PRIMARY KEY(run_id,node_id,visit));")?;
         conn.execute_batch(crate::run_requests::TABLE)?;
         conn.execute_batch(crate::project_files::TABLES)?;
+        conn.execute_batch(crate::browser_activity::TABLES)?;
         // Earlier workflow versions (v1.1.0). An older app ignores both.
         conn.execute_batch(workflow_history::TABLE)?;
         // Milestone 3 columns (idempotent for existing databases).

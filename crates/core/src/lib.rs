@@ -10,6 +10,7 @@ pub mod agent_speed;
 pub mod agents;
 pub mod awake;
 pub mod backup;
+pub mod browser_activity;
 pub mod budget;
 pub mod conditions;
 pub mod connected;

@@ -1,6 +1,11 @@
 {
   "latest_release": "read",
   "browse_folder": "read",
+  "browser_access": "read",
+  "browser_alerts": "read",
+  "save_browser_alerts": "live",
+  "test_browser_alerts": "live",
+  "list_browser_activity": "local",
   "run_form": "limited",
   "start_form": "limited",
   "workspace_action": "local",

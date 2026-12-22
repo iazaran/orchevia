@@ -932,3 +932,38 @@ async fn a_local_run_does_not_need_the_relay_but_a_known_conflict_stops_it() {
     connector.before_start(&db, &id).await.unwrap();
     drop(session);
 }
+
+#[tokio::test]
+async fn a_computer_that_shares_only_outlines_rests_while_nothing_changes() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let workflow = sample(&db);
+    let connector = connected(&db).await;
+    {
+        let mut session = connector.inner.lock().await;
+        let mut data = session.read(&db).unwrap();
+        data.account_access = None;
+        session.update(&db, data).unwrap();
+    }
+    settle(&connector, &db).await;
+    connector.inner.lock().await.stirred = None;
+    // It asked every five seconds before, which is 720 times.
+    let hour = count(&pass_time(&connector, &db, &relay, 3600).await, "sync");
+    assert!((85..=120).contains(&hour), "{hour}");
+    // A change here leaves at the next check, not after the break.
+    db.upsert_workflow(&orchevia_core::Workflow {
+        name: "Renamed".into(),
+        ..workflow
+    })
+    .unwrap();
+    assert!(connector
+        .inner
+        .lock()
+        .await
+        .due(&db, std::time::Instant::now(), wall()));
+    settle(&connector, &db).await;
+    // Someone at work on the web gets quick answers for a while.
+    connector.inner.lock().await.stirred = Some(std::time::Instant::now());
+    let minute = count(&pass_time(&connector, &db, &relay, 60).await, "sync");
+    assert!(minute >= 10, "{minute}");
+}

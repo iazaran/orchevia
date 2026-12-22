@@ -48,7 +48,11 @@ async fn refresh(app: &tauri::AppHandle, access: &Access, request: Request) -> R
         return Err(INVALID.into());
     }
     access.check(&*app.state::<AppState>().connector.inner.lock().await)?;
-    let value = dispatch::dispatch(app, &request.cmd, &request.args, empty_channel()).await?;
+    let value = trimmed(
+        access,
+        &request.cmd,
+        dispatch::dispatch(app, &request.cmd, &request.args, empty_channel()).await?,
+    );
     let rev = revision(&request.cmd, &value)?;
     // Only the encrypted payload contains the fingerprint. A matched result
     // is scoped to this grant, query and socket by the browser.
