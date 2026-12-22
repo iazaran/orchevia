@@ -1,5 +1,5 @@
 import { codexTool } from '../test/cli-models';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WorkflowsView } from './WorkflowsView';
@@ -14,6 +14,9 @@ import {
 import { createDefaultProfile } from '../lib/agents';
 import type { GenerationPreview } from '../lib/generation';
 import { useAppStore } from '../store';
+
+// Detected tools stay in the shared store and change which helpers are offered.
+afterEach(() => useAppStore.setState({ tools: [] }));
 vi.mock('./WorkflowCanvas', () => ({ WorkflowCanvas: () => null }));
 vi.mock('./NodeInspector', () => ({ NodeInspector: () => null }));
 
@@ -657,6 +660,39 @@ it('replaces redundant editor Save with autosave feedback and a working retry', 
   await userEvent.setup().click(screen.getByRole('button', { name: 'Retry save' }));
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved'));
   expect((await backend.getWorkflow(stored.id))?.name).toBe('Retained draft');
+});
+
+it('offers both versions when a workflow was also saved somewhere else', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Shared'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    workflowSaveStates: {},
+    uiNotices: [],
+  });
+  render(<WorkflowsView />);
+  await backend.saveWorkflow({ ...stored.definition, name: 'Saved elsewhere' });
+  act(() =>
+    useAppStore
+      .getState()
+      .updateActiveWorkflow({ ...stored.definition, name: 'Edited here' }),
+  );
+  const copy = await screen.findByRole('button', { name: 'Keep mine as a copy' });
+  expect(screen.getByRole('button', { name: 'Use newer version' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Retry save' })).toBeNull();
+  await userEvent.setup().click(copy);
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Keep mine as a copy' })).toBeNull(),
+  );
+  const names = (await backend.listWorkflows()).map((w) => w.name);
+  expect(names).toContain('Edited here (copy)');
+  expect(names).toContain('Saved elsewhere');
 });
 
 it('flushes an editor draft before saving it as a template', async () => {

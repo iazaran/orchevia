@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { newId } from './lib/workflow';
+import { copyName, newId } from './lib/workflow';
 import { commandEdits } from './lib/memory';
 import { create } from 'zustand';
 import { getBackend, pairedBrowser } from './lib/backend';
@@ -30,7 +30,7 @@ import type {
   ValidationIssue,
   Workflow,
 } from './lib/workflow';
-import { errorMessage } from './lib/errors';
+import { errorMessage, isSaveConflict } from './lib/errors';
 import type { UpdateCheck } from './lib/updates';
 import type { TemplateDomain } from './lib/template-domains';
 
@@ -83,6 +83,8 @@ export type View =
 export interface WorkflowSaveState {
   status: 'saving' | 'saved' | 'error';
   error: string | null;
+  /** Someone else saved this workflow first, so saving again cannot work. */
+  conflict?: boolean;
 }
 
 interface AppState {
@@ -239,6 +241,11 @@ interface AppState {
   saveActiveWorkflow: (definition?: Workflow) => Promise<StoredWorkflow | undefined>;
   deleteWorkflow: (id: string) => Promise<boolean>;
   retryWorkflowSave: (id: string) => Promise<StoredWorkflow | undefined>;
+  /**
+   * End a save conflict: open the newer version and drop the edits made here,
+   * or first keep those edits as a separate workflow and open that.
+   */
+  resolveSaveConflict: (id: string, choice: 'reload' | 'copy') => Promise<void>;
   setValidation: (issues: ValidationIssue[]) => void;
   selectRun: (id: string | null) => Promise<void>;
   setError: (message: string | null) => void;
@@ -412,13 +419,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
   refreshAll: async () => {
     set({ loading: true, error: null });
     try {
+      // These two run command-line tools, which can take seconds or wait for
+      // a network. Every page works without them and fills in afterwards.
+      void Promise.all([get().refreshTools(), get().refreshIntegrations()]).catch(
+        (err: unknown) => {
+          set({ error: errorMessage(err) });
+        },
+      );
       await Promise.all([
         get().refreshWorkflows(),
         get().refreshRuns(),
-        get().refreshTools(),
         get().refreshWorkspaceRoot(),
         get().refreshProfiles(),
-        get().refreshIntegrations(),
         get().refreshAutomations(),
         get().refreshNotifications(),
         get().refreshLibrary(),
@@ -619,11 +631,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
         set({ mcpServers: await backend.listMcpServers() });
         return;
       }
-      const [mcpServers, githubState] = await Promise.all([
-        backend.listMcpServers(),
-        backend.githubState(),
+      // The saved servers must not wait for the GitHub sign-in check.
+      await Promise.all([
+        backend.listMcpServers().then((mcpServers) => {
+          set({ mcpServers });
+        }),
+        backend.githubState().then((githubState) => {
+          set({ githubState });
+        }),
       ]);
-      set({ mcpServers, githubState });
     } catch {
       // Mock or older backend: leave previous values.
     }
@@ -859,6 +875,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
       !workflows.some((w) => w.id === workflow.id)
     )
       return;
+    // Keep collecting edits during a conflict, but do not try to save them
+    // until the person has chosen a version.
+    if (get().workflowSaveStates[workflow.id]?.conflict) {
+      set({
+        workflows: workflows.map((w) =>
+          w.id === workflow.id ? { ...w, name: workflow.name, definition: workflow } : w,
+        ),
+      });
+      return;
+    }
     set({
       workflows: workflows.map((w) =>
         w.id === workflow.id ? { ...w, name: workflow.name, definition: workflow } : w,
@@ -940,6 +966,42 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   retryWorkflowSave: async (id) => persistWorkflow(id),
+
+  resolveSaveConflict: async (id, choice) => {
+    const backend = getBackend();
+    const draft = (): Workflow | undefined =>
+      get().workflows.find((w) => w.id === id)?.definition;
+    let copy: StoredWorkflow | null = null;
+    if (choice === 'copy') {
+      const copyId = newId('wf');
+      // Edits can still arrive while the copy is being written.
+      for (let saved: Workflow | undefined; saved !== draft();) {
+        const latest = draft();
+        if (latest === undefined) break;
+        saved = latest;
+        copy = await backend.saveWorkflow(
+          { ...latest, id: copyId, name: copyName(latest.name) },
+          copy?.updatedAt,
+        );
+      }
+    }
+    // The list also tells a paired browser which version it now edits.
+    const newer = (await backend.listWorkflows()).find((w) => w.id === id);
+    workflowRefreshSequence++;
+    const current = get();
+    const open = current.activeWorkflowId === id;
+    const workflows = current.workflows.flatMap((w) =>
+      w.id === id ? (newer ? [newer] : []) : [w],
+    );
+    if (copy) workflows.unshift(copy);
+    set({
+      workflows,
+      workflowSaveStates: Object.fromEntries(
+        Object.entries(current.workflowSaveStates).filter(([key]) => key !== id),
+      ),
+    });
+    if (open) get().selectWorkflow(copy?.id ?? newer?.id ?? workflows[0]?.id ?? null);
+  },
 
   setValidation: (validation) => {
     set({ validation });
@@ -1100,10 +1162,18 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
       workflowSaves.get(id)?.token === token &&
       useAppStore.getState().workflows.find((w) => w.id === id)?.definition === workflow
     ) {
-      status({ status: 'error', error: errorMessage(err) });
-      useAppStore
-        .getState()
-        .pushUiNotice({ content: 'Save failed: ' + errorMessage(err), variant: 'error' });
+      const conflict = isSaveConflict(errorMessage(err));
+      status({
+        status: 'error',
+        error: errorMessage(err),
+        ...(conflict ? { conflict } : {}),
+      });
+      useAppStore.getState().pushUiNotice({
+        content: conflict
+          ? 'This workflow was also changed somewhere else. Your edits are kept here. Choose Use newer version or Keep mine as a copy.'
+          : 'Save failed: ' + errorMessage(err),
+        variant: 'error',
+      });
     }
     throw err;
   } finally {

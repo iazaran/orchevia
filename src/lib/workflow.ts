@@ -786,6 +786,16 @@ export function parseWorkflowJson(text: string): Workflow {
   return parsed as Workflow;
 }
 
+/** "Name (copy)", within the length a shared workflow name may have. */
+export function copyName(name: string): string {
+  return (
+    name
+      .slice(0, 73)
+      .replace(/[\uD800-\uDBFF]$/u, '')
+      .trimEnd() + ' (copy)'
+  );
+}
+
 export function createEmptyWorkflow(name: string): Workflow {
   const startId = newId('node');
   const endId = newId('node');

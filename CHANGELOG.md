@@ -11,6 +11,17 @@ All notable changes are recorded here, following
 - Check for updates again from the installed app. Versions 1.0.0 to 1.0.2
   could not reach GitHub, so they never offered a newer version. Install this
   release by hand or with apt once; later ones are offered in the app.
+- Open the workspace without waiting for the tool and GitHub sign-in checks.
+  They finish in the background.
+- Offer **Use newer version** and **Keep mine as a copy** when a workflow was
+  also saved somewhere else. Retry save could never succeed there.
+- Codex steps that lose the connection and recover no longer count as failed. A
+  failed Codex turn now follows the step's failure route instead of stopping
+  the run.
+- Keep the question settings of generated workflows. Settings that a draft
+  asks for and Orchevia does not support are listed in the preview.
+- Refine keeps a step's memory and publishing settings, and no longer reports a
+  changed workflow when only the order of its settings differs.
 
 ## [1.0.2] - 2026-12-21
 
