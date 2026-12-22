@@ -282,6 +282,10 @@ const workflowSaves = new Map<
 const workflowSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const deletingWorkflows = new Set<string>();
 const resolvingConflicts = new Set<string>();
+/** Separate copies that a failed attempt started, by conflicting workflow. */
+const conflictCopies = new Map<string, { id: string; updatedAt?: string }>();
+/** Revisions that this window's own saves lead through, by workflow. */
+const ownRevisions = new Map<string, Set<string>>();
 /** Same text as the native check, so both are recognized as a conflict. */
 const NEWER_VERSION =
   'A newer workflow was saved. Reload it or keep your edits as a separate copy.';
@@ -931,7 +935,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (definition !== undefined) {
       if (definition.id !== activeWorkflowId) return;
       const current = get().workflows.find((w) => w.id === activeWorkflowId);
-      if (base !== undefined && current !== undefined && current.updatedAt !== base) {
+      const own = ownRevisions.get(activeWorkflowId);
+      if (
+        base !== undefined &&
+        current !== undefined &&
+        current.updatedAt !== base &&
+        !(own?.has(base) && own.has(current.updatedAt))
+      ) {
         // The list already shows the newer version. Saving on top of it would
         // drop that version without asking.
         const error = NEWER_VERSION;
@@ -1016,16 +1026,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
     let copy: StoredWorkflow | null = null;
     let newer: StoredWorkflow | undefined;
     try {
-      const copyId = newId('wf');
       let latest: Workflow | undefined;
       do {
         latest = draft();
-        if (choice === 'copy' && latest !== undefined)
+        if (choice === 'copy' && latest !== undefined) {
+          // Trying again after a failure continues with the same copy.
+          const started = conflictCopies.get(id) ?? { id: newId('wf') };
+          conflictCopies.set(id, started);
           copy = await backend.saveWorkflow(
-            { ...latest, id: copyId, name: copyName(latest.name) },
-            copy?.updatedAt,
+            { ...latest, id: started.id, name: copyName(latest.name) },
+            started.updatedAt,
             id,
           );
+          started.updatedAt = copy.updatedAt;
+        }
         // The list also tells a paired browser which version it now edits.
         newer = (await backend.listWorkflows()).find((w) => w.id === id);
         // Edits can still arrive during both requests. Keep those too.
@@ -1033,6 +1047,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     } finally {
       resolvingConflicts.delete(id);
     }
+    conflictCopies.delete(id);
     workflowRefreshSequence++;
     const current = get();
     const open = current.activeWorkflowId === id;
@@ -1149,17 +1164,16 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
       : await pending?.promise.catch(() => undefined);
     const previous = await backend.getWorkflow(id);
     const before = previous ? structuredClone(previous.definition) : null;
-    const stored = await backend.saveWorkflow(
-      workflow,
-      earlier?.updatedAt ?? active.updatedAt,
-    );
+    const base = earlier?.updatedAt ?? active.updatedAt;
+    const stored = await backend.saveWorkflow(workflow, base);
+    const own = ownRevisions.get(id);
+    if (own?.has(base)) own.add(stored.updatedAt);
+    else ownRevisions.set(id, new Set([base, stored.updatedAt]));
     // Carry a completed save's revision forward even if another keystroke
     // has already superseded its content.
     useAppStore.setState((s) => ({
       workflows: s.workflows.map((w) =>
-        w.id === id &&
-        w.definition !== workflow &&
-        w.updatedAt === (earlier?.updatedAt ?? active.updatedAt)
+        w.id === id && w.definition !== workflow && w.updatedAt === base
           ? { ...w, updatedAt: stored.updatedAt }
           : w,
       ),

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, type Backend } from './lib/backend';
-import { createEmptyWorkflow } from './lib/workflow';
+import { createEmptyWorkflow, type Workflow } from './lib/workflow';
 import type {
   StoredNodeResult,
   StoredRun,
@@ -927,6 +927,42 @@ it('does not save an older document over a version the list already shows', asyn
   await resolveSaveConflict(stored.id, 'copy');
   const names = await savedNames(backend);
   expect(names).toEqual(['Edited as JSON (copy)', 'Saved elsewhere']);
+});
+
+it('knows its own saves from those of someone else', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Opened'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    overlayRunId: null,
+    workflowSaveStates: {},
+    uiNotices: [],
+  });
+  const { saveActiveWorkflow } = useAppStore.getState();
+  const named = (name: string): Workflow => ({ ...stored.definition, name });
+  // The draft was still being saved when its JSON was opened.
+  await saveActiveWorkflow(named('Draft'));
+  await saveActiveWorkflow(named('First JSON'), stored.updatedAt);
+  await saveActiveWorkflow(named('Second JSON'), stored.updatedAt);
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Second JSON');
+  const newer = await backend.saveWorkflow(named('Saved elsewhere'));
+  useAppStore.setState({ workflows: [newer] });
+  await saveActiveWorkflow(named('On top of it'));
+  await expect(saveActiveWorkflow(named('Third JSON'), stored.updatedAt)).rejects.toThrow(
+    'newer',
+  );
+});
+
+it('continues with the same copy when keeping both versions failed halfway', async () => {
+  const { backend, stored } = await conflicted('Halfway');
+  vi.spyOn(backend, 'listWorkflows').mockRejectedValueOnce(new Error('offline'));
+  const { resolveSaveConflict } = useAppStore.getState();
+  await expect(resolveSaveConflict(stored.id, 'copy')).rejects.toThrow('offline');
+  expect(useAppStore.getState().workflowSaveStates[stored.id]?.conflict).toBe(true);
+  await resolveSaveConflict(stored.id, 'copy');
+  expect(await savedNames(backend)).toEqual(['Edited here (copy)', 'Saved elsewhere']);
 });
 
 it('ends the first wait for command-line tools even when the check fails', async () => {

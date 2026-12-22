@@ -615,27 +615,21 @@ export function WorkflowsView(): React.JSX.Element {
 
   const openJsonEditor = (): void => {
     if (active === null) return;
-    const { id } = active;
+    setJsonBase(active.definition);
+    setJsonRevision(active.updatedAt);
     setJsonError(null);
     setJsonEdited(false);
     setJsonModal(true);
     setJsonBusy(true);
     void (async () => {
-      // Edits that are still being saved belong to this version. Anything
-      // saved after them, while the editor is open, comes from elsewhere.
-      if (activeSaveState?.status === 'saving')
-        await saveActiveWorkflow().catch(() => undefined);
-      const opened = useAppStore.getState().workflows.find((w) => w.id === id) ?? active;
-      setJsonBase(opened.definition);
-      setJsonRevision(opened.updatedAt);
       try {
-        const session = await getBackend().encodeWorkflowDocument(opened.definition);
+        const session = await getBackend().encodeWorkflowDocument(active.definition);
         setJsonText(session.json);
         setJsonIds(session.nodeIds);
         setJsonMode('simple');
       } catch (err) {
         setJsonMode('raw');
-        setJsonText(JSON.stringify(opened.definition, null, 2));
+        setJsonText(JSON.stringify(active.definition, null, 2));
         setJsonError(errorMessage(err));
       } finally {
         setJsonBusy(false);
@@ -676,6 +670,7 @@ export function WorkflowsView(): React.JSX.Element {
       .finally(() => setJsonBusy(false));
   };
   const saveJsonEditor = (): void => {
+    setJsonBusy(true);
     void (async () => {
       try {
         const backend = getBackend();
@@ -729,6 +724,8 @@ export function WorkflowsView(): React.JSX.Element {
         if (jsonBase !== null && workflowSaveStates[jsonBase.id]?.conflict)
           setJsonModal(false);
         else setJsonError(errorMessage(err));
+      } finally {
+        setJsonBusy(false);
       }
     })();
   };
