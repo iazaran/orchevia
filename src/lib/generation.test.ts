@@ -251,6 +251,32 @@ it('applying assistance retains identity and refuses a stale edited base', () =>
   ).toThrow('changed');
 });
 
+it('accepts a proposal when only the order of the saved settings differs', () => {
+  const workflow = createEmptyWorkflow('Tickets');
+  const withArgs = (mcpArgs: Record<string, string>): Workflow => {
+    return {
+      ...workflow,
+      id: 'wf-tickets',
+      nodes: [
+        ...workflow.nodes,
+        {
+          id: 'search',
+          type: 'mcp',
+          position: { x: 0, y: 0 },
+          config: { mcpTool: 'search', mcpArgs },
+        },
+      ],
+    };
+  };
+  const base = withArgs({ query: 'open', limit: '5' });
+  expect(
+    applyAssistancePreview(base, withArgs({ limit: '5', query: 'open' }), base).id,
+  ).toBe('wf-tickets');
+  expect(() =>
+    applyAssistancePreview(base, withArgs({ limit: '6', query: 'open' }), base),
+  ).toThrow('changed');
+});
+
 describe('who drafts a workflow', () => {
   const profiles = [
     { id: 'gen', adapter: 'codex' as const, role: 'workflowGenerator' },

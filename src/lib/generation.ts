@@ -460,7 +460,8 @@ export function applyAssistancePreview(
   current: Workflow,
   proposal: Workflow,
 ): Workflow {
-  if (JSON.stringify(base) !== JSON.stringify(current))
+  // The backend may return the same settings in another order.
+  if (comparisonJson(base) !== comparisonJson(current))
     throw new Error(
       'The workflow changed since this proposal was drafted. Generate a fresh preview before applying.',
     );
