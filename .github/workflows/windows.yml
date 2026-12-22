@@ -67,6 +67,9 @@ jobs:
       - run: cargo clippy -p orchevia --locked --all-targets -- -D warnings
       - if: '!cancelled()'
         run: cargo test -p orchevia --locked --all-targets --no-fail-fast
+      - name: Keep a long secret in the credential store
+        if: '!cancelled()'
+        run: cargo test -p orchevia --locked --bin orchevia the_credential_store_of_windows -- --ignored
       - name: Build the installer
         id: package
         if: '!cancelled()'

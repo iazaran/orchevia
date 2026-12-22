@@ -8,6 +8,8 @@ mod leaving;
 mod members;
 mod pace;
 pub(crate) mod paired;
+#[cfg(any(windows, test))]
+mod pieces;
 mod reports;
 mod setup;
 pub(crate) mod share;
@@ -374,9 +376,38 @@ fn try_again(error: String) -> String {
     }
     error
 }
+#[cfg(windows)]
+struct Credentials;
+#[cfg(windows)]
+impl Credentials {
+    fn entry(name: &str) -> keyring::Result<keyring::Entry> {
+        keychain(name).map_err(|error| keyring::Error::NoStorageAccess(error.into()))
+    }
+}
+#[cfg(windows)]
+impl pieces::Entries for Credentials {
+    fn read(&self, name: &str) -> keyring::Result<Vec<u8>> {
+        Self::entry(name)?.get_secret()
+    }
+    fn write(&self, name: &str, value: &[u8]) -> keyring::Result<()> {
+        Self::entry(name)?.set_secret(value)
+    }
+    fn delete(&self, name: &str) -> keyring::Result<()> {
+        Self::entry(name)?.delete_credential()
+    }
+}
 async fn store(id: String, key: Option<Arc<String>>) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let entry = keychain(&id)?;
+        #[cfg(windows)]
+        let r = {
+            drop(entry);
+            match key {
+                Some(k) => pieces::put(&Credentials, &id, &k),
+                None => pieces::delete(&Credentials, &id),
+            }
+        };
+        #[cfg(not(windows))]
         let r = match key {
             Some(k) => entry.set_password(&k),
             None => entry.delete_credential(),
@@ -397,7 +428,15 @@ fn forget_full(device: &str, grant: &str) {
 }
 async fn load(id: String) -> Result<Arc<String>> {
     tauri::async_runtime::spawn_blocking(move || {
-        let key = keychain(&id)?.get_password().map_err(|error| {
+        let entry = keychain(&id)?;
+        #[cfg(windows)]
+        let key = {
+            drop(entry);
+            pieces::get(&Credentials, &id)
+        };
+        #[cfg(not(windows))]
+        let key = entry.get_password();
+        let key = key.map_err(|error| {
             let text = "Unlock your OS credential store or pair again.";
             if declined(&error) {
                 DECLINED
