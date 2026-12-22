@@ -1913,3 +1913,37 @@ it('keeps the workflow picker, run controls and inspector accessible on narrow s
     vi.unstubAllGlobals();
   }
 });
+
+it('says what deleting a workflow does to those that run it', async () => {
+  const backend = __setMockBackendForTests();
+  const leaf = { ...createEmptyWorkflow('Leaf'), id: 'leaf' };
+  await backend.saveWorkflow(leaf);
+  const above = createEmptyWorkflow('Top');
+  above.nodes.push({
+    id: 'run',
+    type: 'workflow',
+    position: { x: 0, y: 0 },
+    config: { workflowId: 'leaf' },
+  });
+  await backend.saveWorkflow({ ...above, id: 'top' });
+  useAppStore.setState({
+    workflows: await backend.listWorkflows(),
+    activeWorkflowId: 'leaf',
+    validation: [],
+    overlayRunId: null,
+  });
+  render(
+    <>
+      <WorkflowsView />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Delete workflow…' }));
+  expect(
+    await screen.findByText(
+      /A step of 'Top' runs it: that workflow cannot run until you choose another one/,
+    ),
+  ).toBeInTheDocument();
+});

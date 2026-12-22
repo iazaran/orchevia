@@ -8,7 +8,12 @@ import {
 import { heldBy } from '../lib/nested';
 import { reportedSpend, timelineEntries } from '../lib/run-controls';
 import { CLI_COST_EXPLANATION, formatDurationMs } from '../lib/usage';
-import { stepLabel, stepStatusText, timelineBarStatus } from '../lib/run-report';
+import {
+  stepLabel,
+  stepStatusText,
+  timelineBarStatus,
+  waitsBelow,
+} from '../lib/run-report';
 
 export function RunTimeline({
   run,
@@ -47,8 +52,9 @@ export function RunTimeline({
   const latest = new Map<string, number>();
   for (const entry of entries) latest.set(entry.nodeId, entry.id);
   const active: string[] = [];
+  const held = new Set(results.filter(waitsBelow).map((row) => row.id));
   for (const entry of entries) {
-    if (live && entry.status === 'running' && heldBy(run) === null)
+    if (live && entry.status === 'running' && !held.has(entry.id))
       active.push(stepLabel(entry.nodeId, nodes.get(entry.nodeId)?.label));
   }
   const waiting =
@@ -65,7 +71,9 @@ export function RunTimeline({
     const status =
       entry.status === 'paused' && latest.get(entry.nodeId) !== entry.id
         ? 'waited'
-        : stepStatusText(entry.status);
+        : held.has(entry.id)
+          ? 'waiting'
+          : stepStatusText(entry.status);
     const time = entry.reused
       ? 'Reused output'
       : entry.durationMs === null
@@ -108,7 +116,12 @@ export function RunTimeline({
           )}
         </div>
         <span className="activity-facts">
-          <span className={'activity-state status-' + timelineBarStatus(entry.status)}>
+          <span
+            className={
+              'activity-state status-' +
+              (held.has(entry.id) ? 'paused' : timelineBarStatus(entry.status))
+            }
+          >
             {status}
           </span>
           <span className="field-hint">{time}</span>

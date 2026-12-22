@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
 import { errorMessage } from '../lib/errors';
 import { getBackend } from '../lib/backend';
+import { nestedBelow, nestedSteps } from '../lib/nested';
 import {
   adapterCapabilities,
   isEffectful,
@@ -26,6 +27,7 @@ import {
   type Workflow,
   type WorkflowLimits,
 } from '../lib/workflow';
+import { useAppStore } from '../store';
 import { JsonEditor } from './JsonEditor';
 import { WorkflowInputFields } from './WorkflowInputFields';
 import { memoryNameKey, resolveRunMemoryName, type Memory } from '../lib/run-memory';
@@ -91,6 +93,17 @@ export function StartRunDialog({
   // Paths the system picker returned, sent exactly as picked.
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [dryRun, setDryRun] = useState(initialDryRun);
+  // The AI steps of the workflows it runs need their tools as well.
+  const workflows = useAppStore((s) => s.workflows);
+  const everyStep = useMemo(() => {
+    const below = nestedBelow(
+      workflow,
+      (id) => workflows.find((w) => w.id === id)?.definition,
+    );
+    if (below.size === 0) return workflow;
+    const nodes = [workflow, ...below.values()].flatMap((w) => w.nodes);
+    return { ...workflow, nodes };
+  }, [workflow, workflows]);
   const workflowName = workflow.name.trim() || 'Untitled workflow';
   const title = `${dryRun ? 'Dry run' : 'Start run'} · ${workflowName}`;
   const [fixtures, setFixtures] = useState(() =>
@@ -208,13 +221,15 @@ export function StartRunDialog({
         Dry run (simulated fixtures; never measures real usage)
       </label>
       {!limited && !dryRun && (
-        <ToolGrantNotice workflow={workflow} style={{ marginBottom: 12 }} />
+        <ToolGrantNotice workflow={everyStep} style={{ marginBottom: 12 }} />
       )}
       {dryRun && (
         <p className="field-hint">
           Test conditions, loops, joins and retries with supplied results. No developer
           CLI or integration runs. Every reached effectful attempt needs its own fixture;
           missing fixtures fail. This tests your scenario, not the real tools.
+          {nestedSteps(workflow).length > 0 &&
+            ' A step that runs a workflow goes through that workflow as a dry run, where each step succeeds and each approval is given. Add a result for the step here to use that instead.'}
         </p>
       )}
       {(workflow.inputs ?? []).length > 0 && (

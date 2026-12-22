@@ -48,6 +48,7 @@ import {
   stepCounts,
   stepLabel,
   stepStatusText,
+  waitsBelow,
 } from '../lib/run-report';
 import { digestOf, summarizeStep, type StepSummary } from '../lib/step-summary';
 import type { RunFeedback } from '../lib/feedback';
@@ -2016,7 +2017,12 @@ export function RunsView(): React.JSX.Element {
                     // decision (a later row for the same step).
                     const decided =
                       r.status === 'paused' && lastResult.get(r.nodeId) !== r.id;
-                    const shownStatus = decided ? 'waited' : stepStatusText(r.status);
+                    const held = waitsBelow(r);
+                    const shownStatus = decided
+                      ? 'waited'
+                      : held
+                        ? 'waiting'
+                        : stepStatusText(r.status);
                     // A question round and its answers read as a list, not a log.
                     const askedRound = r.status === ASKING ? roundOf(r) : null;
                     const answeredRound =
@@ -2149,7 +2155,7 @@ export function RunsView(): React.JSX.Element {
                             {stepLabel(r.nodeId, node?.label)}
                           </strong>
                           <span
-                            className={`status-pill status-${decided ? 'cancelled' : r.status}`}
+                            className={`status-pill status-${decided ? 'cancelled' : held ? 'paused' : r.status}`}
                             title={
                               decided
                                 ? 'Waited for a decision; the next step shows it.'
@@ -2205,7 +2211,12 @@ export function RunsView(): React.JSX.Element {
                         )}
                         <div className="run-step-body">
                           {!r.nodeId.startsWith('__') && (
-                            <StepSummaryView summary={summary} />
+                            <StepSummaryView
+                              // The list below says which workflow it runs.
+                              summary={
+                                nested === null ? summary : { ...summary, purpose: '' }
+                              }
+                            />
                           )}
                           {nested !== null && (
                             <NestedRuns

@@ -162,3 +162,12 @@ it('retains explicit dependencies, approval and permission risks without executi
   expect(check.risks.join(' ')).toContain('permission unverified');
   expect(check.risks.join(' ')).toContain('needs a person');
 });
+it('says that a step running a workflow still needs one, and what is not checked', () => {
+  const p = fixture();
+  const nested = step('each', 'workflow');
+  p.workflow.nodes.push(nested);
+  p.workflow.edges.push(edge('publish', 'each'), edge('each', 'end'));
+  expect(review(p).risks).toContain('each runs a workflow you choose on the canvas.');
+  nested.config.workflowId = 'leaf';
+  expect(review(p).risks.join(' ')).toContain('What that one needs is not checked here.');
+});

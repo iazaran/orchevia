@@ -242,14 +242,11 @@ export function WorkflowStepEditor({
 
       {target !== undefined && (
         <>
-          <h3 className="field-label" style={{ margin: 0 }}>
-            Values for its inputs
-          </h3>
-          {inputs.length === 0 && (
-            <p className="field-hint">
-              “{target.name}” has no inputs. Add them in its workflow settings.
-            </p>
-          )}
+          <p className="field-hint">
+            {inputs.length === 0
+              ? `“${target.name}” has no inputs, so it needs no values.`
+              : `Values for the inputs of “${target.name}”:`}
+          </p>
           {inputs.map(field)}
           {extra.map((name) => (
             <div className="field" key={name}>

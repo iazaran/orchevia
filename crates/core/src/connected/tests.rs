@@ -588,6 +588,31 @@ fn unsupported_outline_only_allows_progress_with_a_safe_name() {
     assert!(preview(&db, &w.id).is_err());
 }
 
+/// Other devices do not know the workflow such a step runs: they may follow a
+/// run, never edit the steps or start one that does more than they show.
+#[test]
+fn a_step_that_runs_another_workflow_only_allows_progress() {
+    let (db, mut state, mut w, _) = ready();
+    let mut step = w.nodes[0].clone();
+    step.id = "each".into();
+    step.kind = crate::workflow::NodeKind::Workflow;
+    step.config = crate::workflow::NodeConfig {
+        workflow_id: Some("leaf".into()),
+        ..Default::default()
+    };
+    w.nodes.push(step);
+    db.upsert_workflow(&w).unwrap();
+    let p = preview(&db, &w.id).unwrap();
+    assert!(!p.outline_available && !p.eligible && p.graph.steps.is_empty());
+    assert!(p.reason.unwrap().contains("runs another workflow"));
+    for selection in [choose(&w, true, true, false), choose(&w, false, true, true)] {
+        assert!(state.queue(&db, selection, NOW).is_err());
+    }
+    state
+        .queue(&db, choose(&w, false, true, false), NOW)
+        .unwrap();
+}
+
 #[test]
 fn clock_skew_is_bounded_and_disconnect_removes_saved_check_data() {
     let (db, mut state, _, mut c) = ready();

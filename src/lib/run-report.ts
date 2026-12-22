@@ -305,6 +305,13 @@ export function timelineBarStatus(status: string): string {
   }
 }
 
+/** Whether a step waits with the run it started, which waits for the person. */
+export function waitsBelow(row: StoredNodeResult): boolean {
+  return (
+    row.status === 'running' && nestedProgress(row)?.results.at(-1)?.status === 'paused'
+  );
+}
+
 export interface RunProgress {
   /** Working steps in the workflow (every step but Start and End). */
   total: number;
@@ -364,10 +371,7 @@ export function runProgress(
       continue;
     }
     if (!work.has(row.nodeId) || isBookkeeping(row)) continue;
-    // A step whose run below waits for the person waits with it.
-    const below = nestedProgress(row)?.results.at(-1)?.status;
-    const held = row.status === 'running' && below === 'paused';
-    latest.set(row.nodeId, held ? 'paused' : row.status);
+    latest.set(row.nodeId, waitsBelow(row) ? 'paused' : row.status);
   }
   const count = (statuses: string[]): number =>
     [...latest.values()].filter((status) => statuses.includes(status)).length;
