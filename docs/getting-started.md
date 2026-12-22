@@ -284,7 +284,13 @@ Changing the helper or app rechecks the preview. For example, a shell check
 for Codex may conflict with a Claude profile. Review how a first-step failure
 would be handled and whether a publishing step could still run. This simulation
 does not run commands or call tools. It explores both condition outcomes and
-leaves loops, approvals and unresolved dependencies for manual review. Scripts
+leaves approvals and unresolved dependencies for manual review.
+
+**Example routes** lists the steps a run takes with sample answers: when every step
+works, when a step fails, when a review replies something other than PASS or FAIL, and
+when a loop never ends. Check that the order and the ending are what you expect. An
+input without a default has no sample value, so its branch may differ. Drafts with more
+than 60 steps show no example routes; use a dry run for those. Scripts
 and AI responses may have other effects. You can accept a draft to edit it
 even when it needs work before unattended use.
 

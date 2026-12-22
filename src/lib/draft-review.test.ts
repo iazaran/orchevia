@@ -127,6 +127,71 @@ it('does not treat do-not-push instructions or a CLI without catalog support as 
   gemini.model = 'unknown-version';
   expect(run().risks.join(' ')).toContain('Model access unverified');
 });
+it('walks example routes: a failed step, an unclear verdict and a loop', () => {
+  const draft = fixture();
+  const gate = step('decision', 'condition', {
+    maxVisits: 2,
+    condition: {
+      logic: 'and',
+      clauses: [{ left: 'node.draft.output', op: 'equals', strict: true, right: 'PASS' }],
+    },
+  });
+  draft.workflow.nodes.push(gate);
+  draft.workflow.nodes.find((n) => n.id === 'draft')!.config.maxVisits = 2;
+  draft.workflow.edges = draft.workflow.edges.filter((e) => e.source !== 'draft');
+  draft.workflow.edges.push(
+    edge('draft', 'decision'),
+    edge('decision', 'publish', 'true'),
+    edge('decision', 'draft', 'false'),
+  );
+  const { routes, risks } = review(draft);
+  expect(
+    routes.map((r) => [
+      r.when,
+      r.steps.map((s) => s.label + (s.times > 1 ? `×${String(s.times)}` : '')).join(' '),
+      r.outcome,
+      r.published.join(' '),
+    ]),
+  ).toEqual([
+    [
+      'Every step works',
+      'setup draft decision publish end',
+      'The run reaches End.',
+      'publish',
+    ],
+    ['“draft” fails', 'setup draft', 'The run stops there as failed.', ''],
+    [
+      'A review replies something other than PASS or FAIL',
+      'setup draft decision',
+      'The run stops there as failed.',
+      '',
+    ],
+    [
+      'A loop never ends',
+      'setup draft×2 decision×2',
+      'The run stops at its visit limit.',
+      '',
+    ],
+  ]);
+  expect(risks.join(' ')).not.toContain('looks for');
+  expect(risks.join(' ')).not.toContain('reach End');
+
+  draft.workflow.edges.push(edge('decision', 'end', 'failure'));
+  expect(review(draft).risks.join(' ')).toContain('after a review that is not PASS');
+  gate.config.condition!.clauses = [
+    { left: 'node.draft.output', op: 'contains', right: 'PASS' },
+  ];
+  const loose = review(draft);
+  expect(loose.risks.join(' ')).toContain('decision looks for PASS in free text');
+  expect(loose.routes.map((r) => r.kind)).toEqual(['works', 'fails', 'repeats']);
+});
+it('skips example routes for a draft that cannot run or is very large', () => {
+  const draft = fixture();
+  expect(review(draft).routes).toHaveLength(2);
+  expect(review({ ...draft, blocking: ['Nope'] }).routes).toEqual([]);
+  for (let i = 0; i < 60; i += 1) draft.workflow.nodes.push(step(`n${String(i)}`, 'end'));
+  expect(review(draft).routes).toEqual([]);
+});
 it('recognizes publication verbs in MCP tool names without treating prose as an action', () => {
   const p = fixture();
   for (const name of [

@@ -13,6 +13,8 @@ import type { AppAbilities } from './abilities';
 import { profileGrants } from './permissions';
 import { matchingApps, type GenerationPreview } from './generation';
 import type { McpServerConfig } from './integrations';
+import { clauseOp } from './conditions';
+import { exerciseRoutes, type ExampleRoute } from './example-routes';
 import {
   classifyEdgeLabel,
   commandArgv,
@@ -42,6 +44,8 @@ export interface DraftReview {
   details: string[];
   risks: string[];
   publishes: string[];
+  /** Example runs worked out with sample answers. */
+  routes: ExampleRoute[];
 }
 
 const label = (node: WorkflowNode): string => node.label?.trim() || node.id;
@@ -217,6 +221,21 @@ export function reviewDraft(
       (reads.size || hint?.requiresFiles?.length)
     )
       risks.add(step + ' inherits an unknown folder. Verify file locations.');
+    for (const clause of c.condition?.clauses ?? []) {
+      const source = /^node\.([^.]+)\.output$/.exec(clause.left)?.[1];
+      if (
+        source !== undefined &&
+        nodes.get(source)?.type === 'agent' &&
+        clauseOp(clause) !== 'verdictIs' &&
+        /^(?:PASS|FAIL)$/i.test(clause.right.trim())
+      )
+        risks.add(
+          step +
+            ' looks for ' +
+            clause.right.trim() +
+            ' in free text. Choose “is exactly PASS or FAIL” so an unclear reply stops the run.',
+        );
+    }
     if (node.type === 'approval' || c.askQuestions)
       risks.add(step + ' needs a person to respond.');
     const commands = new Set(hint?.requiresCommands ?? []);
@@ -430,8 +449,19 @@ export function reviewDraft(
         details.add(label(node) + ' failure blocks ' + label(p) + '.');
     }
   }
+  const routes =
+    start === undefined || preview.blocking.length ? [] : exerciseRoutes(wf, publishers);
+  for (const route of routes) {
+    if (route.kind === 'works' && !route.reachesEnd && !route.cut)
+      risks.add('With every step working, the example run does not reach End.');
+    if (route.kind === 'unclear' && route.reachesEnd)
+      risks.add(
+        'A run can still reach End after a review that is not PASS or FAIL. Check its failure route.',
+      );
+  }
   return {
     resources,
+    routes,
     details: [...details],
     risks: [...risks],
     publishes: [...publishers].map(label),

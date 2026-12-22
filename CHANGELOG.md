@@ -22,6 +22,10 @@ All notable changes are recorded here, following
   same line while you set a limit.
 - Orchevia remembers the last **Check setup** of each AI profile, with its time. It says
   **Check again** when the profile, its CLI or the signed-in account changed since.
+- The review of a generated workflow lists example routes: the steps a run takes when all
+  goes well, when a step fails, when a review gives no clear PASS or FAIL, and when a loop
+  never ends. No step runs for this. The review also shows the most AI attempts of a run,
+  and warns when a branch looks for PASS or FAIL in free text.
 
 ### Changed
 

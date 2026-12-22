@@ -3559,6 +3559,10 @@ details[open] > .gen-summary::after {
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
 }
+/* Four short examples at most: no scroll box inside the review. */
+.draft-checks .example-routes {
+  max-height: none;
+}
 
 .preview-overview,
 .preview-section {
