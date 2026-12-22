@@ -19,41 +19,41 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.2.0',
+  version: '1.3.0',
   items: [
     {
-      id: 'phone-alerts',
-      icon: 'inbox',
-      title: 'Approve from your phone',
-      text: 'Pair a phone with a QR code in Connected devices. It gets an alert when a run needs you, also while the page is closed.',
-      action: { label: 'Open Settings', view: 'settings' },
-    },
-    {
-      id: 'browser-access',
-      icon: 'shield',
-      title: 'Decide what each device may do',
-      text: 'Choose view only, run and approve, or full control. A new browser waits until you approve it here.',
-      action: { label: 'Open Settings', view: 'settings' },
-    },
-    {
-      id: 'report-links',
-      icon: 'file',
-      title: 'Share a report with a link',
-      text: 'Anyone with the link can read the report, without an account. It is encrypted and ends when you choose.',
-      action: { label: 'Open Runs', view: 'runs' },
-    },
-    {
-      id: 'terminal',
-      icon: 'terminal',
-      title: 'Run workflows from the terminal',
-      text: 'Use orchevia run, list and status in scripts, also on a computer without a display.',
-    },
-    {
-      id: 'project-folder',
-      icon: 'folder',
-      title: 'Keep workflows with your project',
-      text: 'Save a workflow to a project folder, for example in Git, and see what a colleague changed before you take it over.',
+      id: 'run-a-workflow',
+      icon: 'workflows',
+      title: 'Run one workflow from another',
+      text: 'Add the step Run a workflow, once or for each item of a list. Runs shows each run that it started.',
       action: { label: 'Open Workflows', view: 'workflows' },
+    },
+    {
+      id: 'run-worktrees',
+      icon: 'folder',
+      title: 'Give each ticket its own folder',
+      text: 'Turn on a Git worktree in the settings of a workflow. Several tickets can run at once, and your checkout stays as it is.',
+      action: { label: 'Open Workflows', view: 'workflows' },
+    },
+    {
+      id: 'attempts',
+      icon: 'gauge',
+      title: 'See the AI attempts before a run',
+      text: 'The start form shows the most AI attempts a run can make and, after a few runs, a cost range.',
+      action: { label: 'Open Workflows', view: 'workflows' },
+    },
+    {
+      id: 'strict-verdict',
+      icon: 'check',
+      title: 'Decide only on a clear PASS or FAIL',
+      text: 'A condition can now fail on any other reply of an AI review, so an unclear answer never picks a branch.',
+    },
+    {
+      id: 'samples',
+      icon: 'play',
+      title: 'Try three samples that only read',
+      text: 'Explain a project, see what changed in it, or check this computer. You find them in Templates.',
+      action: { label: 'Open Templates', view: 'templates' },
     },
   ],
 };

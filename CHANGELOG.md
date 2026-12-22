@@ -6,6 +6,8 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
 ### Added
 
 - See a first result as soon as you open Orchevia for the first time. One button
@@ -2262,7 +2264,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/iazaran/orchevia/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/iazaran/orchevia/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/iazaran/orchevia/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/iazaran/orchevia/compare/v1.0.2...v1.0.3

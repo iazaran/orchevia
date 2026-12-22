@@ -174,10 +174,10 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.2.0** makes your phone a safe remote control. Pair it with a QR code,
-choose what it may do, and get an alert when a run needs you. New browsers wait for
-your approval on the computer. You can also share a run report with a link, run
-workflows from the terminal, and keep a team's workflows in a project folder.
+**Version 1.3.0** lets one workflow run another, once or for each item of a list. Each
+ticket can work in its own Git worktree, so your checkout stays as it is. A new
+installation shows a first result with one click, and before a run you see how many AI
+attempts it can make.
 
 Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
 Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.

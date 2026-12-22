@@ -75,6 +75,15 @@ What changed, and what to check by hand on a real computer.
 - Older version: open the exported workflow with 1.1.0. It must be refused with a
   message. A copy of a 1.3.0 data folder must still open there: the workflow is not in
   the list, and it is back when 1.3.0 opens the folder again.
+- Project files that run each other: save an outer and an inner workflow to the same
+  project folder. The outer file must name `./<inner file>`. Open both in another
+  Orchevia data folder, also the outer one first: it must say which file is missing, and
+  the step must be complete after you open the inner one. Then run the outer file with
+  `orchevia run --file`: it must list both files, and changing the inner one must ask for
+  trust again.
+- Input rules through a step: give a phone **Run and approve**. Let an inner Command
+  step use an input in a shell script and hand that input on from the outer workflow. A
+  changed value on the phone must be refused and must name the input.
 - Paired browser and website: with Full workspace, open the outer run and approve an
   inner step. With limited access the outer workflow can only be followed, not edited.
 

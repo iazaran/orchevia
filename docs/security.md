@@ -333,8 +333,9 @@ request or when you come back to it.
   value, or takes a number or one of the choices that you gave the input. In a usual
   `git` or `gh` command it can also be a plain name, such as a branch. A text that comes
   after a shell script, which reads it as `$1`, can be anything. A file or folder has to
-  be a visible one inside your home or workspace. An AI step still
-  reads what the browser wrote, with the permissions that its agent has, so give
+  be a visible one inside your home or workspace. The same counts for an input that a
+  **Run a workflow** step hands on, also as an item of its list. An AI step still reads
+  what the browser wrote, with the permissions that its agent has, so give
   this level only to browsers you trust.
 - Browsers and grants from before 1.2.0 keep full control until you change it.
 
