@@ -762,7 +762,10 @@ async fn a_restart_in_the_middle_of_a_list_starts_no_item_twice() {
         cancel: CancellationRegistry::default(),
         dir: bench.dir,
     };
-    let closed = bench.db.close_interrupted_runs().expect("closed");
+    let closed = bench
+        .db
+        .close_runs_without_process(|_| false)
+        .expect("closed");
     assert_eq!(closed.len(), 2);
     bench.engine().resume_waiting_parents();
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -822,7 +825,7 @@ async fn a_run_waiting_below_survives_a_restart_and_goes_on_after_it() {
     };
     assert!(bench
         .db
-        .close_interrupted_runs()
+        .close_runs_without_process(|_| false)
         .expect("closed")
         .is_empty());
     assert_eq!(bench.get("top").status, RunStatus::Paused);
@@ -838,7 +841,10 @@ async fn a_run_waiting_below_survives_a_restart_and_goes_on_after_it() {
         .claim_approval(&first, true, None, None, flow)
         .expect("ok");
     assert!(next.is_some());
-    bench.db.close_interrupted_runs().expect("closed");
+    bench
+        .db
+        .close_runs_without_process(|_| false)
+        .expect("closed");
     assert_eq!(bench.get(&first).status, RunStatus::Failed);
     assert_eq!(bench.get("top").status, RunStatus::Paused);
     bench.engine().resume_waiting_parents();
@@ -861,7 +867,10 @@ async fn a_run_below_an_interrupted_one_no_longer_waits_for_anybody() {
         .db
         .finish_run("top", RunStatus::Running)
         .expect("running");
-    bench.db.close_interrupted_runs().expect("closed");
+    bench
+        .db
+        .close_runs_without_process(|_| false)
+        .expect("closed");
     assert_eq!(bench.get("top").status, RunStatus::Failed);
     // It ended like the run above, so a recovery asks there again.
     assert_eq!(bench.get(&child).status, RunStatus::Failed);
@@ -1355,7 +1364,10 @@ impl Repo {
             cancel: CancellationRegistry::default(),
             dir: self.bench.dir,
         };
-        bench.db.close_interrupted_runs().expect("closed");
+        bench
+            .db
+            .close_runs_without_process(|_| false)
+            .expect("closed");
         worktree::release_unfinished(&bench.db);
         Self { bench, ..self }
     }

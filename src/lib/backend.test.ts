@@ -74,6 +74,26 @@ it('usage analytics counts loop visits while excluding undispatched Agent rows',
   expect(summary.totals.unknownUsdAttempts).toBe(0);
 });
 
+it('counts budget costs by the time of the step and keeps those of deleted runs', async () => {
+  const cost = (adapter: string, usd?: number): string =>
+    JSON.stringify({
+      agentUsage: { adapter, ...(usd === undefined ? {} : { reported_cost_usd: usd }) },
+    });
+  const backend = analyticsBackend([
+    // The run began months ago; only the steps of this month count.
+    { structuredJson: cost('claude', 9), startedAt: '2025-01-05T10:00:00.000Z' },
+    { structuredJson: cost('claude', 2), startedAt: new Date().toISOString() },
+    { structuredJson: cost('codex'), startedAt: new Date().toISOString() },
+  ]);
+  const before = await backend.budgetStatus();
+  expect(before).toMatchObject({ spentUsd: 2, unknownAttempts: 1 });
+  await backend.clearFinishedRuns();
+  expect(await backend.listRuns()).toEqual([]);
+  expect(await backend.budgetStatus()).toEqual(before);
+  await backend.setSetting('usage.plans', '{"claude":{"billing":"free"}}');
+  expect(await backend.budgetStatus()).toMatchObject({ spentUsd: 0, unknownAttempts: 1 });
+});
+
 it('attributes profile usage to saved run nodes, including deleted and unknown profiles', async () => {
   localStorage.clear();
   const snapshot = createEmptyWorkflow('Recorded workflow');

@@ -37,6 +37,7 @@ import {
   resolveLimits,
   countAgentAttempts,
   DISPATCHED_STATUSES,
+  isDispatchedRecord,
   adapterCapabilities,
   type AdapterCapabilities,
   type RunOptions,
@@ -66,6 +67,11 @@ import {
   validateTemplate,
 } from './templates';
 import { readLocal, writeLocal } from './storage';
+import {
+  MockSharedReports,
+  type SharedReport,
+  type SharedReports,
+} from './shared-reports';
 import {
   allowedRounds,
   ANSWERED,
@@ -271,6 +277,20 @@ import {
 } from './workflow-history';
 import { KEEP_AWAKE_SETTING, parseKeepAwake } from './keep-awake';
 import type { BackupSummary } from './backup';
+import {
+  MockProjectFiles,
+  type MockProjectData,
+  type ProjectFileContent,
+  type ProjectFolder,
+  type ProjectLink,
+  type ProjectSave,
+} from './project-files';
+import {
+  accessLabel,
+  levelAllows,
+  type AccessLevel,
+  type BrowserActivity,
+} from './access';
 import type { AlertAddress, AlertChannel } from './alerts';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
@@ -327,6 +347,10 @@ import {
   validateUsageSetting,
 } from './usage';
 
+/** Mirrors `budget::Spent` by provider. */
+type SpentByProvider = Record<string, { usd: number; unknown: number }>;
+const DELETED_SPENDING = 'usage.budgetDeleted';
+
 export interface Backend {
   workspaceAction(action: WorkspaceAction): Promise<WorkspaceView>;
   workspacePreview(workflowId: string): Promise<SharePreview>;
@@ -336,6 +360,25 @@ export interface Backend {
     base?: Workflow,
     nodeIds?: Record<string, string>,
   ): Promise<Workflow>;
+  /** The workflow files in a project folder, compared with the workflows here. */
+  listProjectFiles(folder: string): Promise<ProjectFolder>;
+  readProjectFile(folder: string, file: string): Promise<ProjectFileContent>;
+  /** Remember that a workflow was just imported from the file with this stamp. */
+  linkProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void>;
+  projectFileLink(workflowId: string): Promise<ProjectLink | null>;
+  /** What a save would write. Refuses what `saveProjectFile` refuses. */
+  previewProjectSave(
+    workflowId: string,
+    folder: string,
+    file: string,
+  ): Promise<ProjectSave>;
+  /** Never replaces a file that changed in the folder. */
+  saveProjectFile(workflowId: string, folder: string, file: string): Promise<void>;
   listWorkflows(): Promise<StoredWorkflow[]>;
   getWorkflow(id: string): Promise<StoredWorkflow | null>;
   /**
@@ -363,10 +406,12 @@ export interface Backend {
     resources: DraftResource[],
   ): Promise<ResourceState[]>;
   inspectAgentExecutable(adapter: AdapterKind, executable: string): Promise<ToolStatus>;
+  /** `updatedAt` names the version to run; another one is refused. */
   runWorkflow(
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }>;
   previewRecovery(runId: string): Promise<RecoveryPlan>;
   recoverRun(
@@ -426,6 +471,15 @@ export interface Backend {
   /** Search the whole run history, newest first. */
   searchRuns(filter: RunFilter): Promise<StoredRun[]>;
   getRunResults(runId: string): Promise<StoredNodeResult[]>;
+  /** The active report links of this computer, newest first. */
+  listSharedReports(): Promise<SharedReports>;
+  /**
+   * Encrypt the report of a finished run on this computer and make a link that
+   * anyone can open for 1, 7 or 30 days. `resultId` is the result shown as the
+   * report.
+   */
+  shareRunReport(runId: string, resultId: number, days: number): Promise<SharedReport>;
+  deleteSharedReport(id: string): Promise<void>;
   /** The folder under which folderless steps run, in `<root>/<Workflow name>`. */
   workspaceRoot(): Promise<string>;
   /** Verified deliverables, newest first. */
@@ -524,6 +578,8 @@ export interface Backend {
   desktopInfo(): Promise<DesktopInfo>;
   /** Services outside the app that get approvals and failures. */
   listAlertChannels(): Promise<AlertChannel[]>;
+  /** What paired browsers did here, newest first; of one browser or of all. */
+  listBrowserActivity(browser: string | null, limit: number): Promise<BrowserActivity[]>;
   /** Add (empty id) or change one; null keeps its stored address. */
   saveAlertChannel(
     channel: AlertChannel,
@@ -643,8 +699,37 @@ function isTauri(): boolean {
   );
 }
 
+/** Where this browser stands on the paired computer. */
+export interface BrowserAlerts {
+  enabled: boolean;
+  /** Why the last alert did not arrive. */
+  lastError: string | null;
+}
+
+/** Alerts that the computer sends to this browser itself. */
+export interface DeviceAlertState {
+  enabled: boolean;
+  /** Why the last alert did not arrive. */
+  lastError?: string | null;
+  /** Why this browser cannot show alerts now, and what to do about it. */
+  blocked?: string;
+  /** Alerts work here after the person adds the app to the Home Screen. */
+  needsApp?: boolean;
+}
+export interface DeviceAlerts {
+  read: () => Promise<DeviceAlertState>;
+  /** Call it directly from a click: browsers only then ask the person. */
+  turnOn: () => Promise<DeviceAlertState>;
+  turnOff: () => Promise<DeviceAlertState>;
+  /** The computer sends a sample approval to this browser. */
+  test: () => Promise<void>;
+}
 export interface PairedBrowser {
   email: string;
+  /** Missing when the computer is too old to send alerts to a browser. */
+  alerts?: DeviceAlerts;
+  /** What this browser may do. Older computers know only full control. */
+  level?: AccessLevel;
   invoke: (
     cmd: string,
     args: Record<string, unknown>,
@@ -663,6 +748,18 @@ let paired: PairedBrowser | null = null;
 export function pairedBrowser(): PairedBrowser | null {
   return paired;
 }
+/** What this window may do. The desktop app itself may do everything. */
+export function accessLevel(): AccessLevel {
+  return paired?.level ?? 'full';
+}
+/** Whether to offer changes to workflows, agents, automations and settings. */
+export function mayEdit(): boolean {
+  return accessLevel() === 'full';
+}
+/** Whether to offer starting, cancelling and approving runs. */
+export function mayRun(): boolean {
+  return accessLevel() !== 'view';
+}
 export function usePairedComputer(browser: PairedBrowser): void {
   paired = browser;
   cached = new TauriBackend();
@@ -675,7 +772,14 @@ class TauriBackend implements Backend {
     return this.invoke('workspace_preview', { workflowId });
   }
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-    if (paired) return (await paired.invoke(cmd, args ?? {})) as T;
+    if (paired) {
+      const level = accessLevel();
+      if (!levelAllows(level, cmd))
+        throw new Error(
+          `This browser is set to “${accessLabel(level)}”, which does not include this. Change it in Connected devices on the computer.`,
+        );
+      return (await paired.invoke(cmd, args ?? {})) as T;
+    }
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<T>(cmd, args);
   }
@@ -689,6 +793,33 @@ class TauriBackend implements Backend {
     nodeIds?: Record<string, string>,
   ): Promise<Workflow> {
     return this.invoke('decode_workflow_document', { json, base, nodeIds });
+  }
+  listProjectFiles(folder: string): Promise<ProjectFolder> {
+    return this.invoke('list_project_files', { folder });
+  }
+  readProjectFile(folder: string, file: string): Promise<ProjectFileContent> {
+    return this.invoke('read_project_file', { folder, file });
+  }
+  linkProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    return this.invoke('link_project_file', { workflowId, folder, file, stamp });
+  }
+  projectFileLink(workflowId: string): Promise<ProjectLink | null> {
+    return this.invoke('project_file_link', { workflowId });
+  }
+  previewProjectSave(
+    workflowId: string,
+    folder: string,
+    file: string,
+  ): Promise<ProjectSave> {
+    return this.invoke('preview_project_save', { workflowId, folder, file });
+  }
+  saveProjectFile(workflowId: string, folder: string, file: string): Promise<void> {
+    return this.invoke('save_project_file', { workflowId, folder, file });
   }
   listWorkflows(): Promise<StoredWorkflow[]> {
     return this.invoke('list_workflows');
@@ -740,11 +871,13 @@ class TauriBackend implements Backend {
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
     return this.invoke('run_workflow', {
       workflowId,
       inputs: inputs ?? {},
       options: options ?? {},
+      updatedAt: updatedAt ?? null,
     });
   }
   previewRecovery(runId: string): Promise<RecoveryPlan> {
@@ -844,6 +977,15 @@ class TauriBackend implements Backend {
   }
   searchRuns(filter: RunFilter): Promise<StoredRun[]> {
     return this.invoke('search_runs', { filter });
+  }
+  listSharedReports(): Promise<SharedReports> {
+    return this.invoke('list_shared_reports');
+  }
+  shareRunReport(runId: string, resultId: number, days: number): Promise<SharedReport> {
+    return this.invoke('share_run_report', { runId, resultId, days });
+  }
+  deleteSharedReport(id: string): Promise<void> {
+    return this.invoke('delete_shared_report', { id });
   }
   getRunResults(runId: string): Promise<StoredNodeResult[]> {
     return this.invoke('get_run_results', { runId });
@@ -1024,6 +1166,9 @@ class TauriBackend implements Backend {
   }
   desktopInfo(): Promise<DesktopInfo> {
     return this.invoke('desktop_info');
+  }
+  listBrowserActivity(browser: string | null, limit: number): Promise<BrowserActivity[]> {
+    return this.invoke('list_browser_activity', { browser, limit });
   }
   listAlertChannels(): Promise<AlertChannel[]> {
     return this.invoke('list_alert_channels');
@@ -1333,6 +1478,7 @@ function mockImageSvg(name: string, step: string): string {
 
 class MockBackend implements Backend {
   private workspace = new MockWorkspace();
+  private sharedReports = new MockSharedReports();
   async workspacePreview(workflowId: string): Promise<SharePreview> {
     const stored = this.workflows.get(workflowId);
     if (!stored) throw new Error('Workflow no longer available.');
@@ -1412,6 +1558,42 @@ class MockBackend implements Backend {
       nodeIds,
     );
   }
+  /** Public so that tests and dev data can write files as a colleague would. */
+  readonly projectFiles = new MockProjectFiles({
+    workflows: () => [...this.workflows.values()],
+    profiles: () => [...this.profiles.values()],
+    roles: () => this.roleMapDefault(),
+    changed: () => {
+      this.persist();
+    },
+  });
+  async listProjectFiles(folder: string): Promise<ProjectFolder> {
+    return this.projectFiles.list(folder);
+  }
+  async readProjectFile(folder: string, file: string): Promise<ProjectFileContent> {
+    return this.projectFiles.read(folder, file);
+  }
+  async linkProjectFile(
+    workflowId: string,
+    folder: string,
+    file: string,
+    stamp: string,
+  ): Promise<void> {
+    this.projectFiles.link(workflowId, folder, file, stamp);
+  }
+  async projectFileLink(workflowId: string): Promise<ProjectLink | null> {
+    return this.projectFiles.linked(workflowId);
+  }
+  async previewProjectSave(
+    workflowId: string,
+    folder: string,
+    file: string,
+  ): Promise<ProjectSave> {
+    return this.projectFiles.preview(workflowId, folder, file);
+  }
+  async saveProjectFile(workflowId: string, folder: string, file: string): Promise<void> {
+    this.projectFiles.save(workflowId, folder, file);
+  }
   private storageKey(): string {
     return 'orchevia.mock-backend.v1';
   }
@@ -1450,7 +1632,9 @@ class MockBackend implements Backend {
         memories?: Memory[];
         memoryEntries?: [string, MemoryEntry[]][];
         memoryEntryCounter?: number;
+        projectFiles?: MockProjectData;
       };
+      if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
       this.versions = new Map(data.versions ?? []);
       this.versionCounter = data.versionCounter ?? 1;
       this.runs = data.runs ?? [];
@@ -1556,6 +1740,7 @@ class MockBackend implements Backend {
                 memoryEntries: [...this.memoryEntries.entries()],
                 memoryEntryCounter: this.memoryEntryCounter,
               }),
+          projectFiles: this.projectFiles.data(),
         }),
       );
     } catch {
@@ -1663,6 +1848,7 @@ class MockBackend implements Backend {
       );
     const removed = this.workflows.delete(id);
     if (removed) {
+      this.projectFiles.forget(id);
       this.versions.delete(id);
       // Its schedules and watchers go with it (mirrors the engine).
       for (const [key, schedule] of this.schedules)
@@ -1747,9 +1933,14 @@ class MockBackend implements Backend {
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
     const wf = this.workflows.get(workflowId);
     if (wf === undefined) throw new Error(`Unknown workflow '${workflowId}'.`);
+    if (updatedAt !== undefined && updatedAt !== wf.updatedAt)
+      throw new Error(
+        'This workflow changed just before the start. Check it, then run it again.',
+      );
     return { runId: this.startRun(wf, inputs, options ?? {}) };
   }
 
@@ -3818,19 +4009,71 @@ class MockBackend implements Backend {
 
   async budgetStatus(): Promise<BudgetStatus> {
     const month = new Date().toISOString().slice(0, 7);
-    const { providerDays } = await this.summarizeUsage({
-      from: `${month}-01T00:00:00Z`,
-    });
-    const plans = parsePlans(await this.getSetting('usage.plans'));
-    const budget = parseBudget((await this.getSetting(BUDGET_SETTING)) ?? '');
+    const plans = parsePlans(this.settings.get('usage.plans') ?? null);
+    const budget = parseBudget(this.settings.get(BUDGET_SETTING) ?? '');
     const status: BudgetStatus = { month, spentUsd: 0, unknownAttempts: 0 };
     if (budget !== null) status.budget = budget;
-    for (const day of providerDays) {
-      if (!countsForBudget(plans, day.planProvider)) continue;
-      status.spentUsd += day.reportedUsd;
-      status.unknownAttempts += day.agentAttempts - day.reportedUsdAttempts;
+    for (const [provider, spent] of [
+      ...Object.entries(this.spentBy(this.runs, month)),
+      ...Object.entries(this.deletedSpending(month)),
+    ]) {
+      if (!countsForBudget(plans, provider)) continue;
+      status.spentUsd += spent.usd;
+      status.unknownAttempts += spent.unknown;
     }
     return status;
+  }
+
+  /** What the attempts of a month cost by provider; mirrors `budget::collect`. */
+  private spentBy(runs: StoredRun[], month: string): SpentByProvider {
+    const all: SpentByProvider = {};
+    for (const row of runs.flatMap((run) => this.results.get(run.id) ?? [])) {
+      const usage = resultMetadata(row).agentUsage;
+      if (
+        !row.startedAt.startsWith(month) ||
+        row.status === 'running' ||
+        !isDispatchedRecord(row) ||
+        typeof usage !== 'object' ||
+        usage === null
+      )
+        continue;
+      const {
+        adapter,
+        planProvider,
+        reported_cost_usd: cost,
+      } = usage as Record<string, unknown>;
+      const provider =
+        recordedPlanProvider(
+          typeof adapter === 'string' ? adapter : 'unknown',
+          planProvider,
+        ) ?? '';
+      const spent = (all[provider] ??= { usd: 0, unknown: 0 });
+      if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0)
+        spent.usd += cost;
+      else spent.unknown += 1;
+    }
+    return all;
+  }
+
+  private deletedSpending(month: string): SpentByProvider {
+    const saved = this.settings.get(DELETED_SPENDING);
+    if (saved === undefined) return {};
+    const deleted = JSON.parse(saved) as { month: string; providers: SpentByProvider };
+    return deleted.month === month ? deleted.providers : {};
+  }
+
+  /** Deleting runs makes no room in the budget; mirrors `remember_deleted`. */
+  private rememberSpending(runs: StoredRun[]): void {
+    const month = new Date().toISOString().slice(0, 7);
+    const leaving = Object.entries(this.spentBy(runs, month));
+    if (leaving.length === 0) return;
+    const providers = this.deletedSpending(month);
+    for (const [provider, spent] of leaving) {
+      const sum = (providers[provider] ??= { usd: 0, unknown: 0 });
+      sum.usd += spent.usd;
+      sum.unknown += spent.unknown;
+    }
+    this.settings.set(DELETED_SPENDING, JSON.stringify({ month, providers }));
   }
 
   usageSummary(filter?: UsageFilter): Promise<UsageSummary> {
@@ -4303,6 +4546,36 @@ class MockBackend implements Backend {
     return this.results.get(runId) ?? [];
   }
 
+  async listSharedReports(): Promise<SharedReports> {
+    return this.sharedReports.list(this.workspace.sharing());
+  }
+  async shareRunReport(
+    runId: string,
+    resultId: number,
+    days: number,
+  ): Promise<SharedReport> {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) throw new Error('This run is no longer in Orchevia.');
+    const row = this.results.get(runId)?.find((r) => r.id === resultId);
+    return this.sharedReports.create(
+      this.workspace.sharing(),
+      {
+        runId,
+        title:
+          this.workflows.get(run.workflowId)?.name ??
+          this.runWorkflows.get(runId)?.name ??
+          run.workflowId,
+        text: row?.stdout,
+        finished: ['succeeded', 'failed', 'cancelled'].includes(run.status),
+        finishedAt: run.finishedAt ?? null,
+      },
+      days,
+    );
+  }
+  async deleteSharedReport(id: string): Promise<void> {
+    this.sharedReports.delete(this.workspace.sharing(), id);
+  }
+
   async workspaceRoot(): Promise<string> {
     return this.mockRoot();
   }
@@ -4769,6 +5042,7 @@ class MockBackend implements Backend {
     const ids = new Set(
       runs.flatMap((run) => [run.id, ...this.runsBelow(run.id).map((r) => r.id)]),
     );
+    this.rememberSpending(this.runs.filter((run) => ids.has(run.id)));
     this.runs = this.runs.filter((run) => !ids.has(run.id));
     for (const id of ids) this.removeRunHistory(id);
   }
@@ -5406,6 +5680,14 @@ class MockBackend implements Backend {
       installKind: 'unknown',
       inPlaceUpdates: false,
     };
+  }
+
+  // No browser pairs with the preview.
+  async listBrowserActivity(
+    _browser: string | null,
+    _limit: number,
+  ): Promise<BrowserActivity[]> {
+    return [];
   }
 
   // The preview has no credential store and sends nothing.

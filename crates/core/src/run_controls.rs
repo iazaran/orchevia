@@ -104,6 +104,18 @@ pub struct RunExecution {
     /// by itself after that; approving or answering here cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_pause: Option<crate::nested::ChildPause>,
+    /// The file this run was started from, when its workflow is not saved in
+    /// Orchevia (v1.2.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<RunFile>,
+}
+/// Mirrors `RunFile` in `run-controls.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunFile {
+    /// The name of the workflow in it.
+    pub name: String,
+    pub path: String,
 }
 /// When a run paused for answers (see `RunExecution::questions_pause`).
 #[derive(Debug, Clone, Serialize, Deserialize)]

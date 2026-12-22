@@ -2591,6 +2591,17 @@ details[open] > .gen-summary::after {
   font-size: 12px;
   color: var(--text-2);
 }
+.approval-question {
+  max-height: 12em;
+  overflow: auto;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--warning);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .run-actions {
   display: flex;
   gap: 8px;
@@ -2845,6 +2856,36 @@ details[open] > .gen-summary::after {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--border-soft);
+}
+.shared-reports {
+  display: grid;
+  gap: 14px;
+  margin: 10px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.shared-reports li {
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.shared-reports .input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.share-report h3 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+}
+.share-report .log-block {
+  margin-top: 8px;
+}
+.share-report-days {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  white-space: nowrap;
 }
 .report-fields {
   display: grid;
@@ -4272,6 +4313,29 @@ details[open] > .gen-summary::after {
   }
 }
 
+/* A phone shows one thing at a time: the list, or one run with a way back. The
+   web workspace shares these styles, so nothing hides without that way back. */
+.runs-back {
+  display: none;
+}
+@media (max-width: 640px) {
+  .runs-back ~ .runs-layout {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .runs-back ~ .runs-layout > .run-list {
+    max-height: none;
+  }
+  .runs-view:not(.one-run) > .runs-back ~ .runs-layout > .run-details,
+  .runs-view.one-run :is(.run-filters, .run-list) {
+    display: none;
+  }
+  .runs-view.one-run > .runs-back {
+    display: inline-flex;
+    align-self: flex-start;
+    margin-bottom: 4px;
+  }
+}
+
 .playbook-intro {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
@@ -5366,6 +5430,9 @@ details[open] > .gen-summary::after {
   border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border-soft));
   background: color-mix(in srgb, var(--warning) 7%, var(--bg-1));
 }
+.transfer-notes + .transfer-output {
+  margin-top: 12px;
+}
 .transfer-notes ul {
   margin: 6px 0 0;
   padding-left: 18px;
@@ -5373,6 +5440,29 @@ details[open] > .gen-summary::after {
   color: var(--text-1);
   display: grid;
   gap: 4px;
+}
+.project-files {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.project-files > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+}
+.project-file {
+  display: grid;
+  flex: 1 1 240px;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .modal-actions {
   display: flex;
@@ -9074,6 +9164,92 @@ textarea.textarea,
 .browser-list .settings-row {
   margin-top: 12px;
 }
+.browser-list ul,
+.browser-asking ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.browser-list .access-row {
+  flex-wrap: wrap;
+}
+.browser-list .access-row > div {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+.browser-list .access-row > .select,
+.browser-list details > .select {
+  width: auto;
+  max-width: 100%;
+}
+.browser-asking {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.browser-asking h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.browser-waiting {
+  display: grid;
+  gap: 10px;
+}
+.browser-waiting + .browser-waiting {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 14px;
+}
+.browser-waiting p {
+  margin: 0;
+}
+.browser-code {
+  font-size: 1.1em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.browser-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.level-choice {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.level-choice legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.level-choice label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.level-choice label .field-hint {
+  display: block;
+}
+.browser-activity li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+}
+.browser-refused {
+  color: var(--danger);
+}
 .workspace-group.sharing-settings {
   gap: 16px;
 }
@@ -9634,4 +9810,49 @@ textarea.textarea,
     overflow-wrap: anywhere;
     min-width: 0;
   }
+}
+
+/* Settings that a paired browser may read but not change. */
+.edit-only {
+  display: contents;
+}
+.access-note {
+  margin: 12px 24px 0;
+}
+.device-alerts h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+.device-alerts .row {
+  flex-wrap: wrap;
+}
+.home-card.device-alerts > :is(h2, p) {
+  margin: 0;
+}
+.home-card.device-alerts > h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 28px;
+  font-size: 16px;
+}
+/* A code for a phone camera, with what to do next to it. */
+.pair-qr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0;
+}
+.pair-qr p {
+  flex: 1 1 220px;
+  margin: 0;
+}
+.qr-code {
+  width: 168px;
+  height: 168px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }

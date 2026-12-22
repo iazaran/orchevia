@@ -58,10 +58,10 @@ local run history. Clearing history also clears those records.
 Kinds: one-time, fixed interval (60 s – 30 days), daily, weekly on any set of
 days, cron (5-field: minute hour day month weekday, with lists/ranges/steps).
 
-A weekly schedule keeps its first day in `weekday` and, when there are several,
-all of them in `weekdays`. Schedules saved by older versions load unchanged. A
-version before 1.1 still reads a schedule with one day. It runs one with several
-days on the first day only.
+A weekly schedule on several days is stored as a cron such as `0 9 * * 1,3,5`, so
+versions before 1.1 run it on the same days and only show it as a cron.
+Schedules saved by older versions load unchanged. Versions before 1.1 do not know
+named time zones: such a schedule stops there until you choose another zone.
 
 Time zones:
 
@@ -187,9 +187,14 @@ to places outside the app:
 | Other webhook                   | Any address that accepts a POST request with JSON                                            |
 
 A message says what the Inbox entry says: what happened, the name of the workflow
-or watcher, and a short reason. It holds no prompts and no results. Your computer sends each message
-itself, so it must be on and connected. If a service is busy, Orchevia tries twice
-more. If a message does not arrive, the reason appears next to the service.
+or watcher, and a short reason. It holds no prompts and no results. Your computer
+sends each message itself, so it must be on and connected. If a service is busy,
+Orchevia tries twice more. If a message does not arrive, the reason appears next to
+the service. A slow service does not delay the others.
+
+Addresses and passwords stay in the credential store of the computer. The page shows
+only the host, or an email address such as `a…@example.com`. A plain `http` address
+works only for a service on this computer or in your own network.
 
 The JSON of other webhooks has `app`, `event`, `title`, `body`, `runId` and `sentAt`.
 Events are `approval`, `failure`, `findings`, `feedback`, `schedule-blocked`,

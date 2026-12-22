@@ -1,6 +1,11 @@
 {
   "latest_release": "read",
   "browse_folder": "read",
+  "browser_access": "read",
+  "browser_alerts": "read",
+  "save_browser_alerts": "live",
+  "test_browser_alerts": "live",
+  "list_browser_activity": "local",
   "run_form": "limited",
   "start_form": "limited",
   "workspace_action": "local",
@@ -80,6 +85,9 @@
   "get_run": "read",
   "get_run_workflow": "read",
   "get_run_results": "read",
+  "list_shared_reports": "read",
+  "share_run_report": "live",
+  "delete_shared_report": "live",
   "workspace_root": "read",
   "list_run_files": "read",
   "list_changed_files": "read",
@@ -137,5 +145,11 @@
   "save_backup": "local",
   "choose_backup": "local",
   "discard_backup": "local",
-  "restore_backup": "local"
+  "restore_backup": "local",
+  "list_project_files": "local",
+  "read_project_file": "local",
+  "link_project_file": "local",
+  "project_file_link": "local",
+  "preview_project_save": "local",
+  "save_project_file": "local"
 }

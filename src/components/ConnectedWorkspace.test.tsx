@@ -616,7 +616,14 @@ it('separates new browser admission from current access and report sharing', asy
   view.members = {
     accepting: true,
     browsers: [
-      { id: 'phone1234567890', paired: false, kind: 'mobile', created: Date.now() },
+      {
+        id: 'phone1234567890',
+        paired: false,
+        kind: 'mobile',
+        created: Date.now(),
+        level: 'full',
+        code: '0123456789abcdef',
+      },
     ],
   };
   const action = vi.spyOn(backend, 'workspaceAction').mockImplementation((change) => {
@@ -626,8 +633,8 @@ it('separates new browser admission from current access and report sharing', asy
   });
   render(<ConnectedWorkspace />);
   expect(await screen.findByRole('heading', { name: 'Browser access' })).toBeVisible();
-  expect(screen.getByText('Authorized browsers (1)')).toBeVisible();
-  expect(screen.getByText(/Mobile · phone1234567/)).toBeVisible();
+  expect(screen.getByText('Approved browsers (1)')).toBeVisible();
+  expect(screen.getByText(/Phone or tablet · phone1234567/)).toBeVisible();
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Pause new browsers' }));
   expect(action).toHaveBeenCalledWith({
@@ -636,7 +643,7 @@ it('separates new browser admission from current access and report sharing', asy
     enabled: false,
   });
   expect(await screen.findByRole('button', { name: 'Allow new browsers' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Revoke browser' })).toBeVisible();
+  expect(screen.getByRole('button', { name: /^Revoke browser/ })).toBeVisible();
   expect(screen.getByText('Encrypted reports · On')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Change sync permissions' })).toBeVisible();
 });
@@ -673,7 +680,7 @@ it('keeps reports independent and restores limited choices without rearming temp
   expect(screen.queryByText(/Remote controls ·/)).toBeNull();
   expect(screen.queryByText(/Temporary actions ·/)).toBeNull();
   expect(screen.queryByText(/Run inputs and options ·/)).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Include signed-in browsers' }));
+  await user.click(screen.getByRole('button', { name: 'Include other browsers' }));
   expect(await screen.findByText(/discards its queued edits/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   await user.click(revoke);
@@ -682,4 +689,43 @@ it('keeps reports independent and restores limited choices without rearming temp
   expect(screen.getByText(/Remote controls ·/)).toHaveTextContent('1 allowed');
   expect(screen.getByText('Temporary actions · Off')).toBeInTheDocument();
   expect(screen.getByText('Encrypted reports · On')).toBeVisible();
+});
+it('gives a paired phone what the person chose while pairing', async () => {
+  const backend = __setMockBackendForTests();
+  const act = backend.workspaceAction.bind(backend);
+  const actions = vi
+    .spyOn(backend, 'workspaceAction')
+    .mockImplementation(async (request) => {
+      // A real sync takes a moment. A routine look at the status falls into it.
+      if (request.type === 'sync' || request.type === 'confirm')
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      return act(request);
+    });
+  useAppStore.setState({ view: 'settings' });
+  const user = userEvent.setup();
+  render(
+    <>
+      <WorkspaceShortcut />
+      <ConnectedWorkspace />
+      <ConfirmHost />
+    </>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Connect this computer' }));
+  await user.click(await screen.findByRole('button', { name: 'Simulate entering code' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm pairing' });
+  expect(confirm).toBeDisabled();
+  await user.click(screen.getByRole('radio', { name: /Run and approve/ }));
+  expect(screen.getByText(/The paired browser gets “Run and approve” now/)).toBeVisible();
+  // More than progress needs every category, so the answer no longer counts.
+  await user.click(screen.getByRole('radio', { name: 'Custom' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Theme and sidebar layout' }));
+  expect(screen.getByRole('radio', { name: /Run and approve/ })).toBeDisabled();
+  expect(screen.getByRole('radio', { name: /Follow progress/ })).toBeChecked();
+  await user.click(screen.getByRole('radio', { name: 'Sync everything' }));
+  await user.click(confirm);
+  await screen.findByText(/Full workspace · On/);
+  const granted = actions.mock.calls.flatMap(([a]) =>
+    a.type === 'browserAccess' ? [a] : [],
+  );
+  expect(granted).toMatchObject([{ full: true, enabled: true, level: 'operate' }]);
 });

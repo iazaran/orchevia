@@ -84,6 +84,14 @@ export interface RunExecution {
   nested?: NestedOrigin;
   /** Paused because a run that a step started waits for the person (v1.3.0). */
   childPause?: ChildPause;
+  /** The file this run was started from, when its workflow is not saved in Orchevia. */
+  file?: RunFile;
+}
+/** Mirrors `RunFile`. */
+export interface RunFile {
+  /** The name of the workflow in it. */
+  name: string;
+  path: string;
 }
 /** Mirrors `RunWorktree` in `crates/core/src/worktree.rs`. */
 export interface RunWorktree {
@@ -303,7 +311,7 @@ export function countAgentAttempts(workflow: Workflow, rows: StoredNodeResult[])
   const agentIds = new Set(
     workflow.nodes.filter((n) => n.type === 'agent').map((n) => n.id),
   );
-  return rows.filter((row) => agentIds.has(row.nodeId) && isNewExecution(row)).length;
+  return rows.filter((row) => agentIds.has(row.nodeId) && isDispatchedRecord(row)).length;
 }
 
 /** Statuses of a row that dispatched a CLI process (`is_dispatched_record`). */
@@ -318,7 +326,7 @@ export const DISPATCHED_STATUSES = [
 ];
 
 /** Mirrors `is_dispatched_record`: guard, skip and preflight rows never count. */
-function isNewExecution(row: StoredNodeResult): boolean {
+export function isDispatchedRecord(row: StoredNodeResult): boolean {
   const data = resultMetadata(row);
   return (
     DISPATCHED_STATUSES.includes(row.status) &&

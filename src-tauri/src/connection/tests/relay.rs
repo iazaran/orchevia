@@ -1,7 +1,7 @@
 //! A small relay on this computer, for tests of what the desktop sends and
 //! when. It answers the device routes and can open the live socket.
 use super::super::*;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{FutureExt, SinkExt, StreamExt};
 use orchevia_core::db::RunStatus;
 use std::{cell::Cell, collections::BTreeMap, sync::Mutex as Lock};
 use tokio::{
@@ -36,6 +36,8 @@ struct Shared {
     /// milliseconds. Sends the relay's time in the `Date` header.
     ahead: Option<i64>,
     drafts: BTreeMap<String, Value>,
+    /// Encrypted reports by link id.
+    reports: BTreeMap<String, String>,
     /// What the web lets this computer share, if not everything.
     allowed: Option<Scope>,
     appearance: Value,
@@ -47,6 +49,8 @@ struct Shared {
     pings: u32,
     /// Stop answering `ping`, like a network that went away.
     silent: bool,
+    /// What this computer sent to browsers over the live connection.
+    answers: Vec<String>,
 }
 #[derive(Clone, Default)]
 pub(in crate::connection) struct Relay(Arc<Lock<Shared>>);
@@ -72,6 +76,9 @@ impl Relay {
     }
     pub fn recover(&self) {
         self.0.lock().unwrap().refusals.clear();
+    }
+    pub fn reports(&self) -> BTreeMap<String, String> {
+        self.0.lock().unwrap().reports.clone()
     }
     fn allow(&self, allowed: Scope) {
         self.0.lock().unwrap().allowed = Some(allowed);
@@ -175,6 +182,18 @@ impl Relay {
                 "drafts": shared.drafts.values().collect::<Vec<_>>(), "requests": [],
             }),
             "mail" => json!({"messages": []}),
+            "withdraw" => json!({"ok": true}),
+            "share-report" => {
+                let id = body["id"].as_str().unwrap().to_owned();
+                shared
+                    .reports
+                    .insert(id, body["data"].as_str().unwrap().into());
+                json!({"expires": now + body["days"].as_i64().unwrap() * 86_400_000})
+            }
+            "unshare-report" => {
+                shared.reports.remove(body["id"].as_str().unwrap());
+                json!({"ok": true})
+            }
             "start" => json!({"id": "pc", "code": "abcdef012345", "expires": now + 300_000}),
             other => panic!("unexpected route {other}"),
         };
@@ -222,6 +241,9 @@ impl Relay {
                             socket.send(Message::text("pong")).await.unwrap();
                         }
                     }
+                    Some(Ok(Message::Text(text))) => {
+                        self.0.lock().unwrap().answers.push(text.to_string());
+                    }
                     Some(Ok(_)) => {}
                     _ => return,
                 },
@@ -258,7 +280,7 @@ pub(in crate::connection) async fn connected(db: &SqliteDb) -> Connector {
     connector
 }
 
-fn sample(db: &SqliteDb) -> orchevia_core::Workflow {
+pub(in crate::connection) fn sample(db: &SqliteDb) -> orchevia_core::Workflow {
     let graph: connected::Graph = serde_json::from_str(include_str!(
         "../../../../crates/core/src/connected/decision.json"
     ))
@@ -492,7 +514,8 @@ async fn go_live(
     let (local, url) = (connector.clone(), origin().unwrap().to_owned());
     let task = tokio::spawn(async move {
         use_origin(url);
-        paired::live::connect(&local, &wake, ping).await
+        let refuse = || async { Err("Not here.".to_owned()) }.boxed();
+        paired::live::connect(&local, &wake, ping, refuse).await
     });
     let relay = relay.clone();
     until("a live socket", || relay.0.lock().unwrap().socket.is_some()).await;
@@ -596,6 +619,58 @@ async fn the_sync_loop_answers_a_hint_within_seconds_and_then_rests() {
     until("a sync", || synced(&relay) > 0).await;
     syncing.abort();
     assert!(socket.await.unwrap().is_err());
+}
+
+#[tokio::test]
+async fn a_read_that_waits_for_the_session_does_not_stop_the_connection() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let connector = Arc::new(connected(&db).await);
+    let secret = reports::generate().unwrap();
+    let roster = members::Roster::new("grant".into()).with("phone", secret);
+    connector.inner.lock().await.roster = Some(Arc::new(roster));
+    // The read starts, and asks for the session only when the test says so.
+    let (started, mut start) = unbounded_channel();
+    let go = Arc::new(tokio::sync::Notify::new());
+    let (wake, _mail) = tokio::sync::mpsc::channel(1);
+    let (local, url) = (connector.clone(), origin().unwrap().to_owned());
+    let (reader, held) = (connector.clone(), go.clone());
+    let task = tokio::spawn(async move {
+        use_origin(url);
+        let read = move || {
+            let (reader, held, started) = (reader.clone(), held.clone(), started.clone());
+            async move {
+                started.send(()).unwrap();
+                held.notified().await;
+                Ok(json!(reader.inner.lock().await.generation))
+            }
+            .boxed()
+        };
+        paired::live::connect(&local, &wake, Duration::from_secs(60), read).await
+    });
+    let server = relay.clone();
+    until("a live socket", move || {
+        server.0.lock().unwrap().socket.is_some()
+    })
+    .await;
+    until_channel(&connector, Channel::Open).await;
+    let (_, protocols) = relay.0.lock().unwrap().handshakes[0].clone();
+    let nonce = protocols.rsplit('.').next().unwrap().to_owned();
+    relay.say(&paired::live::question(&connector, "phone", &nonce, "read").await);
+    start.recv().await.unwrap();
+
+    // A sync holds the session. First the read waits for it, then the
+    // connection's own check, which runs every second.
+    let session = connector.inner.lock().await;
+    go.notify_one();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    drop(session);
+    let free = tokio::time::timeout(Duration::from_secs(3), connector.inner.lock()).await;
+    assert!(free.is_ok(), "nobody can use the session any more");
+    drop(free);
+    until("the answer", || !relay.0.lock().unwrap().answers.is_empty()).await;
+    assert!(!task.is_finished());
+    task.abort();
 }
 
 #[tokio::test]
@@ -892,11 +967,13 @@ async fn a_local_run_does_not_need_the_relay_but_a_known_conflict_stops_it() {
             relay.refuse("sync", status);
         }
         let error = refused(connector.before_start(&db, &id).await);
+        assert_eq!(refused(super::super::may_run_offline(&db, &id)), error);
         assert!(error.contains("conflicting workflow versions"), "{error}");
         assert!(connector.before_remote_start(&db, &id).await.is_err());
     }
     // Other workflows are not affected.
     connector.before_start(&db, "other").await.unwrap();
+    super::super::may_run_offline(&db, "other").unwrap();
 
     // The conflict is recorded while the check waits for an answer that
     // never comes.
@@ -929,4 +1006,46 @@ async fn a_local_run_does_not_need_the_relay_but_a_known_conflict_stops_it() {
     let session = connector.inner.lock().await;
     connector.before_start(&db, &id).await.unwrap();
     drop(session);
+}
+
+#[tokio::test]
+async fn a_computer_that_shares_only_outlines_rests_while_nothing_changes() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let workflow = sample(&db);
+    let connector = connected(&db).await;
+    {
+        let mut session = connector.inner.lock().await;
+        let mut data = session.read(&db).unwrap();
+        data.account_access = None;
+        session.update(&db, data).unwrap();
+    }
+    // The answer to its own upload counts as news from the web.
+    let quiet = || async {
+        for _ in 0..4 {
+            connector.tick(&db).await;
+        }
+        connector.inner.lock().await.stirred = None;
+    };
+    quiet().await;
+    settle(&connector, &db).await;
+    // It asked every five seconds before, which is 720 times.
+    let hour = count(&pass_time(&connector, &db, &relay, 3600).await, "sync");
+    assert!((85..=120).contains(&hour), "{hour}");
+    // A change here leaves at the next check, not after the break.
+    db.upsert_workflow(&orchevia_core::Workflow {
+        name: "Renamed".into(),
+        ..workflow
+    })
+    .unwrap();
+    assert!(connector
+        .inner
+        .lock()
+        .await
+        .due(&db, std::time::Instant::now(), wall()));
+    quiet().await;
+    // Someone at work on the web gets quick answers for a while.
+    connector.inner.lock().await.stirred = Some(std::time::Instant::now());
+    let minute = count(&pass_time(&connector, &db, &relay, 60).await, "sync");
+    assert!(minute >= 10, "{minute}");
 }

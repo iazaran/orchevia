@@ -10,6 +10,7 @@ import { BudgetSection } from './BudgetSection';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { getBackend } from '../lib/backend';
+import { EditOnly } from './EditOnly';
 import { ADAPTER_KINDS } from '../lib/agents';
 import { errorMessage } from '../lib/errors';
 import { estimateRangeUsd } from '../lib/run-controls';
@@ -1449,214 +1450,221 @@ export function UsageView(): React.JSX.Element {
             </section>
           </>
         )}
-        <BudgetSection summary={summary} plans={savedPlans} />
-        <section
-          aria-label="Your plans"
-          id="usage-plans"
-          className="usage-plans"
-          tabIndex={-1}
-        >
-          <h2>Your plans</h2>
-          <p className="field-hint section-hint">
-            Enter the fee on your monthly bill, choose pay per use, or mark a CLI as free
-            or local. The fees you enter stay on this device. Check your provider for
-            remaining quota.
-          </p>
-          {settingsError !== null && (
-            <Notice
-              variant="error"
-              eventId={settingsErrorEvent}
-              onDismiss={() => setSettingsError(null)}
-            >
-              {settingsError}
-            </Notice>
-          )}
-          {settingsLoading && (
-            <p className="field-hint" role="status">
-              Loading your plans…
-            </p>
-          )}
-          {!settingsLoaded && !settingsLoading && (
-            <button
-              className="btn"
-              onClick={() => {
-                setSettingsLoading(true);
-                setSettingsError(null);
-                setSettingsLoadAttempt((attempt) => attempt + 1);
-              }}
-            >
-              Retry loading your plans
-            </button>
-          )}
-          <fieldset
-            className="usage-settings-fields"
-            disabled={!settingsLoaded || saving}
-            aria-label="Plans"
+        <EditOnly>
+          <BudgetSection summary={summary} plans={savedPlans} />
+          <section
+            aria-label="Your plans"
+            id="usage-plans"
+            className="usage-plans"
+            tabIndex={-1}
           >
-            {(planProviders.size > 5 || planSearch !== '') && (
-              <div className="field usage-plan-search">
-                <label htmlFor="usage-plan-search" className="field-label">
-                  Find a plan
-                </label>
-                <input
-                  id="usage-plan-search"
-                  className="input"
-                  type="search"
-                  value={planSearch}
-                  onChange={(event) => setPlanSearch(event.target.value)}
-                />
-              </div>
+            <h2>Your plans</h2>
+            <p className="field-hint section-hint">
+              Enter the fee on your monthly bill, choose pay per use, or mark a CLI as
+              free or local. The fees you enter stay on this device. Check your provider
+              for remaining quota.
+            </p>
+            {settingsError !== null && (
+              <Notice
+                variant="error"
+                eventId={settingsErrorEvent}
+                onDismiss={() => setSettingsError(null)}
+              >
+                {settingsError}
+              </Notice>
             )}
-            {visiblePlans.length === 0 && (
-              <p className="field-hint">No matching agents.</p>
+            {settingsLoading && (
+              <p className="field-hint" role="status">
+                Loading your plans…
+              </p>
             )}
-            {visiblePlans.map(([provider, label]) => {
-              const entry = draft[provider] ?? EMPTY_PLAN;
-              const section = planSectionId(provider);
-              const suggestions = PLAN_NAME_SUGGESTIONS[provider] ?? [];
-              return (
-                <div className="usage-plan-row" key={provider} id={section} tabIndex={-1}>
-                  <div className="usage-plan-identity">
-                    <BrandIcon
-                      kind="cli"
-                      id={provider.replace(/^cli-/, '')}
-                      name={label}
-                      size={32}
-                    />
-                    <label htmlFor={`${section}-billing`}>{label}</label>
-                  </div>
-                  <div className="usage-plan-fields">
-                    <div className="field">
-                      <span className="field-label" aria-hidden="true">
-                        Billing
-                      </span>
-                      <select
-                        id={`${section}-billing`}
-                        className="input"
-                        value={entry.billing}
-                        onChange={(e) => {
-                          const billing = e.target.value;
-                          setPlanField(provider, {
-                            billing:
-                              billing === 'subscription' ||
-                              billing === 'api' ||
-                              billing === 'free'
-                                ? billing
-                                : '',
-                            ...(billing === 'subscription'
-                              ? {}
-                              : { name: '', amount: '' }),
-                          });
-                        }}
-                      >
-                        <option value="">Not set</option>
-                        <option value="subscription">Monthly plan</option>
-                        <option value="api">Pay per use</option>
-                        <option value="free">Free / local</option>
-                      </select>
+            {!settingsLoaded && !settingsLoading && (
+              <button
+                className="btn"
+                onClick={() => {
+                  setSettingsLoading(true);
+                  setSettingsError(null);
+                  setSettingsLoadAttempt((attempt) => attempt + 1);
+                }}
+              >
+                Retry loading your plans
+              </button>
+            )}
+            <fieldset
+              className="usage-settings-fields"
+              disabled={!settingsLoaded || saving}
+              aria-label="Plans"
+            >
+              {(planProviders.size > 5 || planSearch !== '') && (
+                <div className="field usage-plan-search">
+                  <label htmlFor="usage-plan-search" className="field-label">
+                    Find a plan
+                  </label>
+                  <input
+                    id="usage-plan-search"
+                    className="input"
+                    type="search"
+                    value={planSearch}
+                    onChange={(event) => setPlanSearch(event.target.value)}
+                  />
+                </div>
+              )}
+              {visiblePlans.length === 0 && (
+                <p className="field-hint">No matching agents.</p>
+              )}
+              {visiblePlans.map(([provider, label]) => {
+                const entry = draft[provider] ?? EMPTY_PLAN;
+                const section = planSectionId(provider);
+                const suggestions = PLAN_NAME_SUGGESTIONS[provider] ?? [];
+                return (
+                  <div
+                    className="usage-plan-row"
+                    key={provider}
+                    id={section}
+                    tabIndex={-1}
+                  >
+                    <div className="usage-plan-identity">
+                      <BrandIcon
+                        kind="cli"
+                        id={provider.replace(/^cli-/, '')}
+                        name={label}
+                        size={32}
+                      />
+                      <label htmlFor={`${section}-billing`}>{label}</label>
                     </div>
-                    {entry.billing === 'subscription' && (
-                      <>
-                        <div className="field">
-                          <label className="field-label" htmlFor={`${section}-name`}>
-                            Plan name (optional)
-                          </label>
-                          <input
-                            id={`${section}-name`}
-                            className="input"
-                            list={`${section}-names`}
-                            value={entry.name}
-                            placeholder={suggestions[0]}
-                            onChange={(e) =>
-                              setPlanField(provider, { name: e.target.value })
-                            }
-                          />
-                          <datalist id={`${section}-names`}>
-                            {suggestions.map((name) => (
-                              <option key={name} value={name} />
-                            ))}
-                          </datalist>
-                        </div>
-                        <div className="field field-narrow">
-                          <label className="field-label" htmlFor={`${section}-amount`}>
-                            You pay per month (USD)
-                          </label>
-                          <input
-                            id={`${section}-amount`}
-                            className="input"
-                            type="number"
-                            min={0}
-                            max={MAX_PLAN_MONTHLY_USD}
-                            step="any"
-                            value={entry.amount}
-                            onChange={(e) =>
-                              setPlanField(provider, { amount: e.target.value })
-                            }
-                          />
-                        </div>
-                      </>
+                    <div className="usage-plan-fields">
+                      <div className="field">
+                        <span className="field-label" aria-hidden="true">
+                          Billing
+                        </span>
+                        <select
+                          id={`${section}-billing`}
+                          className="input"
+                          value={entry.billing}
+                          onChange={(e) => {
+                            const billing = e.target.value;
+                            setPlanField(provider, {
+                              billing:
+                                billing === 'subscription' ||
+                                billing === 'api' ||
+                                billing === 'free'
+                                  ? billing
+                                  : '',
+                              ...(billing === 'subscription'
+                                ? {}
+                                : { name: '', amount: '' }),
+                            });
+                          }}
+                        >
+                          <option value="">Not set</option>
+                          <option value="subscription">Monthly plan</option>
+                          <option value="api">Pay per use</option>
+                          <option value="free">Free / local</option>
+                        </select>
+                      </div>
+                      {entry.billing === 'subscription' && (
+                        <>
+                          <div className="field">
+                            <label className="field-label" htmlFor={`${section}-name`}>
+                              Plan name (optional)
+                            </label>
+                            <input
+                              id={`${section}-name`}
+                              className="input"
+                              list={`${section}-names`}
+                              value={entry.name}
+                              placeholder={suggestions[0]}
+                              onChange={(e) =>
+                                setPlanField(provider, { name: e.target.value })
+                              }
+                            />
+                            <datalist id={`${section}-names`}>
+                              {suggestions.map((name) => (
+                                <option key={name} value={name} />
+                              ))}
+                            </datalist>
+                          </div>
+                          <div className="field field-narrow">
+                            <label className="field-label" htmlFor={`${section}-amount`}>
+                              You pay per month (USD)
+                            </label>
+                            <input
+                              id={`${section}-amount`}
+                              className="input"
+                              type="number"
+                              min={0}
+                              max={MAX_PLAN_MONTHLY_USD}
+                              step="any"
+                              value={entry.amount}
+                              onChange={(e) =>
+                                setPlanField(provider, { amount: e.target.value })
+                              }
+                            />
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    {entry.billing === 'api' && (
+                      <p className="field-hint usage-plan-note">
+                        Cost is the API value the CLI reports for each attempt.
+                        {provider === 'codex'
+                          ? ' Codex does not report a dollar figure, so its cost stays unknown.'
+                          : ''}
+                      </p>
                     )}
                   </div>
-                  {entry.billing === 'api' && (
-                    <p className="field-hint usage-plan-note">
-                      Cost is the API value the CLI reports for each attempt.
-                      {provider === 'codex'
-                        ? ' Codex does not report a dollar figure, so its cost stays unknown.'
-                        : ''}
-                    </p>
-                  )}
+                );
+              })}
+              <div className="usage-plan-share">
+                <div className="field field-narrow">
+                  <label className="field-label" htmlFor="usage-share">
+                    Orchevia&apos;s share (%)
+                  </label>
+                  <input
+                    id="usage-share"
+                    className="input"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="any"
+                    value={share}
+                    placeholder="100"
+                    onChange={(e) => {
+                      setSettingsSaved(false);
+                      setShare(e.target.value);
+                    }}
+                  />
                 </div>
-              );
-            })}
-            <div className="usage-plan-share">
-              <div className="field field-narrow">
-                <label className="field-label" htmlFor="usage-share">
-                  Orchevia&apos;s share (%)
-                </label>
-                <input
-                  id="usage-share"
-                  className="input"
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="any"
-                  value={share}
-                  placeholder="100"
-                  onChange={(e) => {
-                    setSettingsSaved(false);
-                    setShare(e.target.value);
-                  }}
-                />
+                <p className="field-hint usage-plan-note">
+                  How much of your plan use runs through Orchevia. Blank counts a
+                  plan&apos;s whole daily fee on days Orchevia used it; if you also use
+                  these CLIs a lot on their own, a lower share keeps their part out of
+                  Orchevia&apos;s cost.
+                </p>
               </div>
-              <p className="field-hint usage-plan-note">
-                How much of your plan use runs through Orchevia. Blank counts a
-                plan&apos;s whole daily fee on days Orchevia used it; if you also use
-                these CLIs a lot on their own, a lower share keeps their part out of
-                Orchevia&apos;s cost.
-              </p>
-            </div>
-            <FormError error={planValidation.error} />
-            <div className="usage-plan-actions">
-              <button
-                className="btn btn-primary"
-                onClick={() => planValidation.attempt(savePlans)}
-                disabled={!settingsDirty || saving}
-              >
-                {saving ? 'Saving…' : 'Save plans'}
-              </button>
-              {settingsDirty && (
-                <span className="field-hint" role="status">
-                  Unsaved changes.
-                </span>
-              )}
-              {settingsSaved && !settingsDirty && (
-                <span className="field-hint" role="status">
-                  Plans saved.
-                </span>
-              )}
-            </div>
-          </fieldset>
-        </section>
+              <FormError error={planValidation.error} />
+              <div className="usage-plan-actions">
+                <button
+                  className="btn btn-primary"
+                  onClick={() => planValidation.attempt(savePlans)}
+                  disabled={!settingsDirty || saving}
+                >
+                  {saving ? 'Saving…' : 'Save plans'}
+                </button>
+                {settingsDirty && (
+                  <span className="field-hint" role="status">
+                    Unsaved changes.
+                  </span>
+                )}
+                {settingsSaved && !settingsDirty && (
+                  <span className="field-hint" role="status">
+                    Plans saved.
+                  </span>
+                )}
+              </div>
+            </fieldset>
+          </section>
+        </EditOnly>
         <section aria-label="API-equivalent target">
           <h2>API-equivalent target (optional)</h2>
           <details className="field-hint usage-about">

@@ -1,7 +1,7 @@
 //! Report access is a separate local choice. The relay gets no plaintext or key.
 use super::{connected, Result, SqliteDb, Value};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
-use orchevia_core::{db::StoredNodeResult, workflow::Workflow};
+use orchevia_core::run_report::report;
 use ring::{
     aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
     rand::{SecureRandom, SystemRandom},
@@ -16,19 +16,6 @@ pub(super) fn generate() -> Result<String> {
     Ok(B64.encode(key))
 }
 
-/// Mirrors reportResult in src/lib/run-report.ts. Only the final selected
-/// result is eligible. Error streams and tool events are never attached.
-fn report<'a>(w: &Workflow, rows: &'a [StoredNodeResult]) -> Option<&'a str> {
-    let finals = orchevia_core::nested::final_steps(w);
-    rows.iter()
-        .rev()
-        .find(|r| {
-            r.status == "succeeded"
-                && !r.stdout.trim().is_empty()
-                && finals.contains(r.node_id.as_str())
-        })
-        .map(|r| r.stdout.as_str())
-}
 fn seal(key: &str, device: &str, id: &str, text: &str) -> Result<String> {
     let mut iv = [0; 12];
     SystemRandom::new().fill(&mut iv).map_err(|_| FAILED)?;

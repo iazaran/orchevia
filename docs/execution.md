@@ -287,8 +287,9 @@ that exits without reading it does not delay the node. Children receive the sear
   the current saved definition; their original definition cannot be recovered.
 - Workflow deletion is refused while it has running or paused runs. Deleting
   an inactive workflow also deletes its finished run history and node results.
-- Runs still `running` at startup are marked `failed` ("application restarted…"):
+- Runs whose process has ended are marked `failed` ("Orchevia closed…"):
   their child processes are gone and silently resuming external work is unsafe.
+  A run that a [command in a terminal](command-line.md) still works on goes on.
   Any `running` node result is also marked failed while its captured output is
   preserved.
 - `retrying` rows are intermediate: a restart during a retry delay re-runs the
@@ -380,9 +381,10 @@ prompts and results, so keep it private. It does not contain keys from the
 computer's keyring or the connection to a web workspace.
 
 **Restore a backup** first checks the file and shows what it holds. After you
-confirm, Orchevia restarts with it. Schedules and watchers start switched off, so
-that two computers never do the same work. Finish running workflows and disconnect
-the web workspace before a restore. A file from a newer Orchevia needs that
+confirm, Orchevia restarts with it. If the restart does not happen within an hour,
+your current data stays. Schedules and watchers start switched off, so that two
+computers never do the same work. Finish running workflows, save open edits
+and disconnect the web workspace before a restore. A file from a newer Orchevia needs that
 version or a later one.
 
 Orchevia also makes a copy before the first start of another version and before

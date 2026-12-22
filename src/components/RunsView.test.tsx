@@ -5,7 +5,13 @@ import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backe
 import { createDefaultProfile } from '../lib/agents';
 import { useAppStore } from '../store';
 import type { GroupedFinding } from '../lib/scheduler';
-import type { RunStatus, StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
+import type {
+  RunStatus,
+  StoredNodeResult,
+  StoredRun,
+  StoredWorkflow,
+  Workflow,
+} from '../lib/workflow';
 import { createEmptyWorkflow, NODE_KIND_META } from '../lib/workflow';
 import { runMatches } from '../lib/run-search';
 import { RunsView } from './RunsView';
@@ -1894,11 +1900,18 @@ it('reads a paused run as still going and its approval prompt as a prompt', asyn
   expect(rowsInList[0]).toHaveTextContent('so far');
   expect(rowsInList[0]).not.toHaveTextContent('took');
   expect(rowsInList[1]).toHaveTextContent('took 5m');
-  const message = await screen.findByText('Check the plan before tests run.');
-  expect(message.closest('[role="alert"]')).toBeNull();
+  // The question is next to the buttons and in its step.
+  const [question, ...message] = await screen.findAllByText(
+    'Check the plan before tests run.',
+  );
+  expect(question?.nextElementSibling).toBe(document.getElementById('run-actions'));
+  expect(message).toHaveLength(1);
+  expect(message[0]?.closest('[role="alert"]')).toBeNull();
+  expect(screen.getByRole('button', { name: /All runs/ })).toBeInTheDocument();
   // Once decided, the waiting row reads as history next to the decision.
   await userEvent.setup().click(rowsInList[1]!);
   const steps = await screen.findByRole('list', { name: 'Steps' });
+  expect(document.querySelector('.approval-question')).toBeNull();
   const stepCards = (): HTMLElement[] =>
     within(steps)
       .getAllByRole('listitem')
@@ -1969,7 +1982,11 @@ it('shows a run started in the background while nothing else runs', async () => 
 
 it('titles a run of a deleted workflow with the name saved in the run', async () => {
   const backend = __setMockBackendForTests();
-  const run = { ...liveRun('orphan', 'succeeded'), workflowId: 'wf-gone' };
+  const run = {
+    ...liveRun('orphan', 'succeeded'),
+    workflowId: 'wf-gone',
+    execution: { options: {}, file: { name: 'Nightly checks', path: '/r/nightly.json' } },
+  };
   const other = { ...liveRun('orphan-2', 'failed'), workflowId: 'wf-gone' };
   vi.spyOn(backend, 'listRuns').mockResolvedValue([run, other]);
   vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
@@ -1996,6 +2013,7 @@ it('titles a run of a deleted workflow with the name saved in the run', async ()
   await waitFor(() => expect(screen.queryByText('wf-gone')).toBeNull());
   // The header and both list rows.
   expect(screen.getAllByText('Nightly checks')).toHaveLength(3);
+  expect(screen.getByText('/r/nightly.json')).toBeVisible();
 });
 
 async function renderRun(
@@ -2515,4 +2533,127 @@ it('finds older runs, opens them and falls back to the recent ones', async () =>
   await user.selectOptions(screen.getByRole('combobox', { name: 'Workflow' }), 'wf-b');
   expect(await screen.findByText(/Only recent runs were searched/)).toBeInTheDocument();
   expect(titles()).toBe(1);
+});
+
+it('keeps opening an older run while updates arrive', async () => {
+  const backend = __setMockBackendForTests();
+  const run = (id: string, status: StoredRun['status']): StoredRun => ({
+    id,
+    workflowId: 'wf',
+    status,
+    startedAt: new Date().toISOString(),
+  });
+  const waiting = run('waiting', 'paused');
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([waiting]);
+  const search = vi
+    .spyOn(backend, 'searchRuns')
+    .mockResolvedValue([run('older', 'failed')]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  const results = vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  let answer: (run: StoredRun) => void = () => {};
+  vi.spyOn(backend, 'getRun').mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  useAppStore.setState({
+    runs: [waiting],
+    activeRunId: 'waiting',
+    runResults: {},
+    workflows: [],
+    profiles: [],
+  });
+  render(<RunsView />);
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'failed');
+  const history = screen.getByRole('region', { name: 'Run history' });
+  await user.click(await within(history).findByRole('button', { name: /failed/ }));
+  results.mockClear();
+  // The next update comes before the older run has loaded.
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+  expect(results).not.toHaveBeenCalled();
+  answer(run('older', 'failed'));
+  await waitFor(() => expect(useAppStore.getState().activeRunId).toBe('older'));
+});
+
+it('updates unfinished runs outside the recent list and names a deleted workflow', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const backend = __setMockBackendForTests();
+    const older: StoredRun = {
+      id: 'older',
+      workflowId: 'wf-a',
+      status: 'paused',
+      startedAt: new Date(0).toISOString(),
+    };
+    const recent: StoredRun = {
+      ...older,
+      id: 'recent',
+      workflowId: 'wf-b',
+      status: 'cancelled',
+    };
+    vi.spyOn(backend, 'listRuns').mockResolvedValue([recent]);
+    const search = vi.spyOn(backend, 'searchRuns').mockResolvedValue([older]);
+    const workflow = (id: string, name: string): StoredWorkflow => ({
+      id,
+      name,
+      definition: { ...createEmptyWorkflow(name), id },
+      createdAt: '',
+      updatedAt: '',
+    });
+    const [a, b] = [workflow('wf-a', 'Daily digest'), workflow('wf-b', 'Ticket plan')];
+    useAppStore.setState({
+      runs: [recent],
+      activeRunId: null,
+      runResults: {},
+      workflows: [a, b],
+      profiles: [],
+    });
+    render(<RunsView />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const box = screen.getByRole('combobox', { name: 'Workflow' });
+    await user.selectOptions(box, 'wf-a');
+    const history = screen.getByRole('region', { name: 'Run history' });
+    await waitFor(() => expect(history).toHaveTextContent('paused'));
+    search.mockResolvedValue([{ ...older, status: 'succeeded' }]);
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    await waitFor(() => expect(history).toHaveTextContent('succeeded'));
+    const calls = search.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(search).toHaveBeenCalledTimes(calls);
+
+    act(() => useAppStore.setState({ workflows: [b] }));
+    expect(box).toHaveDisplayValue('Deleted workflow');
+    await user.selectOptions(box, '');
+    expect(screen.queryByRole('combobox', { name: 'Workflow' })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('returns from a run to the list, which a phone shows one at a time', async () => {
+  const backend = __setMockBackendForTests();
+  const run = liveRun('only', 'succeeded');
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: 'only',
+    runResults: { only: [] },
+    workflows: [],
+    profiles: [],
+  });
+  const { container } = render(<RunsView />);
+  expect(container.querySelector('.runs-view')).toHaveClass('one-run');
+  // The row that opened it is gone on a phone. Keep the keyboard on the page.
+  expect(screen.getByRole('region', { name: 'Run details' })).toHaveFocus();
+  await userEvent.setup().click(screen.getByRole('button', { name: /All runs/ }));
+  expect(container.querySelector('.runs-view')).not.toHaveClass('one-run');
+  await waitFor(() => {
+    expect(screen.getByRole('region', { name: 'Run history' })).toHaveFocus();
+  });
 });

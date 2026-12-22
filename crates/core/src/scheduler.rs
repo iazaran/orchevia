@@ -443,7 +443,12 @@ impl Scheduler {
             let before = schedule.clone();
             // A slot held back before Orchevia quit or the computer slept is
             // a missed slot now: the policy decides, not its old place.
-            if !window.continuous {
+            // A used-up budget can hold a slot for weeks, so that one stays.
+            let held = schedule
+                .last_status
+                .as_deref()
+                .is_some_and(|status| status.ends_with(crate::budget::HELD));
+            if !window.continuous && !held {
                 schedule.deferred_slot = None;
             }
             let (decision, next) =
@@ -723,7 +728,7 @@ impl Scheduler {
         match watcher.kind {
             WatcherKind::ChecksFailed => self.poll_checks(starter, watcher, &runner, budget),
             WatcherKind::NewIssue => {
-                self.poll_issues(starter, watcher, &runner, auth.user.as_deref(), now, budget)
+                self.poll_issues(starter, watcher, &runner, auth.user.as_deref(), budget)
             }
             // Needs no GitHub: handled above.
             WatcherKind::FolderChanged => self.poll_folder(starter, watcher, now, budget),
@@ -940,9 +945,10 @@ impl Scheduler {
             .db
             .get_watcher(&watcher.id)
             .map_err(|e| e.to_string())?;
+        // Looking at GitHub takes a while: the budget may be used up since.
         Ok(current.is_some_and(|current| {
             current.enabled && current.same_scope(watcher) && current.inputs == watcher.inputs
-        }))
+        }) && !crate::budget::holds(&self.db, &watcher.workflow_id, Utc::now()))
     }
 
     pub(crate) fn start_watcher(
@@ -2224,10 +2230,24 @@ fi
         assert!(watched.last_result.unwrap().starts_with("waiting:"));
         assert!(db.list_notifications(10, false).unwrap().is_empty());
 
-        // The single date still runs once the budget allows it.
+        // A second look at a watcher, right before a start, sees it as well.
+        assert!(!scheduler.watcher_current(&watcher).unwrap());
+
+        // The single date still runs once the budget allows it, also when the
+        // computer slept for a week in between.
+        let later = now + chrono::Duration::days(7);
+        let slept = CheckWindow {
+            grace: chrono::Duration::minutes(15),
+            continuous: false,
+        };
+        scheduler
+            .tick_schedules(&starter, later, slept, &mut 1)
+            .await;
+        assert!(saved("once").enabled);
         db.set_setting(crate::budget::SETTING, "").unwrap();
-        let later = now + chrono::Duration::minutes(1);
-        let notes = scheduler.tick_once(&starter, later).await;
+        let notes = scheduler
+            .tick_schedules(&starter, later, slept, &mut 1)
+            .await;
         assert!(
             notes.iter().any(|note| note.contains("started")),
             "{notes:?}"

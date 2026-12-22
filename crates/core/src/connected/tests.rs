@@ -750,10 +750,7 @@ fn selected_schedules_and_failure_paths_exclude_private_values() {
     assert_eq!(payload["schedules"][0]["timing"], "Daily at 09:15");
     // Several days, and a zone name longer than the service accepts.
     let mut weekly = schedule.clone();
-    weekly.kind = serde_json::from_value(
-        json!({"kind":"weekly","weekday":"mon","weekdays":["mon","fri"],"hour":9,"minute":5}),
-    )
-    .unwrap();
+    weekly.kind = serde_json::from_value(json!({"kind":"cron","expr":"5 9 * * 1,5"})).unwrap();
     weekly.timezone = "America/Argentina/Buenos_Aires".into();
     db.upsert_schedule(&weekly).unwrap();
     let row = state.outgoing(&db, NOW, "n").unwrap()["schedules"][0].clone();

@@ -89,7 +89,11 @@ export function StartRunDialog({
     const seeded = Object.fromEntries(
       (workflow.inputs ?? []).map((i) => [i.name, i.default ?? '']),
     );
-    return { ...seeded, ...(initialInputs ?? {}) };
+    // An undo or an earlier version may have removed an input since.
+    const entered = Object.entries(initialInputs ?? {}).filter(([name]) =>
+      Object.hasOwn(seeded, name),
+    );
+    return { ...seeded, ...Object.fromEntries(entered) };
   });
   // Paths the system picker returned, sent exactly as picked.
   const [picked, setPicked] = useState<Record<string, string>>({});

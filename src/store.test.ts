@@ -7,7 +7,7 @@ import type {
   StoredWorkflow,
   ValidationIssue,
 } from './lib/workflow';
-import { sameNodeResults, useAppStore } from './store';
+import { sameNodeResults, saveOpenEdits, useAppStore } from './store';
 afterEach(() => vi.restoreAllMocks());
 
 it('keeps edits made while an older save is pending', async () => {
@@ -1074,4 +1074,88 @@ it('opens the workspace without waiting for command-line checks', async () => {
   expect(useAppStore.getState().tools).toEqual([]);
   detected(tools);
   await vi.waitFor(() => expect(useAppStore.getState().tools).toEqual(tools));
+});
+
+it('does not take its own save for a conflict after an undo during validation', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Before'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    overlayRunId: null,
+    undoSteps: {},
+    workflowSaveStates: {},
+  });
+  let finish: (value: ValidationIssue[]) => void = () => {};
+  vi.spyOn(backend, 'validateWorkflow').mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const store = useAppStore.getState();
+  store.updateActiveWorkflow({ ...stored.definition, name: 'Edited' });
+  const saving = store.saveActiveWorkflow();
+  await vi.waitFor(async () =>
+    expect((await backend.getWorkflow(stored.id))?.name).toBe('Edited'),
+  );
+  await vi.waitFor(() =>
+    expect(useAppStore.getState().workflows[0]?.updatedAt).not.toBe(stored.updatedAt),
+  );
+  store.undoWorkflow();
+  finish([]);
+  await saving;
+  await store.saveActiveWorkflow();
+  expect(useAppStore.getState().workflowSaveStates[stored.id]?.status).toBe('saved');
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Before');
+});
+
+it('replaces a workflow only after the edits before it are saved', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Saved'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    overlayRunId: null,
+    undoSteps: {},
+    workflowSaveStates: {},
+  });
+  const save = vi.spyOn(backend, 'saveWorkflow');
+  save.mockRejectedValueOnce(new Error('Disk busy'));
+  const store = useAppStore.getState();
+  store.updateActiveWorkflow({ ...stored.definition, name: 'Draft' });
+  await expect(store.saveActiveWorkflow()).rejects.toThrow('Disk busy');
+  const earlier = { ...stored.definition, name: 'Earlier version' };
+  save.mockRejectedValueOnce(new Error('Disk busy'));
+  await expect(
+    store.saveActiveWorkflow(earlier, stored.updatedAt, 'restore'),
+  ).rejects.toThrow('Disk busy');
+  expect(useAppStore.getState().workflows[0]?.name).toBe('Draft');
+  expect(await saveOpenEdits()).toEqual([]);
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Draft');
+
+  // With the draft saved, it is the version that the restore keeps.
+  const now = useAppStore.getState().workflows[0]?.updatedAt;
+  await store.saveActiveWorkflow(earlier, now, 'restore');
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Earlier version');
+  const versions = await backend.listWorkflowVersions(stored.id);
+  const kept = await backend.getWorkflowVersion(stored.id, versions[0]?.id ?? -1);
+  expect(kept?.definition.name).toBe('Draft');
+});
+
+it('names the workflows whose edits could not be saved', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Kept'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    overlayRunId: null,
+    workflowSaveStates: {},
+  });
+  expect(await saveOpenEdits()).toEqual([]);
+  vi.spyOn(backend, 'saveWorkflow').mockRejectedValue(new Error('Disk busy'));
+  useAppStore
+    .getState()
+    .updateActiveWorkflow({ ...stored.definition, name: 'Not saved' });
+  expect(await saveOpenEdits()).toEqual(['Not saved']);
 });

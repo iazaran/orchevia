@@ -14,14 +14,37 @@ export type WeekdayDto = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
 export const WEEKDAYS: WeekdayDto[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
-/** The days a weekly schedule runs on, Monday first, without repeats. */
-export function weekDays(kind: {
-  weekday: WeekdayDto;
-  weekdays?: WeekdayDto[];
-}): WeekdayDto[] {
-  const chosen = kind.weekdays ?? [];
-  if (chosen.length === 0) return [kind.weekday];
-  return WEEKDAYS.filter((day) => chosen.includes(day));
+export interface WeeklyTimes {
+  /** Monday first, one at least. */
+  days: WeekdayDto[];
+  hour: number;
+  minute: number;
+}
+
+/** 0 = Sunday, as in cron. */
+const cronDay = (day: WeekdayDto): number => (WEEKDAYS.indexOf(day) + 1) % 7;
+
+/** A weekly schedule on one day or on several. Several days are stored as a
+ * plain cron (`0 9 * * 1,3`), so that every version runs all of them. */
+export function weeklyKind({ days, hour, minute }: WeeklyTimes): ScheduleKind {
+  const chosen = WEEKDAYS.filter((day) => days.includes(day));
+  const [first = 'mon'] = chosen;
+  if (chosen.length < 2) return { kind: 'weekly', weekday: first, hour, minute };
+  const list = chosen.map(cronDay).join(',');
+  return { kind: 'cron', expr: `${String(minute)} ${String(hour)} * * ${list}` };
+}
+
+/** The days and time of a schedule that [weeklyKind] can make. */
+export function weeklyTimes(kind: ScheduleKind): WeeklyTimes | undefined {
+  if (kind.kind === 'weekly')
+    return { days: [kind.weekday], hour: kind.hour, minute: kind.minute };
+  if (kind.kind !== 'cron') return undefined;
+  const found = /^(\S+) (\S+) \* \* ([0-6](?:,[0-6])+)$/.exec(kind.expr);
+  const [minute, hour] = [cronNumber(found?.[1] ?? ''), cronNumber(found?.[2] ?? '')];
+  const list = found?.[3];
+  if (list === undefined || !(hour <= 23 && minute <= 59)) return undefined;
+  const days = WEEKDAYS.filter((day) => list.includes(String(cronDay(day))));
+  return { days, hour, minute };
 }
 
 const MINUTE = 60_000;
@@ -157,6 +180,12 @@ interface CronSpec {
   weekdaysAny: boolean;
 }
 
+/** As Rust reads a `u32`: digits after an optional plus sign. */
+function cronNumber(text: string): number {
+  const value = /^\+?\d+$/.test(text) ? Number(text) : NaN;
+  return value <= 0xffffffff ? value : NaN;
+}
+
 function parseCronField(text: string, min: number, max: number): number[] {
   const values: number[] = [];
   for (const raw of text.split(',')) {
@@ -166,16 +195,16 @@ function parseCronField(text: string, min: number, max: number): number[] {
     let step = 1;
     if (slash !== -1) {
       const stepText = part.slice(slash + 1);
-      if (!/^\d+$/.test(stepText))
-        throw new Error(`Bad step '${stepText}' in '${text}'.`);
-      step = Number(stepText);
+      step = cronNumber(stepText);
+      if (Number.isNaN(step)) throw new Error(`Bad step '${stepText}' in '${text}'.`);
       if (step === 0) throw new Error(`Step must be >= 1 in '${text}'.`);
     }
     let low: number;
     let high: number;
     const number = (value: string): number => {
-      if (!/^\d+$/.test(value)) throw new Error(`Bad value '${value}' in '${text}'.`);
-      return Number(value);
+      const read = cronNumber(value);
+      if (Number.isNaN(read)) throw new Error(`Bad value '${value}' in '${text}'.`);
+      return read;
     };
     if (range === '*' || range === '') {
       [low, high] = [min, max];
@@ -296,12 +325,14 @@ function nextInstant(kind: ScheduleKind, zone: Zone, now: number): number | unde
     }
     case 'daily':
       return nextOn(zone, now, 3, [[kind.hour, kind.minute]], () => true);
-    case 'weekly': {
-      const days = weekDays(kind).map((day) => (WEEKDAYS.indexOf(day) + 1) % 7);
-      return nextOn(zone, now, 15, [[kind.hour, kind.minute]], (date) =>
-        days.includes(date.getUTCDay()),
+    case 'weekly':
+      return nextOn(
+        zone,
+        now,
+        15,
+        [[kind.hour, kind.minute]],
+        (date) => date.getUTCDay() === cronDay(kind.weekday),
       );
-    }
     case 'cron':
       try {
         return nextCron(readCron(kind.expr), zone, now);

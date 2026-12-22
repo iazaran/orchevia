@@ -13,6 +13,7 @@ use orchevia_core::{
     engine::{CancellationRegistry, Engine},
     mcp::McpServerConfig,
     process::CommandSpec,
+    project_files,
     prompt::referenced_variables,
     tools::{default_tools, discover_tools, ToolStatus},
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
@@ -72,9 +73,27 @@ impl AppState {
 #[tauri::command]
 pub async fn workspace_action(
     state: State<'_, AppState>,
+    alerts: State<'_, Arc<crate::alerts::Alerts>>,
     action: crate::connection::Action,
 ) -> Result<crate::connection::View, String> {
-    state.connector.act(&state.db, action).await
+    let read = matches!(action, crate::connection::Action::Status);
+    let view = state.connector.act(&state.db, action).await;
+    if !read {
+        // A browser that lost its access gets no more alerts either.
+        alerts.drop_browsers().await;
+    }
+    view
+}
+#[tauri::command]
+pub fn list_browser_activity(
+    state: State<AppState>,
+    browser: Option<String>,
+    limit: u32,
+) -> Result<Vec<orchevia_core::browser_activity::BrowserActivity>, String> {
+    state
+        .db
+        .list_browser_activity(browser.as_deref(), limit)
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub fn workspace_preview(
@@ -82,6 +101,34 @@ pub fn workspace_preview(
     workflow_id: String,
 ) -> Result<orchevia_core::connected::Preview, String> {
     orchevia_core::connected::preview(&state.db, &workflow_id)
+}
+
+/// The active report links of this computer, and why no new one can be made.
+#[tauri::command]
+pub async fn list_shared_reports(
+    state: State<'_, AppState>,
+) -> Result<crate::connection::share::Links, String> {
+    state.connector.shared_reports(&state.db).await
+}
+
+/// Make a link to a finished run's report that anyone with the link can read.
+#[tauri::command]
+pub async fn share_run_report(
+    state: State<'_, AppState>,
+    run_id: String,
+    result_id: i64,
+    days: u32,
+) -> Result<crate::connection::share::Link, String> {
+    state
+        .connector
+        .share_report(&state.db, run_id, result_id, days)
+        .await
+}
+
+/// Delete the online copy of a report before its time.
+#[tauri::command]
+pub async fn delete_shared_report(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.connector.delete_shared_report(&state.db, id).await
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -116,6 +163,63 @@ pub fn decode_workflow_document(
         &default_role_map(&state),
         &format!("wf-{}", Uuid::new_v4().simple()),
     )
+}
+
+// -- Workflow files in a project folder --------------------------------------
+
+#[tauri::command(async)]
+pub fn list_project_files(
+    state: State<AppState>,
+    folder: String,
+) -> Result<project_files::ProjectFolder, String> {
+    project_files::list(&state.db, &folder)
+}
+
+#[tauri::command(async)]
+pub fn read_project_file(
+    folder: String,
+    file: String,
+) -> Result<project_files::ProjectFileContent, String> {
+    project_files::read(&folder, &file)
+}
+
+#[tauri::command(async)]
+pub fn link_project_file(
+    state: State<AppState>,
+    workflow_id: String,
+    folder: String,
+    file: String,
+    stamp: String,
+) -> Result<(), String> {
+    project_files::link(&state.db, &workflow_id, &folder, &file, &stamp)
+}
+
+#[tauri::command(async)]
+pub fn project_file_link(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Option<project_files::ProjectLink>, String> {
+    project_files::linked(&state.db, &workflow_id)
+}
+
+#[tauri::command(async)]
+pub fn preview_project_save(
+    state: State<AppState>,
+    workflow_id: String,
+    folder: String,
+    file: String,
+) -> Result<project_files::ProjectSave, String> {
+    project_files::preview_save(&state.db, &workflow_id, &folder, &file)
+}
+
+#[tauri::command(async)]
+pub fn save_project_file(
+    state: State<AppState>,
+    workflow_id: String,
+    folder: String,
+    file: String,
+) -> Result<(), String> {
+    project_files::save(&state.db, &workflow_id, &folder, &file)
 }
 
 // -- Workflows ---------------------------------------------------------------
@@ -264,6 +368,7 @@ pub async fn run_workflow(
     workflow_id: String,
     inputs: Option<std::collections::HashMap<String, String>>,
     options: Option<orchevia_core::run_controls::RunOptions>,
+    updated_at: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Result<RunStarted, String> {
     state
         .connector
@@ -276,10 +381,24 @@ pub async fn run_workflow(
         .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
     start_saved(
         &state,
-        stored.definition,
+        chosen_version(stored, updated_at)?,
         inputs.unwrap_or_default(),
         options.unwrap_or_default(),
     )
+}
+
+/// Confirming a shared version takes a moment. An undo or another device may
+/// have saved something else since the person chose Run.
+fn chosen_version(
+    stored: orchevia_core::db::StoredWorkflow,
+    updated_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<Workflow, String> {
+    if updated_at.is_some_and(|chosen| chosen != stored.updated_at) {
+        return Err(
+            "This workflow changed just before the start. Check it, then run it again.".into(),
+        );
+    }
+    Ok(stored.definition)
 }
 
 pub(crate) fn start_saved(
@@ -1084,9 +1203,20 @@ pub fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
-/// Runs whose processes a quit would stop (paused runs wait safely).
+/// Use the choice in Settings for keeping the computer awake during runs.
+pub fn keep_awake_as_chosen(db: &SqliteDb) {
+    use orchevia_core::awake;
+    awake::configure(awake::KeepAwake::from_setting(
+        db.get_setting(awake::KEEP_AWAKE_SETTING)
+            .unwrap_or_default()
+            .as_deref(),
+    ));
+}
+
+/// Runs whose processes a quit would stop. Paused runs wait safely, and a run
+/// of a command in a terminal goes on without the app.
 pub fn running_run_count(db: &SqliteDb) -> usize {
-    orchevia_core::nested::running_runs(db).unwrap_or(0)
+    db.own_running_runs().unwrap_or(0)
 }
 
 /// The app asked to quit while runs were running: drop the pending quit so
@@ -1406,6 +1536,8 @@ pub fn set_setting(state: State<AppState>, key: String, value: String) -> Result
     }
     if key == orchevia_core::budget::SETTING {
         orchevia_core::budget::forget_told(&state.db);
+        // The new amount may be used up already.
+        orchevia_core::budget::check(&state.db, chrono::Utc::now());
         // Schedules may start again.
         state.scheduler_wake.notify_one();
     }
@@ -1882,16 +2014,7 @@ pub async fn scan_work_signals(
 /// Role → profile map from configured profiles, completed by accepted
 /// role preferences (accepted existing profile choices precede first-role fallback).
 fn default_role_map(state: &State<AppState>) -> std::collections::HashMap<String, String> {
-    role_map_for_db(&state.db)
-}
-
-fn role_map_for_db(db: &SqliteDb) -> std::collections::HashMap<String, String> {
-    // Profiles whose CLI is on this computer come first (v0.5.3).
-    orchevia_core::memory::resolve_role_defaults_with(
-        &db.list_agent_profiles().unwrap_or_default(),
-        &db.list_preferences().unwrap_or_default(),
-        |profile| orchevia_core::tools::find_executable(&profile.effective_executable()).is_some(),
-    )
+    orchevia_core::memory::role_map_for_db(&state.db)
 }
 
 #[tauri::command]
@@ -2767,6 +2890,20 @@ pub fn diagnostics_bundle(state: State<AppState>) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_run_starts_only_the_version_the_person_saw() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let mut workflow = orchevia_core::workflow::sample_workflow();
+        let seen = db.upsert_workflow(&workflow).unwrap();
+        assert!(super::chosen_version(seen.clone(), Some(seen.updated_at)).is_ok());
+        workflow.name = "Undone".into();
+        let undone = db.upsert_workflow(&workflow).unwrap();
+        let error = super::chosen_version(undone.clone(), Some(seen.updated_at)).unwrap_err();
+        assert!(error.contains("changed just before"), "{error}");
+        // Clients before 1.1 name no version.
+        assert_eq!(super::chosen_version(undone, None).unwrap().name, "Undone");
+    }
+
+    #[test]
     fn update_check_refusals_say_what_github_answered() {
         assert_eq!(super::release_refusal(200), None);
         assert_eq!(
@@ -2948,7 +3085,7 @@ mod tests {
         );
     }
 
-    use super::{custom_models_key, parse_custom_models, role_map_for_db, AppState};
+    use super::{custom_models_key, parse_custom_models, AppState};
 
     #[cfg(unix)]
     #[tokio::test]
@@ -3021,7 +3158,7 @@ mod tests {
             note: String::new(),
         })
         .expect("preference");
-        assert!(!role_map_for_db(&db).contains_key("deepReview"));
+        assert!(!orchevia_core::memory::role_map_for_db(&db).contains_key("deepReview"));
     }
 
     #[test]

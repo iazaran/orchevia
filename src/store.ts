@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { copyName, newId } from './lib/workflow';
 import { commandEdits } from './lib/memory';
 import { create } from 'zustand';
-import { getBackend, pairedBrowser } from './lib/backend';
+import { getBackend, mayEdit, mayRun, pairedBrowser } from './lib/backend';
 import {
   PERMISSION_DEFAULT_SETTING,
   readPermissionDefault,
@@ -150,6 +150,8 @@ interface AppState {
     status: string;
     lastSync: number | null;
     connected: boolean;
+    /** Browsers that wait for approval here. */
+    waiting?: number;
   } | null;
   /** The Templates filter, so Home's use-case tiles can open a domain. */
   templateDomain: TemplateDomain | 'all';
@@ -395,11 +397,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {
+    const { kind } = pendingIntent ?? {};
+    if (kind === 'run' ? !mayRun() : kind !== undefined && !mayEdit()) {
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
     set({ pendingIntent });
   },
   wizardOpen: false,
   setWizardOpen: (wizardOpen) => {
-    set({ wizardOpen });
+    set({ wizardOpen: wizardOpen && mayEdit() });
   },
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => {
@@ -468,6 +475,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   setView: (view) => {
+    if (!viewAllowed(view)) {
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
     navigationSequence++;
     // A search the palette filled in lasts for that visit to Templates.
     set(
@@ -963,11 +974,19 @@ export const useAppStore = create<AppState>()((set, get) => ({
       if (reason !== undefined) {
         // The edits so far are the version to keep, so they are saved first. A
         // paired browser queues its saves in order and may be offline: do not
-        // wait for them there. A failed save must not block the replacement.
+        // wait for them there. Edits that cannot be saved are not replaced:
+        // they would exist nowhere once the app closes.
         let from = base;
-        while (workflowSaveTimers.has(id)) {
-          const waiting = persistWorkflow(id).catch(() => undefined);
-          if (pairedBrowser()) continue;
+        while (
+          workflowSaveTimers.has(id) ||
+          (!pairedBrowser() && get().workflowSaveStates[id]?.status === 'error')
+        ) {
+          if (deletingWorkflows.has(id)) return;
+          const waiting = persistWorkflow(id);
+          if (pairedBrowser()) {
+            waiting.catch(() => undefined);
+            continue;
+          }
           const saved = await waiting;
           if (from !== undefined) from = saved?.updatedAt ?? from;
         }
@@ -1172,8 +1191,26 @@ export function selectActiveWorkflow(state: AppState): StoredWorkflow | null {
   return state.workflows.find((w) => w.id === state.activeWorkflowId) ?? null;
 }
 
+const NOT_INCLUDED =
+  'The access of this browser does not include this. Change it on the computer, in Connected devices.';
+/** Pages that show something without changing it. */
+const SHOWN: readonly View[] = [
+  'home',
+  'workflows',
+  'runs',
+  'automations',
+  'inbox',
+  'settings',
+  'usage',
+];
+/** Whether this window offers a page. A paired browser may have less access. */
+export function viewAllowed(view: View): boolean {
+  return mayEdit() || SHOWN.includes(view);
+}
+
 /** The open workflow, unless a run is shown or it is being deleted. */
 function editableWorkflow(id: string): StoredWorkflow | undefined {
+  if (!mayEdit()) return undefined;
   const { overlayRunId, activeWorkflowId, workflows } = useAppStore.getState();
   if (overlayRunId !== null || id !== activeWorkflowId || deletingWorkflows.has(id))
     return undefined;
@@ -1233,6 +1270,19 @@ function replaceDraft(workflow: Workflow): void {
       void persistWorkflow(id).catch(() => {});
     }, 350),
   );
+}
+
+/** Save what the editor still holds. Returns the workflows that could not be
+ * saved, such as one that was also changed somewhere else. */
+export async function saveOpenEdits(): Promise<string[]> {
+  const failed: string[] = [];
+  const { workflowSaveStates, workflows } = useAppStore.getState();
+  for (const { id, name } of workflows) {
+    const status = workflowSaveStates[id]?.status;
+    if (status !== 'saving' && status !== 'error') continue;
+    await persistWorkflow(id).catch(() => failed.push(name));
+  }
+  return failed;
 }
 
 function takeUndoStep(direction: 'undo' | 'redo'): void {
@@ -1308,13 +1358,11 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
     const own = ownRevisions.get(id);
     if (own?.has(base)) own.add(stored.updatedAt);
     else ownRevisions.set(id, new Set([base, stored.updatedAt]));
-    // Carry a completed save's revision forward even if another keystroke
-    // has already superseded its content.
+    // Carry a completed save's revision forward at once. The next keystroke
+    // or undo may supersede its content while validation still runs.
     useAppStore.setState((s) => ({
       workflows: s.workflows.map((w) =>
-        w.id === id && w.definition !== workflow && w.updatedAt === base
-          ? { ...w, updatedAt: stored.updatedAt }
-          : w,
+        w.id === id && w.updatedAt === base ? { ...w, updatedAt: stored.updatedAt } : w,
       ),
     }));
     const validation = await backend.validateWorkflow(workflow).catch((err: unknown) => {

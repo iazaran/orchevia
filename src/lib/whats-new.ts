@@ -19,42 +19,41 @@ export interface WhatsNewItem {
  * shows nothing rather than old news.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.1.0',
+  version: '1.2.0',
   items: [
-    {
-      id: 'workflow-history',
-      icon: 'history',
-      title: 'Undo and earlier versions',
-      text: 'Undo any change with Ctrl or ⌘ + Z. Open History in a workflow’s menu to look at an earlier version and restore it.',
-      action: { label: 'Open Workflows', view: 'workflows' },
-    },
     {
       id: 'phone-alerts',
       icon: 'inbox',
-      title: 'Alerts on your phone and in chat',
-      text: 'Get approvals and failures through the ntfy app, Slack, Discord, Teams or email, sent straight from this computer.',
-      action: { label: 'Open Automations', view: 'automations' },
-    },
-    {
-      id: 'more-triggers',
-      icon: 'automations',
-      title: 'More ways to start a workflow',
-      text: 'Choose weekdays and a time zone, or start when checks fail, an issue is opened or a file arrives in a folder.',
-      action: { label: 'Open Automations', view: 'automations' },
-    },
-    {
-      id: 'monthly-budget',
-      icon: 'usage',
-      title: 'A monthly budget for AI steps',
-      text: 'Orchevia tells you at 80 and 100 percent and can hold schedules until the next month.',
-      action: { label: 'Open Usage & costs', view: 'usage' },
-    },
-    {
-      id: 'backup',
-      icon: 'folder',
-      title: 'Back up everything in one file',
-      text: 'Save your workflows, runs and settings, and restore them on this or another computer.',
+      title: 'Approve from your phone',
+      text: 'Pair a phone with a QR code in Connected devices. It gets an alert when a run needs you, also while the page is closed.',
       action: { label: 'Open Settings', view: 'settings' },
+    },
+    {
+      id: 'browser-access',
+      icon: 'shield',
+      title: 'Decide what each device may do',
+      text: 'Choose view only, run and approve, or full control. A new browser waits until you approve it here.',
+      action: { label: 'Open Settings', view: 'settings' },
+    },
+    {
+      id: 'report-links',
+      icon: 'file',
+      title: 'Share a report with a link',
+      text: 'Anyone with the link can read the report, without an account. It is encrypted and ends when you choose.',
+      action: { label: 'Open Runs', view: 'runs' },
+    },
+    {
+      id: 'terminal',
+      icon: 'terminal',
+      title: 'Run workflows from the terminal',
+      text: 'Use orchevia run, list and status in scripts, also on a computer without a display.',
+    },
+    {
+      id: 'project-folder',
+      icon: 'folder',
+      title: 'Keep workflows with your project',
+      text: 'Save a workflow to a project folder, for example in Git, and see what a colleague changed before you take it over.',
+      action: { label: 'Open Workflows', view: 'workflows' },
     },
   ],
 };

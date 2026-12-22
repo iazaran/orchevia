@@ -89,12 +89,7 @@ pub enum ScheduleKind {
         minute: u32,
     },
     Weekly {
-        /// The only day, or the first of `weekdays`. Versions before 1.1 read
-        /// this field alone, so a one-day schedule stays the same for them.
         weekday: WeekdayDto,
-        /// Every day of a schedule with several; empty means `weekday` only.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        weekdays: Vec<WeekdayDto>,
         hour: u32,
         minute: u32,
     },
@@ -103,40 +98,30 @@ pub enum ScheduleKind {
     },
 }
 
-impl ScheduleKind {
-    /// Store weekdays one way: Monday first, no repeats, and the list only
-    /// when there is more than one. Mirrors `normalizeKind` in
-    /// `src/lib/scheduler.ts`.
-    fn normalized(self) -> Self {
-        match self {
-            ScheduleKind::Weekly {
-                weekday,
-                weekdays,
-                hour,
-                minute,
-            } => {
-                let days = week_days(weekday, &weekdays);
-                ScheduleKind::Weekly {
-                    weekday: days.first().copied().unwrap_or(weekday),
-                    weekdays: if days.len() > 1 { days } else { Vec::new() },
-                    hour,
-                    minute,
-                }
-            }
-            other => other,
-        }
+/// A weekly schedule on several days is stored as a plain cron, so that every
+/// version runs it on all of them. The days (Monday first), hour and minute of
+/// such a cron; mirrors `weeklyTimes` in `src/lib/schedule-times.ts`.
+pub fn several_days(expr: &str) -> Option<(Vec<Weekday>, u32, u32)> {
+    let fields: Vec<&str> = expr.split(' ').collect();
+    let [minute, hour, "*", "*", list] = fields.as_slice() else {
+        return None;
+    };
+    let chosen = list
+        .split(',')
+        .map(|day| match day.as_bytes() {
+            [digit @ b'0'..=b'6'] => Some(u32::from(digit - b'0')),
+            _ => None,
+        })
+        .collect::<Option<Vec<u32>>>()?;
+    let (hour, minute) = (hour.parse().ok()?, minute.parse().ok()?);
+    if chosen.len() < 2 || hour > 23 || minute > 59 {
+        return None;
     }
-}
-
-/// The days a weekly schedule runs on, Monday first, without repeats.
-pub fn week_days(weekday: WeekdayDto, weekdays: &[WeekdayDto]) -> Vec<WeekdayDto> {
-    if weekdays.is_empty() {
-        return vec![weekday];
-    }
-    let mut days = weekdays.to_vec();
-    days.sort_unstable();
-    days.dedup();
-    days
+    let days = (0..7u8)
+        .filter_map(|day| Weekday::try_from(day).ok())
+        .filter(|day| chosen.contains(&day.num_days_from_sunday()))
+        .collect();
+    Some((days, hour, minute))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -239,8 +224,7 @@ impl Schedule {
     /// Timing is the kind and timezone: name, workflow, trust and policy edits
     /// keep the stored slot.
     pub fn same_timing(&self, other: &Self) -> bool {
-        self.kind.clone().normalized() == other.kind.clone().normalized()
-            && self.timezone == other.timezone
+        self.kind == other.kind && self.timezone == other.timezone
     }
 
     /// Normalize a schedule submitted by the editor or a card toggle. Run
@@ -249,7 +233,6 @@ impl Schedule {
     /// timing, so a pending (deferred) slot survives a rename; changed timing
     /// or re-enabling recomputes it from `now`, and a paused schedule has none.
     pub fn prepare_save(&mut self, previous: Option<&Self>, now: DateTime<Utc>) {
-        self.kind = self.kind.clone().normalized();
         if let Some(previous) = previous {
             self.last_run_at = previous.last_run_at;
             self.last_status = previous.last_status.clone();
@@ -394,18 +377,11 @@ pub fn next_run(kind: &ScheduleKind, timezone: &str, now: DateTime<Utc>) -> Opti
         }
         ScheduleKind::Weekly {
             weekday,
-            weekdays,
             hour,
             minute,
-        } => {
-            let days: Vec<Weekday> = week_days(*weekday, weekdays)
-                .into_iter()
-                .map(WeekdayDto::weekday)
-                .collect();
-            next_on(zone, now, 15, &[(*hour, *minute)], |date| {
-                days.contains(&date.weekday())
-            })
-        }
+        } => next_on(zone, now, 15, &[(*hour, *minute)], |date| {
+            date.weekday() == weekday.weekday()
+        }),
         ScheduleKind::Cron { expr } => next_cron(&parse_cron(expr).ok()?, zone, now),
     }
 }
@@ -889,10 +865,9 @@ mod tests {
         ScheduleKind::Daily { hour, minute }
     }
 
-    fn weekly(days: &[WeekdayDto], hour: u32, minute: u32) -> ScheduleKind {
+    fn weekly(weekday: WeekdayDto, hour: u32, minute: u32) -> ScheduleKind {
         ScheduleKind::Weekly {
-            weekday: days[0],
-            weekdays: days.to_vec(),
+            weekday,
             hour,
             minute,
         }
@@ -908,7 +883,7 @@ mod tests {
         for zone in ["+24:00", "-24:00", "+01:60", "1", "+:30", "+1:", "++1:00"] {
             assert_eq!(next_run(&daily(11, 0), zone, now), None, "{zone}");
             assert_eq!(
-                next_run(&weekly(&[WeekdayDto::Fri], 11, 0), zone, now),
+                next_run(&weekly(WeekdayDto::Fri, 11, 0), zone, now),
                 None,
                 "{zone}"
             );
@@ -923,7 +898,6 @@ mod tests {
         let next = next_run(
             &ScheduleKind::Weekly {
                 weekday: WeekdayDto::Fri,
-                weekdays: Vec::new(),
                 hour: 9,
                 minute: 0,
             },
@@ -935,8 +909,8 @@ mod tests {
     }
 
     #[test]
-    fn weekly_runs_on_every_chosen_day() {
-        let kind = weekly(&[WeekdayDto::Fri, WeekdayDto::Mon, WeekdayDto::Wed], 9, 0);
+    fn several_weekdays_are_a_cron_that_every_version_runs() {
+        let kind = cron("0 9 * * 1,3,5");
         // Wednesday after 09:00: Friday, Monday, then Wednesday again.
         assert_eq!(
             upcoming(&kind, "utc", utc(2026, 3, 4, 10, 0), 4),
@@ -947,56 +921,23 @@ mod tests {
                 utc(2026, 3, 13, 9, 0),
             ]
         );
-    }
-
-    #[test]
-    fn one_weekday_is_saved_as_older_versions_saved_it() {
-        let old = serde_json::json!({ "kind": "weekly", "weekday": "fri", "hour": 9, "minute": 0 });
-        let kind: ScheduleKind = serde_json::from_value(old.clone()).expect("old schedule loads");
-        assert_eq!(serde_json::to_value(kind).expect("json"), old);
-        // The editor may send the one day in the list too.
-        let one = weekly(&[WeekdayDto::Fri], 9, 0).normalized();
-        assert_eq!(serde_json::to_value(one).expect("json"), old);
-        // Several days: the first one stays where an older version looks.
-        let days = [
-            WeekdayDto::Sun,
-            WeekdayDto::Tue,
-            WeekdayDto::Sun,
-            WeekdayDto::Mon,
-        ];
+        use Weekday::{Mon, Sun, Wed};
         assert_eq!(
-            serde_json::to_value(weekly(&days, 9, 0).normalized()).expect("json"),
-            serde_json::json!({
-                "kind": "weekly", "weekday": "mon", "weekdays": ["mon", "tue", "sun"],
-                "hour": 9, "minute": 0
-            })
+            several_days("5 9 * * 3,1,0"),
+            Some((vec![Mon, Wed, Sun], 9, 5))
         );
-        assert!(serde_json::from_value::<ScheduleKind>(serde_json::json!({
-            "kind": "weekly", "weekday": "mon", "weekdays": ["someday"], "hour": 9, "minute": 0
-        }))
-        .is_err());
-    }
-
-    #[test]
-    fn reordered_weekdays_keep_the_stored_slot() {
-        let now = utc(2026, 3, 4, 10, 0);
-        let mut previous = interval(3600, None);
-        previous.timezone = "utc".into();
-        previous.kind = weekly(&[WeekdayDto::Mon, WeekdayDto::Fri], 9, 0);
-        previous.prepare_save(None, now);
-        assert_eq!(previous.next_run_at, Some(utc(2026, 3, 6, 9, 0)));
-        previous.deferred_slot = previous.next_run_at;
-        let mut edited = previous.clone();
-        edited.kind = weekly(&[WeekdayDto::Fri, WeekdayDto::Mon, WeekdayDto::Fri], 9, 0);
-        assert!(edited.same_timing(&previous));
-        edited.prepare_save(Some(&previous), now);
-        assert_eq!(edited.deferred_slot, previous.next_run_at);
-        assert_eq!(edited.kind, previous.kind);
-        // Another day is another timing.
-        edited.kind = weekly(&[WeekdayDto::Thu, WeekdayDto::Fri], 9, 0);
-        edited.prepare_save(Some(&previous), now);
-        assert_eq!(edited.next_run_at, Some(utc(2026, 3, 5, 9, 0)));
-        assert_eq!(edited.deferred_slot, None);
+        for other in [
+            "5 9 * * 1",
+            "5 9 * * 1-5",
+            "5 9 1 * 1,3",
+            "*/5 9 * * 1,3",
+            "5 24 * * 1,3",
+            "5 9 * * 1,7",
+            "5 9 * * 01,3",
+            "5 9 * *",
+        ] {
+            assert_eq!(several_days(other), None, "{other}");
+        }
     }
 
     #[test]

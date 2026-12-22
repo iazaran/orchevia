@@ -31,7 +31,10 @@ import {
 import { CopyButton } from './CopyButton';
 import type { McpServerConfig } from '../lib/integrations';
 import { StepAppPicker } from './StepAppPicker';
-import { getBackend } from '../lib/backend';
+import { OpenFromProject, SaveToProject } from './ProjectFiles';
+import type { Imported } from './importWorkflow';
+import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
+import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
 import { NESTED_CODES, workflowsUsing } from '../lib/nested';
 import {
@@ -241,6 +244,12 @@ function usedBy(id: string, workflows: StoredWorkflow[]): string {
   return names.length === 1
     ? ` A step of ${shown} runs it: that workflow cannot run until you choose another one there.`
     : ` Steps of ${shown}${more} run it: those workflows cannot run until you choose another one there.`;
+}
+
+/** Whether the access of this window includes an entry of the workflow menu. */
+function allowedAction({ id }: MenuItem): boolean {
+  if (mayEdit() || id === 'history') return true;
+  return mayRun() && (id === 'dry' || id === 'run-options');
 }
 
 export function WorkflowsView(): React.JSX.Element {
@@ -781,18 +790,25 @@ export function WorkflowsView(): React.JSX.Element {
     wf: StoredWorkflow['definition'],
     notes: string[],
   ): Promise<void> => {
-    const backend = getBackend();
-    const stored = await backend.saveWorkflow(wf);
+    const stored = await getBackend().saveWorkflow(wf);
+    const intro = `Imported '${stored.name}' with ${String(wf.nodes.length)} steps.`;
+    await showImported({ stored, intro, notes });
+  };
+
+  const showImported = async ({ stored, intro, notes }: Imported): Promise<void> => {
     await refreshWorkflows();
     selectWorkflow(stored.id);
-    const issues = await backend.validateWorkflow(stored.definition).catch(() => []);
+    const issues = await getBackend()
+      .validateWorkflow(stored.definition)
+      .catch(() => []);
     setValidation(issues);
     setTransferOpen(false);
+    setProjectDialog(null);
     const errors = issues.filter((issue) => issue.severity === 'error').length;
     const parts = [
-      `Imported '${stored.name}' with ${String(wf.nodes.length)} steps.`,
+      intro,
       notes.length > 0
-        ? `${String(notes.length)} conversion note${notes.length === 1 ? '' : 's'}: ${notes[0] ?? ''}`
+        ? `${String(notes.length)} note${notes.length === 1 ? '' : 's'}: ${notes[0] ?? ''}`
         : '',
       errors > 0
         ? `${String(errors)} validation error${errors === 1 ? '' : 's'} to fix before it runs; select a step to see them.`
@@ -886,7 +902,13 @@ export function WorkflowsView(): React.JSX.Element {
     setStarting(true);
     try {
       const saveStatus = useAppStore.getState().workflowSaveStates[active.id]?.status;
-      if (saveStatus === 'saving' || saveStatus === 'error') await saveActiveWorkflow();
+      const saved =
+        saveStatus === 'saving' || saveStatus === 'error'
+          ? await saveActiveWorkflow()
+          : undefined;
+      // An undo while the start is being prepared must not change what runs.
+      const version =
+        saved ?? useAppStore.getState().workflows.find((w) => w.id === active.id);
       if (!active.definition.inputs?.length && startMode === null) {
         const blocking = (await getBackend().validateWorkflow(active.definition)).filter(
           (issue) => issue.severity === 'error',
@@ -894,7 +916,12 @@ export function WorkflowsView(): React.JSX.Element {
         if (blocking.length > 0)
           throw new Error(blocking.map((issue) => issue.message).join(' '));
       }
-      const { runId } = await getBackend().runWorkflow(active.id, inputs, options);
+      const { runId } = await getBackend().runWorkflow(
+        active.id,
+        inputs,
+        options,
+        version?.updatedAt,
+      );
       await refreshRuns();
       await selectRun(runId);
       setView('runs');
@@ -1346,6 +1373,9 @@ export function WorkflowsView(): React.JSX.Element {
   const [jsonBusy, setJsonBusy] = useState(false);
   const [jsonModal, setJsonModal] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [projectDialog, setProjectDialog] = useState<
+    { kind: 'open'; folder: string } | { kind: 'save'; workflow: StoredWorkflow } | null
+  >(null);
   const [jsonText, setJsonText] = useState('');
   const [jsonEdited, setJsonEdited] = useState(false);
   const [jsonError, setJsonError, , jsonErrorEvent] = useNoticeMessage('error');
@@ -1640,6 +1670,50 @@ export function WorkflowsView(): React.JSX.Element {
     setDrafterPick(null);
     setShowGenerator(true);
   };
+  const openProjectDialog = (kind: 'open' | 'save'): void => {
+    void (async () => {
+      // Files are compared with what is saved, so save the last edits first.
+      const status = activeSaveState?.status;
+      if (active !== null && (status === 'saving' || status === 'error'))
+        await saveActiveWorkflow();
+      const workflow = useAppStore.getState().workflows.find((w) => w.id === active?.id);
+      if (kind === 'save') {
+        if (workflow !== undefined) setProjectDialog({ kind, workflow });
+        return;
+      }
+      const link = workflow
+        ? await getBackend()
+            .projectFileLink(workflow.id)
+            .catch(() => null)
+        : null;
+      const folder = link?.folder ?? workflow?.definition.defaults?.repoDir ?? '';
+      setProjectDialog({ kind, folder });
+    })().catch((err: unknown) => {
+      setRunMessage(errorMessage(err), 'error');
+    });
+  };
+  const projectActions: MenuItem[] = [
+    {
+      id: 'project-open',
+      label: 'Open from a project folder…',
+      icon: 'folder',
+      title: 'Import workflows that a team keeps in its project, for example in Git',
+      onSelect: () => {
+        openProjectDialog('open');
+      },
+    },
+    {
+      id: 'project-save',
+      label: 'Save to project folder…',
+      icon: 'folder',
+      title: 'Write this workflow to a file in the project, to share it with a team',
+      disabled: active === null,
+      onSelect: () => {
+        openProjectDialog('save');
+      },
+    },
+  ];
+
   const openHistory = (): void => {
     // The last edits are part of the current version before others are opened.
     if (activeSaveState?.status === 'saving')
@@ -1688,7 +1762,8 @@ export function WorkflowsView(): React.JSX.Element {
       setRunMessage(errorMessage(err), 'error');
     }
   };
-  const editing = active !== null && overlayRunId === null && version === null;
+  const editing =
+    active !== null && overlayRunId === null && version === null && mayEdit();
   const canUndo = editing && (undoSteps?.past.length ?? 0) > 0;
   const canRedo = editing && (undoSteps?.future.length ?? 0) > 0;
   const mac = /mac/i.test(navigator.platform);
@@ -1779,7 +1854,7 @@ export function WorkflowsView(): React.JSX.Element {
           disabled={overlayRunId !== null || version !== null}
         >
           <div className="btn-group" role="group" aria-label="Create">
-            {!compact && (
+            {!compact && mayEdit() && (
               <button className="btn" onClick={createWorkflow}>
                 + New
               </button>
@@ -1821,7 +1896,7 @@ export function WorkflowsView(): React.JSX.Element {
                   Retry save
                 </button>
               )}
-            {!compact && (
+            {!compact && mayEdit() && (
               <button
                 className="btn"
                 title="Draft a workflow from a goal using your own local AI CLI"
@@ -1831,7 +1906,7 @@ export function WorkflowsView(): React.JSX.Element {
               </button>
             )}
           </div>
-          {!compact && (
+          {!compact && mayEdit() && (
             <div className="btn-group" role="group" aria-label="Edit">
               <button
                 className="btn btn-icon"
@@ -1861,35 +1936,38 @@ export function WorkflowsView(): React.JSX.Element {
               </button>
             </div>
           )}
-          <div className="btn-group" role="group" aria-label="Run">
-            {!compact && (
+          {mayRun() && (
+            <div className="btn-group" role="group" aria-label="Run">
+              {!compact && (
+                <button
+                  className="btn"
+                  disabled={active === null || starting}
+                  onClick={() => openStartForm('dry')}
+                >
+                  Dry run
+                </button>
+              )}
               <button
-                className="btn"
+                className="btn btn-primary"
+                onClick={() => {
+                  if (active && !active.definition.inputs?.length) {
+                    void startFromDialog({}, {}).catch((error: unknown) => {
+                      useAppStore
+                        .getState()
+                        .pushUiNotice({ content: errorMessage(error), variant: 'error' });
+                    });
+                  } else openStartForm('live');
+                }}
                 disabled={active === null || starting}
-                onClick={() => openStartForm('dry')}
               >
-                Dry run
+                {starting ? 'Starting…' : '▶ Run'}
               </button>
-            )}
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                if (active && !active.definition.inputs?.length) {
-                  void startFromDialog({}, {}).catch((error: unknown) => {
-                    useAppStore
-                      .getState()
-                      .pushUiNotice({ content: errorMessage(error), variant: 'error' });
-                  });
-                } else openStartForm('live');
-              }}
-              disabled={active === null || starting}
-            >
-              {starting ? 'Starting…' : '▶ Run'}
-            </button>
-          </div>
+            </div>
+          )}
           <MenuButton
             label="More workflow actions"
             className="btn btn-ghost btn-icon"
+            allowed={allowedAction}
             items={[
               ...compactActions,
               {
@@ -1931,6 +2009,8 @@ export function WorkflowsView(): React.JSX.Element {
                   setTransferOpen(true);
                 },
               },
+              // Files of this computer are not for a paired browser.
+              ...(pairedBrowser() ? [] : projectActions),
               {
                 id: 'json',
                 label: 'Edit as JSON',
@@ -1966,6 +2046,24 @@ export function WorkflowsView(): React.JSX.Element {
           workflow={active?.definition ?? null}
           onClose={() => setTransferOpen(false)}
           onImport={importTransferred}
+        />
+      )}
+      {projectDialog?.kind === 'open' && (
+        <OpenFromProject
+          initialFolder={projectDialog.folder}
+          onClose={() => setProjectDialog(null)}
+          onOpen={showImported}
+        />
+      )}
+      {projectDialog?.kind === 'save' && (
+        <SaveToProject
+          workflow={projectDialog.workflow}
+          onClose={() => setProjectDialog(null)}
+          onOpen={showImported}
+          onSaved={(path) => {
+            setProjectDialog(null);
+            setRunMessage(`Saved ${path}`);
+          }}
         />
       )}
       {startMode !== null && active !== null && (
@@ -2846,7 +2944,12 @@ export function WorkflowsView(): React.JSX.Element {
             {...canvasProps}
           />
         ) : active !== null ? (
-          <WorkflowCanvas key={active.id} workflow={active.definition} {...canvasProps} />
+          <WorkflowCanvas
+            key={active.id}
+            workflow={active.definition}
+            readOnly={!mayEdit()}
+            {...canvasProps}
+          />
         ) : (
           <div className="canvas-wrap">
             <div className="empty-state">
@@ -2911,7 +3014,9 @@ export function WorkflowsView(): React.JSX.Element {
             }}
           />
         ) : (
-          <NodeInspector />
+          <EditOnly>
+            <NodeInspector />
+          </EditOnly>
         )}
       </div>
       {jsonModal && active !== null && (

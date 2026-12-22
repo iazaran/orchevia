@@ -9,8 +9,10 @@ mod pace;
 pub(crate) mod paired;
 mod reports;
 mod setup;
+pub(crate) mod share;
 use chrono::Utc;
 use controls::Controls;
+use members::Level;
 use orchevia_core::{
     connected::{self, Appearance, Automatic, Draft, Incoming, Result, Scope, Selection},
     db::SqliteDb,
@@ -56,6 +58,18 @@ pub enum Action {
         browser: String,
         full: bool,
         enabled: bool,
+        /// What the browser from the pairing may do with a full grant. Every
+        /// other browser waits until the person approves it.
+        #[serde(default = "members::full")]
+        level: Level,
+    },
+    /// Approve a browser that waits, or change what it may do.
+    AllowBrowser {
+        grant: String,
+        id: String,
+        level: Level,
+        /// The code on the screen when the person decided.
+        code: String,
     },
     RevokeBrowser {
         grant: String,
@@ -150,6 +164,11 @@ pub struct Connector {
     /// Wakes the sync loop early: the relay sent a hint or the socket closed.
     nudge: tokio::sync::Notify,
 }
+/// How often a computer without a socket checks in while nothing changes. The
+/// web calls it offline after a minute.
+const CALM: Duration = Duration::from_secs(30);
+/// After something arrived from the web, more may follow for this long.
+const STIRRED: Duration = Duration::from_secs(120);
 /// What is known about a workflow right before it runs.
 enum Version {
     /// Not editable on the web, or sharing is paused.
@@ -180,6 +199,27 @@ fn settled(state: &connected::State, id: &str) -> Result<()> {
     }
     Ok(())
 }
+/// Whether the workflow is shared so that its versions have to agree here.
+fn is_shared(state: &connected::State, id: &str) -> bool {
+    !state.paused
+        && !state.allowed.is_some_and(|a| !a.workflows)
+        && state
+            .links
+            .iter()
+            .any(|l| l.local_id == id && l.grant.can_edit && !l.suspended)
+}
+/// [`Connector::before_start`] for a command without the app: only a conflict
+/// that this computer already knows stops the run.
+pub(crate) fn may_run_offline(db: &SqliteDb, id: &str) -> Result<()> {
+    if origin().is_none() {
+        return Ok(());
+    }
+    let state = connected::State::load(db)?;
+    if is_shared(&state, id) {
+        settled(&state, id)?;
+    }
+    Ok(())
+}
 /// What the relay last accepted, to tell whether anything new needs sending.
 struct Accepted {
     basis: String,
@@ -196,6 +236,8 @@ struct Session {
     /// The relay said something changed since the last sync started.
     changed: bool,
     accepted: Option<Accepted>,
+    /// When something last arrived from the web.
+    stirred: Option<std::time::Instant>,
     /// When a local check last found nothing to send, in Unix milliseconds.
     up_to_date_at: Option<i64>,
     failures: u32,
@@ -427,6 +469,9 @@ async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value
         }
         400 | 404 | 413 | 415 | 422 if path == "drafts" => return Err(DRAFT_REFUSED.into()),
         409 if path == "backup" => return Err(FULL_BACKUP.into()),
+        status @ (404 | 409 | 413) if [share::CREATE, share::DELETE].contains(&path) => {
+            return Err(share::refusal(status).into())
+        }
         429 if path == "mail" => {
             if read_json::<Value>(response)
                 .await
@@ -517,14 +562,24 @@ impl Session {
     fn on_break(&self, now: std::time::Instant) -> bool {
         self.paused_until.is_some_and(|until| now < until)
     }
-    /// Whether to contact the relay now. Without an announced idle period
-    /// every check does, like 1.0.2.
+    /// Whether to contact the relay now. A computer that shares only outlines
+    /// and progress has no socket. It asks less often while nothing happens on
+    /// either side. Otherwise every check does without an announced period.
     fn due(&mut self, db: &SqliteDb, now: std::time::Instant, clock: i64) -> bool {
         if self.on_break(now) {
             return false;
         }
-        let Channel::Idle(period) = self.channel() else {
-            return true;
+        let limited = self
+            .data
+            .as_ref()
+            .is_some_and(|d| paired::grant(d).is_none());
+        let recent = self
+            .stirred
+            .is_some_and(|at| now.saturating_duration_since(at) < STIRRED);
+        let period = match self.channel() {
+            Channel::Idle(period) => period,
+            Channel::Closed if limited && !recent => CALM,
+            _ => return true,
         };
         if self.pending.is_some() || self.active.is_none() || self.changed || self.failures > 0 {
             return true;
@@ -720,6 +775,7 @@ impl Session {
     fn stop(&mut self) {
         self.changed = false;
         self.accepted = None;
+        self.stirred = None;
         self.up_to_date_at = None;
         self.failures = 0;
         self.limited = false;
@@ -781,7 +837,15 @@ impl Connector {
                 .roster
                 .as_deref()
                 .filter(|r| Some(&r.grant) == workspace.account_access.as_ref())
-                .map(members::Roster::view),
+                .map(|r| {
+                    let mut view = r.view(&workspace.device_id);
+                    let seen = db.browsers_seen().unwrap_or_default();
+                    for browser in view["browsers"].as_array_mut().into_iter().flatten() {
+                        let at = browser["id"].as_str().and_then(|id| seen.get(id));
+                        browser["seen"] = json!(at);
+                    }
+                    view
+                }),
             workspace,
             issue: local.issue.clone(),
             imported,
@@ -809,6 +873,7 @@ impl Connector {
         let _roster = if matches!(
             action,
             Action::RevokeBrowser { .. }
+                | Action::AllowBrowser { .. }
                 | Action::AcceptBrowsers { .. }
                 | Action::BrowserAccess {
                     full: true,
@@ -888,6 +953,7 @@ impl Connector {
                     l.generation = l.generation.wrapping_add(1);
                 }
                 Action::RevokeBrowser { ref grant, .. }
+                | Action::AllowBrowser { ref grant, .. }
                 | Action::AcceptBrowsers { ref grant, .. } => {
                     let mut roster = local
                         .roster
@@ -897,10 +963,49 @@ impl Connector {
                         })
                         .ok_or("Full workspace access changed.")?
                         .clone();
-                    match &action {
-                        Action::RevokeBrowser { id, .. } => roster.revoke(id)?,
-                        Action::AcceptBrowsers { enabled, .. } => roster.accepting = *enabled,
+                    let device = &workspace.device_id;
+                    let mut answered = None;
+                    let (id, change, detail) = match &action {
+                        Action::RevokeBrowser { id, .. } => {
+                            let waited = roster.key(id).is_some() && roster.level(id).is_none();
+                            answered = roster.code(id, device).filter(|_| waited);
+                            let name = roster.title(id);
+                            roster.revoke(id)?;
+                            let change = if waited { "declined" } else { "revoked" };
+                            ((id.as_str(), name), change, "")
+                        }
+                        Action::AllowBrowser {
+                            id, level, code, ..
+                        } => {
+                            // The list may have changed under the pointer.
+                            if roster.code(id, device).as_ref() != Some(code) {
+                                return Err(
+                                    "This browser is no longer waiting. Check the list again."
+                                        .into(),
+                                );
+                            }
+                            let waited = roster.level(id).is_none();
+                            answered = waited.then(|| code.clone());
+                            roster.allow(id, *level)?;
+                            let change = if waited { "approved" } else { "changed" };
+                            ((id.as_str(), roster.title(id)), change, level.label())
+                        }
+                        Action::AcceptBrowsers { enabled, .. } => {
+                            roster.accepting = *enabled;
+                            let change = if *enabled { "resumed" } else { "paused" };
+                            (("", "All browsers".into()), change, "")
+                        }
                         _ => return Err(INVALID_BODY.into()),
+                    };
+                    let _ = db.log_browser_activity(
+                        now,
+                        (id.0, &id.1),
+                        &format!("access.{change}"),
+                        detail,
+                        true,
+                    );
+                    if let Some(code) = answered {
+                        paired::answered(db, &code);
                     }
                     // Serialize the vault write with admission. Invalidate the
                     // old in-memory authority before any more work can start.
@@ -925,6 +1030,7 @@ impl Connector {
                     browser,
                     full,
                     enabled,
+                    level,
                 } => {
                     if workspace.device_id != device
                         || workspace.browser_id.as_ref() != Some(&browser)
@@ -942,7 +1048,8 @@ impl Connector {
                         );
                     }
                     if full && enabled {
-                        let roster = members::Roster::new(new_id());
+                        let mut roster = members::Roster::new(new_id());
+                        roster.paired = level;
                         let generation = local.generation;
                         drop(local);
                         roster.save(&device).await.map_err(try_again)?;
@@ -966,7 +1073,15 @@ impl Connector {
                     } else {
                         if full {
                             workspace.workspace_access = None;
-                            workspace.account_access = None;
+                            if workspace.account_access.take().is_some() {
+                                let _ = db.log_browser_activity(
+                                    now,
+                                    ("", "All browsers"),
+                                    "access.revoked",
+                                    "",
+                                    true,
+                                );
+                            }
                         } else {
                             workspace.input_access = enabled.then(new_id);
                         }
@@ -1458,13 +1573,7 @@ impl Connector {
             ),
             Err(_) => (connected::State::load(db)?, false, false),
         };
-        if state.paused
-            || state.allowed.is_some_and(|a| !a.workflows)
-            || !state
-                .links
-                .iter()
-                .any(|l| l.local_id == id && l.grant.can_edit && !l.suspended)
-        {
+        if !is_shared(&state, id) {
             return Ok(Version::Private);
         }
         if !reachable {
@@ -1814,13 +1923,20 @@ impl Connector {
             .transpose()
             .map_err(|_| INVALID_BODY)?;
         let incoming: Incoming = serde_json::from_value(response).map_err(|_| INVALID_BODY)?;
+        let mut stirred = order.is_some() || !incoming.requests.is_empty();
         let mut l = self.inner.lock().await;
         if generation != l.generation {
             return Ok(None);
         }
         let end = Utc::now().timestamp_millis();
         let live = previous.filter(|(_, sent)| (0..=45_000).contains(&(end - sent)));
+        let versions = |data: &connected::State| -> Vec<_> {
+            let versions = data.drafts.iter().map(|d| (d.id.clone(), d.revision));
+            versions.collect()
+        };
+        let before = versions(&data);
         data.receive(db, incoming, live.as_ref().map(|(s, _)| s.as_str()), end)?;
+        stirred |= versions(&data) != before;
         controls::prune(db, &mut data);
         data.save(db)?;
         if let Some(c) = &mut l.controls {
@@ -1837,6 +1953,9 @@ impl Connector {
             l.roster_load = None;
         }
         l.data = Some(data);
+        if stirred {
+            l.stirred = Some(std::time::Instant::now());
+        }
         l.challenge = Some((nonce, now));
         l.accepted = complete.then(|| Accepted {
             basis,

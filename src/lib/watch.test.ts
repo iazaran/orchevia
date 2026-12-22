@@ -78,6 +78,16 @@ describe('newer watcher kinds', () => {
     ).toBe('/in/a.txt');
   });
 
+  it('refuses event values as the desktop app does', () => {
+    const workflow = createEmptyWorkflow('Sort');
+    workflow.inputs = [{ name: 'filePaths' }];
+    const resolve = (filePaths: string): Record<string, string> =>
+      resolveAutomationInputs(workflow, watcher({}), { filePaths });
+    expect(resolve('["/in/a.txt"]')).toMatchObject({ filePaths: '["/in/a.txt"]' });
+    for (const bad of ['not-json', '"/in/a.txt"', '["/in/a;b.txt"]', '[1]'])
+      expect(() => resolve(bad), bad).toThrow('not safe in a workflow');
+  });
+
   it('checks a folder more often than GitHub', () => {
     const lastCheckedAt = '2026-03-04T10:00:00.000Z';
     const next = (kind: Watcher['kind']): string | undefined =>

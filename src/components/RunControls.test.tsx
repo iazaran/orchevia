@@ -793,3 +793,20 @@ it.each([
     expect(close).toHaveBeenCalledOnce();
   },
 );
+
+it('leaves out a remembered value of an input that no longer exists', async () => {
+  const workflow = createEmptyWorkflow('Fewer inputs');
+  workflow.inputs = [{ name: 'topic', required: true }];
+  const start = vi.fn().mockResolvedValue(undefined);
+  render(
+    <StartRunDialog
+      workflow={workflow}
+      initialDryRun={false}
+      initialInputs={{ topic: 'News', removed: 'secret' }}
+      onStart={start}
+      onClose={() => undefined}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /^Start/ }));
+  await waitFor(() => expect(start).toHaveBeenCalledWith({ topic: 'News' }, {}));
+});

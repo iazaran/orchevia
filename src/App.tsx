@@ -22,12 +22,13 @@ import { HomeView } from './components/HomeView';
 import { CommandPalette } from './components/CommandPalette';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
-import { useAppStore, type View } from './store';
+import { useAppStore, viewAllowed, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
 import { isNestedRun } from './lib/nested';
 import { errorMessage } from './lib/errors';
 import { readLocal, writeLocal } from './lib/storage';
-import { getBackend, pairedBrowser } from './lib/backend';
+import { getBackend, mayEdit, pairedBrowser } from './lib/backend';
+import { AccessNote } from './components/EditOnly';
 import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
 import { BrandMark, Icon, type IconName } from './components/Icon';
@@ -185,7 +186,8 @@ export function App(): React.JSX.Element {
     let mounted = true;
     const backend = getBackend();
     const refresh = (): void => {
-      if (sidebarEdits.current.pending) return;
+      // A browser that may not change settings keeps its own choice.
+      if (sidebarEdits.current.pending || !mayEdit()) return;
       const revision = sidebarEdits.current.revision;
       void backend
         .getSetting('ui.sidebarCollapsed')
@@ -223,9 +225,10 @@ export function App(): React.JSX.Element {
   const toggleSidebar = (): void => {
     const next = !collapsed;
     sidebarEdits.current.revision++;
-    sidebarEdits.current.pending++;
     setCollapsed(next);
     writeLocal('orchevia.sidebar.v1', next ? 'collapsed' : 'open');
+    if (!mayEdit()) return;
+    sidebarEdits.current.pending++;
     void getBackend()
       .setSetting('ui.sidebarCollapsed', next ? '1' : '0')
       .catch(() => {})
@@ -234,6 +237,7 @@ export function App(): React.JSX.Element {
       });
   };
   useEffect(() => {
+    if (!mayEdit()) return;
     let alive = true;
     const check = async (): Promise<void> => {
       try {
@@ -357,7 +361,7 @@ export function App(): React.JSX.Element {
             {/mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
           </kbd>
         </button>
-        {NAV.map((item) => {
+        {NAV.filter((item) => viewAllowed(item.id)).map((item) => {
           const live = item.id === 'runs' && runningCount > 0;
           return (
             <button
@@ -448,6 +452,7 @@ export function App(): React.JSX.Element {
           </Notice>
         )}
         <UpdateBanner />
+        <AccessNote keep={view === 'settings'} />
         <NoticeHost />
         {wizardOpen && (
           <OnboardingWizard

@@ -1,15 +1,21 @@
 /** Services that get the same events as the Inbox. Mirrors `alerts.rs`. */
 export type AlertKind = 'ntfy' | 'slack' | 'discord' | 'teams' | 'email' | 'webhook';
+/** A paired phone or browser adds and removes itself. */
+export type AlertTarget = AlertKind | 'browser';
 
 export interface AlertChannel {
   /** Empty for a new one. */
   id: string;
-  kind: AlertKind;
+  kind: AlertTarget;
   name: string;
   enabled: boolean;
-  /** The service's host, or the address that gets the email. */
+  /** The service's host, or the shortened address that gets the email. */
   target: string;
+  /** Names the address in the credential store; set by the app. */
+  addressId?: string;
   lastError?: string;
+  /** The paired browser that gets these alerts. */
+  browser?: string;
 }
 
 /** Write only: the app stores it in the computer's credential store. */

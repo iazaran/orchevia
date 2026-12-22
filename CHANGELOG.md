@@ -65,6 +65,51 @@ All notable changes are recorded here, following
   Enterprise, and also ChatGPT Go. Names you saved stay as they are. The cost guide now
   says how Claude steps are billed when you sign in and when you use an API key.
 
+## [1.2.0] - 2026-12-22
+
+### Added
+
+- Pair a phone by scanning a QR code in **Connected devices**, then compare the
+  numbers on both screens. No code to type.
+- Choose what each phone or browser may do: **View only**, **Run and approve** or
+  **Full control**. Change it at any time, and the open page follows at once.
+- Get an alert on a paired phone or browser when a run needs you or fails, also
+  while the page is closed. Your computer encrypts each alert for that browser. No
+  extra app or account is needed. Try it with **Send a sample approval**.
+- See what each browser changed, ran or approved here in **What browsers did
+  here**. The list stays on this computer for up to 90 days.
+- Share a run report with a link. In **Runs**, choose **Share report link**, see
+  exactly what will be shared and choose 1, 7 or 30 days. Anyone with the link can
+  read the report in a browser, without an account. Your computer encrypts it, so
+  Orchevia cannot read it. Delete a link at any time in the same place or in
+  Settings. This needs a connected computer.
+- Run a workflow from the terminal: `orchevia run "Weekly notes" --input
+topic=releases`, with `orchevia list` and `orchevia status`. When Orchevia is
+  open, it does the run and the command shows the progress. Otherwise the command
+  does the run itself, also without a display. It has
+  [exit codes and JSON output](docs/command-line.md) for scripts.
+- Keep a team's workflows [in a project folder](docs/project-workflows.md), for
+  example in Git. **Save to project folder** writes a file that gives small
+  differences. **Open from a project folder** shows what is new or changed, and never
+  replaces your version without asking.
+- Run such a file without importing it: `orchevia run --file <path>`. Orchevia shows
+  what the file does, and asks you to trust it first and again after each change.
+
+### Changed
+
+- A new browser that signs in to your account now waits until you approve it on the
+  computer. Both screens show the same code to compare. Before, a fresh sign-in was
+  enough. Browsers you already use keep their access.
+- On a phone, **Runs** shows the list or one run, with the question of an approval
+  next to its buttons.
+- An unknown argument, such as `orchevia --verison`, shows a short error instead
+  of opening the app.
+
+### Fixed
+
+- The access you chose while pairing is used at once. A check in the background
+  could hide it until you opened the settings again.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added
@@ -120,6 +165,9 @@ All notable changes are recorded here, following
   When the service or the network is down, the desktop retries less often and
   reuses its connection. A single browser without a live connection may wait up
   to 15 seconds for its first answer after a quiet period.
+- Keep answering the web when a page reads something while the desktop syncs.
+  The two could wait for each other. Then the web showed the computer as offline
+  and **Connected devices** stopped responding until Orchevia was restarted.
 - End browser access that you withdraw on the web at once, also when the rest of
   that sync fails.
 - Confirm the latest version before a browser starts a schedule with **Run now**,
@@ -2192,7 +2240,8 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/iazaran/orchevia/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/iazaran/orchevia/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/iazaran/orchevia/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/iazaran/orchevia/compare/v1.0.0...v1.0.2

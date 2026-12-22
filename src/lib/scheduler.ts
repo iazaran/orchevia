@@ -7,12 +7,18 @@ import {
   checkCron,
   nextRun,
   validTimezone,
-  weekDays,
+  weeklyTimes,
   WEEKDAYS,
   type WeekdayDto,
 } from './schedule-times';
 import { formatTime } from './time';
-import { branchProblem, labelProblem, patternProblem, safeValue } from './watch';
+import {
+  branchProblem,
+  labelProblem,
+  patternProblem,
+  safeEventValue,
+  safeValue,
+} from './watch';
 /**
  * Automation types (TypeScript mirror of `orchevia-core` schedule/notify/trust).
  */
@@ -23,15 +29,8 @@ export type ScheduleKind =
   | { kind: 'oneTime'; at: string }
   | { kind: 'interval'; everySecs: number }
   | { kind: 'daily'; hour: number; minute: number }
-  /** `weekdays` lists every day of a schedule with several. `weekday` is the
-   * only day, or the first one: older versions read just that field. */
-  | {
-      kind: 'weekly';
-      weekday: WeekdayDto;
-      weekdays?: WeekdayDto[];
-      hour: number;
-      minute: number;
-    }
+  /** One day. Several days are a cron, see `weeklyKind`. */
+  | { kind: 'weekly'; weekday: WeekdayDto; hour: number; minute: number }
   | { kind: 'cron'; expr: string };
 
 export { WEEKDAYS, type WeekdayDto };
@@ -188,6 +187,14 @@ export function resolveAutomationInputs(
       const fromEvent = event[name];
       if (fromEvent === undefined)
         throw new Error('Watcher scope changed during dispatch.');
+      if (
+        'repoDir' in automation &&
+        recordsFirst(automation.kind) &&
+        !safeEventValue(name, fromEvent)
+      )
+        throw new Error(
+          `The ${name} value has characters that are not safe in a workflow.`,
+        );
       supplied[name] = fromEvent;
     }
   }
@@ -388,6 +395,17 @@ export function newScheduleId(prefix: string): string {
 }
 
 export function describeScheduleKind(kind: ScheduleKind): string {
+  const weekly = weeklyTimes(kind);
+  if (weekly !== undefined) {
+    const { days, hour, minute } = weekly;
+    const names =
+      days.length === 7
+        ? 'every day'
+        : days.join() === 'mon,tue,wed,thu,fri'
+          ? 'weekdays'
+          : days.join(', ');
+    return `${names} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  }
   switch (kind.kind) {
     case 'oneTime':
       return `once at ${formatTime(kind.at)}`;
@@ -395,18 +413,10 @@ export function describeScheduleKind(kind: ScheduleKind): string {
       return `every ${String(kind.everySecs)}s`;
     case 'daily':
       return `daily ${String(kind.hour).padStart(2, '0')}:${String(kind.minute).padStart(2, '0')}`;
-    case 'weekly': {
-      const days = weekDays(kind);
-      const names =
-        days.length === 7
-          ? 'every day'
-          : days.join() === 'mon,tue,wed,thu,fri'
-            ? 'weekdays'
-            : days.join(', ');
-      return `${names} ${String(kind.hour).padStart(2, '0')}:${String(kind.minute).padStart(2, '0')}`;
-    }
     case 'cron':
       return `cron ${kind.expr}`;
+    case 'weekly':
+      return '';
   }
 }
 
@@ -513,26 +523,13 @@ function sameKind(a: ScheduleKind, b: ScheduleKind): boolean {
     case 'weekly':
       return (
         b.kind === 'weekly' &&
-        weekDays(a).join() === weekDays(b).join() &&
+        a.weekday === b.weekday &&
         a.hour === b.hour &&
         a.minute === b.minute
       );
     case 'cron':
       return b.kind === 'cron' && a.expr === b.expr;
   }
-}
-
-/** Mirrors `ScheduleKind::normalized`: Monday first, no repeats, and the list
- * only when there is more than one day. */
-export function normalizeKind(kind: ScheduleKind): ScheduleKind {
-  if (kind.kind !== 'weekly') return kind;
-  const { weekdays: _, ...rest } = kind;
-  const days = weekDays(kind);
-  return {
-    ...rest,
-    weekday: days[0] ?? kind.weekday,
-    ...(days.length > 1 ? { weekdays: days } : {}),
-  };
 }
 
 /** Mirrors `Schedule::prepare_save`: run bookkeeping comes from the stored
@@ -543,7 +540,7 @@ export function prepareScheduleSave(
   previous?: Schedule,
   now: Date = new Date(),
 ): Schedule {
-  const next: Schedule = { ...schedule, kind: normalizeKind(schedule.kind) };
+  const next: Schedule = { ...schedule };
   delete next.nextRunAt;
   delete next.deferredSlot;
   if (previous !== undefined) {

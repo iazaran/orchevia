@@ -55,6 +55,23 @@ it('keeps an unsaved amount when the numbers are read again', async () => {
   expect(amount).toHaveValue(30);
 });
 
+it('follows a budget that was changed on another device', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const budget = { monthlyUsd: 50, holdAutomations: true };
+  const read = vi.spyOn(backend, 'budgetStatus').mockResolvedValue({ ...status, budget });
+  const { rerender } = render(<BudgetSection summary={summary} plans={{}} />);
+  const hold = await screen.findByLabelText(/Hold schedules and watchers/);
+  expect(hold).toBeChecked();
+  read.mockResolvedValue({
+    ...status,
+    budget: { monthlyUsd: 60, holdAutomations: false },
+  });
+  rerender(<BudgetSection summary={emptyUsageSummary()} plans={{}} />);
+  await waitFor(() => expect(hold).not.toBeChecked());
+  expect(screen.getByLabelText('Budget per month (USD)')).toHaveValue(60);
+});
+
 it('stays away when the computer runs an older version', async () => {
   const backend = __setMockBackendForTests();
   const read = vi.spyOn(backend, 'budgetStatus').mockRejectedValue('Unknown command');

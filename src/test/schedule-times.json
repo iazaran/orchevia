@@ -230,11 +230,8 @@
     {
       "name": "Three weekdays",
       "kind": {
-        "kind": "weekly",
-        "weekday": "mon",
-        "weekdays": ["mon", "wed", "fri"],
-        "hour": 9,
-        "minute": 0
+        "kind": "cron",
+        "expr": "0 9 * * 1,3,5"
       },
       "timezone": "utc",
       "now": "2026-03-04T10:00:00Z",
@@ -248,11 +245,8 @@
     {
       "name": "Working days over the weekend of the change",
       "kind": {
-        "kind": "weekly",
-        "weekday": "mon",
-        "weekdays": ["mon", "tue", "wed", "thu", "fri"],
-        "hour": 8,
-        "minute": 30
+        "kind": "cron",
+        "expr": "30 8 * * 1,2,3,4,5"
       },
       "timezone": "Europe/Brussels",
       "now": "2026-03-27T08:00:00Z",
@@ -273,11 +267,8 @@
     {
       "name": "Saturday and Sunday, in the repeated hour",
       "kind": {
-        "kind": "weekly",
-        "weekday": "sat",
-        "weekdays": ["sat", "sun"],
-        "hour": 2,
-        "minute": 30
+        "kind": "cron",
+        "expr": "30 2 * * 6,0"
       },
       "timezone": "Europe/Brussels",
       "now": "2026-10-24T12:00:00Z",

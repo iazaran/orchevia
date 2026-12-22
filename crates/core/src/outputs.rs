@@ -757,6 +757,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         }
     }
     let mut roots = BTreeSet::new();
+    let mut steps = BTreeSet::new();
     let mut requested = BTreeSet::new();
     let mut candidates = BTreeSet::new();
     let rows = db.list_node_results(run_id).map_err(|e| e.to_string())?;
@@ -837,6 +838,11 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
                 requested.insert(canonical.join(rel));
             }
         }
+        // Without a copy of the workflow as it ran, its folder today may be
+        // another one: only a folder the step recorded is searched for changes.
+        if immutable || metadata.get("outputFolder").is_some() {
+            steps.insert(canonical.clone());
+        }
         roots.insert(canonical);
     }
     let since = SystemTime::from(run.started_at)
@@ -865,7 +871,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
             }
         }
     }
-    let steps: Vec<PathBuf> = roots.iter().cloned().collect();
+    let steps: Vec<PathBuf> = steps.into_iter().collect();
     // Preserve paths relative to the repository in nested step folders.
     // It is a display root only and cannot contribute additional files.
     if let Some(repo) = workflow
@@ -2086,6 +2092,21 @@ mod tests {
             ]
         );
         assert_eq!(listing.missing, ["missing.log"]);
+        // Without a copy of the workflow as it ran, its folder may be another
+        // one by now: nothing else in there is shown.
+        assert!(!changed_names(&db, "legacy").is_empty());
+        db.connection()
+            .unwrap()
+            .execute("UPDATE runs SET workflow_definition = NULL", [])
+            .unwrap();
+        assert!(changed_names(&db, "legacy").is_empty());
+        db.connection()
+            .unwrap()
+            .execute(
+                "UPDATE runs SET workflow_definition = ?1",
+                [serde_json::to_string(&wf).unwrap()],
+            )
+            .unwrap();
         let patch = root.join("requested.patch");
         let path = patch.to_str().unwrap();
         assert_eq!(

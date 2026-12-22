@@ -415,7 +415,7 @@ async fn an_interrupted_run_keeps_its_worktree_for_recovery() {
     .await
     .unwrap()
     .unwrap();
-    b.db.close_interrupted_runs().unwrap();
+    b.db.close_runs_without_process(|_| false).unwrap();
     release_unfinished(&b.db);
     let path = b.worktree("run-cut").path;
     assert!(Path::new(&path).is_dir());

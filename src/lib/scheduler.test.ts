@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { __setMockBackendForTests } from './backend';
 import { createDefaultProfile } from './agents';
+import { weeklyKind } from './schedule-times';
 import {
   RISK_LABELS,
   resolveAutomationInputs,
@@ -247,53 +248,16 @@ describe('schedule saves (mirror of Schedule::prepare_save)', () => {
     ).toBe('2026-10-22T18:00:00.000Z');
   });
 
-  it('stores weekdays one way, so the same days keep the slot', () => {
-    const one = prepareScheduleSave({
-      ...stored,
-      kind: { kind: 'weekly', weekday: 'fri', weekdays: ['fri'], hour: 9, minute: 0 },
-    });
-    // As older versions wrote it, so they can still read it.
-    expect(one.kind).toEqual({ kind: 'weekly', weekday: 'fri', hour: 9, minute: 0 });
-    const weekly: Schedule = {
-      ...stored,
-      kind: {
-        kind: 'weekly',
-        weekday: 'mon',
-        weekdays: ['mon', 'fri'],
-        hour: 9,
-        minute: 0,
-      },
-    };
-    const saved = prepareScheduleSave(
-      {
-        ...weekly,
-        kind: {
-          kind: 'weekly',
-          weekday: 'fri',
-          weekdays: ['fri', 'mon', 'fri'],
-          hour: 9,
-          minute: 0,
-        },
-      },
-      weekly,
-    );
-    expect(saved.kind).toEqual(weekly.kind);
-    expect(saved.deferredSlot).toBe(stored.deferredSlot);
-  });
-
   it('describes weekdays in a few words', () => {
     const at = (...weekdays: WeekdayDto[]): string =>
-      describeScheduleKind({
-        kind: 'weekly',
-        weekday: weekdays[0] ?? 'mon',
-        weekdays,
-        hour: 9,
-        minute: 5,
-      });
+      describeScheduleKind(weeklyKind({ days: weekdays, hour: 9, minute: 5 }));
     expect(at('fri')).toBe('fri 09:05');
     expect(at('wed', 'mon')).toBe('mon, wed 09:05');
     expect(at('mon', 'tue', 'wed', 'thu', 'fri')).toBe('weekdays 09:05');
     expect(at(...WEEKDAYS)).toBe('every day 09:05');
+    expect(describeScheduleKind({ kind: 'cron', expr: '0 9 * * 1-5' })).toBe(
+      'cron 0 9 * * 1-5',
+    );
   });
 });
 

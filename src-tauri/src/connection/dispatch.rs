@@ -199,6 +199,12 @@ pub(super) async fn dispatch(
         "search_runs" => encode(commands::search_runs(state, arg!("filter"))?),
         "get_run" => encode(commands::get_run(state, arg!("runId"))?),
         "get_run_workflow" => encode(commands::get_run_workflow(state, arg!("runId"))?),
+        "list_shared_reports" => encode(commands::list_shared_reports(state).await?),
+        "share_run_report" => encode(
+            commands::share_run_report(state, arg!("runId"), arg!("resultId"), arg!("days"))
+                .await?,
+        ),
+        "delete_shared_report" => encode(commands::delete_shared_report(state, arg!("id")).await?),
         "get_run_results" => encode(commands::get_run_results(state, arg!("runId"))?),
         "workspace_root" => encode(commands::workspace_root(state)?),
         "list_run_files" => encode(commands::list_run_files(state, arg!("runId")).await?),

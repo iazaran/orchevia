@@ -17,33 +17,20 @@ export function BudgetSection({
   plans: ProviderPlans;
 }): React.JSX.Element | null {
   const [status, setStatus] = useState<BudgetStatus | null>(null);
-  const [amount, setAmount] = useState('');
-  const [hold, setHold] = useState(true);
+  // Only what the person changed here. The rest follows the saved budget.
+  const [draft, setDraft] = useState<{ amount?: string; hold?: boolean }>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
 
-  const load = useCallback(
-    (reset: boolean): Promise<void> =>
-      getBackend()
-        .budgetStatus()
-        .then((next) => {
-          setStatus(next);
-          if (!reset) return;
-          setAmount(next.budget === undefined ? '' : String(next.budget.monthlyUsd));
-          setHold(next.budget?.holdAutomations ?? true);
-        }),
-    [],
-  );
-  const filled = useRef(false);
+  const asked = useRef(0);
+  const load = useCallback(async (): Promise<void> => {
+    const request = ++asked.current;
+    const next = await getBackend().budgetStatus();
+    if (request === asked.current) setStatus(next);
+  }, []);
   useEffect(() => {
-    load(!filled.current).then(
-      () => {
-        // From here on the form may hold an amount that is not saved.
-        filled.current = true;
-      },
-      // A desktop before 1.1 has no budget: the section stays away.
-      () => {},
-    );
+    // A desktop before 1.1 has no budget: the section stays away.
+    load().catch(() => {});
   }, [load, summary, plans]);
 
   const save = async (budget: Budget | null): Promise<void> => {
@@ -53,7 +40,8 @@ export function BudgetSection({
         BUDGET_SETTING,
         budget === null ? '' : JSON.stringify(budget),
       );
-      await load(true);
+      await load();
+      setDraft({});
       setMessage(budget === null ? 'Removed the monthly budget.' : 'Saved the budget.');
     } catch (err) {
       setMessage(errorMessage(err), 'error');
@@ -64,6 +52,8 @@ export function BudgetSection({
 
   if (status === null) return null;
   const { budget } = status;
+  const amount = draft.amount ?? (budget === undefined ? '' : String(budget.monthlyUsd));
+  const hold = draft.hold ?? budget?.holdAutomations ?? true;
   const percent =
     budget === undefined
       ? 0
@@ -127,7 +117,7 @@ export function BudgetSection({
             required
             value={amount}
             onChange={(event) => {
-              setAmount(event.target.value);
+              setDraft({ ...draft, amount: event.target.value });
             }}
           />
         </div>
@@ -136,7 +126,7 @@ export function BudgetSection({
             type="checkbox"
             checked={hold}
             onChange={(event) => {
-              setHold(event.target.checked);
+              setDraft({ ...draft, hold: event.target.checked });
             }}
           />
           Hold schedules and watchers with AI steps when it is used up

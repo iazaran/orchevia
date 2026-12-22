@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{DbResult, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
 use crate::engine::{Engine, EngineError, WORKSPACE_BUSY};
+use crate::ownership::Process;
 use crate::run_controls::{self, FixtureResult, ResolvedLimits, RunExecution, RunOptions};
 use crate::workflow::{
     validate_workflow, ConditionOp, ItemFailure, Node, NodeKind, ValidationIssue,
@@ -373,7 +374,8 @@ pub fn save_problem(db: &SqliteDb, workflow: &Workflow) -> Option<String> {
         .map(|issue| issue.message)
 }
 
-/// Runs that work now. One with the runs that its steps started counts once.
+/// Runs that work now, in the app or in a terminal. One with the runs that its
+/// steps started counts once.
 pub fn running_runs(db: &SqliteDb) -> DbResult<usize> {
     let mut runs = db.list_active_runs()?;
     runs.retain(|run| run.status == RunStatus::Running);
@@ -940,12 +942,12 @@ impl SqliteDb {
     /// or it waits again.
     pub(crate) fn claim_released_parent(&self, run_id: &str) -> DbResult<bool> {
         let changed = self.connection()?.execute(
-            "UPDATE runs SET status = 'running', finished_at = NULL,
+            "UPDATE runs SET status = 'running', finished_at = NULL, owner = ?2, cancel_requested = 0,
                execution_json = json_remove(execution_json, '$.childPause', '$.questionsPause')
              WHERE id = ?1 AND status = 'paused'
                AND json_extract(execution_json, '$.childPause') IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.parent_run_id = runs.id AND c.status = 'paused')",
-            [run_id],
+            params![run_id, self.owner()],
         )?;
         Ok(changed > 0)
     }
@@ -991,8 +993,8 @@ impl SqliteDb {
         Ok(())
     }
 
-    /// After a restart: runs that wait for the person, but whose first run was
-    /// interrupted, have nothing left to go on with. They end like that run,
+    /// After a process stopped: runs that wait for the person, but whose first
+    /// run was interrupted, have nothing left to go on with. They end like that run,
     /// so its recovery continues them where they stopped.
     pub(crate) fn close_orphaned_runs(&self) -> DbResult<()> {
         loop {
@@ -1016,7 +1018,7 @@ impl SqliteDb {
                     "run",
                     "failed",
                     None,
-                    Some("Application restarted while the run that started this one was in progress."),
+                    Some("Orchevia closed while the run that started this one was in progress."),
                 ))?;
                 self.finish_run(&id, RunStatus::Failed)?;
             }
@@ -1536,8 +1538,12 @@ impl Engine {
 
     /// Go on with every run that waited for the person in a run it started,
     /// once that one no longer waits. Safe to call at any time; it needs a
-    /// Tokio runtime and does nothing without one.
+    /// Tokio runtime and does nothing without one. Only the app does this: a
+    /// command in a terminal ends as soon as its own run waits.
     pub fn resume_waiting_parents(&self) {
+        if self.db().process().is_some_and(Process::is_command) {
+            return;
+        }
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };

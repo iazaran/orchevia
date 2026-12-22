@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../test/schedule-times.json';
-import { nextRun, upcoming, validTimezone, weekDays } from './schedule-times';
+import {
+  checkCron,
+  nextRun,
+  upcoming,
+  validTimezone,
+  weeklyKind,
+  weeklyTimes,
+} from './schedule-times';
 import type { ScheduleKind } from './scheduler';
 
 describe('schedule times', () => {
@@ -34,12 +41,35 @@ describe('schedule times', () => {
     expect(upcoming({ kind: 'interval', everySecs: 60 }, 'utc', now, 50)).toHaveLength(8);
   });
 
-  it('reads the days of old and new weekly schedules', () => {
-    expect(weekDays({ weekday: 'fri' })).toEqual(['fri']);
-    expect(weekDays({ weekday: 'fri', weekdays: [] })).toEqual(['fri']);
-    expect(weekDays({ weekday: 'fri', weekdays: ['sun', 'mon', 'sun'] })).toEqual([
-      'mon',
-      'sun',
-    ]);
+  it('stores several weekdays as a cron that every version runs', () => {
+    const one = weeklyKind({ days: ['fri'], hour: 9, minute: 5 });
+    expect(one).toEqual({ kind: 'weekly', weekday: 'fri', hour: 9, minute: 5 });
+    expect(weeklyTimes(one)).toEqual({ days: ['fri'], hour: 9, minute: 5 });
+    const some = weeklyKind({ days: ['sun', 'wed', 'mon'], hour: 9, minute: 5 });
+    expect(some).toEqual({ kind: 'cron', expr: '5 9 * * 1,3,0' });
+    expect(weeklyTimes(some)).toEqual({
+      days: ['mon', 'wed', 'sun'],
+      hour: 9,
+      minute: 5,
+    });
+    for (const expr of [
+      '5 9 * * 1',
+      '5 9 * * 1-5',
+      '5 9 1 * 1,3',
+      '*/5 9 * * 1,3',
+      '5 9 * * 1,7',
+      '5 9 * * 01,3',
+      '5 24 * * 1,3',
+      '60 9 * * 1,3',
+      '0x5 9 * * 1,3',
+    ])
+      expect(weeklyTimes({ kind: 'cron', expr }), expr).toBe(undefined);
+  });
+
+  it('reads cron numbers as the desktop app does', () => {
+    expect(() => checkCron('+5 * * * *')).not.toThrow();
+    expect(() => checkCron('*/4294967295 * * * *')).not.toThrow();
+    expect(() => checkCron('*/4294967296 * * * *')).toThrow("Bad step '4294967296'");
+    expect(() => checkCron('++5 * * * *')).toThrow("Bad value '++5'");
   });
 });

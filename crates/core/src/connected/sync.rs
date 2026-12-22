@@ -99,17 +99,16 @@ fn timing(kind: &ScheduleKind) -> String {
         ScheduleKind::Daily { hour, minute } => format!("Daily at {hour:02}:{minute:02}"),
         ScheduleKind::Weekly {
             weekday,
-            weekdays,
             hour,
             minute,
-        } => {
-            let days: Vec<String> = crate::schedule::week_days(*weekday, weekdays)
-                .iter()
-                .map(|day| format!("{day:?}"))
-                .collect();
-            format!("{} at {hour:02}:{minute:02}", days.join(", "))
-        }
-        ScheduleKind::Cron { expr } => format!("Cron · {expr}"),
+        } => format!("{weekday:?} at {hour:02}:{minute:02}"),
+        ScheduleKind::Cron { expr } => match crate::schedule::several_days(expr) {
+            Some((days, hour, minute)) => {
+                let days: Vec<String> = days.iter().map(ToString::to_string).collect();
+                format!("{} at {hour:02}:{minute:02}", days.join(", "))
+            }
+            None => format!("Cron · {expr}"),
+        },
     }
 }
 

@@ -183,8 +183,9 @@ pub const MAX_CHECK_RUNS: u32 = 3;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CheckState {
-    /// The last failing commit that was recorded or started a run.
-    pub handled: BTreeMap<String, String>,
+    /// The failing commits that were recorded or started a run, newest last.
+    /// A branch can go back to an earlier one.
+    pub handled: BTreeMap<String, Vec<String>>,
     /// Runs since the checks last passed.
     pub runs: BTreeMap<String, u32>,
     /// Commits that already failed while other checks were still running.
@@ -206,7 +207,18 @@ impl CheckState {
     /// Record a failing commit: it never starts another run.
     pub fn handle(&mut self, key: &str, sha: &str) {
         self.early.remove(key);
-        self.handled.insert(key.into(), sha.into());
+        let known = self.handled.entry(key.into()).or_default();
+        known.retain(|earlier| earlier != sha);
+        known.push(sha.into());
+        if known.len() > 20 {
+            known.remove(0);
+        }
+    }
+
+    pub fn is_handled(&self, key: &str, sha: &str) -> bool {
+        self.handled
+            .get(key)
+            .is_some_and(|known| known.iter().any(|earlier| earlier == sha))
     }
 
     pub fn passed(&mut self, key: &str) {

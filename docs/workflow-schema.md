@@ -368,6 +368,10 @@ in the app first offers to create the missing helpers (v0.6.1). Advanced JSON re
 definition; legacy workflow and template files remain importable. Template
 exports use the simple document while preserving template metadata.
 
+Files in a [project folder](./project-workflows.md) use this document too, with one
+addition: `.` and `./folder` in `defaults.repoDir` and `workingDir` mean the project
+folder and a folder in it.
+
 Arrange defaults to top-to-bottom dependency ranks. Use its direction control
 for left-to-right graphs. Bounded cycles stay grouped, parallel branches get
 separate lanes, and measured node sizes determine spacing. Arrangement changes
