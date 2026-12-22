@@ -870,9 +870,10 @@ impl FileRun {
         })
     }
 
-    /// Names exactly this content, short enough to read and to type.
+    /// Names exactly this content. Long enough that nobody can make two files
+    /// with one code.
     pub fn code(&self) -> String {
-        hash(&self.text)[..16].to_string()
+        hash(&self.text)[..32].to_string()
     }
 
     pub fn is_approved(&self, db: &SqliteDb) -> DbResult<bool> {

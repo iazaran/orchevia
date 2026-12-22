@@ -61,11 +61,11 @@ orchevia run --file .orchevia/workflows/weekly-check.json
 ```
 
 The first time, the command does not run the file. It shows the steps, what they can
-do and a short code for this version of the file, and ends with code 4. Read the file,
+do and a code for this version of the file, and ends with exit code 4. Read the file,
 then run the command again with that code:
 
 ```sh
-orchevia run --file .orchevia/workflows/weekly-check.json --trust=3f9a1c07be52d846
+orchevia run --file .orchevia/workflows/weekly-check.json --trust=3f9a1c07be52d8464b7ce0d1a92f5e38
 ```
 
 The code belongs to the text that you were shown. When the file changed in the
