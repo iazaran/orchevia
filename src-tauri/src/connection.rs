@@ -180,6 +180,27 @@ fn settled(state: &connected::State, id: &str) -> Result<()> {
     }
     Ok(())
 }
+/// Whether the workflow is shared so that its versions have to agree here.
+fn is_shared(state: &connected::State, id: &str) -> bool {
+    !state.paused
+        && !state.allowed.is_some_and(|a| !a.workflows)
+        && state
+            .links
+            .iter()
+            .any(|l| l.local_id == id && l.grant.can_edit && !l.suspended)
+}
+/// [`Connector::before_start`] for a command without the app: only a conflict
+/// that this computer already knows stops the run.
+pub(crate) fn may_run_offline(db: &SqliteDb, id: &str) -> Result<()> {
+    if origin().is_none() {
+        return Ok(());
+    }
+    let state = connected::State::load(db)?;
+    if is_shared(&state, id) {
+        settled(&state, id)?;
+    }
+    Ok(())
+}
 /// What the relay last accepted, to tell whether anything new needs sending.
 struct Accepted {
     basis: String,
@@ -1450,13 +1471,7 @@ impl Connector {
             Ok(mut s) => (s.read(db)?, s.active.is_some(), s.failures > 0),
             Err(_) => (connected::State::load(db)?, false, false),
         };
-        if state.paused
-            || state.allowed.is_some_and(|a| !a.workflows)
-            || !state
-                .links
-                .iter()
-                .any(|l| l.local_id == id && l.grant.can_edit && !l.suspended)
-        {
+        if !is_shared(&state, id) {
             return Ok(Version::Private);
         }
         if !reachable {

@@ -40,6 +40,7 @@ pub mod schedule;
 pub mod scheduler;
 pub mod setup_check;
 pub mod templates;
+pub mod terminal;
 pub mod ticket;
 pub mod tools;
 pub mod trust;

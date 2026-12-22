@@ -1,0 +1,261 @@
+//! What a command tells about a run. Everything here may end up in a log that
+//! others read, so secrets are removed first.
+
+use std::collections::HashMap;
+
+use serde::Serialize;
+
+use crate::db::{DbResult, RunStatus, SqliteDb, StepState, StoredRun};
+use crate::run_memory::without_secrets;
+use crate::workflow::{NodeKind, Workflow};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WaitsFor {
+    Approval,
+    Answers,
+    SpendLimit,
+    AttemptLimit,
+    Feedback,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepSummary {
+    pub id: String,
+    pub name: String,
+    /// The status of its latest attempt.
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSummary {
+    pub run_id: String,
+    pub workflow_id: String,
+    pub workflow_name: String,
+    pub status: RunStatus,
+    pub started_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<WaitsFor>,
+    pub steps: Vec<StepSummary>,
+    /// The report of the run, as in Runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    /// Why it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Steps that do work or wait for a person. The others only route.
+fn is_shown(workflow: &Workflow, node_id: &str) -> bool {
+    workflow.nodes.iter().any(|node| {
+        node.id == node_id
+            && !matches!(
+                node.kind,
+                NodeKind::Start | NodeKind::End | NodeKind::Condition
+            )
+    })
+}
+
+pub fn step_name(workflow: &Workflow, node_id: &str) -> String {
+    workflow
+        .nodes
+        .iter()
+        .find(|node| node.id == node_id)
+        .and_then(|node| node.label.as_deref())
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .unwrap_or(node_id)
+        .to_string()
+}
+
+fn waits_for(run: &StoredRun) -> Option<WaitsFor> {
+    if run.status != RunStatus::Paused {
+        return None;
+    }
+    let execution = &run.execution;
+    Some(if execution.spend_pause.is_some() {
+        WaitsFor::SpendLimit
+    } else if execution.usage_pause.is_some() {
+        WaitsFor::AttemptLimit
+    } else if execution.feedback.pause.is_some() {
+        WaitsFor::Feedback
+    } else if execution.questions_pause.is_some() {
+        WaitsFor::Answers
+    } else {
+        WaitsFor::Approval
+    })
+}
+
+/// `failed (exit code 2)`, or why it failed when that says more.
+fn failure(step: &StepState) -> String {
+    match (step.error.as_deref().map(str::trim), step.exit_code) {
+        (Some(error), _) if !error.is_empty() => error.to_string(),
+        (_, Some(code)) => format!("exit code {code}"),
+        _ => "no details".to_string(),
+    }
+}
+
+/// The run as it is now. `None` for an unknown id.
+pub fn of(db: &SqliteDb, run_id: &str) -> DbResult<Option<RunSummary>> {
+    let (Some(run), Some(workflow)) = (db.get_run(run_id)?, db.get_run_workflow(run_id)?) else {
+        return Ok(None);
+    };
+    let states = db.list_step_states(run_id)?;
+    let mut order: Vec<&str> = Vec::new();
+    let mut latest: HashMap<&str, &StepState> = HashMap::new();
+    for state in states
+        .iter()
+        .filter(|s| s.status != "checked" && is_shown(&workflow, &s.node_id))
+    {
+        if latest.insert(&state.node_id, state).is_none() {
+            order.push(&state.node_id);
+        }
+    }
+    let clean = |text: &str| without_secrets(text, &run.inputs);
+    // The run's own row only names the step when a step ended the run.
+    let says_more = |s: &&StepState| {
+        s.status == "failed"
+            && !(s.node_id == "run"
+                && s.error
+                    .as_deref()
+                    .is_some_and(|e| e.ends_with(crate::engine::NO_FAILURE_ROUTE)))
+    };
+    let error = (run.status == RunStatus::Failed)
+        .then(|| states.iter().rev().find(says_more))
+        .flatten()
+        .map(|state| {
+            let why = clean(&failure(state));
+            if state.node_id == "run" || state.node_id.starts_with("__") {
+                why
+            } else {
+                format!("'{}': {why}", step_name(&workflow, &state.node_id))
+            }
+        });
+    let result = if run.status == RunStatus::Succeeded {
+        crate::run_report::report(&workflow, &db.list_node_results(run_id)?)
+            .map(|text| clean(text).trim().to_string())
+    } else {
+        None
+    };
+    Ok(Some(RunSummary {
+        waits_for: waits_for(&run),
+        steps: order
+            .iter()
+            .filter_map(|id| latest.get(id))
+            .map(|state| StepSummary {
+                id: state.node_id.clone(),
+                name: step_name(&workflow, &state.node_id),
+                status: state.status.clone(),
+                exit_code: state.exit_code,
+                duration_ms: state.duration_ms,
+            })
+            .collect(),
+        result,
+        error,
+        run_id: run.id,
+        workflow_id: run.workflow_id,
+        workflow_name: workflow.name,
+        status: run.status,
+        started_at: run.started_at.to_rfc3339(),
+        // A pause is stored with a time too, but it is not the end.
+        finished_at: run
+            .finished_at
+            .filter(|_| run.status != RunStatus::Paused)
+            .map(|at| at.to_rfc3339()),
+    }))
+}
+
+impl RunSummary {
+    /// What the person has to do before it goes on.
+    pub fn waiting_text(&self) -> Option<String> {
+        let what = match self.waits_for? {
+            WaitsFor::Approval => match self.steps.iter().rev().find(|s| s.status == "paused") {
+                Some(step) => format!("waits for your approval at '{}'", step.name),
+                None => "waits for your approval".into(),
+            },
+            WaitsFor::Answers => "has questions for you".into(),
+            WaitsFor::SpendLimit => "reached its spend limit".into(),
+            WaitsFor::AttemptLimit => "used all its AI attempts".into(),
+            WaitsFor::Feedback => "needs you to look at your feedback".into(),
+        };
+        Some(format!(
+            "The run {what}. To continue, open Orchevia and choose Runs."
+        ))
+    }
+
+    /// One line about where the run is.
+    pub fn headline(&self) -> String {
+        match (self.status, &self.error) {
+            (RunStatus::Failed, Some(error)) => format!("The run failed. {error}"),
+            (RunStatus::Paused, _) => self
+                .waiting_text()
+                .unwrap_or_else(|| "The run waits for you.".into()),
+            (RunStatus::Cancelled, _) => "The run was cancelled.".into(),
+            (status, _) => format!(
+                "The run {}.",
+                match status {
+                    RunStatus::Succeeded => "succeeded",
+                    RunStatus::Failed => "failed",
+                    _ => "is still running",
+                }
+            ),
+        }
+    }
+}
+
+pub fn duration(ms: u64) -> String {
+    match ms / 1000 {
+        0 => format!("{ms} ms"),
+        seconds @ 1..=59 => format!("{seconds} s"),
+        seconds => format!("{} min {} s", seconds / 60, seconds % 60),
+    }
+}
+
+/// Prints each step once when it starts and once when it ends.
+#[derive(Default)]
+pub struct Progress {
+    known: HashMap<i64, String>,
+}
+
+impl Progress {
+    pub fn news(&mut self, db: &SqliteDb, run_id: &str, workflow: &Workflow) -> Vec<String> {
+        // A busy database is asked again in a moment.
+        let states = db.list_step_states(run_id).unwrap_or_default();
+        let mut lines = Vec::new();
+        for state in states.iter().filter(|s| is_shown(workflow, &s.node_id)) {
+            if self.known.get(&state.id) == Some(&state.status) {
+                continue;
+            }
+            self.known.insert(state.id, state.status.clone());
+            let name = step_name(workflow, &state.node_id);
+            let again = match state.attempt {
+                0 | 1 => String::new(),
+                n => format!(", attempt {n}"),
+            };
+            let time = duration(state.duration_ms);
+            let code = state
+                .exit_code
+                .map_or(String::new(), |code| format!(", exit code {code}"));
+            lines.push(match state.status.as_str() {
+                "running" => format!("{name}: started{again}"),
+                "succeeded" => format!("{name}: done in {time}"),
+                "failed" => format!("{name}: failed after {time}{code}"),
+                "retrying" => format!("{name}: failed after {time}{code}, tries again"),
+                "cancelled" => format!("{name}: cancelled"),
+                "approved" => format!("{name}: approved"),
+                "rejected" => format!("{name}: rejected"),
+                "paused" => format!("{name}: waits for you"),
+                "asking" => format!("{name}: has questions for you"),
+                _ => continue,
+            });
+        }
+        lines
+    }
+}

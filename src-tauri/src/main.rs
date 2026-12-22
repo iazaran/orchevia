@@ -2,6 +2,7 @@
 
 mod commands;
 mod connection;
+mod terminal;
 
 use commands::AppState;
 use orchevia_core::db::SqliteDb;
@@ -138,6 +139,23 @@ fn show_main_window(app: &tauri::AppHandle) {
 }
 
 fn main() {
+    use orchevia_core::terminal::{args, USAGE};
+    let given: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    // Before Tauri: a command has to work where there is no display.
+    match args::parse(&given) {
+        Ok(args::Invocation::Open) => open_app(),
+        Ok(invocation) => std::process::exit(terminal::execute(invocation)),
+        Err(problem) => {
+            eprintln!("{problem}\nSee orchevia --help.");
+            std::process::exit(USAGE);
+        }
+    }
+}
+
+fn open_app() {
     let app = tauri::Builder::default()
         // First: a second launch (app menu, dock, desktop file) shows the
         // running window instead of starting another app and scheduler.
@@ -196,6 +214,7 @@ fn main() {
 
             // Background scheduler: schedules + watchers, conservative poll.
             let scheduler_db = Arc::clone(&db);
+            let commands_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 // Resolve the login shell PATH once, off the main thread, before
                 // automation can start CLIs. Lookups made meanwhile use the
@@ -204,6 +223,8 @@ fn main() {
                     || {orchevia_core::tools::refresh_search_environment();orchevia_core::tools::prefer_installed_agents();},
                 )
                 .await;
+                // Runs that a command in a terminal asks for need the same PATH.
+                tauri::async_runtime::spawn(terminal::serve(commands_app));
                 let scheduler = orchevia_core::scheduler::Scheduler::new(scheduler_db);
                 let mut previous: Option<(chrono::DateTime<chrono::Utc>, std::time::Instant)> =
                     None;

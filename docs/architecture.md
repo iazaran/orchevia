@@ -176,10 +176,43 @@
    routing continues (durable progress with attempt/duration/structured extras).
 5. `approve_run` records the decision (+ optional note) and resumes by replaying
    history — including after an app restart, since progress lives in the DB.
-6. On startup, runs still marked `running` from a previous session are failed with
-   “application restarted…”, because their child processes are gone and silently
+6. On startup, runs still marked `running` whose process has ended are failed with
+   “Orchevia closed…”, because their child processes are gone and silently
    resuming external work would be unsafe; their open feedback is marked not
    processed. `paused` runs stay resumable.
+
+## The app and commands in a terminal
+
+`main.rs` reads the arguments before Tauri starts, so [`orchevia run`, `list` and
+`status`](command-line.md) need no display. Their logic is in
+`crates/core/src/terminal/`. The app and any number of commands share one
+database, and every run has exactly one owner (`ownership.rs`):
+
+- Each process has a random token and holds an exclusive `flock` on its own file
+  in the `locks` folder beside the database until it ends. The system frees the
+  lock when a process ends in any way, so a lock cannot become stale.
+- `runs.owner` holds the token of the process that executes the run. Every
+  statement that makes a run `running` also sets it. Continuing a paused run makes
+  it the work of the process that continues it.
+- A run is marked failed only when the lock of its owner is free. When that cannot
+  be told, the run counts as alive. Taking over a run is one conditional `UPDATE`,
+  so two processes cannot both do it.
+- Runs without an owner come from versions before 1.2.0. Only the start of the app
+  closes them, as before.
+- The app also holds `app.lock`. A command that finds it held never runs an engine:
+  it writes a row in `run_requests` (`run_requests.rs`), and the app takes it within
+  a second (`src-tauri/src/terminal.rs`). A request expires after ten seconds, and
+  taking and withdrawing it are atomic, so it cannot start twice or later by
+  surprise. It carries a version number, so an app that cannot read it refuses it.
+- To cancel a run of another process, set `runs.cancel_requested`. Its owner looks
+  for that and cancels the run as usual.
+- `turn.lock` is held for a moment while a process opens the database, which may
+  change its tables, and while it starts a run, which checks that no other run
+  works in the same folder.
+- The app replaces the database for a restore only when no command is alive.
+  Commands refuse to start while a restore waits.
+
+Only the app has a scheduler, and `app.lock` allows one app per database.
 
 ## Persistence
 

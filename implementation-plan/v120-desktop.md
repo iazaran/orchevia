@@ -1,0 +1,18 @@
+# Orchevia desktop 1.2.0
+
+Checks by hand. Use a separate home folder, never your own data.
+
+- Command line without a display (SSH, `env -u DISPLAY -u WAYLAND_DISPLAY`):
+  `orchevia --help`, `list`, `run`, `status`. An unknown word gives exit code 2 and
+  no window. Test the installed `.deb`, the AppImage and the macOS app.
+- Ctrl+C on a run with a long step: the step and its children are gone and the run
+  is cancelled. The same for a closed terminal. With `nohup` the run goes on.
+- An approval: the command ends with code 3 and says where to continue. Open
+  Orchevia, approve it in **Runs** and check that the run ends there.
+- Open the app while a command works: the run stays **Running** in Runs and ends
+  as usual. **Cancel** in the app stops it. Kill the command with `kill -9`: within
+  half a minute the run is marked failed.
+- With the app open, `orchevia run` shows the run in Runs. Ctrl+C leaves it alone.
+  Kill the app: the command reports a failed run.
+- Turn on **Start when you sign in** and background mode, then sign in again: no
+  window opens.

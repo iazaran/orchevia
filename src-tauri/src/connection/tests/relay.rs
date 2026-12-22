@@ -803,11 +803,13 @@ async fn a_local_run_does_not_need_the_relay_but_a_known_conflict_stops_it() {
             relay.refuse("sync", status);
         }
         let error = refused(connector.before_start(&db, &id).await);
+        assert_eq!(refused(super::super::may_run_offline(&db, &id)), error);
         assert!(error.contains("conflicting workflow versions"), "{error}");
         assert!(connector.before_remote_start(&db, &id).await.is_err());
     }
     // Other workflows are not affected.
     connector.before_start(&db, "other").await.unwrap();
+    super::super::may_run_offline(&db, "other").unwrap();
 
     // The conflict is recorded while the check waits for an answer that
     // never comes.

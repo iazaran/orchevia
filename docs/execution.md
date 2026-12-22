@@ -197,8 +197,9 @@ that exits without reading it does not delay the node. Children receive the sear
   the current saved definition; their original definition cannot be recovered.
 - Workflow deletion is refused while it has running or paused runs. Deleting
   an inactive workflow also deletes its finished run history and node results.
-- Runs still `running` at startup are marked `failed` ("application restarted…"):
+- Runs whose process has ended are marked `failed` ("Orchevia closed…"):
   their child processes are gone and silently resuming external work is unsafe.
+  A run that a [command in a terminal](command-line.md) still works on goes on.
   Any `running` node result is also marked failed while its captured output is
   preserved.
 - `retrying` rows are intermediate: a restart during a retry delay re-runs the

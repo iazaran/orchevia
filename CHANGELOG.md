@@ -20,6 +20,16 @@ All notable changes are recorded here, following
   schedules switched off. It also makes a copy before each update.
 - Keep the computer awake while a workflow runs. Choose **As long as Orchevia is
   open** for schedules at night, or **Never**. The screen can still turn off.
+- Run a workflow from the terminal: `orchevia run "Weekly notes" --input
+topic=releases`, with `orchevia list` and `orchevia status`. When Orchevia is
+  open, it does the run and the command shows the progress. Otherwise the command
+  does the run itself, also without a display. It has
+  [exit codes and JSON output](docs/command-line.md) for scripts.
+
+### Changed
+
+- An unknown argument, such as `orchevia --verison`, shows a short error instead
+  of opening the app.
 
 ## [1.0.3] - 2026-12-22
 
