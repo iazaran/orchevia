@@ -18,3 +18,6 @@ What changed, and what to check by hand on a real computer.
   number must match its visits, retries and question rounds, and change with the limit.
   After three runs with a Claude model, the form shows a cost range; compare it with
   **Usage & costs**.
+- Remembered setup check: check a profile, restart Orchevia, and expect the result with
+  its time. Change the model, update the CLI, or sign in with another account: the row
+  must say **Check again** and what changed. Put the model back: the result returns.

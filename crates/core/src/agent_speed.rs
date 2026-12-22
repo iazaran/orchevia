@@ -28,6 +28,10 @@ pub(crate) fn valid_model(model: &str) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct ModelCatalog {
     pub signed_in: bool,
+    /// Tells that a setup check used another account. Sixteen bits of a hash:
+    /// enough to notice a change, too few to find out whose account it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_tag: Option<String>,
     pub models: Vec<CliModel>,
 }
 
@@ -168,7 +172,22 @@ fn parse_catalog(adapter: AdapterKind, account: &Value, catalog: &Value) -> Mode
             efforts,
         });
     }
-    ModelCatalog { signed_in, models }
+    ModelCatalog {
+        signed_in,
+        account_tag: account_tag(adapter, if claude { account } else { &account["account"] }),
+        models,
+    }
+}
+
+fn account_tag(adapter: AdapterKind, account: &Value) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let id = ["accountId", "id", "email"]
+        .iter()
+        .filter_map(|field| account[field].as_str())
+        .map(str::trim)
+        .find(|id| !id.is_empty())?;
+    let hash = Sha256::digest(format!("orchevia-account:{adapter:?}:{id}"));
+    Some(format!("{:02x}{:02x}", hash[0], hash[1]))
 }
 
 async fn listed_models(adapter: AdapterKind, program: &str) -> ModelCatalog {
@@ -426,6 +445,13 @@ mod tests {
             "defaultReasoningEffort":"high"}]});
         let codex = parse_catalog(AdapterKind::Codex, &account, &raw);
         assert!(codex.signed_in);
+        let tag = codex.account_tag.clone().unwrap();
+        assert_eq!(tag.len(), 4);
+        let mut other = account.clone();
+        other["account"]["email"] = json!("someone else");
+        let tag_of = |account: &Value| parse_catalog(AdapterKind::Codex, account, &raw).account_tag;
+        assert_ne!(tag_of(&other), Some(tag));
+        assert_eq!(tag_of(&Value::Null), None);
         assert_eq!(codex.models.len(), 1);
         assert_eq!(
             codex.model("").unwrap().default_effort.as_deref(),

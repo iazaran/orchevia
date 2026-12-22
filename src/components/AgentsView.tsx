@@ -150,7 +150,7 @@ export function AgentsView(): React.JSX.Element {
 
   const [editing, setEditing] = useState<AgentProfile | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
-  const setupChecks = useSetupChecks();
+  const setupChecks = useSetupChecks(profiles);
   const [query, setQuery] = useState('');
   const [discoveryQuery, setDiscoveryQuery] = useState('');
   const [discovering, setDiscovering] = useState(false);
@@ -162,7 +162,6 @@ export function AgentsView(): React.JSX.Element {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState<(typeof AGENT_FILTERS)[number]['value']>('all');
   const [refreshing, setRefreshing] = useState(false);
-  const [checkedProfiles, setCheckedProfiles] = useState<Record<string, string>>({});
   // What + New profile creates: a CLI found here, a preset found here
   // (`preset:<id>`), or Custom CLI, which is always offered.
   const [newKind, setNewKind] = useState('');
@@ -423,7 +422,6 @@ export function AgentsView(): React.JSX.Element {
     setMessage(null);
     try {
       await Promise.all([refreshProfiles(), refreshTools()]);
-      setCheckedProfiles({});
       reloadCustomModels();
       setMessage('Agent detection refreshed.');
     } catch (error: unknown) {
@@ -432,8 +430,6 @@ export function AgentsView(): React.JSX.Element {
       setRefreshing(false);
     }
   };
-  const checkKey = (profile: AgentProfile): string =>
-    JSON.stringify(resolveForRun(profile, appDefault, appAbilities));
 
   const catalog = new Map<string, CatalogAgent>();
   for (const id of BUILTIN_ADAPTERS) {
@@ -489,10 +485,7 @@ export function AgentsView(): React.JSX.Element {
   }
 
   const setupState = (profile: AgentProfile): SetupCheckState | undefined =>
-    checkedProfiles[profile.id] !== undefined &&
-    checkedProfiles[profile.id] === checkKey(profile)
-      ? setupChecks.checks[profile.id]
-      : undefined;
+    setupChecks.checks.get(profile.id);
   const missingProfile = (profile: AgentProfile): boolean => {
     const check = setupState(profile);
     const result =
@@ -620,7 +613,6 @@ export function AgentsView(): React.JSX.Element {
               title={SETUP_CHECK_COST_NOTE}
               disabled={refreshing || setupChecks.busy}
               onClick={() => {
-                setCheckedProfiles((prev) => ({ ...prev, [p.id]: checkKey(p) }));
                 void setupChecks.run([p.id]);
               }}
             >

@@ -20,6 +20,8 @@ All notable changes are recorded here, following
   loop, retry and round of questions. After three attempts with a reported cost on
   each model, the form also shows a cost range. The **Usage limits** dialog shows the
   same line while you set a limit.
+- Orchevia remembers the last **Check setup** of each AI profile, with its time. It says
+  **Check again** when the profile, its CLI or the signed-in account changed since.
 
 ### Changed
 

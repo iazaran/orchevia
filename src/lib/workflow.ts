@@ -512,6 +512,8 @@ export interface CliModel {
 
 export interface ModelCatalog {
   signedIn: boolean;
+  /** Changes with the signed-in account, without naming it. */
+  accountTag?: string;
   models: CliModel[];
 }
 

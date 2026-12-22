@@ -242,6 +242,11 @@ the CLI no longer honours the permission flag headless. Custom CLIs are judged o
 their reply only. Verify a selected skill with a small workflow run. Personal and fixed-directory skills are discovered locally;
 plugin, synced, and per-node project skills can be entered by name.
 
+Orchevia keeps the outcome and time of the last check of each profile on this computer.
+**Check again** appears when the profile, the path or version of its CLI, or the
+signed-in account changed since. Only the outcome, the time and short codes for those
+settings are kept. A remembered check never replaces the checks before a run.
+
 Claude and Codex receive the prompt on **stdin**, so prompt text can never become
 flags, is not limited by the operating system's argument size (128 KiB per argument
 on Linux), and does not appear in process listings. Previews show
