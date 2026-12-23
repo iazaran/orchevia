@@ -1,7 +1,8 @@
 //! Constrained MCP integration (Milestone 4).
 //!
-//! Users register local MCP servers (command + args, no secrets stored — the
-//! child inherits Orchevia's environment). Orchevia speaks minimal JSON-RPC
+//! Users register local MCP servers (command + args). The child inherits
+//! Orchevia's environment and gets the saved keys that its variables name;
+//! no secret is stored with the server. Orchevia speaks minimal JSON-RPC
 //! over stdio: `initialize` → `notifications/initialized` → `tools/list` →
 //! `tools/call`, one request at a time. Timeouts and cancellation kill the
 //! child; every invocation records server/tool provenance in run history.
@@ -12,7 +13,7 @@
 use crate::awake::awake_time;
 use crate::process::{CommandSpec, ProcessGroup, TERMINATE_GRACE};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::{
@@ -31,6 +32,17 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     #[serde(default = "enabled_default")]
     pub enabled: bool,
+    /// Environment variables that get the value of a saved key (v1.2.0):
+    /// variable to key name. The value stays in the credential store.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<String, String>,
+}
+
+/// Mirrored by `variableNameOk` in `src/lib/keys.ts`.
+fn variable_name_ok(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.len() <= 100
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn enabled_default() -> bool {
@@ -53,6 +65,11 @@ impl McpServerConfig {
             if arg.contains('\0') || arg.contains('\n') {
                 errors.push(format!("MCP arg '{arg}' contains invalid characters."));
             }
+        }
+        for variable in self.keys.keys().filter(|name| !variable_name_ok(name)) {
+            errors.push(format!(
+                "'{variable}' is not a variable name. Use letters, digits and '_'."
+            ));
         }
         errors
     }
@@ -375,6 +392,12 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
     let exe = crate::tools::require_executable(&config.command)
         .map_err(|message| format!("Failed to spawn MCP server '{}': {message}", config.command))?;
     let mut cmd = crate::process::command(&exe, &config.args);
+    let mut secrets = Vec::new();
+    for (variable, name) in &config.keys {
+        let key = crate::keys::read(name).map_err(|e| format!("'{}': {e}", config.name))?;
+        cmd.env(variable, &key.value);
+        secrets.push(key.value);
+    }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -391,6 +414,7 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
     let stderr_log: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
     std::thread::spawn({
         let log = Arc::clone(&stderr_log);
+        let secrets = secrets.clone();
         move || {
             use std::io::Read;
             let mut handle = stderr;
@@ -398,7 +422,7 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
             // Best effort: the child may be killed mid-read; whatever we got
             // is still more useful than nothing.
             let _ = handle.read_to_end(&mut buf);
-            let text = String::from_utf8_lossy(&buf).into_owned();
+            let text = crate::keys::hide(&String::from_utf8_lossy(&buf), &secrets);
             // Keep the tail — tracebacks and config errors land at the end.
             // Char-boundary safe: walk back at most TAIL_CHARS chars.
             const TAIL_CHARS: usize = 2000;
@@ -427,6 +451,7 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
             stdin,
             stdout: BufReader::new(stdout),
             next_id: 1,
+            secrets,
         },
         stderr_log,
     })
@@ -523,6 +548,8 @@ struct McpPipes {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next_id: i64,
+    /// Values of saved keys, kept out of answers and errors.
+    secrets: Vec<String>,
 }
 
 impl McpPipes {
@@ -568,6 +595,7 @@ impl McpPipes {
             // Skip notifications / other ids; match our response id.
             if msg.get("id").and_then(|v| v.as_i64()) == Some(id) {
                 if let Some(error) = msg.get("error") {
+                    let error = crate::keys::hide(&error.to_string(), &self.secrets);
                     return Err(format!("MCP error: {error}"));
                 }
                 return msg
@@ -660,6 +688,7 @@ impl McpPipes {
                     .join("\n")
             })
             .unwrap_or_default();
+        let text = crate::keys::hide(&text, &self.secrets);
         Ok((is_error, text.chars().take(100_000).collect()))
     }
 }
@@ -1037,6 +1066,7 @@ done
                 command: script.to_string_lossy().into_owned(),
                 args: vec![],
                 enabled: true,
+                keys: Default::default(),
             },
         )
     }
@@ -1060,6 +1090,7 @@ done
             command: script.to_string_lossy().into_owned(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         }
     }
 
@@ -1355,6 +1386,7 @@ done"#,
             command: "no-such-mcp-server-v020".into(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         };
         let report = check_server(&missing, &[], Duration::from_secs(1), &cancel_flag());
         assert_eq!(report.items[0].status, "failed");
@@ -1398,6 +1430,7 @@ done"#,
             command: "".into(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         };
         assert!(!bad.validate().is_empty());
     }
@@ -1458,6 +1491,7 @@ done"#,
                 command: script.to_string_lossy().into_owned(),
                 args: vec![],
                 enabled: true,
+                keys: Default::default(),
             },
         )
     }
@@ -1500,6 +1534,7 @@ done
                 command: script.to_string_lossy().into_owned(),
                 args: vec![],
                 enabled: true,
+                keys: Default::default(),
             },
         )
     }
@@ -1539,6 +1574,7 @@ done
             command: "orchevia-definitely-missing-mcp-xyz".into(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         };
         assert!(!server_command_available(&config));
         assert!(list_tools(&config, Duration::from_secs(5), &cancel_flag()).is_err());
@@ -1577,6 +1613,7 @@ done
             command: script.to_string_lossy().into_owned(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         };
         let started = std::time::Instant::now();
         let err = list_tools(&config, Duration::from_millis(500), &cancel_flag()).unwrap_err();

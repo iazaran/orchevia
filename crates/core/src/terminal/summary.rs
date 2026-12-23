@@ -278,6 +278,23 @@ fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<Str
                 "uses the tool {}",
                 config.mcp_tool.as_deref().unwrap_or("of an MCP server")
             ),
+            NodeKind::Http => {
+                let request = config.http.clone().unwrap_or_default();
+                let key = request.auth.as_ref().map(|auth| auth.key());
+                let reads = request.method == crate::web_request::Method::Get;
+                format!(
+                    "{} {}{}",
+                    if reads { "reads" } else { "sends data to" },
+                    request.url.trim(),
+                    key.map_or(String::new(), |key| format!(" with your key '{key}'"))
+                )
+            }
+            NodeKind::Data => "works on a list".into(),
+            NodeKind::Wait => format!(
+                "waits {}",
+                crate::engine::wait_text(config.wait_secs.unwrap_or(0))
+            ),
+            NodeKind::Message => "sends a message".into(),
         };
         let what = without_secrets(&what, &HashMap::new()).replace('\n', "\n      ");
         lines.push(format!("  {}: {what}", step_name(&run.workflow, &node.id)));

@@ -11,13 +11,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use orchevia_core::db::SqliteDb;
-use orchevia_core::notify::Outgoing;
+use orchevia_core::notify::{Delivered, Message, Outgoing};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 type Result<T> = std::result::Result<T, String>;
 
-const SETTING: &str = "alerts.channels";
+const SETTING: &str = orchevia_core::notify::SERVICES_SETTING;
 /// Paired browsers have their own list: a version from before them could not
 /// read a list that names them, and would then send no alert at all.
 const BROWSERS: &str = "alerts.browsers";
@@ -165,6 +165,10 @@ impl Alerts {
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<Outgoing>(QUEUE);
         orchevia_core::notify::set_forwarder(move |event| {
             let _ = sender.try_send(event);
+        });
+        let courier = Arc::clone(&alerts);
+        orchevia_core::notify::set_messenger(move |message| {
+            Box::pin(Arc::clone(&courier).message(message))
         });
         let worker = Arc::clone(&alerts);
         tauri::async_runtime::spawn(async move {
@@ -436,6 +440,72 @@ impl Alerts {
                     &channel.id,
                     Some(&"Too many alerts were waiting, so some were left out.".to_string()),
                 );
+            }
+        }
+    }
+
+    /// What a Send a message step sends. The run waits for the answer, so a
+    /// step only succeeds when the message arrived.
+    async fn message(self: Arc<Self>, message: Message) -> Result<Delivered> {
+        let mut channels = self.list()?;
+        if let Some(id) = &message.to {
+            channels.retain(|channel| &channel.id == id);
+            match channels.first() {
+                None => return Err(
+                    "The service this message goes to was removed. Choose another one in the step."
+                        .into(),
+                ),
+                Some(channel) if !channel.enabled => {
+                    return Err(format!(
+                        "{} is switched off. Switch it on in Settings under Alerts.",
+                        channel.name
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+        channels.retain(|channel| channel.enabled);
+        let event = Outgoing {
+            kind: "message".into(),
+            title: message.title,
+            body: message.body,
+            run_id: Some(message.run_id),
+        };
+        let mut sends = tokio::task::JoinSet::new();
+        for channel in channels {
+            let (alerts, event) = (Arc::clone(&self), event.clone());
+            sends.spawn(async move {
+                let error = alerts.post_message(&channel, &event).await;
+                if channel.last_error != error {
+                    alerts.record(&channel.id, error.as_ref());
+                }
+                (channel.name, error)
+            });
+        }
+        let mut done = Delivered::default();
+        while let Some(sent) = sends.join_next().await {
+            match sent.map_err(|_| "The message could not be sent.")? {
+                (name, None) => done.to.push(name),
+                (name, Some(error)) => done.missed.push(format!("{name} did not get it: {error}")),
+            }
+        }
+        done.to.sort();
+        done.missed.sort();
+        if message.to.is_some() && done.to.is_empty() {
+            return Err(done.missed.join(" "));
+        }
+        Ok(done)
+    }
+
+    async fn post_message(&self, channel: &Channel, event: &Outgoing) -> Option<String> {
+        let mut waits = RETRIES.iter();
+        loop {
+            match self.send(channel, event).await {
+                Ok(()) => return None,
+                Err(failure) => match waits.next() {
+                    Some(wait) if failure.passing => tokio::time::sleep(*wait).await,
+                    _ => return Some(failure.text),
+                },
             }
         }
     }

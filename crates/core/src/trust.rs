@@ -26,6 +26,11 @@ pub enum RiskCategory {
     /// An Agent node's profile runs Claude Code with Claude in Chrome: it can
     /// act in the browser the user is signed in to.
     BrowserAgent,
+    /// Web request steps read from web addresses. One that also sends is a
+    /// [`RiskCategory::RemoteWrite`] too.
+    WebAccess,
+    /// Send a message steps write to the person's chat, phone or email.
+    SendMessages,
 }
 
 impl RiskCategory {
@@ -34,12 +39,14 @@ impl RiskCategory {
             RiskCategory::ReadOnly => "Read repository",
             RiskCategory::LocalWrite => "Modify local files",
             RiskCategory::RepositoryMutation => "Create commits / branches",
-            RiskCategory::RemoteWrite => "Publish, push or write to pull requests",
+            RiskCategory::RemoteWrite => "Publish, push or send data to a service",
             RiskCategory::ExternalTool => "Invoke external tools (AI CLI / MCP)",
             RiskCategory::FullAccessAgent => {
                 "Run AI CLI with full access (permission checks bypassed)"
             }
             RiskCategory::BrowserAgent => "Use your browser and its signed-in sites",
+            RiskCategory::WebAccess => "Contact web addresses",
+            RiskCategory::SendMessages => "Send messages through your services",
         }
     }
 }
@@ -62,7 +69,18 @@ pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
             | NodeKind::End
             | NodeKind::Condition
             | NodeKind::Approval
-            | NodeKind::Workflow => {}
+            | NodeKind::Workflow
+            | NodeKind::Data
+            | NodeKind::Wait => {}
+            NodeKind::Http => {
+                risks.insert(RiskCategory::WebAccess);
+                if crate::workflow::publishes(node) {
+                    risks.insert(RiskCategory::RemoteWrite);
+                }
+            }
+            NodeKind::Message => {
+                risks.insert(RiskCategory::SendMessages);
+            }
             NodeKind::Command => {
                 risks.insert(RiskCategory::LocalWrite);
                 let program = node.config.executable.as_deref().unwrap_or("");

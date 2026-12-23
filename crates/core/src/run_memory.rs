@@ -412,6 +412,10 @@ fn kind_label(kind: NodeKind) -> &'static str {
         NodeKind::Ticket => "ticket",
         NodeKind::Mcp => "MCP tool",
         NodeKind::Workflow => "workflow",
+        NodeKind::Http => "web page or service",
+        NodeKind::Data => "list",
+        NodeKind::Wait => "wait",
+        NodeKind::Message => "message",
         NodeKind::Start => "start",
         NodeKind::End => "end",
     }

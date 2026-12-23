@@ -78,7 +78,14 @@
     "cycle-unbounded",
     "cycle-into-end",
     "unreachable-node",
-    "dead-end-node"
+    "dead-end-node",
+    "http-invalid",
+    "http-key-in-header",
+    "data-invalid",
+    "wait-time-invalid",
+    "message-text-required",
+    "step-variable-unknown",
+    "step-settings-misplaced"
   ],
   "setupCodes": [
     "git-dir-required",
@@ -135,6 +142,11 @@
     {
       "code": "mcp-server-unavailable",
       "reason": "Needs the machine's PATH to find the MCP server command."
+    },
+    { "code": "key-missing", "reason": "Needs the list of saved keys in the database." },
+    {
+      "code": "message-service-missing",
+      "reason": "Needs the list of services in the database."
     }
   ],
   "cases": [
@@ -3846,6 +3858,164 @@
           "severity": "warning",
           "nodeId": "ok"
         }
+      ]
+    },
+    {
+      "name": "the steps without a program are fine when they are complete",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "plain-ok",
+        "name": "Plain",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "read",
+            "type": "http",
+            "config": { "http": { "url": "https://example.com/feed", "keep": "entries" } }
+          },
+          {
+            "id": "list",
+            "type": "data",
+            "config": {
+              "data": {
+                "source": "{{node.read.output}}",
+                "changes": [
+                  { "op": "new", "field": "link" },
+                  { "op": "text", "template": "{{item.title}} {{itemIndex}}" }
+                ]
+              }
+            }
+          },
+          { "id": "pause", "type": "wait", "config": { "waitSecs": 60 } },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "{{node.list.output}}",
+              "subject": "News",
+              "sendTo": "inbox"
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "read" },
+          { "id": "e2", "source": "read", "target": "list" },
+          { "id": "e3", "source": "list", "target": "pause" },
+          { "id": "e4", "source": "pause", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": []
+    },
+    {
+      "name": "the steps without a program say what is missing",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "plain-missing",
+        "name": "Plain",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          { "id": "read", "type": "http", "config": {} },
+          { "id": "list", "type": "data", "config": {} },
+          { "id": "pause", "type": "wait", "config": {} },
+          { "id": "tell", "type": "message", "config": {} },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "read" },
+          { "id": "e2", "source": "read", "target": "list" },
+          { "id": "e3", "source": "list", "target": "pause" },
+          { "id": "e4", "source": "pause", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "http-invalid", "severity": "error", "nodeId": "read" },
+        { "code": "data-invalid", "severity": "error", "nodeId": "list" },
+        { "code": "data-invalid", "severity": "error", "nodeId": "list" },
+        { "code": "wait-time-invalid", "severity": "error", "nodeId": "pause" },
+        { "code": "message-text-required", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "a key written in a header and results that do not exist",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "plain-wrong",
+        "name": "Plain",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "read",
+            "type": "http",
+            "config": {
+              "http": {
+                "url": "https://example.com/{{input.gone}}",
+                "headers": [{ "name": "X-Api-Key", "value": "abc" }]
+              }
+            }
+          },
+          {
+            "id": "list",
+            "type": "data",
+            "config": {
+              "data": { "source": "{{node.gone.output}}", "changes": [{ "op": "sort" }] }
+            }
+          },
+          { "id": "pause", "type": "wait", "config": { "waitSecs": 43201 } },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": { "message": "Hi {{input.gone}}" }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "read" },
+          { "id": "e2", "source": "read", "target": "list" },
+          { "id": "e3", "source": "list", "target": "pause" },
+          { "id": "e4", "source": "pause", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "http-key-in-header", "severity": "warning", "nodeId": "read" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "read" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "list" },
+        { "code": "wait-time-invalid", "severity": "error", "nodeId": "pause" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "settings of one of these steps on another kind",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "plain-misplaced",
+        "name": "Plain",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "work",
+            "type": "command",
+            "config": { "executable": "true", "waitSecs": 5 }
+          },
+          {
+            "id": "pause",
+            "type": "wait",
+            "config": { "waitSecs": 5, "http": { "url": "https://example.com" } }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "work" },
+          { "id": "e2", "source": "work", "target": "pause" },
+          { "id": "e3", "source": "pause", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "work" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "pause" }
       ]
     }
   ]

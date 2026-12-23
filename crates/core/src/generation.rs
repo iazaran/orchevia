@@ -149,6 +149,17 @@ pub struct ProposalNodeConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_item_failure: Option<crate::workflow::ItemFailure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http: Option<crate::web_request::WebRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<crate::data::DataChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    /// Where a message goes. A new draft does not know the services here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_attempts: Option<u32>,
@@ -693,6 +704,8 @@ fn compile_proposal_inner(
                     | NodeKind::GitHub
                     | NodeKind::Mcp
                     | NodeKind::Workflow
+                    | NodeKind::Http
+                    | NodeKind::Message
             )
         })
         .map(|n| n.label.clone().unwrap_or_else(|| n.id.clone()))
@@ -891,11 +904,15 @@ fn parse_node_kind(kind: &str) -> Result<NodeKind, String> {
         "ticket" | "jira" => Ok(NodeKind::Ticket),
         "mcp" | "tool" => Ok(NodeKind::Mcp),
         "workflow" | "subworkflow" => Ok(NodeKind::Workflow),
+        "http" | "httprequest" | "webrequest" | "api" => Ok(NodeKind::Http),
+        "data" | "transform" | "changedata" => Ok(NodeKind::Data),
+        "wait" | "delay" | "sleep" => Ok(NodeKind::Wait),
+        "message" | "notify" | "notification" => Ok(NodeKind::Message),
         "end" => Ok(NodeKind::End),
         // Reject everything else: the generator must not invent executable
         // node types (no shell, no scheduler, no triggers from generation).
         other => Err(format!(
-            "Unknown node type '{other}'. Allowed: start, command, approval, agent, condition, git, github, ticket, mcp, workflow, end."
+            "Unknown node type '{other}'. Allowed: start, command, approval, agent, condition, git, github, ticket, mcp, workflow, http, data, wait, message, end."
         )),
     }
 }
@@ -1230,8 +1247,33 @@ fn compile_node_config(
                 });
             }
         }
-        NodeKind::Start | NodeKind::End => {}
+        NodeKind::Http => {
+            if let Some(key) = config.http.as_ref().and_then(|http| http.auth.as_ref()) {
+                if !saved {
+                    repairs.push(format!(
+                        "'{label}': signs in with the saved key '{}'. Check that this key is the right one.",
+                        key.key().trim()
+                    ));
+                }
+            }
+        }
+        NodeKind::Message => {
+            out.message = config.message.clone();
+            if !saved {
+                repairs.push(format!(
+                    "'{label}': sends a message. Choose where it goes in the step's settings."
+                ));
+            }
+        }
+        NodeKind::Data | NodeKind::Wait | NodeKind::Start | NodeKind::End => {}
     }
+    // Kept on every kind, never dropped: validation says which step has the
+    // settings of another one.
+    out.http = config.http.clone();
+    out.data = config.data.clone();
+    out.wait_secs = config.wait_secs;
+    out.subject = config.subject.clone().filter(|v| !v.trim().is_empty());
+    out.send_to = config.send_to.clone().filter(|to| saved || to == "inbox");
     if kind != NodeKind::Workflow {
         // Kept, never dropped: a step that should go through a list must not
         // quietly run once. Validation says which step may have them.
@@ -1779,6 +1821,11 @@ Rules (violations are rejected, be precise):
 - Use Agent nodes for AI planning, implementation, review, and answering unless the goal explicitly excludes them. Agent Profiles supply the CLI invocation; the prompt is the task, not CLI flags. Use Ticket for a known ticket key, MCP Tool for a named server tool, Condition for true/false decisions, and Human Approval for a human gate.
 - Ticket example: {{{{"type":"ticket","config":{{"ticketKey":"{{{{input.ticket}}}}"}}}}}}. MCP Tool nodes need "mcpTool" and optional "mcpArgs". Only use MCP tool names listed in the discovered capabilities below; never copy a name from an example or invent one. Supply required named mcpArgs as string values when the discovered input contract supports them; never invent argument names. The user selects the machine-local MCP server and checks tool arguments after preview. Use the BARE tool name, never a Claude-style mcp__server__tool prefix.
 - A workflow step runs another workflow that the person already saved, once or for each item of a list. Use it only when the goal asks to run an existing workflow, never to split up your own plan. Config: "workflowInputs" ({{"<its input>":"text with variables"}}); for a list also "forEach" (a text with a JSON list or one item per line, such as {{{{node.<key>.output}}}}, at most 50 items), then {{{{item}}}} and {{{{itemIndex}}}} work in workflowInputs, and "onItemFailure" "stop" (default) or "continue". When the list of saved workflows below has the one that is meant, set "workflowName" to its exact name and fill its required inputs; otherwise name it in the label. The person checks this choice after preview: never give an id. Its result is {{{{node.<key>.output}}}}; with forEach that is a JSON list of item, status and output or error.
+- Plain steps need no program and no AI, so prefer them to a Command with curl, jq, python or sleep:
+  - "http" (web page or service) reads a web page, a news feed or an API, or sends to an API. Config: "http" {{"keep":"text|links|entries|raw","method":"get|post|put|patch|delete","url":"https://...","query":[{{"name":"q","value":"{{{{input.topic}}}}"}}],"headers":[{{"name":"Accept","value":"application/json"}}],"body":{{"type":"json","text":"{{...}}"}} or {{"type":"form","fields":[{{"name":"","value":""}}]}} or {{"type":"text","text":""}},"auth":{{"type":"bearer","key":"<name of a saved key>"}} or {{"type":"header","key":"","name":"X-Api-Key"}} or {{"type":"query","key":"","name":"api_key"}} or {{"type":"basic","key":"","user":""}}}}. Variables are escaped by the step: inside JSON put them between quotes. "auth" takes the NAME of a key listed as saved below, never a value; when no saved key fits, name the key to add in "explanation". Only use addresses you are sure of from the goal or public documentation. Its result is the answer: with "keep":"text" (default) a page becomes the text a person reads and an RSS or Atom feed becomes a JSON list of title, link, date, author, summary and id; "links" adds the address of each link in a page; "entries" takes any site or channel address and returns its feed as that list; "raw" keeps the source.
+  - "data" changes a list, table or JSON without AI. Config: "data" {{"source":"{{{{node.<key>.output}}}}","read":"auto|json|csv|lines","changes":[...],"write":"auto|csv|table|lines"}}. Changes run in order: {{"op":"take","path":"data.items"}}, {{"op":"keep","field":"price","test":"is|isNot|contains|notContains|greater|less|empty|notEmpty","value":"10"}}, {{"op":"fields","fields":[{{"from":"user.name","to":"name"}}]}}, {{"op":"sort","field":"date","descending":true}}, {{"op":"first","count":10}}, {{"op":"unique","field":"id"}}, {{"op":"new","field":"id"}} (only items that no earlier run let through; for scheduled runs that watch a list), {{"op":"total","what":"count|sum|average|smallest|largest","field":"price","by":"shop"}}, {{"op":"text","template":"- {{{{item.title}}}}: {{{{item.link}}}}"}}. Use it to shorten API answers before an Agent step reads them.
+  - "wait" pauses the run. Config: "waitSecs" 1-43200.
+  - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people.
 - Native Git nodes need config.gitOp with an existing tagged operation. Examples: {{"op":"status"}}, {{"op":"diffSummary"}}, {{"op":"branchCreate","name":"feature/x"}}, {{"op":"checkout","name":"feature/x"}}, {{"op":"stage","paths":["src/main.rs"]}}, {{"op":"commit","message":"Implement feature x"}}, {{"op":"worktreeAdd","path":"/tmp/feature-x","branch":"feature/x"}}, {{"op":"worktreeRemove","path":"/tmp/feature-x"}}, {{"op":"worktreeList"}}, {{"op":"remotes"}}. Never give a Git node an empty config or rely on its label as the operation.
 - Native GitHub nodes need config.githubOp with an existing tagged operation. Examples: {{"op":"prStatus"}}, {{"op":"listPrs","state":"open"}}, {{"op":"prDetails","number":12}}, {{"op":"prFiles","number":12}}, {{"op":"prChecks","number":12}}, {{"op":"createPr","title":"Feature x","base":"main","head":"feature/x","draft":true}}, {{"op":"postComment","number":12,"body":"Review note"}}, {{"op":"waitChecks","number":0}}, {{"op":"runWorkflow","workflow":"build.yml","ref":"main","inputs":{{"track":"internal"}},"artifactsDir":"artifacts"}}, {{"op":"issueDetails","number":0}}, {{"op":"listIssues","state":"open","label":"bug"}}, {{"op":"commentIssue","number":7,"body":"Fixed"}}. Include required branches, number, and title for the chosen operation.
 - CI, builds and releases: after a push, a GitHub waitChecks step (number 0: the prNumber input, else the pushed commit) waits for CI and fails with the failed logs as its output; give it a failure edge to a fix step that reads {{{{node.<key>.output}}}}, then push and wait again in a bounded loop. A runWorkflow step starts a workflow_dispatch GitHub Actions workflow (a build, a mobile app build, a store upload), waits for it and can download its artifacts into a repository folder. GitHub issues work as tickets: issueDetails (number 0: the issueNumber input) fills {{{{ticket.key}}}}, {{{{ticket.title}}}} and {{{{ticket.description}}}}. Local release tools (fastlane, eas submit, firebase deploy, netlify deploy, npx cap build) are Command steps marked as publishing and placed after a Human Approval.
@@ -2840,6 +2887,36 @@ Good luck!"#;
     }
 
     #[test]
+    fn drafts_can_use_the_steps_without_a_program() {
+        let text = r#"{"name":"News","nodes":[{"key":"start","type":"start"},{"key":"get","type":"http","label":"Get the news","config":{"http":{"url":"https://api.example.com/news","auth":{"type":"bearer","key":"News"}},"maxAttempts":3}},{"key":"pick","type":"data","label":"Pick the new ones","config":{"data":{"source":"{{node.get.output}}","changes":[{"op":"take","path":"items"},{"op":"new","field":"id"}]}}},{"key":"pause","type":"wait","label":"Wait a minute","config":{"waitSecs":60}},{"key":"tell","type":"message","label":"Tell me","config":{"subject":"News","message":"{{node.pick.output}}","sendTo":"made-up-id"}},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"get"},{"from":"get","to":"pick"},{"from":"pick","to":"pause"},{"from":"pause","to":"tell"},{"from":"tell","to":"end"}]}"#;
+        let proposal = parse_proposal(text).unwrap();
+        let preview = compile_proposal(&proposal, &role_map(), "wf-test", None).unwrap();
+        let errors: Vec<_> = preview
+            .issues
+            .iter()
+            .filter(|i| i.severity == crate::workflow::ValidationSeverity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        let node = |id: &str| {
+            let mut nodes = preview.workflow.nodes.iter();
+            nodes.find(|node| node.id == id).unwrap()
+        };
+        assert_eq!(node("get").config.retry.as_ref().unwrap().max_attempts, 3);
+        assert_eq!(node("pick").config.data.as_ref().unwrap().changes.len(), 2);
+        assert_eq!(node("pause").config.wait_secs, Some(60));
+        // A draft does not know the services of this computer.
+        assert_eq!(node("tell").config.send_to, None);
+        assert!(preview
+            .repairs
+            .iter()
+            .any(|r| r.contains("saved key 'News'")));
+        assert!(preview
+            .repairs
+            .iter()
+            .any(|r| r.contains("Choose where it goes")));
+    }
+
+    #[test]
     fn proposal_numeric_fields_use_camel_case() {
         let text = proposal_with_command(
             r#"{"executable":"cargo","args":["test"],"timeoutSecs":900,"maxAttempts":2,"maxVisits":3}"#,
@@ -2922,7 +2999,7 @@ Good luck!"#;
         assert!(preview
             .risk_labels
             .iter()
-            .any(|label| label == "Publish, push or write to pull requests"));
+            .any(|label| label == "Publish, push or send data to a service"));
         // Marked as publishing, so feedback is handled before the push.
         assert_eq!(preview.workflow.nodes[1].config.publishes, Some(true));
         assert!(preview
@@ -3701,7 +3778,7 @@ Good luck!"#;
         assert!(preview
             .risk_labels
             .iter()
-            .any(|label| label == "Publish, push or write to pull requests"));
+            .any(|label| label == "Publish, push or send data to a service"));
     }
 
     #[test]

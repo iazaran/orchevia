@@ -1,0 +1,245 @@
+{
+  "about": "Shared by data::run and data::problems (crates/core/src/data.rs) and runDataChange and dataChangeProblems (src/lib/data-change.ts). input is the output of the step before; input.limit is '10'.",
+  "cases": [
+    {
+      "name": "numbers the items of a text",
+      "input": "Tea\nCake",
+      "change": { "changes": [{ "op": "text", "template": "{{itemIndex}}. {{item}}" }] },
+      "output": "1. Tea\n2. Cake"
+    },
+    {
+      "name": "takes the list out of an answer, keeps, sorts and counts what is left",
+      "input": "{\"total\":3,\"items\":[{\"title\":\"B\",\"price\":12.5},{\"title\":\"A\",\"price\":\"9\"},{\"title\":\"C\",\"price\":30}]}",
+      "change": {
+        "changes": [
+          { "op": "take", "path": "items" },
+          {
+            "op": "keep",
+            "field": "price",
+            "test": "greater",
+            "value": "{{input.limit}}"
+          },
+          { "op": "sort", "field": "price", "descending": true }
+        ]
+      },
+      "output": "[\n  {\n    \"title\": \"C\",\n    \"price\": 30\n  },\n  {\n    \"title\": \"B\",\n    \"price\": 12.5\n  }\n]",
+      "items": [3, 2]
+    },
+    {
+      "name": "keeps the order of the fields, also of names that look like numbers",
+      "input": "[{\"zeta\":1,\"10\":2,\"2\":3,\"alpha\":1.0}]",
+      "change": { "changes": [{ "op": "first", "count": 5 }] },
+      "output": "[\n  {\n    \"zeta\": 1,\n    \"10\": 2,\n    \"2\": 3,\n    \"alpha\": 1\n  }\n]",
+      "rustOnly": true
+    },
+    {
+      "name": "picks fields with new names and writes a Markdown table",
+      "input": "[{\"user\":{\"name\":\"Ada | L\"},\"n\":1},{\"user\":{\"name\":\"Bo\\nB\"},\"n\":null}]",
+      "change": {
+        "changes": [
+          {
+            "op": "fields",
+            "fields": [{ "from": "user.name", "to": "Name" }, { "from": "n" }]
+          }
+        ],
+        "write": "table"
+      },
+      "output": "| Name | n |\n| --- | --- |\n| Ada \\| L | 1 |\n| Bo B |  |"
+    },
+    {
+      "name": "reads a table with semicolons and quotes, and writes one with commas",
+      "input": "name;note\n\"Smith; Ann\";\"says \"\"hi\"\"\"\nBob;1,5\n",
+      "change": { "read": "csv", "changes": [], "write": "csv" },
+      "output": "name,note\nSmith; Ann,\"says \"\"hi\"\"\"\nBob,\"1,5\"",
+      "items": [2, 2]
+    },
+    {
+      "name": "reads plain text as one item for each line",
+      "input": "  apple \n\npear\napple\n",
+      "change": { "changes": [{ "op": "unique" }], "write": "lines" },
+      "output": "apple\npear"
+    },
+    {
+      "name": "gives plain lines back as plain lines, and texts out of JSON as JSON",
+      "input": "pear\n10 apples\n",
+      "change": { "changes": [{ "op": "sort" }] },
+      "output": "10 apples\npear"
+    },
+    {
+      "name": "keeps a list of texts from JSON as JSON",
+      "input": "[\"b\",\"a\"]",
+      "change": { "changes": [{ "op": "sort" }] },
+      "output": "[\n  \"a\",\n  \"b\"\n]"
+    },
+    {
+      "name": "reads JSON that an AI step wrote in a code block",
+      "input": "Here it is:\n```json\n[{\"a\":2},{\"a\":1}]\n```\nDone.",
+      "change": {
+        "changes": [
+          { "op": "sort", "field": "a" },
+          { "op": "text", "template": "{{item.a}} of {{input.limit}}" }
+        ]
+      },
+      "output": "1 of 10\n2 of 10"
+    },
+    {
+      "name": "says so when JSON was cut off, instead of reading it as lines",
+      "input": "[{\"a\":1},{\"a\":",
+      "change": { "changes": [{ "op": "first", "count": 1 }] },
+      "error": "The data is not complete JSON. It may have been cut off: ask the step before for fewer items."
+    },
+    {
+      "name": "names the list when someone forgot to take it",
+      "input": "{\"page\":1,\"results\":[1,2]}",
+      "change": { "changes": [{ "op": "first", "count": 1 }] },
+      "error": "Change 1: this needs a list, but the data is one record. Its list is in 'results': add 'Take a part' with 'results' before."
+    },
+    {
+      "name": "names what is there when a part is missing",
+      "input": "{\"page\":1,\"results\":[1,2]}",
+      "change": { "changes": [{ "op": "take", "path": "items" }] },
+      "error": "Change 1: there is no 'items'. The data has: page, results."
+    },
+    {
+      "name": "lets only new items through, once each",
+      "input": "[{\"id\":1},{\"id\":2},{\"id\":3},{\"id\":3}]",
+      "change": {
+        "changes": [
+          { "op": "new", "field": "id" },
+          { "op": "total", "what": "count" }
+        ]
+      },
+      "seen": ["2"],
+      "output": "2",
+      "fresh": ["1", "3"]
+    },
+    {
+      "name": "totals for each group, in the order of the groups",
+      "input": "[{\"shop\":\"B\",\"eur\":0.1},{\"shop\":\"A\",\"eur\":\"2\"},{\"shop\":\"B\",\"eur\":0.2},{\"shop\":\"A\",\"eur\":\"\"}]",
+      "change": {
+        "changes": [{ "op": "total", "what": "sum", "field": "eur", "by": "shop" }],
+        "write": "csv"
+      },
+      "output": "shop,sum\nB,0.3\nA,2"
+    },
+    {
+      "name": "averages, and refuses a word",
+      "input": "[{\"n\":1},{\"n\":\"two\"}]",
+      "change": { "changes": [{ "op": "total", "what": "average", "field": "n" }] },
+      "error": "Change 1: 'two' is not a number."
+    },
+    {
+      "name": "has no smallest value in an empty list",
+      "input": "[]",
+      "change": { "changes": [{ "op": "total", "what": "smallest", "field": "n" }] },
+      "output": ""
+    },
+    {
+      "name": "compares dates as text and leaves out items without one",
+      "input": "[{\"d\":\"2026-12-24\"},{\"d\":\"2026-01-02\"},{\"x\":1},{\"d\":\"\"}]",
+      "change": {
+        "changes": [
+          { "op": "keep", "field": "d", "test": "greater", "value": "2026-06-01" }
+        ]
+      },
+      "output": "[\n  {\n    \"d\": \"2026-12-24\"\n  }\n]"
+    },
+    {
+      "name": "finds a value in a list of tags, not a part of one",
+      "input": "[{\"tags\":[\"bug\",\"ui\"]},{\"tags\":[\"debug\"]}]",
+      "change": {
+        "changes": [
+          { "op": "keep", "field": "tags", "test": "contains", "value": "bug" },
+          { "op": "total", "what": "count" }
+        ]
+      },
+      "output": "1"
+    },
+    {
+      "name": "puts items without a value last, in both directions",
+      "input": "[{\"n\":\"\"},{\"n\":\"b\"},{\"n\":\"C\"},{\"n\":\"a\"}]",
+      "change": {
+        "changes": [
+          { "op": "sort", "field": "n", "descending": true },
+          { "op": "text", "template": "[{{item.n}}]" }
+        ]
+      },
+      "output": "[C]\n[b]\n[a]\n[]"
+    },
+    {
+      "name": "finds a column whose own name has a dot",
+      "input": "[{\"unit.price\":4,\"unit\":{\"price\":5}}]",
+      "change": {
+        "changes": [
+          { "op": "take", "path": "[0].unit" },
+          { "op": "take", "path": "price" }
+        ]
+      },
+      "output": "5"
+    },
+    {
+      "name": "writes one record as text",
+      "input": "{\"name\":\"Ada\",\"ok\":true,\"tags\":[\"a\",1]}",
+      "change": {
+        "changes": [
+          {
+            "op": "text",
+            "template": "{{item.name}} {{item.ok}} {{item.tags}} {{item.none}}."
+          }
+        ]
+      },
+      "output": "Ada true [\"a\",1] ."
+    },
+    {
+      "name": "treats null as an empty list",
+      "input": "{\"items\":null}",
+      "change": {
+        "changes": [
+          { "op": "take", "path": "items" },
+          { "op": "total", "what": "count" }
+        ]
+      },
+      "output": "0"
+    }
+  ],
+  "problems": [
+    [
+      { "source": "x", "changes": [] },
+      ["Add at least one change, or choose how to write the result."]
+    ],
+    [
+      {
+        "source": "x",
+        "changes": [
+          { "op": "take", "path": " " },
+          { "op": "keep", "field": "a..b", "test": "is", "value": "" },
+          { "op": "keep", "test": "empty" }
+        ]
+      },
+      [
+        "Change 1: write which part to take, such as 'items'.",
+        "Change 2: enter the value to compare with.",
+        "Change 2: 'a..b' is not a path. Write field names with dots, such as 'data.items[0].name'."
+      ]
+    ],
+    [
+      {
+        "source": "x",
+        "changes": [
+          { "op": "fields", "fields": [] },
+          { "op": "first", "count": 0 },
+          { "op": "text", "template": "" },
+          { "op": "new" },
+          { "op": "new", "field": "a[x]" }
+        ]
+      },
+      [
+        "Change 1: name each field to keep.",
+        "Change 2: keep at least one item.",
+        "Change 3: write the text for each item.",
+        "Change 5: 'a[x]' is not a path. Write field names with dots, such as 'data.items[0].name'.",
+        "Use 'Only new items' once in a step."
+      ]
+    ]
+  ]
+}

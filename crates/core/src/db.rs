@@ -252,6 +252,16 @@ pub(crate) fn finished_runs() -> String {
     )
 }
 
+/// More than any list a step reads; the oldest are forgotten first.
+const MAX_SEEN_ITEMS: u32 = 20_000;
+
+/// An item can be long and private, so only its hash is kept.
+pub fn seen_key(item: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(item.as_bytes());
+    hash.iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
 /// Thread-safe SQLite wrapper. Tauri commands share one instance.
 pub struct SqliteDb {
     conn: Mutex<Connection>,
@@ -406,6 +416,14 @@ impl SqliteDb {
                enabled INTEGER NOT NULL DEFAULT 1,
                note TEXT NOT NULL DEFAULT '',
                updated_at TEXT NOT NULL
+             );
+             -- What the new items filter of a step let through (v1.2.0), as hashes.
+             CREATE TABLE IF NOT EXISTS seen_items (
+               workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+               node_id TEXT NOT NULL,
+               item TEXT NOT NULL,
+               run_id TEXT NOT NULL,
+               PRIMARY KEY (workflow_id, node_id, item, run_id)
              );
              CREATE TABLE IF NOT EXISTS observation_counts (
                key TEXT PRIMARY KEY,
@@ -1164,6 +1182,81 @@ impl SqliteDb {
         }
         tx.commit()?;
         Ok(changed > 0)
+    }
+
+    // -- Only new items (v1.2.0) --------------------------------------------
+
+    /// What earlier runs of a step let through, as [`seen_key`]s. A run that
+    /// failed or was cancelled did not finish its work, so its items count as
+    /// new again. The run itself does not count: a step that runs again after
+    /// a correction gives the same items.
+    pub fn seen_items(
+        &self,
+        workflow_id: &str,
+        node_id: &str,
+        run_id: &str,
+    ) -> DbResult<std::collections::HashSet<String>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT item FROM seen_items
+             LEFT JOIN runs ON runs.id = seen_items.run_id
+             WHERE seen_items.workflow_id = ?1 AND node_id = ?2 AND run_id <> ?3
+             AND COALESCE(runs.status, '') NOT IN ('failed', 'cancelled')",
+        )?;
+        let rows = stmt.query_map(params![workflow_id, node_id, run_id], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn remember_items(
+        &self,
+        workflow_id: &str,
+        node_id: &str,
+        run_id: &str,
+        items: &[String],
+    ) -> DbResult<()> {
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        for item in items {
+            tx.execute(
+                "INSERT OR IGNORE INTO seen_items (workflow_id, node_id, item, run_id) VALUES (?1, ?2, ?3, ?4)",
+                params![workflow_id, node_id, seen_key(item), run_id],
+            )?;
+        }
+        tx.execute(
+            "DELETE FROM seen_items WHERE workflow_id = ?1 AND node_id = ?2 AND rowid NOT IN (
+               SELECT rowid FROM seen_items WHERE workflow_id = ?1 AND node_id = ?2
+               ORDER BY rowid DESC LIMIT ?3)",
+            params![workflow_id, node_id, MAX_SEEN_ITEMS],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A recovered run that keeps a step's result keeps its items too, so
+    /// they do not count as new once more after it succeeds.
+    pub fn carry_items(
+        &self,
+        workflow_id: &str,
+        node_id: &str,
+        from: &str,
+        to: &str,
+    ) -> DbResult<()> {
+        self.connection()?.execute(
+            "INSERT OR IGNORE INTO seen_items (workflow_id, node_id, item, run_id)
+             SELECT workflow_id, node_id, item, ?4 FROM seen_items
+             WHERE workflow_id = ?1 AND node_id = ?2 AND run_id = ?3",
+            params![workflow_id, node_id, from, to],
+        )?;
+        Ok(())
+    }
+
+    /// Let every item of a step count as new again. Returns how many it knew.
+    pub fn forget_items(&self, workflow_id: &str, node_id: &str) -> DbResult<usize> {
+        let changed = self.connection()?.execute(
+            "DELETE FROM seen_items WHERE workflow_id = ?1 AND node_id = ?2",
+            params![workflow_id, node_id],
+        )?;
+        Ok(changed)
     }
 
     // -- Runs ---------------------------------------------------------------

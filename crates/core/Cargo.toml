@@ -23,6 +23,10 @@ uuid = { version = "1", features = ["serde", "v4"] }
 thiserror = "2"
 shell-escape = "0.1"
 sha2 = "0.11"
+# Web request steps. The app already ships the same client for its own requests.
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+# Older web pages that are not in UTF-8.
+encoding_rs = "0.8"
 tokio = { version = "1", features = ["process", "time", "sync", "rt", "macros", "io-util"] }
 
 # Process-group signals so cancellation and timeouts stop CLI descendants.

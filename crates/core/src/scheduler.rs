@@ -1401,6 +1401,9 @@ pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, inpu
                 NodeKind::Command => serde_json::to_value(&config.args),
                 NodeKind::Agent => serde_json::to_value(&config.prompt),
                 NodeKind::Approval => serde_json::to_value(&config.message),
+                NodeKind::Message => serde_json::to_value((&config.message, &config.subject)),
+                NodeKind::Http => serde_json::to_value(&config.http),
+                NodeKind::Data => serde_json::to_value(&config.data),
                 NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
                 NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
                 NodeKind::Workflow => {

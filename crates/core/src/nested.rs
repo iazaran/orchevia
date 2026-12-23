@@ -434,6 +434,11 @@ pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree) -> DbResult<Vec<String>> {
                         Some(_) => {}
                     }
                 }
+                NodeKind::Http | NodeKind::Message => {
+                    if let Some((_, problem)) = crate::engine::missing_setup(db, node) {
+                        say(problem);
+                    }
+                }
                 _ => {}
             }
         }

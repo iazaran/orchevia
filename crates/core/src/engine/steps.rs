@@ -1,0 +1,394 @@
+//! Steps without a program (v1.2.0): Web request, Change data, Wait and Send
+//! a message.
+
+use super::*;
+use crate::workflow::Workflow;
+use std::time::SystemTime;
+
+/// A step's text in a message. Chat services refuse longer ones.
+const MAX_MESSAGE_CHARS: usize = 3_500;
+const MAX_TITLE_CHARS: usize = 150;
+
+/// What this computer lacks for a step, before a run starts.
+pub(crate) fn missing_setup(db: &SqliteDb, node: &Node) -> Option<(&'static str, String)> {
+    match node.kind {
+        NodeKind::Http => {
+            let name = node.config.http.as_ref()?.auth.as_ref()?.key().trim();
+            let known = crate::keys::list(db).unwrap_or_default();
+            (!known.iter().any(|key| key.name == name)).then(|| {
+                (
+                    "key-missing",
+                    format!("The key '{name}' is not saved on this computer. Add it in Settings under Keys."),
+                )
+            })
+        }
+        NodeKind::Message => {
+            let to = node.config.send_to.as_deref().unwrap_or("").trim();
+            let known = to.is_empty() || to == "inbox" || crate::notify::has_service(db, to);
+            (!known).then(|| {
+                (
+                    "message-service-missing",
+                    "The service this message goes to is not set up on this computer. Choose another one in the step.".into(),
+                )
+            })
+        }
+        _ => None,
+    }
+}
+
+/// A row that shows the step at work, and the one place that closes it.
+struct Live<'a> {
+    db: &'a SqliteDb,
+    task: &'a TaskInput,
+    id: Option<i64>,
+    started: Instant,
+}
+
+impl<'a> Live<'a> {
+    fn start(db: &'a SqliteDb, task: &'a TaskInput) -> Self {
+        Self {
+            db,
+            task,
+            id: db.start_node_result(&task.run_id, &task.node.id, 1).ok(),
+            started: Instant::now(),
+        }
+    }
+
+    fn note(&self, name: &str, value: &serde_json::Value) {
+        if let Some(id) = self.id {
+            let _ = self.db.merge_result_metadata(id, name, value);
+        }
+    }
+
+    fn finish(self, row: NewNodeResult<'_>) {
+        let row = NewNodeResult {
+            run_id: &self.task.run_id,
+            node_id: &self.task.node.id,
+            duration_ms: self.started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+            ..row
+        };
+        persist_command_result(self.db, self.id, row);
+    }
+
+    fn succeed(self, text: &str, about: &serde_json::Value) -> TaskOutcome {
+        self.finish(NewNodeResult {
+            stdout: text,
+            structured_json: &about.to_string(),
+            ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
+        });
+        TaskOutcome::Succeeded
+    }
+
+    fn fail(self, problem: &str) -> TaskOutcome {
+        self.finish(NewNodeResult::simple("", "", "failed", None, Some(problem)));
+        TaskOutcome::Failed
+    }
+
+    fn cancel(self) -> TaskOutcome {
+        let note = Some("Cancelled by user.");
+        self.finish(NewNodeResult::simple("", "", "cancelled", None, note));
+        TaskOutcome::Cancelled
+    }
+
+    fn vars(&self) -> Result<HashMap<String, String>, String> {
+        let task = self.task;
+        build_vars(
+            self.db,
+            &task.workflow_id,
+            &task.workflow_name,
+            &task.run_id,
+            &task.inputs,
+        )
+        .map_err(|error| error.to_string())
+    }
+}
+
+pub(super) async fn web_request(
+    db: &SqliteDb,
+    task: &TaskInput,
+    flag: &Arc<AtomicBool>,
+) -> TaskOutcome {
+    let live = Live::start(db, task);
+    let vars = match live.vars() {
+        Ok(vars) => vars,
+        Err(problem) => return live.fail(&problem),
+    };
+    let Some(request) = &task.node.config.http else {
+        return live.fail("This step has no address.");
+    };
+    let retry = task.node.config.retry.as_ref();
+    let result = crate::web_request::send(
+        request,
+        &vars,
+        integration_timeout(task),
+        retry.map_or(1, |r| r.max_attempts.clamp(1, 10)),
+        |attempt| {
+            retry.map_or(Duration::ZERO, |r| {
+                retry_delay(r.delay_ms.min(60_000), r.backoff, attempt)
+            })
+        },
+        flag,
+    )
+    .await;
+    let (answer, problem) = match result {
+        Ok(answer) => (Some(answer), None),
+        Err(failed) if failed.cancelled => return live.cancel(),
+        Err(failed) => (failed.answer.map(|answer| *answer), Some(failed.message)),
+    };
+    let about = answer.as_ref().map_or(serde_json::json!({}), |answer| {
+        serde_json::json!({ "http": {
+            "method": request.method.name(),
+            "status": answer.status,
+            "contentType": answer.content_type,
+            "tries": answer.tries,
+        }})
+    });
+    let text = answer.as_ref().map(|a| a.text.clone()).unwrap_or_default();
+    let cut = answer.as_ref().is_some_and(|a| a.cut) || text.chars().count() > MAX_STREAM_CHARS;
+    let note = answer.as_ref().and_then(|a| a.note);
+    let failed = problem.is_some();
+    live.finish(NewNodeResult {
+        stdout: &truncate_chars(text),
+        stderr: match note {
+            Some(note) => note,
+            None if cut => {
+                "The answer was too long and is cut off. Ask for less, for example with a limit in the address."
+            }
+            None => "",
+        },
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple(
+            "",
+            "",
+            if failed { "failed" } else { "succeeded" },
+            (!failed).then_some(0),
+            problem.as_deref(),
+        )
+    });
+    if failed {
+        TaskOutcome::Failed
+    } else {
+        TaskOutcome::Succeeded
+    }
+}
+
+pub(super) async fn change_data(db: &Arc<SqliteDb>, task: &TaskInput) -> TaskOutcome {
+    let live = Live::start(db, task);
+    let vars = match live.vars() {
+        Ok(vars) => vars,
+        Err(problem) => return live.fail(&problem),
+    };
+    let Some(change) = task.node.config.data.clone() else {
+        return live.fail("This step has nothing to change.");
+    };
+    let remembers = change
+        .changes
+        .iter()
+        .any(|op| matches!(op, crate::data::DataOp::New { .. }));
+    let seen = if remembers {
+        match db.seen_items(&task.workflow_id, &task.node.id, &task.run_id) {
+            Ok(seen) => seen,
+            Err(error) => return live.fail(&error.to_string()),
+        }
+    } else {
+        HashSet::new()
+    };
+    // A long list takes a moment, and other steps go on meanwhile.
+    let work = tokio::task::spawn_blocking(move || {
+        crate::data::run(&change, &vars, &|key| {
+            seen.contains(&crate::db::seen_key(key))
+        })
+    });
+    let changed = match work.await {
+        Ok(Ok(changed)) => changed,
+        Ok(Err(problem)) => return live.fail(&problem),
+        Err(_) => return live.fail("The data could not be changed."),
+    };
+    if remembers && !task.execution.options.dry_run {
+        let saved = db.remember_items(
+            &task.workflow_id,
+            &task.node.id,
+            &task.run_id,
+            &changed.fresh,
+        );
+        if let Err(error) = saved {
+            return live.fail(&error.to_string());
+        }
+    }
+    if changed.text.chars().count() > MAX_STREAM_CHARS {
+        return live.fail(
+            "The result is too long for a step. Keep fewer items or fields, for example with 'First items'.",
+        );
+    }
+    let about = serde_json::json!({ "data": {
+        "itemsIn": changed.items_in,
+        "itemsOut": changed.items_out,
+    }});
+    live.succeed(&changed.text, &about)
+}
+
+pub(crate) fn wait_text(secs: u64) -> String {
+    let part = |count: u64, name: &str| {
+        (count > 0).then(|| format!("{count} {name}{}", if count == 1 { "" } else { "s" }))
+    };
+    let parts: Vec<String> = [
+        part(secs / 3600, "hour"),
+        part(secs / 60 % 60, "minute"),
+        part(secs % 60, "second"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    parts.join(" ")
+}
+
+pub(super) async fn wait(db: &SqliteDb, task: &TaskInput, flag: &Arc<AtomicBool>) -> TaskOutcome {
+    let secs = task
+        .node
+        .config
+        .wait_secs
+        .unwrap_or(0)
+        .min(MAX_TIMEOUT_SECS);
+    let live = Live::start(db, task);
+    if task.execution.options.dry_run {
+        let text = format!("Dry run: this step waits {}.", wait_text(secs));
+        return live.succeed(&text, &serde_json::json!({ "simulated": true }));
+    }
+    if waited_before(db, task) {
+        return live.succeed("Already waited in the run before.", &serde_json::json!({}));
+    }
+    // The clock on the wall: time asleep counts, and a person reads it so too.
+    let until = SystemTime::now() + Duration::from_secs(secs);
+    let shown = chrono::DateTime::<chrono::Utc>::from(until).to_rfc3339();
+    live.note("waitUntil", &serde_json::json!(shown));
+    while let Ok(left) = until.duration_since(SystemTime::now()) {
+        // A clock that was set back must not hold the step for longer.
+        if left.is_zero() || live.started.elapsed() >= Duration::from_secs(secs) {
+            break;
+        }
+        if !sleep_interruptible(left.min(Duration::from_millis(500)), flag).await {
+            return live.cancel();
+        }
+    }
+    if flag.load(Ordering::SeqCst) {
+        return live.cancel();
+    }
+    let text = format!("Waited {}.", wait_text(secs));
+    live.succeed(&text, &serde_json::json!({ "waitUntil": shown }))
+}
+
+/// A recovered run does not wait for hours a second time.
+fn waited_before(db: &SqliteDb, task: &TaskInput) -> bool {
+    let done = |run: &str| {
+        db.list_node_results(run).is_ok_and(|rows| {
+            rows.iter()
+                .any(|row| row.node_id == task.node.id && row.status == "succeeded")
+        })
+    };
+    task.execution
+        .recovered_from
+        .as_deref()
+        .is_some_and(|source| done(source) && !done(&task.run_id))
+}
+
+pub(super) async fn message(
+    db: &Arc<SqliteDb>,
+    task: &TaskInput,
+    flag: &Arc<AtomicBool>,
+) -> TaskOutcome {
+    if flag.load(Ordering::SeqCst) {
+        return TaskOutcome::Cancelled;
+    }
+    let live = Live::start(db, task);
+    let config = &task.node.config;
+    let render = |template: Option<&String>| -> Result<String, String> {
+        let vars = live.vars()?;
+        crate::prompt::render_prompt_strict(template.map_or("", String::as_str), &vars)
+    };
+    let (title, body) = match (
+        render(config.subject.as_ref()),
+        render(config.message.as_ref()),
+    ) {
+        (Ok(title), Ok(body)) => (title, body),
+        (Err(problem), _) | (_, Err(problem)) => return live.fail(&problem),
+    };
+    let title = match title.split_whitespace().collect::<Vec<_>>().join(" ") {
+        title if title.is_empty() => task.workflow_name.clone(),
+        title => title,
+    };
+    let title = shorten(&title, MAX_TITLE_CHARS);
+    let body = shorten(body.trim(), MAX_MESSAGE_CHARS);
+    if body.is_empty() {
+        return live.fail("The message is empty, so it was not sent.");
+    }
+    let to = config.send_to.as_deref().unwrap_or("").trim().to_string();
+    let mut places = Vec::new();
+    let mut missed = Vec::new();
+    if to.is_empty() || to == "inbox" {
+        let shown = {
+            let (db, title, body) = (Arc::clone(db), title.clone(), body.clone());
+            let run_id = task.run_id.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::notify::show(&db, "message", &title, &body, Some(&run_id))
+            })
+            .await
+        };
+        match shown {
+            Ok(Ok(())) => places.push("Inbox".to_string()),
+            Ok(Err(problem)) => return live.fail(&problem),
+            Err(_) => return live.fail("The message could not be shown."),
+        }
+    }
+    if to != "inbox" {
+        let sent = crate::notify::deliver(crate::notify::Message {
+            to: (!to.is_empty()).then(|| to.clone()),
+            title,
+            body: body.clone(),
+            run_id: task.run_id.clone(),
+        });
+        match sent.await {
+            Ok(sent) => {
+                places.extend(sent.to);
+                missed = sent.missed;
+            }
+            Err(problem) => return live.fail(&problem),
+        }
+    }
+    let about = serde_json::json!({ "message": { "sentTo": places } });
+    live.finish(NewNodeResult {
+        stdout: &body,
+        stderr: &missed.join("\n"),
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
+    });
+    TaskOutcome::Succeeded
+}
+
+fn shorten(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_string();
+    }
+    let mut short: String = text.chars().take(most - 1).collect();
+    short.push('…');
+    short
+}
+
+/// Everything the steps of a workflow lack on this computer.
+pub(super) fn setup_issues(
+    db: &SqliteDb,
+    workflow: &Workflow,
+) -> Vec<crate::workflow::ValidationIssue> {
+    workflow
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            missing_setup(db, node).map(|(code, message)| crate::workflow::ValidationIssue {
+                code: code.to_string(),
+                message,
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            })
+        })
+        .collect()
+}

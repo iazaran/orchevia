@@ -285,6 +285,14 @@ pub enum NodeKind {
     Mcp,
     /// Runs another workflow, once or for each item of a list (`nested.rs`).
     Workflow,
+    /// Asks or tells a web address something (`web_request.rs`, v1.2.0).
+    Http,
+    /// Picks, filters, sorts or rewrites data (`data.rs`, v1.2.0).
+    Data,
+    /// Waits for a while (v1.2.0).
+    Wait,
+    /// Sends a message to the person or a chat (v1.2.0).
+    Message,
     End,
 }
 
@@ -434,6 +442,21 @@ pub struct NodeConfig {
     /// Only with `for_each`; absent stops at the first item that fails.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_item_failure: Option<ItemFailure>,
+    // -- Steps without a program (v1.2.0) --------------------------------
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http: Option<crate::web_request::WebRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<crate::data::DataChange>,
+    /// How long a Wait step waits, 1 second to 12 hours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_secs: Option<u64>,
+    /// The title of a message. Its text is `message`; both take `{{…}}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    /// Where a message goes: `inbox`, the id of a service, or absent for the
+    /// Inbox and every service that is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_to: Option<String>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -952,6 +975,13 @@ pub const VALIDATION_CODES: &[&str] = &[
     "nested-list-required",
     "nested-variable-unknown",
     "nested-settings-misplaced",
+    "http-invalid",
+    "http-key-in-header",
+    "data-invalid",
+    "wait-time-invalid",
+    "message-text-required",
+    "step-variable-unknown",
+    "step-settings-misplaced",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -977,11 +1007,21 @@ pub fn publishes(node: &Node) -> bool {
             explicit
                 && !matches!(
                     node.kind,
-                    NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Approval
+                    NodeKind::Start
+                        | NodeKind::End
+                        | NodeKind::Condition
+                        | NodeKind::Approval
+                        | NodeKind::Data
+                        | NodeKind::Wait
                 )
         }
         // Another workflow can publish anything, so feedback is handled first.
-        None if node.kind == NodeKind::Workflow => true,
+        None if node.kind == NodeKind::Workflow || node.kind == NodeKind::Message => true,
+        None if node.kind == NodeKind::Http => node
+            .config
+            .http
+            .as_ref()
+            .is_some_and(|http| http.method != crate::web_request::Method::Get),
         None => {
             node.kind == NodeKind::GitHub
                 && matches!(
@@ -2068,6 +2108,29 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 validate_workflow_step(wf, node, &node_ids, &mut issues);
                 validate_max_visits(node, &mut issues);
             }
+            NodeKind::Http | NodeKind::Data | NodeKind::Wait | NodeKind::Message => {
+                validate_plain_step(wf, node, &node_ids, &mut issues);
+                validate_max_visits(node, &mut issues);
+                if node.kind == NodeKind::Http {
+                    validate_retry(node, &mut issues);
+                }
+            }
+        }
+        let own = |kind: NodeKind, set: bool| set && node.kind != kind;
+        if own(NodeKind::Http, node.config.http.is_some())
+            || own(NodeKind::Data, node.config.data.is_some())
+            || own(NodeKind::Wait, node.config.wait_secs.is_some())
+            || own(
+                NodeKind::Message,
+                node.config.send_to.is_some() || node.config.subject.is_some(),
+            )
+        {
+            push_error(
+                &mut issues,
+                "step-settings-misplaced",
+                "This step has settings of another kind of step.".to_string(),
+                Some(node.id.clone()),
+            );
         }
         if node.kind != NodeKind::Workflow
             && (node.config.workflow_id.is_some()
@@ -2114,13 +2177,18 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
         if node.config.publishes.is_some()
             && matches!(
                 node.kind,
-                NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Approval
+                NodeKind::Start
+                    | NodeKind::End
+                    | NodeKind::Condition
+                    | NodeKind::Approval
+                    | NodeKind::Data
+                    | NodeKind::Wait
             )
         {
             push_error(
                 &mut issues,
                 "publish-misplaced",
-                "Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, other workflows) can publish.".to_string(),
+                "Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, web services, messages, other workflows) can publish.".to_string(),
                 Some(node.id.clone()),
             );
         }
@@ -2674,6 +2742,79 @@ fn validate_max_visits(node: &Node, issues: &mut Vec<ValidationIssue>) {
                 issues,
                 "loop-limit-invalid",
                 "Node max visits must be between 1 and 100.".to_string(),
+                Some(node.id.clone()),
+            );
+        }
+    }
+}
+
+/// Web request, Change data, Wait and Send a message (v1.2.0).
+/// Mirrored by `plainStepIssues` in `src/lib/workflow.ts`.
+fn validate_plain_step(
+    wf: &Workflow,
+    node: &Node,
+    node_ids: &std::collections::HashSet<&str>,
+    issues: &mut Vec<ValidationIssue>,
+) {
+    let config = &node.config;
+    let mut names = Vec::new();
+    match node.kind {
+        NodeKind::Http => {
+            let request = config.http.clone().unwrap_or_default();
+            for (warning, message) in crate::web_request::problems(&request) {
+                let id = Some(node.id.clone());
+                if warning {
+                    push_warning(issues, "http-key-in-header", message, id);
+                } else {
+                    push_error(issues, "http-invalid", message, id);
+                }
+            }
+            names = crate::web_request::referenced(&request);
+        }
+        NodeKind::Data => {
+            let change = config.data.clone().unwrap_or_default();
+            if change.source.trim().is_empty() {
+                let message = "Choose the data this step changes.".to_string();
+                push_error(issues, "data-invalid", message, Some(node.id.clone()));
+            }
+            for message in crate::data::problems(&change) {
+                push_error(issues, "data-invalid", message, Some(node.id.clone()));
+            }
+            names = crate::data::referenced(&change);
+        }
+        NodeKind::Wait => {
+            if !(1..=MAX_TIMEOUT_SECS).contains(&config.wait_secs.unwrap_or(0)) {
+                push_error(
+                    issues,
+                    "wait-time-invalid",
+                    "Choose how long to wait, from 1 second to 12 hours.".to_string(),
+                    Some(node.id.clone()),
+                );
+            }
+        }
+        _ => {
+            let text = config.message.as_deref().unwrap_or("");
+            if text.trim().is_empty() {
+                push_error(
+                    issues,
+                    "message-text-required",
+                    "Write the message to send.".to_string(),
+                    Some(node.id.clone()),
+                );
+            }
+            for template in [text, config.subject.as_deref().unwrap_or("")] {
+                names.extend(crate::prompt::referenced_variables(template));
+            }
+            names.sort();
+            names.dedup();
+        }
+    }
+    for name in names {
+        if let Err(problem) = check_variable_ref(wf, &name, node_ids) {
+            push_error(
+                issues,
+                "step-variable-unknown",
+                format!("This step uses an unknown variable: {problem}"),
                 Some(node.id.clone()),
             );
         }
@@ -4107,7 +4248,7 @@ mod parity_tests {
     /// stay out of `validate_workflow` and must really exist in the engine.
     #[test]
     fn exemptions_are_real_run_start_checks() {
-        let engine = include_str!("engine.rs");
+        let engine = concat!(include_str!("engine.rs"), include_str!("engine/steps.rs"));
         for exemption in fixture()["exemptions"].as_array().expect("exemptions") {
             let code = exemption["code"].as_str().expect("code");
             assert!(!VALIDATION_CODES.contains(&code), "{code} is validated");
@@ -4118,8 +4259,8 @@ mod parity_tests {
                 "{code} needs a reason"
             );
             assert!(
-                engine.contains(&format!("code: \"{code}\"")),
-                "{code} is not a run-start check in engine.rs"
+                engine.contains(&format!("\"{code}\"")),
+                "{code} is not a run-start check in the engine"
             );
         }
     }

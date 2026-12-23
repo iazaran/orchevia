@@ -3328,6 +3328,7 @@ done
             command: jira,
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         })
         .unwrap();
         let roles: HashMap<String, String> = crate::workflow::well_known_roles()

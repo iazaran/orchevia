@@ -15,6 +15,7 @@ pub mod browser_inputs;
 pub mod budget;
 pub mod conditions;
 pub mod connected;
+pub mod data;
 pub mod db;
 pub mod desktop;
 pub mod draft_context;
@@ -23,6 +24,7 @@ pub mod feedback;
 pub mod generation;
 pub mod git;
 pub mod github;
+pub mod keys;
 pub mod login_start;
 pub mod mcp;
 pub mod memory;
@@ -59,6 +61,8 @@ pub mod updates;
 pub mod usage;
 pub mod watch;
 mod watch_poll;
+pub mod web_request;
+pub mod web_text;
 pub mod work_signals;
 pub mod workflow;
 pub mod workflow_history;
@@ -78,6 +82,8 @@ pub mod workflow_document;
 mod cli_canary;
 #[cfg(test)]
 mod feedback_engine_tests;
+#[cfg(test)]
+mod plain_steps_tests;
 #[cfg(test)]
 mod questions_engine_tests;
 #[cfg(test)]

@@ -1,0 +1,771 @@
+//! The **Web request** step (v1.2.0): read from or send to an API.
+//!
+//! Values of a run go into an address, a JSON body or a form with the right
+//! escaping, so a title with a quote cannot break the request and a value
+//! cannot change where it goes. A key is only sent to its own hosts
+//! (`keys.rs`). `src/lib/web-request.ts` mirrors [`problems`], [`address`]
+//! and [`json_body`]; `src/test/web-request.json` pins both.
+
+use crate::prompt::{referenced_variables, render_prompt_strict};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// More than this is not kept: a step's result has a limit of its own.
+const MAX_ANSWER: usize = 5_000_000;
+const MAX_REDIRECTS: usize = 5;
+/// The longest pause a service may ask for before another try.
+const MAX_PAUSE: Duration = Duration::from_secs(120);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Method {
+    #[default]
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl Method {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
+        }
+    }
+
+    /// A second try cannot do the same thing twice.
+    fn repeatable(self) -> bool {
+        !matches!(self, Self::Post | Self::Patch)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Pair {
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum Body {
+    Json { text: String },
+    Form { fields: Vec<Pair> },
+    Text { text: String },
+}
+
+/// How the request signs in with a saved key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum Auth {
+    /// `Authorization: Bearer <key>`
+    Bearer { key: String },
+    /// A header of its own, such as `X-Api-Key`.
+    Header { key: String, name: String },
+    /// A part of the address, such as `?api_key=`.
+    Query { key: String, name: String },
+    /// A user name, with the key as the password.
+    Basic { key: String, user: String },
+}
+
+impl Auth {
+    pub fn key(&self) -> &str {
+        match self {
+            Self::Bearer { key }
+            | Self::Header { key, .. }
+            | Self::Query { key, .. }
+            | Self::Basic { key, .. } => key,
+        }
+    }
+}
+
+/// What a step keeps of the answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Keep {
+    /// What a person reads: a page without its code, a feed as a list, and
+    /// everything else as it is.
+    #[default]
+    Text,
+    /// The same, with the address of each link.
+    Links,
+    /// The newest entries of a site: its feed as a list.
+    Entries,
+    Raw,
+}
+
+impl Keep {
+    fn is_text(&self) -> bool {
+        *self == Self::Text
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WebRequest {
+    pub method: Method,
+    pub url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub query: Vec<Pair>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<Pair>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<Body>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<Auth>,
+    #[serde(skip_serializing_if = "Keep::is_text")]
+    pub keep: Keep,
+}
+
+/// Header names that are for keys. Mirrored in `web-request.ts`.
+const KEY_HEADERS: [&str; 6] = [
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "api-key",
+    "apikey",
+    "x-auth-token",
+];
+
+fn header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+/// What is wrong with the settings. `true` marks a warning.
+pub fn problems(request: &WebRequest) -> Vec<(bool, String)> {
+    let mut found = Vec::new();
+    let mut say = |text: &str| found.push((false, text.to_string()));
+    let url = request.url.trim();
+    let plain = url.to_ascii_lowercase();
+    if url.is_empty() {
+        say("Enter a web address.");
+    } else if !url.starts_with("{{") {
+        if !plain.starts_with("https://") && !plain.starts_with("http://") {
+            say("The address must start with https:// or http://.");
+        } else if plain
+            .split_once("://")
+            .is_none_or(|(_, rest)| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+        {
+            say("The address has no host. Write one such as https://api.example.com/items.");
+        }
+    }
+    if request.query.iter().any(|pair| pair.name.trim().is_empty()) {
+        say("Name each value that is added to the address.");
+    }
+    if request.headers.iter().any(|h| !header_name(h.name.trim())) {
+        say("A header name has letters, digits and dashes, such as Accept-Language.");
+    }
+    if let Some(Body::Form { fields }) = &request.body {
+        if fields.is_empty() || fields.iter().any(|field| field.name.trim().is_empty()) {
+            say("Name each field of the form.");
+        }
+    }
+    if request.method == Method::Get && request.body.is_some() {
+        say("A GET request sends no content. Choose POST, PUT or PATCH.");
+    }
+    if request.method != Method::Get && request.keep == Keep::Entries {
+        say("The newest entries of a site can only be read, not sent.");
+    }
+    if let Some(auth) = &request.auth {
+        if auth.key().trim().is_empty() {
+            say("Choose the saved key to sign in with.");
+        }
+        match auth {
+            Auth::Header { name, .. } if !header_name(name.trim()) => {
+                say("Name the header for the key, such as X-Api-Key.");
+            }
+            Auth::Query { name, .. } if name.trim().is_empty() => {
+                say("Name the part of the address for the key, such as api_key.");
+            }
+            Auth::Basic { user, .. } if user.trim().is_empty() => {
+                say("Enter the user name to sign in with.");
+            }
+            _ => {}
+        }
+    }
+    for header in &request.headers {
+        let name = header.name.trim().to_ascii_lowercase();
+        if KEY_HEADERS.contains(&name.as_str()) && !header.value.trim().is_empty() {
+            found.push((
+                true,
+                format!(
+                    "'{}' usually holds a key. Save it as a key and choose it under Sign in, so it is not stored in the workflow.",
+                    header.name.trim()
+                ),
+            ));
+        }
+    }
+    found
+}
+
+/// Every text of a request that takes `{{…}}` values.
+fn templates(request: &WebRequest) -> Vec<&str> {
+    let mut all = vec![request.url.as_str()];
+    all.extend(request.query.iter().map(|pair| pair.value.as_str()));
+    all.extend(request.headers.iter().map(|pair| pair.value.as_str()));
+    match &request.body {
+        Some(Body::Json { text } | Body::Text { text }) => all.push(text),
+        Some(Body::Form { fields }) => all.extend(fields.iter().map(|f| f.value.as_str())),
+        None => {}
+    }
+    if let Some(Auth::Basic { user, .. }) = &request.auth {
+        all.push(user);
+    }
+    all
+}
+
+pub fn referenced(request: &WebRequest) -> Vec<String> {
+    let mut names: Vec<String> = templates(request)
+        .into_iter()
+        .flat_map(referenced_variables)
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+// -- Putting values in -----------------------------------------------------------
+
+/// Everything but letters, digits and `-_.~`, like `encodeURIComponent`.
+fn percent(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn with(
+    vars: &HashMap<String, String>,
+    names: &[String],
+    change: impl Fn(&str) -> String,
+) -> HashMap<String, String> {
+    names
+        .iter()
+        .filter_map(|name| vars.get(name).map(|value| (name.clone(), change(value))))
+        .collect()
+}
+
+/// The address with its values. One inside is encoded, so a value never adds
+/// a folder, a host or an option. Only an address that starts with a value
+/// takes that one as it is: a link that a step before found.
+pub fn address(request: &WebRequest, vars: &HashMap<String, String>) -> Result<String, String> {
+    let url = request.url.trim();
+    let (first, rest) = match url.starts_with("{{").then(|| url.find("}}")).flatten() {
+        Some(end) => url.split_at(end + 2),
+        None => ("", url),
+    };
+    let start = render_prompt_strict(first, vars)?;
+    let names = referenced_variables(rest);
+    let mut out = start.trim().to_string();
+    // A missing value is reported by its name.
+    out.push_str(&render_prompt_strict(rest, &with(vars, &names, percent))?);
+    let plain = out.to_ascii_lowercase();
+    if !plain.starts_with("https://") && !plain.starts_with("http://") {
+        return Err("The address must start with https:// or http://.".into());
+    }
+    let mut parts = Vec::new();
+    for pair in &request.query {
+        let value = render_prompt_strict(&pair.value, vars)?;
+        parts.push(format!("{}={}", percent(pair.name.trim()), percent(&value)));
+    }
+    if parts.is_empty() {
+        return Ok(out);
+    }
+    let (page, anchor) = out.split_once('#').unwrap_or((&out, ""));
+    let join = match page.split_once('?') {
+        None => "?",
+        Some((_, "")) => "",
+        Some(_) => "&",
+    };
+    let anchor = if anchor.is_empty() {
+        String::new()
+    } else {
+        format!("#{anchor}")
+    };
+    Ok(format!("{page}{join}{}{anchor}", parts.join("&")))
+}
+
+/// A JSON body with its values. Between quotes a value is text and gets
+/// escaped. Outside of them JSON goes in as it is, and other text with quotes.
+pub fn json_body(template: &str, vars: &HashMap<String, String>) -> Result<String, String> {
+    let mut out = String::new();
+    let mut quoted = false;
+    let mut rest = template;
+    while let Some(c) = rest.chars().next() {
+        if rest.starts_with("\\{{") {
+            out.push_str("{{");
+            rest = rest.get(3..).unwrap_or("");
+            continue;
+        }
+        if let Some(end) = rest.starts_with("{{").then(|| rest.find("}}")).flatten() {
+            let (value, after) = rest.split_at(end + 2);
+            if !referenced_variables(value).is_empty() {
+                let value = render_prompt_strict(value, vars)?;
+                let as_text = serde_json::to_string(&value).unwrap_or_default();
+                if quoted {
+                    out.push_str(as_text.get(1..as_text.len() - 1).unwrap_or(""));
+                } else if serde_json::from_str::<serde::de::IgnoredAny>(&value).is_ok() {
+                    out.push_str(value.trim());
+                } else {
+                    out.push_str(&as_text);
+                }
+                rest = after;
+                continue;
+            }
+        }
+        let mut length = c.len_utf8();
+        if c == '\\' && quoted {
+            // The character after a backslash never ends a text.
+            length += rest.chars().nth(1).map_or(0, char::len_utf8);
+        } else if c == '"' {
+            quoted = !quoted;
+        }
+        let (piece, after) = rest.split_at(length);
+        out.push_str(piece);
+        rest = after;
+    }
+    serde_json::from_str::<serde::de::IgnoredAny>(&out)
+        .map_err(|error| format!("The content is not valid JSON: {error}."))?;
+    Ok(out)
+}
+
+// -- Sending ---------------------------------------------------------------------
+
+/// What came back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    pub status: u16,
+    pub content_type: String,
+    pub text: String,
+    /// The answer was longer than what is kept.
+    pub cut: bool,
+    /// What a person should know about the text.
+    pub note: Option<&'static str>,
+    /// Where it came from in the end. It can hold a key.
+    #[serde(skip)]
+    pub address: reqwest::Url,
+    pub tries: u32,
+}
+
+const NEEDS_BROWSER: &str = "This page has hardly any text of its own: it builds its content in a browser. An AI step with a browser can read such a page.";
+
+#[derive(Debug)]
+pub struct Failed {
+    pub message: String,
+    pub answer: Option<Box<Answer>>,
+    pub cancelled: bool,
+    again: bool,
+    pause: Option<Duration>,
+}
+
+impl From<String> for Failed {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            answer: None,
+            cancelled: false,
+            again: false,
+            pause: None,
+        }
+    }
+}
+
+struct Ready {
+    url: reqwest::Url,
+    headers: reqwest::header::HeaderMap,
+    body: Option<Vec<u8>>,
+    signed: bool,
+    secrets: Vec<String>,
+}
+
+fn is_this_computer(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || bare
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn prepare(request: &WebRequest, vars: &HashMap<String, String>) -> Result<Ready, String> {
+    use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+    if let Some((_, problem)) = problems(request).into_iter().find(|(warning, _)| !warning) {
+        return Err(problem);
+    }
+    let address = address(request, vars)?;
+    let mut url = reqwest::Url::parse(&address)
+        .map_err(|_| "The address is not valid. Check the values in it.".to_string())?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Leave the user name and password out of the address. Use Sign in.".into());
+    }
+    url.set_fragment(None);
+    let header = |text: &str| {
+        HeaderValue::from_str(text.trim())
+            .map_err(|_| "A header value must be one line of plain text.".to_string())
+    };
+    let named = |name: &str| {
+        HeaderName::from_bytes(name.trim().as_bytes())
+            .map_err(|_| format!("'{name}' is not a header name."))
+    };
+    let mut headers = HeaderMap::new();
+    for pair in &request.headers {
+        let value = render_prompt_strict(&pair.value, vars)?;
+        headers.insert(named(&pair.name)?, header(&value)?);
+    }
+    let body = match &request.body {
+        None => None,
+        Some(body) => {
+            let (kind, text) = match body {
+                Body::Json { text } => ("application/json", json_body(text, vars)?),
+                Body::Text { text } => (
+                    "text/plain; charset=utf-8",
+                    render_prompt_strict(text, vars)?,
+                ),
+                Body::Form { fields } => {
+                    let mut parts = Vec::new();
+                    for field in fields {
+                        let value = render_prompt_strict(&field.value, vars)?;
+                        parts.push(format!(
+                            "{}={}",
+                            percent(field.name.trim()),
+                            percent(&value)
+                        ));
+                    }
+                    ("application/x-www-form-urlencoded", parts.join("&"))
+                }
+            };
+            headers
+                .entry(CONTENT_TYPE)
+                .or_insert(HeaderValue::from_static(kind));
+            Some(text.into_bytes())
+        }
+    };
+    let mut secrets = Vec::new();
+    if let Some(auth) = &request.auth {
+        let name = auth.key().trim();
+        let key = crate::keys::read(name)?;
+        let host = url.host_str().unwrap_or_default().to_string();
+        if !crate::keys::may_go_to(&key.hosts, &host) {
+            return Err(format!(
+                "The key '{name}' may not go to {host}. Add this address to the key in Settings under Keys if you trust it."
+            ));
+        }
+        if url.scheme() != "https" && !is_this_computer(&url) {
+            return Err("A key is only sent to an address that starts with https://.".into());
+        }
+        let hidden = |mut value: HeaderValue| {
+            value.set_sensitive(true);
+            value
+        };
+        match auth {
+            Auth::Bearer { .. } => {
+                let value = header(&format!("Bearer {}", key.value))?;
+                headers.insert(AUTHORIZATION, hidden(value));
+            }
+            Auth::Header { name, .. } => {
+                headers.insert(named(name)?, hidden(header(&key.value)?));
+            }
+            Auth::Query { name, .. } => {
+                url.query_pairs_mut().append_pair(name.trim(), &key.value);
+                secrets.push(percent(&key.value));
+            }
+            Auth::Basic { user, .. } => {
+                let user = render_prompt_strict(user, vars)?;
+                let pair = base64(format!("{}:{}", user.trim(), key.value).as_bytes());
+                headers.insert(AUTHORIZATION, hidden(header(&format!("Basic {pair}"))?));
+                secrets.push(pair);
+            }
+        }
+        secrets.push(key.value);
+    }
+    Ok(Ready {
+        url,
+        headers,
+        body,
+        signed: request.auth.is_some(),
+        secrets,
+    })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let word = chunk
+            .iter()
+            .chain([&0, &0])
+            .take(3)
+            .fold(0u32, |word, byte| word << 8 | u32::from(*byte));
+        for place in 0..4 {
+            if place > chunk.len() {
+                out.push('=');
+            } else {
+                let index = (word >> (18 - 6 * place)) & 63;
+                out.push(LETTERS.get(index as usize).map_or('=', |b| *b as char));
+            }
+        }
+    }
+    out
+}
+
+/// Follows a redirect, but never to plain `http`, and never with a key to
+/// another host.
+fn redirects(url: &reqwest::Url, signed: bool) -> reqwest::redirect::Policy {
+    let (host, scheme) = (url.host_str().map(str::to_string), url.scheme().to_string());
+    reqwest::redirect::Policy::custom(move |attempt| {
+        let next = attempt.url();
+        let weaker = scheme == "https" && next.scheme() != "https";
+        let elsewhere = signed && next.host_str().map(str::to_string) != host;
+        if weaker || elsewhere {
+            attempt.error("The service sent the request on to another address.")
+        } else if attempt.previous().len() > MAX_REDIRECTS {
+            attempt.error("The service sent the request on too many times.")
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
+/// What went wrong, without the address: it can hold a key.
+fn explain(error: &reqwest::Error, host: &str) -> String {
+    if error.is_redirect() {
+        return format!(
+            "{host} sent the request on to another address. Enter that address in the step if you trust it."
+        );
+    }
+    if error.is_timeout() {
+        return format!("{host} did not answer in time.");
+    }
+    if error.is_connect() {
+        return format!("{host} cannot be reached. Check the address and the internet connection.");
+    }
+    format!("The connection to {host} broke off.")
+}
+
+async fn once(ready: &Ready, method: Method, timeout: Duration) -> Result<Answer, Failed> {
+    let host = ready.url.host_str().unwrap_or_default().to_string();
+    let client = reqwest::Client::builder()
+        .timeout(timeout)
+        .connect_timeout(Duration::from_secs(20).min(timeout))
+        .redirect(redirects(&ready.url, ready.signed))
+        .user_agent(concat!("Orchevia/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|_| "The request could not be prepared.".to_string())?;
+    let kind = match method {
+        Method::Get => reqwest::Method::GET,
+        Method::Post => reqwest::Method::POST,
+        Method::Put => reqwest::Method::PUT,
+        Method::Patch => reqwest::Method::PATCH,
+        Method::Delete => reqwest::Method::DELETE,
+    };
+    let mut call = client
+        .request(kind, ready.url.clone())
+        .headers(ready.headers.clone());
+    if let Some(body) = &ready.body {
+        call = call.body(body.clone());
+    }
+    let mut response = call.send().await.map_err(|error| Failed {
+        again: error.is_connect() || (method.repeatable() && !error.is_redirect()),
+        ..Failed::from(explain(&error, &host))
+    })?;
+    let status = response.status();
+    let header = |name| {
+        let value = response.headers().get(name);
+        value.and_then(|v| v.to_str().ok()).map(str::to_string)
+    };
+    let content_type = header(reqwest::header::CONTENT_TYPE).unwrap_or_default();
+    let pause = header(reqwest::header::RETRY_AFTER)
+        .and_then(|text| text.trim().parse().ok())
+        .map(Duration::from_secs);
+    let mut bytes = Vec::new();
+    let mut cut = false;
+    while let Some(chunk) = response.chunk().await.map_err(|error| Failed {
+        again: method.repeatable(),
+        ..Failed::from(explain(&error, &host))
+    })? {
+        let room = MAX_ANSWER - bytes.len();
+        bytes.extend_from_slice(chunk.get(..room.min(chunk.len())).unwrap_or(&chunk));
+        if chunk.len() > room {
+            cut = true;
+            break;
+        }
+    }
+    if bytes.contains(&0) {
+        return Err(Failed::from(format!(
+            "{host} answered with a file ({}), not with text.",
+            if content_type.is_empty() {
+                "unknown type"
+            } else {
+                &content_type
+            }
+        )));
+    }
+    let text = crate::web_text::decode(&bytes, &content_type);
+    let answer = Answer {
+        status: status.as_u16(),
+        content_type: crate::keys::hide(&content_type, &ready.secrets),
+        text: crate::keys::hide(&text, &ready.secrets),
+        cut,
+        note: None,
+        address: response.url().clone(),
+        tries: 1,
+    };
+    if status.is_success() {
+        return Ok(answer);
+    }
+    let reason = status.canonical_reason().unwrap_or("");
+    let short: String = answer.text.trim().chars().take(300).collect();
+    let mut message = format!("{host} answered {} {reason}", status.as_u16());
+    message = message.trim_end().to_string();
+    if matches!(status.as_u16(), 401 | 403) && !ready.signed {
+        message.push_str(". It may need a key: choose one under Sign in");
+    }
+    if short.is_empty() {
+        message.push('.');
+    } else {
+        message.push_str(&format!(": {short}"));
+    }
+    let busy = matches!(status.as_u16(), 429 | 503);
+    Err(Failed {
+        message,
+        answer: Some(Box::new(answer)),
+        cancelled: false,
+        again: busy || (method.repeatable() && matches!(status.as_u16(), 500 | 502 | 504)),
+        pause: pause.filter(|_| busy),
+    })
+}
+
+/// The answer as the step keeps it, or the feed to read instead of a page.
+fn shape(keep: Keep, mut answer: Answer) -> Result<Answer, Result<reqwest::Url, String>> {
+    if keep == Keep::Raw {
+        return Ok(answer);
+    }
+    if crate::web_text::is_feed(&answer.text) {
+        let entries = crate::web_text::feed(&answer.text);
+        answer.text = serde_json::to_string_pretty(&entries).unwrap_or_default();
+        answer.cut = false;
+        return Ok(answer);
+    }
+    let page = crate::web_text::is_page(&answer.content_type, &answer.text);
+    if keep == Keep::Entries {
+        let feed = page
+            .then(|| crate::web_text::feed_address(&answer.text, &answer.address))
+            .flatten();
+        return Err(feed.ok_or_else(|| {
+            "This site names no list of its newest entries. Enter the address of its feed (RSS), or read the page instead.".into()
+        }));
+    }
+    if page {
+        let links = (keep == Keep::Links).then_some(&answer.address);
+        let text = crate::web_text::page(&answer.text, links);
+        if text.trim().len() < 200 && answer.text.len() > 5_000 {
+            answer.note = Some(NEEDS_BROWSER);
+        }
+        answer.text = text;
+    }
+    Ok(answer)
+}
+
+/// Wait for `work`, unless the run is cancelled first.
+async fn unless_cancelled<T>(
+    flag: &Arc<AtomicBool>,
+    work: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    let mut work = std::pin::pin!(work);
+    loop {
+        if flag.load(Ordering::SeqCst) {
+            return None;
+        }
+        if let Ok(done) = tokio::time::timeout(Duration::from_millis(50), &mut work).await {
+            return Some(done);
+        }
+    }
+}
+
+/// Send a request, with up to `tries` tries when another one can help.
+pub async fn send(
+    request: &WebRequest,
+    vars: &HashMap<String, String>,
+    timeout: Duration,
+    tries: u32,
+    wait: impl Fn(u32) -> Duration,
+    flag: &Arc<AtomicBool>,
+) -> Result<Answer, Failed> {
+    let cancelled = || Failed {
+        cancelled: true,
+        ..Failed::from("Cancelled by user.".to_string())
+    };
+    // The credential store can wait for the person to unlock it.
+    let mut ready = {
+        let (request, vars) = (request.clone(), vars.clone());
+        let work = tokio::task::spawn_blocking(move || prepare(&request, &vars));
+        unless_cancelled(flag, work)
+            .await
+            .ok_or_else(cancelled)?
+            .map_err(|_| "The request could not be prepared.".to_string())??
+    };
+    let mut attempt = 1;
+    let mut feed_found = false;
+    loop {
+        let result = unless_cancelled(flag, once(&ready, request.method, timeout))
+            .await
+            .ok_or_else(cancelled)?;
+        let mut failed = match result {
+            Ok(answer) => match shape(request.keep, answer) {
+                Ok(answer) => {
+                    return Ok(Answer {
+                        tries: attempt,
+                        ..answer
+                    })
+                }
+                // The page itself was read, and a page that names itself as
+                // its feed would go around in circles.
+                Err(Ok(feed)) if !ready.signed && feed != ready.url && !feed_found => {
+                    feed_found = true;
+                    ready.url = feed;
+                    continue;
+                }
+                Err(Ok(_)) => {
+                    return Err(Failed::from(
+                        "The feed of this site cannot be read. Enter its address in the step."
+                            .to_string(),
+                    ))
+                }
+                Err(Err(problem)) => return Err(Failed::from(problem)),
+            },
+            Err(failed) => failed,
+        };
+        let pause = failed.pause.unwrap_or_default().max(wait(attempt));
+        if !failed.again || attempt >= tries || pause > MAX_PAUSE {
+            if let Some(answer) = &mut failed.answer {
+                answer.tries = attempt;
+            }
+            return Err(failed);
+        }
+        unless_cancelled(flag, tokio::time::sleep(pause))
+            .await
+            .ok_or_else(cancelled)?;
+        attempt += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,121 @@
+{
+  "about": "Shared by web_request.rs and web-request.ts: the address, the JSON body (null: refused) and the problems of a request ([warning, message]).",
+  "vars": {
+    "input.id": "a/b ?&#é",
+    "input.link": "https://example.com/x?y=1 ",
+    "node.a.output": "He said \"hi\"\nand left \\",
+    "node.list.output": "[1, {\"a\":2}]",
+    "input.word": "plain",
+    "input.count": "3"
+  },
+  "addresses": [
+    [
+      { "url": " https://api.example.com/items/{{input.id}}?full=1 " },
+      "https://api.example.com/items/a%2Fb%20%3F%26%23%C3%A9?full=1"
+    ],
+    [{ "url": "{{input.link}}" }, "https://example.com/x?y=1"],
+    [{ "url": "{{input.link}}&z={{input.word}}" }, "https://example.com/x?y=1&z=plain"],
+    [
+      {
+        "url": "https://example.com/a#part",
+        "query": [
+          { "name": "q", "value": "{{input.id}}" },
+          { "name": "n[]", "value": "(1)" }
+        ]
+      },
+      "https://example.com/a?q=a%2Fb%20%3F%26%23%C3%A9&n%5B%5D=%281%29#part"
+    ],
+    [
+      { "url": "https://example.com/a?b=c", "query": [{ "name": "q", "value": "1" }] },
+      "https://example.com/a?b=c&q=1"
+    ],
+    [
+      { "url": "https://example.com/a?", "query": [{ "name": "q", "value": "1" }] },
+      "https://example.com/a?q=1"
+    ]
+  ],
+  "bodies": [
+    [
+      "{\"text\": \"{{node.a.output}}!\"}",
+      "{\"text\": \"He said \\\"hi\\\"\\nand left \\\\!\"}"
+    ],
+    [
+      "{\"items\": {{node.list.output}}, \"n\": {{input.count}}, \"w\": {{input.word}}}",
+      "{\"items\": [1, {\"a\":2}], \"n\": 3, \"w\": \"plain\"}"
+    ],
+    [
+      "{\"a\": \"\\\"{{input.word}}\\\"\", \"b\": \"\\{{input.word}}\"}",
+      "{\"a\": \"\\\"plain\\\"\", \"b\": \"{{input.word}}\"}"
+    ],
+    ["{\"a\": }", null],
+    ["", null]
+  ],
+  "problems": [
+    [{ "url": "https://example.com" }, []],
+    [{ "url": "{{input.link}}" }, []],
+    [{ "url": " " }, [[false, "Enter a web address."]]],
+    [
+      { "url": "example.com" },
+      [[false, "The address must start with https:// or http://."]]
+    ],
+    [
+      { "url": "https:///x" },
+      [
+        [
+          false,
+          "The address has no host. Write one such as https://api.example.com/items."
+        ]
+      ]
+    ],
+    [
+      {
+        "url": "https://example.com",
+        "query": [{ "name": " " }],
+        "headers": [{ "name": "a b", "value": "x" }],
+        "body": { "type": "form", "fields": [] }
+      },
+      [
+        [false, "Name each value that is added to the address."],
+        [false, "A header name has letters, digits and dashes, such as Accept-Language."],
+        [false, "Name each field of the form."],
+        [false, "A GET request sends no content. Choose POST, PUT or PATCH."]
+      ]
+    ],
+    [
+      {
+        "url": "https://example.com",
+        "auth": { "type": "header", "key": "", "name": "" }
+      },
+      [
+        [false, "Choose the saved key to sign in with."],
+        [false, "Name the header for the key, such as X-Api-Key."]
+      ]
+    ],
+    [
+      {
+        "url": "https://example.com",
+        "auth": { "type": "query", "key": "k", "name": "" }
+      },
+      [[false, "Name the part of the address for the key, such as api_key."]]
+    ],
+    [
+      {
+        "url": "https://example.com",
+        "auth": { "type": "basic", "key": "k", "user": "" }
+      },
+      [[false, "Enter the user name to sign in with."]]
+    ],
+    [
+      {
+        "url": "https://example.com",
+        "headers": [{ "name": "Authorization", "value": "Bearer abc" }]
+      },
+      [
+        [
+          true,
+          "'Authorization' usually holds a key. Save it as a key and choose it under Sign in, so it is not stored in the workflow."
+        ]
+      ]
+    ]
+  ]
+}

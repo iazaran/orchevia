@@ -6,6 +6,7 @@
 mod alerts;
 mod commands;
 mod connection;
+mod keys;
 mod push;
 mod terminal;
 
@@ -240,6 +241,7 @@ fn open_app() {
             tauri::async_runtime::spawn_blocking(move || {
                 orchevia_core::worktree::release_unfinished(&worktree_db);
             });
+            keys::start();
             let state = AppState::new(Arc::clone(&db));
             // Manual controls and automation must address the same active runs.
             let starter: Arc<dyn orchevia_core::scheduler::RunStarter> =
@@ -509,6 +511,12 @@ fn open_app() {
             alerts::save_alert_channel,
             alerts::delete_alert_channel,
             alerts::test_alert_channel,
+            keys::list_keys,
+            keys::save_key,
+            keys::delete_key,
+            keys::try_web_request,
+            keys::seen_items,
+            keys::forget_items,
             commands::diagnostics_bundle,
             commands::role_map_default,
             commands::list_templates,

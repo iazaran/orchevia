@@ -37,6 +37,9 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::task::JoinSet;
 
+mod steps;
+pub(crate) use steps::{missing_setup, wait_text};
+
 #[derive(Debug, Error)]
 pub enum EngineError {
     #[error("database error: {0}")]
@@ -1379,6 +1382,7 @@ impl Engine {
                     edge_id: None,
                 });
             }
+            issues.extend(steps::setup_issues(&self.db, workflow));
             for node in workflow
                 .nodes
                 .iter()
@@ -3770,7 +3774,12 @@ fn execute_reused_task(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
                 duration_ms: 0,
                 structured_json: &metadata.to_string(),
             });
-            if recorded.is_ok() {
+            let carried = task.node.kind != NodeKind::Data
+                || task.execution.options.dry_run
+                || db
+                    .carry_items(&task.workflow_id, &task.node.id, &row.run_id, &task.run_id)
+                    .is_ok();
+            if recorded.is_ok() && carried {
                 TaskOutcome::Succeeded
             } else {
                 TaskOutcome::Failed
@@ -4105,6 +4114,10 @@ async fn execute_node_task(
         NodeKind::Ticket => execute_ticket_task(&db, &task, &node_id, &flag).await,
         NodeKind::Mcp => execute_mcp_task(&db, &task, &node_id, &flag).await,
         NodeKind::Workflow => execute_workflow_task(&db, &task, &flag).await,
+        NodeKind::Http => steps::web_request(&db, &task, &flag).await,
+        NodeKind::Data => steps::change_data(&db, &task).await,
+        NodeKind::Wait => steps::wait(&db, &task, &flag).await,
+        NodeKind::Message => steps::message(&db, &task, &flag).await,
         NodeKind::Command => {
             let invocation = build_vars(
                 &db,
@@ -14224,6 +14237,7 @@ done
                 command: script.to_string_lossy().into_owned(),
                 args: vec![],
                 enabled: true,
+                keys: Default::default(),
             },
         )
     }

@@ -300,6 +300,75 @@ pub struct Outgoing {
     pub run_id: Option<String>,
 }
 
+/// What a Send a message step sends (v1.2.0).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    /// The id of one service; absent for every service that is on.
+    pub to: Option<String>,
+    pub title: String,
+    pub body: String,
+    pub run_id: String,
+}
+
+/// Where a message for every service arrived, and where not, with the reason.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Delivered {
+    pub to: Vec<String>,
+    pub missed: Vec<String>,
+}
+
+/// An error says that nobody got the message.
+pub type Delivery =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Delivered, String>> + Send>>;
+type Messenger = Box<dyn Fn(Message) -> Delivery + Send + Sync>;
+static MESSENGER: std::sync::OnceLock<Messenger> = std::sync::OnceLock::new();
+
+/// The app delivers messages, as it does alerts. Only the first call counts.
+pub fn set_messenger(send: impl Fn(Message) -> Delivery + Send + Sync + 'static) {
+    let _ = MESSENGER.set(Box::new(send));
+}
+
+pub(crate) fn deliver(message: Message) -> Delivery {
+    match MESSENGER.get() {
+        Some(send) => send(message),
+        // A command in a terminal without the app's services.
+        None if message.to.is_none() => Box::pin(async { Ok(Delivered::default()) }),
+        None => Box::pin(async { Err("Messages can only be sent by the Orchevia app.".into()) }),
+    }
+}
+
+/// Where the app keeps the list of services (`src-tauri/src/alerts.rs`).
+pub const SERVICES_SETTING: &str = "alerts.channels";
+
+/// Whether a service with this id is set up. The list never holds an address.
+pub fn has_service(db: &crate::db::SqliteDb, id: &str) -> bool {
+    let list = db.get_setting(SERVICES_SETTING).ok().flatten();
+    list.and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(&text).ok())
+        .is_some_and(|all| all.iter().any(|service| service["id"] == id))
+}
+
+/// Put a message in the Inbox, and on the screen when system notifications
+/// are on.
+pub(crate) fn show(
+    db: &crate::db::SqliteDb,
+    kind: &str,
+    title: &str,
+    body: &str,
+    run_id: Option<&str>,
+) -> Result<(), String> {
+    db.push_notification(kind, title, body, run_id)
+        .map_err(|error| error.to_string())?;
+    show_on_screen(db, title, body);
+    Ok(())
+}
+
+fn show_on_screen(db: &crate::db::SqliteDb, title: &str, body: &str) {
+    let on = db.get_setting("notifications.os").ok().flatten();
+    if on.is_some_and(|v| v == "1") {
+        dispatch_os(title, body);
+    }
+}
+
 type Forwarder = Box<dyn Fn(Outgoing) + Send + Sync>;
 static FORWARDER: std::sync::OnceLock<Forwarder> = std::sync::OnceLock::new();
 
@@ -326,14 +395,7 @@ pub fn announce(
             run_id: run_id.map(str::to_string),
         });
     }
-    let os_enabled = db
-        .get_setting("notifications.os")
-        .ok()
-        .flatten()
-        .is_some_and(|v| v == "1");
-    if os_enabled {
-        dispatch_os(title, body);
-    }
+    show_on_screen(db, title, body);
 }
 
 /// Check prefs, persist to the Notification Center and announce the event.

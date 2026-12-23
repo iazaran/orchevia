@@ -150,6 +150,20 @@ pub(super) async fn dispatch(
         "git_branches" => encode(commands::git_branches(arg!("workingDir"))?),
         "git_current_branch" => encode(commands::git_current_branch(arg!("workingDir"))?),
         "github_state" => encode(commands::github_state()?),
+        "list_keys" => encode(crate::keys::list_keys(state)?),
+        "try_web_request" => {
+            encode(crate::keys::try_web_request(arg!("request"), arg!("vars")).await?)
+        }
+        "seen_items" => encode(crate::keys::seen_items(
+            state,
+            arg!("workflowId"),
+            arg!("nodeId"),
+        )?),
+        "forget_items" => encode(crate::keys::forget_items(
+            state,
+            arg!("workflowId"),
+            arg!("nodeId"),
+        )?),
         "list_mcp_servers" => encode(commands::list_mcp_servers(state)?),
         "save_mcp_server" => encode(commands::save_mcp_server(state, arg!("server"))?),
         "delete_mcp_server" => encode(commands::delete_mcp_server(state, arg!("id"))?),

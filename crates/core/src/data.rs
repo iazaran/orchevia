@@ -1,0 +1,1119 @@
+//! The **Change data** step (v1.2.0): take a list or a table from an earlier
+//! step and pick, filter, sort, count or rewrite it. No script and no AI.
+//!
+//! Everything here is plain data in, plain data out. The engine renders the
+//! run's variables and keeps what "only new items" has seen (`db.rs`).
+//! `src/lib/data-change.ts` is the TypeScript twin behind the live preview;
+//! `src/test/data-change.json` pins both.
+
+use serde::de::{MapAccess, SeqAccess, Visitor};
+use serde::ser::{SerializeMap, SerializeSeq};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+
+/// More changes than this belong in two steps.
+pub const MAX_CHANGES: usize = 20;
+const MAX_ITEMS: usize = 100_000;
+
+/// What a Change data step does.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DataChange {
+    /// Where the data comes from (a `{{…}}` template).
+    pub source: String,
+    #[serde(skip_serializing_if = "ReadAs::is_auto")]
+    pub read: ReadAs,
+    pub changes: Vec<DataOp>,
+    #[serde(skip_serializing_if = "WriteAs::is_auto")]
+    pub write: WriteAs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReadAs {
+    /// JSON when it looks like JSON, else one item for each line.
+    #[default]
+    Auto,
+    Json,
+    Csv,
+    Lines,
+}
+
+impl ReadAs {
+    fn is_auto(&self) -> bool {
+        *self == Self::Auto
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WriteAs {
+    /// Text and plain lines stay as they are; everything else becomes JSON.
+    #[default]
+    Auto,
+    Csv,
+    /// A Markdown table, for messages, reports and AI steps.
+    Table,
+    Lines,
+}
+
+impl WriteAs {
+    fn is_auto(&self) -> bool {
+        *self == Self::Auto
+    }
+}
+
+/// One change, applied to the result of the one before it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "op")]
+pub enum DataOp {
+    /// Go on with one part of the data: `items` or `data.results[0].name`.
+    Take {
+        path: String,
+    },
+    /// Keep the items that fit.
+    Keep {
+        #[serde(default)]
+        field: String,
+        test: DataTest,
+        /// A `{{…}}` template.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        value: String,
+    },
+    /// Keep only these fields, in this order, under new names if given.
+    Fields {
+        fields: Vec<FieldPick>,
+    },
+    Sort {
+        #[serde(default)]
+        field: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        descending: bool,
+    },
+    First {
+        count: u32,
+    },
+    /// The first of all items with the same value.
+    Unique {
+        #[serde(default)]
+        field: String,
+    },
+    /// Items that no earlier run of this step has let through.
+    New {
+        #[serde(default)]
+        field: String,
+    },
+    /// One number, or one for each value of `by`.
+    Total {
+        what: Total,
+        #[serde(default)]
+        field: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        by: String,
+    },
+    /// Write each item with a text such as `- {{item.title}}`, one per line.
+    Text {
+        template: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldPick {
+    pub from: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DataTest {
+    Is,
+    IsNot,
+    Contains,
+    NotContains,
+    Greater,
+    Less,
+    Empty,
+    NotEmpty,
+}
+
+impl DataTest {
+    /// Whether it compares with a value.
+    pub fn needs_value(self) -> bool {
+        !matches!(self, Self::Empty | Self::NotEmpty)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Total {
+    Count,
+    Sum,
+    Average,
+    Smallest,
+    Largest,
+}
+
+impl Total {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Count => "count",
+            Self::Sum => "sum",
+            Self::Average => "average",
+            Self::Smallest => "smallest",
+            Self::Largest => "largest",
+        }
+    }
+}
+
+// -- Values --------------------------------------------------------------------
+
+/// JSON that keeps the order of its fields: columns stay where they were.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Number(serde_json::Number),
+    Text(String),
+    List(Vec<Value>),
+    Record(Vec<(String, Value)>),
+}
+
+impl<'de> Deserialize<'de> for Value {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Read;
+        impl<'de> Visitor<'de> for Read {
+            type Value = Value;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("JSON")
+            }
+            fn visit_unit<E>(self) -> Result<Value, E> {
+                Ok(Value::Null)
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+                Ok(Value::Bool(v))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+                Ok(Value::Number(v.into()))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
+                Ok(Value::Number(v.into()))
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+                Ok(number(v))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+                Ok(Value::Text(v.to_string()))
+            }
+            fn visit_string<E>(self, v: String) -> Result<Value, E> {
+                Ok(Value::Text(v))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+                let mut list = Vec::new();
+                while let Some(item) = seq.next_element()? {
+                    list.push(item);
+                }
+                Ok(Value::List(list))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+                let mut fields: Vec<(String, Value)> = Vec::new();
+                let mut places: HashMap<String, usize> = HashMap::new();
+                while let Some((key, value)) = map.next_entry::<String, Value>()? {
+                    // Like every JSON reader: the last of two equal names wins.
+                    match places.get(&key).and_then(|at| fields.get_mut(*at)) {
+                        Some(field) => field.1 = value,
+                        None => {
+                            places.insert(key.clone(), fields.len());
+                            fields.push((key, value));
+                        }
+                    }
+                }
+                Ok(Value::Record(fields))
+            }
+        }
+        deserializer.deserialize_any(Read)
+    }
+}
+
+impl Serialize for Value {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Null => serializer.serialize_unit(),
+            Self::Bool(v) => serializer.serialize_bool(*v),
+            Self::Number(v) => v.serialize(serializer),
+            Self::Text(v) => serializer.serialize_str(v),
+            Self::List(items) => {
+                let mut list = serializer.serialize_seq(Some(items.len()))?;
+                for item in items {
+                    list.serialize_element(item)?;
+                }
+                list.end()
+            }
+            Self::Record(fields) => {
+                let mut map = serializer.serialize_map(Some(fields.len()))?;
+                for (key, value) in fields {
+                    map.serialize_entry(key, value)?;
+                }
+                map.end()
+            }
+        }
+    }
+}
+
+/// A whole number has no `.0`, as in the preview.
+fn number(value: f64) -> Value {
+    const SAFE: f64 = 9_007_199_254_740_992.0;
+    if value.fract() == 0.0 && value.abs() < SAFE {
+        return Value::Number((value as i64).into());
+    }
+    serde_json::Number::from_f64(value).map_or(Value::Null, Value::Number)
+}
+
+/// Sums of prices end in …0000001 without this.
+fn tidy(value: f64) -> f64 {
+    let scaled = value * 1e10;
+    if scaled.abs() < 9e15 {
+        scaled.round() / 1e10
+    } else {
+        value
+    }
+}
+
+impl Value {
+    /// As a person reads it: text without quotes, nothing for an empty value.
+    pub fn text(&self) -> String {
+        match self {
+            Self::Null => String::new(),
+            Self::Bool(v) => v.to_string(),
+            Self::Number(v) => v.to_string(),
+            Self::Text(v) => v.clone(),
+            _ => serde_json::to_string(self).unwrap_or_default(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        match self {
+            Self::Null => true,
+            Self::Text(v) => v.trim().is_empty(),
+            Self::List(v) => v.is_empty(),
+            Self::Record(v) => v.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// Numbers are often text: a CSV table and many services write them so.
+    fn as_number(&self) -> Option<f64> {
+        match self {
+            Self::Number(v) => v.as_f64(),
+            Self::Text(v) => text_number(v),
+            _ => None,
+        }
+    }
+
+    fn field(&self, name: &str) -> Option<&Value> {
+        match self {
+            Self::Record(fields) => fields.iter().find(|(key, _)| key == name).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+}
+
+/// Plain decimal numbers only, so an id such as `1e5` or `0x10` stays text.
+fn text_number(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let (whole, part) = digits.split_once('.').unwrap_or((digits, "0"));
+    let plain = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    (plain(whole) && plain(part))
+        .then(|| text.parse::<f64>().ok())
+        .flatten()
+}
+
+/// The parts of `data.items[0].name`.
+fn path_parts(path: &str) -> Result<Vec<String>, String> {
+    let bad = || {
+        format!(
+            "'{path}' is not a path. Write field names with dots, such as 'data.items[0].name'."
+        )
+    };
+    let mut parts = Vec::new();
+    for piece in path.trim().split('.') {
+        let mut rest = piece;
+        let name_end = rest.find('[').unwrap_or(rest.len());
+        let name = rest.get(..name_end).unwrap_or("").trim();
+        if name.is_empty() && name_end == rest.len() {
+            return Err(bad());
+        }
+        if !name.is_empty() {
+            parts.push(name.to_string());
+        }
+        rest = rest.get(name_end..).unwrap_or("");
+        while !rest.is_empty() {
+            let end = rest.find(']').ok_or_else(bad)?;
+            let index = rest.get(1..end).unwrap_or("");
+            if index.is_empty() || !index.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(bad());
+            }
+            parts.push(index.to_string());
+            rest = rest.get(end + 1..).unwrap_or("");
+            if !rest.is_empty() && !rest.starts_with('[') {
+                return Err(bad());
+            }
+        }
+    }
+    Ok(parts)
+}
+
+/// A field of an item. An empty path is the item itself, and a name that has
+/// dots of its own (a column `unit.price`) is found as it is.
+pub fn look_up<'a>(value: &'a Value, path: &str) -> Result<Option<&'a Value>, String> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Ok(Some(value));
+    }
+    if let Some(found) = value.field(path) {
+        return Ok(Some(found));
+    }
+    let mut at = value;
+    for part in path_parts(path)? {
+        let next = match at {
+            Value::List(items) => part.parse::<usize>().ok().and_then(|i| items.get(i)),
+            _ => at.field(&part),
+        };
+        match next {
+            Some(value) => at = value,
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(at))
+}
+
+/// Why a path cannot be used. An empty one is fine.
+pub fn path_problem(path: &str) -> Option<String> {
+    (!path.trim().is_empty())
+        .then(|| path_parts(path).err())
+        .flatten()
+}
+
+// -- Reading and writing ---------------------------------------------------------
+
+/// The text inside the first ``` fence. AI steps often write JSON that way.
+fn fenced(text: &str) -> Option<&str> {
+    let start = text.find("```")? + 3;
+    let body = text.get(start..)?;
+    let body = body.get(body.find('\n')? + 1..)?;
+    body.get(..body.find("```")?)
+}
+
+/// The data, and whether it was plain text with one item for each line.
+fn read(text: &str, how: ReadAs) -> Result<(Value, bool), String> {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    match how {
+        ReadAs::Csv => Ok((read_csv(text), false)),
+        ReadAs::Lines => Ok((read_lines(text), true)),
+        ReadAs::Json | ReadAs::Auto => {
+            if let Ok(value) = serde_json::from_str::<Value>(text) {
+                return Ok((value, false));
+            }
+            if let Some(value) = fenced(text).and_then(|t| serde_json::from_str(t.trim()).ok()) {
+                return Ok((value, false));
+            }
+            if how == ReadAs::Json || text.starts_with(['{', '[']) {
+                return Err(
+                    "The data is not complete JSON. It may have been cut off: ask the step before for fewer items."
+                        .into(),
+                );
+            }
+            Ok((read_lines(text), true))
+        }
+    }
+}
+
+fn read_lines(text: &str) -> Value {
+    Value::List(
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(|line| Value::Text(line.to_string()))
+            .collect(),
+    )
+}
+
+/// The first line names the columns. Commas, semicolons and tabs all work:
+/// spreadsheets in many countries write semicolons.
+fn read_csv(text: &str) -> Value {
+    let head = text.lines().next().unwrap_or("");
+    let count = |c: char| head.matches(c).count();
+    let mut split = ',';
+    for other in [';', '\t'] {
+        if count(other) > count(split) {
+            split = other;
+        }
+    }
+    let mut rows: Vec<Vec<String>> = vec![Vec::new()];
+    let mut cell = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    let end_cell = |rows: &mut Vec<Vec<String>>, cell: &mut String| {
+        if let Some(row) = rows.last_mut() {
+            row.push(std::mem::take(cell));
+        }
+    };
+    while let Some(c) = chars.next() {
+        if quoted {
+            match c {
+                '"' if chars.peek() == Some(&'"') => {
+                    chars.next();
+                    cell.push('"');
+                }
+                '"' => quoted = false,
+                _ => cell.push(c),
+            }
+        } else if c == '"' && cell.is_empty() {
+            quoted = true;
+        } else if c == split {
+            end_cell(&mut rows, &mut cell);
+        } else if c == '\n' {
+            end_cell(&mut rows, &mut cell);
+            rows.push(Vec::new());
+        } else if c != '\r' {
+            cell.push(c);
+        }
+    }
+    end_cell(&mut rows, &mut cell);
+    let mut rows = rows
+        .into_iter()
+        .filter(|row| row.iter().any(|cell| !cell.trim().is_empty()));
+    let names: Vec<String> = rows
+        .next()
+        .unwrap_or_default()
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| match name.trim() {
+            "" => format!("column{}", i + 1),
+            name => name.to_string(),
+        })
+        .collect();
+    Value::List(
+        rows.map(|row| {
+            let mut cells = row.into_iter();
+            let mut fields: Vec<(String, Value)> = Vec::new();
+            for name in &names {
+                let cell = Value::Text(cells.next().unwrap_or_default());
+                match fields.iter_mut().find(|(key, _)| key == name) {
+                    Some(field) => field.1 = cell,
+                    None => fields.push((name.clone(), cell)),
+                }
+            }
+            Value::Record(fields)
+        })
+        .collect(),
+    )
+}
+
+/// Column names in the order they first appear, and one row for each item.
+fn table(value: &Value) -> (Vec<String>, Vec<Vec<String>>) {
+    let one;
+    let items = match value {
+        Value::List(items) => items,
+        other => {
+            one = vec![other.clone()];
+            &one
+        }
+    };
+    let mut names: Vec<String> = Vec::new();
+    let mut known: HashSet<&str> = HashSet::new();
+    for item in items {
+        match item {
+            Value::Record(fields) => {
+                for (key, _) in fields {
+                    if known.insert(key) {
+                        names.push(key.clone());
+                    }
+                }
+            }
+            _ => {
+                if known.insert("value") {
+                    names.push("value".into());
+                }
+            }
+        }
+    }
+    let rows = items
+        .iter()
+        .map(|item| {
+            names
+                .iter()
+                .map(|name| match item {
+                    Value::Record(_) => item.field(name).map(Value::text).unwrap_or_default(),
+                    other if name == "value" => other.text(),
+                    _ => String::new(),
+                })
+                .collect()
+        })
+        .collect();
+    (names, rows)
+}
+
+fn write(value: &Value, how: WriteAs) -> String {
+    match how {
+        WriteAs::Auto => match value {
+            Value::List(_) | Value::Record(_) => {
+                serde_json::to_string_pretty(value).unwrap_or_default()
+            }
+            other => other.text(),
+        },
+        WriteAs::Lines => match value {
+            Value::List(items) => items
+                .iter()
+                .map(|item| item.text().replace(['\r', '\n'], " "))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            other => other.text(),
+        },
+        WriteAs::Csv => {
+            let (names, rows) = table(value);
+            let cell = |text: &String| {
+                if text.contains([',', '"', '\n', '\r']) {
+                    format!("\"{}\"", text.replace('"', "\"\""))
+                } else {
+                    text.clone()
+                }
+            };
+            std::iter::once(&names)
+                .chain(&rows)
+                .map(|row| row.iter().map(cell).collect::<Vec<_>>().join(","))
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        WriteAs::Table => {
+            let (names, rows) = table(value);
+            if names.is_empty() {
+                return String::new();
+            }
+            let line = |row: &Vec<String>| {
+                let cells: Vec<String> = row
+                    .iter()
+                    .map(|cell| {
+                        cell.replace("\r\n", " ")
+                            .replace(['\r', '\n'], " ")
+                            .replace('|', "\\|")
+                    })
+                    .collect();
+                format!("| {} |", cells.join(" | "))
+            };
+            let mut lines = vec![line(&names), format!("|{}", " --- |".repeat(names.len()))];
+            lines.extend(rows.iter().map(line));
+            lines.join("\n")
+        }
+    }
+}
+
+// -- Changing --------------------------------------------------------------------
+
+/// What came out of a step.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Changed {
+    pub text: String,
+    /// Items that came in and went out; absent for a single value.
+    pub items_in: Option<usize>,
+    pub items_out: Option<usize>,
+    /// What "only new items" let through, to remember for the next run.
+    pub fresh: Vec<String>,
+}
+
+/// Apply every change. `vars` are the run's variables and `seen` says whether
+/// an earlier run let an item through already.
+pub fn run(
+    change: &DataChange,
+    vars: &HashMap<String, String>,
+    seen: &dyn Fn(&str) -> bool,
+) -> Result<Changed, String> {
+    let source = crate::prompt::render_prompt_strict(&change.source, vars)?;
+    let (mut value, lines) = read(&source, change.read)?;
+    let count = |value: &Value| match value {
+        Value::List(items) => Some(items.len()),
+        _ => None,
+    };
+    if count(&value).is_some_and(|n| n > MAX_ITEMS) {
+        return Err(format!(
+            "A step can change up to {MAX_ITEMS} items at once."
+        ));
+    }
+    let mut items_in = count(&value);
+    let mut items_out = items_in;
+    let mut fresh = Vec::new();
+    for (index, op) in change.changes.iter().enumerate() {
+        value = apply(value, op, vars, seen, &mut fresh)
+            .map_err(|problem| format!("Change {}: {problem}", index + 1))?;
+        // The list often sits inside of what a service answers.
+        if items_in.is_none() {
+            items_in = count(&value);
+        }
+        // Items written as one text are still that many items.
+        if !matches!(op, DataOp::Text { .. }) {
+            items_out = count(&value);
+        }
+    }
+    // Plain lines stay plain lines, for people and for the next step.
+    let texts = matches!(&value, Value::List(items) if items.iter().all(|item| matches!(item, Value::Text(_))));
+    let how = match change.write {
+        WriteAs::Auto if lines && texts => WriteAs::Lines,
+        how => how,
+    };
+    Ok(Changed {
+        text: write(&value, how),
+        items_in,
+        items_out,
+        fresh,
+    })
+}
+
+fn list(value: Value) -> Result<Vec<Value>, String> {
+    let inside = match value {
+        Value::List(items) => return Ok(items),
+        // Nothing found is an empty list, not a mistake.
+        Value::Null => return Ok(Vec::new()),
+        Value::Record(fields) => fields
+            .iter()
+            .find(|(_, v)| matches!(v, Value::List(_)))
+            .map(|(key, _)| key.clone()),
+        _ => None,
+    };
+    Err(match inside {
+        Some(name) => format!(
+            "this needs a list, but the data is one record. Its list is in '{name}': add 'Take a part' with '{name}' before."
+        ),
+        None => "this needs a list, but the data is a single value.".into(),
+    })
+}
+
+fn apply(
+    value: Value,
+    op: &DataOp,
+    vars: &HashMap<String, String>,
+    seen: &dyn Fn(&str) -> bool,
+    fresh: &mut Vec<String>,
+) -> Result<Value, String> {
+    match op {
+        DataOp::Take { path } => match look_up(&value, path)? {
+            Some(part) => Ok(part.clone()),
+            None => Err(match &value {
+                Value::Record(fields) if !fields.is_empty() => {
+                    let names: Vec<_> = fields.iter().take(8).map(|(k, _)| k.as_str()).collect();
+                    format!("there is no '{path}'. The data has: {}.", names.join(", "))
+                }
+                _ => format!("there is no '{path}' in the data."),
+            }),
+        },
+        DataOp::Keep {
+            field,
+            test,
+            value: wanted,
+        } => {
+            let wanted = if test.needs_value() {
+                crate::prompt::render_prompt_strict(wanted, vars)?
+            } else {
+                String::new()
+            };
+            let mut kept = Vec::new();
+            for item in list(value)? {
+                let found = look_up(&item, field)?.unwrap_or(&Value::Null);
+                if passes(found, *test, &wanted) {
+                    kept.push(item);
+                }
+            }
+            Ok(Value::List(kept))
+        }
+        DataOp::Fields { fields } => {
+            let pick = |item: &Value| -> Result<Value, String> {
+                let mut picked: Vec<(String, Value)> = Vec::new();
+                for field in fields {
+                    let found = look_up(item, &field.from)?.cloned().unwrap_or(Value::Null);
+                    let name = match field.to.trim() {
+                        "" => field.from.trim(),
+                        name => name,
+                    };
+                    match picked.iter_mut().find(|(key, _)| key == name) {
+                        Some(field) => field.1 = found,
+                        None => picked.push((name.to_string(), found)),
+                    }
+                }
+                Ok(Value::Record(picked))
+            };
+            match value {
+                Value::Record(_) => pick(&value),
+                other => list(other)?
+                    .iter()
+                    .map(pick)
+                    .collect::<Result<_, _>>()
+                    .map(Value::List),
+            }
+        }
+        DataOp::Sort { field, descending } => {
+            let mut keyed = Vec::new();
+            for item in list(value)? {
+                let key = look_up(&item, field)?.cloned().unwrap_or(Value::Null);
+                keyed.push((key, item));
+            }
+            let numbers = keyed
+                .iter()
+                .all(|(key, _)| key.is_empty() || key.as_number().is_some());
+            keyed.sort_by(|(a, _), (b, _)| {
+                // Items without a value come last, in both directions.
+                match (a.is_empty(), b.is_empty()) {
+                    (true, true) => return Ordering::Equal,
+                    (true, false) => return Ordering::Greater,
+                    (false, true) => return Ordering::Less,
+                    _ => {}
+                }
+                let order = if numbers {
+                    a.as_number()
+                        .partial_cmp(&b.as_number())
+                        .unwrap_or(Ordering::Equal)
+                } else {
+                    a.text().to_lowercase().cmp(&b.text().to_lowercase())
+                };
+                if *descending {
+                    order.reverse()
+                } else {
+                    order
+                }
+            });
+            Ok(Value::List(
+                keyed.into_iter().map(|(_, item)| item).collect(),
+            ))
+        }
+        DataOp::First { count } => {
+            let mut items = list(value)?;
+            items.truncate(*count as usize);
+            Ok(Value::List(items))
+        }
+        DataOp::Unique { field } => {
+            let mut known = HashSet::new();
+            let mut kept = Vec::new();
+            for item in list(value)? {
+                if known.insert(key_of(&item, field)?) {
+                    kept.push(item);
+                }
+            }
+            Ok(Value::List(kept))
+        }
+        DataOp::New { field } => {
+            let mut known = HashSet::new();
+            let mut kept = Vec::new();
+            for item in list(value)? {
+                let key = key_of(&item, field)?;
+                if !seen(&key) && known.insert(key.clone()) {
+                    fresh.push(key);
+                    kept.push(item);
+                }
+            }
+            Ok(Value::List(kept))
+        }
+        DataOp::Total { what, field, by } => {
+            let items = list(value)?;
+            if by.trim().is_empty() {
+                return total(*what, field, &items);
+            }
+            let mut groups: Vec<(Value, Vec<Value>)> = Vec::new();
+            let mut places: HashMap<String, usize> = HashMap::new();
+            for item in items {
+                let group = look_up(&item, by)?.cloned().unwrap_or(Value::Null);
+                let at = *places.entry(group.text()).or_insert(groups.len());
+                match groups.get_mut(at) {
+                    Some((_, items)) => items.push(item),
+                    None => groups.push((group, vec![item])),
+                }
+            }
+            groups
+                .into_iter()
+                .map(|(group, items)| {
+                    Ok(Value::Record(vec![
+                        (by.trim().to_string(), group),
+                        (what.name().to_string(), total(*what, field, &items)?),
+                    ]))
+                })
+                .collect::<Result<_, _>>()
+                .map(Value::List)
+        }
+        DataOp::Text { template } => {
+            let names: Vec<String> = crate::prompt::referenced_variables(template)
+                .into_iter()
+                .filter(|name| is_item_reference(name))
+                .collect();
+            let write = |(index, item): (usize, &Value)| -> Result<String, String> {
+                let mut own = vars.clone();
+                for name in &names {
+                    if name == ITEM_NUMBER {
+                        own.insert(name.clone(), (index + 1).to_string());
+                        continue;
+                    }
+                    let path = name.strip_prefix("item").unwrap_or("");
+                    let found = look_up(item, path.strip_prefix('.').unwrap_or(path))?;
+                    own.insert(name.clone(), found.map(Value::text).unwrap_or_default());
+                }
+                crate::prompt::render_prompt_strict(template, &own)
+            };
+            match value {
+                Value::Record(_) => write((0, &value)).map(Value::Text),
+                other => Ok(Value::Text(
+                    list(other)?
+                        .iter()
+                        .enumerate()
+                        .map(write)
+                        .collect::<Result<Vec<_>, _>>()?
+                        .join("\n"),
+                )),
+            }
+        }
+    }
+}
+
+/// Counts the items: 1, 2, 3…
+const ITEM_NUMBER: &str = "itemIndex";
+
+/// `{{item}}` or `{{item.title}}` in the text of a change.
+pub fn is_item_reference(name: &str) -> bool {
+    name == "item" || name == ITEM_NUMBER || name.starts_with("item.")
+}
+
+/// What makes an item the same as another one.
+fn key_of(item: &Value, field: &str) -> Result<String, String> {
+    Ok(look_up(item, field)?.map(Value::text).unwrap_or_default())
+}
+
+fn passes(found: &Value, test: DataTest, wanted: &str) -> bool {
+    let has = |value: &Value| match value {
+        Value::List(items) => items.iter().any(|item| item.text() == wanted),
+        other => other.text().contains(wanted),
+    };
+    let order = || match (found.as_number(), text_number(wanted)) {
+        (Some(a), Some(b)) => a.partial_cmp(&b),
+        // Dates such as 2026-12-24 compare as text. A number and a word do not.
+        (None, None) if !found.is_empty() => Some(found.text().as_str().cmp(wanted)),
+        _ => None,
+    };
+    let same = || match (found.as_number(), text_number(wanted)) {
+        (Some(a), Some(b)) => a == b,
+        _ => found.text() == wanted,
+    };
+    match test {
+        DataTest::Is => same(),
+        DataTest::IsNot => !same(),
+        DataTest::Contains => has(found),
+        DataTest::NotContains => !has(found),
+        DataTest::Greater => order() == Some(Ordering::Greater),
+        DataTest::Less => order() == Some(Ordering::Less),
+        DataTest::Empty => found.is_empty(),
+        DataTest::NotEmpty => !found.is_empty(),
+    }
+}
+
+fn total(what: Total, field: &str, items: &[Value]) -> Result<Value, String> {
+    if what == Total::Count {
+        return Ok(Value::Number(items.len().into()));
+    }
+    let mut numbers = Vec::new();
+    for item in items {
+        let found = look_up(item, field)?.unwrap_or(&Value::Null);
+        if found.is_empty() {
+            continue;
+        }
+        numbers.push(found.as_number().ok_or_else(|| {
+            let shown: String = found.text().chars().take(40).collect();
+            format!("'{shown}' is not a number.")
+        })?);
+    }
+    if numbers.is_empty() {
+        return Ok(if what == Total::Sum {
+            number(0.0)
+        } else {
+            Value::Null
+        });
+    }
+    let sum: f64 = numbers.iter().sum();
+    Ok(number(tidy(match what {
+        Total::Average => sum / numbers.len() as f64,
+        Total::Smallest => numbers.iter().copied().fold(f64::INFINITY, f64::min),
+        Total::Largest => numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        Total::Sum | Total::Count => sum,
+    })))
+}
+
+/// What is wrong with the settings, for validation. Mirrored by
+/// `dataChangeProblems` in `data-change.ts`; the messages are the same.
+pub fn problems(change: &DataChange) -> Vec<String> {
+    let mut found = Vec::new();
+    if change.changes.is_empty() && change.write == WriteAs::Auto {
+        found.push("Add at least one change, or choose how to write the result.".to_string());
+    }
+    if change.changes.len() > MAX_CHANGES {
+        found.push(format!("Use at most {MAX_CHANGES} changes in one step."));
+    }
+    for (index, op) in change.changes.iter().enumerate() {
+        let mut say = |text: String| found.push(format!("Change {}: {text}", index + 1));
+        let paths: Vec<&str> = match op {
+            DataOp::Take { path } => {
+                if path.trim().is_empty() {
+                    say("write which part to take, such as 'items'.".into());
+                }
+                vec![path]
+            }
+            DataOp::Keep { field, test, value } => {
+                if test.needs_value() && value.is_empty() {
+                    say("enter the value to compare with.".into());
+                }
+                vec![field]
+            }
+            DataOp::Fields { fields } => {
+                if fields.is_empty() || fields.iter().any(|f| f.from.trim().is_empty()) {
+                    say("name each field to keep.".into());
+                }
+                fields.iter().map(|f| f.from.as_str()).collect()
+            }
+            DataOp::First { count } => {
+                if *count == 0 {
+                    say("keep at least one item.".into());
+                }
+                vec![]
+            }
+            DataOp::Sort { field, .. } | DataOp::Unique { field } | DataOp::New { field } => {
+                vec![field]
+            }
+            DataOp::Total { what, field, by } => {
+                if *what == Total::Count {
+                    vec![by]
+                } else {
+                    vec![field, by]
+                }
+            }
+            DataOp::Text { template } => {
+                if template.trim().is_empty() {
+                    say("write the text for each item.".into());
+                }
+                vec![]
+            }
+        };
+        for problem in paths.into_iter().filter_map(path_problem) {
+            say(problem);
+        }
+    }
+    let new = |op: &&DataOp| matches!(op, DataOp::New { .. });
+    if change.changes.iter().filter(new).count() > 1 {
+        found.push("Use 'Only new items' once in a step.".into());
+    }
+    found
+}
+
+/// Every template of a step that reads run variables, without `{{item…}}`.
+pub fn referenced(change: &DataChange) -> Vec<String> {
+    let mut names = crate::prompt::referenced_variables(&change.source);
+    for op in &change.changes {
+        match op {
+            DataOp::Keep { value, test, .. } if test.needs_value() => {
+                names.extend(crate::prompt::referenced_variables(value));
+            }
+            DataOp::Text { template } => names.extend(
+                crate::prompt::referenced_variables(template)
+                    .into_iter()
+                    .filter(|name| !is_item_reference(name)),
+            ),
+            _ => {}
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PARITY: &str = include_str!("../../../src/test/data-change.json");
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        input: String,
+        change: serde_json::Value,
+        #[serde(default)]
+        seen: Vec<String>,
+        output: Option<String>,
+        error: Option<String>,
+        #[serde(default)]
+        fresh: Option<Vec<String>>,
+        #[serde(default)]
+        items: Option<(Option<usize>, Option<usize>)>,
+    }
+
+    #[test]
+    fn data_changes_match_the_shared_fixture() {
+        #[derive(Deserialize)]
+        struct Fixture {
+            cases: Vec<Case>,
+            problems: Vec<(serde_json::Value, Vec<String>)>,
+        }
+        let fixture: Fixture = serde_json::from_str(PARITY).unwrap();
+        for case in fixture.cases {
+            let mut value = case.change;
+            value["source"] = "{{node.a.output}}".into();
+            let change: DataChange = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(problems(&change), Vec::<String>::new(), "{}", case.name);
+            let vars = HashMap::from([
+                ("node.a.output".to_string(), case.input),
+                ("input.limit".to_string(), "10".to_string()),
+            ]);
+            let got = run(&change, &vars, &|key| case.seen.iter().any(|s| s == key));
+            match (got, case.output, case.error) {
+                (Ok(got), Some(output), None) => {
+                    assert_eq!(got.text, output, "{}", case.name);
+                    if let Some(fresh) = case.fresh {
+                        assert_eq!(got.fresh, fresh, "{}", case.name);
+                    }
+                    if let Some(items) = case.items {
+                        assert_eq!((got.items_in, got.items_out), items, "{}", case.name);
+                    }
+                }
+                (Err(error), None, Some(expected)) => {
+                    assert_eq!(error, expected, "{}", case.name);
+                }
+                (got, ..) => panic!("{}: {got:?}", case.name),
+            }
+        }
+        for (value, expected) in fixture.problems {
+            let change: DataChange = serde_json::from_value(value).unwrap();
+            assert_eq!(problems(&change), expected);
+        }
+    }
+
+    #[test]
+    fn a_missing_variable_is_an_error_and_never_an_empty_list() {
+        let change = DataChange {
+            source: "{{node.gone.output}}".into(),
+            ..Default::default()
+        };
+        assert!(run(&change, &HashMap::new(), &|_| false)
+            .unwrap_err()
+            .contains("node.gone.output"));
+    }
+
+    #[test]
+    fn references_leave_the_items_own_fields_out() {
+        let change: DataChange = serde_json::from_value(serde_json::json!({
+            "source": "{{node.a.output}}",
+            "changes": [
+                {"op": "keep", "field": "price", "test": "less", "value": "{{input.max}}"},
+                {"op": "text", "template": "{{item.title}} for {{input.who}} {{item}}"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(
+            referenced(&change),
+            ["input.max", "input.who", "node.a.output"]
+        );
+    }
+}

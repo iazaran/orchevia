@@ -922,6 +922,7 @@ pub fn mcp_preview(
             command,
             args,
             enabled: true,
+            keys: Default::default(),
         },
     ))
 }
@@ -2565,6 +2566,9 @@ pub async fn generate_workflow(
                 max_chars / 2,
             ));
             context.push_str(&draft_context::describe_programs(cli_available));
+            context.push_str(&draft_context::describe_keys(
+                &orchevia_core::keys::list(&state.db).unwrap_or_default(),
+            ));
         }
         orchevia_core::generation::build_generator_prompt(
             goal.trim(),
@@ -2580,6 +2584,10 @@ pub async fn generate_workflow(
                 "ticket",
                 "mcp",
                 "workflow",
+                "http",
+                "data",
+                "wait",
+                "message",
                 "end",
             ],
             repo.as_ref(),

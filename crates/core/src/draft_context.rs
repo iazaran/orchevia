@@ -471,6 +471,20 @@ pub fn describe_programs(found: impl Fn(&str) -> bool) -> String {
     out
 }
 
+/// The saved keys a web request may name: never their values.
+pub fn describe_keys(keys: &[crate::keys::KeyInfo]) -> String {
+    let named: Vec<String> = keys
+        .iter()
+        .filter(|key| !key.hosts.is_empty())
+        .take(40)
+        .map(|key| format!("{} (for {})", key.name, key.hosts.join(", ")))
+        .collect();
+    if named.is_empty() {
+        return "\n- Saved keys for web requests: none".into();
+    }
+    format!("\n- Saved keys for web requests: {}", named.join("; "))
+}
+
 /// The host of a Git remote. The rest of the address can hold an account or a
 /// token, so it is never passed on.
 fn remote_host(url: &str) -> Option<String> {
@@ -593,6 +607,22 @@ mod tests {
     use super::*;
     use crate::workflow::{sample_workflow, WorkflowInput};
     use serde_json::json;
+
+    #[test]
+    fn keys_are_described_by_name_and_address_only() {
+        let key = |name: &str, hosts: &[&str]| crate::keys::KeyInfo {
+            name: name.into(),
+            hosts: hosts.iter().map(|h| h.to_string()).collect(),
+            ending: "wxyz".into(),
+            updated_at: chrono::Utc::now(),
+        };
+        let text = describe_keys(&[key("Shop", &["api.shop.example"]), key("OnlyApps", &[])]);
+        assert_eq!(
+            text,
+            "\n- Saved keys for web requests: Shop (for api.shop.example)"
+        );
+        assert!(describe_keys(&[]).ends_with("none"));
+    }
 
     fn server(id: &str, name: &str, args: &[&str]) -> McpServerConfig {
         serde_json::from_value(json!({

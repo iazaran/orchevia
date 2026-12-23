@@ -323,6 +323,8 @@ pub fn effectful(kind: NodeKind) -> bool {
             | NodeKind::Ticket
             | NodeKind::Mcp
             | NodeKind::Workflow
+            | NodeKind::Http
+            | NodeKind::Message
     )
 }
 
