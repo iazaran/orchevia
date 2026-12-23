@@ -4,23 +4,31 @@
 # alone: without a signature over the whole bundle, Gatekeeper reports a
 # downloaded app as "damaged" and offers no way to open it (v0.1.20).
 #
-#   scripts/verify-macos-app.sh <bundle-dir> [--launch]
+#   scripts/verify-macos-app.sh <bundle-dir> [--launch | --use [screenshots-dir]]
 #
 # <bundle-dir> is Tauri's target/[<triple>/]release/bundle. The .app and the
 # copy inside the DMG must carry the same signature over the whole bundle.
 # --launch also starts the DMG's copy with an empty home folder and requires it
 # to open its database there, under Rosetta for an Intel build on Apple Silicon,
-# unless this Mac cannot run that architecture. Run it on a CI runner: an
-# Orchevia already running here would take the launch instead.
+# unless this Mac cannot run that architecture. --use launches it too, and then
+# clicks through it like a person (scripts/app-walk), again with an empty home
+# folder. Run it on a CI runner: an Orchevia already running here would take the
+# launch instead, and the terminal needs access to Accessibility.
 set -euo pipefail
 
-usage='usage: verify-macos-app.sh <bundle-dir> [--launch]'
+usage='usage: verify-macos-app.sh <bundle-dir> [--launch | --use [screenshots-dir]]'
 bundle=${1:-}
-launch=${2:-}
-if [ -z "$bundle" ] || [ $# -gt 2 ] || { [ -n "$launch" ] && [ "$launch" != --launch ]; }; then
+mode=${2:-}
+shots=${3:-}
+case "$mode:$#" in
+  :1 | --launch:2 | --use:[23]) ;;
+  *) bundle= ;;
+esac
+if [ -z "$bundle" ]; then
   echo "$usage" >&2
   exit 2
 fi
+walk=$(cd "$(dirname "$0")" && pwd)/app-walk
 settle=${VERIFY_SETTLE_SECONDS:-5}
 startup=${VERIFY_STARTUP_SECONDS:-60}
 app=$(find "$bundle/macos" -maxdepth 1 -type d -name '*.app' -print -quit 2>/dev/null || true)
@@ -131,7 +139,7 @@ if [ "${MACOS_NOTARIZE:-false}" = true ]; then
   echo "Developer ID and notarization verified for the app and DMG."
 fi
 
-[ "$launch" = --launch ] || exit 0
+[ -n "$mode" ] || exit 0
 executable=$(plist "$shipped" CFBundleExecutable)
 archs=$(lipo -archs "$shipped/Contents/MacOS/$executable")
 if [ "$archs" != "$(uname -m)" ] &&
@@ -162,3 +170,9 @@ fi
 stop
 pid=
 echo "Launched from the DMG and opened its database."
+
+[ "$mode" = --use ] || exit 0
+swiftc -swift-version 5 -o "$work/mac" "$walk/mac.swift"
+mkdir "$work/new-home"
+HOME="$work/new-home" APP_WALK_MAC="$work/mac" \
+  node "$walk/walk.mjs" "$copy/Contents/MacOS/$executable" ${shots:+"$shots"}
