@@ -8,6 +8,7 @@ pub mod abilities;
 mod agent_output;
 pub mod agent_speed;
 pub mod agents;
+pub mod app_registry;
 pub mod awake;
 pub mod backup;
 pub mod browser_activity;

@@ -246,7 +246,7 @@ Build, Continue, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Apps (MCP) → + New MCP server** and pick one of 93 setups, such as Google
+Open **Settings → Apps (MCP) → + New MCP server** and pick one of 123 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow

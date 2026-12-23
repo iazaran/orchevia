@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getBackend } from '../lib/backend';
+import { newRequest } from '../lib/services';
 import type { Workflow, WorkflowNode } from '../lib/workflow';
 import { WebStepEditor } from './PlainStepEditors';
 
@@ -35,6 +36,24 @@ function Harness({ node: first = START }: { node?: WorkflowNode }): React.JSX.El
   );
 }
 
+/** An editor whose step can go back to how it was. */
+function Undo({ node }: { node: WorkflowNode }): React.JSX.Element {
+  const [now, setNow] = useState(node);
+  const workflow = { id: 'wf', name: 'Test', nodes: [now], edges: [] };
+  return (
+    <>
+      <button type="button" onClick={() => setNow(node)}>
+        Undo
+      </button>
+      <WebStepEditor
+        workflow={workflow as unknown as Workflow}
+        node={now}
+        onChange={(config) => setNow({ ...now, config })}
+      />
+    </>
+  );
+}
+
 const pick = async (service: string, action: string): Promise<void> => {
   fireEvent.click(screen.getByRole('button', { name: 'Find a service by name' }));
   fireEvent.change(await screen.findByLabelText('Which service?'), {
@@ -51,43 +70,91 @@ describe('a service by name', () => {
   it('turns into a form, and the form into a request', async () => {
     render(<Harness />);
     await pick('Weather', 'Get the weather forecast');
-    const place = await screen.findByLabelText('Place');
-    expect(kept.node.config.http?.from?.missing).toEqual(['Place']);
+    expect(await screen.findByLabelText('Latitude')).toBeTruthy();
+    expect(kept.node.config.http?.from?.missing).toEqual(['Latitude', 'Longitude']);
     expect(screen.queryByLabelText('Web address')).toBeNull();
-    fireEvent.change(place, { target: { value: 'New York' } });
-    expect(kept.node.config.http?.url).toBe(
-      'https://weather.example.com/v1/forecast/New%20York',
-    );
+    // Nobody knows these numbers, so a name is enough.
+    fireEvent.change(screen.getByLabelText('Which place?'), {
+      target: { value: 'Berlin' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Look it up' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Berlin, Germany' }));
+    expect(kept.node.config.http?.query?.slice(0, 2)).toEqual([
+      { name: 'latitude', value: '52.52' },
+      { name: 'longitude', value: '13.41' },
+    ]);
     expect(kept.node.config.http?.from?.missing).toBeUndefined();
-    fireEvent.change(screen.getByLabelText('Insert a result or input into Place…'), {
+    fireEvent.change(screen.getByLabelText('Insert a result or input into Latitude…'), {
       target: { value: '{{input.town}}' },
     });
-    expect(kept.node.config.http?.url).toContain('New%20York{{input.town}}');
+    // Neither a number nor a result: it stays in the field, and the step waits.
+    expect(kept.node.config.http?.from?.unfinished).toEqual({
+      'query\nlatitude': '52.52{{input.town}}',
+    });
+    expect(kept.node.config.http?.from?.missing).toEqual(['Latitude']);
   });
 
+  const post = async (): Promise<WorkflowNode> => {
+    const form = await getBackend().serviceAction(
+      'orchevia:wordpress',
+      'POST /posts',
+      true,
+    );
+    if (form === null) throw new Error('no form');
+    return { ...START, config: { http: newRequest(form, { url: '' }) } };
+  };
+
   it('opens again with what was saved, and shows the technical request', async () => {
-    const form = await getBackend().serviceAction('orchevia:website', 'post /posts');
-    const { newRequest } = await import('../lib/services');
-    const http = newRequest(form, { url: '' });
-    render(<Harness node={{ ...START, config: { http } }} />);
+    render(<Harness node={await post()} />);
     expect((await screen.findByLabelText<HTMLSelectElement>('Status')).value).toBe(
       'draft',
     );
-    expect(screen.getByText(/You find the key in the settings/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Site'), {
       target: { value: 'www.example.com' },
     });
     // The field keeps what is typed; the request gets the whole address.
     expect(screen.getByLabelText<HTMLInputElement>('Site').value).toBe('www.example.com');
-    expect(kept.node.config.http?.url).toBe('https://www.example.com/api/posts');
+    expect(kept.node.config.http?.url).toBe(
+      'https://www.example.com/wp-json/wp/v2/posts',
+    );
+    expect(screen.getByText(/Your key goes to/).textContent).toContain('www.example.com');
     fireEvent.click(screen.getByRole('button', { name: 'Try without a key' }));
-    expect(kept.node.config.http?.auth).toBeUndefined();
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Hello' } });
     expect(kept.node.config.http?.auth).toBeUndefined();
+
+    // Looking at the request changes nothing; editing it ends the form.
     fireEvent.click(screen.getByRole('button', { name: 'Show the technical request' }));
-    await waitFor(() => expect(screen.getByLabelText('Web address')).toBeTruthy());
+    expect(screen.getByLabelText('Web address')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the form' }));
+    expect((await screen.findByLabelText<HTMLInputElement>('Title')).value).toBe('Hello');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the technical request' }));
+    fireEvent.change(screen.getByLabelText('Web address'), {
+      target: { value: 'https://www.example.com/other' },
+    });
     expect(kept.node.config.http?.from).toBeUndefined();
     expect(kept.node.config.http?.method).toBe('post');
+  });
+
+  it('shows the saved request again after an undo', async () => {
+    const node = await post();
+    const view = render(<Undo node={node} />);
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Typed' },
+    });
+    fireEvent.click(view.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('');
+  });
+
+  it('does not read an unknown description by itself', async () => {
+    const node = await post();
+    const http = node.config.http;
+    if (http?.from === undefined) throw new Error('no form');
+    const from = { ...http.from, source: 'https://unknown.example/openapi.json' };
+    render(<Harness node={{ ...node, config: { http: { ...http, from } } }} />);
+    expect((await screen.findByText(/described at/)).textContent).toContain(
+      'unknown.example',
+    );
+    expect(screen.getByRole('button', { name: 'Read it now' })).toBeTruthy();
   });
 
   it('says when nothing has this name', async () => {

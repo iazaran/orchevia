@@ -97,6 +97,281 @@ export interface LegacyMcpSetup {
   note?: string;
 }
 
+/**
+ * Servers that the companies run themselves, with a sign-in in the browser:
+ * id, name, category, what it does, address, website. Found in the official
+ * registry under the companies' own domains on 2026-12-24. Each address
+ * answered then, and all but trivago's accept the sign-in of `mcp-remote`.
+ * Their tools show only after signing in, so none are named here.
+ */
+const HOSTED: [string, string, McpCategory, string, string, string][] = [
+  [
+    'basecamp',
+    'Basecamp',
+    'Work & docs',
+    'Projects, to-dos, cards, messages, documents and schedules.',
+    'https://mcp.basecamp.com/mcp',
+    'https://basecamp.com',
+  ],
+  [
+    'evernote',
+    'Evernote',
+    'Work & docs',
+    'Search and edit your notes, attachments and tasks.',
+    'https://mcp.evernote.com/mcp',
+    'https://evernote.com',
+  ],
+  [
+    'fathom',
+    'Fathom',
+    'Work & docs',
+    'What was said and decided in your recorded meetings.',
+    'https://api.fathom.ai/mcp',
+    'https://fathom.ai',
+  ],
+  [
+    'wave-notes',
+    'Wave',
+    'Work & docs',
+    'Search and quote recordings of calls, meetings and talks.',
+    'https://mcp.wave.co',
+    'https://wave.co',
+  ],
+  [
+    'jotform',
+    'Jotform',
+    'Work & docs',
+    'Create forms and read their answers.',
+    'https://mcp.jotform.com/',
+    'https://www.jotform.com',
+  ],
+  [
+    'typeform',
+    'Typeform',
+    'Work & docs',
+    'Build and edit forms, and read and compare their answers.',
+    'https://api.typeform.com/mcp',
+    'https://www.typeform.com',
+  ],
+  [
+    'pandadoc',
+    'PandaDoc',
+    'Work & docs',
+    'Create, send and follow up documents that need a signature.',
+    'https://mcp.pandadoc.com/v1/mcp',
+    'https://www.pandadoc.com',
+  ],
+  [
+    'egnyte',
+    'Egnyte',
+    'Work & docs',
+    'Find, read and manage the files of your company.',
+    'https://mcp-server.egnyte.com/mcp',
+    'https://www.egnyte.com',
+  ],
+  [
+    'ifttt',
+    'IFTTT',
+    'Work & docs',
+    'Run actions and queries of more than 1,000 services and devices.',
+    'https://ifttt.com/mcp',
+    'https://ifttt.com',
+  ],
+  [
+    'make',
+    'Make',
+    'Work & docs',
+    'Build, run and check your Make scenarios.',
+    'https://mcp.make.com/v2',
+    'https://www.make.com',
+  ],
+  [
+    'beehiiv',
+    'beehiiv',
+    'Business & sales',
+    'Newsletters: posts, readers and how they did.',
+    'https://mcp.beehiiv.com/mcp',
+    'https://www.beehiiv.com',
+  ],
+  [
+    'buffer',
+    'Buffer',
+    'Business & sales',
+    'Plan and schedule social media posts, and see how they did.',
+    'https://mcp.buffer.com/mcp',
+    'https://buffer.com',
+  ],
+  [
+    'ahrefs',
+    'Ahrefs',
+    'Business & sales',
+    'Search rankings, links and keywords of websites.',
+    'https://api.ahrefs.com/mcp/mcp',
+    'https://ahrefs.com',
+  ],
+  [
+    'close-crm',
+    'Close',
+    'Business & sales',
+    'Leads, calls, emails and the sales pipeline.',
+    'https://mcp.close.com/mcp',
+    'https://close.com',
+  ],
+  [
+    'lusha',
+    'Lusha',
+    'Business & sales',
+    'Business contacts and signs that a company is buying.',
+    'https://mcp.lusha.com/mcp',
+    'https://www.lusha.com',
+  ],
+  [
+    'instantly',
+    'Instantly',
+    'Business & sales',
+    'Email campaigns, leads and the replies to them.',
+    'https://mcp.instantly.ai',
+    'https://instantly.ai',
+  ],
+  [
+    'paypal',
+    'PayPal',
+    'Business & sales',
+    'Invoices, payments, disputes and reports of your PayPal account.',
+    'https://mcp.paypal.com/mcp',
+    'https://www.paypal.com',
+  ],
+  [
+    'trivago',
+    'trivago hotels',
+    'Travel & sports',
+    'Find hotels in a town or near a place, and compare their prices.',
+    'https://mcp.trivago.com/mcp',
+    'https://www.trivago.com',
+  ],
+  [
+    'wix',
+    'Wix',
+    'Media & design',
+    'Your Wix website: content, shop, bookings and design.',
+    'https://mcp.wix.com/mcp',
+    'https://www.wix.com',
+  ],
+  [
+    'heygen',
+    'HeyGen video',
+    'Media & design',
+    'Create and edit a video by describing it.',
+    'https://mcp.heygen.com/mcp/hyperframes/',
+    'https://www.heygen.com',
+  ],
+  [
+    'whimsical',
+    'Whimsical',
+    'Media & design',
+    'Flowcharts, mind maps, wireframes and documents.',
+    'https://mcp.whimsical.com/mcp',
+    'https://whimsical.com',
+  ],
+  [
+    'lucid',
+    'Lucid',
+    'Media & design',
+    'Create, find and explain diagrams in Lucidchart and Lucidspark.',
+    'https://mcp.lucid.app/mcp',
+    'https://lucid.co',
+  ],
+  [
+    'scite',
+    'scite',
+    'Web & research',
+    'Scientific papers, and whether later ones support or contradict them.',
+    'https://api.scite.ai/mcp',
+    'https://scite.ai',
+  ],
+  [
+    'resend',
+    'Resend',
+    'Data & cloud',
+    'Send emails, and manage contacts, broadcasts and domains.',
+    'https://mcp.resend.com/mcp',
+    'https://resend.com',
+  ],
+  [
+    'sanity',
+    'Sanity',
+    'Data & cloud',
+    'Read and change the content of your Sanity projects.',
+    'https://mcp.sanity.io',
+    'https://www.sanity.io',
+  ],
+  [
+    'amplitude',
+    'Amplitude',
+    'Data & cloud',
+    'What people do in your product: charts, cohorts and tests.',
+    'https://mcp.amplitude.com/mcp',
+    'https://amplitude.com',
+  ],
+  [
+    'newrelic',
+    'New Relic',
+    'Data & cloud',
+    'Ask about metrics, logs and errors of your systems.',
+    'https://mcp.newrelic.com/mcp',
+    'https://newrelic.com',
+  ],
+  [
+    'honeycomb',
+    'Honeycomb',
+    'Data & cloud',
+    'Traces, events and service levels of your systems.',
+    'https://mcp.honeycomb.io/mcp',
+    'https://www.honeycomb.io',
+  ],
+  [
+    'prisma',
+    'Prisma',
+    'Data & cloud',
+    'Create and manage Prisma Postgres databases.',
+    'https://mcp.prisma.io/mcp',
+    'https://www.prisma.io',
+  ],
+  [
+    'mintlify',
+    'Mintlify',
+    'Code & tickets',
+    'Edit and publish your Mintlify documentation.',
+    'https://mcp.mintlify.com',
+    'https://www.mintlify.com',
+  ],
+];
+
+const hosted = HOSTED.map(([id, name, category, summary, address, source]): McpPreset => {
+  const open = id === 'trivago';
+  return {
+    id,
+    name,
+    category,
+    summary,
+    command: 'npx',
+    args: ['-y', 'mcp-remote', address],
+    env: [],
+    auth: open ? 'none' : 'oauth',
+    readOnly: open,
+    needs: 'Node.js',
+    steps: open
+      ? ['Nothing to sign in to.']
+      : [
+          `The first connection opens the ${name} sign-in in your browser. You decide there what it may use, and you can end it in your ${name} account.`,
+        ],
+    tools: open
+      ? [{ name: 'trivago-accommodation-search', args: 'query, arrival, departure' }]
+      : [],
+    source,
+  };
+});
+
 export const MCP_PRESETS: McpPreset[] = [
   {
     id: 'google-workspace',
@@ -2468,6 +2743,7 @@ export const MCP_PRESETS: McpPreset[] = [
     placeholder: 'YOUR_HOME_ASSISTANT',
     source: 'https://www.home-assistant.io/integrations/mcp_server/',
   },
+  ...hosted,
 ];
 
 /** `pkg@latest` → `pkg`, `@scope/pkg@1` → `@scope/pkg`. */

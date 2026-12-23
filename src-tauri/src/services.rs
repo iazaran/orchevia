@@ -1,5 +1,6 @@
 //! Online services by name (`orchevia_core::services`) for the interface.
 
+use orchevia_core::app_registry::{self, RegistryApp};
 use orchevia_core::services::{self, ActionForm, Found, ServiceInfo};
 use tauri::{AppHandle, Manager};
 
@@ -24,6 +25,17 @@ pub async fn open_service(app: AppHandle, source: String, query: String) -> Resu
 }
 
 #[tauri::command]
-pub async fn service_action(app: AppHandle, source: String, id: String) -> Result<ActionForm> {
-    services::action(&folder(&app)?, &source, &id).await
+pub async fn service_action(
+    app: AppHandle,
+    source: String,
+    id: String,
+    asked: bool,
+) -> Result<Option<ActionForm>> {
+    services::action(&folder(&app)?, &source, &id, asked).await
+}
+
+/// Apps from the public registry, for a person to look over.
+#[tauri::command]
+pub async fn find_registry_apps(query: String) -> Result<Vec<RegistryApp>> {
+    app_registry::search(&query).await
 }

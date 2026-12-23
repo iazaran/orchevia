@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { uniqueName } from '../lib/unique-name';
+import { argsWithKeys, type RegistryApp } from '../lib/app-registry';
 import { getBackend } from '../lib/backend';
 import type { ToolStatus } from '../lib/workflow';
 import {
@@ -34,6 +35,7 @@ import { errorMessage } from '../lib/errors';
 import { LinesTextarea } from './DraftText';
 import { CheckList, SetupCheckPanel } from './SetupCheck';
 import { CopyButton } from './CopyButton';
+import { RegistryGuide, RegistrySearch } from './RegistryApps';
 import { Segmented } from './Segmented';
 import { AppKeys } from './AppKeys';
 import { BrandIcon } from './BrandIcon';
@@ -937,10 +939,12 @@ const AUTH_LABEL: Record<McpPreset['auth'], string> = {
 function McpPresetPicker({
   servers,
   onPick,
+  onFound,
   onCancel,
 }: {
   servers: McpServerConfig[];
   onPick: (preset: McpPreset | null) => void;
+  onFound: (app: RegistryApp) => void;
   onCancel: () => void;
 }): React.JSX.Element {
   const [query, setQuery] = useState('');
@@ -1027,9 +1031,10 @@ function McpPresetPicker({
         <p className="field-hint">
           {needle === ''
             ? 'You already set up every setup here. Start from a blank server, or choose Add another one below.'
-            : `No setup matches “${query}”. Start from a blank server.`}
+            : `No ready-made setup matches “${query}”. Search the public registry below, or start from a blank server.`}
         </p>
       )}
+      <RegistrySearch query={query} onPick={onFound} />
       {usedPresets.length > 0 && (
         <p className="field-hint mcp-picker-used">
           {showUsed ? 'Marked Set up: ' : 'Hidden because you already set them up: '}
@@ -1101,19 +1106,21 @@ function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
           />
         </details>
       )}
-      <details className="mcp-guide-tools">
-        <summary>Tools to call from an MCP Tool step</summary>
-        <ul>
-          {preset.tools.map((tool) => (
-            <li key={tool.name}>
-              <code>{tool.name}</code> <span className="field-hint">{tool.args}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="field-hint">
-          Press List tools after saving to see every tool with its description.
-        </p>
-      </details>
+      {preset.tools.length > 0 && (
+        <details className="mcp-guide-tools">
+          <summary>Tools to call from an MCP Tool step</summary>
+          <ul>
+            {preset.tools.map((tool) => (
+              <li key={tool.name}>
+                <code>{tool.name}</code> <span className="field-hint">{tool.args}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="field-hint">
+            Press List tools after saving to see every tool with its description.
+          </p>
+        </details>
+      )}
       <p className="field-hint mcp-guide-source">
         Source: <code>{preset.source}</code>{' '}
         <CopyButton
@@ -1148,13 +1155,17 @@ export function McpEditor({
   const [presetId, setPresetId] = useState<string | null>(
     () => matchMcpPreset(initial)?.id ?? null,
   );
+  const [found, setFound] = useState<RegistryApp | null>(null);
   const preset = MCP_PRESETS.find((p) => p.id === presetId);
-  const placeholder = preset?.placeholder;
+  const placeholders = [
+    ...(preset?.placeholder === undefined ? [] : [preset.placeholder]),
+    ...(found?.placeholders ?? []),
+  ];
   const validation = useSubmitValidation([
     ...validateMcpServer(form),
-    ...(placeholder !== undefined && form.args.some((arg) => arg.includes(placeholder))
-      ? [`Replace ${placeholder} in the arguments with your own value.`]
-      : []),
+    ...placeholders
+      .filter((mark) => form.args.some((arg) => arg.includes(mark)))
+      .map((mark) => `Replace ${mark} in the arguments with your own value.`),
   ]);
   const set = (patch: Partial<McpServerConfig>): void => {
     setForm((f) => ({ ...f, ...patch }));
@@ -1164,7 +1175,22 @@ export function McpEditor({
       <McpPresetPicker
         servers={servers}
         onCancel={onCancel}
+        onFound={(app) => {
+          setPresetId(null);
+          setFound(app);
+          setForm(({ keys: _keys, ...f }) => ({
+            ...f,
+            name: uniqueName(
+              app.name,
+              servers.filter((s) => s.id !== f.id).map((s) => s.name),
+            ),
+            command: app.command,
+            args: [...app.args],
+          }));
+          setPicking(false);
+        }}
         onPick={(chosen) => {
+          setFound(null);
           setPresetId(chosen?.id ?? null);
           setForm(({ keys: _keys, ...f }) =>
             // Keys chosen for one app never go to the next one.
@@ -1197,6 +1223,7 @@ export function McpEditor({
         </Notice>
       )}
       {preset !== undefined && <McpPresetGuide preset={preset} />}
+      {found !== null && <RegistryGuide app={found} />}
       <div className="field">
         <label className="field-label" htmlFor={`${idPrefix}-name`}>
           Name
@@ -1245,11 +1272,14 @@ export function McpEditor({
       </div>
       <AppKeys
         value={form.keys ?? {}}
-        needed={preset?.env ?? []}
-        optional={preset?.envOptional ?? []}
+        needed={preset?.env ?? found?.needed.map((value) => value.variable) ?? []}
+        optional={
+          preset?.envOptional ?? found?.optional.map((value) => value.variable) ?? []
+        }
         onChange={(keys) => {
           setForm((f) => {
-            const next: McpServerConfig = { ...f, keys };
+            const args = found === null ? f.args : argsWithKeys(found, f.args, keys);
+            const next: McpServerConfig = { ...f, keys, args };
             if (Object.keys(keys).length === 0) delete next.keys;
             return next;
           });
@@ -1276,7 +1306,7 @@ export function McpEditor({
         {preset !== undefined && (
           <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={40} />
         )}
-        <h3 style={{ margin: 0 }}>{preset?.name ?? 'MCP server'}</h3>
+        <h3 style={{ margin: 0 }}>{preset?.name ?? found?.name ?? 'MCP server'}</h3>
         {isNew && (
           <button className="btn btn-ghost btn-inline" onClick={() => setPicking(true)}>
             Choose another setup

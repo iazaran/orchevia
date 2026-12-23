@@ -72,7 +72,9 @@ describe('MCP presets', () => {
         expect(arg.replace(/\$\{[A-Z0-9_]+\}/g, ''), preset.id).not.toMatch(
           /(xox[bp]-|ghp_|sk_live|secret_)/,
         );
-      expect(preset.tools.length).toBeGreaterThan(0);
+      // A server that shows its tools only after a sign-in names none.
+      if (preset.auth !== 'oauth')
+        expect(preset.tools.length, preset.id).toBeGreaterThan(0);
       expect(preset.source).toMatch(/^https:\/\//);
     }
   });
@@ -244,7 +246,7 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(93);
+    expect(MCP_PRESETS).toHaveLength(123);
     for (const category of MCP_CATEGORIES)
       expect(
         MCP_PRESETS.some((p) => p.category === category),
@@ -259,11 +261,15 @@ describe('MCP presets', () => {
       'miro',
       'mermaid',
       'youtube-transcript',
+      'wix',
+      'heygen',
+      'whimsical',
+      'lucid',
     ]);
     // Everyday work beyond code (v0.6.0): sales, finance, travel and sports.
     expect(
       MCP_PRESETS.filter((p) => p.category === 'Travel & sports').map((p) => p.id),
-    ).toEqual(['kiwi', 'airbnb', 'open-meteo', 'strava']);
+    ).toEqual(['kiwi', 'airbnb', 'open-meteo', 'strava', 'trivago']);
     expect(MCP_PRESETS.find((p) => p.id === 'klaviyo')?.args.at(-1)).toContain(
       'read-only=true',
     );

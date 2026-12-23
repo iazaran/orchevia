@@ -10172,3 +10172,22 @@ textarea.textarea,
 .service-key-help {
   margin-top: -6px;
 }
+.place-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.place-list [aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.registry-values {
+  margin: 10px 0;
+  display: grid;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.registry-values dd {
+  margin: 2px 0 0;
+  color: var(--text-1);
+}

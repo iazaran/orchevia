@@ -313,6 +313,7 @@ import {
   type KeyInfo,
 } from './keys';
 import { mockFindServices, mockOpenService, mockServiceAction } from './mock-services';
+import { mockRegistryApps, type RegistryApp } from './app-registry';
 import { mockWebAnswer } from './mock-web';
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
 import { setupProblem, waitText } from './plain-steps';
@@ -636,7 +637,13 @@ export interface Backend {
   findServices(query: string): Promise<ServiceInfo[]>;
   /** What a service can do. `source` is the address of its description. */
   openService(source: string, query: string): Promise<FoundActions>;
-  serviceAction(source: string, id: string): Promise<ActionForm>;
+  /**
+   * The form of an action. Null when nobody `asked` and its description would
+   * have to be read from a website that Orchevia does not know.
+   */
+  serviceAction(source: string, id: string, asked: boolean): Promise<ActionForm | null>;
+  /** Apps of the public MCP registry, which nobody at Orchevia has checked. */
+  findRegistryApps(query: string): Promise<RegistryApp[]>;
   listKeys(): Promise<KeyInfo[]>;
   /** Add or change one; null keeps its stored value. */
   saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo>;
@@ -1288,8 +1295,11 @@ class TauriBackend implements Backend {
   openService(source: string, query: string): Promise<FoundActions> {
     return this.invoke('open_service', { source, query });
   }
-  serviceAction(source: string, id: string): Promise<ActionForm> {
-    return this.invoke('service_action', { source, id });
+  serviceAction(source: string, id: string, asked: boolean): Promise<ActionForm | null> {
+    return this.invoke('service_action', { source, id, asked });
+  }
+  findRegistryApps(query: string): Promise<RegistryApp[]> {
+    return this.invoke('find_registry_apps', { query });
   }
   listKeys(): Promise<KeyInfo[]> {
     return this.invoke('list_keys');
@@ -6097,8 +6107,16 @@ class MockBackend implements Backend {
     return mockOpenService(source, query);
   }
 
-  async serviceAction(source: string, id: string): Promise<ActionForm> {
-    return mockServiceAction(source, id);
+  async serviceAction(
+    source: string,
+    id: string,
+    asked: boolean,
+  ): Promise<ActionForm | null> {
+    return mockServiceAction(source, id, asked);
+  }
+
+  async findRegistryApps(query: string): Promise<RegistryApp[]> {
+    return mockRegistryApps(query);
   }
 
   async listKeys(): Promise<KeyInfo[]> {

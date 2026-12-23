@@ -179,10 +179,14 @@ export function WebStepEditor({
   const sending = method !== 'get';
   /** What the step sent before it was switched to reading. */
   const sent = useRef<WebRequest | null>(null);
+  /** An action that was chosen and not filled in yet. */
+  const fresh = useRef('');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<WebAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  /** The fields of the request itself, for a step that has a form. */
+  const [plain, setPlain] = useState(false);
   const set = (next: WebRequest): void => {
     onChange({ ...node.config, http: next });
   };
@@ -190,9 +194,15 @@ export function WebStepEditor({
   const patch = (changes: {
     [K in keyof WebRequest]?: WebRequest[K] | undefined;
   }): void => {
+    // Once its request is edited by hand, a form no longer says what is sent.
+    const own = Object.keys(changes).some((name) => name !== 'auth' && name !== 'keep');
     set(
       Object.fromEntries(
-        Object.entries({ ...request, ...changes }).filter(([, v]) => v !== undefined),
+        Object.entries({
+          ...request,
+          ...(own ? { from: undefined } : {}),
+          ...changes,
+        }).filter(([, v]) => v !== undefined),
       ) as unknown as WebRequest,
     );
   };
@@ -272,29 +282,60 @@ export function WebStepEditor({
       </>
     );
 
+  const replace = async (next: WebRequest): Promise<void> => {
+    const filled =
+      from === undefined
+        ? request.url.trim() !== ''
+        : JSON.stringify({ ...request, auth: null }) !== fresh.current;
+    if (
+      filled &&
+      !(await confirmDialog({
+        title: 'Replace what this step does?',
+        message: `The step then does this: ${next.from?.name ?? ''}. What you filled in before goes. You can undo it.`,
+        confirmLabel: 'Replace it',
+      }))
+    )
+      return;
+    fresh.current = JSON.stringify({ ...next, auth: null });
+    setFinding(false);
+    setPlain(false);
+    setAnswer(null);
+    setError(null);
+    set(next);
+  };
+
   const picker = finding && (
     <ServicePicker
       onClose={() => setFinding(false)}
       onPick={(form) => {
-        setFinding(false);
-        setAnswer(null);
-        setError(null);
-        set(newRequest(form, request));
+        void replace(newRequest(form, request));
       }}
     />
   );
 
-  const technical = from === undefined && (
+  const technical = (from === undefined || plain) && (
     <>
-      <div className="field">
-        <button type="button" className="btn" onClick={() => setFinding(true)}>
-          Find a service by name
-        </button>
-        <span className="field-hint">
-          Weather, holidays, WordPress, Notion and many more, as a simple form. Or enter a
-          web address below.
-        </span>
-      </div>
+      {from === undefined ? (
+        <div className="field">
+          <button type="button" className="btn" onClick={() => setFinding(true)}>
+            Find a service by name
+          </button>
+          <span className="field-hint">
+            Weather, holidays, WordPress, Notion and many more, as a simple form. Or enter
+            a web address below.
+          </span>
+        </div>
+      ) : (
+        <div className="field">
+          <button type="button" className="btn" onClick={() => setPlain(false)}>
+            Back to the form
+          </button>
+          <span className="field-hint">
+            This is what “{from.name}” sends. If you change it here, the step no longer
+            has a form.
+          </span>
+        </div>
+      )}
       <div className="field">
         <Segmented
           label="What this step does"
@@ -539,7 +580,7 @@ export function WebStepEditor({
 
   return (
     <>
-      {from !== undefined && (
+      {from !== undefined && !plain && (
         <ServiceForm
           key={`${node.id}\n${from.source}\n${from.action}`}
           workflow={workflow}
@@ -548,11 +589,16 @@ export function WebStepEditor({
           from={from}
           onChange={set}
           onFind={() => setFinding(true)}
-          onPlain={() => patch({ from: undefined })}
+          onPlain={() => setPlain(true)}
         >
           {(service) => (
             <>
               {keyField(`Key for ${from.service}`)}
+              {auth !== undefined && host !== null && (
+                <p className="field-hint service-key-help">
+                  Your key goes to <strong>{host}</strong> and nowhere else.
+                </p>
+              )}
               {service?.keyHelp !== undefined && auth !== undefined && (
                 <p className="field-hint service-key-help">{service.keyHelp}</p>
               )}

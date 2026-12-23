@@ -23,6 +23,11 @@ All notable changes are recorded here, following
 - **Settings → Keys** keeps the keys of online services in the password store of your computer.
   Each key goes only to the websites you allow. Workflows, exports and backups hold only its
   name.
+- **30 more app setups** (123), all run by the companies themselves: Wix, Typeform, Jotform,
+  Buffer, beehiiv, Evernote, Basecamp, PayPal, trivago, IFTTT and more.
+- **Search the public registry of apps (MCP)** from **New MCP server**, with thousands more.
+  Each result says who published it and where it runs, and a program from there is saved in
+  one fixed version.
 - Apps (MCP) can use a saved key. You no longer have to edit shell files to connect one.
 - AI drafts can use these steps, so simple jobs cost less.
 

@@ -1,0 +1,380 @@
+[
+  {
+    "actions": [
+      {
+        "about": "The days ahead for one place.",
+        "fields": [
+          {
+            "example": "52.52",
+            "help": "North or south. Take it from “Find a place”.",
+            "kind": "number",
+            "label": "Latitude",
+            "path": ["latitude"],
+            "place": "query",
+            "required": true
+          },
+          {
+            "example": "13.41",
+            "help": "East or west. Take it from “Find a place”.",
+            "kind": "number",
+            "label": "Longitude",
+            "path": ["longitude"],
+            "place": "query",
+            "required": true
+          },
+          {
+            "example": "temperature_2m_max,temperature_2m_min,precipitation_sum",
+            "help": "What you want for each day, with commas.",
+            "kind": "text",
+            "label": "Daily",
+            "path": ["daily"],
+            "place": "query",
+            "preset": "temperature_2m_max,temperature_2m_min,precipitation_sum",
+            "required": true
+          },
+          {
+            "example": "auto",
+            "help": "The time zone of the days.",
+            "kind": "text",
+            "label": "Timezone",
+            "path": ["timezone"],
+            "place": "query",
+            "preset": "auto",
+            "required": true
+          },
+          {
+            "example": "temperature_2m,wind_speed_10m",
+            "help": "What you want for this moment, with commas.",
+            "kind": "text",
+            "label": "Current",
+            "path": ["current"],
+            "place": "query",
+            "required": false
+          },
+          {
+            "example": "7",
+            "help": "How many days, up to 16.",
+            "kind": "number",
+            "label": "Forecast days",
+            "path": ["forecast_days"],
+            "place": "query",
+            "required": false
+          },
+          {
+            "choices": ["celsius", "fahrenheit"],
+            "example": "",
+            "help": "Celsius unless you choose Fahrenheit.",
+            "kind": "text",
+            "label": "Temperature unit",
+            "path": ["temperature_unit"],
+            "place": "query",
+            "required": false
+          }
+        ],
+        "group": "",
+        "id": "GET /forecast",
+        "method": "get",
+        "name": "Get the weather forecast",
+        "path": "/forecast"
+      }
+    ],
+    "info": {
+      "about": "Forecast for any place in the world, from Open-Meteo. Free for personal use, without a key.",
+      "name": "Weather",
+      "origin": "everyday",
+      "source": "orchevia:weather",
+      "updated": ""
+    },
+    "infos": [
+      {
+        "about": "The days ahead for one place.",
+        "group": "",
+        "id": "GET /forecast",
+        "name": "Get the weather forecast",
+        "sends": false
+      }
+    ],
+    "service": {
+      "about": "Forecast for any place in the world, from Open-Meteo. Free for personal use, without a key.",
+      "actions": [],
+      "base": "https://api.open-meteo.com/v1",
+      "keyHelp": "",
+      "name": "Weather",
+      "server": [],
+      "signIn": null,
+      "source": "orchevia:weather"
+    }
+  },
+  {
+    "actions": [
+      {
+        "about": "Newest first.",
+        "fields": [
+          {
+            "choices": ["approve", "hold"],
+            "example": "",
+            "help": "Which comments.",
+            "kind": "text",
+            "label": "Status",
+            "path": ["status"],
+            "place": "query",
+            "required": false
+          },
+          {
+            "example": "20",
+            "help": "How many comments, up to 100.",
+            "kind": "number",
+            "label": "Per page",
+            "path": ["per_page"],
+            "place": "query",
+            "required": false
+          }
+        ],
+        "group": "",
+        "id": "GET /comments",
+        "method": "get",
+        "name": "Read the latest comments",
+        "path": "/comments"
+      },
+      {
+        "about": "A draft, unless you choose to publish it.",
+        "fields": [
+          {
+            "example": "",
+            "help": "The text. HTML works too.",
+            "kind": "text",
+            "label": "Content",
+            "path": ["content"],
+            "place": "body",
+            "required": true
+          },
+          {
+            "choices": ["draft", "publish", "private"],
+            "example": "draft",
+            "help": "A draft waits for you in WordPress.",
+            "kind": "text",
+            "label": "Status",
+            "path": ["status"],
+            "place": "body",
+            "preset": "draft",
+            "required": true
+          },
+          {
+            "example": "",
+            "help": "The headline.",
+            "kind": "text",
+            "label": "Title",
+            "path": ["title"],
+            "place": "body",
+            "required": true
+          }
+        ],
+        "group": "",
+        "id": "POST /pages",
+        "method": "post",
+        "name": "Write a page",
+        "path": "/pages"
+      },
+      {
+        "about": "Newest first.",
+        "fields": [
+          {
+            "example": "",
+            "help": "Words in the post.",
+            "kind": "text",
+            "label": "Search",
+            "path": ["search"],
+            "place": "query",
+            "required": false
+          },
+          {
+            "example": "10",
+            "help": "How many posts, up to 100.",
+            "kind": "number",
+            "label": "Per page",
+            "path": ["per_page"],
+            "place": "query",
+            "required": false
+          },
+          {
+            "example": "2026-12-01T00:00:00",
+            "help": "Only posts after this moment.",
+            "kind": "text",
+            "label": "After",
+            "path": ["after"],
+            "place": "query",
+            "required": false
+          }
+        ],
+        "group": "",
+        "id": "GET /posts",
+        "method": "get",
+        "name": "Read the latest posts",
+        "path": "/posts"
+      },
+      {
+        "about": "A draft, unless you choose to publish it.",
+        "fields": [
+          {
+            "example": "",
+            "help": "The text. HTML works too.",
+            "kind": "text",
+            "label": "Content",
+            "path": ["content"],
+            "place": "body",
+            "required": true
+          },
+          {
+            "choices": ["draft", "publish", "pending", "private"],
+            "example": "draft",
+            "help": "A draft waits for you in WordPress.",
+            "kind": "text",
+            "label": "Status",
+            "path": ["status"],
+            "place": "body",
+            "preset": "draft",
+            "required": true
+          },
+          {
+            "example": "",
+            "help": "The headline.",
+            "kind": "text",
+            "label": "Title",
+            "path": ["title"],
+            "place": "body",
+            "required": true
+          },
+          {
+            "example": "",
+            "help": "A short summary.",
+            "kind": "text",
+            "label": "Excerpt",
+            "path": ["excerpt"],
+            "place": "body",
+            "required": false
+          }
+        ],
+        "group": "",
+        "id": "POST /posts",
+        "method": "post",
+        "name": "Write a post",
+        "path": "/posts"
+      },
+      {
+        "about": "Parts you leave out stay as they are.",
+        "fields": [
+          {
+            "example": "",
+            "help": "The number of the post.",
+            "joined": true,
+            "kind": "text",
+            "label": "Id",
+            "path": ["id"],
+            "place": "path",
+            "required": true
+          },
+          {
+            "example": "",
+            "help": "The text. HTML works too.",
+            "kind": "text",
+            "label": "Content",
+            "path": ["content"],
+            "place": "body",
+            "required": false
+          },
+          {
+            "choices": ["draft", "publish", "pending", "private"],
+            "example": "",
+            "help": "Whether readers see it.",
+            "kind": "text",
+            "label": "Status",
+            "path": ["status"],
+            "place": "body",
+            "required": false
+          },
+          {
+            "example": "",
+            "help": "The headline.",
+            "kind": "text",
+            "label": "Title",
+            "path": ["title"],
+            "place": "body",
+            "required": false
+          }
+        ],
+        "group": "",
+        "id": "POST /posts/{id}",
+        "method": "post",
+        "name": "Change a post",
+        "path": "/posts/{id}"
+      }
+    ],
+    "info": {
+      "about": "Posts, pages and comments of your own WordPress website.",
+      "name": "WordPress",
+      "origin": "service",
+      "source": "orchevia:wordpress",
+      "updated": ""
+    },
+    "infos": [
+      {
+        "about": "Newest first.",
+        "group": "",
+        "id": "GET /comments",
+        "name": "Read the latest comments",
+        "sends": false
+      },
+      {
+        "about": "A draft, unless you choose to publish it.",
+        "group": "",
+        "id": "POST /pages",
+        "name": "Write a page",
+        "sends": true
+      },
+      {
+        "about": "Newest first.",
+        "group": "",
+        "id": "GET /posts",
+        "name": "Read the latest posts",
+        "sends": false
+      },
+      {
+        "about": "A draft, unless you choose to publish it.",
+        "group": "",
+        "id": "POST /posts",
+        "name": "Write a post",
+        "sends": true
+      },
+      {
+        "about": "Parts you leave out stay as they are.",
+        "group": "",
+        "id": "POST /posts/{id}",
+        "name": "Change a post",
+        "sends": true
+      }
+    ],
+    "service": {
+      "about": "Posts, pages and comments of your own WordPress website.",
+      "actions": [],
+      "base": "{site}/wp-json/wp/v2",
+      "keyHelp": "In WordPress, open Users, Profile, then Application passwords, and add one. The user name is the one you sign in with.",
+      "name": "WordPress",
+      "server": [
+        {
+          "example": "",
+          "help": "Address of your website, such as https://www.example.com.",
+          "kind": "text",
+          "label": "Site",
+          "path": ["site"],
+          "place": "server",
+          "required": true
+        }
+      ],
+      "signIn": {
+        "name": "",
+        "type": "basic"
+      },
+      "source": "orchevia:wordpress"
+    }
+  }
+]

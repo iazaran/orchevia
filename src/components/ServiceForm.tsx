@@ -1,6 +1,6 @@
 // The form of one action of an online service, in place of the technical
 // fields of a web request (v1.2.0).
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
@@ -17,7 +17,11 @@ import {
 import type { ServiceRef, WebRequest } from '../lib/web-request';
 import type { Workflow } from '../lib/workflow';
 import { InsertValue } from './InsertValue';
+import { PlaceFinder } from './PlaceFinder';
 import { Notice } from './Notice';
+
+const hostOf = (address: string): string =>
+  address.replace(/^https?:\/\//i, '').split(/[/?#]/)[0] ?? '';
 
 export function ServiceForm({
   workflow,
@@ -41,48 +45,59 @@ export function ServiceForm({
   /** The sign-in fields. The service is known once its description is read. */
   children: (service: Service | null) => React.ReactNode;
 }): React.JSX.Element {
-  const [state, setState] = useState<{
-    form: ActionForm;
-    values: FormValues;
-  } | null>(null);
+  const [form, setForm] = useState<ActionForm | null>(null);
+  const [state, setState] = useState<{ seen: string; values: FormValues | null }>({
+    seen: '',
+    values: null,
+  });
+  const [unread, setUnread] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { source, action } = from;
+  const read = useCallback(
+    (asked: boolean): Promise<void> =>
+      getBackend()
+        .serviceAction(source, action, asked)
+        .then((got) => {
+          setError(null);
+          setUnread(got === null);
+          setForm(got);
+        })
+        .catch((err: unknown) => {
+          setError(errorMessage(err));
+        }),
+    [source, action],
+  );
   useEffect(() => {
-    let shown = true;
-    getBackend()
-      .serviceAction(source, action)
-      .then((form) => {
-        if (!shown) return;
-        setError(null);
-        setState({ form, values: valuesOf(form, request) });
-      })
-      .catch((err: unknown) => {
-        if (shown) setError(errorMessage(err));
-      });
-    return () => {
-      shown = false;
-    };
-    // The form holds what is typed from here on; it reads the request once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, action]);
+    void read(false);
+  }, [read]);
 
-  const form = state?.form;
-  const fields = form ? formFields(form) : [];
+  // What the person types stays in the fields. When the request changes in
+  // another way, such as an undo, the fields show the request again.
+  const now = JSON.stringify(request);
+  if (form !== null && state.seen !== now)
+    setState({ seen: now, values: valuesOf(form, request) });
+  const changed = form !== null && state.seen === now && state.values === null;
+
+  const fields = form !== null && state.values !== null ? formFields(form) : [];
   const first = fields.filter((field) => field.required);
   const more = fields.filter((field) => !field.required);
+  const latitude = first.find((field) => field.path[0] === 'latitude');
+  const longitude = first.find((field) => field.path[0] === 'longitude');
+  const fill = (changes: FormValues): void => {
+    if (form === null) return;
+    const values = { ...state.values, ...changes };
+    const next = requestOf(form, values, request);
+    setState({ seen: JSON.stringify(next), values });
+    onChange(next);
+  };
   const row = (field: ServiceField): React.JSX.Element => (
     <FieldRow
       key={fieldKey(field)}
       field={field}
-      value={state?.values[fieldKey(field)] ?? ''}
+      value={state.values?.[fieldKey(field)] ?? ''}
       workflow={workflow}
       nodeId={nodeId}
-      onChange={(value) => {
-        if (state === null) return;
-        const values = { ...state.values, [fieldKey(field)]: value };
-        setState({ ...state, values });
-        onChange(requestOf(state.form, values, request));
-      }}
+      onChange={(value) => fill({ [fieldKey(field)]: value })}
     />
   );
 
@@ -98,17 +113,46 @@ export function ServiceForm({
         </button>
       </div>
       {form?.action.about ? <p className="field-hint">{form.action.about}</p> : null}
-      {form?.action.note ? (
-        <Notice inline variant="warn">
-          {form.action.note}
-        </Notice>
-      ) : null}
       {error !== null && (
         <Notice inline variant="error">
           {error} The step still works as it is saved.
         </Notice>
       )}
-      {form === undefined && error === null && <p className="field-hint">One moment…</p>}
+      {unread && (
+        <Notice inline variant="info">
+          The form of this step is described at {hostOf(source)}. This computer has not
+          read it yet. The step works without it.{' '}
+          <button
+            type="button"
+            className="btn btn-inline"
+            onClick={() => {
+              void read(true);
+            }}
+          >
+            Read it now
+          </button>
+        </Notice>
+      )}
+      {changed && (
+        <Notice inline variant="warn">
+          The service describes this action in another way now, so its form cannot show
+          what is saved. The step still works as it is. Press Change to choose the action
+          again, or show the technical request to edit it.
+        </Notice>
+      )}
+      {form === null && error === null && !unread && (
+        <p className="field-hint">One moment…</p>
+      )}
+      {latitude !== undefined && longitude !== undefined && (
+        <PlaceFinder
+          onPick={(place) =>
+            fill({
+              [fieldKey(latitude)]: place.latitude,
+              [fieldKey(longitude)]: place.longitude,
+            })
+          }
+        />
+      )}
       {first.map(row)}
       {children(form?.service ?? null)}
       {more.length > 0 && (
@@ -148,6 +192,7 @@ function FieldRow({
   const long = field.kind === 'list' || field.kind === 'numbers' || isJson;
   const wide =
     long ||
+    field.place === 'text' ||
     (field.kind === 'text' &&
       ['body', 'form'].includes(field.place) &&
       /content|text|body|message|description|note|summary|query/i.test(field.label));
@@ -159,8 +204,9 @@ function FieldRow({
       : field.label;
   const common = {
     id,
-    'aria-describedby': `${id}-help`,
+    'aria-describedby': problem === null ? `${id}-help` : `${id}-help ${id}-problem`,
     'aria-invalid': problem !== null,
+    'aria-required': field.required,
     onBlur: () => setTouched(true),
   };
   return (
@@ -220,7 +266,7 @@ function FieldRow({
         </button>
       )}
       {problem !== null && (
-        <span className="field-error" role="alert">
+        <span className="field-error" role="alert" id={`${id}-problem`}>
           {problem}
         </span>
       )}

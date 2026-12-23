@@ -18,21 +18,21 @@ fn everything_that_comes_with_the_app_is_a_good_form() {
         assert!(sign_in.is_none_or(|s| s.kind == "none" || signs(s)));
     }
     for item in own() {
-        let service = read(&item);
+        let service = read_service(&item, &inside(&item)).unwrap();
         let name = &service.name;
         assert!(names.insert(name.to_lowercase()), "{name}");
         assert_eq!(
-            service.sign_in.is_some(),
+            service.site.sign_in.is_some(),
             item["security"].is_array(),
             "{name}"
         );
         assert_eq!(
             service.key_help.is_empty(),
-            service.sign_in.is_none(),
+            service.site.sign_in.is_none(),
             "{name}"
         );
-        assert!(service.sign_in.iter().all(signs), "{name}");
-        assert!(service.base.starts_with("https://") || service.base.starts_with('{'));
+        assert!(service.site.sign_in.iter().all(signs), "{name}");
+        assert!(service.site.base.starts_with("https://") || service.site.base.starts_with('{'));
         for action in &service.actions {
             assert!(!action.about.is_empty(), "{name}: {}", action.name);
             assert!(action.note.is_none());
@@ -53,6 +53,7 @@ fn everything_that_comes_with_the_app_is_a_good_form() {
         }
     }
     let free = free_actions();
+    assert!(!free.contains("=&") && !free.contains("=\n") && !free.contains("?\n"));
     assert!(free.contains("Find a place: https://geocoding-api.open-meteo.com/v1/search?name="));
     assert!(
         free.lines().count() > 14 && free.len() < 4000,
@@ -114,9 +115,9 @@ fn a_description_becomes_forms() {
         }
     }));
     assert_eq!(service.about, "Your tasks, see help.");
-    assert_eq!(service.base, "https://{team}.example.com/v2");
-    assert_eq!(service.server[0].preset, "main");
-    let sign_in = service.sign_in.unwrap();
+    assert_eq!(service.site.base, "https://{team}.example.com/v2");
+    assert_eq!(service.site.server[0].preset, "main");
+    let sign_in = service.site.sign_in.unwrap();
     assert_eq!((&*sign_in.kind, &*sign_in.name), ("header", "X-Token"));
     let names: Vec<_> = service.actions.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names, ["Add a file", "Get a task", "Change task"]);
@@ -201,11 +202,20 @@ async fn a_search_needs_no_connection_for_what_comes_with_the_app() {
         .find(|a| a.name == "Write a post")
         .unwrap();
     assert!(write.sends);
-    let form = action(folder.path(), source, &write.id).await.unwrap();
-    assert_eq!(form.service.server[0].path, ["site"]);
+    let form = action(folder.path(), source, &write.id, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(form.service.site.server[0].path, ["site"]);
     let status = form.action.fields.iter().find(|f| f.path == ["status"]);
     assert_eq!(status.unwrap().preset, "draft");
-    assert!(action(folder.path(), source, "get /gone").await.is_err());
+    assert!(action(folder.path(), source, "get /gone", false)
+        .await
+        .is_err());
+    assert_eq!(form.service.site.base, "{site}/wp-json/wp/v2");
+    // A workflow from somewhere else does not make the computer call anyone.
+    let far = "https://unknown.example/openapi.json";
+    assert_eq!(action(folder.path(), far, "get /", false).await, Ok(None));
 }
 
 #[test]
@@ -222,6 +232,80 @@ fn a_page_leads_to_its_description() {
             "/openapi.json"
         ]
     );
+}
+
+#[test]
+fn an_action_may_differ_from_its_service() {
+    let service = read(&serde_json::json!({
+        "openapi": "3.0.0",
+        "servers": [{"url": "v1"}],
+        "security": [{"token": []}],
+        "components": {"securitySchemes": {"token": {"type": "http", "scheme": "bearer"}}},
+        "paths": {
+            "/a": {"get": {"summary": "Usual"}},
+            "/b": {"get": {"summary": "Open", "security": []}},
+            "/c": {"get": {"summary": "Elsewhere", "servers": [{"url": "https://files.example.com"}]}},
+            "/{{d}}": {"get": {"summary": "A variable"}},
+            "/e": {"post": {"summary": "A text", "requestBody": {"content": {"text/plain": {}}}}}
+        }
+    }));
+    assert_eq!(service.site.base, "https://help.example.com/v1");
+    let place = |at: usize| service.actions[at].place.as_ref();
+    assert_eq!(service.actions.len(), 4);
+    assert!(place(0).is_none() && place(3).is_none());
+    assert!(place(1).unwrap().sign_in.is_none());
+    assert_eq!(place(2).unwrap().base, "https://files.example.com");
+    assert_eq!(service.actions[3].fields[0].place, Place::Text);
+}
+
+#[test]
+fn a_small_description_cannot_grow_without_end() {
+    // Each part has twenty fields that are the next part.
+    let mut schemas = Map::new();
+    for at in 0..12 {
+        let next = format!("#/components/schemas/s{}", at + 1);
+        let fields: Map<String, Value> = (0..20)
+            .map(|n| (format!("f{n}"), serde_json::json!({"$ref": next})))
+            .collect();
+        let part = serde_json::json!({"$ref": next});
+        schemas.insert(
+            format!("s{at}"),
+            serde_json::json!({"type": "object", "properties": fields, "allOf": [part, part], "required": ["f0", "f1"]}),
+        );
+    }
+    let body = serde_json::json!({"content": {"application/json": {"schema": {"$ref": "#/components/schemas/s0"}}}});
+    let paths: Map<String, Value> = (0..200)
+        .map(|n| {
+            (
+                format!("/{n}"),
+                serde_json::json!({"post": {"requestBody": body}}),
+            )
+        })
+        .collect();
+    let started = std::time::Instant::now();
+    let service = read(&serde_json::json!({
+        "openapi": "3.0.0",
+        "servers": [{"url": "https://a.example"}],
+        "components": {"schemas": schemas},
+        "paths": paths
+    }));
+    assert!(service
+        .actions
+        .iter()
+        .all(|a| a.fields.len() <= MOST_FIELDS));
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[tokio::test]
+async fn a_page_cannot_lead_into_the_own_network() {
+    let error = download("http://127.0.0.1:9/openapi.json", 10, None)
+        .await
+        .unwrap_err();
+    assert!(error.contains("your own network"), "{error}");
+    let error = download("http://127.0.0.1:9/openapi.json", 10, Some("127.0.0.1"))
+        .await
+        .unwrap_err();
+    assert!(error.contains("cannot be reached"), "{error}");
 }
 
 /// `cargo test real_descriptions -- --ignored` with `ORCHEVIA_SPECS` set to a
@@ -261,8 +345,8 @@ fn real_descriptions() {
         println!(
             "== {name}: {} | {} | {:?} | {} actions | read {parsed} ms, all {} ms, kept {} KB",
             service.name,
-            service.base,
-            service.sign_in,
+            service.site.base,
+            service.site.sign_in,
             service.actions.len(),
             started.elapsed().as_millis(),
             kept / 1000
@@ -287,4 +371,37 @@ fn real_descriptions() {
             }
         }
     }
+}
+
+/// The browser preview shows two of the services that come with the app.
+/// `ORCHEVIA_WRITE=1 cargo test the_preview` writes the file again.
+#[tokio::test]
+async fn the_preview_shows_the_same_forms() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut all = Vec::new();
+    for source in ["orchevia:weather", "orchevia:wordpress"] {
+        let infos = find(folder.path(), "").await.unwrap();
+        let info = infos.into_iter().find(|info| info.source == source);
+        let found = look(folder.path(), source, "").await.unwrap();
+        let mut forms = Vec::new();
+        for info in &found.actions {
+            let form = action(folder.path(), source, &info.id, false)
+                .await
+                .unwrap()
+                .unwrap();
+            forms.push(form.action);
+        }
+        all.push(serde_json::json!({
+            "info": info.unwrap(), "service": found.service, "infos": found.actions, "actions": forms
+        }));
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../src/lib/mock-services.json"
+    );
+    if std::env::var("ORCHEVIA_WRITE").is_ok() {
+        std::fs::write(path, serde_json::to_string_pretty(&all).unwrap()).unwrap();
+    }
+    let kept: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(kept, all);
 }

@@ -8,7 +8,7 @@
 
 use crate::prompt::{referenced_variables, render_prompt_strict};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -156,6 +156,9 @@ pub struct ServiceAction {
     /// Labels of the fields that still need a value.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
+    /// What was typed in a field and does not fit yet, by field.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub unfinished: BTreeMap<String, String>,
 }
 
 /// Header names that are for keys. Mirrored in `web-request.ts`.
@@ -176,6 +179,25 @@ fn header_name(name: &str) -> bool {
 }
 
 /// What is wrong with the settings. `true` marks a warning.
+/// Whether an address is this computer or its own network.
+pub fn nearby(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => {
+            let [a, b, ..] = ip.octets();
+            let shared = a == 100 && (64..128).contains(&b);
+            ip.is_loopback() || ip.is_private() || ip.is_link_local() || a == 0 || shared
+        }
+        std::net::IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
+            Some(ip) => nearby(ip.into()),
+            None => {
+                let first = ip.segments()[0];
+                let unique = first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80;
+                ip.is_loopback() || ip.is_unspecified() || unique
+            }
+        },
+    }
+}
+
 pub fn problems(request: &WebRequest) -> Vec<(bool, String)> {
     let mut found = Vec::new();
     let mut say = |text: &str| found.push((false, text.to_string()));

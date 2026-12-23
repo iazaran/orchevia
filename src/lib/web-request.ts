@@ -49,6 +49,8 @@ export interface ServiceRef {
   name: string;
   /** Labels of the fields that still need a value. */
   missing?: string[];
+  /** What was typed in a field and does not fit yet, by field. */
+  unfinished?: Record<string, string>;
 }
 
 /** What came back from one try in the editor. */

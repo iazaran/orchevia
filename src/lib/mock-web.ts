@@ -17,6 +17,26 @@ export function mockWebAnswer(
   const address = webRequestAddress(request, vars);
   if (request.body?.type === 'json') webRequestJson(request.body.text, vars);
   const site = siteOf(address);
+  if (site === 'geocoding-api.open-meteo.com')
+    return {
+      status: 200,
+      contentType: 'application/json',
+      text: JSON.stringify({
+        results: [
+          { name: 'Berlin', country: 'Germany', latitude: 52.52, longitude: 13.41 },
+          {
+            name: 'Berlin',
+            admin1: 'Maryland',
+            country: 'United States',
+            latitude: 38.32,
+            longitude: -75.22,
+          },
+        ],
+      }),
+      cut: false,
+      note: null,
+      tries: 1,
+    };
   const list = request.keep === 'entries' || /feed|rss|atom/i.test(address);
   const text = list
     ? JSON.stringify(

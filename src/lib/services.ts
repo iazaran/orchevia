@@ -21,7 +21,7 @@ export interface SignIn {
 }
 
 export interface ServiceField {
-  place: 'server' | 'path' | 'query' | 'header' | 'body' | 'form';
+  place: 'server' | 'path' | 'query' | 'header' | 'body' | 'form' | 'text';
   path: string[];
   label: string;
   kind: 'text' | 'number' | 'yesNo' | 'list' | 'numbers' | 'json';
@@ -30,6 +30,8 @@ export interface ServiceField {
   choices?: string[];
   example?: string;
   preset?: string;
+  /** The values of a list go into one text, with commas between them. */
+  joined?: boolean;
 }
 
 export interface ServiceAction {
@@ -40,7 +42,6 @@ export interface ServiceAction {
   path: string;
   about?: string;
   fields: ServiceField[];
-  note?: string | null;
 }
 
 export interface Service {
@@ -59,6 +60,8 @@ export interface ActionInfo {
   group: string;
   about: string;
   sends: boolean;
+  /** Why a step cannot do this. */
+  note?: string;
 }
 
 export interface FoundActions {
@@ -111,30 +114,35 @@ function serverPart(base: string, name: string, value: string): string {
   return /^https?:\/\//i.test(text) ? text : `https://${text}`;
 }
 
-/** Stands for a result or input that belongs outside the quotes of JSON. */
+/** Marks what goes into JSON as it is: a result or input, or a number. */
 const OUTSIDE = '\u0001';
+const NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
 const isReference = (text: string): boolean => /^\{\{[^{}]*\}\}$/.test(text.trim());
+
+const linesOf = (text: string): string[] =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
 
 /** The value of a body field as JSON, or undefined when it cannot be one. */
 function jsonValue(field: ServiceField, text: string): unknown {
-  if (field.kind !== 'text' && isReference(text)) return OUTSIDE + text.trim();
+  const plain = text.trim();
+  // As it is written: a long number would lose its last digits.
+  const number = (one: string): unknown =>
+    isReference(one) || NUMBER.test(one) ? OUTSIDE + one : undefined;
   switch (field.kind) {
-    case 'number': {
-      const number = Number(text.trim());
-      return Number.isFinite(number) ? number : undefined;
-    }
+    case 'number':
+      return number(plain);
     case 'yesNo':
-      return text === 'true';
+      if (isReference(plain)) return OUTSIDE + plain;
+      return plain === 'true' ? true : plain === 'false' ? false : undefined;
     case 'list':
-    case 'numbers':
-      return text
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line !== '')
-        .map((line) => {
-          if (field.kind === 'list') return line;
-          return isReference(line) ? OUTSIDE + line : Number(line);
-        });
+      return linesOf(text);
+    case 'numbers': {
+      const numbers = linesOf(text).map(number);
+      return numbers.includes(undefined) ? undefined : numbers;
+    }
     case 'json':
       return readJson(text);
     case 'text':
@@ -147,12 +155,14 @@ function readJson(text: string): unknown {
   let out = '';
   let quoted = false;
   for (let at = 0; at < text.length; at += 1) {
-    const rest = text.slice(at);
-    const reference = quoted ? null : /^\{\{[^{}]*\}\}/.exec(rest);
-    if (reference) {
-      out += JSON.stringify(OUTSIDE + reference[0]);
-      at += reference[0].length - 1;
-      continue;
+    if (!quoted) {
+      // Long numbers stay as they are written too.
+      const kept = /^(\{\{[^{}]*\}\}|-?\d[\d.eE+-]{14,})/.exec(text.slice(at, at + 400));
+      if (kept && (isReference(kept[0]) || NUMBER.test(kept[0]))) {
+        out += JSON.stringify(OUTSIDE + kept[0]);
+        at += kept[0].length - 1;
+        continue;
+      }
     }
     const c = text.charAt(at);
     if (c === '\\' && quoted) {
@@ -173,7 +183,7 @@ function readJson(text: string): unknown {
 function writeJson(value: unknown): string {
   return JSON.stringify(value, null, 2).replace(
     /"\\u0001((?:[^"\\]|\\.)*)"/g,
-    (_, reference: string) => JSON.parse(`"${reference}"`) as string,
+    (_, kept: string) => JSON.parse(`"${kept}"`) as string,
   );
 }
 
@@ -181,20 +191,55 @@ function writeJson(value: unknown): string {
 export function fieldProblem(field: ServiceField, value: string): string | null {
   const text = value.trim();
   if (text === '') return field.required ? 'This is needed.' : null;
-  if (isReference(text)) return null;
-  if (field.kind === 'number' && !Number.isFinite(Number(text)))
-    return 'Write a number, or insert a result.';
-  if (
-    field.kind === 'numbers' &&
-    text.split('\n').some((line) => !isReference(line) && !Number.isFinite(Number(line)))
-  )
-    return 'Write one number for each line.';
-  if (field.kind === 'json' && readJson(text) === undefined)
-    return 'This is not valid JSON yet.';
-  return null;
+  if (field.kind === 'text' || field.kind === 'list') return null;
+  if (jsonValue(field, text) !== undefined) return null;
+  switch (field.kind) {
+    case 'number':
+      return 'Write a number such as 12.5, or insert a result.';
+    case 'numbers':
+      return 'Write one number for each line.';
+    case 'yesNo':
+      return 'Choose yes or no.';
+    case 'json':
+      return 'This is not valid JSON yet.';
+  }
 }
 
-/** The request behind a filled form. What is still missing is kept in it. */
+type Fields = Record<string, unknown>;
+// Without a prototype, a name such as `toString` is only a name.
+const emptyObject = (): Fields => Object.create(null) as Fields;
+const isObject = (value: unknown): value is Fields =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A copy of an object that a form can change, without `gone` fields. */
+function without(value: unknown, gone: readonly string[][]): Fields {
+  const out = emptyObject();
+  if (!isObject(value)) return out;
+  for (const [name, inner] of Object.entries(value)) {
+    const below = gone.filter(([first]) => first === name).map((path) => path.slice(1));
+    if (below.some((path) => path.length === 0)) continue;
+    if (below.length === 0) out[name] = inner;
+    else {
+      const rest = without(inner, below);
+      if (Object.keys(rest).length > 0) out[name] = rest;
+    }
+  }
+  return out;
+}
+
+const pairsOf = (request: WebRequest, place: ServiceField['place']): Pair[] =>
+  (place === 'query'
+    ? request.query
+    : place === 'header'
+      ? request.headers
+      : place === 'form' && request.body?.type === 'form'
+        ? request.body.fields
+        : undefined) ?? [];
+
+/**
+ * The request behind a filled form. What `before` has and the form does not
+ * know stays, and what does not fit yet is kept beside the request.
+ */
 export function requestOf(
   form: ActionForm,
   values: FormValues,
@@ -203,64 +248,91 @@ export function requestOf(
   const { service, action } = form;
   const fields = formFields(form);
   const valueOf = (field: ServiceField): string => values[fieldKey(field)] ?? '';
-  const filled = fields.filter((field) => valueOf(field).trim() !== '');
-  let url = service.base + action.path;
+  const others = (place: ServiceField['place']): Pair[] => {
+    const own = new Set(
+      action.fields.filter((f) => f.place === place).map((f) => f.path.at(-1)),
+    );
+    return pairsOf(before, place).filter((pair) => !own.has(pair.name));
+  };
+  let base = service.base;
+  let path = action.path;
   const query: Pair[] = [];
   const headers: Pair[] = [];
   const formPairs: Pair[] = [];
-  const body: Record<string, unknown> = {};
+  const bodyFields = action.fields.filter((field) => field.place === 'body');
+  const saved = before.body?.type === 'json' ? readJson(before.body.text) : undefined;
+  const body = without(
+    saved,
+    bodyFields.map((field) => field.path),
+  );
   let whole: unknown;
-  for (const field of filled) {
+  let plainText = '';
+  const missing: string[] = [];
+  const unfinished: Record<string, string> = {};
+  for (const field of fields) {
     const text = valueOf(field);
+    if (fieldProblem(field, text) !== null) {
+      missing.push(field.label);
+      if (text.trim() !== '') unfinished[fieldKey(field)] = text;
+      continue;
+    }
+    if (text.trim() === '') continue;
     const name = field.path.at(-1) ?? '';
-    if (field.place === 'server')
-      url = url.replaceAll(`{${name}}`, () => serverPart(service.base, name, text));
-    else if (field.place === 'path')
-      url = url.replaceAll(`{${name}}`, () => encoded(text.trim()));
-    else if (field.place === 'body') {
-      const value = jsonValue(field, text);
-      if (value === undefined) continue;
-      if (field.path.length === 0) {
-        whole = value;
-        continue;
+    const listed = field.kind === 'list' || field.kind === 'numbers';
+    const one = listed ? linesOf(text).join(',') : text;
+    switch (field.place) {
+      case 'server':
+        base = base.replaceAll(`{${name}}`, () => serverPart(service.base, name, text));
+        break;
+      case 'path':
+        path = path.replaceAll(`{${name}}`, () => encoded(one.trim()));
+        break;
+      case 'text':
+        plainText = text;
+        break;
+      case 'body': {
+        const value = jsonValue(field, text);
+        if (field.path.length === 0) {
+          whole = value;
+          break;
+        }
+        let at = body;
+        for (const part of field.path.slice(0, -1)) {
+          const inner = isObject(at[part]) ? at[part] : emptyObject();
+          at[part] = inner;
+          at = inner;
+        }
+        at[name] = value;
+        break;
       }
-      let at = body;
-      for (const part of field.path.slice(0, -1)) {
-        at[part] ??= {};
-        at = at[part] as Record<string, unknown>;
+      default: {
+        const pairs = { query, header: headers, form: formPairs }[field.place];
+        const texts = listed && field.joined !== true ? linesOf(text) : [one];
+        for (const value of texts)
+          pairs.push({ name, value: field.kind === 'text' ? value : value.trim() });
       }
-      at[name] = value;
-    } else {
-      const lines =
-        (field.kind === 'list' || field.kind === 'numbers') && !isReference(text)
-          ? text.split('\n').filter((line) => line.trim() !== '')
-          : [text];
-      const pairs = { query, header: headers, form: formPairs }[field.place];
-      pairs.push(
-        ...lines.map((line) => ({
-          name,
-          value: field.kind === 'text' ? line : line.trim(),
-        })),
-      );
     }
   }
-  const missing = fields
-    .filter((field) => fieldProblem(field, valueOf(field)) !== null)
-    .map((field) => field.label);
+  query.push(...others('query'));
+  headers.push(...others('header'));
+  formPairs.push(...others('form'));
   const { auth } = before;
   const sends = action.method !== 'get';
-  const has = (place: ServiceField['place']): boolean =>
-    action.fields.some((field) => field.place === place);
+  const content = (): WebRequest['body'] => {
+    if (!sends) return undefined;
+    if (plainText !== '') return { type: 'text', text: plainText };
+    if (formPairs.length > 0) return { type: 'form', fields: formPairs };
+    if (whole !== undefined) return { type: 'json', text: writeJson(whole) };
+    const known = bodyFields.some((field) => field.path.length > 0);
+    return known ? { type: 'json', text: writeJson(body) } : undefined;
+  };
+  const sent = content();
   return {
     ...(sends ? { method: action.method } : {}),
-    url,
+    url: base + path,
     ...(query.length > 0 ? { query } : {}),
     ...(headers.length > 0 ? { headers } : {}),
-    ...(sends && has('body')
-      ? { body: { type: 'json', text: writeJson(whole ?? body) } }
-      : sends && formPairs.length > 0
-        ? { body: { type: 'form', fields: formPairs } }
-        : {}),
+    ...(sent === undefined ? {} : { body: sent }),
     ...(auth === undefined ? {} : { auth }),
     keep: before.keep ?? 'raw',
     from: {
@@ -269,18 +341,22 @@ export function requestOf(
       service: service.name,
       name: action.name,
       ...(missing.length > 0 ? { missing } : {}),
+      ...(Object.keys(unfinished).length > 0 ? { unfinished } : {}),
     },
   };
 }
 
 /** The request of an action that was just chosen. */
 export function newRequest(form: ActionForm, before: WebRequest): WebRequest {
+  const auth = signInOf(form.service);
   // The key of the same service is still the right one.
-  const same = before.from?.service === form.service.name ? before.auth : undefined;
-  const auth = same ?? signInOf(form.service);
+  const same =
+    before.from?.source === form.service.source &&
+    before.auth?.type === auth?.type &&
+    before.url.startsWith(form.service.base.split('{')[0] || before.url);
   return requestOf(form, presetValues(form), {
     url: '',
-    ...(auth === undefined ? {} : { auth }),
+    ...(auth === undefined ? {} : { auth: same && before.auth ? before.auth : auth }),
   });
 }
 
@@ -315,66 +391,70 @@ function presetValues(form: ActionForm): FormValues {
   );
 }
 
-/** What a saved request says in the fields of its form. */
-export function valuesOf(form: ActionForm, request: WebRequest): FormValues {
+/**
+ * What a saved request says in the fields of its form. Null when the service
+ * describes the action in another way now, so the form would change it.
+ */
+export function valuesOf(form: ActionForm, request: WebRequest): FormValues | null {
   const { service, action } = form;
   const values: FormValues = {};
   const names: ServiceField[] = [];
-  const pattern = (service.base + action.path)
-    .split(/(\{[^{}]+\})/)
-    .map((piece) => {
-      const name = /^\{([^{}]+)\}$/.exec(piece)?.[1];
-      if (name === undefined) return piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const field = formFields(form).find(
-        (f) => (f.place === 'server' || f.place === 'path') && f.path[0] === name,
-      );
-      if (field === undefined) return '.*?';
-      names.push(field);
-      return '((?:\\{\\{[^{}]*\\}\\}|.)*?)';
-    })
-    .join('');
-  const found = new RegExp(`^${pattern}$`).exec(request.url);
+  const pattern = (text: string, place: 'server' | 'path'): string =>
+    text
+      .split(/(\{[^{}]+\})/)
+      .map((piece) => {
+        const name = /^\{([^{}]+)\}$/.exec(piece)?.[1];
+        if (name === undefined) return piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const field = formFields(form).find(
+          (f) => f.place === place && f.path[0] === name,
+        );
+        if (field === undefined) return '.*?';
+        names.push(field);
+        return '((?:\\{\\{[^{}]*\\}\\}|.)*?)';
+      })
+      .join('');
+  const found = new RegExp(
+    `^${pattern(service.base, 'server')}${pattern(action.path, 'path')}$`,
+  ).exec(request.url);
+  if (found === null) return null;
+  if ((request.method ?? 'get') !== action.method) return null;
   names.forEach((field, at) => {
-    const text = found?.[at + 1] ?? '';
+    const text = found[at + 1] ?? '';
     if (text === `{${field.path[0] ?? ''}}`) return;
-    values[fieldKey(field)] = field.place === 'path' ? decoded(text) : text;
+    const value = field.place === 'path' ? decoded(text) : text;
+    values[fieldKey(field)] =
+      field.kind === 'list' || field.kind === 'numbers'
+        ? value.split(',').join('\n')
+        : value;
   });
-  let body: unknown;
-  if (request.body?.type === 'json') body = readJson(request.body.text);
+  const body = request.body?.type === 'json' ? readJson(request.body.text) : undefined;
+  if (request.body?.type === 'json' && body === undefined) return null;
   for (const field of action.fields) {
     const name = field.path.at(-1) ?? '';
-    if (field.place === 'body') {
+    if (field.place === 'text') {
+      if (request.body?.type === 'text') values[fieldKey(field)] = request.body.text;
+    } else if (field.place === 'body') {
       let value = body;
       for (const part of field.path)
-        value =
-          typeof value === 'object' && value !== null
-            ? (value as Record<string, unknown>)[part]
-            : undefined;
-      const text = textOf(field, value);
-      // A body of any shape starts as `{}`, which nobody wrote.
-      if (text !== '' && !(field.path.length === 0 && text === '{}'))
-        values[fieldKey(field)] = text;
-      continue;
+        value = isObject(value) && Object.hasOwn(value, part) ? value[part] : undefined;
+      if (value !== undefined) values[fieldKey(field)] = textOf(field, value);
+    } else {
+      const own = pairsOf(request, field.place).filter((pair) => pair.name === name);
+      if (own.length === 0) continue;
+      const texts = own.map((pair) => pair.value ?? '');
+      values[fieldKey(field)] = (
+        field.joined === true ? texts.flatMap((text) => text.split(',')) : texts
+      ).join('\n');
     }
-    const pairs =
-      field.place === 'query'
-        ? request.query
-        : field.place === 'header'
-          ? request.headers
-          : field.place === 'form' && request.body?.type === 'form'
-            ? request.body.fields
-            : undefined;
-    const own = (pairs ?? []).filter((pair) => pair.name === name);
-    if (own.length > 0)
-      values[fieldKey(field)] = own.map((pair) => pair.value ?? '').join('\n');
   }
-  return values;
+  return { ...values, ...request.from?.unfinished };
 }
 
 function textOf(field: ServiceField, value: unknown): string {
-  if (value === undefined || value === null) return '';
-  if (typeof value === 'string') return value.replace(OUTSIDE, '');
-  if (field.kind !== 'json' && Array.isArray(value))
-    return value.map((item) => String(item).replace(OUTSIDE, '')).join('\n');
-  return typeof value === 'object' ? writeJson(value) : JSON.stringify(value);
+  const plain = (one: unknown): string =>
+    typeof one === 'string' ? one.replace(OUTSIDE, '') : writeJson(one);
+  if (field.kind === 'json') return writeJson(value);
+  if (value === null) return '';
+  if (Array.isArray(value)) return value.map(plain).join('\n');
+  return plain(value);
 }

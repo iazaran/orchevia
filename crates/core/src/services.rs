@@ -12,6 +12,7 @@ use crate::web_request::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -31,6 +32,8 @@ const MAX_DOWNLOAD: usize = 40_000_000;
 const FRESH: Duration = Duration::from_secs(7 * 24 * 3600);
 const MAX_ACTIONS: usize = 5000;
 const MAX_FIELDS: usize = 50;
+/// Also when a service says that it needs every one of them.
+const MOST_FIELDS: usize = 200;
 const MAX_DEPTH: usize = 3;
 const SHOWN_SERVICES: usize = 40;
 const SHOWN_ACTIONS: usize = 60;
@@ -84,6 +87,8 @@ pub enum Place {
     Header,
     Body,
     Form,
+    /// The whole content, as plain text.
+    Text,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +124,9 @@ pub struct Field {
     /// What a field that is needed starts with.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub preset: String,
+    /// The values of a list go into one text, with commas between them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,9 +141,24 @@ pub struct Action {
     pub about: String,
     #[serde(default)]
     pub fields: Vec<Field>,
-    /// Why the form cannot do everything, in plain words.
-    #[serde(default)]
+    /// Why a step cannot do this, in plain words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What this action does in another way than the rest of its service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Site>,
+}
+
+/// Where requests go and how they sign in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Site {
+    /// `https://api.example.com/v2`, or empty when only the person knows it.
+    pub base: String,
+    pub sign_in: Option<SignIn>,
+    /// Parts of the base address.
+    #[serde(default)]
+    pub server: Vec<Field>,
 }
 
 /// One description, reduced to what a form needs. Kept in the cache.
@@ -145,15 +168,11 @@ pub struct Service {
     pub name: String,
     pub about: String,
     pub source: String,
-    /// `https://api.example.com/v2`, or empty when only the person knows it.
-    pub base: String,
-    pub sign_in: Option<SignIn>,
+    #[serde(flatten)]
+    pub site: Site,
     /// Where a person finds the key.
     #[serde(default)]
     pub key_help: String,
-    /// Parts of the base address.
-    #[serde(default)]
-    pub server: Vec<Field>,
     pub actions: Vec<Action>,
 }
 
@@ -166,6 +185,9 @@ pub struct ActionInfo {
     pub group: String,
     pub about: String,
     pub sends: bool,
+    /// Why a step cannot do this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -210,17 +232,29 @@ pub fn free_actions() -> String {
     let mut out = String::new();
     for service in list.iter().filter_map(|item| read_service(item, "").ok()) {
         for action in &service.actions {
-            let query = action
+            let query: Vec<String> = action
                 .fields
                 .iter()
                 .filter(|field| field.place == Place::Query)
-                .map(|field| format!("{}={}", field.path.join("."), field.example));
+                .filter_map(|field| {
+                    let value = [
+                        Some(&field.preset),
+                        Some(&field.example),
+                        field.choices.first(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .find(|value| !value.is_empty())?;
+                    Some(format!("{}={value}", field.path.join(".")))
+                })
+                .collect();
+            let mark = if query.is_empty() { "" } else { "?" };
             out.push_str(&format!(
-                "    {}: {}{}?{}\n",
+                "    {}: {}{}{mark}{}\n",
                 action.name,
-                service.base,
+                service.site.base,
                 action.path,
-                query.collect::<Vec<_>>().join("&")
+                query.join("&")
             ));
         }
     }
@@ -330,7 +364,7 @@ async fn directory(folder: &Path) -> Result<Vec<ServiceInfo>, String> {
             return Ok(kept);
         }
     }
-    let list = match download(DIRECTORY).await {
+    let list = match download(DIRECTORY, MAX_DOWNLOAD, None).await {
         Ok((raw, _)) => slim(&raw)?,
         // An old list is better than none.
         Err(error) => return read().ok_or(error),
@@ -411,28 +445,71 @@ fn cached(folder: &Path, source: &str) -> PathBuf {
     folder.join(format!("{short}.json"))
 }
 
-async fn download(address: &str) -> Result<(String, String), String> {
-    let url = reqwest::Url::parse(address)
+/// Reads an address of the internet. Only a host that the person named, in
+/// `own`, may be on this computer or its network: a page or a redirect cannot
+/// lead there.
+pub(crate) async fn download(
+    address: &str,
+    most: usize,
+    own: Option<&str>,
+) -> Result<(String, String), String> {
+    let mut url = reqwest::Url::parse(address)
         .ok()
         .filter(|url| matches!(url.scheme(), "https" | "http") && url.has_host())
         .ok_or("Enter a full web address, starting with https://.")?;
-    let host = url.host_str().unwrap_or_default().to_string();
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(90))
-        .connect_timeout(Duration::from_secs(15))
-        .user_agent(concat!("Orchevia/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|_| "The request could not be prepared.")?;
-    let gone =
-        |_| format!("{host} cannot be reached. Check the address and the internet connection.");
-    let mut response = client.get(url).send().await.map_err(gone)?;
+    let mut hops = 0;
+    let (host, mut response) = loop {
+        let host = url.host_str().unwrap_or_default().to_string();
+        let mut client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(90))
+            .connect_timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("Orchevia/", env!("CARGO_PKG_VERSION")));
+        if own != Some(host.as_str()) {
+            let bare = host.trim_matches(['[', ']']).to_string();
+            let port = url.port_or_known_default().unwrap_or(443);
+            // Without an answer here, the request itself says what is wrong.
+            let found: Vec<_> = tokio::net::lookup_host((bare, port))
+                .await
+                .map(Iterator::collect)
+                .unwrap_or_default();
+            if found.iter().any(|at| crate::web_request::nearby(at.ip())) {
+                return Err(format!(
+                    "{host} is on your own network. Paste its address yourself to read it."
+                ));
+            }
+            if !found.is_empty() {
+                client = client.resolve_to_addrs(&host, &found);
+            }
+        }
+        let client = client
+            .build()
+            .map_err(|_| "The request could not be prepared.")?;
+        let gone =
+            |_| format!("{host} cannot be reached. Check the address and the internet connection.");
+        let response = client.get(url.clone()).send().await.map_err(gone)?;
+        let to = response.headers().get(reqwest::header::LOCATION);
+        let next = to
+            .filter(|_| response.status().is_redirection())
+            .and_then(|to| url.join(to.to_str().ok()?).ok())
+            .filter(|next| matches!(next.scheme(), "https" | "http"));
+        match next {
+            Some(next) if hops < 5 => {
+                hops += 1;
+                url = next;
+            }
+            _ => break (host, response),
+        }
+    };
     if !response.status().is_success() {
         return Err(format!("{host} answered {}.", response.status().as_u16()));
     }
+    let gone =
+        |_| format!("{host} cannot be reached. Check the address and the internet connection.");
     let address = response.url().to_string();
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(gone)? {
-        if bytes.len() + chunk.len() > MAX_DOWNLOAD {
+        if bytes.len() + chunk.len() > most {
             return Err("This description is too large to read.".into());
         }
         bytes.extend_from_slice(&chunk);
@@ -441,6 +518,14 @@ async fn download(address: &str) -> Result<(String, String), String> {
 }
 
 // -- One service -------------------------------------------------------------
+
+/// Whether reading a description may start without a person who asks for it.
+/// A workflow from somewhere else must not make this computer call anyone.
+fn trusted(source: &str) -> bool {
+    source.starts_with(INSIDE)
+        || source.starts_with("https://api.apis.guru/")
+        || known().iter().any(|item| item.source == source)
+}
 
 /// The service behind a description, from the cache when it is fresh.
 async fn open(folder: &Path, source: &str) -> Result<Service, String> {
@@ -476,26 +561,41 @@ fn improve(service: &mut Service, known: Known) {
     service.name = known.name;
     service.about = known.about;
     service.key_help = known.key_help;
-    if let Some(sign_in) = known.sign_in {
-        service.sign_in = (sign_in.kind != "none").then_some(sign_in);
-    }
-    if let Some(base) = known.base {
-        let parts = base_fields(&base, &Value::Null);
-        service.base = base;
-        service.server = parts;
+    let better = |site: &mut Site| {
+        if let Some(sign_in) = &known.sign_in {
+            site.sign_in = (sign_in.kind != "none").then(|| sign_in.clone());
+        }
+        if let Some(base) = &known.base {
+            site.server = base_fields(base, &Value::Null);
+            site.base.clone_from(base);
+        }
+    };
+    better(&mut service.site);
+    for action in &mut service.actions {
+        // An action that needs no key stays that way.
+        if let Some(site) = action.place.as_mut() {
+            let open = site.sign_in.is_none();
+            better(site);
+            if open {
+                site.sign_in = None;
+            }
+        }
+        action.place = action.place.take().filter(|site| *site != service.site);
     }
 }
 
 /// The description at an address, or the one that a page there leads to.
 async fn description(source: &str) -> Result<(Value, String), String> {
-    let (raw, address) = download(source).await?;
+    let named = reqwest::Url::parse(source).ok();
+    let own = named.as_ref().and_then(|url| url.host_str());
+    let (raw, address) = download(source, MAX_DOWNLOAD, own).await?;
     if let Some(value) = parse(&raw) {
         return Ok((value, address));
     }
     const NONE: &str = "No service description was found at this address. Search the help pages of the service for “OpenAPI” or “Swagger” and paste that address.";
     let base = reqwest::Url::parse(&address).map_err(|_| NONE)?;
     for link in links(&raw, &base) {
-        if let Ok((raw, address)) = download(link.as_str()).await {
+        if let Ok((raw, address)) = download(link.as_str(), MAX_DOWNLOAD, own).await {
             if let Some(value) = parse(&raw) {
                 return Ok((value, address));
             }
@@ -640,6 +740,7 @@ pub async fn look(folder: &Path, source: &str, query: &str) -> Result<Found, Str
             group: action.group.clone(),
             about: action.about.clone(),
             sends: action.method != Method::Get,
+            note: action.note.clone(),
         })
         .collect();
     service.actions = vec![];
@@ -658,13 +759,29 @@ pub struct ActionForm {
     pub action: Action,
 }
 
-pub async fn action(folder: &Path, source: &str, id: &str) -> Result<ActionForm, String> {
+/// `asked` is false when a saved step opens its form. Then a description that
+/// is not known or kept yet stays unread, and the answer is `None`.
+pub async fn action(
+    folder: &Path,
+    source: &str,
+    id: &str,
+    asked: bool,
+) -> Result<Option<ActionForm>, String> {
+    if !asked && !trusted(source) && !cached(folder, source).exists() {
+        return Ok(None);
+    }
     let mut service = open(folder, source).await?;
-    let action = std::mem::take(&mut service.actions)
+    let mut action = std::mem::take(&mut service.actions)
         .into_iter()
         .find(|action| action.id == id)
         .ok_or("The service no longer describes this action. Choose another one.")?;
-    Ok(ActionForm { service, action })
+    if let Some(note) = action.note {
+        return Err(note);
+    }
+    if let Some(site) = action.place.take() {
+        service.site = site;
+    }
+    Ok(Some(ActionForm { service, action }))
 }
 
 // -- Reading a description ---------------------------------------------------
@@ -673,7 +790,7 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().trim().to_string()
 }
 
-fn shorten(text: &str, most: usize) -> String {
+pub(crate) fn shorten(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_string();
     }
@@ -683,7 +800,7 @@ fn shorten(text: &str, most: usize) -> String {
 }
 
 /// Descriptions are written in Markdown or HTML; a form shows one plain line.
-fn plain(raw: &str) -> String {
+pub(crate) fn plain(raw: &str) -> String {
     let mut out = String::new();
     let mut tag = false;
     // `[label](address)` keeps its label.
@@ -734,9 +851,30 @@ fn label(name: &str) -> String {
 
 struct Reader<'a> {
     root: &'a Value,
+    /// Steps left for this action. Parts that name each other again and again
+    /// make a small description endless.
+    left: Cell<usize>,
 }
 
+/// Enough for the largest forms of real services.
+const STEPS_FOR_ACTION: usize = 20_000;
+/// Of one description. After that, the actions so far are what it offers.
+const ALL_STEPS: usize = 5_000_000;
+
 impl<'a> Reader<'a> {
+    fn new(root: &'a Value) -> Self {
+        Self {
+            root,
+            left: Cell::new(STEPS_FOR_ACTION),
+        }
+    }
+
+    fn spend(&self, steps: usize) -> bool {
+        let left = self.left.get();
+        self.left.set(left.saturating_sub(steps));
+        left > steps
+    }
+
     /// Follows `$ref` inside the description. A loop ends after a few steps.
     fn at(&self, mut value: &'a Value) -> &'a Value {
         for _ in 0..8 {
@@ -757,16 +895,25 @@ impl<'a> Reader<'a> {
     /// One schema with its `allOf` parts put together and one choice made.
     fn shape(&self, value: &'a Value, depth: usize) -> Shape<'a> {
         let value = self.at(value);
+        let size = |name: &str| match &value[name] {
+            Value::Object(all) => all.len(),
+            Value::Array(all) => all.len(),
+            _ => 0,
+        };
+        if !self.spend(1 + size("properties") + size("enum") + size("required")) {
+            return Shape::default();
+        }
+        let help = value["description"].as_str().unwrap_or_default();
+        let help: String = help.chars().take(600).collect();
         let mut shape = Shape {
-            help: plain(&text(&value["description"])),
+            help: plain(&help),
             read_only: value["readOnly"] == true,
             kind: kind_of(value),
             ..Shape::default()
         };
         if let Some(fields) = value["properties"].as_object() {
-            shape
-                .fields
-                .extend(fields.iter().map(|(k, v)| (k.as_str(), v)));
+            let safe = fields.iter().filter(|(name, _)| usable(name));
+            shape.fields.extend(safe.map(|(k, v)| (k.as_str(), v)));
         }
         let names = value["required"].as_array().into_iter().flatten();
         shape.required.extend(names.filter_map(Value::as_str));
@@ -800,8 +947,13 @@ impl<'a> Reader<'a> {
     /// An example value, for data that a form cannot show.
     fn sample(&self, value: &'a Value, depth: usize) -> Value {
         let shape = self.shape(value, 0);
+        // An example may be as large as the description itself.
         if let Some(example) = shape.example {
-            return example.clone();
+            return if weight(example, 400) < 400 {
+                example.clone()
+            } else {
+                Value::Null
+            };
         }
         if let Some(choice) = shape.choices.first() {
             return Value::String(choice.clone());
@@ -887,18 +1039,21 @@ impl<'a> Reader<'a> {
             required,
             help: shorten(&shape.help, 200),
             choices: if kind == FieldKind::Text && shape.choices.len() <= 60 {
-                shape.choices
+                shape
+                    .choices
+                    .into_iter()
+                    .filter(|c| !c.contains("{{"))
+                    .collect()
             } else {
                 vec![]
             },
-            // `{{apiVersion}}` is a placeholder of other tools, and would be
-            // a variable here.
-            example: if example.len() > 4000 || example.contains("{{") {
+            example: if example.len() > 4000 {
                 String::new()
             } else {
-                example
+                fixed(example)
             },
-            preset,
+            preset: fixed(preset),
+            joined: false,
         }
     }
 
@@ -914,7 +1069,7 @@ impl<'a> Reader<'a> {
         let shape = self.shape(value, 0);
         for (name, field) in &shape.fields {
             let inner = self.shape(field, 0);
-            if inner.read_only {
+            if inner.read_only || out.len() >= MOST_FIELDS {
                 continue;
             }
             let required = needed && shape.required.contains(name);
@@ -927,6 +1082,39 @@ impl<'a> Reader<'a> {
                 out.push(self.field(place, path, field, required));
             }
         }
+    }
+}
+
+/// `{{apiVersion}}` is a placeholder of other tools. Here it would be a
+/// variable, so it must not come from a description.
+fn fixed(text: String) -> String {
+    if text.contains("{{") {
+        String::new()
+    } else {
+        text
+    }
+}
+
+/// A name that can go into a request as it is.
+fn usable(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 200
+        && !name.contains("{{")
+        && !name.contains(char::is_control)
+        && !["__proto__", "constructor", "prototype"].contains(&name)
+}
+
+/// How many parts a value has, counted up to `most`.
+fn weight(value: &Value, most: usize) -> usize {
+    let add = |sum: usize, inner: &Value| match sum < most {
+        true => sum + weight(inner, most - sum),
+        false => sum,
+    };
+    match value {
+        Value::Array(all) => all.iter().fold(1, add),
+        Value::Object(all) => all.values().fold(1, add),
+        Value::String(text) => 1 + text.len() / 40,
+        _ => 1,
     }
 }
 
@@ -1011,11 +1199,19 @@ fn decoded(pointer: &str) -> String {
 }
 
 fn read_service(root: &Value, address: &str) -> Result<Service, String> {
-    let reader = Reader { root };
+    let reader = Reader::new(root);
     let old = root["swagger"].is_string();
-    let (base, server) = base_of(root, address, old);
-    let sign_in = sign_in(&reader, old);
+    let site = |servers: &Value, security: &Value| {
+        let (base, server) = base_of(root, servers, address, old);
+        Site {
+            base,
+            server,
+            sign_in: sign_in(&reader, security, old),
+        }
+    };
+    let usual = site(&root["servers"], &root["security"]);
     let mut actions = Vec::new();
+    let mut steps = 0;
     for (path, item) in root["paths"].as_object().into_iter().flatten() {
         let item = reader.at(item);
         for (name, method) in [
@@ -1026,10 +1222,24 @@ fn read_service(root: &Value, address: &str) -> Result<Service, String> {
             ("delete", Method::Delete),
         ] {
             let about = &item[name];
-            if !about.is_object() || about["deprecated"] == true || actions.len() >= MAX_ACTIONS {
+            let full = actions.len() >= MAX_ACTIONS || steps >= ALL_STEPS;
+            let fits = path.starts_with('/') && !path.contains("{{");
+            if !about.is_object() || about["deprecated"] == true || full || !fits {
                 continue;
             }
-            actions.push(read_action(&reader, path, method, item, about, old));
+            reader.left.set(STEPS_FOR_ACTION);
+            let mut action = read_action(&reader, path, method, item, about, old);
+            steps += STEPS_FOR_ACTION - reader.left.get();
+            let servers = [&about["servers"], &item["servers"], &root["servers"]]
+                .into_iter()
+                .find(|list| list.as_array().is_some_and(|list| !list.is_empty()))
+                .unwrap_or(&Value::Null);
+            let security = about.get("security").unwrap_or(&root["security"]);
+            if servers != &root["servers"] || security != &root["security"] {
+                let own = site(servers, security);
+                action.place = (own != usual).then_some(own);
+            }
+            actions.push(action);
         }
     }
     if actions.is_empty() {
@@ -1040,16 +1250,19 @@ fn read_service(root: &Value, address: &str) -> Result<Service, String> {
         name: shorten(&text(&info["title"]), 80),
         about: shorten(&plain(&text(&info["description"])), 300),
         source: address.to_string(),
-        base,
-        server,
-        sign_in,
-        key_help: text(&info["x-key-help"]),
+        site: usual,
+        // Only the ones that come with the app may say which key to enter.
+        key_help: if address.starts_with(INSIDE) {
+            text(&info["x-key-help"])
+        } else {
+            String::new()
+        },
         actions,
     })
 }
 
 /// The address every action starts with, and the parts a person fills in.
-fn base_of(root: &Value, address: &str, old: bool) -> (String, Vec<Field>) {
+fn base_of(root: &Value, servers: &Value, address: &str, old: bool) -> (String, Vec<Field>) {
     let here = reqwest::Url::parse(address).ok();
     if old {
         let host = text(&root["host"]);
@@ -1070,7 +1283,7 @@ fn base_of(root: &Value, address: &str, old: bool) -> (String, Vec<Field>) {
         let path = text(&root["basePath"]);
         return finish(format!("{base}{path}"), &Value::Null);
     }
-    let servers = root["servers"].as_array().map_or(&[][..], Vec::as_slice);
+    let servers = servers.as_array().map_or(&[][..], Vec::as_slice);
     // A test server is no place for real work.
     let server = servers
         .iter()
@@ -1084,7 +1297,7 @@ fn base_of(root: &Value, address: &str, old: bool) -> (String, Vec<Field>) {
         .or(servers.first())
         .unwrap_or(&Value::Null);
     let written = text(&server["url"]);
-    let base = if written.contains("://") {
+    let base = if written.contains("://") || written.starts_with('{') {
         written
     } else {
         // Relative to where the description is, which is the service itself
@@ -1095,14 +1308,22 @@ fn base_of(root: &Value, address: &str, old: bool) -> (String, Vec<Field>) {
                 Some("raw.githubusercontent.com" | "api.apis.guru" | "github.com")
             )
         })
-        .map(|url| format!("{}{written}", url.origin().ascii_serialization()))
+        .and_then(|url| {
+            // Joining an address would encode the parts to fill in.
+            let (open, close) = ("-o-p-e-n-", "-c-l-o-s-e-");
+            let written = written.replace('{', open).replace('}', close);
+            let joined = url
+                .join(if written.is_empty() { "/" } else { &written })
+                .ok()?;
+            Some(joined.as_str().replace(open, "{").replace(close, "}"))
+        })
         .unwrap_or_default()
     };
     finish(base, &server["variables"])
 }
 
 fn finish(base: String, variables: &Value) -> (String, Vec<Field>) {
-    let base = base.trim_end_matches('/').to_string();
+    let base = fixed(base.trim_end_matches('/').to_string());
     let fields = base_fields(&base, variables);
     (base, fields)
 }
@@ -1125,16 +1346,24 @@ fn base_fields(base: &str, variables: &Value) -> Vec<Field> {
             kind: FieldKind::Text,
             required: true,
             help: shorten(&plain(&text(&about["description"])), 200),
-            choices: choices.filter_map(as_choice).collect(),
+            choices: choices
+                .filter_map(as_choice)
+                .filter(|c| !c.contains("{{"))
+                .collect(),
             example: String::new(),
-            preset: text(&about["default"]),
+            preset: fixed(text(&about["default"])),
+            joined: false,
         });
     }
     fields
 }
 
 /// The first way to sign in that one key can do.
-fn sign_in(reader: &Reader<'_>, old: bool) -> Option<SignIn> {
+fn sign_in(reader: &Reader<'_>, security: &Value, old: bool) -> Option<SignIn> {
+    // `security: []` says that no key is needed.
+    if security.as_array().is_some_and(Vec::is_empty) {
+        return None;
+    }
     let root = reader.root;
     let schemes = if old {
         &root["securityDefinitions"]
@@ -1161,7 +1390,7 @@ fn sign_in(reader: &Reader<'_>, old: bool) -> Option<SignIn> {
                 place @ ("header" | "query") => {
                     let name = text(&scheme["name"]);
                     // `User-Agent` is asked for by a few services and is no key.
-                    (!name.eq_ignore_ascii_case("user-agent"))
+                    (!name.eq_ignore_ascii_case("user-agent") && usable(&name))
                         .then(|| kind(place, name))
                         .flatten()
                 }
@@ -1170,13 +1399,15 @@ fn sign_in(reader: &Reader<'_>, old: bool) -> Option<SignIn> {
             _ => None,
         }
     };
-    let asked = root["security"].as_array().into_iter().flatten();
-    let names: Vec<&String> = asked
-        .filter_map(Value::as_object)
-        .filter(|one| one.len() == 1)
-        .flat_map(|one| one.keys())
-        .chain(schemes.as_object().into_iter().flat_map(|all| all.keys()))
-        .collect();
+    let asked = security.as_array().into_iter().flatten();
+    let mut asked: Vec<_> = asked.filter_map(Value::as_object).collect();
+    // One key alone before two together.
+    asked.sort_by_key(|one| one.len());
+    let mut names: Vec<&String> = asked.iter().flat_map(|one| one.keys()).collect();
+    if security.is_null() {
+        // Many services list their ways to sign in and forget to ask for one.
+        names.extend(schemes.as_object().into_iter().flat_map(|all| all.keys()));
+    }
     let found: Vec<SignIn> = names.iter().filter_map(|name| of(name)).collect();
     // A key a person can copy comes before OAuth.
     let simple = names
@@ -1221,7 +1452,7 @@ fn read_action(
         let lower = name.to_lowercase();
         let ours = place == Place::Header
             && ["accept", "content-type", "authorization", "user-agent"].contains(&lower.as_str());
-        if name.is_empty() || ours || !seen.insert((place, name.clone())) {
+        if !usable(&name) || ours || !seen.insert((place, name.clone())) {
             continue;
         }
         // Swagger 2 writes the type next to the name.
@@ -1233,10 +1464,18 @@ fn read_action(
             field.help = shorten(&help, 200);
         }
         if let Some(example) = parameter["example"].as_str() {
-            field.example = shorten(example, 80);
+            field.example = fixed(shorten(example, 80));
         }
+        // One text with commas, or the name again for each value.
+        field.joined = match place {
+            Place::Path | Place::Header => true,
+            _ if old => parameter["collectionFormat"] != "multi",
+            _ => parameter["explode"] == false,
+        };
         if parameter["type"] == "file" {
-            note = Some(NO_FILES.to_string());
+            if required {
+                note = Some(NO_FILES.to_string());
+            }
             continue;
         }
         fields.push(field);
@@ -1257,22 +1496,39 @@ fn read_action(
         (Place::Body, Some(schema))
     } else if let Some(schema) = content("application/x-www-form-urlencoded") {
         (Place::Form, Some(schema))
+    } else if let Some(schema) = content("text/") {
+        (Place::Text, Some(schema))
     } else {
-        if request["content"].is_object() {
-            note = Some(NO_FILES.to_string());
+        let kind = request["content"]
+            .as_object()
+            .and_then(|all| all.keys().next());
+        if let Some(kind) = kind.filter(|_| request["required"] != false) {
+            note = Some(
+                if kind.starts_with("multipart/") || kind.contains("octet-stream") {
+                    NO_FILES.to_string()
+                } else {
+                    format!("This action takes content that a web step cannot write ({kind}).")
+                },
+            );
         }
         (Place::Body, None)
     };
     if let (Some(schema), true) = (schema, method != Method::Get) {
         let needed = old || request["required"] == true || request["required"].is_null();
         let before = fields.len();
-        reader.body(place, schema, &[], needed, &mut fields);
+        if place != Place::Text {
+            reader.body(place, schema, &[], needed, &mut fields);
+        }
         if fields.len() == before {
             // A list, or data of any shape: one field holds all of it.
             let mut whole = reader.field(place, vec![], schema, needed);
-            whole.kind = FieldKind::Json;
             whole.label = "Content".into();
-            if whole.example.is_empty() {
+            whole.kind = if place == Place::Text {
+                FieldKind::Text
+            } else {
+                FieldKind::Json
+            };
+            if whole.example.is_empty() && place != Place::Text {
                 whole.example = "{}".into();
             }
             whole.choices = vec![];
@@ -1281,7 +1537,11 @@ fn read_action(
     }
     // What is needed comes first, each part in the order of the service.
     fields.sort_by_key(|field| !field.required);
-    fields.truncate(MAX_FIELDS.max(fields.iter().filter(|field| field.required).count()));
+    let needed = fields.iter().filter(|field| field.required).count();
+    if needed >= MOST_FIELDS {
+        note = Some("This action needs more values than a form can show.".into());
+    }
+    fields.truncate(MAX_FIELDS.max(needed).min(MOST_FIELDS));
     let summary = plain(&text(&about["summary"]));
     let long = plain(&text(&about["description"]));
     let id = text(&about["operationId"]);
@@ -1306,6 +1566,7 @@ fn read_action(
         about: shorten(&long, 200),
         fields,
         note,
+        place: None,
     }
 }
 

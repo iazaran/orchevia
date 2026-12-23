@@ -44,7 +44,7 @@
               "description": "What you want for each day, with commas.",
               "schema": {
                 "type": "string",
-                "example": "temperature_2m_max,temperature_2m_min,precipitation_sum"
+                "default": "temperature_2m_max,temperature_2m_min,precipitation_sum"
               },
               "required": true
             },
@@ -72,7 +72,7 @@
               "description": "The time zone of the days.",
               "schema": {
                 "type": "string",
-                "example": "auto"
+                "default": "auto"
               },
               "required": true
             },
@@ -187,7 +187,7 @@
               "description": "What you want, with commas.",
               "schema": {
                 "type": "string",
-                "example": "european_aqi,pm2_5,birch_pollen,grass_pollen"
+                "default": "european_aqi,pm2_5,birch_pollen,grass_pollen"
               },
               "required": true
             },
@@ -197,7 +197,7 @@
               "description": "The time zone of the times.",
               "schema": {
                 "type": "string",
-                "example": "auto"
+                "default": "auto"
               }
             }
           ]
@@ -642,7 +642,7 @@
               "description": "Keep this value.",
               "schema": {
                 "type": "string",
-                "example": "geojson"
+                "default": "geojson"
               },
               "required": true
             },
@@ -652,6 +652,7 @@
               "description": "The order.",
               "schema": {
                 "type": "string",
+                "default": "time",
                 "enum": ["time", "magnitude"]
               },
               "required": true

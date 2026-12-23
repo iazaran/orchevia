@@ -151,6 +151,17 @@ pub(super) async fn dispatch(
         "git_current_branch" => encode(commands::git_current_branch(arg!("workingDir"))?),
         "github_state" => encode(commands::github_state()?),
         "list_keys" => encode(crate::keys::list_keys(state)?),
+        "find_services" => {
+            encode(crate::services::find_services(app.clone(), arg!("query")).await?)
+        }
+        "open_service" => {
+            encode(crate::services::open_service(app.clone(), arg!("source"), arg!("query")).await?)
+        }
+        "service_action" => encode(
+            crate::services::service_action(app.clone(), arg!("source"), arg!("id"), arg!("asked"))
+                .await?,
+        ),
+        "find_registry_apps" => encode(crate::services::find_registry_apps(arg!("query")).await?),
         "try_web_request" => {
             encode(crate::keys::try_web_request(arg!("request"), arg!("vars")).await?)
         }

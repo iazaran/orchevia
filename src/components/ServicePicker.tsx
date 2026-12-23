@@ -1,5 +1,5 @@
 // Finding an online service and one of its actions by name (v1.2.0).
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import type { ActionForm, FoundActions, ServiceInfo } from '../lib/services';
@@ -39,6 +39,15 @@ export function ServicePicker({
   const [found, setFound] = useState<FoundActions | null>(null);
   const [actionQuery, setActionQuery] = useState('');
   const [busy, setBusy] = useState(true);
+  const [picking, setPicking] = useState<string | null>(null);
+  /** The choice that may still answer. Going back or closing ends it. */
+  const choice = useRef(0);
+  useEffect(
+    () => () => {
+      choice.current += 1;
+    },
+    [],
+  );
   const [error, setError] = useState<string | null>(null);
 
   // The app looks a service up on this computer, so a moment of quiet after
@@ -85,19 +94,26 @@ export function ServicePicker({
     setSource(address);
   };
   const back = (): void => {
+    choice.current += 1;
+    setPicking(null);
     setSource(null);
     setFound(null);
     setError(null);
   };
   const pick = (action: string): void => {
     if (source === null) return;
-    setBusy(true);
+    choice.current += 1;
+    const mine = choice.current;
+    setPicking(action);
     getBackend()
-      .serviceAction(source, action)
-      .then(onPick)
+      .serviceAction(source, action, true)
+      .then((form) => {
+        if (mine === choice.current && form !== null) onPick(form);
+      })
       .catch((err: unknown) => {
+        if (mine !== choice.current) return;
         setError(errorMessage(err));
-        setBusy(false);
+        setPicking(null);
       });
   };
 
@@ -217,12 +233,14 @@ export function ServicePicker({
                       <button
                         type="button"
                         className="service-action"
-                        disabled={busy}
+                        disabled={picking !== null || action.note !== undefined}
                         onClick={() => pick(action.id)}
                       >
                         <strong>{action.name}</strong>
                         {action.sends && <span className="tag">Sends or changes</span>}
-                        {action.about !== '' && <span>{action.about}</span>}
+                        {(action.note ?? action.about) !== '' && (
+                          <span>{action.note ?? action.about}</span>
+                        )}
                       </button>
                     </li>
                   ))}
