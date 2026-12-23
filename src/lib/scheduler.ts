@@ -736,6 +736,8 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
         return readsVariable(config.args, variable);
       case 'agent':
         return readsVariable(config.prompt, variable);
+      case 'approval':
+        return readsVariable(config.message, variable);
       case 'mcp':
         return readsVariable(config.mcpArgs, variable);
       case 'ticket':

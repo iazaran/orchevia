@@ -200,11 +200,13 @@ below fails that item. After a restart, runs that waited still wait. Runs that w
 closed as failed, with those above and below them, also when the step is set to _Go on_.
 No item starts again by itself.
 **Recover failed run** on the first run keeps the items that succeeded with the same
-values. When you choose **Execute again** for the step, the item that failed continues
-where it stopped, in the same folder: it uses the results of the steps that succeeded
-and starts at the one that failed. If its worktree is gone, it starts from its first
-step. The items after it then run. In a loop this counts for the round that failed; rounds
-before it run again. A run below is recovered and deleted only with the run that started
+values. When you choose **Execute again** for the step that failed, the item that failed
+continues where it stopped, in the same folder: it uses the results of the steps that
+succeeded and starts at the one that failed. If its worktree is gone, it starts from its
+first step. The items after it then run. In a loop this counts for the round that failed;
+rounds before it run again. All items start again when the step itself had succeeded, or
+when a step before it runs again too, because its work may be different now. A run below is
+recovered and deleted only with the run that started
 it. A failed run stays in the history while a run that recovers it is open. When the run of
 an item that succeeded was deleted, a later recovery stops at that item, because doing it
 again could publish something twice.

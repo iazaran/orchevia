@@ -14,6 +14,7 @@ import {
   scheduleTrustError,
   toLocalInputValue,
   validateSchedule,
+  workflowConsumesInput,
   workflowConsumesPrNumber,
   workflowRisks,
   type Schedule,
@@ -101,6 +102,19 @@ describe('watcher dispatch scope', () => {
       target: 'consumer',
     });
     expect(workflowConsumesPrNumber(workflow)).toBe(true);
+  });
+
+  it('counts the text of an approval', () => {
+    const workflow = createEmptyWorkflow('Files');
+    workflow.nodes.push({
+      id: 'ask',
+      type: 'approval',
+      position: { x: 0, y: 0 },
+      config: { message: 'Handle {{input.filePath}}?' },
+    });
+    workflow.edges.push({ id: 'to-ask', source: workflow.nodes[0]!.id, target: 'ask' });
+    expect(workflowConsumesInput(workflow, 'filePath')).toBe(true);
+    expect(workflowConsumesInput(workflow, 'prNumber')).toBe(false);
   });
 });
 

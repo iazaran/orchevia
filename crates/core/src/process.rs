@@ -11,6 +11,7 @@
 //!   object) so timeouts, cancellation and app exit stop its descendants too
 //!   (see [`ProcessGroup`]).
 
+use crate::awake::awake_time;
 use std::io::Write;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -530,6 +531,8 @@ fn run_with_timeout(
         }
     };
     let mut timed_out = false;
+    // Time asleep does not count for the limit.
+    let began = awake_time();
     let mut last_signal = None::<Instant>;
     let mut terminated_at: Option<Instant> = None;
     loop {
@@ -572,7 +575,7 @@ fn run_with_timeout(
                 ));
             }
             None => {
-                if !timed_out && limit.is_some_and(|limit| started.elapsed() >= limit) {
+                if !timed_out && limit.is_some_and(|limit| awake_time() - began >= limit) {
                     group.terminate();
                     terminated_at = Some(Instant::now());
                     timed_out = true;

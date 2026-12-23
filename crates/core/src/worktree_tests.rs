@@ -340,6 +340,26 @@ async fn what_is_on_a_branch_or_made_by_tools_does_not_keep_the_worktree() {
 }
 
 #[tokio::test]
+async fn a_finished_package_in_an_output_folder_keeps_the_worktree() {
+    let b = Bench::new();
+    for (id, file) in [("zipped", "dist/app-1.2.0.zip"), ("film", "build/demo.MP4")] {
+        let (kind, config) = command(&format!(
+            "printf 'dist/\\nbuild/\\n' >> $(git rev-parse --git-common-dir)/info/exclude; \
+             mkdir -p dist build; echo made > '{file}'; echo code > dist/app.js"
+        ));
+        let wf = b.workflow(&[("work", kind, config)]);
+        b.run(&wf, id).await;
+        assert_eq!(b.status(id), RunStatus::Succeeded, "{id}: {}", b.errors(id));
+        let worktree = b.worktree(id);
+        assert!(worktree.removed.is_none(), "{id}");
+        let folder = file.split('/').next().unwrap();
+        let kept = worktree.kept.unwrap_or_default();
+        assert!(kept.contains(folder), "{kept}");
+        assert!(Path::new(&worktree.path).join(file).is_file(), "{id}");
+    }
+}
+
+#[tokio::test]
 async fn a_folder_that_links_elsewhere_is_not_used_or_removed() {
     let b = Bench::new();
     let (kind, config) = command("true");

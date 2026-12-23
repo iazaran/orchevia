@@ -9,6 +9,7 @@
 #[cfg(not(windows))]
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 pub const KEEP_AWAKE_SETTING: &str = "power.keepAwake";
 const REASON: &str = "Orchevia is running workflows";
@@ -38,6 +39,29 @@ impl KeepAwake {
             .and_then(|value| Self::parse(value).ok())
             .unwrap_or_default()
     }
+}
+
+/// A clock that stands still while the computer sleeps. Compare it with the wall
+/// clock to notice sleep. `Instant` does this on Linux and macOS, but on Windows
+/// it goes on during sleep.
+#[cfg(not(windows))]
+pub fn awake_time() -> Duration {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed()
+}
+
+#[cfg(windows)]
+pub fn awake_time() -> Duration {
+    let mut ticks = 0u64;
+    // SAFETY: the pointer is valid for the call, which only writes a u64.
+    let known = unsafe {
+        windows_sys::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime(&mut ticks)
+    };
+    if known == 0 {
+        return Duration::ZERO;
+    }
+    // Ticks of 100 nanoseconds.
+    Duration::from_micros(ticks / 10)
 }
 
 /// A request to stay awake. Dropping it ends the request.

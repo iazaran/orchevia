@@ -373,6 +373,9 @@ pub fn record_manual_run(
     Err("The schedule kept changing; the run started but was not recorded on it.".into())
 }
 
+/// The time zone of this computer at the last check.
+const LOCAL_ZONE: &str = "scheduler.localZone";
+
 /// Scheduler driver state (cloned into the background task).
 pub struct Scheduler {
     pub db: Arc<SqliteDb>,
@@ -430,6 +433,35 @@ impl Scheduler {
         next_wait_for(&schedules, &watchers, now)
     }
 
+    /// `local` schedules follow the computer to another time zone. Their next
+    /// slot was planned in the zone before, so plan it again. A slot that is
+    /// already due stays: the usual rules decide about it.
+    fn follow_zone(&self, zone: &str, now: DateTime<Utc>) {
+        let before = self.db.get_setting(LOCAL_ZONE).ok().flatten();
+        if before.as_deref() == Some(zone) {
+            return;
+        }
+        if before.is_some() {
+            for schedule in self.db.list_schedules().unwrap_or_default() {
+                let planned = schedule.enabled
+                    && schedule.timezone.eq_ignore_ascii_case("local")
+                    && schedule.next_run_at.is_some_and(|slot| slot > now)
+                    && !matches!(
+                        schedule.kind,
+                        crate::schedule::ScheduleKind::OneTime { .. }
+                            | crate::schedule::ScheduleKind::Interval { .. }
+                    );
+                if planned {
+                    let mut moved = schedule.clone();
+                    moved.next_run_at =
+                        crate::schedule::next_run(&moved.kind, &moved.timezone, now);
+                    self.record_schedule(&schedule, &moved, false);
+                }
+            }
+        }
+        let _ = self.db.set_setting(LOCAL_ZONE, zone);
+    }
+
     async fn tick_schedules(
         &self,
         starter: &Arc<dyn RunStarter>,
@@ -438,6 +470,9 @@ impl Scheduler {
         budget: &mut usize,
     ) -> Vec<String> {
         let mut notes = Vec::new();
+        if let Ok(zone) = iana_time_zone::get_timezone() {
+            self.follow_zone(&zone, now);
+        }
         let schedules = self.db.list_schedules().unwrap_or_default();
         for mut schedule in schedules {
             let before = schedule.clone();
@@ -676,6 +711,21 @@ impl Scheduler {
                     if !detail.starts_with("quiet") {
                         notes.push(detail);
                     }
+                }
+                Err(e)
+                    if e.contains(crate::engine::UPDATE_INSTALLING)
+                        || e.contains(crate::engine::STARTS_BUSY) =>
+                {
+                    // Over in a moment. Without a new check time the watcher
+                    // stays due, so it looks again soon instead of after its
+                    // whole interval.
+                    let reason = if e.contains(crate::engine::STARTS_BUSY) {
+                        "another run is starting"
+                    } else {
+                        "an update is installing"
+                    };
+                    watcher.last_result = Some(format!("waiting: {reason}"));
+                    let _ = self.db.record_watcher_check(&before, &watcher);
                 }
                 Err(e) if e.contains(crate::engine::WORKSPACE_BUSY) => {
                     // The workflow's folder is busy: check again next time,
@@ -1348,6 +1398,7 @@ pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, inpu
                 }
                 NodeKind::Command => serde_json::to_value(&config.args),
                 NodeKind::Agent => serde_json::to_value(&config.prompt),
+                NodeKind::Approval => serde_json::to_value(&config.message),
                 NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
                 NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
                 NodeKind::Workflow => {
@@ -2802,6 +2853,90 @@ fi
         wf.nodes[1].config.mcp_args =
             Some(HashMap::from([("pr".into(), "{{input.prNumber}}".into())]));
         assert!(workflow_consumes_pr_number(&wf));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_watcher_waits_when_a_start_is_only_held_up() {
+        struct Refusing(&'static str);
+        impl RunStarter for Refusing {
+            fn start_workflow_run(
+                &self,
+                _workflow_id: &str,
+                _inputs: &HashMap<String, String>,
+            ) -> Result<String, String> {
+                Err(self.0.into())
+            }
+        }
+        for (refusal, status) in [
+            (
+                crate::engine::STARTS_BUSY,
+                "waiting: another run is starting",
+            ),
+            (
+                crate::engine::UPDATE_INSTALLING,
+                "waiting: an update is installing",
+            ),
+        ] {
+            let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+            let (_dir, db, watcher) = setup(true);
+            let starter: Arc<dyn RunStarter> = Arc::new(Refusing(refusal));
+            let scheduler = Scheduler::new(Arc::clone(&db));
+            scheduler.tick_once(&starter, Utc::now()).await;
+            std::env::remove_var("ORCHEVIA_GH_BIN");
+            drop(_guard);
+            let saved = db.get_watcher(&watcher.id).expect("get").expect("exists");
+            assert_eq!(saved.last_result.as_deref(), Some(status));
+            // Still due, so it looks again soon, and nobody is alarmed.
+            assert_eq!(saved.last_checked_at, watcher.last_checked_at);
+            assert_eq!(
+                scheduler.next_wait(Utc::now()),
+                std::time::Duration::from_secs(DUE_RECHECK_SECS)
+            );
+            assert!(db
+                .list_notifications(10, false)
+                .expect("notes")
+                .iter()
+                .all(|n| n.kind != "watcher-error"));
+        }
+    }
+
+    #[test]
+    fn local_schedules_follow_the_computer_to_another_zone() {
+        let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
+        let wf = sample_workflow();
+        db.upsert_workflow(&wf).expect("wf");
+        let now = Utc::now();
+        // Planned in the zone before, so not on the minute of the schedule.
+        let old = now + chrono::Duration::minutes(3);
+        let kind = ScheduleKind::Daily {
+            hour: 9,
+            minute: 30,
+        };
+        let save = |id: &str, kind: &ScheduleKind, zone: &str| {
+            let mut schedule = due_schedule(id, &wf.id, old);
+            schedule.kind = kind.clone();
+            schedule.timezone = zone.into();
+            db.upsert_schedule(&schedule).expect("schedule");
+        };
+        save("local", &kind, "local");
+        save("fixed", &kind, "Europe/Brussels");
+        save(
+            "every",
+            &ScheduleKind::Interval { every_secs: 900 },
+            "local",
+        );
+        let slot = |id: &str| db.get_schedule(id).expect("get").expect("row").next_run_at;
+        let scheduler = Scheduler::new(Arc::clone(&db));
+
+        // The first check only learns where the computer is.
+        scheduler.follow_zone("Europe/Brussels", now);
+        assert_eq!(slot("local"), Some(old));
+        scheduler.follow_zone("America/New_York", now);
+        let planned = crate::schedule::next_run(&kind, "local", now);
+        assert_eq!(slot("local"), planned);
+        assert_eq!(slot("fixed"), Some(old));
+        assert_eq!(slot("every"), Some(old));
     }
 
     #[tokio::test]

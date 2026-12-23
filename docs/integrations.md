@@ -46,11 +46,12 @@ the project folder. It is off unless you choose it, or create a workflow from th
 - After a run succeeds or is cancelled, Orchevia removes the folder only when nothing
   is uncommitted, every commit is on a branch, a tag or a remote, and no ignored file
   would be lost, apart from ones that tools make again, such as `node_modules` or
-  `target`. Otherwise it stays, and the run says why.
+  `target`. A document, a finished package or a recording in a folder such as `dist`
+  counts as lost. Otherwise it stays, and the run says why.
 - A failed run keeps its folder. Remove it from the run's page once you do not need
   it. Orchevia never forces a removal and never deletes a branch.
 - A run that a **Run a workflow** step starts has its own worktree when its workflow
-  has this setting. Otherwise it works in the worktree of the run above, when both use
+  has this setting. Otherwise it works in the worktree of the nearest run above that uses
   the same repository. See [Folders](./execution.md#running-another-workflow-v110).
 - When such a run fails, it keeps its folder as long as you can recover the first run.
   Once the first run succeeds or is cancelled, the folder goes by the same rule as

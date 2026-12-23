@@ -19,6 +19,7 @@ use crate::{
         build_agent_command, build_session_command, structured_output, validate_session_profile,
         AdapterKind, AgentProfile, StructuredOutput,
     },
+    awake::awake_time,
     conditions::eval_condition,
     db::{DbError, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult},
     prompt::render_prompt,
@@ -180,7 +181,8 @@ const MAX_STREAM_CHARS: usize = 200_000;
 struct Capture {
     stdout: Vec<u8>,
     stderr: Vec<u8>,
-    last_output: Instant,
+    /// On the clock of [`awake_time`].
+    last_output: Duration,
     agent_output: Option<Arc<Mutex<AgentOutput>>>,
 }
 
@@ -191,7 +193,7 @@ impl Capture {
                 if let Ok(mut output) = output.lock() {
                     output.push(bytes);
                 }
-                self.last_output = Instant::now();
+                self.last_output = awake_time();
                 return;
             }
         }
@@ -207,7 +209,7 @@ impl Capture {
             .len()
             .min((MAX_STREAM_CHARS * 4 + 4).saturating_sub(stream.len()));
         stream.extend_from_slice(&bytes[..retain]);
-        self.last_output = Instant::now();
+        self.last_output = awake_time();
     }
 }
 /// How the message ends when a failed step ended the run.
@@ -761,7 +763,7 @@ impl Engine {
             Some((origin, limits)) => (Some(origin), limits),
             None => (None, source.execution.resolved_limits.clone()),
         };
-        let above = self.worktree_above(nested.as_ref())?;
+        let above = self.worktrees_above(nested.as_ref())?;
         let mut execution = RunExecution {
             workspace,
             worktree: None,
@@ -814,7 +816,7 @@ impl Engine {
         }
         if !self.db.recovery_request_exists(request_id)? {
             execution.worktree =
-                crate::worktree::for_recovery(&self.db, &workflow, &source, new_id, above.as_ref())
+                crate::worktree::for_recovery(&self.db, &workflow, &source, new_id, &above)
                     .map_err(EngineError::Validation)?;
         }
         let _admitting = self.cancel.flags();
@@ -824,18 +826,19 @@ impl Engine {
             .map_err(EngineError::from)
     }
 
-    /// The worktree of the run whose step starts this one.
-    fn worktree_above(
+    /// The worktrees of the runs above this one, the nearest first. A run in
+    /// between may have none, when no step of its own works in the project.
+    pub(crate) fn worktrees_above(
         &self,
         origin: Option<&crate::nested::Origin>,
-    ) -> Result<Option<crate::worktree::RunWorktree>, EngineError> {
-        Ok(match origin {
-            Some(origin) => self
-                .db
-                .get_run(&origin.parent_run_id)?
-                .and_then(|run| run.execution.worktree),
-            None => None,
-        })
+    ) -> Result<Vec<crate::worktree::RunWorktree>, EngineError> {
+        let mut found = Vec::new();
+        let mut next = origin.map(|origin| origin.parent_run_id.clone());
+        while let Some(run) = next.map(|id| self.db.get_run(&id)).transpose()?.flatten() {
+            found.extend(run.execution.worktree);
+            next = run.execution.nested.map(|origin| origin.parent_run_id);
+        }
+        Ok(found)
     }
 
     /// Other processes start runs too. `None` without locks: then commands
@@ -1445,8 +1448,8 @@ impl Engine {
         let worktree = if options.dry_run || motif {
             None
         } else {
-            let above = self.worktree_above(from.as_ref().map(|(origin, _)| origin))?;
-            crate::worktree::plan_below(&self.db, workflow, run_id, &merged, above.as_ref())
+            let above = self.worktrees_above(from.as_ref().map(|(origin, _)| origin))?;
+            crate::worktree::plan_below(&self.db, workflow, run_id, &merged, &above)
                 .map_err(EngineError::Validation)?
         };
         // Checked and created together, so two starts at once cannot both pass.
@@ -7539,7 +7542,9 @@ async fn run_command_with_output(
         }
     };
 
-    let started = Instant::now();
+    // Time asleep does not count: a step that was working when the laptop closed
+    // goes on when it opens again.
+    let started = awake_time();
     let absolute_ceiling = started + Duration::from_secs(MAX_TIMEOUT_SECS);
     // Incremental pipe readers: capture output while running (so activity
     // extends the deadline and partial output survives a kill).
@@ -7622,8 +7627,8 @@ async fn run_command_with_output(
             let (stdout, stderr) = take_output(false);
             return CommandOutcome::Cancelled { stdout, stderr };
         }
-        let now = Instant::now();
-        if now.duration_since(last_flush) >= Duration::from_millis(250) {
+        let now = awake_time();
+        if now.saturating_sub(last_flush) >= Duration::from_millis(250) {
             if let Some((db, id)) = progress {
                 if let Ok(guard) = capture.lock() {
                     let current = (
@@ -7964,7 +7969,7 @@ mod tests {
         let mut capture = Capture {
             stdout: Vec::new(),
             stderr: Vec::new(),
-            last_output: Instant::now() - Duration::from_secs(10),
+            last_output: Duration::ZERO,
             agent_output: None,
         };
         let chunk = vec![b'a'; 8192];
@@ -7974,7 +7979,7 @@ mod tests {
         }
         assert!(capture.stdout.len() <= 800004);
         assert!(capture.stderr.len() <= 800004);
-        assert!(capture.last_output.elapsed() < Duration::from_secs(1));
+        assert!(awake_time() - capture.last_output < Duration::from_secs(1));
         assert!(
             truncate_chars(String::from_utf8_lossy(&capture.stdout).into_owned())
                 .ends_with("… [truncated]")

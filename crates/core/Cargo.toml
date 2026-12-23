@@ -17,6 +17,8 @@ rusqlite = { version = "0.40", features = ["bundled"] }
 chrono = { version = "0.4", features = ["serde"] }
 # IANA time zones for schedules, compiled in (no system tz database needed).
 chrono-tz = { version = "0.10", default-features = false }
+# The name of this computer's zone, to notice that it moved (chrono uses it too).
+iana-time-zone = "0.1"
 uuid = { version = "1", features = ["serde", "v4"] }
 thiserror = "2"
 shell-escape = "0.1"
@@ -42,6 +44,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Power",
   "Win32_System_Registry",
   "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
   "Win32_UI_WindowsAndMessaging",

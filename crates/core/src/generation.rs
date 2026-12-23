@@ -1217,7 +1217,8 @@ fn compile_node_config(
             // are not known to it, and a wrong one would run something else.
             // A name it suggests is shown in the review ("workflow_name").
             out.workflow_inputs = config.workflow_inputs.clone();
-            out.for_each = config.for_each.clone();
+            // An empty list means one run, as when the field is absent.
+            out.for_each = config.for_each.clone().filter(|v| !v.trim().is_empty());
             if !saved {
                 repairs.push(match suggested_workflow(config) {
                     Some(name) => format!(

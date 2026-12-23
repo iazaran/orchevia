@@ -77,6 +77,9 @@ const MADE_BY_TOOLS: &[&str] = &["CACHEDIR.TAG", "autoload.php", "modules.txt"];
 const DOCUMENTS: &[&str] = &[
     "md", "markdown", "txt", "rtf", "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "csv",
     "tsv", "ppt", "pptx", "odp", "sql", "sqlite", "sqlite3", "db", "patch", "diff", "key", "pem",
+    // A finished package or recording: a step may have made it to be kept.
+    "zip", "tar", "gz", "tgz", "xz", "zst", "7z", "dmg", "pkg", "deb", "rpm", "appimage", "msi",
+    "msix", "exe", "apk", "aab", "ipa", "vsix", "whl", "mp4", "mov", "webm", "mp3", "wav",
 ];
 /// More entries than this are not looked through.
 const MAX_LOOKED_AT: usize = 100_000;
@@ -404,24 +407,25 @@ fn check_profiles(
 }
 
 /// Where a run works that a step of another run starts: in its own worktree
-/// when its workflow asks for one, else in the one of the run above when their
-/// folders are in the same repository, else in its usual folders.
+/// when its workflow asks for one, else in the one of the nearest run above that
+/// has the same repository, else in its usual folders.
 pub(crate) fn plan_below(
     db: &SqliteDb,
     workflow: &Workflow,
     run_id: &str,
     inputs: &HashMap<String, String>,
-    above: Option<&RunWorktree>,
+    above: &[RunWorktree],
 ) -> Result<Option<RunWorktree>, String> {
     if enabled(workflow) {
         return plan(db, workflow, run_id, inputs);
     }
-    let Some(above) = above.filter(|w| w.present()) else {
+    let above = above
+        .iter()
+        .filter(|w| w.present())
+        .find(|w| bind(workflow, Some(w)) != *workflow);
+    let Some(above) = above else {
         return Ok(None);
     };
-    if bind(workflow, Some(above)) == *workflow {
-        return Ok(None);
-    }
     check_profiles(db, workflow, above)?;
     Ok(Some(RunWorktree {
         shared: true,
@@ -614,14 +618,14 @@ pub(crate) fn check_step(
 }
 
 /// The worktree a recovery of `source` works in: the same folder, with the
-/// files of the steps it reuses. `above` is the worktree of the run that
-/// starts the recovery, when a step does.
+/// files of the steps it reuses. `above` are the worktrees of the runs above
+/// the recovery, when a step starts it.
 pub(crate) fn for_recovery(
     db: &SqliteDb,
     workflow: &Workflow,
     source: &crate::db::StoredRun,
     new_id: &str,
-    above: Option<&RunWorktree>,
+    above: &[RunWorktree],
 ) -> Result<Option<RunWorktree>, String> {
     let Some(worktree) = source.execution.worktree.as_ref() else {
         return Ok(None);
