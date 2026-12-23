@@ -1836,6 +1836,16 @@ function powershellCommand(args: string[], own: boolean): string[] {
  * as one command.
  */
 function shellRunDataProblem(node: WorkflowNode): string | null {
+  return shellScriptHolds(node, (text) => /\{\{\s*(node|ticket)\./.test(text));
+}
+
+/** The same warning for a script that holds any text `holds` finds. Mirrors
+ * `shell_script_holds`. */
+export function shellScriptHolds(
+  node: WorkflowNode,
+  holds: (script: string) => boolean,
+): string | null {
+  if (node.type !== 'command') return null;
   let base = programName(node.config.executable ?? '');
   let args = node.config.args ?? [];
   // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
@@ -1851,14 +1861,13 @@ function shellRunDataProblem(node: WorkflowNode): string | null {
     base = programName(args[i] ?? '');
     args = args.slice(i + 1);
   }
-  const holdsRunData = (text: string): boolean => /\{\{\s*(node|ticket)\./.test(text);
   if (base === 'cmd' || POWERSHELL.includes(base)) {
     const runs = args.findIndex((arg) => /^\/(?:.*\/)?[ck]/is.test(arg));
     const command =
       base !== 'cmd'
         ? powershellCommand(args, base === 'powershell')
         : args.slice(runs === -1 ? args.length : runs);
-    return command.some(holdsRunData) ? WINDOWS_SHELL_RUN_DATA_MESSAGE : null;
+    return command.some(holds) ? WINDOWS_SHELL_RUN_DATA_MESSAGE : null;
   }
   if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return null;
   const found = args.some((arg, i) => {
@@ -1870,7 +1879,7 @@ function shellRunDataProblem(node: WorkflowNode): string | null {
       /^[A-Za-z]+$/.test(flags) &&
       flags.includes('c') &&
       script !== undefined &&
-      holdsRunData(script)
+      holds(script)
     );
   });
   return found ? SHELL_RUN_DATA_MESSAGE : null;

@@ -1,0 +1,810 @@
+// Setting up what starts a workflow by itself: first what happens, then only
+// the fields that this needs (v1.2.0).
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { getBackend } from '../lib/backend';
+import { errorMessage } from '../lib/errors';
+import { mailRefused, mailServiceAt, mailServiceOf } from '../lib/mail-services';
+import {
+  automationTriggerInputs,
+  followsRuns,
+  isGithubKind,
+  isWebKind,
+  minWatcherInterval,
+  normalizeWatcher,
+  recordsFirst,
+  validateWatcher,
+  workflowConsumesInput,
+  workflowConsumesPrNumber,
+  type Watcher,
+  type WatcherKind,
+} from '../lib/scheduler';
+import type { WatchLook } from '../lib/watch';
+import {
+  completeAddress,
+  everyText,
+  intervalChoices,
+  KIND_GROUPS,
+  KINDS,
+} from '../lib/watch-kinds';
+import { arrivals, firstAgentStep, usesArrival, withArrival } from '../lib/watch-use';
+import type { Workflow } from '../lib/workflow';
+import { useAppStore } from '../store';
+import {
+  AutomationInputs,
+  useNestedRisks,
+  withApproval,
+  withOverrides,
+} from './AutomationForm';
+import { DirPicker } from './DirPicker';
+import { FormError, useSubmitValidation } from './FormValidation';
+import { Icon } from './Icon';
+import { KeyPicker } from './KeyPicker';
+import { Notice } from './Notice';
+
+type Change = (patch: Partial<Watcher>) => void;
+
+/** What should start the workflow? One click answers. */
+export function KindChoice({
+  value,
+  onPick,
+}: {
+  value?: WatcherKind | undefined;
+  onPick: (kind: WatcherKind) => void;
+}): React.JSX.Element {
+  return (
+    <>
+      {KIND_GROUPS.map((group) => (
+        <section key={group.title} className="watch-group" aria-label={group.title}>
+          <h4>{group.title}</h4>
+          <div className="choice-grid">
+            {group.kinds.map((kind) => {
+              const { title, help, icon } = KINDS[kind];
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  className="choice-card"
+                  aria-pressed={value === undefined ? undefined : value === kind}
+                  onClick={() => onPick(kind)}
+                >
+                  <span className="choice-card-icon">
+                    <Icon name={icon} />
+                  </span>
+                  <span className="choice-card-text">
+                    <strong>{title}</strong>
+                    <span>{help}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
+
+function TextField({
+  id,
+  label,
+  value,
+  onChange,
+  onBlur,
+  placeholder,
+  hint,
+}: {
+  id: string;
+  label: string;
+  value: string | undefined;
+  onChange: (value: string) => void;
+  onBlur?: () => void;
+  placeholder?: string;
+  hint?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <input
+        id={id}
+        className="input"
+        value={value ?? ''}
+        placeholder={placeholder}
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
+      />
+      {hint !== undefined && <span className="field-hint">{hint}</span>}
+    </div>
+  );
+}
+
+function WebFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Element {
+  const entry = form.kind === 'newEntry';
+  return (
+    <div className="automation-fields">
+      <TextField
+        id="watch-address"
+        label={entry ? 'Address of the site or channel' : 'Address of the page'}
+        value={form.address}
+        placeholder={entry ? 'https://blog.example.com' : 'https://example.com/prices'}
+        onChange={(address) => set({ address })}
+        onBlur={() => set({ address: completeAddress(form.address ?? '') })}
+        hint={
+          entry
+            ? 'Copy it from your browser. Orchevia finds the list of new entries by itself.'
+            : 'Pages that need a sign-in cannot be read.'
+        }
+      />
+      <TextField
+        id="watch-words"
+        label="Only with one of these words (optional)"
+        value={form.words}
+        placeholder={entry ? 'e.g. release, price' : 'e.g. sold out, 2 rooms'}
+        onChange={(words) => set({ words })}
+      />
+    </div>
+  );
+}
+
+function MailFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Element {
+  const box = form.mailbox ?? { host: '', user: '', key: '' };
+  const change = (patch: Partial<typeof box>): void =>
+    set({ mailbox: { ...box, ...patch } });
+  const known = mailServiceOf(box.user);
+  // The server of the address, until the person writes another one.
+  const [ownHost, setOwnHost] = useState(
+    box.host !== '' && box.host !== mailServiceOf(box.user)?.host,
+  );
+  const service = mailServiceAt(box.host);
+  const refused = mailRefused(box.user, box.host);
+  const showHost = ownHost || (box.user.includes('@') && known === undefined);
+  const pushUiNotice = useAppStore((s) => s.pushUiNotice);
+  return (
+    <>
+      <div className="automation-fields">
+        <TextField
+          id="watch-mail-user"
+          label="Your email address"
+          value={box.user}
+          placeholder="ana@gmail.com"
+          onChange={(user) => {
+            const host = mailServiceOf(user)?.host;
+            change(ownHost ? { user } : { user, host: host ?? '' });
+          }}
+          hint={
+            !showHost && service !== undefined ? (
+              <>
+                {service.name} ({service.host}).{' '}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-inline"
+                  onClick={() => setOwnHost(true)}
+                >
+                  Use another server
+                </button>
+              </>
+            ) : undefined
+          }
+        />
+        {showHost && (
+          <TextField
+            id="watch-mail-host"
+            label="Server for incoming mail"
+            value={box.host}
+            placeholder="imap.example.com"
+            onChange={(host) => {
+              setOwnHost(true);
+              change({ host });
+            }}
+            hint="Your provider calls it the IMAP server. With Google Workspace it is imap.gmail.com."
+          />
+        )}
+      </div>
+      {refused !== null ? (
+        <Notice inline variant="warn">
+          {refused}
+        </Notice>
+      ) : (
+        <>
+          <KeyPicker
+            label="Password for programs"
+            value={box.key}
+            onChange={(key) => change({ key })}
+            host={box.host.trim() === '' ? null : box.host.trim()}
+            suggestedName="mail"
+            empty="Choose a saved password"
+            password
+          />
+          {service?.how !== undefined && (
+            <p className="field-hint">
+              {service.page !== undefined && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-inline"
+                  onClick={() => {
+                    void getBackend()
+                      .openLink(service.page ?? '')
+                      .catch((err: unknown) =>
+                        pushUiNotice({ content: errorMessage(err), variant: 'error' }),
+                      );
+                  }}
+                >
+                  Open the {service.name} settings
+                </button>
+              )}{' '}
+              {service.how}
+            </p>
+          )}
+        </>
+      )}
+      <div className="automation-fields">
+        <TextField
+          id="watch-words"
+          label="Only with one of these words (optional)"
+          value={form.words}
+          placeholder="e.g. invoice, order, ben@example.com"
+          onChange={(words) => set({ words })}
+          hint="In the sender or the subject."
+        />
+        <TextField
+          id="watch-mail-folder"
+          label="Folder of the mailbox (optional)"
+          value={box.folder}
+          placeholder="blank = inbox"
+          onChange={(folder) => change({ folder })}
+        />
+      </div>
+      <DirPicker
+        id="watch-dir"
+        label="Save attached files in (optional)"
+        example="folder"
+        value={form.repoDir}
+        onChange={(repoDir) => set({ repoDir })}
+      />
+      <p className="field-hint">
+        Orchevia only reads. Mails stay unread, and nothing is moved or deleted. Programs
+        and other files that could do harm are not saved.
+      </p>
+    </>
+  );
+}
+
+function RunFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Element {
+  const workflows = useAppStore((s) => s.workflows);
+  const others = workflows.filter((one) => one.id !== form.workflowId);
+  const gone =
+    form.afterWorkflow !== undefined &&
+    !workflows.some((one) => one.id === form.afterWorkflow);
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor="watch-after">
+        Which workflow?
+      </label>
+      <select
+        id="watch-after"
+        className="input"
+        value={form.afterWorkflow ?? ''}
+        onChange={(e) =>
+          set({ afterWorkflow: e.target.value === '' ? undefined : e.target.value })
+        }
+      >
+        <option value="">Any other workflow</option>
+        {gone && <option value={form.afterWorkflow}>Deleted workflow</option>}
+        {others.map((one) => (
+          <option key={one.id} value={one.id}>
+            {one.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function PlaceFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Element {
+  const folder = form.kind === 'folderChanged';
+  return (
+    <div className="automation-fields">
+      <DirPicker
+        id="watch-dir"
+        label={folder ? 'Folder to watch' : 'Folder of the repository'}
+        example={folder ? 'folder' : 'repo'}
+        value={form.repoDir}
+        onChange={(repoDir) => set({ repoDir })}
+      />
+      {folder && (
+        <TextField
+          id="watch-detail"
+          label="File names (optional)"
+          value={form.pattern}
+          placeholder="e.g. *.pdf, *.docx"
+          onChange={(pattern) => set({ pattern })}
+        />
+      )}
+      {form.kind === 'checksFailed' && (
+        <TextField
+          id="watch-detail"
+          label="Branch (optional)"
+          value={form.branch}
+          placeholder="blank = your open PRs"
+          onChange={(branch) => set({ branch })}
+        />
+      )}
+      {form.kind === 'newIssue' && (
+        <TextField
+          id="watch-detail"
+          label="Label (optional)"
+          value={form.label}
+          placeholder="blank = every new issue"
+          onChange={(label) => set({ label })}
+        />
+      )}
+      {!recordsFirst(form.kind) && (
+        <div className="field">
+          <label className="field-label" htmlFor="watch-pr">
+            Number of the pull request
+            {form.kind === 'reviewRequested' ? ' (optional)' : ''}
+          </label>
+          <input
+            id="watch-pr"
+            className="input"
+            type="number"
+            placeholder={
+              form.kind === 'reviewRequested' ? 'blank = all requested reviews' : '123'
+            }
+            value={form.prNumber ?? ''}
+            onChange={(e) =>
+              set({
+                prNumber: e.target.value === '' ? undefined : Number(e.target.value),
+              })
+            }
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Look once at the site or mailbox. Nothing starts and nothing is recorded. */
+function TryWatcher({ form }: { form: Watcher }): React.JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<{
+    of: string;
+    look: WatchLook | string;
+  } | null>(null);
+  const about = JSON.stringify([form.kind, form.address, form.words, form.mailbox]);
+  const current = found?.of === about ? found.look : null;
+  const look = (): void => {
+    setBusy(true);
+    getBackend()
+      .tryWatcher({ ...form, address: completeAddress(form.address ?? '') })
+      .then((got) => setFound({ of: about, look: got }))
+      .catch((err: unknown) => setFound({ of: about, look: errorMessage(err) }))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="watch-try">
+      <button type="button" className="btn" disabled={busy} onClick={look}>
+        {busy ? 'Looking…' : 'Try it now'}
+      </button>
+      {current === null ? (
+        <span className="field-hint">Looks once. Nothing starts.</span>
+      ) : typeof current === 'string' ? (
+        <Notice inline variant="error">
+          {current}
+        </Notice>
+      ) : (
+        <Notice inline>
+          {current.text}
+          {current.items.length > 0 && (
+            <ul>
+              {current.items.map((item, at) => (
+                <li key={at}>{item}</li>
+              ))}
+            </ul>
+          )}
+        </Notice>
+      )}
+    </div>
+  );
+}
+
+/** A workflow that does not read what arrives does the same every time. */
+function ArrivalNotice({
+  form,
+  workflow,
+}: {
+  form: Watcher;
+  workflow: Workflow;
+}): React.JSX.Element | null {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [told, setTold] = useState<string | null>(null);
+  if (told === workflow.id && usesArrival(workflow, form.kind))
+    return (
+      <Notice inline>
+        Added to the end of the task of that step. You can change it in the workflow.
+      </Notice>
+    );
+  if (usesArrival(workflow, form.kind)) return null;
+  const step = firstAgentStep(workflow);
+  const names = arrivals(form.kind);
+  const add = (): void => {
+    setBusy(true);
+    setError(null);
+    getBackend()
+      .saveWorkflow(withArrival(workflow, form.kind))
+      .then(() => useAppStore.getState().refreshWorkflows())
+      .then(() => setTold(workflow.id))
+      .catch((err: unknown) => setError(errorMessage(err)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Notice inline variant="warn">
+      This workflow does not read what arrives, so every run would do the same.{' '}
+      {step === undefined ? (
+        <>
+          Write{' '}
+          {names.map(({ name }, at) => (
+            <span key={name}>
+              {at > 0 && ', '}
+              <code>{`{{input.${name}}}`}</code>
+            </span>
+          ))}{' '}
+          in one of its steps.
+        </>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-ghost btn-inline"
+          disabled={busy}
+          onClick={add}
+        >
+          Give it to the step “{step.label}”
+        </button>
+      )}
+      {error !== null && <> {error}</>}
+    </Notice>
+  );
+}
+
+/** When this watcher starts a run and what the run gets. */
+function WatcherHint({
+  form,
+  workflow,
+}: {
+  form: Watcher;
+  workflow: Workflow | undefined;
+}): React.JSX.Element {
+  if (!recordsFirst(form.kind))
+    return (
+      <p className="field-hint">
+        {form.kind !== 'reviewRequested' ||
+        (workflow !== undefined && workflowConsumesPrNumber(workflow))
+          ? 'Every new state of a pull request starts one run. At most two run at the same time.'
+          : 'This workflow does not use the number of the pull request, so all requested reviews start one run together.'}{' '}
+        The first check comes right after saving.
+      </p>
+    );
+  const reads = (name: string): boolean =>
+    workflow !== undefined && workflowConsumesInput(workflow, name);
+  const what: Partial<Record<WatcherKind, string>> = {
+    checksFailed:
+      'One run for each commit whose checks fail, once the other checks are done. After three runs without passing checks it waits until they pass.',
+    newIssue: 'One run for each new issue, one after the other.',
+    folderChanged: reads('filePath')
+      ? 'One run for each file, one after the other. A file counts when it stays the same for one check. Hidden files, unfinished downloads and tool folders are left out.'
+      : 'One run for all files found together. A file counts when it stays the same for one check. Hidden files, unfinished downloads and tool folders are left out.',
+    newEntry: reads('entries')
+      ? 'One run for all new entries found together.'
+      : 'One run for each new entry, one after the other.',
+    pageChanged:
+      'One run with the text that is new on the page. Text that only disappears starts nothing.',
+    newMail: 'One run for each new mail, one after the other.',
+    workflowFailed: 'One run for each failure, one after the other.',
+    workflowFinished: 'One run for each result, one after the other.',
+  };
+  return (
+    <p className="field-hint">
+      {what[form.kind]}{' '}
+      {form.startWithNewest === true && (isWebKind(form.kind) || form.kind === 'newMail')
+        ? 'The first check comes right after saving.'
+        : 'The first check comes right after saving and only records what is already there.'}
+    </p>
+  );
+}
+
+/** The names of the inputs that come from what happened. */
+function runGets(workflow: Workflow, form: Watcher): string[] {
+  return Object.keys(automationTriggerInputs(workflow, form)).filter(
+    (name) => !name.startsWith('automation') && name !== 'watcherKind',
+  );
+}
+
+function formProblems(form: Watcher, hasWorkflows: boolean): string[] {
+  if (form.name.trim() === '') return ['Watcher name must not be empty.'];
+  if (!hasWorkflows || form.workflowId.trim() === '')
+    return ['Pick the workflow this watcher runs.'];
+  if (
+    form.repoDir.trim() === '' &&
+    (isGithubKind(form.kind) || form.kind === 'folderChanged')
+  )
+    return [
+      `${form.kind === 'folderChanged' ? 'A folder to watch' : 'The folder of the repository'} is required (Browse… or type it).`,
+    ];
+  const refused =
+    form.kind === 'newMail'
+      ? mailRefused(form.mailbox?.user ?? '', form.mailbox?.host)
+      : null;
+  if (refused !== null) return [refused];
+  // A detail of another trigger is not shown, so it must not block either.
+  return validateWatcher(normalizeWatcher(form));
+}
+
+export function WatcherEditor({
+  initial,
+  isNew,
+  onCancel,
+  onSave,
+}: {
+  initial: Watcher;
+  /** Asks first what should start the workflow. */
+  isNew: boolean;
+  onCancel: () => void;
+  onSave: (watcher: Watcher) => Promise<void>;
+}): React.JSX.Element {
+  const workflows = useAppStore((s) => s.workflows);
+  const [choosing, setChoosing] = useState(isNew);
+  const [chosen, setChosen] = useState(!isNew);
+  const [form, setForm] = useState<Watcher>({ ...initial });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const set: Change = (patch) => {
+    setSaveError(null);
+    setForm((f) => ({ ...f, ...patch }));
+  };
+  // The pressed button is gone with its page, so the keyboard goes on at the
+  // top of the next one.
+  const title = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(choosing);
+  useEffect(() => {
+    if (shown.current !== choosing) title.current?.focus();
+    shown.current = choosing;
+  }, [choosing]);
+  const changeKind = (kind: WatcherKind): void => {
+    setChoosing(false);
+    setChosen(true);
+    if (kind === form.kind && chosen) return;
+    // How often to look and the name follow, unless the person changed them.
+    const before = KINDS[form.kind];
+    const kept = form.checkIntervalSecs !== before.every;
+    const checkIntervalSecs =
+      kept && form.checkIntervalSecs >= minWatcherInterval(kind)
+        ? form.checkIntervalSecs
+        : KINDS[kind].every;
+    const untouched = Object.values(KINDS).some(({ name }) => name === form.name);
+    set({
+      kind,
+      checkIntervalSecs,
+      name: untouched || form.name === '' ? KINDS[kind].name : form.name,
+    });
+  };
+  const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
+  // As it is saved: completing an address must not count as another change,
+  // which would check again and switch the button off under the pointer.
+  const ready = useMemo(
+    () => normalizeWatcher({ ...form, address: completeAddress(form.address ?? '') }),
+    [form],
+  );
+  const errors = formProblems(ready, workflow !== undefined);
+  const nested = useNestedRisks(workflow);
+  const checked = useMemo(() => withApproval(ready, nested.risks), [ready, nested.risks]);
+  const placed =
+    form.repoDir.trim() !== '' ||
+    !(isGithubKind(form.kind) || form.kind === 'folderChanged');
+  const scopeKey =
+    form.enabled && placed && form.workflowId.trim() !== '' && !nested.waiting
+      ? JSON.stringify({ watcher: checked, definition: workflow })
+      : null;
+  const [scopeResult, setScopeResult] = useState<{
+    key: string;
+    issues: string[];
+  } | null>(null);
+  const checkingScope = scopeKey !== null && scopeResult?.key !== scopeKey;
+  useEffect(() => {
+    if (scopeKey === null) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void getBackend()
+        .watcherScopeIssues(checked)
+        .then((issues) => {
+          if (active) setScopeResult({ key: scopeKey, issues });
+        })
+        .catch((err: unknown) => {
+          if (active) setScopeResult({ key: scopeKey, issues: [errorMessage(err)] });
+        });
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [checked, scopeKey]);
+  const validation = useSubmitValidation([
+    ...errors,
+    ...(scopeResult?.key === scopeKey ? scopeResult.issues : []),
+  ]);
+  const save = (): void => {
+    setSaving(true);
+    setSaveError(null);
+    onSave(withApproval(withOverrides(ready, workflow), nested.risks)).catch(
+      (err: unknown) => {
+        setSaveError(errorMessage(err));
+        setSaving(false);
+      },
+    );
+  };
+
+  if (choosing)
+    return (
+      <>
+        <h3 className="modal-title" ref={title} tabIndex={-1}>
+          What should start the workflow?
+        </h3>
+        <div className="modal-body">
+          <KindChoice value={chosen ? form.kind : undefined} onPick={changeKind} />
+        </div>
+        <div className="modal-footer">
+          <button
+            className="btn btn-ghost"
+            onClick={() => (chosen ? setChoosing(false) : onCancel())}
+          >
+            {chosen ? 'Back' : 'Cancel'}
+          </button>
+        </div>
+      </>
+    );
+
+  const { title: kindTitle, icon } = KINDS[form.kind];
+  const web = isWebKind(form.kind);
+  const mail = form.kind === 'newMail';
+  return (
+    <>
+      <h3 className="modal-title" ref={title} tabIndex={-1}>
+        {isNew ? 'New watcher' : 'Watcher'}
+      </h3>
+      <div className="modal-body">
+        <div className="watch-when">
+          <span className="choice-card-icon">
+            <Icon name={icon} />
+          </span>
+          <span>
+            <span className="field-label">Start when</span>
+            <strong>{kindTitle}</strong>
+          </span>
+          <button type="button" className="btn" onClick={() => setChoosing(true)}>
+            Change
+          </button>
+        </div>
+        {web ? (
+          <WebFields form={form} set={set} />
+        ) : mail ? (
+          <MailFields form={form} set={set} />
+        ) : followsRuns(form.kind) ? (
+          <RunFields form={form} set={set} />
+        ) : (
+          <PlaceFields form={form} set={set} />
+        )}
+        {(web || mail) && <TryWatcher form={form} />}
+        <div className="automation-fields">
+          <div className="field">
+            <label className="field-label" htmlFor="watch-wf">
+              Workflow to run
+            </label>
+            <select
+              id="watch-wf"
+              className="input"
+              value={form.workflowId}
+              onChange={(e) =>
+                set({
+                  workflowId: e.target.value,
+                  inputs: {},
+                  ...(form.afterWorkflow === e.target.value
+                    ? { afterWorkflow: undefined }
+                    : {}),
+                })
+              }
+            >
+              {workflows.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="watch-interval">
+              Look every
+            </label>
+            <select
+              id="watch-interval"
+              className="input"
+              value={form.checkIntervalSecs}
+              onChange={(e) => set({ checkIntervalSecs: Number(e.target.value) })}
+            >
+              {intervalChoices(form.kind, form.checkIntervalSecs).map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {everyText(seconds)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {workflow !== undefined && <ArrivalNotice form={form} workflow={workflow} />}
+        <TextField
+          id="watch-name"
+          label="Name"
+          value={form.name}
+          onChange={(name) => set({ name })}
+        />
+        {workflow !== undefined && (
+          <AutomationInputs
+            key={form.workflowId}
+            form={form}
+            workflow={workflow}
+            onChange={(inputs) =>
+              setForm((current) =>
+                current.workflowId === form.workflowId ? { ...current, inputs } : current,
+              )
+            }
+          />
+        )}
+        <div className="watch-checks">
+          {(web || mail) && (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={form.startWithNewest === true}
+                onChange={(e) => set({ startWithNewest: e.target.checked })}
+              />
+              Also start once now with the newest one, to see the result
+            </label>
+          )}
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(e) => set({ enabled: e.target.checked })}
+            />
+            On: the workflow starts by itself
+          </label>
+        </div>
+        {nested.notice}
+        <WatcherHint form={form} workflow={workflow} />
+        {workflow !== undefined && (
+          <details className="field-hint">
+            <summary>What a run gets</summary>
+            {runGets(workflow, form).map((name) => (
+              <span key={name}>
+                <code>{`{{input.${name}}}`}</code>{' '}
+              </span>
+            ))}
+          </details>
+        )}
+      </div>
+      <div className="modal-footer">
+        <FormError error={validation.error ?? saveError} />
+        <button
+          className="btn btn-primary"
+          disabled={checkingScope || nested.waiting || saving}
+          onClick={() => validation.attempt(save)}
+        >
+          {saving ? 'Saving…' : 'Save watcher'}
+        </button>
+        <button className="btn btn-ghost" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
+      </div>
+    </>
+  );
+}

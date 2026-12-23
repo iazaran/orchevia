@@ -80,6 +80,7 @@
   "list_watchers": "read",
   "save_watcher": "list_watchers",
   "watcher_scope_issues": "read",
+  "try_watcher": "live",
   "delete_watcher": "list_watchers",
   "workflow_risks": "read",
   "get_run_findings": "read",

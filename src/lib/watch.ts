@@ -1,3 +1,5 @@
+import { cleanHost } from './keys';
+
 /**
  * Rules for the newer watcher kinds (mirror of `orchevia-core` `watch.rs`).
  * `src/test/watchers.json` holds cases both test suites read.
@@ -23,10 +25,48 @@ export function safeValue(value: string): boolean {
   );
 }
 
+/** What the watchers put into runs and somebody else wrote. Mirrors
+ * `OUTSIDE_INPUTS`: names of files, addresses of pages, and words. */
+export const OUTSIDE_INPUTS: Readonly<Record<string, 'file' | 'link' | 'text'>> = {
+  filePath: 'file',
+  filePaths: 'file',
+  mailFiles: 'file',
+  entryUrl: 'link',
+  pageUrl: 'link',
+  entryTitle: 'text',
+  entryText: 'text',
+  entries: 'text',
+  pageChanges: 'text',
+  mailFrom: 'text',
+  mailSubject: 'text',
+  mailText: 'text',
+  endedResult: 'text',
+};
+
+/** The longest text of an event, in characters. */
+export const MAX_OUTSIDE_TEXT = 20_000;
+
+/** A text of somebody else as an input: what cannot be seen or would be read
+ * as a variable is taken out. Mirrors `outside_text`. */
+export function outsideText(text: string): string {
+  const clean = Array.from(
+    text.replaceAll('\r\n', '\n').replaceAll('{{', '{ {').replaceAll('}}', '} }'),
+    (c) => (c !== '\n' && INVISIBLE.test(c) ? ' ' : c),
+  );
+  return clean.slice(0, MAX_OUTSIDE_TEXT).join('').trim();
+}
+
 /** One detail of an event before it goes into a run. Mirrors
- * `safe_event_value`: `filePaths` is a JSON list, so its parts are checked. */
+ * `safe_event_value`: a list of files is JSON, so its parts are checked. */
 export function safeEventValue(name: string, value: string): boolean {
-  if (name !== 'filePaths') return safeValue(value);
+  const kind = OUTSIDE_INPUTS[name];
+  if (kind === 'link')
+    return (
+      value === '' || /^https?:\/\/(?![/@])(?:(?![$`\\"';|<>*{}])[!-~])+$/.test(value)
+    );
+  if (kind === 'text')
+    return Array.from(value).length <= MAX_OUTSIDE_TEXT && outsideText(value) === value;
+  if (kind === undefined || name === 'filePath') return safeValue(value);
   let paths: unknown;
   try {
     paths = JSON.parse(value);
@@ -37,6 +77,94 @@ export function safeEventValue(name: string, value: string): boolean {
     Array.isArray(paths) &&
     paths.every((path) => typeof path === 'string' && safeValue(path))
   );
+}
+
+/** Words that a person looks for: any of them is enough. Mirrors `mentions`. */
+export function mentions(text: string, words: string | undefined): boolean {
+  if (words === undefined) return true;
+  const all = text.toLowerCase();
+  return words
+    .split(',')
+    .map((word) => word.trim().toLowerCase())
+    .some((word) => word !== '' && all.includes(word));
+}
+
+/** Mirrors `words_problem`. */
+export function wordsProblem(words: string): string | null {
+  if (Array.from(words).length > 300 || INVISIBLE.test(words))
+    return 'The words are too long. Write up to 300 characters.';
+  if (words.split(',').some((word) => word.trim() === ''))
+    return "There is an empty part between two commas. Write words such as 'invoice, receipt'.";
+  return null;
+}
+
+/** The page or feed to look at. Mirrors `address_problem`. */
+export function watchedAddressProblem(address: string): string | null {
+  const wrong = 'The address must start with https:// or http://, without spaces.';
+  if (
+    !/^https?:\/\/[^/]/.test(address) ||
+    new TextEncoder().encode(address).length > 2000 ||
+    /\s/u.test(address) ||
+    INVISIBLE.test(address) ||
+    address.includes('{{')
+  )
+    return wrong;
+  try {
+    const url = new URL(address);
+    return url.username === '' && url.password === '' ? null : wrong;
+  } catch {
+    return wrong;
+  }
+}
+
+/** Where the mails are. The password is a saved key. */
+export interface Mailbox {
+  /** The server for incoming mail, such as `imap.gmail.com`. */
+  host: string;
+  user: string;
+  key: string;
+  /** The folder in the mailbox; absent is the inbox. */
+  folder?: string | undefined;
+}
+
+/** Mirrors `Mailbox::normalize`. */
+export function normalizeMailbox(mailbox: Mailbox): Mailbox {
+  const folder = mailbox.folder?.trim() ?? '';
+  const host = mailbox.host.trim();
+  return {
+    host: cleanHost(host) ?? host,
+    user: mailbox.user.trim(),
+    key: mailbox.key.trim(),
+    ...(folder === '' || folder.toLowerCase() === 'inbox' ? {} : { folder }),
+  };
+}
+
+/** Mirrors `Mailbox::problems`. */
+export function mailboxProblems(mailbox: Mailbox): string[] {
+  const problems: string[] = [];
+  const host = mailbox.host.trim();
+  if (host === '')
+    problems.push('Enter the server for incoming mail, such as imap.gmail.com.');
+  else if (host.startsWith('*') || cleanHost(host) === null)
+    problems.push(`'${host}' is not a mail server. Write a name such as imap.gmail.com.`);
+  if (mailbox.user.trim() === '') problems.push('Enter your email address.');
+  if (mailbox.key.trim() === '')
+    problems.push('Choose the key that holds the password of this mailbox.');
+  const odd = (text: string): boolean =>
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f-\u009f]/.test(text) ||
+    new TextEncoder().encode(text).length > 320;
+  if (odd(mailbox.user) || odd(mailbox.folder ?? ''))
+    problems.push('The email address or the folder is not valid.');
+  return problems;
+}
+
+/** What a look at a site or mailbox finds (Rust `watch_web::Look`). */
+export interface WatchLook {
+  /** Such as "Found 12 entries, 2 with your words." */
+  text: string;
+  /** The newest of them. */
+  items: string[];
 }
 
 /** Mirrors `branch_problem` with `git::validate_branch_name`. */

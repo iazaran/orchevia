@@ -82,7 +82,7 @@ it('shows repository validation before allowing an enabled watcher save', async 
   const user = userEvent.setup();
   render(<AutomationsView />);
   await user.click(screen.getByRole('button', { name: 'Edit' }));
-  await user.click(screen.getByRole('checkbox', { name: /Enabled/ }));
+  await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
   const save = screen.getByRole('button', { name: 'Save watcher' });
   // The scope check finishes before Save is offered; its problem waits for Save.
   await waitFor(() => expect(save).toBeEnabled());
@@ -623,7 +623,7 @@ it('labels watcher-supplied PR fields and leaves only user inputs editable', asy
   expect(screen.queryByLabelText('prHeadSha (required)')).toBeNull();
   expect(screen.queryByLabelText('repoDir (required)')).toBeNull();
   await user.type(screen.getByLabelText('reviewer (required)'), 'Alice');
-  await user.click(screen.getByRole('checkbox', { name: /Enabled/ }));
+  await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
   const save = screen.getByRole('button', { name: 'Save watcher' });
   await waitFor(() => expect(save).toBeEnabled());
   await user.click(save);
@@ -706,82 +706,4 @@ it('keeps a failed risk check at its toggle and allows a retry', async () => {
   await user.click(toggle);
   await user.click(toggle);
   expect(await screen.findByText(/Read repository/)).toBeInTheDocument();
-});
-
-it('sets up a folder watcher in plain words and shows it on the card', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  const stored = await backend.saveWorkflow(createEmptyWorkflow('Sort files'));
-  useAppStore.setState({ workflows: [stored], schedules: [], watchers: [] });
-  const user = userEvent.setup();
-  render(<AutomationsView />);
-  await user.click(screen.getAllByRole('button', { name: '+ New watcher' })[0]!);
-  const dialog = within(screen.getByRole('dialog'));
-  // A wrong value of another trigger is gone with its field.
-  await user.type(dialog.getByLabelText('PR number (for PR scopes)'), '0');
-  await user.selectOptions(dialog.getByLabelText('Trigger'), 'folderChanged');
-  expect(dialog.getByLabelText('Name')).toHaveValue('New files');
-  await user.clear(dialog.getByLabelText('Name'));
-  await user.type(dialog.getByLabelText('Name'), 'Downloads');
-  expect(dialog.queryByLabelText('PR number (for PR scopes)')).toBeNull();
-  expect(dialog.getByLabelText('Check every (seconds, ≥30)')).toHaveValue(60);
-  expect(dialog.getByText(/filePaths/)).toBeInTheDocument();
-  expect(dialog.getByText(/only records what is already there/)).toBeInTheDocument();
-  await user.type(dialog.getByLabelText('File names (optional)'), 'docs/*.pdf');
-  const save = dialog.getByRole('button', { name: 'Save watcher' });
-  await user.click(save);
-  expect(dialog.getByText(/A folder to watch is required/)).toBeInTheDocument();
-  await user.type(dialog.getByLabelText('Folder to watch'), '/home/ana/Downloads');
-  await user.click(save);
-  expect(dialog.getByText(/without folders/)).toBeInTheDocument();
-  await user.clear(dialog.getByLabelText('File names (optional)'));
-  await user.type(dialog.getByLabelText('File names (optional)'), '*.pdf');
-  await user.click(save);
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(await screen.findByText('New files')).toHaveAttribute(
-    'title',
-    'New or changed files in a folder',
-  );
-  expect(screen.getByText('*.pdf')).toBeInTheDocument();
-  expect(screen.getByText('/home/ana/Downloads')).toBeInTheDocument();
-  const [saved] = await backend.listWatchers();
-  expect(saved).toMatchObject({
-    kind: 'folderChanged',
-    pattern: '*.pdf',
-    checkIntervalSecs: 60,
-    enabled: false,
-  });
-});
-
-it('offers a branch or a label, and goes back to a GitHub interval', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  const stored = await backend.saveWorkflow(createEmptyWorkflow('Triage'));
-  const watcher = await backend.saveWatcher({
-    id: 'files',
-    name: 'Files',
-    workflowId: stored.id,
-    enabled: false,
-    repoDir: '/in',
-    kind: 'folderChanged',
-    checkIntervalSecs: 30,
-  });
-  useAppStore.setState({ workflows: [stored], schedules: [], watchers: [watcher] });
-  const user = userEvent.setup();
-  render(<AutomationsView />);
-  expect(screen.getByText('30 s')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Edit' }));
-  const dialog = within(screen.getByRole('dialog'));
-  await user.selectOptions(dialog.getByLabelText('Trigger'), 'newIssue');
-  expect(dialog.getByLabelText('Name')).toHaveValue('Files');
-  expect(dialog.getByLabelText('Label (optional)')).toBeInTheDocument();
-  expect(dialog.getByLabelText('Check every (seconds, ≥300)')).toHaveValue(900);
-  await user.selectOptions(dialog.getByLabelText('Trigger'), 'checksFailed');
-  expect(dialog.getByText(/of your PR/)).toBeInTheDocument();
-  await user.type(dialog.getByLabelText('Branch (optional)'), 'main');
-  expect(dialog.queryByText(/of your PR/)).toBeNull();
-  await user.click(dialog.getByRole('button', { name: 'Save watcher' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(await screen.findByText('Failed checks')).toBeInTheDocument();
-  expect(screen.getByText('main')).toBeInTheDocument();
 });

@@ -38,6 +38,7 @@ export function KeyForm({
   name: startName = '',
   host = null,
   forApp = false,
+  password = false,
   onClose,
   onSaved,
 }: {
@@ -48,6 +49,8 @@ export function KeyForm({
   host?: string | null;
   /** The key goes to an app on this computer, so it needs no address. */
   forApp?: boolean;
+  /** It is the password of a mailbox and not the key of a service. */
+  password?: boolean;
   onClose: () => void;
   onSaved: (key: KeyInfo) => void;
 }): React.JSX.Element {
@@ -59,7 +62,11 @@ export function KeyForm({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const title = existing ? `Change ${existing.name}` : 'Add a key';
+  const title = existing
+    ? `Change ${existing.name}`
+    : password
+      ? 'Add a password'
+      : 'Add a key';
 
   const save = async (): Promise<void> => {
     const problem = keyNameProblem(name.trim());
@@ -101,9 +108,9 @@ export function KeyForm({
         <h3 className="modal-title">{title}</h3>
         <div className="modal-body">
           <p className="field-hint">
-            A key is like a password that an online service gives you, so that programs
-            can use it for you. You find it on the service’s website, often under
-            Settings, API or Developer.
+            {password
+              ? 'Many providers want an app password here: a second password that is only for programs. You make it in the settings of your account and can remove it there at any time.'
+              : 'A key is like a password that an online service gives you, so that programs can use it for you. You find it on the service’s website, often under Settings, API or Developer.'}
           </p>
           <div className="field">
             <label className="field-label" htmlFor={`${id}-name`}>
@@ -122,7 +129,11 @@ export function KeyForm({
           </div>
           <div className="field">
             <label className="field-label" htmlFor={`${id}-value`}>
-              {existing ? 'New key (leave empty to keep the saved one)' : 'Key'}
+              {existing
+                ? 'New key (leave empty to keep the saved one)'
+                : password
+                  ? 'Password'
+                  : 'Key'}
             </label>
             <input
               id={`${id}-value`}
@@ -151,9 +162,9 @@ export function KeyForm({
               onChange={(e) => setHosts(e.target.value)}
             />
             <span className="field-hint">
-              One website for each line. A workflow can send this key only there, so a
-              wrong address cannot take it. <code>*.example.com</code> stands for every
-              part of a website.
+              One website for each line. A workflow can send it only there, so a wrong
+              address cannot take it. <code>*.example.com</code> stands for every part of
+              a website.
             </span>
           </div>
           {error !== null && (
@@ -164,7 +175,7 @@ export function KeyForm({
         </div>
         <div className="modal-footer">
           <button className="btn btn-primary" type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save key'}
+            {busy ? 'Saving…' : password ? 'Save password' : 'Save key'}
           </button>
           <button
             className="btn btn-ghost"
@@ -188,6 +199,7 @@ export function KeyPicker({
   suggestedName = '',
   forApp = false,
   empty = 'Choose a key',
+  password = false,
 }: {
   label: string;
   value: string;
@@ -198,6 +210,7 @@ export function KeyPicker({
   forApp?: boolean;
   /** What no choice means. */
   empty?: string;
+  password?: boolean;
 }): React.JSX.Element {
   const id = useId();
   const { keys, reload } = useKeys();
@@ -233,7 +246,7 @@ export function KeyPicker({
         </select>
         {!paired && (
           <button type="button" className="btn" onClick={() => setAdding(true)}>
-            Add a key
+            {password ? 'Add a password' : 'Add a key'}
           </button>
         )}
       </div>
@@ -274,6 +287,7 @@ export function KeyPicker({
           name={value !== '' && chosen === undefined ? value : suggestedName}
           host={host}
           forApp={forApp}
+          password={password}
           onClose={() => setAdding(false)}
           onSaved={(key) => {
             setAdding(false);

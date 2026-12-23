@@ -16,18 +16,18 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-type Outcome = Result<(WatcherAction, String), String>;
+pub(crate) type Outcome = Result<(WatcherAction, String), String>;
 
-fn quiet(detail: impl Into<String>) -> Outcome {
+pub(crate) fn quiet(detail: impl Into<String>) -> Outcome {
     Ok((WatcherAction::Quiet, format!("quiet: {}", detail.into())))
 }
 
-fn count(number: usize, one: &str, many: &str) -> String {
+pub(crate) fn count(number: usize, one: &str, many: &str) -> String {
     format!("{number} {}", if number == 1 { one } else { many })
 }
 
 /// What a check did, in the words of the watcher card.
-fn summary(watcher: &Watcher, runs: &[String], waiting: usize, reason: &str) -> Outcome {
+pub(crate) fn summary(watcher: &Watcher, runs: &[String], waiting: usize, reason: &str) -> Outcome {
     let later = if waiting == 0 {
         String::new()
     } else {
@@ -58,7 +58,10 @@ impl Scheduler {
 
     /// `None` before the first check, and when the state cannot be read: the
     /// next check then records what is there instead of guessing.
-    fn watch_state<T: DeserializeOwned>(&self, watcher: &Watcher) -> Result<Option<T>, String> {
+    pub(crate) fn watch_state<T: DeserializeOwned>(
+        &self,
+        watcher: &Watcher,
+    ) -> Result<Option<T>, String> {
         Ok(self
             .db
             .get_setting(&watcher_setting_key(watcher, "state"))
@@ -66,7 +69,11 @@ impl Scheduler {
             .and_then(|raw| serde_json::from_str(&raw).ok()))
     }
 
-    fn save_watch_state<T: Serialize>(&self, watcher: &Watcher, state: &T) -> Result<(), String> {
+    pub(crate) fn save_watch_state<T: Serialize>(
+        &self,
+        watcher: &Watcher,
+        state: &T,
+    ) -> Result<(), String> {
         let raw = serde_json::to_string(state).map_err(|e| e.to_string())?;
         self.db
             .set_setting(&watcher_setting_key(watcher, "state"), &raw)
@@ -98,7 +105,7 @@ impl Scheduler {
 
     /// When runs of the watcher's workflow were working, whoever started them.
     /// What changed then may be their own work.
-    fn work_spans(
+    pub(crate) fn work_spans(
         &self,
         watcher: &Watcher,
         since: Option<DateTime<Utc>>,
@@ -134,7 +141,7 @@ impl Scheduler {
 
     // -- Starting -----------------------------------------------------------
 
-    fn may_start(
+    pub(crate) fn may_start(
         &self,
         watcher: &Watcher,
         pr_number: Option<u64>,
@@ -150,7 +157,7 @@ impl Scheduler {
     /// handled) is saved first: a crash right after the start then loses
     /// nothing but the note, and never starts the event again. A refused start
     /// puts `before` back, so the event is tried again at the next check.
-    fn start_claimed<T: Serialize>(
+    pub(crate) fn start_claimed<T: Serialize>(
         &self,
         starter: &Arc<dyn RunStarter>,
         watcher: &Watcher,
@@ -526,4 +533,4 @@ impl Scheduler {
 
 #[cfg(test)]
 #[path = "watch_tests.rs"]
-mod tests;
+pub(crate) mod tests;

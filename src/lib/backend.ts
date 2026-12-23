@@ -270,6 +270,7 @@ import {
   nestedTrustError,
   scheduleTrustError,
   validateSchedule,
+  isWebKind,
   normalizeWatcher,
   validateWatcher,
   validateWatcherScope,
@@ -312,6 +313,12 @@ import {
 } from './access';
 import type { AlertAddress, AlertChannel } from './alerts';
 import { HANDLED_SINCE, MAX_SEEN_ITEMS, runDataChange } from './data-change';
+import {
+  mailboxProblems,
+  mentions,
+  watchedAddressProblem,
+  type WatchLook,
+} from './watch';
 import {
   cleanHost,
   keyEnding,
@@ -619,6 +626,8 @@ export interface Backend {
   listWatchers(): Promise<Watcher[]>;
   saveWatcher(watcher: Watcher): Promise<Watcher>;
   watcherScopeIssues(watcher: Watcher): Promise<string[]>;
+  /** What the site, page or mailbox of a watcher holds now. Nothing starts. */
+  tryWatcher(watcher: Watcher): Promise<WatchLook>;
   deleteWatcher(id: string): Promise<boolean>;
   workflowRisks(workflow: Workflow): Promise<RiskCategory[]>;
   getRunFindings(runId: string): Promise<GroupedFinding[]>;
@@ -1251,6 +1260,9 @@ class TauriBackend implements Backend {
   }
   watcherScopeIssues(watcher: Watcher): Promise<string[]> {
     return this.invoke('watcher_scope_issues', { watcher });
+  }
+  tryWatcher(watcher: Watcher): Promise<WatchLook> {
+    return this.invoke('try_watcher', { watcher });
   }
   deleteWatcher(id: string): Promise<boolean> {
     return this.invoke('delete_watcher', { id });
@@ -5951,6 +5963,44 @@ class MockBackend implements Backend {
     } catch (err: unknown) {
       return [errorMessage(err)];
     }
+  }
+
+  /** The preview contacts nobody; the samples say so. */
+  async tryWatcher(draft: Watcher): Promise<WatchLook> {
+    const watcher = normalizeWatcher(draft);
+    const { kind, words, mailbox } = watcher;
+    if (kind === 'newMail') {
+      const problem = mailboxProblems(mailbox ?? { host: '', user: '', key: '' })[0];
+      if (problem !== undefined) throw new Error(problem);
+      const key = this.keys().find((one) => one.name === mailbox?.key);
+      if (key === undefined)
+        throw new Error(
+          `The key '${mailbox?.key ?? ''}' is not saved on this computer. Add it in Settings under Keys.`,
+        );
+    } else if (isWebKind(kind)) {
+      const problem = watchedAddressProblem(watcher.address ?? '');
+      if (problem !== null) throw new Error(problem);
+    } else throw new Error('There is nothing to try for this kind.');
+    const all =
+      kind === 'newMail'
+        ? ['Sample shop: Your invoice', 'Sample friend: Dinner on Friday?']
+        : kind === 'newEntry'
+          ? ['Sample entry three', 'Sample entry two', 'Sample entry one']
+          : ['Sample page', 'This is sample text. The preview does not contact it.'];
+    const items = all.filter((item) => mentions(item, words));
+    const [one, many] =
+      kind === 'newEntry' ? ['entry', 'entries'] : ['line of text', 'lines of text'];
+    return {
+      text:
+        kind === 'newMail'
+          ? words === undefined
+            ? 'Signed in.'
+            : `Signed in. ${String(items.length)} of the newest ${String(all.length)} mails fit your words.`
+          : `Found ${String(all.length)} ${all.length === 1 ? one : many}${
+              words === undefined ? '' : `, ${String(items.length)} with your words`
+            }.`,
+      items,
+    };
   }
 
   async deleteWatcher(id: string): Promise<boolean> {

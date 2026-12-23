@@ -449,18 +449,17 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
         .collect();
     inputs.sort_by(|a, b| a.0.cmp(b.0));
     if !inputs.is_empty() {
+        let outside = crate::watch::outside_inputs(&run.inputs, run.execution.nested.as_ref());
         let list = inputs
             .iter()
             .map(|(key, value)| {
                 if sensitive_input(key) {
                     format!("{key} = [redacted]")
-                } else if crate::watch::is_file_name_input(&run.inputs, key) {
-                    // Whoever sent the file chose its name, and later prompts
-                    // read these notes.
-                    format!(
-                        "{key} = <untrusted-file-path>{}</untrusted-file-path>",
-                        head(&one_line(&clean_for_memory(value)), 200)
-                    )
+                } else if let Some(kind) = outside.get(key.as_str()) {
+                    // Somebody else wrote it, and later prompts read these
+                    // notes.
+                    let text = head(&one_line(&clean_for_memory(value)), 200).to_string();
+                    format!("{key} = {}", crate::watch::marked(&text, *kind))
                 } else {
                     format!("{key} = {}", head(&one_line(&clean_for_memory(value)), 200))
                 }

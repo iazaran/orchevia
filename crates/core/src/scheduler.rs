@@ -109,6 +109,8 @@ fn parse_time(raw: &str) -> Option<DateTime<Utc>> {
 pub const MAX_CHECK_WAIT_SECS: u64 = 60;
 /// Re-check delay for work that is due but waiting (run limit, active run).
 pub const DUE_RECHECK_SECS: u64 = 30;
+/// After this time the other watchers wait for the next check.
+const MAX_WATCHING: std::time::Duration = std::time::Duration::from_secs(40);
 
 /// Pure core of [`Scheduler::next_wait`].
 pub fn next_wait_for(
@@ -253,7 +255,7 @@ pub fn validate_dispatch_inputs(
                 .ok_or("Watcher was removed during dispatch.")?;
             if !watcher.enabled
                 || watcher.workflow_id != workflow.id
-                || inputs.get("repoDir") != Some(&watcher.repo_dir)
+                || (watcher.kind.gives_place() && inputs.get("repoDir") != Some(&watcher.repo_dir))
             {
                 return Err("Watcher was disabled or changed during dispatch.".into());
             }
@@ -659,10 +661,18 @@ impl Scheduler {
         budget: &mut usize,
     ) -> Vec<String> {
         let mut notes = Vec::new();
-        let watchers = self.db.list_watchers().unwrap_or_default();
+        let mut watchers = self.db.list_watchers().unwrap_or_default();
+        // The one that waited longest first, so that none is left out when a
+        // site is slow.
+        watchers.sort_by_key(|watcher| watcher.last_checked_at);
+        let began = std::time::Instant::now();
         for mut watcher in watchers {
             if !watcher.poll_due(now) {
                 continue;
+            }
+            // A schedule may be due by now. The others stay due.
+            if began.elapsed() > MAX_WATCHING {
+                break;
             }
             // last_checked_at also advances on failures for backoff. Preserve
             // the successful feedback watermark separately in the existing
@@ -691,10 +701,15 @@ impl Scheduler {
                 // still new to the first check after that.
                 watcher.last_checked_at = Some(now);
                 watcher.last_result = Some(format!("waiting: {}", crate::budget::HELD));
+                watcher.more = false;
                 let _ = self.db.record_watcher_check(&before, &watcher);
                 continue;
             }
             let outcome = self.poll_watcher(starter, &watcher, now, budget).await;
+            watcher.more = self.keeps_waiting(&watcher);
+            if outcome.is_ok() {
+                watcher.start_with_newest = false;
+            }
             match outcome {
                 Ok((action, detail)) => {
                     if watcher.kind == WatcherKind::Feedback && !detail.starts_with("deferred:") {
@@ -772,8 +787,23 @@ impl Scheduler {
         }
         // Invalid input or repository edits should surface before contacting GitHub.
         validate_watcher_workflow(&self.db, watcher)?;
-        if watcher.kind == WatcherKind::FolderChanged {
-            return self.poll_folder(starter, watcher, now, budget);
+        match watcher.kind {
+            WatcherKind::FolderChanged => {
+                return self.poll_folder(starter, watcher, now, budget);
+            }
+            WatcherKind::NewEntry => {
+                return self.poll_entries(starter, watcher, now, budget).await;
+            }
+            WatcherKind::PageChanged => {
+                return self.poll_page(starter, watcher, now, budget).await;
+            }
+            WatcherKind::NewMail => {
+                return self.poll_mail(starter, watcher, now, budget).await;
+            }
+            WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
+                return self.poll_runs(starter, watcher, budget);
+            }
+            _ => {}
         }
         let runner = crate::github::GhRunner::default();
         // Auth once for own-login filtering (bot-loop guard).
@@ -786,8 +816,6 @@ impl Scheduler {
             WatcherKind::NewIssue => {
                 self.poll_issues(starter, watcher, &runner, auth.user.as_deref(), budget)
             }
-            // Needs no GitHub: handled above.
-            WatcherKind::FolderChanged => self.poll_folder(starter, watcher, now, budget),
             WatcherKind::ReviewRequested => {
                 let prs = crate::github::list_requested_reviews(&runner, &watcher.repo_dir)?;
                 let mut known = HashMap::new();
@@ -888,7 +916,8 @@ impl Scheduler {
                     detail,
                 ))
             }
-            WatcherKind::PrUpdated | WatcherKind::Feedback => {
+            // `PrUpdated` and `Feedback`: the others need no GitHub.
+            _ => {
                 let number = watcher
                     .pr_number
                     .ok_or_else(|| "PR-scoped watcher needs a PR number.".to_string())?;
@@ -1194,9 +1223,13 @@ pub fn validate_watcher_definition(
             .map_err(|e| e.to_string())?;
         crate::trust::may_run_nested(&below, &effective, &watcher.approved_risks)?;
     }
-    // A folder of files is not a repository: the workflow's steps work where
-    // they are set up to work.
-    if watcher.kind == WatcherKind::FolderChanged {
+    let outside = crate::watch::outside_of(watcher.kind);
+    for node in &workflow.nodes {
+        crate::watch::outside_in_script(node, &outside)
+            .map_err(|problem| format!("Step '{}': {problem}", node.id))?;
+    }
+    // Only a repository says where the steps must work.
+    if !watcher.kind.is_github() {
         return Ok(());
     }
     let mut roots: HashMap<String, String> = HashMap::new();
@@ -1253,6 +1286,24 @@ pub fn validate_watcher_definition(
 pub(crate) fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
     // Include the actual scope so an old in-flight check cannot consume a
     // revision in a newly edited watcher scope with the same id.
+    if !watcher.kind.gives_place() {
+        return format!(
+            "watcher.{}.scope.{:?}.{suffix}",
+            watcher.id,
+            (
+                watcher.kind,
+                &watcher.workflow_id,
+                &watcher.address,
+                &watcher.words,
+                watcher.mailbox.as_ref().map(|mailbox| (
+                    &mailbox.host,
+                    &mailbox.user,
+                    &mailbox.folder
+                )),
+                &watcher.after_workflow
+            )
+        );
+    }
     if watcher.kind.records_first() {
         return format!(
             "watcher.{}.scope.{:?}.{suffix}",
@@ -1291,8 +1342,10 @@ fn watcher_inputs(
         ("automationId".into(), watcher.id.clone()),
         ("automationTrigger".into(), "watcher".into()),
         ("watcherKind".into(), format!("{:?}", watcher.kind)),
-        ("repoDir".into(), watcher.repo_dir.clone()),
     ]);
+    if watcher.kind.gives_place() {
+        trigger.insert("repoDir".into(), watcher.repo_dir.clone());
+    }
     let dynamic: &[&str] = match watcher.kind {
         WatcherKind::ReviewRequested if !workflow_consumes_pr_number(workflow) => {
             &["prNumbers", "prHeadShas"]
@@ -1321,6 +1374,13 @@ fn watcher_inputs(
             &["filePath"]
         }
         WatcherKind::FolderChanged => &["filePaths"],
+        WatcherKind::NewEntry if workflow_consumes_input(workflow, "entries") => &["entries"],
+        WatcherKind::NewEntry => &["entryTitle", "entryUrl", "entryText"],
+        WatcherKind::PageChanged => &["pageUrl", "pageChanges"],
+        WatcherKind::NewMail => &["mailFrom", "mailSubject", "mailText", "mailFiles"],
+        WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
+            &["endedWorkflow", "endedRunId", "endedResult"]
+        }
     };
     if let Some(event) = event {
         for &key in dynamic {
@@ -1512,6 +1572,12 @@ mod tests {
         use crate::schedule::{Watcher, WatcherKind};
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "w".into(),
             name: "W".into(),
@@ -1531,11 +1597,23 @@ mod tests {
         };
         assert!(!watcher.poll_due(now));
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             enabled: true,
             ..watcher
         };
         assert!(watcher.poll_due(now));
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             last_checked_at: Some(now),
             ..watcher
         };
@@ -1835,6 +1913,12 @@ mod tick_tests {
     fn next_wait_counts_watcher_polls() {
         let now = Utc::now();
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "w".into(),
             name: "W".into(),
@@ -1857,6 +1941,12 @@ mod tick_tests {
             std::time::Duration::from_secs(10)
         );
         let fresh = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             last_checked_at: None,
             ..watcher
         };
@@ -1967,6 +2057,12 @@ fi
         let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
         db.upsert_watcher(&Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "feedback-retry".into(),
             name: "Feedback retry".into(),
@@ -2032,6 +2128,12 @@ fi
         // Point ORCHEVIA_GH_BIN at a missing binary so auth fails fast.
         std::env::set_var("ORCHEVIA_GH_BIN", "orchevia-definitely-missing-gh-xyz");
         db.upsert_watcher(&Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "w1".into(),
             name: "W".into(),
@@ -2127,6 +2229,12 @@ fi
         }
         db.upsert_workflow(&wf).expect("wf");
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "requested".into(),
             name: "Requested".into(),

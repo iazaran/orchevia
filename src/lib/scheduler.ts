@@ -5,6 +5,7 @@ import {
   commandPublishes,
   isPublicationStep,
   resolveRunInputs,
+  shellScriptHolds,
   validateMotif,
   type Workflow,
 } from './workflow';
@@ -22,9 +23,15 @@ import { formatTime } from './time';
 import {
   branchProblem,
   labelProblem,
+  mailboxProblems,
+  normalizeMailbox,
+  OUTSIDE_INPUTS,
   patternProblem,
   safeEventValue,
   safeValue,
+  watchedAddressProblem,
+  wordsProblem,
+  type Mailbox,
 } from './watch';
 /**
  * Automation types (TypeScript mirror of `orchevia-core` schedule/notify/trust).
@@ -71,28 +78,39 @@ export type WatcherKind =
   | 'feedback'
   | 'checksFailed'
   | 'newIssue'
-  | 'folderChanged';
-
-/** What starts the run, as the editor and the card name it. */
-export const WATCHER_KINDS: Record<WatcherKind, string> = {
-  reviewRequested: 'GitHub review requested',
-  prUpdated: 'GitHub PR updated',
-  feedback: 'Check / review feedback',
-  checksFailed: 'GitHub checks failed',
-  newIssue: 'New GitHub issue',
-  folderChanged: 'New or changed files in a folder',
-};
+  | 'folderChanged'
+  | 'newEntry'
+  | 'pageChanged'
+  | 'newMail'
+  | 'workflowFailed'
+  | 'workflowFinished';
 
 /** Mirrors `WatcherKind::records_first`: the first check only records what is
  * already there. */
 export function recordsFirst(kind: WatcherKind): boolean {
-  return kind === 'checksFailed' || kind === 'newIssue' || kind === 'folderChanged';
+  return kind !== 'reviewRequested' && kind !== 'prUpdated' && kind !== 'feedback';
+}
+
+/** Mirrors `WatcherKind::is_github`. */
+export function isGithubKind(kind: WatcherKind): boolean {
+  return !recordsFirst(kind) || kind === 'checksFailed' || kind === 'newIssue';
+}
+
+/** Looks at a site or a page. */
+export function isWebKind(kind: WatcherKind): boolean {
+  return kind === 'newEntry' || kind === 'pageChanged';
+}
+
+/** Mirrors `Watcher::follows_runs`. */
+export function followsRuns(kind: WatcherKind): boolean {
+  return kind === 'workflowFailed' || kind === 'workflowFinished';
 }
 
 /** Mirrors `WatcherKind::min_interval_secs`: GitHub limits how often it
  * answers, a local folder does not. */
 export function minWatcherInterval(kind: WatcherKind): number {
-  return kind === 'folderChanged' ? 30 : 300;
+  if (kind === 'folderChanged' || followsRuns(kind)) return 30;
+  return kind === 'newMail' ? 60 : 300;
 }
 
 export interface Watcher {
@@ -102,7 +120,8 @@ export interface Watcher {
   /** Only explicit overrides. Omitted fields follow the workflow defaults. */
   inputs?: Record<string, string>;
   kind: WatcherKind;
-  /** The repository, or the folder a `folderChanged` watcher looks through. */
+  /** The repository, the folder a `folderChanged` watcher looks through, or
+   * where a `newMail` watcher saves attached files. Empty for the others. */
   repoDir: string;
   prNumber?: number | undefined;
   /** `checksFailed`: the branch to follow; without it, your own open PRs. */
@@ -111,6 +130,18 @@ export interface Watcher {
   label?: string | undefined;
   /** `folderChanged`: file name patterns such as `*.pdf, *.docx`. */
   pattern?: string | undefined;
+  /** `newEntry`, `pageChanged`: the site, feed or page to look at. */
+  address?: string | undefined;
+  /** `newEntry`, `pageChanged`, `newMail`: only what has one of these words. */
+  words?: string | undefined;
+  /** `newMail`. */
+  mailbox?: Mailbox | undefined;
+  /** `workflowFailed`, `workflowFinished`: the one to follow; absent = all. */
+  afterWorkflow?: string | undefined;
+  /** The first check also takes the newest that is there already. */
+  startWithNewest?: boolean | undefined;
+  /** Set by the scheduler: more was found than could start. */
+  more?: boolean | undefined;
   enabled: boolean;
   /** As on a schedule. */
   approvedRisks?: RiskCategory[];
@@ -139,7 +170,11 @@ export function automationTriggerInputs(
     automationKind: 'watcher',
     automationTrigger: 'watcher',
     watcherKind: kind.charAt(0).toUpperCase() + kind.slice(1),
-    repoDir: automation.repoDir,
+  };
+  if (isGithubKind(kind) || kind === 'folderChanged')
+    trigger.repoDir = automation.repoDir;
+  const pending = (...names: string[]): void => {
+    for (const name of names) trigger[name] = undefined;
   };
   switch (kind) {
     case 'checksFailed':
@@ -158,6 +193,20 @@ export function automationTriggerInputs(
     case 'folderChanged':
       if (workflowConsumesInput(workflow, 'filePath')) trigger.filePath = undefined;
       else trigger.filePaths = undefined;
+      break;
+    case 'newEntry':
+      if (workflowConsumesInput(workflow, 'entries')) trigger.entries = undefined;
+      else pending('entryTitle', 'entryUrl', 'entryText');
+      break;
+    case 'pageChanged':
+      pending('pageUrl', 'pageChanges');
+      break;
+    case 'newMail':
+      pending('mailFrom', 'mailSubject', 'mailText', 'mailFiles');
+      break;
+    case 'workflowFailed':
+    case 'workflowFinished':
+      pending('endedWorkflow', 'endedRunId', 'endedResult');
       break;
     case 'reviewRequested':
     case 'prUpdated':
@@ -588,12 +637,18 @@ export function prepareScheduleSave(
   return next;
 }
 
+/** How soon to look again when more was found than could start. */
+const MORE_SECS = 30;
+
 /** Next eligible check; the scheduler may run it on its next wake/tick. */
 export function watcherNextCheck(watcher: Watcher): string | undefined {
   if (!watcher.enabled || watcher.lastCheckedAt === undefined) return undefined;
   const last = Date.parse(watcher.lastCheckedAt);
   if (!Number.isFinite(last)) return undefined;
-  const every = Math.max(minWatcherInterval(watcher.kind), watcher.checkIntervalSecs);
+  const every =
+    watcher.more === true
+      ? MORE_SECS
+      : Math.max(minWatcherInterval(watcher.kind), watcher.checkIntervalSecs);
   return new Date(last + every * 1000).toISOString();
 }
 
@@ -601,18 +656,21 @@ export function watcherNextCheck(watcher: Watcher): string | undefined {
 export function validateWatcher(watcher: Watcher): string[] {
   const errors: string[] = [];
   const folder = watcher.kind === 'folderChanged';
+  const mail = watcher.kind === 'newMail';
+  const github = isGithubKind(watcher.kind);
   if (watcher.id.trim() === '') errors.push('Watcher id must not be empty.');
   if (watcher.name.trim() === '') errors.push('Watcher name must not be empty.');
   if (watcher.workflowId.trim() === '') errors.push('Watcher needs a workflow.');
-  if (watcher.repoDir.trim() === '')
+  if (watcher.repoDir.trim() === '') {
+    if (folder) errors.push('Watcher needs a folder to watch.');
+    else if (github) errors.push('Watcher needs a repository directory.');
+  } else if ((folder || mail) && !isFullPath(watcher.repoDir))
     errors.push(
       folder
-        ? 'Watcher needs a folder to watch.'
-        : 'Watcher needs a repository directory.',
+        ? 'The folder to watch must be a full path.'
+        : 'The folder for attached files must be a full path.',
     );
-  else if (folder && !isFullPath(watcher.repoDir))
-    errors.push('The folder to watch must be a full path.');
-  else if (folder && !safeValue(watcher.repoDir))
+  else if ((folder || mail) && !safeValue(watcher.repoDir))
     errors.push(
       'The folder path has characters that are not safe in a workflow, such as quotes or $.',
     );
@@ -627,9 +685,9 @@ export function validateWatcher(watcher: Watcher): string[] {
     watcher.checkIntervalSecs > 2592000
   )
     errors.push(
-      folder
-        ? 'Watcher interval must be 30 s to 30 days.'
-        : 'Watcher interval must be 300 s to 30 days (be kind to the API).',
+      `Watcher interval must be ${String(minWatcherInterval(watcher.kind))} s to 30 days${
+        github ? ' (be kind to the API)' : ''
+      }.`,
     );
   const detail = (
     value: string | undefined,
@@ -647,16 +705,44 @@ export function validateWatcher(watcher: Watcher): string[] {
     watcher.prNumber === undefined
   )
     errors.push('PR-scoped watchers need a PR number.');
+  if (isWebKind(watcher.kind)) {
+    if ((watcher.address ?? '').trim() === '')
+      errors.push('Enter the address of the site or page.');
+    else detail(watcher.address, watchedAddressProblem);
+  }
+  if (mail)
+    errors.push(...mailboxProblems(watcher.mailbox ?? { host: '', user: '', key: '' }));
+  detail(watcher.words, wordsProblem);
+  if (
+    followsRuns(watcher.kind) &&
+    (watcher.afterWorkflow ?? '').trim() === watcher.workflowId.trim() &&
+    watcher.workflowId.trim() !== ''
+  )
+    errors.push('A workflow cannot wait for itself. Choose another one.');
   return errors;
 }
 
 /** Mirrors `Watcher::normalize`: only the details this kind uses, without
  * stray spaces. */
 export function normalizeWatcher(watcher: Watcher): Watcher {
-  const { branch, label, pattern, prNumber, ...rest } = watcher;
+  const {
+    branch,
+    label,
+    pattern,
+    prNumber,
+    address,
+    words,
+    mailbox,
+    afterWorkflow,
+    startWithNewest,
+    ...rest
+  } = watcher;
   const { kind } = watcher;
+  const web = isWebKind(kind);
+  const mail = kind === 'newMail';
+  if (web || followsRuns(kind)) rest.repoDir = '';
   // Its files go into commands, where `\` is more than part of a name.
-  if (kind === 'folderChanged' && /^(?:[A-Za-z]:|\\)\\/.test(rest.repoDir))
+  if ((kind === 'folderChanged' || mail) && /^(?:[A-Za-z]:|\\)\\/.test(rest.repoDir))
     rest.repoDir = rest.repoDir.replaceAll('\\', '/');
   const keep = (value: string | undefined, used: boolean): string | undefined =>
     (used && value?.trim()) || undefined;
@@ -664,6 +750,9 @@ export function normalizeWatcher(watcher: Watcher): Watcher {
     branch: keep(branch, kind === 'checksFailed'),
     label: keep(label, kind === 'newIssue'),
     pattern: keep(pattern, kind === 'folderChanged'),
+    address: keep(address, web),
+    words: keep(words, web || mail),
+    afterWorkflow: keep(afterWorkflow, followsRuns(kind)),
     prNumber: recordsFirst(kind) ? undefined : prNumber,
   };
   return {
@@ -672,6 +761,11 @@ export function normalizeWatcher(watcher: Watcher): Watcher {
     ...(kept.branch !== undefined ? { branch: kept.branch } : {}),
     ...(kept.label !== undefined ? { label: kept.label } : {}),
     ...(kept.pattern !== undefined ? { pattern: kept.pattern } : {}),
+    ...(kept.address !== undefined ? { address: kept.address } : {}),
+    ...(kept.words !== undefined ? { words: kept.words } : {}),
+    ...(kept.afterWorkflow !== undefined ? { afterWorkflow: kept.afterWorkflow } : {}),
+    ...(mail && mailbox !== undefined ? { mailbox: normalizeMailbox(mailbox) } : {}),
+    ...(startWithNewest === true && (web || mail) ? { startWithNewest } : {}),
   };
 }
 
@@ -685,12 +779,19 @@ export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watche
       next.prNumber === previous.prNumber &&
       next.branch === previous.branch &&
       next.label === previous.label &&
-      next.pattern === previous.pattern
+      next.pattern === previous.pattern &&
+      next.address === previous.address &&
+      next.words === previous.words &&
+      next.afterWorkflow === previous.afterWorkflow &&
+      sameMailbox(next.mailbox, previous.mailbox)
     ) {
       next.lastHeadSha = previous.lastHeadSha;
       next.lastCheckedAt = previous.lastCheckedAt;
       next.lastResult = previous.lastResult;
+      if (previous.more === true) next.more = true;
+      else delete next.more;
       if (watcher.enabled && !previous.enabled) {
+        delete next.more;
         delete next.lastCheckedAt;
         next.lastResult = 'waiting: first check after enabling';
       }
@@ -698,9 +799,19 @@ export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watche
       delete next.lastHeadSha;
       delete next.lastCheckedAt;
       delete next.lastResult;
+      delete next.more;
     }
   }
   return next;
+}
+
+function sameMailbox(a: Mailbox | undefined, b: Mailbox | undefined): boolean {
+  return (
+    a?.host === b?.host &&
+    a?.user === b?.user &&
+    a?.key === b?.key &&
+    (a?.folder ?? '') === (b?.folder ?? '')
+  );
 }
 
 function readsVariable(value: unknown, name: string): boolean {
@@ -787,8 +898,22 @@ export function validateWatcherScope(
   profiles: AgentProfile[],
   below: readonly Workflow[] = [],
 ): string[] {
-  // A folder of files is not a repository.
-  if (watcher.kind === 'folderChanged') return [];
+  // A shell reads a script as a whole, so a text of others in it could run.
+  const outside = Object.keys(automationTriggerInputs(workflow, watcher)).filter(
+    (name) => (OUTSIDE_INPUTS[name] ?? 'file') !== 'file',
+  );
+  for (const node of workflow.nodes)
+    for (const name of outside) {
+      const wanted = `input.${name}`;
+      if (
+        shellScriptHolds(node, (script) => referencedVariables(script).includes(wanted))
+      )
+        return [
+          `Step '${node.id}': The script of this step holds {{${wanted}}}, which somebody else wrote and which could run as a command there. Put it after the script as an argument of its own, and use "$1" in the script.`,
+        ];
+    }
+  // Only a repository says where the steps must work.
+  if (!isGithubKind(watcher.kind)) return [];
   const expected = projectScope(watcher.repoDir);
   const nodes = [workflow, ...below].flatMap((w) =>
     w.nodes.map((node) => ({ node, defaults: w.defaults })),

@@ -1,28 +1,20 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import './Automations.css';
-import { isMotif, type Workflow } from '../lib/workflow';
-import { WorkflowInputFields } from './WorkflowInputFields';
+import type { Workflow } from '../lib/workflow';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import { EditOnly } from './EditOnly';
 import {
   RISK_LABELS,
   WEEKDAYS,
-  automationTriggerInputs,
   resolveAutomationInputs,
   describeScheduleKind,
-  normalizeWatcher,
   fromLocalInputValue,
   oneTimeCompleted,
   oneTimeSpent,
   newScheduleId,
   toLocalInputValue,
-  validateWatcher,
-  minWatcherInterval,
   recordsFirst,
-  WATCHER_KINDS,
   watcherNextCheck,
-  workflowConsumesInput,
-  workflowConsumesPrNumber,
   type NotificationPrefs,
   type RiskCategory,
   type Schedule,
@@ -30,7 +22,6 @@ import {
   type Watcher,
   type WeekdayDto,
 } from '../lib/scheduler';
-import { nestedSteps } from '../lib/nested';
 import {
   checkCron,
   validTimezone,
@@ -40,7 +31,6 @@ import {
 } from '../lib/schedule-times';
 import { formatTime } from '../lib/time';
 import { timeZoneLabel } from '../lib/time-zones';
-import { DirPicker } from './DirPicker';
 import { TimeZoneField } from './TimeZoneField';
 import { confirmDialog } from './ConfirmDialog';
 import { useAppStore } from '../store';
@@ -60,6 +50,17 @@ import type { DesktopInfo } from '../lib/updates';
 import { useSystem } from './useSystem';
 import { AlertChannels } from './AlertChannels';
 import { Switch } from './Switch';
+import {
+  AutomationInputs,
+  useNestedRisks,
+  withApproval,
+  withOverrides,
+} from './AutomationForm';
+import { WatcherEditor } from './WatcherEditor';
+import { everyText, KINDS, watchedPlace } from '../lib/watch-kinds';
+
+const WATCHERS_HINT =
+  'A watcher looks out for something and starts a workflow when it happens: a new mail, a new entry on a site, a file in a folder, a failed workflow, or news on GitHub.';
 import { Segmented } from './Segmented';
 
 function emptySchedule(workflowId: string): Schedule {
@@ -78,12 +79,12 @@ function emptySchedule(workflowId: string): Schedule {
 function emptyWatcher(workflowId: string): Watcher {
   return {
     id: newScheduleId('watch'),
-    name: WATCHER_NAMES.reviewRequested,
+    name: KINDS.newEntry.name,
     workflowId,
-    kind: 'reviewRequested',
+    kind: 'newEntry',
     repoDir: '',
-    enabled: false,
-    checkIntervalSecs: 900,
+    enabled: true,
+    checkIntervalSecs: KINDS.newEntry.every,
   };
 }
 
@@ -195,6 +196,8 @@ export function AutomationsView(): React.JSX.Element {
   }, []);
 
   const defaultWorkflow = workflows[0]?.id ?? '';
+  const place = (watcher: Watcher): { label: string; text: string } =>
+    watchedPlace(watcher, (id) => workflowName(workflows, id));
 
   useEffect(() => {
     // The scheduler runs independently; refresh visible status while this
@@ -225,23 +228,18 @@ export function AutomationsView(): React.JSX.Element {
       });
   };
 
-  const saveWatcher = (watcher: Watcher): void => {
-    void getBackend()
-      .saveWatcher(watcher)
-      .then(() => {
-        setEditingWatcher(null);
-        setMessage(
-          watcher.enabled
-            ? recordsFirst(watcher.kind)
-              ? `Saved watcher '${watcher.name}'. A new watcher first records what is already there.`
-              : `Saved watcher '${watcher.name}'. An eligible check is queued now; unchanged revisions stay quiet.`
-            : `Saved watcher '${watcher.name}' (disabled).`,
-        );
-        reload();
-      })
-      .catch((err: unknown) => {
-        setMessage(errorMessage(err), 'error');
-      });
+  // A problem is shown in the form, where it can be corrected.
+  const saveWatcher = async (watcher: Watcher): Promise<void> => {
+    await getBackend().saveWatcher(watcher);
+    setEditingWatcher(null);
+    setMessage(
+      !watcher.enabled
+        ? `Saved watcher '${watcher.name}'. It is off.`
+        : recordsFirst(watcher.kind) && watcher.startWithNewest !== true
+          ? `Saved watcher '${watcher.name}'. It first records what is already there.`
+          : `Saved watcher '${watcher.name}'. The first check comes now.`,
+    );
+    reload();
   };
 
   const [firing, setFiring] = useState<ReadonlySet<string>>(new Set());
@@ -643,23 +641,16 @@ export function AutomationsView(): React.JSX.Element {
               </div>
               <dl className="profile-facts">
                 <div>
-                  <dt>Kind</dt>
-                  <dd title={WATCHER_KINDS[w.kind]}>{WATCHER_NAMES[w.kind]}</dd>
+                  <dt>Starts when</dt>
+                  <dd>{KINDS[w.kind].title}</dd>
                 </div>
                 <div>
                   <dt>Check every</dt>
-                  <dd>
-                    {w.checkIntervalSecs % 60 !== 0 && w.checkIntervalSecs < 600
-                      ? `${String(w.checkIntervalSecs)} s`
-                      : `${String(Math.round(w.checkIntervalSecs / 60))} min`}
-                  </dd>
+                  <dd>{everyText(w.checkIntervalSecs)}</dd>
                 </div>
                 <div>
-                  <dt>{w.kind === 'folderChanged' ? 'Folder' : 'Repo'}</dt>
-                  <dd title={w.repoDir}>
-                    {w.repoDir}
-                    {w.prNumber !== undefined ? ` #${String(w.prNumber)}` : ''}
-                  </dd>
+                  <dt>{place(w).label}</dt>
+                  <dd title={place(w).text}>{place(w).text}</dd>
                 </div>
                 {w.kind === 'checksFailed' && (
                   <div>
@@ -671,6 +662,12 @@ export function AutomationsView(): React.JSX.Element {
                   <div>
                     <dt>Label</dt>
                     <dd title={w.label}>{w.label}</dd>
+                  </div>
+                )}
+                {w.words !== undefined && (
+                  <div>
+                    <dt>Words</dt>
+                    <dd title={w.words}>{w.words}</dd>
                   </div>
                 )}
                 {w.pattern !== undefined && (
@@ -747,6 +744,7 @@ export function AutomationsView(): React.JSX.Element {
           >
             <WatcherEditor
               initial={editingWatcher}
+              isNew={!watchers.some((w) => w.id === editingWatcher.id)}
               onCancel={() => setEditingWatcher(null)}
               onSave={saveWatcher}
             />
@@ -967,132 +965,6 @@ function ScheduleCard({
       )}
     </div>
   );
-}
-
-function AutomationInputs({
-  form,
-  workflow,
-  onChange,
-}: {
-  form: Schedule | Watcher;
-  workflow: Workflow;
-  onChange: (inputs: Record<string, string>) => void;
-}): React.JSX.Element | null {
-  const [picked, setPicked] = useState<Record<string, string>>({});
-  if (!workflow.inputs?.length) return null;
-  const trigger = automationTriggerInputs(workflow, form);
-  return (
-    <section className="automation-inputs" aria-label="Workflow inputs">
-      <h4>Workflow inputs</h4>
-      {workflow.inputs.some((input) => !Object.hasOwn(trigger, input.name)) && (
-        <p className="field-hint">
-          Unchanged fields follow the workflow defaults. Overrides are saved locally as
-          plain text. Keep secrets out of these fields.
-        </p>
-      )}
-      <WorkflowInputFields
-        historyFor={isMotif(workflow) ? workflow.id : undefined}
-        fields={workflow.inputs}
-        inputs={form.inputs ?? {}}
-        trigger={trigger}
-        picked={picked}
-        setPicked={setPicked}
-        setInput={(name, value) => onChange({ ...form.inputs, [name]: value })}
-        onReset={(name) => {
-          onChange(
-            Object.fromEntries(
-              Object.entries(form.inputs ?? {}).filter(([key]) => key !== name),
-            ),
-          );
-        }}
-      />
-    </section>
-  );
-}
-
-/** Drop defaults, removed fields and values now owned by a different trigger. */
-function withOverrides<T extends Schedule | Watcher>(
-  form: T,
-  workflow: Workflow | undefined,
-): T {
-  if (workflow === undefined || form.inputs === undefined) return form;
-  const trigger = automationTriggerInputs(workflow, form);
-  const editable = new Set(
-    (workflow.inputs ?? [])
-      .filter((field) => !Object.hasOwn(trigger, field.name))
-      .map((field) => field.name),
-  );
-  const saved = { ...form };
-  saved.inputs = Object.fromEntries(
-    Object.entries(form.inputs).filter(([name]) => editable.has(name)),
-  );
-  if (!Object.keys(saved.inputs).length) delete saved.inputs;
-  return saved;
-}
-
-/** What a workflow with steps that run others may do, for the person to approve
- * by saving. Those workflows change in their own editor; the automation stops
- * when one of them needs more than what was approved here. */
-function useNestedRisks(workflow: Workflow | undefined): {
-  /** Undefined without such steps. */
-  risks: RiskCategory[] | undefined;
-  /** Still reading them, or they could not be read: nothing to approve yet. */
-  waiting: boolean;
-  notice: React.JSX.Element | null;
-} {
-  const nested = workflow !== undefined && nestedSteps(workflow).length > 0;
-  const [found, setFound] = useState<{
-    workflow: Workflow;
-    risks: RiskCategory[] | string;
-  } | null>(null);
-  useEffect(() => {
-    if (!nested) return;
-    let active = true;
-    getBackend()
-      .workflowRisks(workflow)
-      .then((risks) => {
-        if (active) setFound({ workflow, risks });
-      })
-      .catch((err: unknown) => {
-        if (active) setFound({ workflow, risks: errorMessage(err) });
-      });
-    return () => {
-      active = false;
-    };
-  }, [workflow, nested]);
-  if (!nested) return { risks: undefined, waiting: false, notice: null };
-  const risks = found?.workflow === workflow ? found.risks : null;
-  if (risks === null || typeof risks === 'string')
-    return {
-      risks: undefined,
-      waiting: true,
-      notice: (
-        <Notice inline variant={risks === null ? 'info' : 'error'}>
-          {risks ?? 'Checking what the workflows it runs may do…'}
-        </Notice>
-      ),
-    };
-  return {
-    risks,
-    waiting: false,
-    notice: (
-      <Notice inline>
-        This workflow runs other workflows. Together they can do this:{' '}
-        <strong>{risks.map((risk) => RISK_LABELS[risk]).join(' · ') || 'nothing'}</strong>
-        . Saving allows it. If one of them is changed later and needs more, nothing starts
-        until you save here again.
-      </Notice>
-    ),
-  };
-}
-
-/** The form with what the person approved, or without it when nothing needs it. */
-function withApproval<T extends Schedule | Watcher>(
-  form: T,
-  risks: RiskCategory[] | undefined,
-): T {
-  const { approvedRisks: _old, ...rest } = form;
-  return (risks === undefined ? rest : { ...rest, approvedRisks: risks }) as T;
 }
 
 function ScheduleEditor({
@@ -1476,351 +1348,6 @@ function TimeFields({
       </label>
     </div>
   );
-}
-
-const WATCHERS_HINT =
-  'Watchers look at GitHub or at a folder on this computer from time to time and run a workflow when something is new: a review request, a PR update, feedback, failed checks, an issue, or files.';
-
-/** Suggested names for a new watcher; the card shows them as its kind. */
-const WATCHER_NAMES: Record<Watcher['kind'], string> = {
-  reviewRequested: 'Review requests',
-  prUpdated: 'PR updates',
-  feedback: 'PR feedback',
-  checksFailed: 'Failed checks',
-  newIssue: 'New issues',
-  folderChanged: 'New files',
-};
-
-/** The optional detail of the newer kinds, next to the trigger. */
-const WATCHER_DETAILS: Partial<
-  Record<
-    Watcher['kind'],
-    { field: 'branch' | 'label' | 'pattern'; label: string; placeholder: string }
-  >
-> = {
-  checksFailed: {
-    field: 'branch',
-    label: 'Branch (optional)',
-    placeholder: 'blank = your open PRs',
-  },
-  newIssue: {
-    field: 'label',
-    label: 'Label (optional)',
-    placeholder: 'blank = every new issue',
-  },
-  folderChanged: {
-    field: 'pattern',
-    label: 'File names (optional)',
-    placeholder: 'e.g. *.pdf, *.docx',
-  },
-};
-
-/** When this watcher starts a run and what the run gets. */
-function WatcherHint({
-  form,
-  workflow,
-}: {
-  form: Watcher;
-  workflow: Workflow | undefined;
-}): React.JSX.Element {
-  if (!recordsFirst(form.kind))
-    return (
-      <p className="field-hint">
-        {form.kind !== 'reviewRequested' ||
-        (workflow !== undefined && workflowConsumesPrNumber(workflow))
-          ? 'Each eligible PR revision starts a distinct run, within the shared two-run limit.'
-          : 'This workflow does not consume prNumber: requested reviews start one repository scan for the batch.'}{' '}
-        Enabling queues a check immediately. Later checks use the interval after the last
-        check, including quiet checks; they do not align to wall-clock quarter-hours.
-      </p>
-    );
-  const what =
-    form.kind === 'checksFailed' ? (
-      <>
-        Starts one run for each commit whose checks fail, once the other checks are done.
-        After three runs without passing checks it waits until they pass. The run gets{' '}
-        <code>branch</code>, <code>headSha</code> and <code>failedCount</code>
-        {(form.branch ?? '').trim() === '' && (
-          <>
-            , and <code>prNumber</code> of your PR
-          </>
-        )}
-        .
-      </>
-    ) : form.kind === 'newIssue' ? (
-      <>
-        Starts one run for each new issue, one after the other. The run gets{' '}
-        <code>issueNumber</code> and <code>issueUrl</code>.
-      </>
-    ) : workflow !== undefined && workflowConsumesInput(workflow, 'filePath') ? (
-      <>
-        Starts one run for each file, one after the other, with its path in{' '}
-        <code>filePath</code>.
-      </>
-    ) : (
-      <>
-        Starts one run for all files found together, with their paths in{' '}
-        <code>filePaths</code>. For one run for each file, use{' '}
-        <code>{'{{input.filePath}}'}</code> in a step.
-      </>
-    );
-  return (
-    <>
-      <p className="field-hint">
-        {what} To use these details, give the workflow inputs with the same names.
-      </p>
-      {form.kind === 'folderChanged' && (
-        <p className="field-hint">
-          A file counts when it stays the same for one check. Hidden files, unfinished
-          downloads and tool folders such as node_modules are left out. Files that change
-          while the workflow is working do not start another run.
-        </p>
-      )}
-      <p className="field-hint">
-        The first check comes right after enabling and only records what is already there.
-      </p>
-    </>
-  );
-}
-
-function WatcherEditor({
-  initial,
-  onCancel,
-  onSave,
-}: {
-  initial: Watcher;
-  onCancel: () => void;
-  onSave: (w: Watcher) => void;
-}): React.JSX.Element {
-  const workflows = useAppStore((s) => s.workflows);
-  const [form, setForm] = useState<Watcher>({ ...initial });
-  const set = (patch: Partial<Watcher>): void => {
-    setForm((f) => ({ ...f, ...patch }));
-  };
-  const changeKind = (kind: Watcher['kind']): void => {
-    // A folder can be checked far more often than GitHub.
-    const checkIntervalSecs =
-      kind === 'folderChanged'
-        ? Math.min(form.checkIntervalSecs, 60)
-        : form.checkIntervalSecs < minWatcherInterval(kind)
-          ? 900
-          : form.checkIntervalSecs;
-    // A name the person did not change follows the trigger.
-    const untouched = Object.values(WATCHER_NAMES).includes(form.name);
-    const name = untouched ? WATCHER_NAMES[kind] : form.name;
-    set({ kind, checkIntervalSecs, name });
-  };
-  const detail = WATCHER_DETAILS[form.kind];
-  const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
-  const errors = validateWatcherForm(form, workflow !== undefined);
-  const nested = useNestedRisks(workflow);
-  const checked = useMemo(() => withApproval(form, nested.risks), [form, nested.risks]);
-  const scopeKey =
-    form.enabled &&
-    form.repoDir.trim() !== '' &&
-    form.workflowId.trim() !== '' &&
-    !nested.waiting
-      ? JSON.stringify({
-          watcher: checked,
-          definition: workflow,
-        })
-      : null;
-  const [scopeResult, setScopeResult] = useState<{
-    key: string;
-    issues: string[];
-  } | null>(null);
-  const checkingScope = scopeKey !== null && scopeResult?.key !== scopeKey;
-  useEffect(() => {
-    if (scopeKey === null) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      void getBackend()
-        .watcherScopeIssues(normalizeWatcher(checked))
-        .then((issues) => {
-          if (active) setScopeResult({ key: scopeKey, issues });
-        })
-        .catch((err: unknown) => {
-          if (active) setScopeResult({ key: scopeKey, issues: [errorMessage(err)] });
-        });
-    }, 200);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [checked, scopeKey]);
-  const validation = useSubmitValidation([
-    ...errors,
-    ...(scopeResult?.key === scopeKey ? scopeResult.issues : []),
-  ]);
-  const fields = (
-    <div className="modal-body">
-      <div className="automation-fields">
-        <div className="field">
-          <label className="field-label" htmlFor="watch-name">
-            Name
-          </label>
-          <input
-            id="watch-name"
-            className="input"
-            value={form.name}
-            onChange={(e) => set({ name: e.target.value })}
-          />
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor="watch-wf">
-            Workflow
-          </label>
-          <select
-            id="watch-wf"
-            className="input"
-            value={form.workflowId}
-            onChange={(e) => set({ workflowId: e.target.value, inputs: {} })}
-          >
-            {workflows.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div className="automation-fields">
-        <div className="field">
-          <label className="field-label" htmlFor="watch-kind">
-            Trigger
-          </label>
-          <select
-            id="watch-kind"
-            className="input"
-            value={form.kind}
-            onChange={(e) => changeKind(e.target.value as Watcher['kind'])}
-          >
-            {Object.entries(WATCHER_KINDS).map(([kind, label]) => (
-              <option key={kind} value={kind}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        {detail === undefined ? (
-          <div className="field">
-            <label className="field-label" htmlFor="watch-pr">
-              PR number (for PR scopes)
-            </label>
-            <input
-              id="watch-pr"
-              className="input"
-              type="number"
-              placeholder="blank = all requested reviews"
-              value={form.prNumber ?? ''}
-              onChange={(e) => {
-                set({
-                  prNumber: e.target.value === '' ? undefined : Number(e.target.value),
-                });
-              }}
-            />
-          </div>
-        ) : (
-          <div className="field">
-            <label className="field-label" htmlFor="watch-detail">
-              {detail.label}
-            </label>
-            <input
-              id="watch-detail"
-              className="input"
-              placeholder={detail.placeholder}
-              value={form[detail.field] ?? ''}
-              onChange={(e) => set({ [detail.field]: e.target.value })}
-            />
-          </div>
-        )}
-      </div>
-      <div className="automation-fields">
-        <DirPicker
-          id="watch-dir"
-          label={
-            form.kind === 'folderChanged' ? 'Folder to watch' : 'Repository directory'
-          }
-          example={form.kind === 'folderChanged' ? 'folder' : 'repo'}
-          value={form.repoDir}
-          onChange={(repoDir) => set({ repoDir })}
-        />
-        <div className="field">
-          <label className="field-label" htmlFor="watch-interval">
-            Check every (seconds, ≥{minWatcherInterval(form.kind)})
-          </label>
-          <input
-            id="watch-interval"
-            className="input"
-            type="number"
-            min={minWatcherInterval(form.kind)}
-            max={2592000}
-            value={form.checkIntervalSecs}
-            onChange={(e) => set({ checkIntervalSecs: Number(e.target.value) })}
-          />
-        </div>
-      </div>
-      {workflow !== undefined && (
-        <AutomationInputs
-          key={form.workflowId}
-          form={form}
-          workflow={workflow}
-          onChange={(inputs) =>
-            setForm((current) =>
-              current.workflowId === form.workflowId ? { ...current, inputs } : current,
-            )
-          }
-        />
-      )}
-      <label className="field-hint" style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-        <input
-          type="checkbox"
-          checked={form.enabled}
-          onChange={(e) => set({ enabled: e.target.checked })}
-        />
-        {recordsFirst(form.kind)
-          ? 'Enabled (the workflow then runs on its own — review write actions first)'
-          : 'Enabled (enabling runs the workflow for new revisions — review write actions first)'}
-      </label>
-      {nested.notice}
-      <WatcherHint form={form} workflow={workflow} />
-    </div>
-  );
-  return (
-    <>
-      <h3 className="modal-title">Watcher</h3>
-      {fields}
-      <div className="modal-footer">
-        <FormError error={validation.error} />
-        <button
-          className="btn btn-primary"
-          disabled={checkingScope || nested.waiting}
-          onClick={() =>
-            validation.attempt(() =>
-              onSave(withApproval(withOverrides(form, workflow), nested.risks)),
-            )
-          }
-        >
-          Save watcher
-        </button>
-        <button className="btn btn-ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </>
-  );
-}
-
-function validateWatcherForm(form: Watcher, hasWorkflows: boolean): string[] {
-  if (form.name.trim() === '') return ['Watcher name must not be empty.'];
-  if (!hasWorkflows || form.workflowId.trim() === '')
-    return ['Pick the workflow this watcher runs.'];
-  if (form.repoDir.trim() === '')
-    return [
-      `${form.kind === 'folderChanged' ? 'A folder to watch' : 'Repository directory'} is required (Browse… or type it).`,
-    ];
-  // A detail of another trigger is not shown, so it must not block either.
-  return validateWatcher(normalizeWatcher(form));
 }
 
 function validateScheduleForm(form: Schedule, workflow: Workflow | undefined): string[] {

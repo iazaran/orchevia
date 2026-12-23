@@ -18,6 +18,7 @@ export function KeysView(): React.JSX.Element {
   const { keys, reload } = useKeys();
   const workflows = useAppStore((s) => s.workflows);
   const servers = useAppStore((s) => s.mcpServers);
+  const watchers = useAppStore((s) => s.watchers);
   const [editing, setEditing] = useState<KeyInfo | 'new' | null>(null);
   const [message, setMessage, variant, event] = useNoticeMessage();
   const local = !pairedBrowser();
@@ -27,6 +28,9 @@ export function KeysView(): React.JSX.Element {
     ...servers
       .filter((server) => Object.values(server.keys ?? {}).includes(name))
       .map((server) => `${server.name} (app)`),
+    ...watchers
+      .filter((watcher) => watcher.mailbox?.key === name)
+      .map((watcher) => `${watcher.name} (watcher)`),
   ];
 
   const remove = async (key: KeyInfo): Promise<void> => {

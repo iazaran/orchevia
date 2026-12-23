@@ -495,6 +495,7 @@ fn open_app() {
             commands::list_watchers,
             commands::save_watcher,
             commands::watcher_scope_issues,
+            commands::try_watcher,
             commands::delete_watcher,
             commands::workflow_risks,
             commands::get_run_findings,

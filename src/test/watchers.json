@@ -1,8 +1,8 @@
 {
   "safe": [
     "/home/ana/Downloads/Invoice (1) - March.pdf",
-    "/home/ana/Résumé été 2026.docx",
-    "/data/日本語/報告.txt",
+    "/home/ana/R\u00e9sum\u00e9 \u00e9t\u00e9 2026.docx",
+    "/data/\u65e5\u672c\u8a9e/\u5831\u544a.txt",
     "/data/a,b=c+d@e#f%20[x]{y}!~.txt",
     "https://github.com/acme/app/issues/12"
   ],
@@ -30,7 +30,7 @@
     "/in/a\ufffdb.txt",
     "/in/a\u0085b.txt"
   ],
-  "branches": ["main", "feat/a-b_c.1", "fix/#12", "été"],
+  "branches": ["main", "feat/a-b_c.1", "fix/#12", "\u00e9t\u00e9"],
   "badBranches": [
     "",
     "a b",
@@ -172,6 +172,208 @@
         "checkIntervalSecs": 900
       },
       ["Watcher needs a repository directory."]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "",
+        "kind": "newEntry",
+        "address": "https://a.example",
+        "words": "rust, caf\u00e9",
+        "checkIntervalSecs": 300
+      },
+      []
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "",
+        "kind": "newEntry",
+        "checkIntervalSecs": 60
+      },
+      [
+        "Watcher interval must be 300 s to 30 days.",
+        "Enter the address of the site or page."
+      ]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "",
+        "kind": "pageChanged",
+        "address": "a.example",
+        "words": "a,",
+        "checkIntervalSecs": 300
+      },
+      [
+        "The address must start with https:// or http://, without spaces.",
+        "There is an empty part between two commas. Write words such as 'invoice, receipt'."
+      ]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "",
+        "kind": "newMail",
+        "mailbox": {
+          "host": "imap.example.com",
+          "user": "ana@example.com",
+          "key": "mail"
+        },
+        "checkIntervalSecs": 60
+      },
+      []
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "/home/ana/Bills",
+        "kind": "newMail",
+        "mailbox": {
+          "host": "imap.example.com",
+          "user": "ana@example.com",
+          "key": "mail",
+          "folder": "Bills"
+        },
+        "checkIntervalSecs": 60
+      },
+      []
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "Bills",
+        "kind": "newMail",
+        "checkIntervalSecs": 30
+      },
+      [
+        "The folder for attached files must be a full path.",
+        "Watcher interval must be 60 s to 30 days.",
+        "Enter the server for incoming mail, such as imap.gmail.com.",
+        "Enter your email address.",
+        "Choose the key that holds the password of this mailbox."
+      ]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "",
+        "kind": "newMail",
+        "mailbox": {
+          "host": "*.example.com",
+          "user": "ana@example.com",
+          "key": "mail",
+          "folder": "a\nb"
+        },
+        "checkIntervalSecs": 60
+      },
+      [
+        "'*.example.com' is not a mail server. Write a name such as imap.gmail.com.",
+        "The email address or the folder is not valid."
+      ]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "",
+        "kind": "workflowFailed",
+        "checkIntervalSecs": 30
+      },
+      []
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "",
+        "kind": "workflowFinished",
+        "afterWorkflow": "other",
+        "checkIntervalSecs": 30
+      },
+      []
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "repoDir": "",
+        "kind": "workflowFinished",
+        "afterWorkflow": "wf",
+        "checkIntervalSecs": 5
+      },
+      [
+        "Watcher interval must be 30 s to 30 days.",
+        "A workflow cannot wait for itself. Choose another one."
+      ]
     ]
+  ],
+  "texts": [
+    [
+      " Costs $5 & \"more\"\r\n\r\nDone\u202e\u0000 {{input.key}} \n",
+      "Costs $5 & \"more\"\n\nDone   { {input.key} }"
+    ],
+    ["Caf\u00e9\n\u65e5\u672c", "Caf\u00e9\n\u65e5\u672c"],
+    ["", ""]
+  ],
+  "links": [
+    ["https://a.example/x?id=1&b=2#top", true],
+    ["", true],
+    ["https://a.example/$x", false],
+    ["https://a.example/a b", false],
+    ["javascript:alert(1)", false],
+    ["https://a.example/\u00e9", false]
+  ],
+  "words": [
+    ["Your INVOICE is here", "invoice, receipt", true],
+    ["Le CAF\u00c9", "caf\u00e9", true],
+    ["Nothing", "invoice", false],
+    ["a, b", "c,a", true]
+  ],
+  "badWords": [
+    [
+      "a,,b",
+      "There is an empty part between two commas. Write words such as 'invoice, receipt'."
+    ],
+    [
+      "a,",
+      "There is an empty part between two commas. Write words such as 'invoice, receipt'."
+    ],
+    [
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "The words are too long. Write up to 300 characters."
+    ]
+  ],
+  "addresses": [
+    "https://a.example",
+    "http://192.168.1.7:8080/feed?x=1",
+    "https://xn--caf-dma.example/\u65e5\u672c"
+  ],
+  "badAddresses": [
+    "a.example",
+    "ftp://a.example",
+    "https://",
+    "https:///x",
+    "https://a.example/a b",
+    "https://me:secret@a.example/",
+    "https://a.example/{{input.x}}",
+    "https://a.example/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   ]
 }

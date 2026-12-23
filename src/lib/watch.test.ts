@@ -7,10 +7,23 @@ import {
   prepareWatcherSave,
   resolveAutomationInputs,
   validateWatcher,
+  validateWatcherScope,
   watcherNextCheck,
   type Watcher,
 } from './scheduler';
-import { branchProblem, labelProblem, patternProblem, safeValue } from './watch';
+import { MAIL_SERVICES, mailRefused, mailServiceOf } from './mail-services';
+import { completeAddress, everyText, intervalChoices } from './watch-kinds';
+import {
+  branchProblem,
+  labelProblem,
+  mentions,
+  outsideText,
+  patternProblem,
+  safeEventValue,
+  safeValue,
+  watchedAddressProblem,
+  wordsProblem,
+} from './watch';
 
 const watcher = (patch: Partial<Watcher>): Watcher => ({
   id: 'w',
@@ -35,6 +48,23 @@ describe('shared watcher rules', () => {
       expect(patternProblem(pattern)).toBe(message);
     for (const [, pattern] of cases.matches)
       expect(patternProblem(String(pattern))).toBeNull();
+  });
+
+  it('treats texts of others the same', () => {
+    for (const [text = '', wanted] of cases.texts) {
+      expect(outsideText(text)).toBe(wanted);
+      expect(safeEventValue('mailText', outsideText(text))).toBe(true);
+    }
+    for (const [link, safe] of cases.links)
+      expect([link, safeEventValue('entryUrl', String(link))]).toEqual([link, safe]);
+    for (const [text, words, found] of cases.words)
+      expect(mentions(String(text), String(words))).toBe(found);
+    for (const [words = '', message] of cases.badWords)
+      expect(wordsProblem(words)).toBe(message);
+    expect(cases.addresses.map(watchedAddressProblem)).toEqual([null, null, null]);
+    expect(cases.badAddresses.filter((a) => watchedAddressProblem(a) === null)).toEqual(
+      [],
+    );
   });
 
   it('refuses the same watchers with the same words', () => {
@@ -141,5 +171,60 @@ describe('newer watcher kinds', () => {
     expect(await backend.watcherScopeIssues({ ...draft, kind: 'newIssue' })).toEqual([
       expect.stringContaining('does not match workflow node'),
     ]);
+  });
+});
+
+describe('what people see', () => {
+  it('says how often in words', () => {
+    expect([30, 60, 90, 300, 3600, 86_400, 172_800].map(everyText)).toEqual([
+      '30 seconds',
+      '1 minute',
+      '90 seconds',
+      '5 minutes',
+      '1 hour',
+      '1 day',
+      '2 days',
+    ]);
+    expect(intervalChoices('newMail', 90).slice(0, 3)).toEqual([60, 90, 300]);
+    expect(intervalChoices('newEntry', 900)[0]).toBe(300);
+  });
+
+  it('completes an address only when it is one', () => {
+    expect(completeAddress(' blog.example.com/a ')).toBe('https://blog.example.com/a');
+    expect(completeAddress('http://a.example')).toBe('http://a.example');
+    expect(completeAddress('my blog')).toBe('my blog');
+  });
+
+  it('knows mail servers by the address', () => {
+    expect(mailServiceOf('Ana@GMAIL.com')?.host).toBe('imap.gmail.com');
+    expect(mailServiceOf('gmail.com')).toBeUndefined();
+    expect(mailServiceOf('me@hotel.example')).toBeUndefined();
+    expect(mailRefused('me@hotmail.com')).toContain('Forward');
+    expect(mailRefused('me@work.example', 'outlook.office365.com')).toContain('365');
+    expect(mailRefused('me@gmail.com', 'imap.gmail.com')).toBeNull();
+    const domains = MAIL_SERVICES.flatMap((service) => service.domains);
+    expect(new Set(domains).size).toBe(domains.length);
+  });
+
+  it('waits less when more was found than could start', () => {
+    const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+    const next = (more: boolean): string | undefined =>
+      watcherNextCheck(watcher({ lastCheckedAt: at, checkIntervalSecs: 600, more }));
+    expect(next(true)).toBe('2026-01-01T00:00:30.000Z');
+    expect(next(false)).toBe('2026-01-01T00:10:00.000Z');
+  });
+
+  it('refuses a script that would run the words of others', () => {
+    const workflow = createEmptyWorkflow('Shell');
+    workflow.nodes.push({
+      id: 'sh',
+      type: 'command',
+      position: { x: 0, y: 0 },
+      config: { executable: 'bash', args: ['-c', 'open {{input.entryUrl}}'] },
+    });
+    const issues = (kind: Watcher['kind']): string[] =>
+      validateWatcherScope(workflow, watcher({ kind, repoDir: '' }), []);
+    expect(issues('newEntry')[0]).toContain("Step 'sh': The script of this step holds");
+    expect(issues('newMail')).toEqual([]);
   });
 });

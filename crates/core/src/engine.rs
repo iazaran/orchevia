@@ -3516,10 +3516,11 @@ impl Engine {
         } else {
             let mut vars = build_vars(&self.db, &workflow.id, &workflow.name, run_id, &run.inputs)
                 .unwrap_or_default();
-            crate::watch::mark_file_names(&mut vars, &run.inputs);
+            let outside = crate::watch::outside_inputs(&run.inputs, run.execution.nested.as_ref());
+            crate::watch::mark_outside(&mut vars, &outside);
             let template = node.config.prompt.clone().unwrap_or_default();
             let (mut instructions, _) = render_prompt(&template, &vars);
-            instructions.push_str(crate::watch::file_name_note(&instructions));
+            instructions.push_str(&crate::watch::outside_note(&instructions));
             let written_on = items
                 .iter()
                 .find(|i| i.node_id != target)
@@ -3746,6 +3747,13 @@ struct TaskInput {
     final_step: bool,
     /// A feedback correction runs it again, so an earlier result is over.
     corrected: bool,
+}
+
+impl TaskInput {
+    /// The inputs that hold a text of somebody else.
+    fn outside(&self) -> std::collections::BTreeMap<String, crate::watch::Outside> {
+        crate::watch::outside_inputs(&self.inputs, self.execution.nested.as_ref())
+    }
 }
 
 type SessionLocks = Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>;
@@ -4156,7 +4164,12 @@ async fn execute_node_task(
                 &task.inputs,
             )
             .map_err(|error| error.to_string())
-            .and_then(|vars| command_invocation(&task, &vars, true));
+            .and_then(|mut vars| {
+                let outside = task.outside();
+                crate::watch::outside_in_script(&task.node, &outside)?;
+                crate::watch::tame_outside(&mut vars, &outside);
+                command_invocation(&task, &vars, true)
+            });
             let (exe, args) = match invocation {
                 Ok(invocation) => invocation,
                 Err(error) => {
@@ -4490,7 +4503,7 @@ async fn execute_agent_task(
             return agent_failure(db, task, node_id, &e.to_string());
         }
     };
-    crate::watch::mark_file_names(&mut vars, &task.inputs);
+    crate::watch::mark_outside(&mut vars, &task.outside());
     let template = task.node.config.prompt.clone().unwrap_or_default();
     let (rendered, missing) = render_prompt(&template, &vars);
     if !missing.is_empty() {
@@ -4526,7 +4539,7 @@ async fn execute_agent_task(
     {
         rendered.push_str(&crate::run_memory::agent_section(memory));
     }
-    rendered.push_str(crate::watch::file_name_note(&rendered));
+    rendered.push_str(&crate::watch::outside_note(&rendered));
     // The workflow's last word gets a short, formatted result for the person.
     if task.final_step {
         rendered.push_str(crate::prompt::FINAL_RESULT_SECTION);

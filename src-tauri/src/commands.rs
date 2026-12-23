@@ -1384,6 +1384,15 @@ pub fn save_watcher(
         .ok_or_else(|| "Failed to read back saved watcher.".to_string())
 }
 
+/// Look once at the site, page or mailbox of a watcher, to see what it finds
+/// before it is saved. Nothing is recorded and nothing starts.
+#[tauri::command]
+pub async fn try_watcher(
+    watcher: orchevia_core::schedule::Watcher,
+) -> Result<orchevia_core::watch_web::Look, String> {
+    orchevia_core::watch_web::look(&watcher).await
+}
+
 #[tauri::command]
 pub async fn watcher_scope_issues(
     state: State<'_, AppState>,

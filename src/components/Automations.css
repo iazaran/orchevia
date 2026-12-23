@@ -50,3 +50,54 @@
 .weekday-picker .chip-toggle[aria-disabled='true'] {
   cursor: default;
 }
+
+.watch-group h4 {
+  margin: 14px 0 8px;
+}
+
+.watch-group:first-child h4 {
+  margin-top: 0;
+}
+
+.watch-when {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.watch-when > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.watch-when .field-label {
+  display: block;
+  margin: 0;
+}
+
+.watch-try {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.watch-try .notice {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+.watch-try ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.watch-checks {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-bottom: 12px;
+}

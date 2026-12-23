@@ -202,9 +202,66 @@ The JSON of other webhooks has `app`, `event`, `title`, `body`, `runId` and `sen
 Events are `approval`, `failure`, `findings`, `feedback`, `schedule-blocked`,
 `schedule-failed`, `watcher-error`, `workspace` and `test`.
 
-## Watchers (triggers)
+## Watchers
 
-Six trigger kinds, evaluated separately from execution:
+A watcher looks out for something and starts a workflow when it happens. Press **New watcher**,
+choose what should start the workflow and fill in the few fields it needs:
+
+| Start when                         | You need                                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------------- |
+| A site has something new           | The address of a blog, news site, podcast or channel                              |
+| A page changes                     | The address of the page                                                           |
+| A mail arrives                     | Your email address and a password for programs                                    |
+| A file arrives                     | A folder, such as Downloads                                                       |
+| Another workflow is done, or fails | Nothing more, or the workflow to follow                                           |
+| Something happens on GitHub        | A folder with a repository, and the `gh` program ([five kinds](#github-watchers)) |
+
+**Try it now** looks once and shows what is there. Nothing starts and nothing is recorded. If the
+workflow does not read what arrives, the form says so and adds it to the first AI step with one
+click.
+
+The first check only records what is already there, unless you choose **Also start once now with
+the newest one**.
+
+### Sites, pages, mails and other workflows
+
+The run gets these inputs:
+
+| Start when                         | Inputs                                                                                                   |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| A site has something new           | `entryTitle`, `entryUrl`, `entryText` for each entry, or all together in `entries` when a step uses that |
+| A page changes                     | `pageUrl`, `pageChanges` (the new text)                                                                  |
+| A mail arrives                     | `mailFrom`, `mailSubject`, `mailText`, `mailFiles` (a JSON list of saved files)                          |
+| Another workflow is done, or fails | `endedWorkflow`, `endedRunId`, `endedResult`                                                             |
+
+- **Words** such as `invoice, order` keep everything else quiet. One of them is enough and letter
+  case does not matter. For mails they count in the sender and the subject.
+- One run at a time. When more arrives than can start, the rest waits and nothing is lost.
+- **Sites** need no feed address. Orchevia finds the feed of a page, also for YouTube channels. An
+  entry that only gets a new name, or an old one that comes back, starts nothing.
+- **Pages** are compared as text, line by line. Text that only disappears starts nothing. When a
+  page shows something completely different, Orchevia looks once more before it believes it, so an
+  error page for a minute is not news. For a page that changes at every look, the Inbox suggests
+  words. Pages that need a sign-in cannot be read.
+- **Mails** are read over IMAP with TLS (port 993). They stay unread, and nothing is moved or
+  deleted. Attached files are saved only when you choose a folder; programs and other files that
+  could do harm are left out and the Inbox names them. A mail that the workflow sent to yourself
+  does not start it again.
+- **Passwords**: most providers want an app password, a second password that is only for programs.
+  It is saved like any [key](./steps-without-ai.md#keys) and goes only to your mail server.
+  Outlook, Hotmail and Microsoft 365 no longer accept passwords. Forward the mails you need to a
+  mailbox at another provider and watch that one.
+- **Other workflows**: a chain never goes in a circle, and dry runs and runs below other workflows
+  start nothing.
+
+Texts of strangers can be written to look like instructions. In an AI step they are marked as
+data. In a command they become one line without characters that a shell reads, and a script that
+holds them directly is refused: pass them after the script as an argument.
+
+The shortest interval is 30 seconds for files and workflows, one minute for mails, and five
+minutes for sites, pages and GitHub.
+
+### GitHub watchers
 
 - **Review requested** — open PRs in the watched repository whose review is
   requested from the authenticated GitHub user (`review-requested:@me -author:@me`, including GitHub team request scope). Drafts and your own PRs
@@ -217,11 +274,8 @@ Six trigger kinds, evaluated separately from execution:
 - **Checks failed** — checks that fail on one branch, or on your own open PRs
   when **Branch** is empty. See [below](#failed-checks-issues-and-folders).
 - **New issue** — an issue opened in the repository, optionally with a label.
-- **Folder** — new or changed files in a folder on this computer, optionally
-  only names such as `*.pdf, *.docx`. It needs no GitHub sign-in.
 
-Watcher intervals range from 300 s to 30 days (default 900 s). A folder can be
-checked every 30 s. For the first three kinds, enabling a new
+For the first three kinds, enabling a new
 watcher, re-enabling one, or changing its repository/workflow/PR scope queues
 an immediate eligible check. Already open requested PRs are eligible on that
 first check; enabling does not establish a baseline that silently skips them.
@@ -321,7 +375,8 @@ matching files, or 50,000 files and folders in all, is an error: watch a smaller
 - In an AI step the path is marked as data, because whoever sent the file chose
   its name.
 
-A version before 1.1 ignores watchers of these three kinds.
+A version before 1.1 ignores watchers of these three kinds, and a version before 1.2 those for
+sites, pages, mails and other workflows.
 
 ## Review workflow
 

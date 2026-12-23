@@ -776,6 +776,14 @@ pub fn is_batch_file(path: &str) -> bool {
 /// everything that follows as one command. Mirrored by `shellRunDataProblem`
 /// in `src/lib/workflow.ts`.
 fn shell_run_data_problem(node: &Node) -> Option<&'static str> {
+    shell_script_holds(node, holds_run_data)
+}
+
+/// The same warning for a script that holds any text `wanted` finds.
+pub(crate) fn shell_script_holds(
+    node: &Node,
+    wanted: impl Fn(&str) -> bool,
+) -> Option<&'static str> {
     const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
     let mut exe = program_name(node.config.executable.as_deref().unwrap_or(""));
     let mut args: &[String] = &node.config.args;
@@ -807,7 +815,7 @@ fn shell_run_data_problem(node: &Node) -> Option<&'static str> {
         _ => None,
     };
     if let Some(command) = windows {
-        let found = command.iter().any(|arg| holds_run_data(arg));
+        let found = command.iter().any(|arg| wanted(arg));
         return found.then_some(WINDOWS_SHELL_RUN_DATA_MESSAGE);
     }
     let found = SHELLS.contains(&exe.as_str())
@@ -817,7 +825,7 @@ fn shell_run_data_problem(node: &Node) -> Option<&'static str> {
                 && !flags.is_empty()
                 && flags.chars().all(|c| c.is_ascii_alphabetic())
                 && flags.contains('c')
-                && args.get(i + 1).is_some_and(|script| holds_run_data(script))
+                && args.get(i + 1).is_some_and(|script| wanted(script))
         });
     found.then_some(SHELL_RUN_DATA_MESSAGE)
 }

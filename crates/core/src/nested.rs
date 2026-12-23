@@ -77,6 +77,10 @@ pub struct Origin {
     /// The start of the item's text; absent when the step has no list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
+    /// Inputs that hold a text somebody else wrote, such as a mail that
+    /// started the run above (v1.2.0).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub outside: BTreeMap<String, crate::watch::Outside>,
 }
 
 /// Why a run waits: a run it started waits for the person.
@@ -624,7 +628,7 @@ fn result_of(db: &SqliteDb, workflow: &Workflow, run: &StoredRun) -> DbResult<St
 }
 
 /// Why a run failed, from its last failed step.
-fn failure_text(rows: &[StoredNodeResult]) -> Option<String> {
+pub(crate) fn failure_text(rows: &[StoredNodeResult]) -> Option<String> {
     let error = |row: &StoredNodeResult| row.error.clone().filter(|e| !e.trim().is_empty());
     let failed = || {
         rows.iter()
@@ -1480,6 +1484,13 @@ async fn start_item(
         vars.insert("itemIndex".into(), (index + 1).to_string());
     }
     let mut inputs = HashMap::new();
+    let Some(parent) = db.get_run(step.run_id)? else {
+        return Err(EngineError::UnknownRun(step.run_id.to_string()));
+    };
+    let above = crate::watch::outside_inputs(&parent.inputs, parent.execution.nested.as_ref());
+    let listed = step.node.config.for_each.as_deref();
+    let listed = listed.and_then(|list| crate::watch::passed_on(list, &above, None));
+    let mut outside = BTreeMap::new();
     for (name, template) in step.node.config.workflow_inputs.iter().flatten() {
         if template.trim().is_empty() {
             continue;
@@ -1491,12 +1502,12 @@ async fn start_item(
                 missing.join(", ")
             )));
         }
+        if let Some(kind) = crate::watch::passed_on(template, &above, listed) {
+            outside.insert(name.clone(), kind);
+        }
         inputs.insert(name.clone(), value);
     }
     let dry_run = step.execution.options.dry_run;
-    let Some(parent) = db.get_run(step.run_id)? else {
-        return Err(EngineError::UnknownRun(step.run_id.to_string()));
-    };
     // Like its parent, so notices know whether somebody started it by hand.
     let prefix = if step.run_id.starts_with("run-sched-") {
         "run-sched"
@@ -1512,6 +1523,7 @@ async fn start_item(
         index: index as u32,
         total: progress.total() as u32,
         item: item.map(|item| shortened(item, MAX_LABEL_CHARS)),
+        outside,
     };
     let mut stopped = None;
     let earlier = match earlier_run(db, step, open, index, &target, &inputs)? {

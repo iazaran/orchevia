@@ -54,3 +54,22 @@ or to a model on this computer. Both sides read `src/lib/ai-services.json`.
 names of keys. It leaves out entries with options for Node, Python or Docker, addresses in
 private networks and variables that change how programs start. Programs run in one fixed
 version. Nothing starts before a person saves it and presses **Check server**.
+
+## Starting when something happens
+
+- Five new watcher kinds (`newEntry`, `pageChanged`, `newMail`, `workflowFailed`,
+  `workflowFinished`) use the rules of the 1.1 kinds: the first check records, an event is written
+  down before its run starts, one run at a time. `more` makes the scheduler come back after
+  30 seconds while something waits, without asking the site again.
+- The mailbox reader (`mailbox.rs`) speaks only what it needs of IMAP: sign in, open a folder
+  read-only, list numbers, read heads and one mail. TLS only, port 993. The password is a saved key
+  and goes only to the hosts of that key. OAuth (Microsoft) needs a registered app and is left out.
+- `watch.rs` knows three kinds of values from outside: names of files (refused when a shell could
+  read them), addresses (rewritten so that no shell can) and words. Words reach an AI step marked
+  as data and a command as one plain line. The mark goes on into nested workflows
+  (`Origin.outside`) and into run memory.
+- A page counts as new text, not as a difference of files: lines that were not there before. A
+  page that shows something completely different must do so twice.
+- `ended…` starts skip runs that this watcher led to, through any number of workflows between.
+- The form asks what happens first. It never shows a name such as `mailText`, except under **What
+  a run gets**.

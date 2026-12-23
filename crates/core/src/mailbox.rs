@@ -1,0 +1,647 @@
+//! Reading new mails over IMAP, for watchers that start a workflow when a mail
+//! arrives (v1.2.0).
+//!
+//! The mailbox is opened to read only, so nothing in it changes: a mail stays
+//! unread. The password is a saved key and goes only to the server that the
+//! key allows, always encrypted. Everything the server sends has a limit.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+type Result<T> = std::result::Result<T, String>;
+
+/// One answer of a server without a mail in it. A mail has its own limit.
+const MAX_ANSWER: usize = 2 * 1024 * 1024;
+/// What is read of a mail when nobody wants its files.
+const PART: usize = 512 * 1024;
+/// The largest mail whose files are saved. Most services stop at 25 MB, which
+/// is a third more on its way.
+const MAX_MAIL: usize = 36 * 1024 * 1024;
+const MAX_FILES: usize = 20;
+const READ_STEP: usize = 16 * 1024;
+
+/// Files that start a program when somebody opens them.
+const PROGRAMS: &[&str] = &[
+    "app", "apk", "bat", "chm", "cmd", "com", "command", "cpl", "deb", "desktop", "dll", "dmg",
+    "exe", "hta", "iso", "jar", "js", "jse", "lnk", "msi", "msix", "pif", "pkg", "ps1", "reg",
+    "rpm", "scr", "sh", "url", "vb", "vbe", "vbs", "wsf", "wsh",
+];
+
+/// Where the mails are. The password is a saved key.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Mailbox {
+    /// The server for incoming mail, such as `imap.gmail.com`.
+    pub host: String,
+    pub user: String,
+    pub key: String,
+    /// The folder in the mailbox; empty is the inbox.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+}
+
+impl Mailbox {
+    pub fn normalize(&mut self) {
+        for text in [
+            &mut self.host,
+            &mut self.user,
+            &mut self.key,
+            &mut self.folder,
+        ] {
+            *text = text.trim().to_string();
+        }
+        if let Ok(host) = crate::keys::clean_host(&self.host) {
+            self.host = host;
+        }
+        if self.folder.eq_ignore_ascii_case("inbox") {
+            self.folder.clear();
+        }
+    }
+
+    /// Mirrors `mailboxProblems` in `src/lib/watch.ts`.
+    pub fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        let host = self.host.trim();
+        if host.is_empty() {
+            problems.push("Enter the server for incoming mail, such as imap.gmail.com.".into());
+        } else if host.starts_with('*') || crate::keys::clean_host(host).is_err() {
+            problems.push(format!(
+                "'{host}' is not a mail server. Write a name such as imap.gmail.com."
+            ));
+        }
+        if self.user.trim().is_empty() {
+            problems.push("Enter your email address.".into());
+        }
+        if self.key.trim().is_empty() {
+            problems.push("Choose the key that holds the password of this mailbox.".into());
+        }
+        let odd = |text: &str| text.len() > 320 || text.chars().any(char::is_control);
+        if odd(&self.user) || odd(&self.folder) {
+            problems.push("The email address or the folder is not valid.".into());
+        }
+        problems
+    }
+
+    fn folder(&self) -> &str {
+        if self.folder.is_empty() {
+            "INBOX"
+        } else {
+            &self.folder
+        }
+    }
+}
+
+/// Where a mailbox stands: mails get rising numbers for as long as `validity`
+/// stays the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub validity: u32,
+    /// The number that the next mail gets.
+    pub next: u32,
+}
+
+/// What a list shows of a mail.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Head {
+    pub uid: u32,
+    pub from: String,
+    #[serde(default)]
+    pub address: String,
+    pub subject: String,
+    /// When the server got it.
+    #[serde(default)]
+    pub at: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Mail {
+    pub from: String,
+    pub address: String,
+    pub subject: String,
+    pub text: String,
+    pub files: Vec<(String, Vec<u8>)>,
+    /// Names of files that are not saved, with the reason.
+    pub left_out: Vec<String>,
+}
+
+pub struct Session<S> {
+    stream: S,
+    held: Vec<u8>,
+    tag: u32,
+}
+
+/// One line of an answer. A text in it that has its own length follows as is.
+#[derive(Debug, Default)]
+struct Line {
+    text: String,
+    long: Vec<Vec<u8>>,
+}
+
+pub trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
+
+pub type Open = Session<Box<dyn Stream>>;
+
+/// Sign in and open the folder to read.
+pub async fn open(mailbox: &Mailbox) -> Result<(Open, Place)> {
+    if let Some(problem) = mailbox.problems().into_iter().next() {
+        return Err(problem);
+    }
+    let name = mailbox.key.clone();
+    let key = tokio::task::spawn_blocking(move || crate::keys::read(&name))
+        .await
+        .map_err(|_| crate::keys::NO_ANSWER.to_string())??;
+    let host = mailbox.host.as_str();
+    if !crate::keys::may_go_to(&key.hosts, host) {
+        return Err(format!(
+            "The key '{}' may not go to {host}. Add this address to the key in Settings under Keys.",
+            mailbox.key
+        ));
+    }
+    let mut session = Session::new(dial(host).await?);
+    let place = session
+        .begin(mailbox, &key.value)
+        .await
+        .map_err(|error| crate::keys::hide(&error, &crate::keys::forms(&key.value)))?;
+    Ok((session, place))
+}
+
+async fn dial(host: &str) -> Result<Box<dyn Stream>> {
+    #[cfg(test)]
+    if let Some(port) = tests::port_of(host) {
+        let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await;
+        return Ok(Box::new(tcp.map_err(lost)?));
+    }
+    let no_answer = |_| format!("{host} does not answer. Check the server and your connection.");
+    let tcp = tokio::net::TcpStream::connect((host, 993))
+        .await
+        .map_err(no_answer)?;
+    let name = rustls::pki_types::ServerName::try_from(host.to_string())
+        .map_err(|_| format!("'{host}' is not a mail server."))?;
+    let stream = tls()?.connect(name, tcp).await.map_err(|error| {
+        format!("The connection to {host} is not safe, so nothing was sent: {error}")
+    })?;
+    Ok(Box::new(stream))
+}
+
+fn tls() -> Result<tokio_rustls::TlsConnector> {
+    use rustls_platform_verifier::BuilderVerifierExt;
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .and_then(BuilderVerifierExt::with_platform_verifier)
+        .map_err(|error| format!("A safe connection is not possible: {error}"))?
+        .with_no_client_auth();
+    Ok(Arc::new(config).into())
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
+    pub fn new(stream: S) -> Self {
+        Self {
+            stream,
+            held: Vec::new(),
+            tag: 0,
+        }
+    }
+
+    pub async fn begin(&mut self, mailbox: &Mailbox, password: &str) -> Result<Place> {
+        let greeting = self.line(&mut 0, MAX_ANSWER).await?;
+        if !greeting.text.to_ascii_uppercase().starts_with("* OK") {
+            return Err(format!("{} takes no connections now.", mailbox.host));
+        }
+        self.ask(&[Part::Raw("LOGIN "), Part::Text(&mailbox.user), Part::Raw(" "), Part::Text(password)], MAX_ANSWER)
+            .await
+            .map_err(|answer| {
+                format!(
+                    "{} refused the sign-in. Most services need an app password instead of your own one. It said: {answer}",
+                    mailbox.host
+                )
+            })?;
+        let folder = utf7(mailbox.folder());
+        let lines = self
+            .ask(&[Part::Raw("EXAMINE "), Part::Text(&folder)], MAX_ANSWER)
+            .await
+            .map_err(|answer| {
+                format!(
+                    "The folder '{}' cannot be opened: {answer}",
+                    mailbox.folder()
+                )
+            })?;
+        let number = |name: &str| {
+            lines
+                .iter()
+                .find_map(|line| after(&line.text, name)?.parse::<u32>().ok())
+        };
+        let validity = number("UIDVALIDITY ").unwrap_or(0);
+        let next = match number("UIDNEXT ") {
+            Some(next) => next,
+            // Old servers do not say it.
+            None => self
+                .numbers(1)
+                .await?
+                .last()
+                .map_or(1, |last| last.saturating_add(1)),
+        };
+        Ok(Place { validity, next })
+    }
+
+    /// The numbers of the mails from `first` on, rising.
+    pub async fn numbers(&mut self, first: u32) -> Result<Vec<u32>> {
+        let lines = self
+            .ask(
+                &[Part::Raw(&format!("UID SEARCH UID {first}:*"))],
+                MAX_ANSWER,
+            )
+            .await?;
+        let mut found: Vec<u32> = lines
+            .iter()
+            .filter_map(|line| after(&line.text, "* SEARCH"))
+            .flat_map(str::split_whitespace)
+            .filter_map(|number| number.parse().ok())
+            // `9:*` also names the last mail when it is older than 9.
+            .filter(|number| *number >= first)
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        Ok(found)
+    }
+
+    /// Sender and subject, in the order of `numbers`.
+    pub async fn heads(&mut self, numbers: &[u32]) -> Result<Vec<Head>> {
+        if numbers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list: Vec<String> = numbers.iter().map(u32::to_string).collect();
+        let lines = self
+            .ask(
+                &[Part::Raw(&format!(
+                    "UID FETCH {} (UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])",
+                    list.join(",")
+                ))],
+                MAX_ANSWER,
+            )
+            .await?;
+        let mut heads: Vec<Head> = lines
+            .iter()
+            .filter_map(|line| {
+                let uid = after(&line.text, "UID ")?.parse().ok()?;
+                let mail = read(line.long.first()?);
+                Some(Head {
+                    uid,
+                    from: mail.from,
+                    address: mail.address,
+                    subject: mail.subject,
+                    at: received(&line.text),
+                })
+            })
+            .filter(|head| numbers.contains(&head.uid))
+            .collect();
+        heads.sort_by_key(|head| head.uid);
+        heads.dedup_by_key(|head| head.uid);
+        Ok(heads)
+    }
+
+    /// `None` when the mail is not there any more.
+    pub async fn mail(&mut self, uid: u32, files: bool) -> Result<Option<Mail>> {
+        let size = self
+            .ask(
+                &[Part::Raw(&format!("UID FETCH {uid} (UID RFC822.SIZE)"))],
+                MAX_ANSWER,
+            )
+            .await?
+            .iter()
+            .find_map(|line| after(&line.text, "RFC822.SIZE ")?.parse::<usize>().ok());
+        let Some(size) = size else {
+            return Ok(None);
+        };
+        let whole = size <= PART || (files && size <= MAX_MAIL);
+        let part = if whole {
+            "BODY.PEEK[]".to_string()
+        } else {
+            format!("BODY.PEEK[]<0.{PART}>")
+        };
+        let limit = if whole {
+            MAX_MAIL + MAX_ANSWER
+        } else {
+            MAX_ANSWER
+        };
+        let lines = self
+            .ask(
+                &[Part::Raw(&format!("UID FETCH {uid} (UID {part})"))],
+                limit,
+            )
+            .await?;
+        let Some(raw) = lines.iter().find_map(|line| line.long.first()) else {
+            return Ok(None);
+        };
+        let mut mail = read(raw);
+        if !whole {
+            // The last file ends somewhere in the middle.
+            mail.files.clear();
+            if files {
+                mail.left_out
+                    .push("the files of this mail (they are too large)".into());
+            }
+        }
+        Ok(Some(mail))
+    }
+
+    pub async fn end(mut self) {
+        let _ = self.ask(&[Part::Raw("LOGOUT")], MAX_ANSWER).await;
+    }
+
+    /// Send a command and read up to its answer. An error is what the server
+    /// says.
+    async fn ask(&mut self, parts: &[Part<'_>], limit: usize) -> Result<Vec<Line>> {
+        self.tag += 1;
+        let tag = format!("a{}", self.tag);
+        let mut total = 0;
+        let mut out = format!("{tag} ");
+        for part in parts {
+            match part {
+                Part::Raw(text) => out.push_str(text),
+                // With its length in front, any text is only a text.
+                Part::Text(text) => {
+                    out.push_str(&format!("{{{}}}\r\n", text.len()));
+                    self.write(&out).await?;
+                    out = (*text).to_string();
+                    loop {
+                        let line = self.line(&mut total, limit).await?;
+                        if line.text.starts_with('+') {
+                            break;
+                        }
+                        if let Some(answer) = line.text.strip_prefix(&format!("{tag} ")) {
+                            return Err(plain(answer));
+                        }
+                    }
+                }
+            }
+        }
+        out.push_str("\r\n");
+        self.write(&out).await?;
+        let mut lines = Vec::new();
+        loop {
+            let line = self.line(&mut total, limit).await?;
+            if let Some(answer) = line.text.strip_prefix(&format!("{tag} ")) {
+                let fine = answer
+                    .get(..2)
+                    .is_some_and(|word| word.eq_ignore_ascii_case("ok"));
+                return if fine { Ok(lines) } else { Err(plain(answer)) };
+            }
+            lines.push(line);
+        }
+    }
+
+    async fn write(&mut self, text: &str) -> Result<()> {
+        let sent = async {
+            self.stream.write_all(text.as_bytes()).await?;
+            self.stream.flush().await
+        };
+        sent.await.map_err(lost)
+    }
+
+    async fn line(&mut self, total: &mut usize, limit: usize) -> Result<Line> {
+        let mut line = Line::default();
+        loop {
+            let end = loop {
+                if let Some(at) = self.held.iter().position(|byte| *byte == b'\n') {
+                    break at + 1;
+                }
+                self.more(total, limit).await?;
+            };
+            let part: Vec<u8> = self.held.drain(..end).collect();
+            let part = String::from_utf8_lossy(&part);
+            let part = part.trim_end_matches(['\r', '\n']);
+            line.text.push_str(part);
+            let length = part
+                .strip_suffix('}')
+                .and_then(|rest| rest.rsplit_once('{'))
+                .and_then(|(_, number)| number.trim_end_matches('+').parse::<usize>().ok());
+            let Some(length) = length else {
+                return Ok(line);
+            };
+            if length > limit {
+                return Err(TOO_LONG.into());
+            }
+            while self.held.len() < length {
+                self.more(total, limit).await?;
+            }
+            line.long.push(self.held.drain(..length).collect());
+        }
+    }
+
+    async fn more(&mut self, total: &mut usize, limit: usize) -> Result<()> {
+        let mut bytes = [0; READ_STEP];
+        let count = self.stream.read(&mut bytes).await.map_err(lost)?;
+        if count == 0 {
+            return Err("The mail server ended the connection.".into());
+        }
+        *total += count;
+        if *total > limit {
+            return Err(TOO_LONG.into());
+        }
+        self.held.extend_from_slice(&bytes[..count]);
+        Ok(())
+    }
+}
+
+const TOO_LONG: &str = "The mail server sent more than Orchevia reads.";
+
+enum Part<'a> {
+    Raw(&'a str),
+    Text(&'a str),
+}
+
+fn lost(error: std::io::Error) -> String {
+    format!("The connection to the mail server was lost: {error}")
+}
+
+/// `NO [AUTHENTICATIONFAILED] Invalid credentials` as a person reads it.
+fn plain(answer: &str) -> String {
+    let text = answer
+        .split_once(' ')
+        .map_or(answer, |(_, rest)| rest)
+        .trim();
+    let text = match text.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+        Some((_, rest)) if !rest.trim().is_empty() => rest.trim(),
+        _ => text,
+    };
+    text.chars().filter(|c| !c.is_control()).take(300).collect()
+}
+
+/// `INTERNALDATE "17-Jul-2026 02:44:25 -0700"` as every other time here.
+fn received(text: &str) -> String {
+    let date = after(text, "INTERNALDATE")
+        .and_then(|rest| rest.split('"').nth(1))
+        .and_then(|date| {
+            chrono::DateTime::parse_from_str(date.trim(), "%d-%b-%Y %H:%M:%S %z").ok()
+        });
+    date.map_or_else(String::new, |date| {
+        date.with_timezone(&chrono::Utc).to_rfc3339()
+    })
+}
+
+/// The word that follows `name`.
+fn after<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let at = text.to_ascii_uppercase().find(name)?;
+    let rest = &text[at + name.len()..];
+    if name.ends_with(' ') {
+        rest.split([' ', ')', ']']).next()
+    } else {
+        Some(rest)
+    }
+}
+
+/// Names of folders in the encoding of IMAP (RFC 3501, 5.1.3).
+fn utf7(name: &str) -> String {
+    let mut out = String::new();
+    let mut other: Vec<u8> = Vec::new();
+    let close = |other: &mut Vec<u8>, out: &mut String| {
+        if !other.is_empty() {
+            let text = crate::web_request::base64(other);
+            out.push('&');
+            out.push_str(&text.trim_end_matches('=').replace('/', ","));
+            out.push('-');
+            other.clear();
+        }
+    };
+    for c in name.chars() {
+        if (' '..='~').contains(&c) {
+            close(&mut other, &mut out);
+            out.push(c);
+            if c == '&' {
+                out.push('-');
+            }
+        } else {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                other.extend(unit.to_be_bytes());
+            }
+        }
+    }
+    close(&mut other, &mut out);
+    out
+}
+
+/// Read a mail as a person sees it.
+pub fn read(raw: &[u8]) -> Mail {
+    use mail_parser::{MessageParser, PartKind};
+    let Some(message) = MessageParser::default().parse(raw) else {
+        return Mail::default();
+    };
+    let mut mail = Mail::default();
+    if let Some(sender) = message.from().and_then(|from| from.first()) {
+        mail.address = sender.address().unwrap_or_default().to_string();
+        mail.from = match sender.name().map(str::trim) {
+            Some(name) if !name.is_empty() => format!("{name} ({})", mail.address),
+            _ => mail.address.clone(),
+        };
+    }
+    mail.subject = message.subject().unwrap_or_default().trim().to_string();
+    for part in message.root().text_body() {
+        let text = part.text().unwrap_or_default();
+        let text = match part.kind() {
+            PartKind::Text => text.replace("\r\n", "\n"),
+            PartKind::Html => crate::web_text::page(&text, None),
+            _ => continue,
+        };
+        if !mail.text.is_empty() {
+            mail.text.push_str("\n\n");
+        }
+        mail.text.push_str(text.trim());
+    }
+    for part in message.root().attachments() {
+        // Logos and pictures that belong to the text.
+        let pictured = part
+            .content_type()
+            .is_some_and(|kind| kind.ctype().eq_ignore_ascii_case("image"))
+            && (part.content_id().is_some() || part.is_inline());
+        let Some(name) = part.attachment_name().filter(|_| !pictured) else {
+            continue;
+        };
+        let name = file_name(name);
+        let ending = Path::new(&name)
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if PROGRAMS.contains(&ending.as_str()) {
+            mail.left_out
+                .push(format!("{name} (it can start a program)"));
+        } else if mail.files.len() == MAX_FILES {
+            mail.left_out.push(format!("{name} (too many files)"));
+        } else {
+            mail.files.push((name, part.decoded().into_owned()));
+        }
+    }
+    mail
+}
+
+/// The name of a sent file, safe for every system and as a workflow input.
+pub fn file_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    // A long name loses letters, never its ending.
+    let last = match last.rsplit_once('.') {
+        Some((stem, ending)) if ending.len() <= 12 => {
+            format!("{}.{ending}", crate::watch::plain_line(stem, 100))
+        }
+        _ => last.to_string(),
+    };
+    let clean: String = crate::watch::plain_line(&last, 120)
+        .chars()
+        .map(|c| if matches!(c, ':' | '%' | '/') { '_' } else { c })
+        .collect();
+    let clean = clean.trim_matches(['.', ' ', '–']).to_string();
+    let stem = clean.split('.').next().unwrap_or_default().to_uppercase();
+    let numbered = |name: &str| {
+        stem.strip_prefix(name)
+            .is_some_and(|rest| rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit())
+    };
+    if matches!(stem.as_str(), "" | "CON" | "PRN" | "AUX" | "NUL")
+        || numbered("COM")
+        || numbered("LPT")
+    {
+        format!("file {clean}").trim().to_string()
+    } else {
+        clean
+    }
+}
+
+/// Save a file under its name, or the next free one. It never replaces a file.
+pub fn save(folder: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    use std::io::Write;
+    let (stem, ending) = match name.rsplit_once('.') {
+        Some((stem, ending)) if !stem.is_empty() => (stem, format!(".{ending}")),
+        _ => (name, String::new()),
+    };
+    for number in 1..1000 {
+        let path = folder.join(if number == 1 {
+            name.to_string()
+        } else {
+            format!("{stem} ({number}){ending}")
+        });
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path);
+        match file {
+            Ok(mut file) => {
+                return match file.write_all(bytes).and_then(|()| file.sync_all()) {
+                    Ok(()) => Ok(path),
+                    Err(error) => {
+                        drop(file);
+                        let _ = std::fs::remove_file(&path);
+                        Err(format!("The file '{name}' cannot be saved: {error}"))
+                    }
+                };
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(format!("The file '{name}' cannot be saved: {error}")),
+        }
+    }
+    Err(format!("There are too many files named '{name}'."))
+}
+
+#[cfg(test)]
+#[path = "mailbox_tests.rs"]
+pub(crate) mod tests;

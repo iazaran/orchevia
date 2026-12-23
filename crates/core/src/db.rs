@@ -4627,7 +4627,7 @@ mod tests {
 #[cfg(test)]
 mod automation_tests {
     use super::*;
-    use crate::schedule::{Schedule, ScheduleKind, Watcher, WatcherKind};
+    use crate::schedule::{Schedule, ScheduleKind, Watcher};
 
     #[test]
     fn bookkeeping_is_recorded_on_rows_written_by_older_versions() {
@@ -4723,24 +4723,11 @@ mod automation_tests {
     #[test]
     fn watcher_crud_and_interval_floor() {
         let db = SqliteDb::open_in_memory().expect("open");
-        let watcher = Watcher {
-            approved_risks: Vec::new(),
-            id: "w1".into(),
-            name: "Reviews".into(),
-            workflow_id: "wf-1".into(),
-            inputs: Default::default(),
-            kind: WatcherKind::ReviewRequested,
-            repo_dir: "/tmp".into(),
-            pr_number: None,
-            branch: None,
-            label: None,
-            pattern: None,
-            enabled: false,
-            check_interval_secs: 900,
-            last_head_sha: None,
-            last_checked_at: None,
-            last_result: None,
-        };
+        let watcher: Watcher = serde_json::from_value(serde_json::json!({
+            "id": "w1", "name": "Reviews", "workflowId": "wf-1",
+            "kind": "reviewRequested", "repoDir": "/tmp", "checkIntervalSecs": 900
+        }))
+        .unwrap();
         db.upsert_watcher(&watcher).expect("upsert");
         assert_eq!(db.list_watchers().expect("list").len(), 1);
         let mut too_fast = watcher.clone();

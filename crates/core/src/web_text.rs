@@ -4,7 +4,7 @@
 //! Pages are never trusted and often broken, so this reads tag by tag, never
 //! fails, and takes time in proportion to the length of the page.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
 const MAX_ENTRIES: usize = 200;
@@ -486,8 +486,8 @@ fn start_of(text: &str) -> String {
 // -- Feeds -------------------------------------------------------------------------
 
 /// One entry of a feed: an article, a video or an episode.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Entry {
     pub title: String,
     pub link: String,

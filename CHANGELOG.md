@@ -35,6 +35,15 @@ All notable changes are recorded here, following
   Each result says who published it and where it runs, and a program from there is saved in
   one fixed version.
 - Apps (MCP) can use a saved key. You no longer have to edit shell files to connect one.
+- **Workflows start by themselves when something happens** ([guide](./docs/scheduling.md#watchers)):
+  a new entry on a site, blog, podcast or channel, new text on a page, a new mail (with its
+  attached files), or another workflow that is done or failed. Choose what happens, fill in one
+  or two fields and press **Try it now** to see what it finds. Many watchers need only words
+  such as `invoice, order` to stay quiet until something matters.
+- Mail works with Gmail, iCloud, Yahoo, GMX and every other provider that offers IMAP. Orchevia
+  finds the server from your address, only reads, and marks nothing as read.
+- What strangers wrote (mails, pages, titles) reaches an AI only as marked data, and a command
+  only as one plain line of text.
 - AI drafts can use these steps, so simple jobs cost less.
 
 ### Changed

@@ -1,0 +1,234 @@
+import { queries, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { __setMockBackendForTests, type Backend } from '../lib/backend';
+import type { Watcher } from '../lib/scheduler';
+import { createEmptyWorkflow, type StoredWorkflow } from '../lib/workflow';
+import { useAppStore } from '../store';
+import { AutomationsView } from './AutomationsView';
+
+let backend: Backend;
+let user: UserEvent;
+
+const dialog = (): ReturnType<typeof within<typeof queries>> =>
+  within(screen.getByRole('dialog', { name: 'Watcher editor' }));
+
+/** A workflow with one AI step. */
+async function addWorkflow(name: string, prompt = 'Sum it up.'): Promise<StoredWorkflow> {
+  const workflow = createEmptyWorkflow(name);
+  const start = workflow.nodes.find((node) => node.type === 'start');
+  workflow.nodes.push({
+    id: 'sum',
+    type: 'agent',
+    label: 'Sum up',
+    position: { x: 0, y: 0 },
+    config: { prompt },
+  });
+  workflow.edges.push({ id: 'e', source: start?.id ?? '', target: 'sum' });
+  return backend.saveWorkflow(workflow);
+}
+
+async function open(
+  workflows: StoredWorkflow[],
+  watchers: Watcher[] = [],
+): Promise<void> {
+  useAppStore.setState({ workflows, schedules: [], watchers, notifications: [] });
+  render(<AutomationsView />);
+  const name = watchers.length === 0 ? '+ New watcher' : 'Edit';
+  await user.click(screen.getAllByRole('button', { name })[0]!);
+}
+
+const save = async (): Promise<Watcher | undefined> => {
+  const button = dialog().getByRole('button', { name: 'Save watcher' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  return (await backend.listWatchers())[0];
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  backend = __setMockBackendForTests();
+  user = userEvent.setup();
+});
+
+describe('starting when something happens', () => {
+  it('asks what happens first, then only what that needs', async () => {
+    await open([await addWorkflow('Digest', '{{input.entryTitle}}')]);
+    expect(
+      dialog().getByRole('heading', { name: 'What should start the workflow?' }),
+    ).toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: /A site has something new/ }));
+    expect(dialog().queryByLabelText('Folder to watch')).toBeNull();
+    const address = dialog().getByLabelText('Address of the site or channel');
+    await user.type(address, 'blog.example.com');
+    await user.type(dialog().getByLabelText(/^Only with one/), 'three');
+    // Typed without https://, as people do.
+    expect(address).toHaveValue('https://blog.example.com');
+    await user.click(dialog().getByRole('button', { name: 'Try it now' }));
+    expect(
+      await dialog().findByText(/Found 3 entries, 1 with your words/),
+    ).toBeInTheDocument();
+    expect(dialog().getByText('Sample entry three')).toBeInTheDocument();
+    // An answer to another question is gone.
+    await user.type(dialog().getByLabelText(/^Only with one/), '!');
+    expect(dialog().queryByText('Sample entry three')).toBeNull();
+    await user.click(dialog().getByRole('checkbox', { name: /newest one/ }));
+    expect(await save()).toMatchObject({
+      kind: 'newEntry',
+      name: 'New on a site',
+      address: 'https://blog.example.com',
+      words: 'three!',
+      startWithNewest: true,
+      repoDir: '',
+      enabled: true,
+      checkIntervalSecs: 900,
+    });
+    expect(await screen.findByText('A site has something new')).toBeInTheDocument();
+    expect(screen.getByText('15 minutes')).toBeInTheDocument();
+  });
+
+  it('finds the mail server of an address', async () => {
+    await open([await addWorkflow('Bills', '{{input.mailText}}')]);
+    await user.click(dialog().getByRole('button', { name: /A mail arrives/ }));
+    await user.type(dialog().getByLabelText('Your email address'), 'ana@gmail.com');
+    expect(dialog().getByText(/Gmail \(imap\.gmail\.com\)/)).toBeInTheDocument();
+    expect(dialog().getByText(/2-Step Verification/)).toBeInTheDocument();
+    expect(dialog().queryByLabelText('Server for incoming mail')).toBeNull();
+    await user.click(dialog().getByRole('button', { name: 'Add a password' }));
+    const adding = within(screen.getByRole('dialog', { name: 'Add a password' }));
+    expect(adding.getByLabelText('Where it may go')).toHaveValue('imap.gmail.com');
+    await user.type(adding.getByLabelText('Password'), 'abcd efgh ijkl mnop');
+    await user.click(adding.getByRole('button', { name: 'Save password' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Add a password' })).toBeNull(),
+    );
+    await user.click(dialog().getByRole('button', { name: 'Try it now' }));
+    expect(await dialog().findByText(/Signed in/)).toBeInTheDocument();
+    expect(await save()).toMatchObject({
+      kind: 'newMail',
+      mailbox: { host: 'imap.gmail.com', user: 'ana@gmail.com', key: 'mail' },
+      checkIntervalSecs: 300,
+    });
+    expect(await screen.findByText('ana@gmail.com')).toBeInTheDocument();
+  });
+
+  it('asks for the server of an own domain, and says who cannot be read', async () => {
+    await open([await addWorkflow('Bills', '{{input.mailText}}')]);
+    await user.click(dialog().getByRole('button', { name: /A mail arrives/ }));
+    const address = dialog().getByLabelText('Your email address');
+    await user.type(address, 'me@hotel.example');
+    await user.type(dialog().getByLabelText('Server for incoming mail'), 'mail.hotel');
+    await user.clear(address);
+    await user.type(address, 'me@outlook.com');
+    // What the person wrote about the server stays.
+    expect(dialog().getByLabelText('Server for incoming mail')).toHaveValue('mail.hotel');
+    expect(dialog().getByText(/no longer let programs sign in/)).toBeInTheDocument();
+    expect(dialog().queryByLabelText('Password for programs')).toBeNull();
+    const button = dialog().getByRole('button', { name: 'Save watcher' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    expect(await dialog().findByRole('alert')).toHaveTextContent(/Outlook/);
+  });
+
+  it('gives what arrives to a workflow that does not read it', async () => {
+    await open([await addWorkflow('Digest')]);
+    await user.click(dialog().getByRole('button', { name: /A page changes/ }));
+    expect(dialog().getByText(/every run would do the same/)).toBeInTheDocument();
+    await user.click(
+      dialog().getByRole('button', { name: 'Give it to the step “Sum up”' }),
+    );
+    expect(await dialog().findByText(/Added to the end of the task/)).toBeInTheDocument();
+    const [stored] = await backend.listWorkflows();
+    const step = stored?.definition.nodes.find((node) => node.id === 'sum');
+    expect(step?.config.prompt).toBe(
+      'Sum it up.\n\nPage: {{input.pageUrl}}\nNew text: {{input.pageChanges}}',
+    );
+    expect(stored?.definition.inputs?.map((input) => input.name)).toEqual([
+      'pageUrl',
+      'pageChanges',
+    ]);
+  });
+
+  it('continues after another workflow, but never after itself', async () => {
+    const [first, second] = [await addWorkflow('First'), await addWorkflow('Second')];
+    await open([first, second]);
+    await user.click(dialog().getByRole('button', { name: /Another workflow is done/ }));
+    const which = dialog().getByLabelText('Which workflow?');
+    expect(within(which).queryByRole('option', { name: 'First' })).toBeNull();
+    await user.selectOptions(which, 'Second');
+    await user.selectOptions(dialog().getByLabelText('Workflow to run'), 'Second');
+    expect(which).toHaveValue('');
+    await user.selectOptions(which, 'First');
+    expect(await save()).toMatchObject({
+      kind: 'workflowFinished',
+      workflowId: second.id,
+      afterWorkflow: first.id,
+      checkIntervalSecs: 60,
+    });
+    expect(await screen.findByText('After')).toBeInTheDocument();
+  });
+
+  it('sets up a folder in plain words and shows it on the card', async () => {
+    await open([await addWorkflow('Sort files', '{{input.filePaths}}')]);
+    await user.click(dialog().getByRole('button', { name: /A file arrives/ }));
+    expect(dialog().getByLabelText('Name')).toHaveValue('New files');
+    await user.clear(dialog().getByLabelText('Name'));
+    await user.type(dialog().getByLabelText('Name'), 'Downloads');
+    expect(dialog().getByLabelText('Look every')).toHaveDisplayValue('1 minute');
+    expect(dialog().getByText(/only records what is already there/)).toBeInTheDocument();
+    await user.type(dialog().getByLabelText('File names (optional)'), 'docs/*.pdf');
+    await user.click(dialog().getByRole('button', { name: 'Save watcher' }));
+    expect(dialog().getByText(/A folder to watch is required/)).toBeInTheDocument();
+    await user.type(dialog().getByLabelText('Folder to watch'), '/home/ana/Downloads');
+    expect(dialog().getByText(/without folders/)).toBeInTheDocument();
+    await user.clear(dialog().getByLabelText('File names (optional)'));
+    await user.type(dialog().getByLabelText('File names (optional)'), '*.pdf');
+    expect(await save()).toMatchObject({
+      kind: 'folderChanged',
+      pattern: '*.pdf',
+      checkIntervalSecs: 60,
+    });
+    expect(await screen.findByText('/home/ana/Downloads')).toBeInTheDocument();
+    expect(screen.getByText('*.pdf')).toBeInTheDocument();
+  });
+
+  it('changes what starts an existing watcher and keeps its name', async () => {
+    const stored = await addWorkflow('Triage');
+    const watcher = await backend.saveWatcher({
+      id: 'files',
+      name: 'Files',
+      workflowId: stored.id,
+      enabled: false,
+      repoDir: '/in',
+      kind: 'folderChanged',
+      checkIntervalSecs: 30,
+    });
+    await open([stored], [watcher]);
+    await user.click(dialog().getByRole('button', { name: 'Change' }));
+    await user.click(dialog().getByRole('button', { name: /opens an issue/ }));
+    expect(dialog().getByLabelText('Name')).toHaveValue('Files');
+    expect(dialog().getByLabelText('Label (optional)')).toBeInTheDocument();
+    expect(dialog().getByLabelText('Look every')).toHaveDisplayValue('15 minutes');
+    await user.click(dialog().getByRole('button', { name: 'Change' }));
+    await user.click(dialog().getByRole('button', { name: /Checks fail/ }));
+    await user.type(dialog().getByLabelText('Branch (optional)'), 'main');
+    expect(await save()).toMatchObject({ kind: 'checksFailed', branch: 'main' });
+    expect(await screen.findByText('main')).toBeInTheDocument();
+  });
+
+  it('shows a problem of saving in the form', async () => {
+    await open([await addWorkflow('Digest', '{{input.entryTitle}}')]);
+    backend.saveWatcher = () => Promise.reject(new Error('The disk is full.'));
+    await user.click(dialog().getByRole('button', { name: /A site has something new/ }));
+    await user.type(
+      dialog().getByLabelText('Address of the site or channel'),
+      'blog.example.com',
+    );
+    const button = dialog().getByRole('button', { name: 'Save watcher' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    expect(await dialog().findByRole('alert')).toHaveTextContent('The disk is full.');
+    expect(button).toBeEnabled();
+  });
+});
