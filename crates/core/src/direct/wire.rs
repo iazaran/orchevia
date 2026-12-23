@@ -12,6 +12,8 @@ const MESSAGES_VERSION: &str = "2026-10-21";
 const FALLBACKS: &str = "server-side-fallback-2026-07-01";
 /// No answer of a model is larger.
 const MAX_ANSWER: usize = 60_000_000;
+/// How long to wait for what comes after a whole answer.
+const LAST_NUMBERS: Duration = Duration::from_secs(5);
 const TRIES: u32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -68,12 +70,16 @@ pub enum Stop {
     /// The conversation is longer than the model can read.
     Full,
     Refused(String),
+    /// It ended for a reason that does not mean a whole answer.
+    Odd(String),
 }
 
 /// Tokens as the Messages API counts them: what came from the cache is not
 /// part of `input`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Used {
+    /// Whether the service said anything about it.
+    pub known: bool,
     pub input: u64,
     pub output: u64,
     pub read: u64,
@@ -497,19 +503,49 @@ impl Talk {
         let mut reader = Reader::new(self.service.protocol);
         let mut lines = Lines::default();
         let mut size = 0;
-        while let Some(chunk) = response.chunk().await.map_err(broke)? {
+        let mut deadline = None;
+        let mut done = false;
+        while !done {
+            // The last numbers can come after the answer, but some services
+            // keep the line open for ever.
+            let next = match deadline {
+                None => response.chunk().await,
+                Some(at) => match tokio::time::timeout_at(at, response.chunk()).await {
+                    Ok(next) => next,
+                    Err(_) => break,
+                },
+            };
+            let chunk = match next {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(_) if reader.ended => break,
+                Err(error) => return Err(broke(error)),
+            };
             alive();
             size += chunk.len();
             if size > MAX_ANSWER {
                 return Err(Problem::new(format!("The answer of {name} is too long.")));
             }
-            for event in lines.read(&chunk) {
-                reader
-                    .event(&event)
-                    .map_err(|problem| self.said_so(line, problem))?;
+            for piece in lines.read(&chunk) {
+                match piece {
+                    Piece::Event(event) => reader
+                        .event(&event)
+                        .map_err(|problem| self.said_so(line, problem))?,
+                    Piece::End => done = true,
+                    // Without this part the rest means something else.
+                    Piece::Damaged => {
+                        return Err(Problem::passing(format!(
+                            "A part of the answer of {name} cannot be read."
+                        )))
+                    }
+                }
+            }
+            if reader.ended {
+                done |= self.service.protocol != Protocol::Chat;
+                deadline = deadline.or(Some(tokio::time::Instant::now() + LAST_NUMBERS));
             }
         }
-        if let Some(event) = lines.rest() {
+        if let Some(Piece::Event(event)) = lines.rest().filter(|_| !done) {
             reader
                 .event(&event)
                 .map_err(|problem| self.said_so(line, problem))?;
@@ -618,7 +654,8 @@ impl Talk {
             "max_tokens" => Stop::Cut,
             "model_context_window_exceeded" => Stop::Full,
             "refusal" => Stop::Refused(reader.why),
-            _ => Stop::Done,
+            "end_turn" | "stop_sequence" => Stop::Done,
+            other => Stop::Odd(other.into()),
         };
         turn
     }
@@ -654,9 +691,14 @@ impl Talk {
             ("max_output_tokens", _) => Stop::Cut,
             ("content_filter", _) => Stop::Refused(reader.why),
             (_, Some(why)) => Stop::Refused(why),
+            _ if !reader.whole => Stop::Odd(reader.stop),
             _ if !turn.calls.is_empty() => Stop::Tools,
             _ => Stop::Done,
         };
+        // A thought alone cannot be sent again.
+        if turn.text.is_empty() && turn.calls.is_empty() {
+            return turn;
+        }
         let plain = self.plain;
         self.history.extend(
             reader
@@ -695,19 +737,33 @@ impl Talk {
             calls.push(kept);
             turn.calls.push(Call { id, name, input });
         }
-        let cut = reader.stop == "length";
-        turn.stop = match reader.stop.as_str() {
-            "length" => Stop::Cut,
+        let cut = matches!(
+            reader.stop.as_str(),
+            "length" | "model_length" | "max_tokens"
+        );
+        turn.stop = match reader.stop.to_lowercase().as_str() {
+            _ if cut => Stop::Cut,
             "content_filter" => Stop::Refused(String::new()),
-            _ if !turn.calls.is_empty() => Stop::Tools,
-            _ => Stop::Done,
+            "stop" | "eos" | "eos_token" | "end_turn" | "stop_sequence" | "complete"
+            | "tool_calls" | "function_call" | "tool_use" => match turn.calls.is_empty() {
+                true => Stop::Done,
+                false => Stop::Tools,
+            },
+            other => Stop::Odd(other.into()),
         };
         if !calls.is_empty() && !cut {
             message["tool_calls"] = calls.into();
         }
         turn.text = without_thoughts(&reader.text).to_string();
-        self.history.push(message);
+        if !reader.text.is_empty() || message.get("tool_calls").is_some() {
+            self.history.push(message);
+        }
         turn
+    }
+
+    /// Something that Orchevia asks in between.
+    pub fn say(&mut self, text: &str) {
+        self.history.push(json!({"role": "user", "content": text}));
     }
 
     /// Put what the tools answered into the conversation.
@@ -807,6 +863,14 @@ fn without_thoughts(text: &str) -> &str {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+enum Piece {
+    Event(Value),
+    /// `[DONE]`: nothing follows.
+    End,
+    Damaged,
+}
+
 /// Splits what arrives into the events of a stream.
 #[derive(Default)]
 struct Lines {
@@ -815,7 +879,7 @@ struct Lines {
 }
 
 impl Lines {
-    fn read(&mut self, chunk: &[u8]) -> Vec<Value> {
+    fn read(&mut self, chunk: &[u8]) -> Vec<Piece> {
         let mut events = Vec::new();
         for byte in chunk {
             if *byte != b'\n' {
@@ -828,7 +892,7 @@ impl Lines {
         events
     }
 
-    fn line(&mut self, line: &str) -> Option<Value> {
+    fn line(&mut self, line: &str) -> Option<Piece> {
         if let Some(data) = line.strip_prefix("data:") {
             if !self.data.is_empty() {
                 self.data.push('\n');
@@ -846,11 +910,16 @@ impl Lines {
         self.take()
     }
 
-    fn take(&mut self) -> Option<Value> {
-        serde_json::from_str(&std::mem::take(&mut self.data)).ok()
+    fn take(&mut self) -> Option<Piece> {
+        let data = std::mem::take(&mut self.data);
+        Some(match data.trim() {
+            "" => return None,
+            "[DONE]" => Piece::End,
+            text => serde_json::from_str(text).map_or(Piece::Damaged, Piece::Event),
+        })
     }
 
-    fn rest(mut self) -> Option<Value> {
+    fn rest(mut self) -> Option<Piece> {
         let line = String::from_utf8_lossy(&std::mem::take(&mut self.rest)).into_owned();
         let first = self.line(line.trim_end_matches('\r'));
         first.or_else(|| self.take())
@@ -881,6 +950,8 @@ struct Reader {
     model: String,
     container: Value,
     ended: bool,
+    /// The service says that nothing is missing.
+    whole: bool,
 }
 
 impl Reader {
@@ -898,6 +969,7 @@ impl Reader {
             model: String::new(),
             container: Value::Null,
             ended: false,
+            whole: false,
         }
     }
 
@@ -1003,6 +1075,7 @@ impl Reader {
         ] {
             if let Some(count) = usage[name].as_u64() {
                 *to = count;
+                self.used.known = true;
             }
         }
         if let Some(count) = usage["server_tool_use"]["web_search_requests"].as_u64() {
@@ -1014,6 +1087,7 @@ impl Reader {
     fn count_all(&mut self, input: &Value, cached: &Value, output: &Value, cost: &Value) {
         let read = cached.as_u64().unwrap_or(0);
         self.used = Used {
+            known: input.is_u64() || output.is_u64(),
             input: input.as_u64().unwrap_or(0).saturating_sub(read),
             output: output.as_u64().unwrap_or(0),
             read,
@@ -1028,7 +1102,8 @@ impl Reader {
     fn responses(&mut self, event: &Value) {
         match event["type"].as_str().unwrap_or_default() {
             "response.output_item.done" => self.items.push(event["item"].clone()),
-            "response.completed" | "response.incomplete" => {
+            kind @ ("response.completed" | "response.incomplete") => {
+                self.whole = kind == "response.completed";
                 let response = &event["response"];
                 if let Some(items) = response["output"].as_array().filter(|all| !all.is_empty()) {
                     self.items.clone_from(items);
@@ -1098,7 +1173,8 @@ impl Reader {
         for call in piece["tool_calls"].as_array().into_iter().flatten() {
             self.chat_call(call);
         }
-        if let Some(stop) = choice["finish_reason"].as_str() {
+        let stop = choice["finish_reason"].as_str();
+        if let Some(stop) = stop.filter(|stop| !stop.is_empty()) {
             self.stop = stop.into();
             self.ended = true;
         }

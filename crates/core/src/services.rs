@@ -367,7 +367,7 @@ async fn directory(folder: &Path) -> Result<Vec<ServiceInfo>, String> {
             return Ok(kept);
         }
     }
-    let list = match download(DIRECTORY, MAX_DOWNLOAD, None).await {
+    let list = match download(DIRECTORY, MAX_DOWNLOAD, None, false).await {
         Ok((raw, _)) => slim(&raw)?,
         // An old list is better than none.
         Err(error) => return read().ok_or(error),
@@ -455,11 +455,13 @@ fn cached(folder: &Path, source: &str) -> PathBuf {
 
 /// Reads an address of the internet. Only a host that the person named, in
 /// `own`, may be on this computer or its network: a page or a redirect cannot
-/// lead there.
+/// lead there. `direct` leaves out a proxy, which would look up the host by
+/// itself: for addresses that no person has seen.
 pub(crate) async fn download(
     address: &str,
     most: usize,
     own: Option<&str>,
+    direct: bool,
 ) -> Result<(String, String), String> {
     let mut url = reqwest::Url::parse(address)
         .ok()
@@ -473,6 +475,9 @@ pub(crate) async fn download(
             .connect_timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("Orchevia/", env!("CARGO_PKG_VERSION")));
+        if direct {
+            client = client.no_proxy();
+        }
         if own != Some(host.as_str()) {
             let bare = host.trim_matches(['[', ']']).to_string();
             let port = url.port_or_known_default().unwrap_or(443);
@@ -608,14 +613,14 @@ async fn description(source: &str) -> Result<(Value, String), String> {
         .ok()
         .filter(|_| !trusted(source));
     let own = named.as_ref().and_then(|url| url.host_str());
-    let (raw, address) = download(source, MAX_DOWNLOAD, own).await?;
+    let (raw, address) = download(source, MAX_DOWNLOAD, own, false).await?;
     if let Some(value) = parse(&raw) {
         return Ok((value, address));
     }
     const NONE: &str = "No service description was found at this address. Search the help pages of the service for “OpenAPI” or “Swagger” and paste that address.";
     let base = reqwest::Url::parse(&address).map_err(|_| NONE)?;
     for link in links(&raw, &base) {
-        if let Ok((raw, address)) = download(link.as_str(), MAX_DOWNLOAD, own).await {
+        if let Ok((raw, address)) = download(link.as_str(), MAX_DOWNLOAD, own, false).await {
             if let Some(value) = parse(&raw) {
                 return Ok((value, address));
             }
@@ -1301,9 +1306,14 @@ fn read_service(root: &Value, address: &str) -> Result<Service, String> {
 /// Whether an address is on this network, as it is written or with what its
 /// parts start with.
 fn on_own_network(address: &str, parts: &[Field]) -> bool {
-    let filled = parts.iter().fold(address.to_string(), |address, part| {
+    // No part starts with another part, so one look at each is enough.
+    let mut filled = parts.iter().fold(address.to_string(), |address, part| {
         address.replace(&format!("{{{}}}", part.path.join(".")), &part.preset)
     });
+    if !parts.is_empty() && !filled.contains("://") {
+        // As `serverPart` in `src/lib/services.ts` completes it.
+        filled.insert_str(0, "https://");
+    }
     [address.to_string(), filled].iter().any(|address| {
         let url = reqwest::Url::parse(&address.replace(['{', '}'], "")).ok();
         url.as_ref()
@@ -1392,6 +1402,9 @@ fn base_fields(base: &str, variables: &Value) -> Vec<Field> {
             break;
         }
         rest = after;
+        if fields.iter().any(|field: &Field| field.path == [name]) {
+            continue;
+        }
         let about = &variables[name];
         let choices = about["enum"].as_array().into_iter().flatten().take(60);
         fields.push(Field {
@@ -1403,10 +1416,12 @@ fn base_fields(base: &str, variables: &Value) -> Vec<Field> {
             help: shorten(&plain(&text(&about["description"])), 200),
             choices: choices
                 .filter_map(as_choice)
-                .filter(|c| !c.contains("{{"))
+                .filter(|c| !c.contains(['{', '}']))
                 .collect(),
             example: String::new(),
-            preset: fixed(text(&about["default"])),
+            preset: Some(text(&about["default"]))
+                .filter(|preset| !preset.contains(['{', '}']) && preset.len() <= 500)
+                .unwrap_or_default(),
             joined: false,
         });
     }

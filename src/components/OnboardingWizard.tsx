@@ -795,7 +795,9 @@ function SetupStep({
           // identifies the tool without claiming a pinned path was detected.
           const custom = p.adapter === 'custom' ? profilePreset(p) : undefined;
           const id = custom ? presetToolId(custom) : p.adapter;
-          if (p.adapter === 'direct') return true;
+          // Nothing has to be installed for it, but a tool that the person
+          // prefers comes first.
+          if (p.adapter === 'direct') return !preferred;
           return (
             selectedIds.has(id) &&
             (!installed(id) || profileInstalled(p, tools) !== false)

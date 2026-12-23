@@ -386,6 +386,16 @@ export function adapterCapabilities(adapter: string): AdapterCapabilities {
       spendEstimate: 'unsupported',
       note: 'Attempts enforced per run by Orchevia. No verified Codex turn/spend flags: turns and subagents are advisory guidance; tool-completion events are observed where the CLI reports them. Codex runs report no USD.',
     };
+  if (adapter === 'direct')
+    return {
+      adapter,
+      agentAttempts: 'enforced',
+      agentTurns: 'enforced',
+      toolCalls: 'observed',
+      subagents: 'unsupported',
+      spendEstimate: 'advisory',
+      note: 'Attempts enforced per run by Orchevia, and each attempt ends after 100 turns. Tokens and tools are counted. The cost is known for Anthropic, OpenRouter and models on this computer.',
+    };
   if (adapter !== 'claude')
     return {
       adapter,

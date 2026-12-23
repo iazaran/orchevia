@@ -1,6 +1,7 @@
 import {
   aiService,
   connectionAddress,
+  connectionHost,
   connectionShown,
   type AiConnection,
   type AiModel,
@@ -314,6 +315,7 @@ import { HANDLED_SINCE, MAX_SEEN_ITEMS, runDataChange } from './data-change';
 import {
   cleanHost,
   keyEnding,
+  keyMayGoTo,
   KEYS_SETTING,
   keyNameProblem,
   MAX_KEY_HOSTS,
@@ -6151,6 +6153,12 @@ class MockBackend implements Backend {
     if ('problem' in found) throw new Error(found.problem);
     const missing = this.missingKey(connection);
     if (missing !== null) throw new Error(missing);
+    const key = this.keys().find((one) => one.name === connection.key?.trim());
+    const host = connectionHost(connection) ?? '';
+    if (key !== undefined && !keyMayGoTo(key.hosts, host))
+      throw new Error(
+        `The key '${key.name}' may not go to ${host}. Add this address to the key in Settings under Keys if you trust it.`,
+      );
     const service = aiService(connection.service);
     const ids = service?.suggested ?? ['example-large', 'example-small'];
     return ids.map((id) => ({ id, name: id }));

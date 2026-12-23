@@ -921,6 +921,19 @@ impl AgentOutput {
         }
     }
 
+    fn claude_usage(&mut self, value: &Value) {
+        self.usage = value.get("usage").cloned().unwrap_or(Value::Null);
+        self.flush_counts();
+        if let Some(cost) = value.get("total_cost_usd").and_then(Value::as_f64) {
+            if cost.is_finite() && cost >= 0.0 {
+                if !self.usage.is_object() {
+                    self.usage = serde_json::json!({});
+                }
+                self.usage["reported_cost_usd"] = serde_json::json!(cost);
+            }
+        }
+    }
+
     /// Unreadable output, which no later event can make good.
     fn damaged(&mut self, problem: &str) {
         self.codex_notice = false;
@@ -998,21 +1011,14 @@ impl AgentOutput {
                     }
                 }
             }
+            // What an AI service step used so far, for one that is stopped.
+            (AdapterKind::Claude, "sum") if self.direct => self.claude_usage(&value),
             (AdapterKind::Claude, "result") => {
                 self.complete = true;
                 if let Some(text) = value.get("result").and_then(Value::as_str) {
                     self.response(text);
                 }
-                self.usage = value.get("usage").cloned().unwrap_or(Value::Null);
-                self.flush_counts();
-                if let Some(cost) = value.get("total_cost_usd").and_then(Value::as_f64) {
-                    if cost.is_finite() && cost >= 0.0 {
-                        if !self.usage.is_object() {
-                            self.usage = serde_json::json!({});
-                        }
-                        self.usage["reported_cost_usd"] = serde_json::json!(cost);
-                    }
-                }
+                self.claude_usage(&value);
                 let cap = matches!(
                     value["subtype"].as_str(),
                     Some(

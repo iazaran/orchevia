@@ -112,7 +112,10 @@ function decoded(text: string): string {
 /** A part of the address of the service, such as a website. */
 function serverPart(base: string, name: string, value: string): string {
   const text = value.trim().replace(/\/+$/, '');
-  if (!base.startsWith(`{${name}}`) || text === '' || text.startsWith('{{')) return text;
+  const first = `{${name}}`;
+  // `{scheme}://…` starts with a part that is no address by itself.
+  const starts = base.startsWith(first) && !base.startsWith('://', first.length);
+  if (!starts || text === '' || text.startsWith('{{')) return text;
   return /^https?:\/\//i.test(text) ? text : `https://${text}`;
 }
 

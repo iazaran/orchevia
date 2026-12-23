@@ -40,14 +40,61 @@ fn a_stream_is_read_in_any_pieces() {
         events.extend(lines.rest());
         assert_eq!(
             events,
-            [json!({"n": 1}), json!({"n": 2}), json!({"n": 3})],
+            [
+                Piece::Event(json!({"n": 1})),
+                Piece::Event(json!({"n": 2})),
+                Piece::End,
+                Piece::Event(json!({"n": 3}))
+            ],
             "{size}"
         );
     }
     // A service that does not stream sends one plain answer.
     let mut lines = Lines::default();
     assert!(lines.read(b"{\"choices\":\n []}").is_empty());
-    assert_eq!(lines.rest(), Some(json!({"choices": []})));
+    assert_eq!(lines.rest(), Some(Piece::Event(json!({"choices": []}))));
+    // A part that got lost on the way is noticed.
+    let mut lines = Lines::default();
+    assert_eq!(lines.read(b"data: {\"n\":\n\n"), [Piece::Damaged]);
+}
+
+#[test]
+fn only_a_whole_answer_counts_as_one() {
+    let messages = |stop: Value| {
+        talk("anthropic").keep(read(
+            Protocol::Messages,
+            &[
+                json!({"type": "message_start", "message": {"model": "m", "usage": {"input_tokens": 1}}}),
+                json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": "Hi"}}),
+                json!({"type": "message_delta", "delta": {"stop_reason": stop}}),
+                json!({"type": "message_stop"}),
+            ],
+        ))
+    };
+    assert_eq!(messages("end_turn".into()).stop, Stop::Done);
+    assert_eq!(messages(Value::Null).stop, Stop::Odd(String::new()));
+    let odd = "schema_enforcement_failed";
+    assert_eq!(messages(odd.into()).stop, Stop::Odd(odd.into()));
+    let responses = |kind: &str, why: &str| {
+        let item = json!({"type": "message", "content": [{"type": "output_text", "text": "Hi"}]});
+        let event = json!({"type": kind, "response": {"output": [item], "incomplete_details": {"reason": why}}});
+        talk("openai")
+            .keep(read(Protocol::Responses, &[event]))
+            .stop
+    };
+    assert_eq!(responses("response.completed", ""), Stop::Done);
+    assert_eq!(responses("response.incomplete", "x"), Stop::Odd("x".into()));
+    let cut = responses("response.incomplete", "max_output_tokens");
+    assert_eq!(cut, Stop::Cut);
+    let chat = |stop: &str| {
+        let event = json!({"choices": [{"delta": {"content": "Hi"}, "finish_reason": stop}]});
+        talk("ollama").keep(read(Protocol::Chat, &[event])).stop
+    };
+    assert_eq!(chat("stop"), Stop::Done);
+    assert_eq!(chat("error"), Stop::Odd("error".into()));
+    // Some services send an empty reason with every part.
+    let event = json!({"choices": [{"delta": {"content": "Hi"}, "finish_reason": ""}]});
+    assert!(!read(Protocol::Chat, &[event]).ended);
 }
 
 #[test]

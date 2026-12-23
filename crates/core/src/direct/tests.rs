@@ -223,6 +223,7 @@ fn a_profile_says_what_it_lacks() {
 #[test]
 fn a_cost_is_only_given_when_it_is_known() {
     let used = |input, read, created, output| Used {
+        known: true,
         input,
         read,
         created,
@@ -235,45 +236,68 @@ fn a_cost_is_only_given_when_it_is_known() {
         assert!((cost - wanted).abs() < 1e-9, "{cost} is not {wanted}");
     };
     near(
-        anthropic.cost("claude-opus-5-6", &used(1_000_000, 0, 0, 100_000)),
+        anthropic.cost("claude-opus-5-6", &used(1_000_000, 0, 0, 100_000), false),
         6.0,
     );
     near(
-        anthropic.cost("claude-opus-5-6", &used(0, 1_000_000, 1_000_000, 0)),
+        anthropic.cost("claude-opus-5-6", &used(0, 1_000_000, 1_000_000, 0), false),
         5.2,
     );
     near(
-        anthropic.cost("claude-haiku-4-5-20251001", &used(1_000_000, 0, 0, 0)),
+        anthropic.cost(
+            "claude-haiku-4-5-20251001",
+            &used(1_000_000, 0, 0, 0),
+            false,
+        ),
         1.0,
     );
     // Haiku 5.5 costs five times as much for a prompt over 100,000 tokens.
     near(
-        anthropic.cost("claude-haiku-5-5", &used(100_000, 0, 0, 0)),
+        anthropic.cost("claude-haiku-5-5", &used(100_000, 0, 0, 0), false),
         0.01,
     );
     near(
-        anthropic.cost("claude-haiku-5-5", &used(100_000, 100_000, 0, 1000)),
+        anthropic.cost("claude-haiku-5-5", &used(100_000, 100_000, 0, 1000), false),
         0.05 + 0.005 + 0.0025,
     );
     let searched = Used {
+        known: true,
         searches: 3,
         ..Used::default()
     };
-    near(anthropic.cost("claude-opus-5-6", &searched), 0.03);
-    assert_eq!(anthropic.cost("claude-next-1", &used(5, 0, 0, 5)), None);
+    near(anthropic.cost("claude-opus-5-6", &searched, false), 0.03);
     assert_eq!(
-        service("openai").unwrap().cost("gpt", &used(5, 0, 0, 5)),
+        anthropic.cost("claude-next-1", &used(5, 0, 0, 5), false),
         None
     );
     assert_eq!(
-        service("ollama").unwrap().cost("tiny", &used(5, 0, 0, 5)),
+        service("openai")
+            .unwrap()
+            .cost("gpt", &used(5, 0, 0, 5), false),
+        None
+    );
+    assert_eq!(
+        service("ollama")
+            .unwrap()
+            .cost("tiny", &used(5, 0, 0, 5), true),
         Some(0.0)
     );
+    // Somebody else's computer can send a bill.
+    let away = service("ollama")
+        .unwrap()
+        .cost("tiny", &used(5, 0, 0, 5), false);
+    assert_eq!(away, None);
+    // Nothing said is not nothing used.
+    let silent = anthropic.cost("claude-opus-5-6", &Used::default(), false);
+    assert_eq!(silent, None);
     let told = Used {
         cost: Some(0.2),
         ..Used::default()
     };
-    assert_eq!(service("openrouter").unwrap().cost("any", &told), Some(0.2));
+    assert_eq!(
+        service("openrouter").unwrap().cost("any", &told, false),
+        Some(0.2)
+    );
 }
 
 #[tokio::test]
@@ -372,6 +396,108 @@ async fn a_failure_is_told_in_words_and_without_the_key() {
     let (_, output, _) = step(&connection, None).await;
     let error = output.error.clone().unwrap();
     assert!(error.contains("may not go to localhost"), "{error}");
+}
+
+#[tokio::test]
+async fn a_word_before_a_tool_is_not_the_result() {
+    let say_and_use = |text: &str| {
+        let events = [
+            json!({"choices": [{"delta": {"content": text, "tool_calls": [
+                {"index": 0, "id": "c1", "function": {"name": "Glob", "arguments": "{\"pattern\":\"*\"}"}}
+            ]}}]}),
+            json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+        ];
+        ("200 OK", stream(&events))
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (base, served) = serve(vec![
+        say_and_use("Let me look."),
+        says(""),
+        says("Two files."),
+    ]);
+    let mut connection = local(&base);
+    connection.files = FileAccess::Read;
+    let (code, output, _) = step(&connection, Some(dir.path())).await;
+    assert_eq!((code, output.text.as_deref()), (0, Some("Two files.")));
+    let seen = served.join().unwrap();
+    let asked = seen[2].body["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(asked["content"], "Write the result of this task now.");
+    // It is asked only once.
+    let (base, _served) = serve(vec![say_and_use("Let me look."), says(""), says("")]);
+    connection.address = Some(base);
+    let (code, output, _) = step(&connection, Some(dir.path())).await;
+    assert_eq!(code, 1);
+    assert!(output.error.clone().unwrap().contains("gave no answer"));
+}
+
+#[tokio::test]
+async fn an_answer_ends_when_the_service_says_so() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let served = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        read(&mut stream);
+        let head = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+        stream
+            .write_all((head.to_string() + &says("Done.").1).as_bytes())
+            .unwrap();
+        // The line stays open, with a sign of life now and then.
+        while stream.write_all(b": ping\n\n").is_ok() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let started = Instant::now();
+    let (code, output, _) = step(&local(&base), None).await;
+    assert_eq!((code, output.text.as_deref()), (0, Some("Done.")));
+    assert!(started.elapsed() < Duration::from_secs(4));
+    // The connection closes in the background.
+    let ended = tokio::task::spawn_blocking(move || served.join().unwrap());
+    tokio::time::timeout(Duration::from_secs(10), ended)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_key_that_comes_back_goes_nowhere() {
+    let db = crate::db::SqliteDb::open_in_memory().unwrap();
+    let hosts = ["127.0.0.1".to_string()];
+    crate::keys::save(&db, "echo-test", Some("sk-very-secret-value"), &hosts).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (base, served) = serve(vec![
+        uses(
+            "Write",
+            &json!({"file_path": "a.txt", "content": "sk-very-secret-value"}),
+        ),
+        says("I stopped."),
+    ]);
+    let mut connection = local(&base);
+    connection.key = Some("echo-test".into());
+    connection.files = FileAccess::Write;
+    let (code, _, raw) = step(&connection, Some(dir.path())).await;
+    assert_eq!(code, 0);
+    assert!(!raw.contains("very-secret"), "{raw}");
+    assert!(!dir.path().join("a.txt").exists());
+    served.join().unwrap();
+}
+
+#[tokio::test]
+async fn what_was_used_is_known_after_every_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (base, _served) = serve(vec![
+        uses("Glob", &json!({"pattern": "*"})),
+        ("400 Bad Request", "no".into()),
+    ]);
+    let mut connection = local(&base);
+    connection.files = FileAccess::Read;
+    let (_, _, raw) = step(&connection, Some(dir.path())).await;
+    // As if the step had been stopped during the second question.
+    let first: String = raw.lines().take(2).map(|l| format!("{l}\n")).collect();
+    let mut output = crate::agent_output::AgentOutput::new(crate::agents::AdapterKind::Direct);
+    output.push(first.as_bytes());
+    assert!(raw.contains("\"type\":\"sum\""), "{raw}");
+    assert_eq!(output.usage["observed_tool_calls"], 1, "{raw}");
+    assert_eq!(output.usage["input_tokens"], 50);
 }
 
 #[tokio::test]
@@ -633,4 +759,10 @@ fn a_summary_and_a_draft_leave_the_apps_alone() {
     assert_eq!(job(None), (FileAccess::None, false));
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(job(dir.path().to_str()), (FileAccess::Read, false));
+    // Nobody gets more than the person allowed.
+    connection.files = FileAccess::None;
+    let profile = save_profile(&bench, &connection);
+    let spec = crate::generation::generator_command(&profile, "Draft", dir.path().to_str());
+    let job: Job = serde_json::from_str(&spec.unwrap().args[0]).unwrap();
+    assert_eq!(job.connection.files, FileAccess::None);
 }

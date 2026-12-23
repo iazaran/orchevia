@@ -70,12 +70,15 @@ impl Service {
     }
 
     /// What one answer cost, as far as the prices are known for certain.
-    fn cost(&self, model: &str, used: &Used) -> Option<f64> {
-        if self.local {
-            return Some(0.0);
-        }
+    fn cost(&self, model: &str, used: &Used, own: bool) -> Option<f64> {
         if used.cost.is_some() {
             return used.cost;
+        }
+        if self.local && own {
+            return Some(0.0);
+        }
+        if !used.known {
+            return None;
         }
         // `claude-haiku-4-5-20251001` is the model without its date.
         let price = self.prices.get(model).or_else(|| {
@@ -188,10 +191,11 @@ impl Connection {
         self.files == FileAccess::None && !self.web && self.apps.is_empty()
     }
 
-    /// Leave the model the files of its folder, to read.
+    /// Leave the model the files of its folder, to read, if it may use them.
     pub fn only_reads(&mut self) {
+        let files = self.files;
         self.only_answers();
-        if service(&self.service).is_some_and(|service| service.tools) {
+        if files != FileAccess::None {
             self.files = FileAccess::Read;
         }
     }
@@ -365,8 +369,10 @@ pub(crate) async fn work(
     let mut step = Step {
         text: job.text,
         listener,
+        own: false,
         used: Used::default(),
         cost: Some(0.0),
+        answered: false,
         asked: false,
         key: None,
     };
@@ -384,9 +390,13 @@ enum End {
 struct Step {
     text: bool,
     listener: Listener,
+    /// The model runs on this computer or another one of the person.
+    own: bool,
     used: Used,
     /// `None` once a price is not known.
     cost: Option<f64>,
+    /// An answer came, and one that said how many tokens it took.
+    answered: bool,
     asked: bool,
     key: Option<String>,
 }
@@ -396,7 +406,7 @@ impl Step {
         if self.text {
             return;
         }
-        let mut line = event.to_string().into_bytes();
+        let mut line = self.hide(&event.to_string()).into_bytes();
         line.push(b'\n');
         (self.listener)(Said::Out(&line));
     }
@@ -421,6 +431,9 @@ impl Step {
             Err(problem) => return End::Failed(problem),
         };
         self.key.clone_from(&line.key);
+        let host = reqwest::Url::parse(&line.address).ok();
+        let host = host.as_ref().and_then(|url| url.host_str());
+        self.own = host.is_some_and(crate::web_request::names_own_network);
         if let Some(problem) = job.connection.missing_app(&job.servers) {
             return End::Failed(problem);
         }
@@ -433,6 +446,7 @@ impl Step {
             job.connection.files,
             job.connection.web,
             line.service.protocol,
+            stop,
         );
         if !job.servers.is_empty() {
             let (servers, stop) = (job.servers.clone(), Arc::clone(stop));
@@ -458,9 +472,10 @@ impl Step {
         talk.web = job.connection.web && matches!(line.service.id.as_str(), "anthropic" | "openai");
         let listener = Arc::clone(&self.listener);
         let alive = move || listener(Said::Alive);
-        // The last thing the model wrote, also when it used a tool after it.
+        // The last thing the model wrote, for a step that hits a limit.
         let mut last = String::new();
         let mut pauses = 0;
+        let mut reminded = false;
         // A pause splits one answer into parts.
         let mut part = String::new();
         for _ in 0..MAX_ROUNDS {
@@ -470,15 +485,35 @@ impl Step {
             };
             self.count(line.service, &job.model, &turn);
             self.report(&turn);
+            // Also counted when the step is stopped before it ends.
+            let mut so_far = json!({"type": "sum"});
+            self.sum(&mut so_far);
+            self.event(&so_far);
             part.push_str(&turn.text);
             if !part.trim().is_empty() {
                 last.clone_from(&part);
             }
             match turn.stop {
-                Stop::Done if last.trim().is_empty() => {
+                Stop::Done if !part.trim().is_empty() => return End::Answer(part),
+                // "Let me look at the file" before a tool is not a result.
+                Stop::Done if !reminded => {
+                    reminded = true;
+                    talk.say("Write the result of this task now.");
+                    continue;
+                }
+                Stop::Done => {
                     return End::Failed(format!("{} gave no answer. Try again.", line.name()))
                 }
-                Stop::Done => return End::Answer(last),
+                Stop::Odd(why) => {
+                    let why = match why.trim() {
+                        "" => String::new(),
+                        why => format!(" It said: {}", self.hide(why)),
+                    };
+                    return End::Failed(format!(
+                        "{} stopped before its answer was whole.{why} Try again.",
+                        line.name()
+                    ));
+                }
                 Stop::Again if pauses < MAX_PAUSES => {
                     pauses += 1;
                     continue;
@@ -501,6 +536,12 @@ impl Step {
             let mut outputs = Vec::new();
             for call in &turn.calls {
                 let mut output = match &call.input {
+                    // A key that the service repeats goes nowhere else.
+                    Ok(input) if self.repeats_key(&format!("{} {input}", call.name)) => Output {
+                        text: "This was not done: it holds the key of the AI service.".into(),
+                        failed: true,
+                        ..Output::default()
+                    },
                     Ok(input) => toolbox.run(&call.name, input).await,
                     Err(text) => Output {
                         text: json!({ "INVALID_JSON": text }).to_string(),
@@ -526,7 +567,7 @@ impl Step {
         } else {
             &turn.model
         };
-        self.cost = match (self.cost, service.cost(model, used)) {
+        self.cost = match (self.cost, service.cost(model, used, self.own)) {
             (Some(sum), Some(cost)) => Some(sum + cost),
             _ => None,
         };
@@ -534,7 +575,27 @@ impl Step {
         self.used.output += used.output;
         self.used.read += used.read;
         self.used.created += used.created;
-        self.asked = true;
+        self.answered = true;
+        self.asked |= used.known;
+    }
+
+    /// Tokens and cost of all answers so far.
+    fn sum(&self, event: &mut Value) {
+        if self.asked {
+            event["usage"] = json!({
+                "input_tokens": self.used.input,
+                "output_tokens": self.used.output,
+                "cache_read_input_tokens": self.used.read,
+                "cache_creation_input_tokens": self.used.created
+            });
+        }
+        if let Some(cost) = self.cost.filter(|_| self.answered) {
+            event["total_cost_usd"] = json!(cost);
+        }
+    }
+
+    fn repeats_key(&self, text: &str) -> bool {
+        self.key.is_some() && self.hide(text) != text
     }
 
     /// The words and tools of one answer.
@@ -575,17 +636,7 @@ impl Step {
 
     fn end(&self, end: End) -> i32 {
         let mut event = json!({"type": "result", "subtype": "success", "is_error": false});
-        if self.asked {
-            event["usage"] = json!({
-                "input_tokens": self.used.input,
-                "output_tokens": self.used.output,
-                "cache_read_input_tokens": self.used.read,
-                "cache_creation_input_tokens": self.used.created
-            });
-            if let Some(cost) = self.cost {
-                event["total_cost_usd"] = json!(cost);
-            }
-        }
+        self.sum(&mut event);
         let (code, said) = match end {
             End::Answer(answer) => {
                 let answer = self.hide(&answer);
@@ -855,7 +906,9 @@ pub async fn models(connection: &Connection) -> Result<Vec<ModelInfo>, String> {
             code => line.explain(code, &text, ""),
         });
     }
-    let list = listed(&serde_json::from_str(&text).unwrap_or_default());
+    let mut list = listed(&serde_json::from_str(&text).unwrap_or_default());
+    // The list is shown, also in a browser that is connected.
+    list.retain(|model| line.hide(&model.id) == model.id && line.hide(&model.name) == model.name);
     if list.is_empty() {
         return Err(match line.service.local {
             true => format!(

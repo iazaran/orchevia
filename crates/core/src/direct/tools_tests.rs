@@ -7,6 +7,7 @@ fn files(access: FileAccess) -> (tempfile::TempDir, Files) {
         folder,
         access,
         protocol: Protocol::Messages,
+        stop: Arc::default(),
     };
     (dir, files)
 }
@@ -18,7 +19,13 @@ fn ok(answer: Answer) -> String {
 #[test]
 fn a_model_gets_only_the_tools_it_may_use() {
     let names = |files, web| {
-        let toolbox = Toolbox::new(Some(PathBuf::from("/")), files, web, Protocol::Chat);
+        let toolbox = Toolbox::new(
+            Some(PathBuf::from("/")),
+            files,
+            web,
+            Protocol::Chat,
+            &Arc::default(),
+        );
         toolbox
             .list
             .iter()
@@ -32,7 +39,13 @@ fn a_model_gets_only_the_tools_it_may_use() {
         ["Read", "Glob", "Grep", "Write", "Edit", "WebFetch"]
     );
     // Without a folder there are no files.
-    let toolbox = Toolbox::new(None, FileAccess::Write, false, Protocol::Chat);
+    let toolbox = Toolbox::new(
+        None,
+        FileAccess::Write,
+        false,
+        Protocol::Chat,
+        &Arc::default(),
+    );
     assert!(toolbox.list.is_empty() && toolbox.folder().is_none());
 }
 
@@ -170,6 +183,92 @@ fn files_with_keys_stay_private() {
         .is_err());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_with_a_second_name_is_left_alone() {
+    let (dir, files) = files(FileAccess::Write);
+    std::fs::write(dir.path().join(".env"), "KEY=1").unwrap();
+    std::fs::hard_link(dir.path().join(".env"), dir.path().join("notes.txt")).unwrap();
+    let read = files.run("Read", &json!({"file_path": "notes.txt"}));
+    assert!(read.unwrap_err().contains("second name"));
+    assert_eq!(
+        ok(files.run("Grep", &json!({"pattern": "KEY"}))),
+        "Nothing matches."
+    );
+    let write = files.run("Write", &json!({"file_path": "notes.txt", "content": "x"}));
+    assert!(write.is_err());
+    let edit = json!({"file_path": "notes.txt", "old_string": "1", "new_string": "2"});
+    assert!(files.run("Edit", &edit).is_err());
+    let kept = std::fs::read_to_string(dir.path().join(".env")).unwrap();
+    assert_eq!(kept, "KEY=1");
+}
+
+/// Another program can change the folder between the look and the opening.
+#[cfg(unix)]
+#[test]
+fn what_is_open_is_checked_and_not_only_its_name() {
+    let (dir, files) = files(FileAccess::Write);
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("a.txt"), "secret").unwrap();
+    std::fs::create_dir(dir.path().join("out")).unwrap();
+    std::fs::write(dir.path().join("out/a.txt"), "mine").unwrap();
+    let path = inside(&files.folder, "out/a.txt").unwrap();
+    std::fs::remove_dir_all(dir.path().join("out")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
+    assert_eq!(load(&files.folder, &path, 100).unwrap_err(), AWAY);
+    assert!(save(&files.folder, &path, "x", &files.stop).is_err());
+    let kept = std::fs::read_to_string(outside.path().join("a.txt")).unwrap();
+    assert_eq!(kept, "secret");
+}
+
+#[test]
+fn a_stopped_step_changes_nothing() {
+    let (dir, files) = files(FileAccess::Write);
+    std::fs::write(dir.path().join("a.txt"), "old").unwrap();
+    files.stop.store(true, Ordering::SeqCst);
+    for (name, input) in [
+        ("Write", json!({"file_path": "a.txt", "content": "new"})),
+        (
+            "Edit",
+            json!({"file_path": "a.txt", "old_string": "old", "new_string": "new"}),
+        ),
+    ] {
+        assert!(files.run(name, &input).is_err(), "{name}");
+    }
+    let kept = std::fs::read_to_string(dir.path().join("a.txt")).unwrap();
+    assert_eq!(kept, "old");
+}
+
+#[test]
+fn a_change_cannot_blow_a_file_up() {
+    let (dir, files) = files(FileAccess::Write);
+    std::fs::write(dir.path().join("a.txt"), "a".repeat(1_000_000)).unwrap();
+    let edit = json!({
+        "file_path": "a.txt", "old_string": "a", "new_string": "b".repeat(5_000), "replace_all": true
+    });
+    assert!(files.run("Edit", &edit).unwrap_err().contains("5 MB"));
+    let size = std::fs::metadata(dir.path().join("a.txt")).unwrap().len();
+    assert_eq!(size, 1_000_000);
+}
+
+#[test]
+fn every_tool_has_a_name_of_its_own() {
+    let mut names: Vec<String> = Vec::new();
+    for tool in [
+        "send_2",
+        "send",
+        "send_",
+        "send",
+        &"x".repeat(90),
+        &"x".repeat(91),
+    ] {
+        let name = free_name(&usable(tool), |name| names.iter().any(|n| n == name));
+        assert!(name.len() <= MAX_NAME && !names.contains(&name), "{name}");
+        names.push(name);
+    }
+    assert_eq!(names[..4], ["send_2", "send", "send_3", "send_4"]);
+}
+
 #[test]
 fn pictures_go_to_services_that_can_see_them() {
     let (dir, mut files) = files(FileAccess::Read);
@@ -198,7 +297,13 @@ fn names_fit_every_service() {
 
 #[tokio::test]
 async fn pages_of_the_own_network_are_not_read() {
-    let toolbox = Toolbox::new(None, FileAccess::None, true, Protocol::Chat);
+    let toolbox = Toolbox::new(
+        None,
+        FileAccess::None,
+        true,
+        Protocol::Chat,
+        &Arc::default(),
+    );
     for url in [
         "http://127.0.0.1:1/",
         "http://192.168.1.1/admin",
@@ -207,7 +312,13 @@ async fn pages_of_the_own_network_are_not_read() {
         let answer = toolbox.run("WebFetch", &json!({ "url": url })).await;
         assert!(answer.failed, "{url}");
     }
-    let off = Toolbox::new(None, FileAccess::None, false, Protocol::Chat);
+    let off = Toolbox::new(
+        None,
+        FileAccess::None,
+        false,
+        Protocol::Chat,
+        &Arc::default(),
+    );
     assert!(
         off.run("WebFetch", &json!({"url": "https://example.com"}))
             .await

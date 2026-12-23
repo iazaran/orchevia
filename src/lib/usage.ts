@@ -163,8 +163,10 @@ export function measuredUsage(
   const reasoning = count('reasoning_output_tokens');
   const tools = count('observed_tool_calls');
   const subs = count('observed_subagents');
+  // Claude and AI services report three input counts that share nothing.
+  const disjoint = adapter === 'claude' || adapter === 'direct';
   return {
-    inputTokens: (input ?? 0) + (adapter === 'claude' ? (read ?? 0) + (created ?? 0) : 0),
+    inputTokens: (input ?? 0) + (disjoint ? (read ?? 0) + (created ?? 0) : 0),
     outputTokens: output ?? 0,
     cachedInputTokens: cached ?? 0,
     cacheReadInputTokens: read ?? 0,
@@ -175,7 +177,7 @@ export function measuredUsage(
     coverage: {
       inputTokens: Number(
         input !== undefined &&
-          (adapter !== 'claude' || (read !== undefined && created !== undefined)),
+          (!disjoint || (read !== undefined && created !== undefined)),
       ),
       outputTokens: Number(output !== undefined),
       cachedInputTokens: Number(cached !== undefined),

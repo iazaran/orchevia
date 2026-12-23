@@ -8,6 +8,7 @@ import {
   connectionHost,
   newConnection,
   serviceName,
+  staysHere,
   type AiConnection,
   type AiFileAccess,
   type AiModel,
@@ -178,16 +179,22 @@ export function AiServiceFields({
         </select>
         {service !== undefined && service.page !== '' && (
           <span className="field-hint">
-            {service.local
-              ? 'Your text stays on this computer. Start the program first. '
-              : 'You pay the service for what you use. '}
+            {service.local !== true
+              ? 'You pay the service for what you use. '
+              : staysHere(connection)
+                ? 'Your text stays on this computer. Start the program first. '
+                : 'Your text goes to the computer at the address below. Start the program there first. '}
             <button
               type="button"
               className="btn btn-ghost btn-inline"
               onClick={() => {
                 void getBackend()
-                  .openExternalUrl(service.page)
-                  .catch(() => undefined);
+                  .openLink(service.page)
+                  .catch((err: unknown) => {
+                    useAppStore
+                      .getState()
+                      .pushUiNotice({ content: errorMessage(err), variant: 'error' });
+                  });
               }}
             >
               {service.local ? `Get ${name}` : `Get a key from ${name}`}

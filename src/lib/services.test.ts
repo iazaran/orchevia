@@ -340,6 +340,18 @@ describe('the form of a service', () => {
     expect(newRequest(twice, first).auth).toMatchObject({ key: '' });
   });
 
+  it('completes an address only where the address starts', () => {
+    const at = (base: string): string => {
+      const host = field('server', 'host');
+      const scheme = field('server', 'scheme');
+      const parts = form([host, scheme], {}, { base });
+      const values = { [fieldKey(host)]: 'a.example/', [fieldKey(scheme)]: 'https' };
+      return requestOf(parts, values, { url: '' }).url;
+    };
+    expect(at('{host}/v1')).toMatch(/^https:\/\/a\.example\/v1/);
+    expect(at('{scheme}://{host}/v1')).toMatch(/^https:\/\/a\.example\/v1/);
+  });
+
   it('checks numbers, and accepts a result in their place', () => {
     const number = field('query', 'n', 'number');
     expect(fieldProblem(number, 'ten')).toContain('number');

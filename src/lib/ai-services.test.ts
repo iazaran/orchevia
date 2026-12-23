@@ -8,6 +8,7 @@ import {
   connectionProblems,
   connectionShown,
   newConnection,
+  staysHere,
   type AiConnection,
 } from './ai-services';
 import {
@@ -127,6 +128,13 @@ describe('AI services in the preview', () => {
     ];
   });
 
+  it('does not hand a key to a service that it is not for', async () => {
+    await backend.saveKey('other', 'secret-value', ['api.example.com']);
+    await expect(
+      backend.listAiModels({ service: 'anthropic', key: 'other' }),
+    ).rejects.toThrow("The key 'other' may not go to api.anthropic.com.");
+  });
+
   it('does not start a run without the key', async () => {
     const profile: AgentProfile = {
       ...ollama(),
@@ -148,5 +156,15 @@ describe('AI services in the preview', () => {
     await expect(backend.runWorkflow(workflow.id, {})).resolves.toBeDefined();
     const shown = await backend.previewAgentCommand(profile.id, 'Hello');
     expect(shown.preview).toBe('Ask tiny at Anthropic. It can only write its answer.');
+  });
+});
+
+describe('where the questions go', () => {
+  it('says so only when they stay on this computer', () => {
+    const local: AiConnection = { service: 'ollama' };
+    expect(staysHere(local)).toBe(true);
+    expect(staysHere({ ...local, address: 'http://192.168.1.7:11434/v1' })).toBe(false);
+    expect(staysHere({ ...local, address: 'not an address' })).toBe(false);
+    expect(staysHere({ service: 'anthropic' })).toBe(false);
   });
 });

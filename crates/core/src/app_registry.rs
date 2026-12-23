@@ -80,7 +80,7 @@ pub async fn search(query: &str) -> Result<Vec<RegistryApp>, String> {
         if !cursor.is_empty() {
             address.query_pairs_mut().append_pair("cursor", &cursor);
         }
-        let (text, _) = download(address.as_str(), MAX_PAGE_BYTES, None).await?;
+        let (text, _) = download(address.as_str(), MAX_PAGE_BYTES, None, false).await?;
         let page: Value =
             serde_json::from_str(&text).map_err(|_| "The app registry sent an unknown answer.")?;
         found.extend(read_page(&page, &words));
@@ -406,7 +406,14 @@ fn is_exact(version: &str, kind: &str) -> bool {
                     .next()
                     .is_some_and(|part| last(part) && !part.ends_with(".x"))
         }
-        "oci" => parts.next().is_some_and(|part| !part.is_empty()),
+        // `1`, `1.2` and `1.2-alpine` go on to the next version by habit.
+        "oci" => {
+            let (number, rest) = number.split_once('-').unwrap_or((number, ""));
+            let moving = ["latest", "stable", "next", "edge", "nightly", "main", "dev"];
+            number.split('.').count() >= 3
+                && number.split('.').all(digits)
+                && !rest.split(['-', '.']).any(|word| moving.contains(&word))
+        }
         _ => start,
     };
     start && whole && version.chars().all(usual)
@@ -657,7 +664,7 @@ mod tests {
             assert!(!remote(url), "{url}");
         }
         let package = |more: Value| {
-            let mut package = json!({"registryType": "oci", "identifier": "a/b:1.0", "transport": {"type": "stdio"}});
+            let mut package = json!({"registryType": "oci", "identifier": "a/b:1.0.0", "transport": {"type": "stdio"}});
             package
                 .as_object_mut()
                 .unwrap()
@@ -665,6 +672,25 @@ mod tests {
             app(json!({"name": "a.b/c", "packages": [package]})).is_some()
         };
         assert!(package(json!({})));
+        for tag in ["1.0.0-alpine", "v2.13.4", "2026.12.24-rc.1"] {
+            assert!(
+                package(json!({"identifier": format!("a/b:{tag}")})),
+                "{tag}"
+            );
+        }
+        for tag in [
+            "1.0",
+            "1.latest",
+            "1.stable",
+            "1.2.3-latest",
+            "1.2.x",
+            "latest",
+        ] {
+            assert!(
+                !package(json!({"identifier": format!("a/b:{tag}")})),
+                "{tag}"
+            );
+        }
         assert!(!package(
             json!({"runtimeArguments": [{"type": "named", "name": "-v", "value": "/:/host"}]})
         ));

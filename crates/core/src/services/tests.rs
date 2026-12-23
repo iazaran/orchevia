@@ -297,6 +297,26 @@ fn a_small_description_cannot_grow_without_end() {
 }
 
 #[test]
+fn an_address_is_completed_before_it_is_checked() {
+    let read_with = |url: &str, usual: &str| {
+        read(&serde_json::json!({
+            "openapi": "3.0.0",
+            "servers": [{"url": url, "variables": {"host": {"default": usual}}}],
+            "paths": {"/a": {"get": {}}}
+        }))
+        .site
+    };
+    // The interface writes https:// in front of it.
+    assert_eq!(read_with("{host}/v1", "192.168.1.7").base, "");
+    assert_eq!(read_with("{host}/v1", "a.example").base, "{host}/v1");
+    // One part is one field, and its usual value holds no other part.
+    let many = format!("https://{}a.example", "{host}".repeat(30));
+    let site = read_with(&many, &"{host}".repeat(9));
+    assert_eq!(site.server.len(), 1);
+    assert_eq!(site.server[0].preset, "");
+}
+
+#[test]
 fn a_description_from_the_internet_names_no_place_of_this_network() {
     let description = |server: &str| {
         serde_json::json!({
@@ -314,7 +334,13 @@ fn a_description_from_the_internet_names_no_place_of_this_network() {
         // As it is written, and as the usual value of a part of it.
         let mut hidden = description("{all}/x");
         hidden["servers"][0]["variables"] = serde_json::json!({"all": {"default": server}});
-        assert_eq!(read(&hidden).site.base, "", "{server}");
+        let site = read(&hidden).site;
+        if server.contains('{') {
+            // A usual value has no parts of its own.
+            assert_eq!(site.server[0].preset, "");
+        } else {
+            assert_eq!(site.base, "", "{server}");
+        }
         assert_eq!(read(&description(server)).site.base, "", "{server}");
         let near = read_service(&description(server), "http://192.168.1.7/openapi.json");
         assert_eq!(near.unwrap().site.base, server.trim_end_matches('/'));
@@ -407,17 +433,22 @@ async fn a_saved_step_never_reads_an_unknown_description_by_itself() {
 
 #[tokio::test]
 async fn a_page_cannot_lead_into_the_own_network() {
-    let error = download("https://nowhere.invalid/openapi.json", 10, None)
+    let error = download("https://nowhere.invalid/openapi.json", 10, None, false)
         .await
         .unwrap_err();
     assert!(error.contains("cannot be reached"), "{error}");
-    let error = download("http://127.0.0.1:9/openapi.json", 10, None)
+    let error = download("http://127.0.0.1:9/openapi.json", 10, None, false)
         .await
         .unwrap_err();
     assert!(error.contains("your own network"), "{error}");
-    let error = download("http://127.0.0.1:9/openapi.json", 10, Some("127.0.0.1"))
-        .await
-        .unwrap_err();
+    let error = download(
+        "http://127.0.0.1:9/openapi.json",
+        10,
+        Some("127.0.0.1"),
+        false,
+    )
+    .await
+    .unwrap_err();
     assert!(error.contains("cannot be reached"), "{error}");
 }
 

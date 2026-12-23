@@ -156,6 +156,16 @@ pub(crate) fn same_file(a: &File, b: &File) -> io::Result<bool> {
 #[cfg(windows)]
 pub(crate) use windows::same_file;
 
+/// How many names an open file has. A second one can be anywhere else.
+#[cfg(unix)]
+pub(crate) fn names_of(file: &File) -> io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(file.metadata()?.nlink())
+}
+
+#[cfg(windows)]
+pub(crate) use windows::names_of;
+
 /// A name that Windows keeps for a device (`CON`, `nul.txt`) or changes when
 /// it stores it (`report.`). A file with such a name cannot be made there, or
 /// ends up somewhere else.
@@ -262,15 +272,24 @@ mod windows {
         }
     }
 
+    fn about(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: `file` keeps the handle open, and `info` is a valid place
+        // for the structure that this call writes.
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info)
+    }
+
+    pub(crate) fn names_of(file: &File) -> io::Result<u64> {
+        Ok(u64::from(about(file)?.nNumberOfLinks))
+    }
+
     pub(crate) fn same_file(a: &File, b: &File) -> io::Result<bool> {
         let id = |file: &File| {
-            let mut info = BY_HANDLE_FILE_INFORMATION::default();
-            // SAFETY: `file` keeps the handle open, and `info` is a valid place
-            // for the structure that this call writes.
-            if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok((
+            let info = about(file)?;
+            Ok::<_, io::Error>((
                 info.dwVolumeSerialNumber,
                 info.nFileIndexHigh,
                 info.nFileIndexLow,

@@ -544,6 +544,7 @@ export function UsageLimitsDialog({
   const capabilities = [
     adapterCapabilities('claude'),
     adapterCapabilities('codex'),
+    adapterCapabilities('direct'),
     adapterCapabilities('custom'),
   ];
   const fields = (

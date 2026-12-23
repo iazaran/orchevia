@@ -525,6 +525,12 @@ fn probe_command(profile: &AgentProfile, dir: &Path, token: &str) -> Result<Comm
     // Skills would be invoked by name before the prompt; the check tests the
     // CLI, its sign-in and its permissions, not a skill.
     probe.skills.clear();
+    // Nor does a check hand a model the web or the apps of the person.
+    if let Some(connection) = &mut probe.connection {
+        connection.web = false;
+        connection.apps.clear();
+        connection.servers.clear();
+    }
     let prompt = match files_of(profile) {
         FileAccess::Write => PROBE_PROMPT.to_string(),
         FileAccess::Read => format!(

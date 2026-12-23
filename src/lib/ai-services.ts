@@ -135,6 +135,12 @@ export function connectionAddress(
   return { address: address.replace(/\/+$/, '') };
 }
 
+/** Whether the questions stay on this computer. Unknown addresses do not. */
+export function staysHere(connection: AiConnection): boolean {
+  const found = connectionAddress({ ...connection, key: undefined });
+  return 'address' in found && isThisComputer(new URL(found.address).hostname);
+}
+
 /** The site a key goes to, for the check of where the key may go. */
 export function connectionHost(connection: AiConnection): string | null {
   const found = connectionAddress({ ...connection, key: undefined });

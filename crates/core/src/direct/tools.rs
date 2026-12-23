@@ -8,9 +8,10 @@ use super::wire::{Media, Output, Protocol, Tool};
 use super::FileAccess;
 use crate::mcp::{McpServerConfig, Session};
 use serde_json::{json, Value};
-use std::io::Read;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -93,9 +94,12 @@ struct Files {
     folder: PathBuf,
     access: FileAccess,
     protocol: Protocol,
+    /// The step was stopped: nothing is changed any more.
+    stop: Arc<AtomicBool>,
 }
 
 pub struct Toolbox {
+    stop: Arc<AtomicBool>,
     files: Option<Files>,
     web: bool,
     apps: Vec<Arc<App>>,
@@ -113,15 +117,23 @@ fn text(text: impl Into<String>) -> Answer {
 }
 
 impl Toolbox {
-    pub fn new(folder: Option<PathBuf>, files: FileAccess, web: bool, protocol: Protocol) -> Self {
+    pub fn new(
+        folder: Option<PathBuf>,
+        files: FileAccess,
+        web: bool,
+        protocol: Protocol,
+        stop: &Arc<AtomicBool>,
+    ) -> Self {
         let files = folder
             .filter(|_| files != FileAccess::None)
             .map(|folder| Files {
                 folder,
                 access: files,
                 protocol,
+                stop: Arc::clone(stop),
             });
         let mut toolbox = Self {
+            stop: Arc::clone(stop),
             files,
             web,
             apps: Vec::new(),
@@ -229,13 +241,8 @@ impl Toolbox {
             let app = self.apps.len();
             let slug = usable(&server.name);
             for tool in tools {
-                let mut name = format!("mcp__{slug}__{}", usable(&tool.name));
-                let taken = |name: &str| self.list.iter().any(|tool| tool.name == name);
-                if name.len() > MAX_NAME || taken(&name) {
-                    let end = format!("_{}", self.list.len());
-                    name.truncate(MAX_NAME - end.len());
-                    name.push_str(&end);
-                }
+                let whole = format!("mcp__{slug}__{}", usable(&tool.name));
+                let name = free_name(&whole, |name| self.list.iter().any(|t| t.name == name));
                 self.list.push(Tool {
                     name: name.clone(),
                     about: crate::services::shorten(&tool.description, 1000),
@@ -295,7 +302,7 @@ impl Toolbox {
 
     async fn page(&self, input: &Value) -> Answer {
         let address = wanted(input, "url")?;
-        let (raw, at) = crate::services::download(address, MAX_PAGE, None)
+        let (raw, at) = crate::services::download(address, MAX_PAGE, None, true)
             .await
             .map_err(|problem| match problem.contains("own network") {
                 true => "Pages on the own network of this computer are not read here.".into(),
@@ -329,6 +336,7 @@ impl Toolbox {
 /// The apps end when the step does, also when it is stopped half-way.
 impl Drop for Toolbox {
     fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
         let apps = std::mem::take(&mut self.apps);
         if !apps.is_empty() {
             // This can wait a moment for an app, and nothing else should.
@@ -342,10 +350,10 @@ impl Files {
         let folder = self.folder.as_path();
         match (name, self.access) {
             ("Read", _) => self.read(input),
-            ("Glob", _) => find(folder, input),
-            ("Grep", _) => search(folder, input),
-            ("Write", FileAccess::Write) => write(folder, input),
-            ("Edit", FileAccess::Write) => edit(folder, input),
+            ("Glob", _) => find(folder, input, &self.stop),
+            ("Grep", _) => search(folder, input, &self.stop),
+            ("Write", FileAccess::Write) => write(folder, input, &self.stop),
+            ("Edit", FileAccess::Write) => edit(folder, input, &self.stop),
             ("Write" | "Edit", _) => Err("This agent may not change files.".into()),
             _ => Err(format!("There is no tool '{name}'.")),
         }
@@ -370,7 +378,7 @@ impl Files {
             if self.protocol == Protocol::Chat {
                 return Err("This AI service only reads text files here.".into());
             }
-            let bytes = load(&path, MAX_MEDIA)?;
+            let bytes = load(&self.folder, &path, MAX_MEDIA)?;
             return Ok(Output {
                 media: Some(Media {
                     kind: kind.into(),
@@ -379,7 +387,7 @@ impl Files {
                 ..Output::default()
             });
         }
-        let content = load_text(&path)?;
+        let content = load_text(&self.folder, &path)?;
         let number = |name: &str, usual: usize| {
             let given = input[name].as_u64().and_then(|n| usize::try_from(n).ok());
             given.filter(|n| *n > 0).unwrap_or(usual)
@@ -425,6 +433,19 @@ fn schema(given: Option<Value>) -> Value {
         fields.entry("properties").or_insert_with(|| json!({}));
     }
     schema
+}
+
+/// A name that fits, and that no other tool has.
+fn free_name(whole: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut name = whole.to_string();
+    let mut number = 1;
+    while name.len() > MAX_NAME || taken(&name) {
+        number += 1;
+        let end = format!("_{number}");
+        name = whole.chars().take(MAX_NAME - end.len()).collect();
+        name.push_str(&end);
+    }
+    name
 }
 
 /// Letters that a tool name may have.
@@ -489,7 +510,11 @@ fn failed(what: &str, error: &std::io::Error) -> String {
 /// The real place of a path, when it is in the folder. A link cannot lead out
 /// of it, and neither can `..`.
 fn inside(folder: &Path, given: &str) -> Result<PathBuf, String> {
-    let away = || "Only files in the working folder can be used.".to_string();
+    let away = || AWAY.to_string();
+    // Windows signs in at another computer as soon as it looks there.
+    if crate::paths::is_elsewhere(given) && !crate::paths::is_elsewhere(&folder.to_string_lossy()) {
+        return Err(away());
+    }
     let given = Path::new(given.trim());
     if given.as_os_str().is_empty() {
         return Err("'file_path' is empty.".into());
@@ -514,26 +539,77 @@ fn inside(folder: &Path, given: &str) -> Result<PathBuf, String> {
         }
     };
     let path = rest.iter().rev().fold(real, |path, name| path.join(name));
-    let own = path.strip_prefix(folder).map_err(|_| away())?;
+    may_use(folder, &path)?;
+    Ok(path)
+}
+
+const AWAY: &str = "Only files in the working folder can be used.";
+
+/// Whether a real place is in the folder and holds no keys.
+fn may_use(folder: &Path, path: &Path) -> Result<(), String> {
+    let own = path.strip_prefix(folder).map_err(|_| AWAY)?;
     if own
         .components()
         .any(|part| !matches!(part, Component::Normal(_)))
     {
-        return Err(away());
+        return Err(AWAY.into());
     }
     if is_private(own) {
         return Err(
             "This file can hold keys or passwords, so no AI step reads or changes it.".into(),
         );
     }
-    Ok(path)
+    Ok(())
 }
 
-fn load(path: &Path, most: u64) -> Result<Vec<u8>, String> {
-    let file = std::fs::File::open(path).map_err(|e| failed("read", &e))?;
+/// Open a file that [`inside`] or [`walk`] found. Another program can put a
+/// link in its place in the meantime, so what is open now is checked again.
+fn open(folder: &Path, path: &Path, options: &mut OpenOptions, what: &str) -> Result<File, String> {
+    let file = crate::paths::open_itself(options, path).map_err(|e| failed(what, &e))?;
     if !file.metadata().is_ok_and(|about| about.is_file()) {
         return Err("This is not a file.".into());
     }
+    if let Some(place) = crate::paths::of_open_file(&file) {
+        may_use(folder, &place)?;
+    }
+    // Its other name can be `.env`, or a file outside of the folder.
+    if crate::paths::names_of(&file).map_err(|e| failed(what, &e))? > 1 {
+        return Err(
+            "This file has a second name somewhere else on this computer, so no AI step uses it."
+                .into(),
+        );
+    }
+    Ok(file)
+}
+
+/// Write a whole file. Gives back whether it is a new one.
+fn save(folder: &Path, path: &Path, content: &str, stop: &AtomicBool) -> Result<bool, String> {
+    if stop.load(Ordering::SeqCst) {
+        return Err("This step was stopped.".into());
+    }
+    let made = open(
+        folder,
+        path,
+        OpenOptions::new().write(true).create_new(true),
+        "write",
+    );
+    let created = made.is_ok();
+    let mut file = match made {
+        Ok(file) => file,
+        Err(_) if std::fs::symlink_metadata(path).is_ok() => {
+            open(folder, path, OpenOptions::new().write(true), "write")?
+        }
+        Err(problem) => return Err(problem),
+    };
+    file.set_len(0)
+        .and_then(|()| file.rewind())
+        .and_then(|()| file.write_all(content.as_bytes()))
+        .map_err(|e| failed("write", &e))?;
+    Ok(created)
+}
+
+fn load(folder: &Path, path: &Path, most: u64) -> Result<Vec<u8>, String> {
+    let file = open(folder, path, OpenOptions::new().read(true), "read")?;
     let mut bytes = Vec::new();
     file.take(most + 1)
         .read_to_end(&mut bytes)
@@ -544,8 +620,8 @@ fn load(path: &Path, most: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn load_text(path: &Path) -> Result<String, String> {
-    let bytes = load(path, MAX_FILE)?;
+fn load_text(folder: &Path, path: &Path) -> Result<String, String> {
+    let bytes = load(folder, path, MAX_FILE)?;
     if bytes.contains(&0) {
         return Err("This file holds no text.".into());
     }
@@ -553,7 +629,7 @@ fn load_text(path: &Path) -> Result<String, String> {
 }
 
 /// Every file of the folder with its path from there, in the order of names.
-fn walk(folder: &Path, each: &mut dyn FnMut(&str, &Path) -> bool) {
+fn walk(folder: &Path, stop: &AtomicBool, each: &mut dyn FnMut(&str, &Path) -> bool) {
     let mut left = vec![folder.to_path_buf()];
     let mut visited = 0;
     while let Some(at) = left.pop() {
@@ -565,7 +641,7 @@ fn walk(folder: &Path, each: &mut dyn FnMut(&str, &Path) -> bool) {
         let mut folders = Vec::new();
         for entry in entries {
             visited += 1;
-            if visited > MAX_VISITED {
+            if visited > MAX_VISITED || stop.load(Ordering::SeqCst) {
                 return;
             }
             let path = entry.path();
@@ -634,11 +710,11 @@ fn pattern(glob: &str) -> Result<regex::Regex, String> {
     regex::Regex::new(&out).map_err(|_| "This pattern cannot be read.".into())
 }
 
-fn find(folder: &Path, input: &Value) -> Answer {
+fn find(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
     let pattern = pattern(wanted(input, "pattern")?)?;
     let mut found = Vec::new();
     let mut more = false;
-    walk(folder, &mut |name, _| {
+    walk(folder, stop, &mut |name, _| {
         if pattern.is_match(name) {
             more = found.len() == MAX_FOUND;
             if !more {
@@ -657,7 +733,7 @@ fn find(folder: &Path, input: &Value) -> Answer {
     })
 }
 
-fn search(folder: &Path, input: &Value) -> Answer {
+fn search(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
     let wanted = regex::Regex::new(wanted(input, "pattern")?)
         .map_err(|_| "This regular expression cannot be read.")?;
     let only = match input["glob"]
@@ -668,11 +744,11 @@ fn search(folder: &Path, input: &Value) -> Answer {
         None => None,
     };
     let mut found: Vec<String> = Vec::new();
-    walk(folder, &mut |name, path| {
+    walk(folder, stop, &mut |name, path| {
         if only.as_ref().is_some_and(|only| !only.is_match(name)) {
             return true;
         }
-        let Ok(content) = load_text(path) else {
+        let Ok(content) = load_text(folder, path) else {
             return true;
         };
         for (at, line) in content.lines().enumerate() {
@@ -696,14 +772,13 @@ fn search(folder: &Path, input: &Value) -> Answer {
     })
 }
 
-fn write(folder: &Path, input: &Value) -> Answer {
+fn write(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
     let path = inside(folder, wanted(input, "file_path")?)?;
     let content = wanted(input, "content")?;
-    let created = !path.exists();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| failed("write", &e))?;
     }
-    std::fs::write(&path, content).map_err(|e| failed("write", &e))?;
+    let created = save(folder, &path, content, stop)?;
     Ok(Output {
         text: if created {
             "The file was made."
@@ -716,18 +791,19 @@ fn write(folder: &Path, input: &Value) -> Answer {
     })
 }
 
-fn edit(folder: &Path, input: &Value) -> Answer {
+fn edit(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
     let path = inside(folder, wanted(input, "file_path")?)?;
     let (old, new) = (wanted(input, "old_string")?, wanted(input, "new_string")?);
     if old.is_empty() || old == new {
         return Err("old_string is empty or the same as new_string.".into());
     }
-    let bytes = load(&path, MAX_FILE)?;
+    let bytes = load(folder, &path, MAX_FILE)?;
     // Other letters would be lost when the file is written again.
     let content = String::from_utf8(bytes)
         .map_err(|_| "This file is not in UTF-8, so it cannot be changed here.")?;
     let all = input["replace_all"].as_bool() == Some(true);
-    match content.matches(old).count() {
+    let places = content.matches(old).count();
+    match places {
         0 => return Err("old_string is not in the file. Read the file again.".into()),
         1 => {}
         _ if all => {}
@@ -737,7 +813,14 @@ fn edit(folder: &Path, input: &Value) -> Answer {
             ))
         }
     }
-    std::fs::write(&path, content.replace(old, new)).map_err(|e| failed("write", &e))?;
+    let grows = new.len().saturating_sub(old.len()).saturating_mul(places);
+    if content.len().saturating_add(grows) as u64 > MAX_FILE {
+        return Err(format!(
+            "The file would be larger than {} MB.",
+            MAX_FILE / 1_000_000
+        ));
+    }
+    save(folder, &path, &content.replace(old, new), stop)?;
     text("The file was changed.")
 }
 
