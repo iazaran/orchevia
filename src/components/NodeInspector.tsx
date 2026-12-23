@@ -1444,7 +1444,10 @@ export function NodeInspector(): React.JSX.Element | null {
                         const base = latest ?? workflow;
                         updateActiveWorkflow({
                           ...base,
-                          inputs: (base.inputs ?? []).filter((i) => i.name !== removing),
+                          // Two rows can have the same name while one is typed.
+                          inputs: (base.inputs ?? []).filter(
+                            (row, at) => at !== index || row.name !== removing,
+                          ),
                         });
                       });
                     }}

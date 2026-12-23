@@ -269,3 +269,9 @@ it.each([
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('says when the links of this computer could not be read', async () => {
+  vi.spyOn(backend, 'listSharedReports').mockRejectedValue(new Error('Disk error.'));
+  render(<SharedReports />);
+  expect(await screen.findByText('Disk error.')).toBeVisible();
+});

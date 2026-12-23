@@ -29,7 +29,8 @@ moves from manual to automated, or when an installer is added.
   tests the engine, not an installed package. _CI (core, macOS inputs)_ is the
   **Desktop macOS** job's process-tree cleanup tests on Apple Silicon; that job runs
   when macOS packaging inputs or `crates/core/src/process.rs` change, and also
-  packages the app and launches it from the DMG.
+  packages the app, launches it from the DMG and
+  [uses it like a person](./development.md#using-the-finished-app-like-a-person).
 - **Release**: [`release.yml`](../.github/workflows/release.yml) on a version tag,
   before anything is published. **Verify the macOS app** checks the signature and
   launches the DMG's app; **Verify the Linux packages launch** starts the app from
@@ -289,6 +290,8 @@ bash scripts/verify-linux-app.sh target/release/bundle
 
 # macOS signature and launch check
 bash scripts/verify-macos-app.sh target/aarch64-apple-darwin/release/bundle --launch
+# The same, then every page, a run and an approval, with a picture of each step
+bash scripts/verify-macos-app.sh target/aarch64-apple-darwin/release/bundle --use pictures
 
 # CLI canary against installed copies with temporary homes and no credentials.
 # Codex needs a free loopback port for the test provider's HTTP 401 response.

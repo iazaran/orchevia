@@ -472,6 +472,11 @@ pub fn check(
             if crate::paths::is_elsewhere(&path) {
                 return false;
             }
+            // A program would read it as an option, such as `--pre=sh`. A file
+            // with such a name can be given as `./-name`.
+            if path.starts_with('-') {
+                return false;
+            }
             let path = PathBuf::from(path);
             if crate::paths::names_a_device(&path) {
                 return false;
@@ -738,6 +743,12 @@ mod tests {
         assert!(!check("../../secret"));
         assert!(!check(".env"));
         assert!(!check("docs/.key"));
+        // `rg` runs the program after `--pre`, and `pytest --basetemp` clears
+        // the folder it gets.
+        for option in ["--pre=sh", "-x", " -x", "'-x'", "--basetemp=src"] {
+            assert!(!check(option), "{option}");
+        }
+        assert!(check("./-x") && check("a-x"));
         #[cfg(any(unix, windows))]
         {
             crate::process::test_support::symlink(away.path(), home.path().join("link"))

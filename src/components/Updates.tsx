@@ -247,7 +247,7 @@ export function UpdatesSection(): React.JSX.Element {
       <div className="background-card-actions">
         <button
           className="btn"
-          disabled={checking}
+          disabled={checking || !mayEdit()}
           onClick={() => {
             void checkForUpdates(true);
           }}

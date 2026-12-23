@@ -14,6 +14,7 @@ on:
       - 'src-tauri/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'scripts/app-walk/**'
       - 'scripts/verify-windows-app.ps1'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
@@ -81,15 +82,50 @@ jobs:
         run: pnpm tauri build --ci --bundles nsis -- --locked
       - name: Install, start, use and uninstall it
         if: "!cancelled() && steps.package.outcome == 'success'"
-        timeout-minutes: 10
-        run: ./scripts/verify-windows-app.ps1 target/release/bundle -Screenshot $env:RUNNER_TEMP/orchevia-windows.png
+        timeout-minutes: 15
+        run: ./scripts/verify-windows-app.ps1 target/release/bundle -Screenshot $env:RUNNER_TEMP/orchevia-windows.png -Walk $env:RUNNER_TEMP/orchevia-walk
       - name: Keep the installer for people who test it
         if: "!cancelled() && steps.package.outcome == 'success'"
         uses: actions/upload-artifact@v7
         with:
           name: orchevia-windows-x86_64-preview
-          path: |
-            target/release/bundle/nsis/*-setup.exe
-            ${{ runner.temp }}/orchevia-windows.png
+          path: target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
+          retention-days: 5
+      - name: Keep a picture of every page
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        uses: actions/upload-artifact@v7
+        with:
+          name: orchevia-windows-server-screens
+          path: ${{ runner.temp }}/orchevia-w*
+          if-no-files-found: ignore
+          retention-days: 5
+
+  # GitHub's x86_64 computers run Windows Server. This one runs Windows 11 itself, on
+  # ARM, where Windows translates the x86_64 app like it does for a person.
+  windows-11:
+    name: Windows 11 (installer · launch · use)
+    needs: [app]
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: orchevia-windows-x86_64-preview
+          path: bundle/nsis
+      - name: Install, start, use and uninstall it
+        run: ./scripts/verify-windows-app.ps1 bundle -Screenshot $env:RUNNER_TEMP/orchevia-windows.png -Walk $env:RUNNER_TEMP/orchevia-walk
+      - name: Keep a picture of every page
+        if: '!cancelled()'
+        uses: actions/upload-artifact@v7
+        with:
+          name: orchevia-windows-11-screens
+          path: ${{ runner.temp }}/orchevia-w*
+          if-no-files-found: ignore
           retention-days: 5

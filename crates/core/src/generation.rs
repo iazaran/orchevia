@@ -1217,7 +1217,8 @@ fn compile_node_config(
             // are not known to it, and a wrong one would run something else.
             // A name it suggests is shown in the review ("workflow_name").
             out.workflow_inputs = config.workflow_inputs.clone();
-            out.for_each = config.for_each.clone();
+            // An empty list means one run, as when the field is absent.
+            out.for_each = config.for_each.clone().filter(|v| !v.trim().is_empty());
             if !saved {
                 repairs.push(match suggested_workflow(config) {
                     Some(name) => format!(
@@ -2254,6 +2255,11 @@ mod tests {
         let once = compile_proposal(&proposal, &role_map(), "wf", None).unwrap();
         assert_eq!(said(&once), 1, "{:?}", once.repairs);
         assert_eq!(once.workflow.nodes[1].config.on_item_failure, None);
+        // A blank list is none, so the step runs once.
+        proposal.nodes[1].config.for_each = Some(" ".into());
+        let blank = compile_proposal(&proposal, &role_map(), "wf", None).unwrap();
+        assert_eq!(blank.workflow.nodes[1].config.for_each, None);
+        assert_eq!(said(&blank), 1, "{:?}", blank.repairs);
         proposal.nodes[1].config.for_each = Some("a".into());
         let list = compile_proposal(&proposal, &role_map(), "wf", None).unwrap();
         assert_eq!(said(&list), 0, "{:?}", list.repairs);

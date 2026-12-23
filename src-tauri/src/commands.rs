@@ -1112,6 +1112,7 @@ pub async fn install_update(
             _ => "This copy cannot update itself; download the new version instead.".into(),
         });
     }
+    orchevia_core::login_start::stays_here()?;
     no_running_runs(&state)?;
     let update = app
         .updater()

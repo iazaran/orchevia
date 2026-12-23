@@ -219,7 +219,7 @@ export class MockProjectFiles {
   private project(folder: string): string {
     const path = folder.trim();
     if (!path.startsWith('/')) throw new Error('Choose a folder with its full path.');
-    return path.replace(/(?<=.)\/+$/, '');
+    return path.replace(/(.)\/+$/, '$1');
   }
   private path(project: string, file: string): string {
     if (!isProjectFileName(file))

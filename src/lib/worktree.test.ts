@@ -104,7 +104,7 @@ it('shares the worktree of the run above when the folders match', () => {
     created: true,
     kept: 'Files changed.',
   };
-  const shared = sharedWorktree(project(), above);
+  const shared = sharedWorktree(project(), [above]);
   expect(shared).toEqual({
     repo: '/code/app',
     path: '/work/wt',
@@ -112,11 +112,20 @@ it('shares the worktree of the run above when the folders match', () => {
     created: true,
     shared: true,
   });
-  expect(sharedWorktree(project(), undefined)).toBeUndefined();
-  expect(sharedWorktree(project(), { ...above, repo: '/code/other' })).toBeUndefined();
-  expect(sharedWorktree(createEmptyWorkflow('Notes'), above)).toBeUndefined();
+  expect(sharedWorktree(project(), [])).toBeUndefined();
+  expect(sharedWorktree(project(), [{ ...above, repo: '/code/other' }])).toBeUndefined();
+  expect(sharedWorktree(createEmptyWorkflow('Notes'), [above])).toBeUndefined();
   const removed = { at: '2026-12-22T00:00:00Z', branch: 'fix/a', commit: 'abc' };
-  expect(sharedWorktree(project(), { ...above, removed })).toBeUndefined();
+  expect(sharedWorktree(project(), [{ ...above, removed }])).toBeUndefined();
+  // One further up counts when the nearest is of another repository, and one
+  // run cannot use two of them.
+  const other = { ...above, repo: '/code/app-two', path: '/work/two' };
+  const alone = project();
+  alone.nodes = alone.nodes.filter((node) => node.config.workingDir !== '/code/app-two');
+  expect(sharedWorktree(alone, [other, above])?.path).toBe('/work/wt');
+  expect(() => sharedWorktree(project(), [other, above])).toThrow(
+    'Make a workflow for each folder',
+  );
 
   if (shared === undefined) throw new Error('not shared');
   expect(worktreeText(shared, 'running', true)?.text).toMatch(

@@ -9,18 +9,22 @@ import { version } from '../../package.json';
 
 describe('showWhatsNew', () => {
   it('shows this release once, to people who used an earlier one', () => {
-    const current = WHATS_NEW.version;
+    const current = WHATS_NEW.version + '.0';
     expect(showWhatsNew(current, '0.6.0', false)).toBe(true);
     expect(showWhatsNew(current, null, true)).toBe(true);
     // A first start has the setup instead.
     expect(showWhatsNew(current, null, false)).toBe(false);
     expect(showWhatsNew(current, current, true)).toBe(false);
+    // A patch shows them to people who skipped the release before it, not again.
+    const patch = WHATS_NEW.version + '.1';
+    expect(showWhatsNew(patch, '1.0.2', true)).toBe(true);
+    expect(showWhatsNew(patch, current, true)).toBe(false);
     // A release without its own notes shows nothing rather than old news.
     expect(showWhatsNew('9.9.9', '0.6.0', true)).toBe(false);
   });
 
   it('describes this release', () => {
-    expect(WHATS_NEW.version).toBe(version);
+    expect(version.startsWith(WHATS_NEW.version + '.')).toBe(true);
   });
 });
 
@@ -32,7 +36,9 @@ describe('WhatsNew', () => {
     const user = userEvent.setup();
     const { unmount } = render(<WhatsNew />);
     expect(
-      await screen.findByRole('heading', { name: `New in Orchevia ${version}` }),
+      await screen.findByRole('heading', {
+        name: `New in Orchevia ${WHATS_NEW.version}`,
+      }),
     ).toBeInTheDocument();
     const action = WHATS_NEW.items
       .map((item) => item.action)

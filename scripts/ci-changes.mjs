@@ -28,7 +28,8 @@ export function classifyChanges(paths) {
         '.github/workflows/release.yml',
         'scripts/package-macos.sh',
         'scripts/verify-macos-app.sh',
-      ].includes(path)
+      ].includes(path) ||
+      path.startsWith('scripts/app-walk/')
     ) {
       // Lint workflows and exercise delivery scripts without recompiling unchanged
       // source, but package for macOS: both workflows build and verify the DMG.

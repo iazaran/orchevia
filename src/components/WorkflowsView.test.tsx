@@ -2044,3 +2044,43 @@ it('suggests the saved workflow a drafted step names and says what it still need
     ).toBe(saved[1]?.id),
   );
 });
+
+it('follows a run on the canvas and stops looking once it ended', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Followed'));
+  const run = {
+    id: 'run',
+    workflowId: stored.id,
+    status: 'running' as const,
+    startedAt: '2026-12-23T10:00:00Z',
+  };
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    runs: [run],
+    overlayRunId: run.id,
+    overlayWorkflow: stored.definition,
+    overlayResults: [],
+    validation: [],
+  });
+  const read = vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    render(<WorkflowsView />);
+    act(() => void vi.advanceTimersByTime(3000));
+    expect(read).toHaveBeenCalledTimes(2);
+    // Until it has the last results, then never again.
+    read.mockRejectedValueOnce(new Error('The computer is busy.'));
+    act(() => useAppStore.setState({ runs: [{ ...run, status: 'succeeded' }] }));
+    expect(await screen.findByText(/The computer is busy/)).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(3);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1500)));
+    expect(read).toHaveBeenCalledTimes(4);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(15_000)));
+    expect(read).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+    useAppStore.setState({ overlayRunId: null, overlayWorkflow: null, runs: [] });
+  }
+});

@@ -8,7 +8,8 @@ Orchevia. You can still use the desktop offline without an account.
 ## Pair a computer
 
 The quickest way is a phone. On the computer, open **Settings → General →
-Connected devices** and scan the QR code with the camera of the phone. Sign in
+Connected devices**, enter a name you are willing to share and select **Connect
+this computer**. A QR code appears. Scan it with the camera of the phone. Sign in
 with the same Google account and compare the numbers on both screens. Choose
 **Yes, they match** on the phone. Then choose on the computer what the phone may do
 and select **Confirm pairing**.
@@ -32,8 +33,9 @@ below to keep existing browsers connected.
 Before confirming, choose **Sync everything** or **Custom**. Preview the
 names, labels and fixed choices. The service can read those fields. Check
 them for private information, including on workflows you create later.
-You can pair up to five computers. Each uses its own credential in Linux
-Secret Service or macOS Keychain and makes outbound requests only.
+You can pair up to five computers. Each keeps its own credential in the key
+store of its system: Secret Service on Linux, Keychain on macOS or Credential
+Manager on Windows. It makes outbound requests only.
 
 ## Use the workspace in a paired browser
 
@@ -83,7 +85,7 @@ stop when you turn them off, revoke the browser or pause web access.
 ### Sign in on another phone or computer
 
 Choose **Allow full workspace** on the computer. Existing grants for one
-browser stay that way until you choose **Include signed-in browsers**.
+browser stay that way until you choose **Include other browsers**.
 Then sign in on the other device with the same Google account. The page shows a
 code and waits. On the computer, open **Connected devices**, compare the code,
 choose a level and select **The codes match, approve**. The page then continues by

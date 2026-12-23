@@ -6,7 +6,8 @@ import {
   agentInstall,
   presetInstall,
   AGENT_SETUP_GUIDE,
-  AGENT_SIGN_IN,
+  agentSignIn,
+  installNeedsNode,
   profileInstalled,
   profilePreset,
   resolveRoleDefaults,
@@ -120,7 +121,10 @@ function toggled(items: readonly string[], id: string): string[] {
 }
 
 /** The CLI a subscription signs in to, as setup explains it. */
-function subscriptionCli(sub: AiSubscription): {
+function subscriptionCli(
+  sub: AiSubscription,
+  system: System | null = null,
+): {
   name: string;
   toolId: string;
   signIn: string;
@@ -129,7 +133,7 @@ function subscriptionCli(sub: AiSubscription): {
     return {
       name: ADAPTERS[sub.adapter].name,
       toolId: sub.adapter,
-      signIn: AGENT_SIGN_IN[sub.adapter],
+      signIn: agentSignIn(sub.adapter, system),
     };
   const preset = CUSTOM_CLI_PRESETS.find((p) => p.id === sub.preset);
   return {
@@ -504,10 +508,10 @@ function AiStep({
       )}
       <div className="wizard-cli-list">
         {AI_SUBSCRIPTIONS.filter((sub) => chosen.includes(sub.id)).map((sub) => {
-          const cli = subscriptionCli(sub);
+          const cli = subscriptionCli(sub, system);
           const ready = installed(cli.toolId);
           const install = subscriptionInstall(sub, system);
-          const needsNode = install.startsWith('npm ');
+          const needsNode = installNeedsNode(install);
           const command = installIsCommand(install);
           const login = /`([^`]+)`/.exec(cli.signIn)?.[1];
           return (

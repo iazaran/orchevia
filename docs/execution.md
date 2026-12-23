@@ -179,11 +179,11 @@ message, because the wait could last for days.
 With [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110), the
 setting of the workflow that runs decides:
 
-| The workflow below                                                         | Where it works                                                                                                                                                                |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Has the setting on                                                         | In a worktree of its own, one for each item. It starts from the last commit of the project folder, so it does not have the files of the run above. It waits for no other run. |
-| Has it off, the run above has a worktree, and both use the same repository | In the worktree of the run above. It sees the files there, and your checkout stays as it is. The run above removes the folder at its end.                                     |
-| Has it off otherwise                                                       | In its project folder, as usual.                                                                                                                                              |
+| The workflow below                                                         | Where it works                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Has the setting on                                                         | In a worktree of its own, one for each item. It starts from the last commit of the project folder, so it does not have the files of the run above. It waits for no other run.                                                  |
+| Has it off, the run above has a worktree, and both use the same repository | In the worktree of the run above. It sees the files there, and your checkout stays as it is. The run above removes the folder at its end. It does not start when it works in two repositories that each have a worktree above. |
+| Has it off otherwise                                                       | In its project folder, as usual.                                                                                                                                                                                               |
 
 To hand work from one item to the next, commit it on a branch or leave the setting off
 for the workflow below.
@@ -200,11 +200,13 @@ below fails that item. After a restart, runs that waited still wait. Runs that w
 closed as failed, with those above and below them, also when the step is set to _Go on_.
 No item starts again by itself.
 **Recover failed run** on the first run keeps the items that succeeded with the same
-values. When you choose **Execute again** for the step, the item that failed continues
-where it stopped, in the same folder: it uses the results of the steps that succeeded
-and starts at the one that failed. If its worktree is gone, it starts from its first
-step. The items after it then run. In a loop this counts for the round that failed; rounds
-before it run again. A run below is recovered and deleted only with the run that started
+values. When you choose **Execute again** for the step that failed, the item that failed
+continues where it stopped, in the same folder: it uses the results of the steps that
+succeeded and starts at the one that failed. If its worktree is gone, it starts from its
+first step. The items after it then run. In a loop this counts for the round that failed;
+rounds before it run again. All items start again when the step itself had succeeded, or
+when a step before it runs again too, because its work may be different now. A run below is
+recovered and deleted only with the run that started
 it. A failed run stays in the history while a run that recovers it is open. When the run of
 an item that succeeded was deleted, a later recovery stops at that item, because doing it
 again could publish something twice.

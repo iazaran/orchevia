@@ -36,6 +36,8 @@ struct Shared {
     /// milliseconds. Sends the relay's time in the `Date` header.
     ahead: Option<i64>,
     drafts: BTreeMap<String, Value>,
+    /// Store the next draft, but lose the answer.
+    lose_answer: bool,
     /// Encrypted reports by link id.
     reports: BTreeMap<String, String>,
     /// What the web lets this computer share, if not everything.
@@ -171,11 +173,21 @@ impl Relay {
             }
             "drafts" => {
                 let id = body["draft"]["id"].as_str().unwrap().to_owned();
+                let stored = shared.drafts.get(&id).cloned();
+                if let Some(current) = stored.filter(|d| {
+                    d["revision"] != body["draft"]["baseRevision"]
+                        && d["graph"] != body["draft"]["graph"]
+                }) {
+                    return (409, json!({ "current": current }).to_string());
+                }
                 let draft = json!({
                     "id": id, "revision": body["draft"]["baseRevision"].as_u64().unwrap() + 1,
                     "updatedAt": 1, "deleted": false, "graph": body["draft"]["graph"],
                 });
                 shared.drafts.insert(id, draft.clone());
+                if std::mem::take(&mut shared.lose_answer) {
+                    return (502, "{}".into());
+                }
                 draft
             }
             "sync" => json!({
@@ -358,10 +370,13 @@ async fn an_unchanged_computer_syncs_once_per_announced_idle_period() {
     connector.tick(&db).await;
     assert_eq!(connector.inner.lock().await.issue, None);
 
-    // Without a socket, and with a relay that never announces a period, every
-    // check contacts the relay as in 1.0.2.
+    // A network that blocks the socket is no reason to ask all the time. With a
+    // relay that never announces a period, every check contacts it as in 1.0.2.
+    connector.inner.lock().await.stirred = None;
+    settle(&connector, &db).await;
     let sent = pass_time(&connector, &db, &relay, 3600).await;
-    assert_eq!((count(&sent, "policy"), count(&sent, "sync")), (720, 720));
+    assert!((85..=120).contains(&count(&sent, "sync")), "{sent:?}");
+    assert_eq!(count(&sent, "policy"), count(&sent, "sync"));
     open(&connector, None).await;
     let sent = pass_time(&connector, &db, &relay, 3600).await;
     assert_eq!((count(&sent, "policy"), count(&sent, "sync")), (240, 240));
@@ -382,15 +397,16 @@ async fn an_unchanged_computer_syncs_once_per_announced_idle_period() {
     let sent = pass_time(&connector, &db, &relay, 7200).await;
     assert!((9..=12).contains(&count(&sent, "sync")), "{sent:?}");
 
-    // Losing the socket restores the old pace. A new socket has to announce
-    // the period again.
+    // Losing the socket restores the pace without one: a check here every five
+    // seconds, and the relay is asked when there is something to say. A new
+    // socket has to announce the period again.
     assert!(connector.live_closed().await);
     assert_eq!(
         connector.inner.lock().await.poll_delay(),
         Duration::from_secs(5)
     );
     let sent = pass_time(&connector, &db, &relay, 60).await;
-    assert_eq!(count(&sent, "sync"), 12);
+    assert!((1..=4).contains(&count(&sent, "sync")), "{sent:?}");
     open(&connector, None).await;
     let sent = pass_time(&connector, &db, &relay, 60).await;
     assert_eq!(count(&sent, "sync"), 4);
@@ -579,13 +595,14 @@ async fn the_live_socket_announces_idle_support_and_follows_hints() {
     assert!(mail.try_recv().is_err(), "`sync` is not about mail");
     settle(&connector, &db).await;
 
-    // A lost socket restores the old pace at once, without a new announcement
+    // A lost socket ends the long rest at once, without a new announcement
     // after the next connection.
     relay.hang_up();
     assert!(task.await.unwrap().is_err());
     assert_eq!(channel(&connector).await, Channel::Closed);
     let (now, clock) = (std::time::Instant::now(), wall());
-    assert!(connector.inner.lock().await.due(&db, now, clock));
+    let later = (now + Duration::from_secs(40), clock + 40_000);
+    assert!(connector.inner.lock().await.due(&db, later.0, later.1));
     let (task, _mail) = go_live(&connector, &relay, minute).await;
     until_channel(&connector, Channel::Open).await;
     assert!(connector.inner.lock().await.due(&db, now, clock));
@@ -619,7 +636,11 @@ async fn the_sync_loop_answers_a_hint_within_seconds_and_then_rests() {
     until("a sync", || synced(&relay) > 0).await;
     tokio::time::sleep(Duration::from_secs(4)).await;
     assert_eq!(relay.take(), ["policy", "sync"]);
-    // Losing the socket syncs at once too.
+    // Losing the socket after a long rest syncs at once too.
+    if let Some(last) = &mut connector.inner.lock().await.accepted {
+        last.at -= Duration::from_secs(60);
+        last.clock -= 60_000;
+    }
     relay.hang_up();
     until("a sync", || synced(&relay) > 0).await;
     syncing.abort();
@@ -1011,6 +1032,89 @@ async fn a_local_run_does_not_need_the_relay_but_a_known_conflict_stops_it() {
     let session = connector.inner.lock().await;
     connector.before_start(&db, &id).await.unwrap();
     drop(session);
+}
+
+#[tokio::test]
+async fn an_edit_after_a_lost_answer_is_no_conflict() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let mut workflow = sample(&db);
+    let connector = connected(&db).await;
+    connector.tick(&db).await;
+    let link = |connector: &Session| connector.data.as_ref().unwrap().links[0].clone();
+    let before = link(&*connector.inner.lock().await);
+
+    // The service stores this one, but the network drops before it says so.
+    let mut save = |name: &str| {
+        workflow.name = name.into();
+        db.upsert_workflow(&workflow).unwrap();
+    };
+    save("First edit");
+    relay.0.lock().unwrap().lose_answer = true;
+    connector.tick(&db).await;
+    save("Second edit");
+    connector.tick(&db).await;
+    let after = link(&*connector.inner.lock().await);
+    assert!(!after.conflict && !after.suspended, "{after:?}");
+    connector.tick(&db).await;
+    let after = link(&*connector.inner.lock().await);
+    assert_eq!(after.grant.revision, before.grant.revision + 2);
+    assert!(!after.pending && !after.conflict);
+    let online = relay.0.lock().unwrap().drafts[&after.grant.id].clone();
+    assert_eq!(online["graph"]["name"], "Second edit");
+
+    // Somebody else's version is still a conflict, also when the answer to an
+    // upload got lost.
+    save("Third edit");
+    relay.0.lock().unwrap().lose_answer = true;
+    connector.tick(&db).await;
+    let stored = |relay: &Relay| {
+        let mut shared = relay.0.lock().unwrap();
+        let draft = shared.drafts.get_mut(&after.grant.id).unwrap();
+        draft["graph"]["name"] = json!("From the web");
+    };
+    stored(&relay);
+    save("Fourth edit");
+    connector.tick(&db).await;
+    assert!(link(&*connector.inner.lock().await).conflict);
+}
+
+#[tokio::test]
+async fn a_new_workflow_has_one_online_copy_after_a_lost_answer() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let mut workflow = sample(&db);
+    let connector = connected(&db).await;
+    connector.tick(&db).await;
+    let online = || relay.0.lock().unwrap().drafts.len();
+    let before = online();
+    workflow.id = "new".into();
+    db.upsert_workflow(&workflow).unwrap();
+    relay.0.lock().unwrap().lose_answer = true;
+    connector.tick(&db).await;
+    assert_eq!(online(), before + 1);
+    // Closing the app now loses nothing either.
+    let session = connector.inner.lock().await;
+    let kept = session.data.as_ref().unwrap().links.clone();
+    drop(session);
+    let link = kept.iter().find(|l| l.local_id == "new").unwrap();
+    assert!(relay.0.lock().unwrap().drafts.contains_key(&link.grant.id));
+    let saved = orchevia_core::connected::State::load(&db).unwrap();
+    assert!(saved.links.iter().any(|l| l.grant.id == link.grant.id));
+    connector.tick(&db).await;
+    connector.tick(&db).await;
+    assert_eq!(online(), before + 1);
+    let session = connector.inner.lock().await;
+    let links = &session.data.as_ref().unwrap().links;
+    let after = links.iter().find(|l| l.local_id == "new").unwrap();
+    assert!(!after.pending && !after.conflict, "{after:?}");
+    assert_eq!((&after.grant.id, after.grant.revision), (&link.grant.id, 1));
+}
+
+#[test]
+fn a_large_reply_gets_time_on_a_slow_line() {
+    assert_eq!(patience(200), Duration::from_secs(10));
+    assert_eq!(patience(900_000), Duration::from_secs(46));
 }
 
 #[tokio::test]

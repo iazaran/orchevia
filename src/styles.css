@@ -2603,6 +2603,9 @@ details[open] > .gen-summary::after {
 .output-toggle {
   margin-top: 6px;
 }
+.output-toggle + .output-toggle {
+  margin-left: 8px;
+}
 
 /* Run detail: header facts, a report card, then one card per step. Each step
    keeps its number, status, output and controls inside its own border, with
@@ -3654,6 +3657,9 @@ details[open] > .gen-summary::after {
 }
 .setup-check-profiles summary {
   cursor: pointer;
+}
+.setup-check-profiles .setup-check-time {
+  margin-left: 8px;
 }
 
 .generation-review-title {
@@ -9194,7 +9200,7 @@ textarea.textarea,
 .workspace-account {
   margin: 0 0 5px;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px 12px;
   font-weight: 600;
 }
 .workspace-account span {
@@ -9252,22 +9258,50 @@ textarea.textarea,
 .access-settings .access-row[data-enabled='true'] > div > :is(b, strong)::before {
   background: var(--success);
 }
+/* Once every browser is listed, the list has the whole width of the card. */
+.workspace-panels.panels-stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
 .access-settings > .access-row,
 .browser-list,
+.browser-history,
 .browser-grants > .access-row + .access-row {
   border-top: 1px solid var(--border-soft);
-  padding-top: 14px;
+  padding-top: 16px;
 }
-.browser-list .settings-row {
-  margin-top: 12px;
+.browser-list {
+  display: grid;
+  gap: 14px;
+}
+.browser-list h4 {
+  margin: 0;
+  font-size: 14px;
 }
 .browser-list ul,
-.browser-asking ul {
+.browser-asking ul,
+.browser-activity {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: 12px;
+}
+.browser-list li + li {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 12px;
+}
+.browser-id {
+  font-size: 12px;
+  color: var(--text-2);
+}
+/* Each part keeps to one line, so a time never breaks before AM or PM. */
+.browser-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+.browser-times > span {
+  overflow-wrap: anywhere;
 }
 .browser-list .access-row {
   flex-wrap: wrap;
@@ -9276,8 +9310,10 @@ textarea.textarea,
   flex: 1 1 220px;
   overflow-wrap: anywhere;
 }
-.browser-list .access-row > .select,
-.browser-list details > .select {
+.connected-workspace .browser-list .access-row > .select {
+  flex: 0 1 200px;
+}
+.browser-history > .select {
   width: auto;
   max-width: 100%;
 }
@@ -9383,6 +9419,9 @@ textarea.textarea,
   }
   .connected-workspace .access-settings {
     padding: 14px;
+  }
+  .connected-workspace .browser-list .access-row > .select {
+    flex: 1 1 100%;
   }
   .connected-workspace .access-row > .btn {
     width: 100%;
@@ -9556,7 +9595,9 @@ textarea.textarea,
 .device-manager > * {
   flex-shrink: 0;
 }
-.device-manager .row {
+.device-manager .row,
+.tool-card > .row,
+.device-alerts .row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -9926,9 +9967,6 @@ textarea.textarea,
   align-items: center;
   gap: 8px;
   margin: 16px 0 4px;
-}
-.device-alerts .row {
-  flex-wrap: wrap;
 }
 .home-card.device-alerts > :is(h2, p) {
   margin: 0;

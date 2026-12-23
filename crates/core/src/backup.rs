@@ -278,17 +278,23 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
     let watchers = db.list_watchers().map_err(read)?;
     let automations = schedules.len() + watchers.len();
     let mut paused = 0;
-    for mut schedule in schedules {
-        if std::mem::replace(&mut schedule.enabled, false) {
-            db.upsert_schedule(&schedule).map_err(read)?;
-            paused += 1;
+    // Written as they are, without the checks of a save: a folder of another
+    // system is not a full path here, and must not stop the whole restore.
+    for before in schedules.iter().filter(|schedule| schedule.enabled) {
+        let mut schedule = before.clone();
+        schedule.enabled = false;
+        if !db.record_schedule_check(before, &schedule).map_err(read)? {
+            return Err(failed("a schedule could not be turned off".into()));
         }
+        paused += 1;
     }
-    for mut watcher in watchers {
-        if std::mem::replace(&mut watcher.enabled, false) {
-            db.upsert_watcher(&watcher).map_err(read)?;
-            paused += 1;
+    for before in watchers.iter().filter(|watcher| watcher.enabled) {
+        let mut watcher = before.clone();
+        watcher.enabled = false;
+        if !db.record_watcher_check(before, &watcher).map_err(read)? {
+            return Err(failed("a watcher could not be turned off".into()));
         }
+        paused += 1;
     }
     State::default().save(&db)?;
     // An older version must not put this file in place.
@@ -669,6 +675,44 @@ mod tests {
         confirm(&other).unwrap();
         assert!(on_start(&other, VERSION).is_empty());
         assert_eq!(names(&SqliteDb::open(&other).unwrap()), ["Theirs"]);
+    }
+
+    #[test]
+    fn a_folder_watcher_of_another_system_does_not_stop_a_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, db) = workspace(&dir.path().join("a"), "Mine");
+        // Absolute on neither system, like the other one's folders are here.
+        let elsewhere = if cfg!(windows) {
+            "/home/me/inbox"
+        } else {
+            "C:/Users/me/inbox"
+        };
+        db.connection()
+            .unwrap()
+            .execute(
+                "INSERT INTO watchers VALUES ('w', 'New files', ?1, '', '')",
+                [serde_json::json!({
+                    "id": "w", "name": "New files", "workflowId": "wf-1",
+                    "kind": "folderChanged", "repoDir": elsewhere, "enabled": true,
+                    "checkIntervalSecs": 300,
+                })
+                .to_string()],
+            )
+            .unwrap();
+        assert!(!db.list_watchers().unwrap()[0].validate().is_empty());
+        let file = dir.path().join("mine.orchevia-backup");
+        save(&path, &file, VERSION).unwrap();
+
+        let (other, open) = workspace(&dir.path().join("b"), "Theirs");
+        assert_eq!(prepare(&other, &file, VERSION).unwrap().automations, 1);
+        confirm(&other).unwrap();
+        drop(open);
+        assert!(on_start(&other, VERSION).is_empty());
+        let restored = SqliteDb::open(&other).unwrap();
+        assert_eq!(names(&restored), ["Mine"]);
+        let watcher = &restored.list_watchers().unwrap()[0];
+        assert!(!watcher.enabled);
+        assert_eq!(watcher.repo_dir, elsewhere);
     }
 
     #[test]

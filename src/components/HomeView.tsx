@@ -8,7 +8,7 @@ import {
   templateDomain,
   type TemplateDomain,
 } from '../lib/template-domains';
-import { getBackend, mayEdit, mayRun } from '../lib/backend';
+import { getBackend, mayEdit, mayRefresh, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { heldBy, isNestedRun } from '../lib/nested';
 import { runProgress, type RunProgress } from '../lib/run-report';
@@ -110,11 +110,13 @@ function useLiveProgress(runIds: string[]): Record<string, RunProgress> {
     if (key === '') return;
     let alive = true;
     let busy = false;
+    let refreshed = 0;
     const ids = key.split('|');
     const load = async (): Promise<void> => {
       // One reading at a time, and none while the window is out of view.
-      if (busy || document.visibilityState === 'hidden') return;
+      if (busy || document.visibilityState === 'hidden' || !mayRefresh(refreshed)) return;
       busy = true;
+      refreshed = Date.now();
       const backend = getBackend();
       const entries = await Promise.all(
         ids.map(async (id) => {

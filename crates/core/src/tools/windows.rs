@@ -44,9 +44,33 @@ pub(super) fn is_script(path: &Path) -> bool {
         && start == *b"#!"
 }
 
+/// Windows without Python has links with its name that only open the Store.
+/// The Python of the Store adds one for its version, such as `python3.12`.
+fn opens_the_store(dir: &Path, name: &str) -> bool {
+    let folder = dir.to_string_lossy().to_lowercase().replace('/', "\\");
+    if !matches!(name, "python" | "python3")
+        || !folder
+            .trim_end_matches('\\')
+            .ends_with(r"\microsoft\windowsapps")
+    {
+        return false;
+    }
+    let of_a_version = |entry: std::io::Result<std::fs::DirEntry>| {
+        entry.is_ok_and(|entry| {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            name.strip_prefix("python3.")
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        })
+    };
+    !std::fs::read_dir(dir).is_ok_and(|mut links| links.any(of_a_version))
+}
+
 /// `name` in `dir`, with the extension that makes it a program.
 pub(super) fn program_in(dir: &Path, name: &str) -> Option<PathBuf> {
     if OTHER_MEANING.contains(&stem(name).as_str()) && in_windows_folder(dir) {
+        return None;
+    }
+    if opens_the_store(dir, &stem(name)) {
         return None;
     }
     let found = |name: &str| with_extension(&dir.join(name));
@@ -245,6 +269,18 @@ mod tests {
         file("page.js", "");
         assert_eq!(program_in(dir.path(), "notes"), None);
         assert_eq!(program_in(dir.path(), "page"), None);
+        // Without Python, these links open the Store. Its real apps count.
+        let links = dir.path().join(r"Microsoft\WindowsApps");
+        std::fs::create_dir_all(&links).unwrap();
+        for name in ["python.exe", "python3.exe", "winget.exe"] {
+            std::fs::write(links.join(name), "").unwrap();
+        }
+        for name in ["python", "python3", "python3.exe"] {
+            assert_eq!(program_in(&links, name), None, "{name}");
+        }
+        assert!(program_in(&links, "winget").is_some());
+        std::fs::write(links.join("python3.12.exe"), "").unwrap();
+        assert!(program_in(&links, "python").is_some());
     }
 
     #[test]

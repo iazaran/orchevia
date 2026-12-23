@@ -506,6 +506,11 @@ it('renames a workflow input in place and never adds a duplicate name', async ()
   await user.click(screen.getByRole('button', { name: 'Remove input ticket' }));
   await user.click(screen.getByRole('button', { name: '+ Add input' }));
   expect(names().map((input) => input.value)).toEqual(['input2', 'input3']);
+  // On the way to another name both can be the same: only this row goes.
+  await user.type(names()[1]!, '{Backspace}2');
+  expect(names().map((input) => input.value)).toEqual(['input2', 'input2']);
+  await user.click(screen.getAllByRole('button', { name: 'Remove input input2' })[1]!);
+  expect(names().map((input) => input.value)).toEqual(['input2']);
 });
 
 it('stores only whole numbers from number fields', async () => {

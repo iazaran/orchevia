@@ -285,6 +285,8 @@ function noticeVariant(kind: string): 'info' | 'warn' | 'error' {
 
 let toolRefreshSequence = 0;
 let navigationSequence = 0;
+let overlayRequest = 0;
+let overlayShown = 0;
 let runsRefreshSequence = 0;
 let activeRunsSequence = 0;
 let automationsSequence = 0;
@@ -740,7 +742,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         backend.listSchedules().catch(() => null),
         backend.listWatchers().catch(() => null),
         backend.getNotificationPrefs().catch(() => null),
-        backend.getSetting('background.mode').catch(() => null),
+        backend.getSetting('background.mode').catch(() => undefined),
       ]);
       if (request !== automationsSequence || connection !== get().pairedConnection)
         return;
@@ -750,8 +752,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
         automationsCurrent:
           connection === null ||
           (connection.online && schedules !== null && watchers !== null),
-        notificationPrefs: prefs,
-        backgroundMode: background === '1',
+        // A failed read says nothing about them.
+        notificationPrefs: prefs ?? get().notificationPrefs,
+        backgroundMode:
+          background === undefined ? get().backgroundMode : background === '1',
       });
     } catch {
       // Mock backend: stay empty.
@@ -897,8 +901,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   refreshRunOverlay: async () => {
     const { overlayRunId } = get();
     if (overlayRunId === null) return;
+    const request = ++overlayRequest;
     const results = await getBackend().getRunResults(overlayRunId);
-    if (get().overlayRunId === overlayRunId) set({ overlayResults: results });
+    // An answer that a later one overtook is older than what is on the screen.
+    if (get().overlayRunId !== overlayRunId || request < overlayShown) return;
+    overlayShown = request;
+    set({ overlayResults: results });
   },
   showRunOverlay: async (runId) => {
     if (runId === null) {

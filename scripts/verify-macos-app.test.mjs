@@ -104,6 +104,18 @@ echo "source=\${SOURCE:-Notarized Developer ID}" >&2
   tool(bin, 'uname', 'echo "$FAKE_HOST_ARCH"');
   tool(bin, 'arch', '[ "$FAKE_ROSETTA" = yes ]');
   tool(bin, 'ditto', 'cp -R "$1" "$2"');
+  // Compiles the Mac helper of the walk, and stands for the walk itself.
+  tool(
+    bin,
+    'swiftc',
+    'printf "swiftc %s\\n" "$*" >> "$FAKE_LOG"; [ -f "$5" ] && : > "$4"',
+  );
+  tool(
+    bin,
+    'node',
+    `printf 'node %s home=%s\\n' "$*" "$(ls "$HOME" | wc -l | tr -d ' ')" >> "$FAKE_LOG"
+[ -f "$APP_WALK_MAC" ] && [ -x "$2" ] && exit "\${FAKE_WALK:-0}"`,
+  );
   const home = join(dir, 'home');
   const temp = join(dir, 'tmp');
   mkdirSync(home);
@@ -249,12 +261,12 @@ test('accepts a bundle signed as a whole only when the DMG holds the same app', 
     assert.match(result.stderr, /holds another signature \(ffff0000\)/);
     assert.match(commands(), /^hdiutil detach /m);
     assert.deepEqual(leftovers(), [], 'a failed check cleans up too');
-    for (const extra of [['--lunch'], ['--launch', 'more']]) {
+    for (const extra of [['--lunch'], ['--launch', 'more'], ['--use', 'a', 'b']]) {
       result = run(extra);
       assert.equal(result.status, 2, extra.join(' '));
       assert.match(
         result.stderr,
-        /usage: verify-macos-app\.sh <bundle-dir> \[--launch\]/,
+        /usage: verify-macos-app\.sh <bundle-dir> \[--launch \| --use/,
       );
     }
     for (const args of [[], ['']]) {
@@ -264,7 +276,7 @@ test('accepts a bundle signed as a whole only when the DMG holds the same app', 
       assert.equal(result.status, 2, 'a missing bundle folder is a usage error too');
       assert.match(
         result.stderr,
-        /usage: verify-macos-app\.sh <bundle-dir> \[--launch\]/,
+        /usage: verify-macos-app\.sh <bundle-dir> \[--launch \| --use/,
       );
     }
     ship(sealed());
@@ -303,6 +315,32 @@ test('launches the DMG copy and requires it to keep running with its database', 
     assert.notEqual(run(['--launch']).status, 0);
     ship(sealed(), app.crashes);
     assert.match(run(['--launch']).stderr, /dyld: missing symbol/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('clicks through the app only with --use, after it launched, in a new home folder', () => {
+  const { dir, run, ship, commands, leftovers } = fixture();
+  try {
+    ship(sealed(), app.stays);
+    assert.equal(run(['--launch']).status, 0);
+    assert.doesNotMatch(commands(), /^node /m);
+    ship(sealed(), app.stays);
+    const result = run(['--use', '/tmp/pictures']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Launched from the DMG and opened its database/);
+    assert.match(commands(), /^swiftc -swift-version 5 -o .*app-walk\/mac\.swift$/m);
+    assert.match(
+      commands(),
+      /^node .*app-walk\/walk\.mjs .*Applications\/Orchevia\.app\/Contents\/MacOS\/orchevia \/tmp\/pictures home=0$/m,
+    );
+    ship(sealed(), app.stays);
+    assert.notEqual(run(['--use'], { FAKE_WALK: '1' }).status, 0, 'a failed walk');
+    assert.deepEqual(leftovers(), []);
+    ship(sealed(), app.crashes);
+    assert.notEqual(run(['--use']).status, 0);
+    assert.doesNotMatch(commands(), /^node /m, 'no walk without a launch');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

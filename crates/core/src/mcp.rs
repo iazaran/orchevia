@@ -9,6 +9,7 @@
 //! Imported workflows never auto-invoke MCP tools: execution is explicit, and
 //! disabled/unknown servers fail closed.
 
+use crate::awake::awake_time;
 use crate::process::{CommandSpec, ProcessGroup, TERMINATE_GRACE};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -473,7 +474,7 @@ fn run_bounded<T: Send + 'static>(
             let _ = tx.send(result);
         })
         .map_err(|e| format!("MCP worker failed to start: {e}"))?;
-    let deadline = Instant::now() + timeout;
+    let began = awake_time();
     loop {
         match rx.recv_timeout(Duration::from_millis(25)) {
             Ok(result) => return result,
@@ -482,7 +483,7 @@ fn run_bounded<T: Send + 'static>(
                     stop_server(child, group);
                     return Err("Cancelled.".to_string());
                 }
-                if Instant::now() >= deadline {
+                if awake_time() - began >= timeout {
                     stop_server(child, group);
                     return Err(format!(
                         "MCP exchange exceeded {}s and was killed.",

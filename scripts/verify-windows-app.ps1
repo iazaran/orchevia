@@ -1,15 +1,18 @@
 # Refuse a Windows installer whose app does not start: the counterpart of
 # verify-linux-app.sh and verify-macos-app.sh.
 #
-#   pwsh scripts/verify-windows-app.ps1 <bundle-dir> [-Screenshot <file.png>]
+#   pwsh scripts/verify-windows-app.ps1 <bundle-dir> [-Screenshot <file.png>] [-Walk <folder>]
 #
 # <bundle-dir> is Tauri's target/release/bundle. The installer runs silently for
 # the current user, the app has to open its database and show its window, the
 # terminal command has to answer, and the uninstaller has to leave only the data.
+# -Walk also clicks through the app like a person (scripts/app-walk) and keeps a
+# picture of every page in that folder.
 # It changes the account it runs in, so it runs on GitHub's own computers only.
 param(
   [Parameter(Mandatory)] [string] $Bundle,
-  [string] $Screenshot
+  [string] $Screenshot,
+  [string] $Walk
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -121,6 +124,30 @@ try {
   # The terminal command without the app.
   $output = & $command run $sample 2>&1
   Check ($LASTEXITCODE -eq 0) "a terminal runs '$sample' without the app" $output
+
+  # Then like somebody new: from the first start to a restart, without the old data.
+  if ($Walk) {
+    Wait-Until 'the old data is gone' 30 {
+      foreach ($place in $env:APPDATA, $env:LOCALAPPDATA) {
+        Remove-Item (Join-Path $place $identifier) -Recurse -Force -ErrorAction SilentlyContinue
+      }
+      -not (Test-Path $database)
+    } | Out-Null
+    # WebView2 ignores the environment of an administrator, but not this policy.
+    $policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+    # Other programs may have a value there, so only the one of the app changes.
+    if (-not (Test-Path $policy)) { New-Item $policy -Force | Out-Null }
+    $before = Get-ItemProperty $policy -Name orchevia.exe -ErrorAction SilentlyContinue
+    try {
+      Set-ItemProperty $policy -Name orchevia.exe -Value '--remote-debugging-port=9333'
+      node (Join-Path $PSScriptRoot 'app-walk/walk.mjs') $app $Walk | Out-Host
+      Check ($LASTEXITCODE -eq 0) 'a person can use it, from the first start to a restart' 'see above'
+    }
+    finally {
+      if ($before) { Set-ItemProperty $policy -Name orchevia.exe -Value $before.'orchevia.exe' }
+      else { Remove-ItemProperty $policy -Name orchevia.exe -ErrorAction SilentlyContinue }
+    }
+  }
 }
 catch {
   Get-App | Format-List Id, MainWindowTitle, StartTime, Path | Out-Host

@@ -118,3 +118,51 @@ it('shows what browsers did in plain words', async () => {
   expect(screen.getByText('Was approved')).toBeVisible();
   expect(list).toHaveBeenCalledWith(null, 100);
 });
+
+it('drops an old error once the list of what browsers did is there', async () => {
+  const list = vi
+    .spyOn(backend.getBackend(), 'listBrowserActivity')
+    .mockRejectedValueOnce(new Error('The database is busy.'))
+    .mockResolvedValue([]);
+  const { user } = show([
+    browser({ level: 'operate' }),
+    browser({ id: 'laptop', kind: 'desktop', name: 'Firefox', level: 'view' }),
+  ]);
+  await user.click(screen.getByText('What browsers did here'));
+  expect(await screen.findByText('The database is busy.')).toBeVisible();
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Show the activity of' }),
+    'laptop',
+  );
+  await vi.waitFor(() => {
+    expect(screen.queryByText('The database is busy.')).toBeNull();
+  });
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
+it('never shows the activity of one browser under the name of another', async () => {
+  const entry = {
+    id: 1,
+    at: Date.now(),
+    browser: 'phone1234567890',
+    name: 'Safari on iPhone',
+    action: 'run_workflow',
+    detail: 'Release',
+    ok: true,
+  };
+  vi.spyOn(backend.getBackend(), 'listBrowserActivity')
+    .mockResolvedValueOnce([entry])
+    .mockRejectedValueOnce(new Error('The database is busy.'));
+  const { user } = show([
+    browser({ level: 'operate' }),
+    browser({ id: 'laptop', kind: 'desktop', name: 'Firefox', level: 'view' }),
+  ]);
+  await user.click(screen.getByText('What browsers did here'));
+  expect(await screen.findByText('Started a run')).toBeVisible();
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Show the activity of' }),
+    'laptop',
+  );
+  expect(await screen.findByText('The database is busy.')).toBeVisible();
+  expect(screen.queryByText('Started a run')).toBeNull();
+});

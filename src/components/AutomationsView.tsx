@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import './Automations.css';
 import { isMotif, type Workflow } from '../lib/workflow';
 import { WorkflowInputFields } from './WorkflowInputFields';
-import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import { EditOnly } from './EditOnly';
 import {
   RISK_LABELS,
@@ -31,7 +31,13 @@ import {
   type WeekdayDto,
 } from '../lib/scheduler';
 import { nestedSteps } from '../lib/nested';
-import { validTimezone, weeklyKind, weeklyTimes } from '../lib/schedule-times';
+import {
+  checkCron,
+  validTimezone,
+  weeklyKind,
+  weeklyTimes,
+  type WeeklyTimes,
+} from '../lib/schedule-times';
 import { formatTime } from '../lib/time';
 import { timeZoneLabel } from '../lib/time-zones';
 import { DirPicker } from './DirPicker';
@@ -51,6 +57,7 @@ import {
   type KeepAwake,
 } from '../lib/keep-awake';
 import type { DesktopInfo } from '../lib/updates';
+import { useSystem } from './useSystem';
 import { AlertChannels } from './AlertChannels';
 import { Switch } from './Switch';
 import { Segmented } from './Segmented';
@@ -106,11 +113,19 @@ function backgroundHint(on: boolean, desktop: DesktopInfo | null): string {
 }
 
 /** What happens at sign-in, given the switch and background mode. */
-function loginHint(on: boolean, background: boolean): string {
+function loginHint(
+  on: boolean,
+  background: boolean,
+  platform: string | undefined,
+): string {
   if (!on) return 'After a restart, schedules and watchers wait until you open Orchevia.';
-  return background
+  const starts = background
     ? 'Orchevia starts without a window and continues your schedules and watchers.'
     : 'Orchevia opens its window. Turn on the switch above to start without one.';
+  // macOS has its own switch for each app, which wins and which no app can read.
+  return platform === 'macos'
+    ? `${starts} It must also be on in System Settings → General → Login Items.`
+    : starts;
 }
 
 /** A slot in the past that has not run yet: held back, or waiting for the next check. */
@@ -184,7 +199,10 @@ export function AutomationsView(): React.JSX.Element {
   useEffect(() => {
     // The scheduler runs independently; refresh visible status while this
     // view is open, including quiet checks that create no run or notification.
+    let refreshed = Date.now();
     const timer = setInterval(() => {
+      if (!mayRefresh(refreshed)) return;
+      refreshed = Date.now();
       void refreshAutomations();
     }, 5000);
     return () => clearInterval(timer);
@@ -407,8 +425,8 @@ export function AutomationsView(): React.JSX.Element {
           </Notice>
         )}
 
-        <EditOnly>
-          <section aria-label="Background mode" className="tool-card">
+        <section aria-label="Background mode" className="tool-card">
+          <EditOnly>
             <div className="background-card-head">
               <h2 className="card-title">Background mode</h2>
               <Switch
@@ -443,7 +461,7 @@ export function AutomationsView(): React.JSX.Element {
                   offText="Start when you sign in"
                 />
                 <span className="field-hint">
-                  {loginHint(desktop.startAtLogin, backgroundMode)}
+                  {loginHint(desktop.startAtLogin, backgroundMode, desktop.platform)}
                 </span>
               </div>
             )}
@@ -468,26 +486,26 @@ export function AutomationsView(): React.JSX.Element {
                 </span>
               </div>
             )}
-            <div className="background-card-actions">
-              {pairedBrowser() ? (
-                <button
-                  className="btn btn-ghost"
-                  onClick={() => pairedBrowser()?.devices()}
-                >
-                  Account &amp; sync
-                </button>
-              ) : (
-                <button className="btn btn-ghost danger-hover" onClick={quit}>
-                  Quit Orchevia
-                </button>
-              )}
-              <span className="field-hint">
-                Schedules start on time while Orchevia runs; it checks again at least
-                every minute.
-              </span>
-            </div>
-          </section>
-        </EditOnly>
+          </EditOnly>
+          <div className="background-card-actions">
+            {pairedBrowser() ? (
+              <button
+                className="btn btn-ghost"
+                onClick={() => pairedBrowser()?.devices()}
+              >
+                Account &amp; sync
+              </button>
+            ) : (
+              <button className="btn btn-ghost danger-hover" onClick={quit}>
+                Quit Orchevia
+              </button>
+            )}
+            <span className="field-hint">
+              Schedules start on time while Orchevia runs; it checks again at least every
+              minute.
+            </span>
+          </div>
+        </section>
 
         <h2 className="section-title">Schedules ({schedules.length})</h2>
         {schedules.length === 0 && (
@@ -1269,7 +1287,13 @@ function KindEditor({
   kind: ScheduleKind;
   onChange: (k: ScheduleKind) => void;
 }): React.JSX.Element {
-  const weekly = weeklyTimes(kind);
+  // What the fields show. A time that is not valid yet, such as 214 on the way
+  // to 21, reads as a plain cron and would take the fields away.
+  const [weekly, setWeekly] = useState(() => weeklyTimes(kind));
+  const changeWeekly = (times: WeeklyTimes): void => {
+    setWeekly(times);
+    onChange(weeklyKind(times));
+  };
   const [tab, setTab] = useState(weekly === undefined ? kind.kind : 'weekly');
   const switchTab = (next: ScheduleKind['kind']): void => {
     setTab(next);
@@ -1284,7 +1308,7 @@ function KindEditor({
         onChange({ kind: 'daily', hour: 2, minute: 0 });
         break;
       case 'weekly':
-        onChange({ kind: 'weekly', weekday: 'mon', hour: 2, minute: 0 });
+        changeWeekly({ days: ['mon'], hour: 2, minute: 0 });
         break;
       case 'cron':
         onChange({ kind: 'cron', expr: '0 2 * * *' });
@@ -1348,12 +1372,12 @@ function KindEditor({
         <>
           <WeekdayPicker
             days={weekly.days}
-            onChange={(days) => onChange(weeklyKind({ ...weekly, days }))}
+            onChange={(days) => changeWeekly({ ...weekly, days })}
           />
           <TimeFields
             hour={weekly.hour}
             minute={weekly.minute}
-            onChange={(hour, minute) => onChange(weeklyKind({ ...weekly, hour, minute }))}
+            onChange={(hour, minute) => changeWeekly({ ...weekly, hour, minute })}
           />
         </>
       )}
@@ -1829,6 +1853,12 @@ function validateScheduleForm(form: Schedule, workflow: Workflow | undefined): s
       return ['Hour must be a whole number 0–23 and minute 0–59.'];
   } else if (kind.expr.trim() === '') {
     return ['Cron expression must not be empty (e.g. “0 2 * * *”).'];
+  } else {
+    try {
+      checkCron(kind.expr);
+    } catch (err) {
+      return [errorMessage(err)];
+    }
   }
   if (form.enabled) {
     try {
@@ -1865,6 +1895,7 @@ function NotificationPrefsEditor({
 }): React.JSX.Element {
   const [form, setForm] = useState<NotificationPrefs>(() => fromPrefs(prefs));
   const [osEnabled, setOsEnabled] = useState<boolean | null>(null);
+  const system = useSystem();
   useEffect(() => {
     let alive = true;
     void getBackend()
@@ -1904,6 +1935,12 @@ function NotificationPrefsEditor({
           disabled={osEnabled === null || !mayEdit()}
         />
       </div>
+      {osEnabled === true && system === 'macos' && (
+        <p className="field-hint">
+          macOS shows them as <strong>Script Editor</strong>. If none appear, allow Script
+          Editor in System Settings → Notifications.
+        </p>
+      )}
       <p className="field-hint">
         {unreadCount} unread — approvals, failures, and findings live in the{' '}
         <button className="btn btn-ghost" onClick={onOpenInbox}>

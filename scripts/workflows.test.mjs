@@ -474,7 +474,7 @@ test('macOS apps are signed as a whole and checked before they ship', () => {
   // Pull requests that touch packaging run the same checks on Apple Silicon.
   assert.match(
     readFileSync('.github/workflows/ci.yml', 'utf8'),
-    /if: needs\.changes\.outputs\.macos == 'true'\n\s+runs-on: macos-15\n[\s\S]*?run: bash scripts\/package-macos\.sh aarch64-apple-darwin app,dmg\n\s+- run: bash scripts\/verify-macos-app\.sh target\/aarch64-apple-darwin\/release\/bundle --launch\n/,
+    /if: needs\.changes\.outputs\.macos == 'true'\n\s+runs-on: macos-15\n[\s\S]*?run: bash scripts\/package-macos\.sh aarch64-apple-darwin app,dmg\n\s+- run: bash scripts\/verify-macos-app\.sh target\/aarch64-apple-darwin\/release\/bundle --use "\$RUNNER_TEMP\/orchevia-walk"\n/,
   );
 });
 

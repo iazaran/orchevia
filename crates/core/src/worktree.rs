@@ -72,12 +72,21 @@ const REBUILDABLE: &[&str] = &[
 /// Folders for the results of tools, where a person or a step may also save
 /// something. They keep a worktree when they hold a document or data.
 const OUTPUT_FOLDERS: &[&str] = &["vendor", "target", "dist", "build", "coverage", "htmlcov"];
-/// In one of these only the tool's own files are left.
+/// In one of these only the tool's own files are left, and the packages that a
+/// build put under `target`.
 const MADE_BY_TOOLS: &[&str] = &["CACHEDIR.TAG", "autoload.php", "modules.txt"];
 const DOCUMENTS: &[&str] = &[
     "md", "markdown", "txt", "rtf", "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "csv",
     "tsv", "ppt", "pptx", "odp", "sql", "sqlite", "sqlite3", "db", "patch", "diff", "key", "pem",
+    "exe", "mp4", "mov", "webm", "mp3", "wav",
 ];
+/// A finished package: a step may have made it to be kept.
+const PACKAGES: &[&str] = &[
+    "zip", "tar", "gz", "tgz", "xz", "zst", "7z", "dmg", "pkg", "deb", "rpm", "appimage", "msi",
+    "msix", "apk", "aab", "ipa", "vsix", "whl",
+];
+/// Where Cargo works under `target`. What it unpacks there is not a result.
+const CARGO_WORK: &[&str] = &["deps", "build", "incremental", ".fingerprint"];
 /// More entries than this are not looked through.
 const MAX_LOOKED_AT: usize = 100_000;
 /// More hidden or left commits than this are not looked at one by one.
@@ -194,6 +203,15 @@ fn project_folder(workflow: &Workflow) -> Option<&str> {
             .filter(|n| works_in_project(n.kind))
             .find_map(|n| filled(n.config.working_dir.as_deref()))
     })
+}
+
+/// Every folder that the workflow names for its work.
+fn folders(workflow: &Workflow) -> impl Iterator<Item = &str> {
+    let steps = workflow.nodes.iter().filter(|n| works_in_project(n.kind));
+    steps
+        .map(|n| n.config.working_dir.as_deref())
+        .chain(workflow.defaults.iter().map(|d| d.repo_dir.as_deref()))
+        .filter_map(filled)
 }
 
 /// Where `dir` is inside the worktree, when it is part of the repository.
@@ -404,29 +422,42 @@ fn check_profiles(
 }
 
 /// Where a run works that a step of another run starts: in its own worktree
-/// when its workflow asks for one, else in the one of the run above when their
-/// folders are in the same repository, else in its usual folders.
+/// when its workflow asks for one, else in the one of the nearest run above that
+/// has the same repository, else in its usual folders.
 pub(crate) fn plan_below(
     db: &SqliteDb,
     workflow: &Workflow,
     run_id: &str,
     inputs: &HashMap<String, String>,
-    above: Option<&RunWorktree>,
+    above: &[RunWorktree],
 ) -> Result<Option<RunWorktree>, String> {
     if enabled(workflow) {
         return plan(db, workflow, run_id, inputs);
     }
-    let Some(above) = above.filter(|w| w.present()) else {
+    let above: Vec<_> = above.iter().filter(|w| w.present()).collect();
+    let nearest = above
+        .iter()
+        .find(|w| bind(workflow, Some(w)) != *workflow)
+        .copied();
+    let Some(nearest) = nearest else {
         return Ok(None);
     };
-    if bind(workflow, Some(above)) == *workflow {
-        return Ok(None);
+    // The other folder would be the person's own checkout, which the run above
+    // promised to leave alone.
+    let split = folders(workflow)
+        .filter(|dir| moved(nearest, dir).is_none())
+        .find(|dir| above.iter().any(|w| moved(w, dir).is_some()));
+    if let Some(dir) = split {
+        return Err(format!(
+            "This workflow works in {} and in {dir}. The runs above it have a separate worktree for each, and one run can use only one of them. Make a workflow for each folder.",
+            nearest.repo
+        ));
     }
-    check_profiles(db, workflow, above)?;
+    check_profiles(db, workflow, nearest)?;
     Ok(Some(RunWorktree {
         shared: true,
         kept: None,
-        ..above.clone()
+        ..nearest.clone()
     }))
 }
 
@@ -524,14 +555,8 @@ fn create(worktree: &RunWorktree) -> Result<(), String> {
 
 /// Every project folder of the workflow must exist in the new checkout.
 fn check_folders(bound: &Workflow, worktree: &RunWorktree) -> Result<(), String> {
-    let dirs = bound
-        .nodes
-        .iter()
-        .filter(|n| works_in_project(n.kind))
-        .filter_map(|n| n.config.working_dir.as_deref())
-        .chain(bound.defaults.iter().filter_map(|d| d.repo_dir.as_deref()));
-    for dir in dirs {
-        let dir = Path::new(dir.trim());
+    for dir in folders(bound) {
+        let dir = Path::new(dir);
         if let Ok(rel) = dir.strip_prefix(&worktree.path) {
             if !dir.is_dir() {
                 return Err(format!(
@@ -614,14 +639,14 @@ pub(crate) fn check_step(
 }
 
 /// The worktree a recovery of `source` works in: the same folder, with the
-/// files of the steps it reuses. `above` is the worktree of the run that
-/// starts the recovery, when a step does.
+/// files of the steps it reuses. `above` are the worktrees of the runs above
+/// the recovery, when a step starts it.
 pub(crate) fn for_recovery(
     db: &SqliteDb,
     workflow: &Workflow,
     source: &crate::db::StoredRun,
     new_id: &str,
-    above: Option<&RunWorktree>,
+    above: &[RunWorktree],
 ) -> Result<Option<RunWorktree>, String> {
     let Some(worktree) = source.execution.worktree.as_ref() else {
         return Ok(None);
@@ -733,15 +758,19 @@ fn made_again(root: &Path, file: &str) -> bool {
         return false;
     };
     let folder = root.join(parts[..=at].join("/"));
-    let maven = parts[at] == "target" && folder.with_file_name("pom.xml").is_file();
-    maven
-        || MADE_BY_TOOLS.iter().any(|name| folder.join(name).is_file())
-        || !holds_documents(root.join(file))
+    let target = parts[at] == "target";
+    let made = MADE_BY_TOOLS.iter().any(|name| folder.join(name).is_file());
+    if made && !target {
+        return true;
+    }
+    let made = made || (target && folder.with_file_name("pom.xml").is_file());
+    !holds_results(root.join(file), made)
 }
 
-/// Whether a folder, or the file itself, is or holds a document, data or
-/// settings. Yes when that cannot be told.
-fn holds_documents(path: PathBuf) -> bool {
+/// Whether a folder, or the file itself, is or holds a finished package or, when
+/// no tool made the folder (`made`), a document, data or settings. Yes when that
+/// cannot be told.
+fn holds_results(path: PathBuf, made: bool) -> bool {
     let mut open = vec![path];
     let mut seen = 0;
     while let Some(path) = open.pop() {
@@ -754,7 +783,8 @@ fn holds_documents(path: PathBuf) -> bool {
             .map(|name| name.to_string_lossy().to_lowercase())
             .unwrap_or_default();
         if kind.is_dir() {
-            if REBUILDABLE.contains(&name.as_str()) {
+            let work = made && CARGO_WORK.contains(&name.as_str());
+            if work || REBUILDABLE.contains(&name.as_str()) {
                 continue;
             }
             let Ok(entries) = std::fs::read_dir(&path) else {
@@ -767,12 +797,13 @@ fn holds_documents(path: PathBuf) -> bool {
                 open.push(entry.path());
             }
         } else if kind.is_file() {
+            let end = name.rsplit_once('.').map_or("", |(_, end)| end);
             // Bundlers put these next to their output.
-            let copied = name == "robots.txt" || name.contains("license") || name == "notice.txt";
-            let document = name
-                .rsplit_once('.')
-                .is_some_and(|(_, end)| DOCUMENTS.contains(&end));
-            if (document && !copied) || name.starts_with(".env") {
+            let copied = name == "robots.txt"
+                || name == "notice.txt"
+                || (name.contains("license") && matches!(end, "txt" | "md"));
+            let document = DOCUMENTS.contains(&end) && !copied;
+            if PACKAGES.contains(&end) || (!made && (document || name.starts_with(".env"))) {
                 return true;
             }
         }

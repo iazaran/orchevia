@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AGENT_SIGN_IN } from '../lib/agents';
+import { agentSignIn } from '../lib/agents';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import { formatSpan } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
@@ -20,6 +20,7 @@ import { BrowseButton, canBrowse, DirPicker } from './DirPicker';
 import { MarkdownText } from './Markdown';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+import { useSystem } from './useSystem';
 
 const RUN_LABELS: Record<SampleId, string> = {
   'explain-project': 'Explain this project',
@@ -444,6 +445,7 @@ function SampleRun({
   onAgain: (withoutAi: boolean) => void;
 }): React.JSX.Element {
   const { runId, workflow, adapter } = started;
+  const system = useSystem();
   const setOpen = useAppStore((s) => s.setFirstResultOpen);
   const setView = useAppStore((s) => s.setView);
   const [run, setRun] = useState<StoredRun | null>(null);
@@ -587,8 +589,9 @@ function SampleRun({
             </p>
             {adapter !== null && (
               <p className="field-hint">
-                If you are not signed in: {AGENT_SIGN_IN[adapter].replaceAll('`', '')} Or
-                run a sample without AI.
+                If you are not signed in:{' '}
+                {agentSignIn(adapter, system).replaceAll('`', '')} Or run a sample without
+                AI.
               </p>
             )}
           </>

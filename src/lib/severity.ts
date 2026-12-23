@@ -57,7 +57,7 @@ function startsWithLevel(text: string): boolean {
 }
 
 function endsWithLevel(text: string): boolean {
-  return /(?<![\p{L}\p{N}_])P[0-3]$/u.test(text);
+  return /(?:^|[^\p{L}\p{N}_])P[0-3]$/u.test(text);
 }
 
 /** The clause a tag sits in: after the last `.` `;` `:` `!` `?` or spaced dash. */

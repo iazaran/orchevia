@@ -9,7 +9,7 @@ import {
 import { getBackend } from '../lib/backend';
 import type { BrowserMember, WorkspaceAction, WorkspaceView } from '../lib/connected';
 import { errorMessage } from '../lib/errors';
-import { formatTime } from '../lib/time';
+import { formatRelative, formatTime } from '../lib/time';
 import { confirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 import { QrCode } from './QrCode';
@@ -24,6 +24,10 @@ function nameOf(browser: BrowserMember): string {
 }
 function when(at: number): string {
   return formatTime(new Date(at).toISOString());
+}
+
+function ago(at: number): string {
+  return formatRelative(new Date(at).toISOString());
 }
 
 /** Choose what a browser may do, with what each choice means. */
@@ -164,12 +168,15 @@ function Approved({
   return (
     <li className="settings-row access-row">
       <div>
-        <b>
-          {name} · {browser.id.slice(0, 12)}
-        </b>
-        <p className="field-hint">
-          Added {when(browser.created)}
-          {browser.seen ? ` · Last opened ${when(browser.seen)}` : ''}
+        <b>{name}</b>{' '}
+        <code className="browser-id" title="The start of its id, as in the history below">
+          {browser.id.slice(0, 12)}
+        </code>
+        <p className="field-hint browser-times">
+          {browser.seen ? (
+            <span title={when(browser.seen)}>Last opened {ago(browser.seen)}</span>
+          ) : null}
+          <span title={when(browser.created)}>Added {ago(browser.created)}</span>
         </p>
       </div>
       <select
@@ -212,7 +219,9 @@ function Activity({ browsers }: { browsers: BrowserMember[] }): React.JSX.Elemen
     getBackend()
       .listBrowserActivity(browser === '' ? null : browser, 100)
       .then((list) => {
-        if (current) setEntries(list);
+        if (!current) return;
+        setEntries(list);
+        setIssue('');
       })
       .catch((error: unknown) => {
         if (current) setIssue(errorMessage(error));
@@ -224,6 +233,7 @@ function Activity({ browsers }: { browsers: BrowserMember[] }): React.JSX.Elemen
   }, [open, browser, browsers]);
   return (
     <details
+      className="browser-history"
       onToggle={(event) => {
         setOpen(event.currentTarget.open);
       }}
@@ -240,6 +250,9 @@ function Activity({ browsers }: { browsers: BrowserMember[] }): React.JSX.Elemen
           value={browser}
           onChange={(event) => {
             setBrowser(event.target.value);
+            // What is there belongs to the choice before.
+            setEntries(null);
+            setIssue('');
           }}
         >
           <option value="">All browsers</option>
@@ -265,8 +278,9 @@ function Activity({ browsers }: { browsers: BrowserMember[] }): React.JSX.Elemen
                 {entry.detail === '' ? '' : ` · ${entry.detail}`}
                 {!entry.ok && <span className="browser-refused"> · Did not work</span>}
               </span>
-              <span className="field-hint">
-                {when(entry.at)} · {entry.name}
+              <span className="field-hint browser-times">
+                <span>{when(entry.at)}</span>
+                <span>{entry.name}</span>
               </span>
             </li>
           ))}
@@ -321,27 +335,8 @@ export function BrowserList({
           </ul>
         </section>
       )}
-      <div className="settings-row access-row" data-enabled={members.accepting}>
-        <div>
-          <b>New browsers · {members.accepting ? 'May ask' : 'Paused'}</b>
-          <p className="field-hint">
-            {members.accepting
-              ? 'A browser that signs in to your account waits here until you approve it.'
-              : 'No other browser can ask. After you resume, new browsers must sign in again.'}
-          </p>
-        </div>
-        <button
-          className="btn"
-          disabled={busy}
-          onClick={() =>
-            void act({ type: 'acceptBrowsers', grant, enabled: !members.accepting })
-          }
-        >
-          {members.accepting ? 'Pause new browsers' : 'Allow new browsers'}
-        </button>
-      </div>
-      <div className="browser-list">
-        <strong>Approved browsers ({approved.length})</strong>
+      <section className="browser-list" aria-labelledby="browsers-approved">
+        <h4 id="browsers-approved">Approved browsers ({approved.length})</h4>
         {approved.length > 0 ? (
           <ul>
             {approved.map((browser) => (
@@ -377,8 +372,27 @@ export function BrowserList({
             </div>
           </details>
         )}
-        <Activity browsers={members.browsers} />
+      </section>
+      <div className="settings-row access-row" data-enabled={members.accepting}>
+        <div>
+          <b>New browsers · {members.accepting ? 'May ask' : 'Paused'}</b>
+          <p className="field-hint">
+            {members.accepting
+              ? 'A browser that signs in to your account waits here until you approve it.'
+              : 'No other browser can ask. After you resume, new browsers must sign in again.'}
+          </p>
+        </div>
+        <button
+          className="btn"
+          disabled={busy}
+          onClick={() =>
+            void act({ type: 'acceptBrowsers', grant, enabled: !members.accepting })
+          }
+        >
+          {members.accepting ? 'Pause new browsers' : 'Allow new browsers'}
+        </button>
       </div>
+      <Activity browsers={members.browsers} />
     </>
   );
 }

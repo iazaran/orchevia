@@ -207,12 +207,24 @@ impl Bench {
 
 /// Recover a run and execute every step again that did not succeed.
 async fn recover(bench: &Bench, source: &str, id: &str) -> RunStatus {
+    recover_again(bench, source, id, &[]).await
+}
+
+/// A recovery with **Execute again** for the steps in `again`.
+async fn recover_again(bench: &Bench, source: &str, id: &str, again: &[&str]) -> RunStatus {
     let engine = bench.engine();
     let plan = engine.preview_recovery(source).expect("plan");
     let choices = plan
         .nodes
         .iter()
-        .map(|node| (node.node_id.clone(), node.choices[0]))
+        .map(|node| {
+            let choice = if again.contains(&node.node_id.as_str()) {
+                RecoveryChoice::Replay
+            } else {
+                node.choices[0]
+            };
+            (node.node_id.clone(), choice)
+        })
         .collect();
     engine
         .recover_run(source, id, &choices, &plan.fingerprint, id)
@@ -1309,6 +1321,77 @@ async fn a_recovery_continues_a_list_that_a_correction_ran_again() {
 }
 
 #[tokio::test]
+async fn execute_again_never_takes_the_result_of_the_failed_run() {
+    // The step succeeded there, and the person asks for it again.
+    let bench = Bench::new();
+    bench.saved("child", vec![note("work", "{{input.topic}}")]);
+    let steps = vec![
+        note("make", "made"),
+        runs("call", "child", each("a\nb")),
+        script("last", "test -e go", ""),
+    ];
+    let top = bench.saved("parent", steps);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    std::fs::write(bench.dir.path().join("go"), "").expect("go");
+    let again = ["call", "last"];
+    let status = recover_again(&bench, "top", "again", &again).await;
+    assert_eq!(status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["made", "a", "b", "a", "b"]);
+    let progress = bench.progress("again", "call");
+    assert!(progress.results.iter().all(|result| !result.reused));
+
+    // The step failed at its second item. What its first one found counts only
+    // while the work before the step is the same.
+    let bench = Bench::new();
+    let body = "echo \"$1\" >> log; test $1 = a || test -e go";
+    bench.saved("child", vec![script("work", body, "{{input.topic}}")]);
+    let steps = vec![note("make", "made"), runs("call", "child", each("a\nb"))];
+    let top = bench.saved("parent", steps);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    std::fs::write(bench.dir.path().join("go"), "").expect("go");
+    let status = recover_again(&bench, "top", "same", &["call"]).await;
+    assert_eq!(status, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["made", "a", "b", "b"]);
+    let again = ["make", "call"];
+    let status = recover_again(&bench, "top", "changed", &again).await;
+    assert_eq!(status, RunStatus::Succeeded);
+    assert_eq!(bench.log()[4..], ["made", "a", "b"]);
+}
+
+#[tokio::test]
+async fn a_step_on_a_branch_not_taken_starts_no_item_again() {
+    let bench = Bench::new();
+    let body = "echo \"$1\" >> log; test $1 = a || test -e go";
+    bench.saved("child", vec![script("work", body, "{{input.topic}}")]);
+    let check = json!({"id": "check", "type": "condition", "config": {
+        "condition": {"logic": "and", "clauses": [{"left": "node.make.output", "op": "contains", "right": "never"}]}}});
+    let steps = vec![
+        note("make", "made"),
+        check,
+        note("extra", "extra"),
+        runs("call", "child", each("a\nb")),
+    ];
+    // `make` → `check` → (true) `extra` → `call`, and (false) straight to `call`.
+    let mut top = bench.flow("parent", steps);
+    top.edges[2].label = Some("true".into());
+    let mut past = top.edges[2].clone();
+    past.id = "past".into();
+    past.target = "call".into();
+    past.label = Some("false".into());
+    top.edges.push(past);
+    bench.save(&top);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    std::fs::write(bench.dir.path().join("go"), "").expect("go");
+    assert_eq!(
+        recover_again(&bench, "top", "again", &["extra", "call"]).await,
+        RunStatus::Succeeded
+    );
+    assert_eq!(bench.row("again", "extra").status, "skipped");
+    // `a` had worked, and nothing before it is new.
+    assert_eq!(bench.log(), ["made", "a", "b", "b"]);
+}
+
+#[tokio::test]
 async fn a_repeated_step_runs_its_list_again_and_a_failure_follows_its_route() {
     let bench = Bench::new();
     bench.saved("child", vec![note("work", "{{input.topic}}")]);
@@ -1853,6 +1936,73 @@ async fn a_run_without_a_worktree_shares_the_one_above() {
     assert_eq!(children[1].execution.worktree, None);
     let error = worktree::remove_for_run(&repo.bench.db, &children[0].id, true);
     assert!(error.is_err());
+}
+
+#[tokio::test]
+async fn a_run_never_leaves_one_of_two_worktrees_above_for_the_checkout() {
+    let repo = Repo::new();
+    let other = repo.project.with_file_name("other");
+    let made =
+        "git init -q -b main && git config user.email t@example.com && git config user.name T \
+                && echo one > b.txt && git add . && git commit -qm init";
+    std::fs::create_dir(&other).expect("other");
+    git(&other, made);
+    let other = other.to_string_lossy().into_owned();
+    let both = |steps: Vec<Value>| {
+        let mut deep = repo.saved("deep", false, steps);
+        for node in deep.nodes.iter_mut().filter(|node| node.id == "there") {
+            node.config.working_dir = Some(other.clone());
+        }
+        repo.bench.save(&deep);
+    };
+    let mut child = repo.saved("child", true, vec![runs("call", "deep", json!({}))]);
+    child.defaults.as_mut().expect("defaults").repo_dir = Some(other.clone());
+    repo.bench.save(&child);
+    let top = repo.saved("parent", true, vec![runs("call", "child", json!({}))]);
+
+    both(vec![
+        place("here", "echo x > new.txt"),
+        place("there", "echo x > new.txt"),
+    ]);
+    assert_eq!(repo.bench.run(&top, "").await.status, RunStatus::Failed);
+    let child = repo.bench.children("top").remove(0);
+    let error = repo.bench.row(&child.id, "call").error.unwrap_or_default();
+    assert!(error.contains("Make a workflow for each folder"), "{error}");
+    repo.assert_project_untouched();
+    assert!(!Path::new(&other).join("new.txt").exists());
+}
+
+#[tokio::test]
+async fn a_worktree_reaches_through_a_run_that_has_none() {
+    let repo = Repo::new();
+    repo.saved("deep", false, vec![place("work", "echo deep >> all.txt")]);
+    // Its only step runs another workflow, so it works in no folder itself.
+    let mut child = repo.saved("child", false, vec![runs("call", "deep", json!({}))]);
+    child.defaults = None;
+    repo.bench.save(&child);
+    let steps = vec![
+        runs("call", "child", each("a")),
+        place(
+            "last",
+            "cat all.txt; git checkout -qb done; git add .; git commit -qm all",
+        ),
+    ];
+    let top = repo.saved("parent", true, steps);
+    let run = repo.bench.run(&top, "top").await;
+    let last = repo.bench.row("top", "last");
+    assert_eq!(run.status, RunStatus::Succeeded, "{last:?}");
+    assert_eq!(last.stdout.trim(), "deep");
+    repo.assert_project_untouched();
+    let folder = PathBuf::from(repo.worktree("top").path);
+    for (_, dir) in repo.places() {
+        assert_eq!(dir, folder);
+    }
+    let child = repo.bench.children("top").remove(0);
+    assert_eq!(child.execution.worktree, None);
+    let deep = repo.bench.children(&child.id).remove(0);
+    let shared = repo.worktree(&deep.id);
+    assert!(shared.shared && shared.removed.is_some(), "{shared:?}");
+    assert!(!folder.exists());
 }
 
 /// Fails while the repository's owner has no `go` file next to it.

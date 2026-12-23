@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
   SHARE_DAYS,
@@ -241,7 +241,9 @@ export function ShareReportDialog({
 /** Every active link of this computer, for Settings. Hidden without any. */
 export function SharedReports(): React.JSX.Element | null {
   const { shared, problem, remove } = useSharedReports();
-  if (shared === null || shared.links.length === 0) return null;
+  // An older computer does not know report links, so a browser stays quiet.
+  const unread = shared === null && problem !== null && pairedBrowser() === null;
+  if (!unread && (shared === null || shared.links.length === 0)) return null;
   return (
     <section className="settings-card" aria-labelledby="settings-shared-title">
       <h2 id="settings-shared-title" className="section-title">
@@ -251,7 +253,7 @@ export function SharedReports(): React.JSX.Element | null {
         Anyone with one of these links can read that report until the link ends or you
         delete it.
       </p>
-      {shared.issue !== null && (
+      {shared !== null && shared.issue !== null && (
         <Notice inline variant="warn">
           {shared.issue}
         </Notice>
@@ -261,12 +263,14 @@ export function SharedReports(): React.JSX.Element | null {
           {problem}
         </Notice>
       )}
-      <LinkList
-        named
-        links={shared.links}
-        disabled={shared.issue !== null}
-        onDelete={remove}
-      />
+      {shared !== null && (
+        <LinkList
+          named
+          links={shared.links}
+          disabled={shared.issue !== null}
+          onDelete={remove}
+        />
+      )}
     </section>
   );
 }

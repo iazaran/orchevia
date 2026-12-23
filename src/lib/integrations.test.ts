@@ -145,8 +145,13 @@ describe('MCP presets', () => {
     if (slack === undefined) throw new Error('fixture');
     expect(mcpEnvSnippet(slack)).toContain('# Set one of these:');
     expect(mcpEnvSnippet(slack)).toContain('export SLACK_MCP_XOXB_TOKEN="…"');
-    expect(mcpEnvSnippet(slack, true)).toContain('\nsetx SLACK_MCP_XOXB_TOKEN "…"');
-    expect(mcpEnvSnippet(slack, true)).not.toMatch(/export|profile/);
+    const windows = mcpEnvSnippet(slack, 'windows');
+    expect(windows).toContain('\nsetx SLACK_MCP_XOXB_TOKEN "…"');
+    expect(windows).not.toMatch(/export|profile/);
+    // An app from the Dock never reads a shell profile.
+    const mac = mcpEnvSnippet(slack, 'macos');
+    expect(mac).toContain('\nlaunchctl setenv SLACK_MCP_XOXB_TOKEN "…"');
+    expect(mac).not.toMatch(/export|profile|zshenv/);
     const fetch = MCP_PRESETS.find((p) => p.id === 'fetch');
     if (fetch === undefined) throw new Error('fixture');
     expect(mcpEnvSnippet(fetch)).toBe('');

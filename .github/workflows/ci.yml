@@ -126,7 +126,7 @@ jobs:
   # Package Apple Silicon like the release and run its checks, so a change that
   # breaks the signed bundle fails here instead of on the tag.
   macos:
-    name: Desktop macOS (process cleanup · package · signature · launch)
+    name: Desktop macOS (process cleanup · package · signature · launch · use)
     needs: [changes]
     if: needs.changes.outputs.macos == 'true'
     runs-on: macos-15
@@ -154,7 +154,52 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build and package macOS
         run: bash scripts/package-macos.sh aarch64-apple-darwin app,dmg
-      - run: bash scripts/verify-macos-app.sh target/aarch64-apple-darwin/release/bundle --launch
+      - run: bash scripts/verify-macos-app.sh target/aarch64-apple-darwin/release/bundle --use "$RUNNER_TEMP/orchevia-walk"
+      - name: Keep a picture of every page
+        if: '!cancelled()'
+        uses: actions/upload-artifact@v7
+        with:
+          name: orchevia-macos-15-screens
+          path: ${{ runner.temp }}/orchevia-walk
+          if-no-files-found: ignore
+          retention-days: 5
+      # An archive keeps the links and permissions that the signature covers.
+      - name: Pack the app for the newest macOS
+        run: tar -czf bundle.tar.gz -C target/aarch64-apple-darwin/release bundle
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-macos-bundle
+          path: bundle.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  # The same app on the newest macOS. It reports on its own, so a problem of a new
+  # system does not hold up a change that did not cause it.
+  macos-newest:
+    name: Desktop macOS 26 (signature · launch · use)
+    needs: [macos]
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: ci-macos-bundle
+      - run: tar -xzf bundle.tar.gz
+      - run: bash scripts/verify-macos-app.sh bundle --use "$RUNNER_TEMP/orchevia-walk"
+      - name: Keep a picture of every page
+        if: '!cancelled()'
+        uses: actions/upload-artifact@v7
+        with:
+          name: orchevia-macos-26-screens
+          path: ${{ runner.temp }}/orchevia-walk
+          if-no-files-found: ignore
+          retention-days: 5
 
   result:
     name: CI result

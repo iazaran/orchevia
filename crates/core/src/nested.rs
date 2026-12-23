@@ -28,7 +28,9 @@ use serde::{Deserialize, Serialize};
 use crate::db::{DbResult, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
 use crate::engine::{Engine, EngineError, WORKSPACE_BUSY};
 use crate::ownership::Process;
-use crate::run_controls::{self, FixtureResult, ResolvedLimits, RunExecution, RunOptions};
+use crate::run_controls::{
+    self, FixtureResult, RecoveryChoice, ResolvedLimits, RunExecution, RunOptions,
+};
 use crate::workflow::{
     validate_workflow, ConditionOp, ItemFailure, Node, NodeKind, ValidationIssue,
     ValidationSeverity, Workflow,
@@ -1496,6 +1498,14 @@ async fn start_item(
     };
     let run_id = format!("{prefix}-step-{}-{index}", open.row.id);
     let run_id = format!("{run_id}-{}", chrono::Utc::now().timestamp_millis());
+    let origin = Origin {
+        parent_run_id: step.run_id.to_string(),
+        node_id: step.node.id.clone(),
+        result_id: open.row.id,
+        index: index as u32,
+        total: progress.total() as u32,
+        item: item.map(|item| shortened(item, MAX_LABEL_CHARS)),
+    };
     let mut stopped = None;
     let earlier = match earlier_run(db, step, open, index, &target, &inputs)? {
         Some(Earlier::Run(run)) => Some(run),
@@ -1521,8 +1531,8 @@ async fn start_item(
             // It goes on where it stopped, in its folder. When that folder is
             // gone, or no step began, the item starts from its first step.
             RunStatus::Failed if !db.list_node_results(&earlier.id)?.is_empty() => {
-                let above = parent.execution.worktree.as_ref();
-                let folder = crate::worktree::for_recovery(db, &target, &earlier, &run_id, above);
+                let above = engine.worktrees_above(Some(&origin))?;
+                let folder = crate::worktree::for_recovery(db, &target, &earlier, &run_id, &above);
                 stopped = folder.is_ok().then_some(earlier.id);
             }
             _ => {}
@@ -1533,14 +1543,6 @@ async fn start_item(
             "This run already started {MAX_RUNS} runs of other workflows, the most it can."
         )));
     }
-    let origin = Origin {
-        parent_run_id: step.run_id.to_string(),
-        node_id: step.node.id.clone(),
-        result_id: open.row.id,
-        index: index as u32,
-        total: progress.total() as u32,
-        item: item.map(|item| shortened(item, MAX_LABEL_CHARS)),
-    };
     let options = RunOptions {
         dry_run,
         fixtures: if dry_run {
@@ -1616,6 +1618,34 @@ enum Earlier {
     Deleted,
 }
 
+/// Whether a step before this one ran again in a recovery, or a feedback
+/// correction changed its work. The values may be the same while the files are
+/// not, so an old "PASS" says nothing about them. A step on a branch that this
+/// run did not take changed nothing.
+fn works_on_new_results(
+    db: &SqliteDb,
+    step: &Step<'_>,
+    now: &[StoredNodeResult],
+) -> Result<bool, EngineError> {
+    if run_controls::corrected_steps(now).contains(&step.node.id) {
+        return Ok(true);
+    }
+    let choices = &step.execution.recovery_choices;
+    let again: HashSet<String> = now
+        .iter()
+        .filter(|row| row.status != "skipped" && row.node_id != step.node.id)
+        .filter(|row| choices.get(&row.node_id) == Some(&RecoveryChoice::Replay))
+        .map(|row| row.node_id.clone())
+        .collect();
+    if again.is_empty() {
+        return Ok(false);
+    }
+    let Some(workflow) = db.get_run_snapshot(step.run_id)? else {
+        return Ok(true);
+    };
+    Ok(run_controls::downstream_closure(&workflow, &again).contains(&step.node.id))
+}
+
 /// In a run that recovers a failed one: the run this item had there, when the
 /// item and every value it got are still the same.
 fn earlier_run(
@@ -1635,16 +1665,24 @@ fn earlier_run(
         let of_step = rows.iter().filter(|row| row.node_id == step.node.id);
         of_step.cloned().collect()
     };
+    let now = db.list_node_results(step.run_id)?;
+    if works_on_new_results(db, step, &now)? {
+        return Ok(None);
+    }
     // What a feedback correction replaced there does not count as a visit.
     let mut before = visits(&run_controls::current_results(
         &db.list_node_results(source)?,
     ));
-    let now = visits(&db.list_node_results(step.run_id)?);
+    let now = visits(&now);
     let visit = now.iter().filter(|row| row.id < open.row.id).count();
     if before.len() != visit + 1 {
         return Ok(None);
     }
-    let Some(earlier) = before.pop().as_ref().and_then(progress_of) else {
+    // The step had succeeded, so the person chose to do all of it again.
+    let Some(row) = before.pop().filter(|row| row.status != "succeeded") else {
+        return Ok(None);
+    };
+    let Some(earlier) = progress_of(&row) else {
         return Ok(None);
     };
     let item = |progress: &Progress| {

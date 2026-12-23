@@ -58,7 +58,17 @@ pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String,
     }
     let spec = CommandSpec {
         executable: "git".to_string(),
-        args: args.iter().map(|s| (*s).to_string()).collect(),
+        // The folder of a run's worktree is long, and Git for Windows stops at
+        // 260 characters unless told otherwise.
+        args: (if cfg!(windows) {
+            &["-c", "core.longpaths=true"][..]
+        } else {
+            &[]
+        })
+        .iter()
+        .chain(args)
+        .map(|s| (*s).to_string())
+        .collect(),
         working_dir: Some(dir.to_string()),
         stdin: None,
     };

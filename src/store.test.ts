@@ -183,6 +183,16 @@ it('prevents edits and saves of snapshot definitions and ignores stale refreshes
         resolve = r;
       }),
   );
+  // The answer to an earlier look comes after the one to a later look.
+  const row = { nodeId: 'start' } as never;
+  const early = useAppStore.getState().refreshRunOverlay();
+  const answerEarly = resolve as (value: unknown[]) => void;
+  const late = useAppStore.getState().refreshRunOverlay();
+  (resolve as (value: unknown[]) => void)([row]);
+  await late;
+  answerEarly([]);
+  await early;
+  expect(useAppStore.getState().overlayResults).toEqual([row]);
   const refresh = useAppStore.getState().refreshRunOverlay();
   useAppStore.getState().selectWorkflow(wf.id);
   resolve([]);
@@ -1158,4 +1168,17 @@ it('names the workflows whose edits could not be saved', async () => {
     .getState()
     .updateActiveWorkflow({ ...stored.definition, name: 'Not saved' });
   expect(await saveOpenEdits()).toEqual(['Not saved']);
+});
+
+it('keeps the notification and background choices when reading them fails', async () => {
+  const backend = __setMockBackendForTests();
+  const prefs = await backend.getNotificationPrefs();
+  await backend.setNotificationPrefs({ ...prefs, onFailure: false });
+  await backend.setSetting('background.mode', '1');
+  await useAppStore.getState().refreshAutomations();
+  vi.spyOn(backend, 'getNotificationPrefs').mockRejectedValue(new Error('busy'));
+  vi.spyOn(backend, 'getSetting').mockRejectedValue(new Error('busy'));
+  await useAppStore.getState().refreshAutomations();
+  expect(useAppStore.getState().notificationPrefs?.onFailure).toBe(false);
+  expect(useAppStore.getState().backgroundMode).toBe(true);
 });
