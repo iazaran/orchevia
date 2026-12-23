@@ -160,6 +160,9 @@ earlier runs. The steps are in `scenario.mjs`, in the words on the screen. Every
 keeps a picture. The walk fails when a text or a button is missing, a view crashes, the
 page reports an error, two buttons touch, or the app does not quit.
 
+The computers of GitHub have a screen of 1024 × 768, so Orchevia shows its layout for a small
+window there. A text that the walk looks for has to be on the page in both layouts.
+
 | System  | How the walk reads and presses                                                                                                                                                                                             |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | macOS   | `mac.swift`, a small program that uses the Accessibility interface of macOS, as VoiceOver does. `scripts/verify-macos-app.sh <bundle> --use [folder]` copies the app from the DMG, compiles the helper and starts the walk |

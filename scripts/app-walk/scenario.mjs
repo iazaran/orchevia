@@ -4,7 +4,8 @@ import { until } from './page.mjs';
 
 export const PAGES = [
   ['Home', 'What do you want done?'],
-  ['Workflows', 'Check This Computer'],
+  // On its canvas: a small window has the list of workflows behind a menu.
+  ['Workflows', 'Inspect Environment'],
   ['Templates', 'Pick a starting point'],
   ['Runs', 'History of explicit workflow executions.'],
   ['Automations', 'Schedules, watchers, and notifications'],
