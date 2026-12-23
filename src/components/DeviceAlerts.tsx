@@ -13,11 +13,16 @@ function useDeviceAlerts(alerts: DeviceAlerts): {
   state: DeviceAlertState | null;
   busy: boolean;
   message: { text: string; failed: boolean } | null;
+  /** Why the state could not be read. */
+  issue: string | null;
+  retry: () => void;
   act: (action: 'turnOn' | 'turnOff' | 'test') => void;
 } {
   const [state, setState] = useState<DeviceAlertState | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
+  const [issue, setIssue] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const online = useAppStore((s) => s.pairedConnection?.online !== false);
   // Only when the page opens and when the computer is back. Each question is a
   // message through the service, so it must not follow the regular refresh.
@@ -27,13 +32,21 @@ function useDeviceAlerts(alerts: DeviceAlerts): {
     void alerts
       .read()
       .then((next) => {
-        if (alive) setState(next);
+        if (!alive) return;
+        setState(next);
+        setIssue(null);
       })
-      .catch(() => undefined);
+      .catch((err: unknown) => {
+        if (alive) setIssue(errorMessage(err));
+      });
     return () => {
       alive = false;
     };
-  }, [alerts, online]);
+  }, [alerts, online, attempt]);
+  const retry = (): void => {
+    setIssue(null);
+    setAttempt((count) => count + 1);
+  };
   const act = (action: 'turnOn' | 'turnOff' | 'test'): void => {
     setBusy(true);
     setMessage(null);
@@ -41,6 +54,8 @@ function useDeviceAlerts(alerts: DeviceAlerts): {
     const done =
       action === 'test'
         ? alerts.test().then(() => {
+            // This one arrived, so what stopped an earlier one is over.
+            setState((now) => (now === null ? now : { ...now, lastError: null }));
             setMessage({
               text: 'Sent. Open the notification on this device to try an approval.',
               failed: false,
@@ -55,16 +70,26 @@ function useDeviceAlerts(alerts: DeviceAlerts): {
         setBusy(false);
       });
   };
-  return { state, busy, message, act };
+  return { state, busy, message, issue, retry, act };
 }
 
 function Controls({
   state,
   busy,
   message,
+  issue,
+  retry,
   act,
 }: ReturnType<typeof useDeviceAlerts>): React.JSX.Element | null {
-  if (state === null) return null;
+  if (state === null)
+    return issue === null ? null : (
+      <Notice inline variant="warn">
+        Could not read the alerts of this device. {issue}{' '}
+        <button type="button" className="btn btn-inline" onClick={retry}>
+          Try again
+        </button>
+      </Notice>
+    );
   return (
     <>
       {state.blocked !== undefined && <p>{state.blocked}</p>}

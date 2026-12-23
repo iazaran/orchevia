@@ -11,7 +11,7 @@ import {
   agentInstall,
   presetInstall,
   AGENT_SETUP_GUIDE,
-  AGENT_SIGN_IN,
+  agentSignIn,
   installIsCommand,
   profilePreset,
   hasFullAccess,
@@ -36,7 +36,7 @@ import { StepAppPicker } from './StepAppPicker';
 import { StepWorkflowPicker } from './StepWorkflowPicker';
 import { OpenFromProject, SaveToProject } from './ProjectFiles';
 import type { Imported } from './importWorkflow';
-import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
 import { runFoldersLeaving } from '../lib/leaving-folders';
@@ -334,15 +334,29 @@ export function WorkflowsView(): React.JSX.Element {
   const [showSamples, setShowSamples] = useState(false);
   const [runMessage, setRunMessage, runMessageVariant, runMessageEvent] =
     useNoticeMessage('warn');
+  const overlayEnded =
+    overlayRun !== undefined &&
+    ['succeeded', 'failed', 'cancelled'].includes(overlayRun.status);
   useEffect(() => {
     if (overlayRunId === null) return;
-    const timer = setInterval(() => {
+    const refresh = (): void => {
       void refreshRunOverlay().catch((err: unknown) =>
         setRunMessage(errorMessage(err), 'error'),
       );
+    };
+    // The last results of a run that ended can be newer than the last look.
+    if (overlayEnded) {
+      refresh();
+      return;
+    }
+    let refreshed = 0;
+    const timer = setInterval(() => {
+      if (!mayRefresh(refreshed)) return;
+      refreshed = Date.now();
+      refresh();
     }, 1500);
     return () => clearInterval(timer);
-  }, [overlayRunId, refreshRunOverlay, setRunMessage]);
+  }, [overlayRunId, overlayEnded, refreshRunOverlay, setRunMessage]);
   const [starting, setStarting] = useState(false);
   const [startMode, setStartMode] = useState<'dry' | 'live' | null>(() =>
     useAppStore.getState().pendingIntent?.kind === 'run' && active !== null
@@ -424,7 +438,7 @@ export function WorkflowsView(): React.JSX.Element {
       : drafterPreset && presetInstall(drafterPreset, system);
   const signIn =
     drafterAdapter !== undefined && drafterAdapter !== 'custom'
-      ? AGENT_SIGN_IN[drafterAdapter]
+      ? agentSignIn(drafterAdapter, system)
       : drafterPreset?.setup;
   const [generating, setGenerating] = useState(false);
   const [acceptingPreview, setAcceptingPreview] = useState(false);

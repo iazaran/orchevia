@@ -6,6 +6,7 @@ import { levelAllows, type AccessLevel } from './lib/access';
 import {
   __setMockBackendForTests,
   getBackend,
+  mayRefresh,
   usePairedComputer as pairWith,
   type PairedBrowser,
 } from './lib/backend';
@@ -167,6 +168,12 @@ describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level
           await screen.findByLabelText('Label', {}, { timeout: 10_000 }),
         ).toBeDisabled();
       }
+      if (view === 'automations')
+        expect(screen.getByRole('button', { name: 'Account & sync' })).toBeEnabled();
+      if (view === 'settings') {
+        expect(await screen.findByRole('button', { name: 'Check now' })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: /diagnostics bundle/ })).toBeNull();
+      }
       if (view === 'runs') {
         await act(() =>
           useAppStore.getState().selectRun(useAppStore.getState().runs[0]?.id ?? ''),
@@ -289,4 +296,15 @@ it('offers a copy of a file, and more only with full control', async () => {
     expect(changes !== null, level).toBe(level !== 'view');
     cleanup();
   }
+});
+
+it('looks less often when little is left, and never on a hidden page', () => {
+  const now = Date.now();
+  expect(mayRefresh(now)).toBe(true);
+  pairWith({ ...browser, refreshDelayMs: () => 60_000 });
+  expect(mayRefresh(now)).toBe(false);
+  expect(mayRefresh(now - 60_001)).toBe(true);
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  expect(mayRefresh(0)).toBe(false);
+  hidden.mockRestore();
 });

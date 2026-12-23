@@ -740,7 +740,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         backend.listSchedules().catch(() => null),
         backend.listWatchers().catch(() => null),
         backend.getNotificationPrefs().catch(() => null),
-        backend.getSetting('background.mode').catch(() => null),
+        backend.getSetting('background.mode').catch(() => undefined),
       ]);
       if (request !== automationsSequence || connection !== get().pairedConnection)
         return;
@@ -750,8 +750,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
         automationsCurrent:
           connection === null ||
           (connection.online && schedules !== null && watchers !== null),
-        notificationPrefs: prefs,
-        backgroundMode: background === '1',
+        // A failed read says nothing about them.
+        notificationPrefs: prefs ?? get().notificationPrefs,
+        backgroundMode:
+          background === undefined ? get().backgroundMode : background === '1',
       });
     } catch {
       // Mock backend: stay empty.

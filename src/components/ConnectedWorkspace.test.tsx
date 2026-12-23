@@ -298,6 +298,8 @@ it('shares only the explicitly previewed version and saves a separate copy', asy
     'Progress off',
   );
   expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
+  // The sync that follows must not take the answer away.
+  expect(screen.getByText('Permissions saved on this computer.')).toBeInTheDocument();
   await click('View draft');
   expect(await screen.findByRole('dialog', { name: 'Online draft' })).toBeInTheDocument();
   expect(screen.queryByText('Last shared from this computer')).toBeNull();
@@ -634,7 +636,8 @@ it('separates new browser admission from current access and report sharing', asy
   render(<ConnectedWorkspace />);
   expect(await screen.findByRole('heading', { name: 'Browser access' })).toBeVisible();
   expect(screen.getByText('Approved browsers (1)')).toBeVisible();
-  expect(screen.getByText(/Phone or tablet · phone1234567/)).toBeVisible();
+  expect(screen.getByText('Phone or tablet')).toBeVisible();
+  expect(screen.getByText('phone1234567')).toBeVisible();
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Pause new browsers' }));
   expect(action).toHaveBeenCalledWith({

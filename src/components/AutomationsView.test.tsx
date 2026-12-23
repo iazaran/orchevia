@@ -495,6 +495,47 @@ it('runs a weekly schedule on any set of days, one at least', async () => {
   );
 });
 
+it('keeps the fields of a weekly schedule while a time is typed', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const schedule = await backend.saveSchedule({
+    ...readOnlySchedule(false),
+    kind: { kind: 'cron', expr: '0 9 * * 1,3' },
+  });
+  useAppStore.setState({
+    schedules: [schedule],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+  });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  // 9 to 21: the last digit is taken away only after the new ones are typed.
+  const hour = screen.getByRole('spinbutton', { name: 'Hour' });
+  await user.type(hour, '21', { initialSelectionStart: 0, initialSelectionEnd: 0 });
+  expect(hour).toHaveValue(219);
+  expect(screen.getByRole('button', { name: 'Monday' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // Not saved: the computer could never start it.
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  expect(await screen.findByText(/Value out of range 0-23/)).toBeInTheDocument();
+  await user.type(hour, '{Backspace}', {
+    initialSelectionStart: 3,
+    initialSelectionEnd: 3,
+  });
+  expect(hour).toHaveValue(21);
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect((await backend.listSchedules())[0]?.kind).toEqual({
+    kind: 'cron',
+    expr: '0 21 * * 1,3',
+  });
+});
+
 it('edits declared inputs, clears them on a workflow change and saves only overrides', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();

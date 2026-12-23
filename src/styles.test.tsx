@@ -344,3 +344,21 @@ it('gives fingers room on a phone or tablet', () => {
   for (const control of ['.btn', '.filter-chip', '.switch', '.modal-dismiss'])
     expect(first, control).toContain(control);
 });
+
+it('keeps space between buttons that stand next to each other', () => {
+  document.body.innerHTML = `
+    <section class="device-alerts"><div class="row" id="alerts"></div></section>
+    <section class="tool-card"><div class="row" id="unsaved"></div></section>
+    <div class="device-manager"><div class="row" id="devices"></div></div>
+    <button class="btn output-toggle"></button><button class="btn output-toggle" id="follow"></button>`;
+  for (const id of ['alerts', 'unsaved', 'devices']) {
+    const style = getComputedStyle(document.getElementById(id)!);
+    expect([id, style.display, style.flexWrap, style.gap]).toEqual([
+      id,
+      'flex',
+      'wrap',
+      '8px',
+    ]);
+  }
+  expect(getComputedStyle(document.getElementById('follow')!).marginLeft).toBe('8px');
+});

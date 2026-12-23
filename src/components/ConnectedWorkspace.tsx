@@ -833,7 +833,8 @@ function LocalWorkspace(): React.JSX.Element {
   const [check, setCheck] = useState(false);
   const serial = useRef(0);
   const acting = useRef(0);
-  const run = useCallback(async (action: WorkspaceAction) => {
+  /** `after`: it completes the action before it, whose note stays. */
+  const run = useCallback(async (action: WorkspaceAction, after = false) => {
     const asked = action.type !== 'status';
     // A routine look must not discard the answer to what the person asked for.
     if (!asked && acting.current > 0) return;
@@ -842,7 +843,7 @@ function LocalWorkspace(): React.JSX.Element {
       acting.current++;
       setBusy(true);
       setIssue('');
-      setNote('');
+      if (!after) setNote('');
     }
     try {
       const result = await getBackend().workspaceAction(action);
@@ -1029,7 +1030,7 @@ function LocalWorkspace(): React.JSX.Element {
       latest: selection.latest,
       restore: historical,
     });
-    if (accepted?.connected) await run({ type: 'sync' });
+    if (accepted?.connected) await run({ type: 'sync' }, true);
   };
   const previewShare = async (): Promise<void> => {
     setIssue('');
@@ -1075,7 +1076,7 @@ function LocalWorkspace(): React.JSX.Element {
         keepBoth: !!prior?.conflict,
       },
     });
-    if (accepted?.connected) await run({ type: 'sync' });
+    if (accepted?.connected) await run({ type: 'sync' }, true);
   };
   const options = choices ?? everything;
   const everyCategory = linked
@@ -1126,7 +1127,7 @@ function LocalWorkspace(): React.JSX.Element {
     const updated = await run(action);
     // Granting access needs its key. Other changes do not ask for one again.
     const unlock = 'enabled' in action && action.enabled;
-    if (updated?.connected) await run({ type: 'sync', unlock });
+    if (updated?.connected) await run({ type: 'sync', unlock }, true);
   };
   /** Give the browser that was just paired what the person chose for it. */
   const openTo = async (chosen: AccessLevel, first?: WorkspaceView): Promise<void> => {
@@ -1179,7 +1180,7 @@ function LocalWorkspace(): React.JSX.Element {
         : { type: 'configure', automatic: next, expectedDevice: data?.deviceId ?? '' },
     );
     if (accepted?.connected) {
-      const synced = await run({ type: 'sync' });
+      const synced = await run({ type: 'sync' }, true);
       if (chosen !== null && chosen !== 'progress') await openTo(chosen, synced);
       if (accepted.workspace.deviceId && view?.claim)
         useAppStore.getState().setPendingSettingsSection('settings-connected');
@@ -1464,11 +1465,10 @@ function LocalWorkspace(): React.JSX.Element {
                 <bdi>{data.account}</bdi>
                 {lastSync !== null ? (
                   <span title={new Date(lastSync).toISOString()}>
-                    {' '}
-                    · Last sync {formatTime(new Date(lastSync).toISOString())}
+                    Last sync {formatTime(new Date(lastSync).toISOString())}
                   </span>
                 ) : (
-                  ' · No sync yet'
+                  <span>No sync yet</span>
                 )}
               </p>
               <p className="field-hint" role="status" aria-label="Run progress">
@@ -1535,7 +1535,11 @@ function LocalWorkspace(): React.JSX.Element {
               </button>
             </div>
           )}
-          <div className="workspace-panels">
+          <div
+            className={
+              'workspace-panels' + (grant && view.members ? ' panels-stacked' : '')
+            }
+          >
             {data.browserId && (
               <div className="workspace-access access-settings">
                 <h3>
@@ -1811,7 +1815,8 @@ function LocalWorkspace(): React.JSX.Element {
                                       type: 'arm',
                                       grants: selectedGrants,
                                     });
-                                    if (granted?.connected) await run({ type: 'sync' });
+                                    if (granted?.connected)
+                                      await run({ type: 'sync' }, true);
                                   }
                                 })()
                               }
@@ -1927,7 +1932,8 @@ function LocalWorkspace(): React.JSX.Element {
                         ? 'Open Runs → Report on the paired browser. Stopping removes reports at the next sync.'
                         : 'Share final output from successful runs, including recent ones. It can contain private text.'}
                     </small>
-                    {data.browserId && (
+                    {/* The list above names every browser once they all have access. */}
+                    {data.browserId && !grant && (
                       <small>
                         Paired browser ID · <code>{data.browserId}</code>
                       </small>
@@ -2091,7 +2097,7 @@ function LocalWorkspace(): React.JSX.Element {
                 disabled={busy}
                 onClick={() =>
                   void run({ type: 'follow', workflowId }).then((v) => {
-                    if (v?.connected) void run({ type: 'sync' });
+                    if (v?.connected) void run({ type: 'sync' }, true);
                   })
                 }
               >
@@ -2130,7 +2136,7 @@ function LocalWorkspace(): React.JSX.Element {
                       onClick={() =>
                         void run({ type: 'follow', workflowId: l.localId }).then(
                           (result) =>
-                            result?.connected ? run({ type: 'sync' }) : undefined,
+                            result?.connected ? run({ type: 'sync' }, true) : undefined,
                         )
                       }
                     >

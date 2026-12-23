@@ -777,6 +777,13 @@ let paired: PairedBrowser | null = null;
 export function pairedBrowser(): PairedBrowser | null {
   return paired;
 }
+/** Whether a view that looks again and again may do so now; `last` is when it did
+ * before. In a paired browser every look goes through the service: none while the
+ * page is hidden, and fewer when little of the day's allowance is left. */
+export function mayRefresh(last: number): boolean {
+  if (paired === null) return true;
+  return !document.hidden && Date.now() - last >= (paired.refreshDelayMs?.() ?? 0);
+}
 /** What this window may do. The desktop app itself may do everything. */
 export function accessLevel(): AccessLevel {
   return paired?.level ?? 'full';

@@ -361,22 +361,25 @@ export function GeneralSettings({
             <h2 id="settings-diagnostics-title" className="section-title">
               Diagnostics
             </h2>
-            <button
-              className="btn"
-              onClick={() => {
-                void getBackend()
-                  .diagnosticsBundle()
-                  .then((json) => {
-                    setDiagnostics(json);
-                    setMessage(null);
-                  })
-                  .catch((err: unknown) => {
-                    setMessage(errorMessage(err), 'error');
-                  });
-              }}
-            >
-              Export diagnostics bundle
-            </button>
+            {/* It reads the whole computer, so only full access gets it. */}
+            {mayEdit() && (
+              <button
+                className="btn"
+                onClick={() => {
+                  void getBackend()
+                    .diagnosticsBundle()
+                    .then((json) => {
+                      setDiagnostics(json);
+                      setMessage(null);
+                    })
+                    .catch((err: unknown) => {
+                      setMessage(errorMessage(err), 'error');
+                    });
+                }}
+              >
+                Export diagnostics bundle
+              </button>
+            )}
           </div>
           <p className="field-hint">
             Local-only support bundle: versions, counts, tool availability, recent error

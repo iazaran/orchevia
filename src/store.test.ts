@@ -1159,3 +1159,16 @@ it('names the workflows whose edits could not be saved', async () => {
     .updateActiveWorkflow({ ...stored.definition, name: 'Not saved' });
   expect(await saveOpenEdits()).toEqual(['Not saved']);
 });
+
+it('keeps the notification and background choices when reading them fails', async () => {
+  const backend = __setMockBackendForTests();
+  const prefs = await backend.getNotificationPrefs();
+  await backend.setNotificationPrefs({ ...prefs, onFailure: false });
+  await backend.setSetting('background.mode', '1');
+  await useAppStore.getState().refreshAutomations();
+  vi.spyOn(backend, 'getNotificationPrefs').mockRejectedValue(new Error('busy'));
+  vi.spyOn(backend, 'getSetting').mockRejectedValue(new Error('busy'));
+  await useAppStore.getState().refreshAutomations();
+  expect(useAppStore.getState().notificationPrefs?.onFailure).toBe(false);
+  expect(useAppStore.getState().backgroundMode).toBe(true);
+});
