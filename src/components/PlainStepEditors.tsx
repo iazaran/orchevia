@@ -21,6 +21,7 @@ import {
 import { errorMessage } from '../lib/errors';
 import { fixedHost } from '../lib/keys';
 import { siteOf } from '../lib/plain-steps';
+import { newRequest, signInOf } from '../lib/services';
 import { onTry, rememberTry, sampleValues, stepValues } from '../lib/step-values';
 import {
   webRequestProblems,
@@ -34,9 +35,12 @@ import {
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
+import { InsertValue } from './InsertValue';
 import { KeyPicker } from './KeyPicker';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
+import { ServiceForm } from './ServiceForm';
+import { ServicePicker } from './ServicePicker';
 
 interface EditorProps {
   workflow: Workflow;
@@ -47,39 +51,6 @@ interface EditorProps {
 const SHOWN = 4000;
 const shortened = (text: string): string =>
   text.length > SHOWN ? `${text.slice(0, SHOWN)}\n…` : text;
-
-/** Adds the result of an earlier step to a text. */
-function InsertValue({
-  workflow,
-  nodeId,
-  onPick,
-  label = 'Insert a result or input…',
-}: {
-  workflow: Workflow;
-  nodeId: string;
-  onPick: (value: string) => void;
-  label?: string;
-}): React.JSX.Element | null {
-  const values = stepValues(workflow, nodeId);
-  if (values.length === 0) return null;
-  return (
-    <select
-      className="input"
-      aria-label={label}
-      value=""
-      onChange={(e) => {
-        if (e.target.value !== '') onPick(e.target.value);
-      }}
-    >
-      <option value="">{label}</option>
-      {values.map(({ value, label: name }) => (
-        <option key={value} value={value}>
-          {name}
-        </option>
-      ))}
-    </select>
-  );
-}
 
 /** Values from the last run and from **Try it**, for previews. */
 function useSampleValues(workflow: Workflow): Record<string, string> {
@@ -211,6 +182,7 @@ export function WebStepEditor({
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<WebAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [finding, setFinding] = useState(false);
   const set = (next: WebRequest): void => {
     onChange({ ...node.config, http: next });
   };
@@ -265,8 +237,64 @@ export function WebStepEditor({
     setBusy(false);
   };
 
-  return (
+  const { from } = request;
+  const keyField = (label: string): React.JSX.Element | null =>
+    auth === undefined ? null : (
+      <>
+        <KeyPicker
+          label={label}
+          value={auth.key}
+          host={host}
+          suggestedName={
+            from?.service ??
+            (host ?? '')
+              .split('.')
+              .at(-2)
+              ?.replace(/[^a-z0-9]/gi, '') ??
+            ''
+          }
+          onChange={(key) => patch({ auth: { ...auth, key } })}
+        />
+        {auth.type === 'basic' && (
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-user`}>
+              User name
+            </label>
+            <input
+              id={`${id}-user`}
+              className="input"
+              value={auth.user}
+              autoComplete="off"
+              onChange={(e) => patch({ auth: { ...auth, user: e.target.value } })}
+            />
+          </div>
+        )}
+      </>
+    );
+
+  const picker = finding && (
+    <ServicePicker
+      onClose={() => setFinding(false)}
+      onPick={(form) => {
+        setFinding(false);
+        setAnswer(null);
+        setError(null);
+        set(newRequest(form, request));
+      }}
+    />
+  );
+
+  const technical = from === undefined && (
     <>
+      <div className="field">
+        <button type="button" className="btn" onClick={() => setFinding(true)}>
+          Find a service by name
+        </button>
+        <span className="field-hint">
+          Weather, holidays, WordPress, Notion and many more, as a simple form. Or enter a
+          web address below.
+        </span>
+      </div>
       <div className="field">
         <Segmented
           label="What this step does"
@@ -456,32 +484,7 @@ export function WebStepEditor({
         </div>
         {auth !== undefined && (
           <>
-            <KeyPicker
-              label="Saved key"
-              value={auth.key}
-              host={host}
-              suggestedName={
-                (host ?? '')
-                  .split('.')
-                  .at(-2)
-                  ?.replace(/[^a-z0-9]/gi, '') ?? ''
-              }
-              onChange={(key) => patch({ auth: { ...auth, key } })}
-            />
-            {auth.type === 'basic' && (
-              <div className="field">
-                <label className="field-label" htmlFor={`${id}-user`}>
-                  User name
-                </label>
-                <input
-                  id={`${id}-user`}
-                  className="input"
-                  value={auth.user}
-                  autoComplete="off"
-                  onChange={(e) => patch({ auth: { ...auth, user: e.target.value } })}
-                />
-              </div>
-            )}
+            {keyField('Saved key')}
             {(auth.type === 'header' || auth.type === 'query') && (
               <div className="field">
                 <label className="field-label" htmlFor={`${id}-auth-name`}>
@@ -493,6 +496,27 @@ export function WebStepEditor({
                   value={auth.name}
                   onChange={(e) => patch({ auth: { ...auth, name: e.target.value } })}
                 />
+              </div>
+            )}
+            {auth.type === 'header' && (
+              <div className="field">
+                <label className="field-label" htmlFor={`${id}-auth-prefix`}>
+                  Word before the key (optional)
+                </label>
+                <input
+                  id={`${id}-auth-prefix`}
+                  className="input input-mono"
+                  value={auth.prefix ?? ''}
+                  onChange={(e) => {
+                    const { type, key, name } = auth;
+                    const prefix = e.target.value.trim();
+                    patch({ auth: { type, key, name, ...(prefix ? { prefix } : {}) } });
+                  }}
+                />
+                <span className="field-hint">
+                  Such as <code>Token</code>, when the service asks for{' '}
+                  <code>Token your-key</code>.
+                </span>
               </div>
             )}
           </>
@@ -510,7 +534,45 @@ export function WebStepEditor({
           onChange={(list) => patch({ headers: pairs(list) })}
         />
       </details>
+    </>
+  );
 
+  return (
+    <>
+      {from !== undefined && (
+        <ServiceForm
+          key={`${node.id}\n${from.source}\n${from.action}`}
+          workflow={workflow}
+          nodeId={node.id}
+          request={request}
+          from={from}
+          onChange={set}
+          onFind={() => setFinding(true)}
+          onPlain={() => patch({ from: undefined })}
+        >
+          {(service) => (
+            <>
+              {keyField(`Key for ${from.service}`)}
+              {service?.keyHelp !== undefined && auth !== undefined && (
+                <p className="field-hint service-key-help">{service.keyHelp}</p>
+              )}
+              {service?.signIn != null && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-inline"
+                  onClick={() =>
+                    patch({ auth: auth === undefined ? signInOf(service) : undefined })
+                  }
+                >
+                  {auth === undefined ? 'Use a key' : 'Try without a key'}
+                </button>
+              )}
+            </>
+          )}
+        </ServiceForm>
+      )}
+      {technical}
+      {picker}
       <div className="field">
         <button
           type="button"

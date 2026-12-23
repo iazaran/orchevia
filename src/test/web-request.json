@@ -140,6 +140,28 @@
           "Leave out the header 'Content-Length'. Orchevia sets it from the address and the content."
         ]
       ]
+    ],
+    [
+      {
+        "url": "{site}/items",
+        "auth": {
+          "type": "header",
+          "key": "k",
+          "name": "Authorization",
+          "prefix": "Bot"
+        },
+        "from": {
+          "source": "orchevia:shop",
+          "action": "get /items",
+          "service": "Shop",
+          "name": "Read the items",
+          "missing": ["Site", "Title"]
+        }
+      },
+      [
+        [false, "Fill in 'Site'."],
+        [false, "Fill in 'Title'."]
+      ]
     ]
   ]
 }

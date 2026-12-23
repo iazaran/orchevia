@@ -13,6 +13,9 @@ All notable changes are recorded here, following
 - **Web page or service** reads a page as clean text, finds the newest entries of a news site,
   blog, podcast or YouTube channel, and works with online services. **Try it now** shows the
   result before you run anything.
+- **Find a service by name** turns thousands of online services into simple forms: choose
+  weather, holidays, WordPress or Notion, then what it should do. Many need no key. Paste the
+  address of any other service that describes itself (OpenAPI), also one of your company.
 - **Work on a list** keeps what matches, keeps only what is new since the last run, sorts,
   counts, removes duplicates and writes a text for each item, with a live preview.
 - **Wait** pauses for up to 12 hours.

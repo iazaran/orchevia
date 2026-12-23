@@ -8,6 +8,7 @@ mod commands;
 mod connection;
 mod keys;
 mod push;
+mod services;
 mod terminal;
 
 use commands::AppState;
@@ -511,6 +512,9 @@ fn open_app() {
             alerts::save_alert_channel,
             alerts::delete_alert_channel,
             alerts::test_alert_channel,
+            services::find_services,
+            services::open_service,
+            services::service_action,
             keys::list_keys,
             keys::save_key,
             keys::allow_key_host,

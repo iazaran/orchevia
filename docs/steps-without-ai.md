@@ -36,6 +36,25 @@ page behind a sign-in needs a key or an app too.
 A busy service gets another try for a read, after the time it asks for. Something sent is
 sent again by itself only when the service says that it did not look at it.
 
+### Find a service by name
+
+Press **Find a service by name** in the step and type what you look for: `weather`,
+`holidays`, `WordPress`, `Notion`. Choose the service, then what it should do. The step then
+shows a form with the fields of that action, each with its own help, and Orchevia writes the
+request. **Show the technical request** turns the form into the request behind it.
+
+- **Free, without a key**: weather, public holidays, exchange rates, books, food and more.
+  They work at once.
+- **Well-known services** need a key of your account. The step says where to find it. Your
+  key goes only to the website of that service.
+- **From a public directory**: about 2,500 more, from [APIs.guru](https://apis.guru). Some of
+  its descriptions are old, so try the step first.
+- **Your own**: paste the address of a service that publishes a description for programs
+  (OpenAPI or Swagger). Many tools for companies and for your home do.
+
+What you search for stays on this computer. Orchevia downloads the directory and the
+description of a service that you open, and keeps both for later.
+
 ## Work on a list
 
 Choose the list, then add changes. They run from top to bottom, and the preview shows the

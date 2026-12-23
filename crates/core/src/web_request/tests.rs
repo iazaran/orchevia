@@ -229,7 +229,11 @@ async fn a_signed_request_follows_the_same_site_and_is_sent_once() {
     key("web-same", "secret-token-321", "127.0.0.1");
     let (base, served) = serve(vec![
         answer("302 Found", "Location: /b\r\n", ""),
-        answer("429 Too Many Requests", "", r#"{"key":"secret\u002dtoken-321","n":1}"#),
+        answer(
+            "429 Too Many Requests",
+            "",
+            r#"{"key":"secret\u002dtoken-321","n":1}"#,
+        ),
     ]);
     let request = WebRequest {
         method: Method::Post,
@@ -242,7 +246,10 @@ async fn a_signed_request_follows_the_same_site_and_is_sent_once() {
     };
     // The first page may have done the work, so the start is not repeated.
     let failed = go(&request, 3).await.unwrap_err();
-    assert!(failed.message.contains(r#"{"key":"•••","n":1}"#), "{failed:?}");
+    assert!(
+        failed.message.contains(r#"{"key":"•••","n":1}"#),
+        "{failed:?}"
+    );
     let sent = served.join().unwrap();
     assert_eq!(sent.len(), 2);
     assert!(sent[1].starts_with("GET /b "));

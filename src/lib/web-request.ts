@@ -21,7 +21,8 @@ export type WebBody =
 /** How the request signs in with a saved key. */
 export type WebAuth =
   | { type: 'bearer'; key: string }
-  | { type: 'header'; key: string; name: string }
+  /** Some services want a word before the key: `Authorization: Bot <key>`. */
+  | { type: 'header'; key: string; name: string; prefix?: string }
   | { type: 'query'; key: string; name: string }
   | { type: 'basic'; key: string; user: string };
 
@@ -36,6 +37,18 @@ export interface WebRequest {
   body?: WebBody;
   auth?: WebAuth;
   keep?: WebKeep;
+  /** The action of a service that filled this in, so its form opens again. */
+  from?: ServiceRef;
+}
+
+/** Names one action of `services.ts`. A run does not need it. */
+export interface ServiceRef {
+  source: string;
+  action: string;
+  service: string;
+  name: string;
+  /** Labels of the fields that still need a value. */
+  missing?: string[];
 }
 
 /** What came back from one try in the editor. */
@@ -77,7 +90,11 @@ export function webRequestProblems(request: WebRequest): [boolean, string][] {
     found.push([false, text]);
   };
   const url = request.url.trim();
-  if (url === '') say('Enter a web address.');
+  const missing = request.from?.missing ?? [];
+  for (const label of missing) say(`Fill in '${label}'.`);
+  if (missing.length > 0) {
+    // The address is not complete yet.
+  } else if (url === '') say('Enter a web address.');
   else if (!url.startsWith('{{')) {
     if (!/^https?:\/\//i.test(url))
       say('The address must start with https:// or http://.');

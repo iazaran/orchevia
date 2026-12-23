@@ -50,6 +50,7 @@ pub mod run_report;
 pub mod run_requests;
 pub mod schedule;
 pub mod scheduler;
+pub mod services;
 pub mod setup_check;
 pub mod shared_reports;
 pub mod templates;

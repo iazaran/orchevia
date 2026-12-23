@@ -153,6 +153,9 @@ pub struct ServiceAction {
     pub action: String,
     pub service: String,
     pub name: String,
+    /// Labels of the fields that still need a value.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
 }
 
 /// Header names that are for keys. Mirrored in `web-request.ts`.
@@ -178,7 +181,13 @@ pub fn problems(request: &WebRequest) -> Vec<(bool, String)> {
     let mut say = |text: &str| found.push((false, text.to_string()));
     let url = request.url.trim();
     let plain = url.to_ascii_lowercase();
-    if url.is_empty() {
+    let missing = request.from.as_ref().map_or(&[][..], |from| &from.missing);
+    for label in missing {
+        say(&format!("Fill in '{label}'."));
+    }
+    if !missing.is_empty() {
+        // The address is not complete yet.
+    } else if url.is_empty() {
         say("Enter a web address.");
     } else if !url.starts_with("{{") {
         if !plain.starts_with("https://") && !plain.starts_with("http://") {

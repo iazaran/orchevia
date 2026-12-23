@@ -145,7 +145,10 @@ async fn a_list_from_the_web_is_shortened_and_sent_as_a_message() {
     assert_eq!(about["http"]["tries"], 2);
     assert_eq!(bench.row("r1", "pick").stdout, "- Two\n- Three");
     let about: Value = serde_json::from_str(&bench.row("r1", "pick").structured_json).unwrap();
-    assert_eq!(about["data"], json!({"remembered": 0, "itemsIn": 3, "itemsOut": 2}));
+    assert_eq!(
+        about["data"],
+        json!({"remembered": 0, "itemsIn": 3, "itemsOut": 2})
+    );
     let note = bench.db.list_notifications(10, false).unwrap().remove(0);
     assert_eq!(note.title, "News for a&b");
     assert_eq!(note.body, "Today:\n- Two\n- Three");

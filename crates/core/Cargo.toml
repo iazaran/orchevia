@@ -27,6 +27,8 @@ sha2 = "0.11"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Older web pages that are not in UTF-8.
 encoding_rs = "0.8"
+# Service descriptions are often written in YAML.
+serde-saphyr = "3"
 tokio = { version = "1", features = ["process", "time", "sync", "rt", "macros", "io-util"] }
 
 # Process-group signals so cancellation and timeouts stop CLI descendants.

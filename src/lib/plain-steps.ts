@@ -51,6 +51,7 @@ export function siteOf(url: string): string {
 
 /** One line about a web step. */
 export function webRequestText(request: WebRequest | undefined): string {
+  if (request?.from) return `${request.from.service}: ${request.from.name}`;
   const site = siteOf(request?.url ?? '');
   if (site === '') return 'Reads a web page or service';
   if ((request?.method ?? 'get') !== 'get') return `Sends data to ${site}`;

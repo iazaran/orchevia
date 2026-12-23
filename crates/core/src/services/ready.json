@@ -1,0 +1,2086 @@
+[
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "notion",
+      "title": "Notion",
+      "description": "Pages and databases in Notion.",
+      "x-key-help": "In Notion, open Settings, Connections, then Develop or manage integrations, and create one. Then open the page you want to use, choose Connections in its menu and add your integration.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.notion.com/v1"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "bearer"
+        }
+      }
+    },
+    "paths": {
+      "/search": {
+        "post": {
+          "summary": "Find pages and databases",
+          "description": "Everything you shared with your integration.",
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "in": "header",
+              "description": "Keep this value.",
+              "schema": {
+                "type": "string",
+                "default": "2022-06-28"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "description": "Words in the title.",
+                      "example": "Guests"
+                    },
+                    "page_size": {
+                      "type": "integer",
+                      "description": "How many results, up to 100.",
+                      "example": 20
+                    }
+                  },
+                  "required": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "/databases/{database_id}/query": {
+        "post": {
+          "summary": "Read a database",
+          "description": "Its rows, newest changes first if you sort them later.",
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "in": "header",
+              "description": "Keep this value.",
+              "schema": {
+                "type": "string",
+                "default": "2022-06-28"
+              },
+              "required": true
+            },
+            {
+              "name": "database_id",
+              "in": "path",
+              "description": "The 32 characters in the address of the database.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "page_size": {
+                      "type": "integer",
+                      "description": "How many rows, up to 100.",
+                      "example": 100
+                    },
+                    "filter": {
+                      "type": "object",
+                      "description": "Only some rows. Leave it empty for all."
+                    }
+                  },
+                  "required": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "/pages": {
+        "post": {
+          "summary": "Add a row to a database",
+          "description": "One new page in a database.",
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "in": "header",
+              "description": "Keep this value.",
+              "schema": {
+                "type": "string",
+                "default": "2022-06-28"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "parent": {
+                      "type": "object",
+                      "description": "",
+                      "properties": {
+                        "database_id": {
+                          "type": "string",
+                          "description": "The 32 characters in the address of the database."
+                        }
+                      },
+                      "required": ["database_id"]
+                    },
+                    "properties": {
+                      "type": "object",
+                      "description": "One entry for each column. The names must be the same as in Notion.",
+                      "example": {
+                        "Name": {
+                          "title": [
+                            {
+                              "text": {
+                                "content": "New guest"
+                              }
+                            }
+                          ]
+                        },
+                        "Notes": {
+                          "rich_text": [
+                            {
+                              "text": {
+                                "content": "Arrives on Friday"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "required": ["parent", "properties"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/blocks/{page_id}/children": {
+        "patch": {
+          "summary": "Add text to a page",
+          "description": "A new paragraph at the end of a page.",
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "in": "header",
+              "description": "Keep this value.",
+              "schema": {
+                "type": "string",
+                "default": "2022-06-28"
+              },
+              "required": true
+            },
+            {
+              "name": "page_id",
+              "in": "path",
+              "description": "The 32 characters in the address of the page.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "children": {
+                      "type": "array",
+                      "description": "The paragraphs to add.",
+                      "example": [
+                        {
+                          "paragraph": {
+                            "rich_text": [
+                              {
+                                "text": {
+                                  "content": "Your text"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "required": ["children"]
+                }
+              }
+            }
+          }
+        },
+        "get": {
+          "summary": "Read the text of a page",
+          "description": "The parts of a page, in order.",
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "in": "header",
+              "description": "Keep this value.",
+              "schema": {
+                "type": "string",
+                "default": "2022-06-28"
+              },
+              "required": true
+            },
+            {
+              "name": "page_id",
+              "in": "path",
+              "description": "The 32 characters in the address of the page.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "airtable",
+      "title": "Airtable",
+      "description": "Tables in Airtable.",
+      "x-key-help": "In Airtable, open the Builder hub, Personal access tokens, and create one that can read and write records of your base.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.airtable.com/v0"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "bearer"
+        }
+      }
+    },
+    "paths": {
+      "/{base}/{table}": {
+        "get": {
+          "summary": "Read a table",
+          "description": "Its rows, up to 100 at a time.",
+          "parameters": [
+            {
+              "name": "base",
+              "in": "path",
+              "description": "Starts with “app” in the address of your base.",
+              "schema": {
+                "type": "string",
+                "example": "appXXXXXXXXXXXXXX"
+              },
+              "required": true
+            },
+            {
+              "name": "table",
+              "in": "path",
+              "description": "Name of the table.",
+              "schema": {
+                "type": "string",
+                "example": "Orders"
+              },
+              "required": true
+            },
+            {
+              "name": "view",
+              "in": "query",
+              "description": "Name of a view, to get its rows and order.",
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "maxRecords",
+              "in": "query",
+              "description": "How many rows at most.",
+              "schema": {
+                "type": "integer",
+                "example": 50
+              }
+            },
+            {
+              "name": "filterByFormula",
+              "in": "query",
+              "description": "Only rows that match a formula.",
+              "schema": {
+                "type": "string",
+                "example": "{Status}='New'"
+              }
+            }
+          ]
+        },
+        "post": {
+          "summary": "Add a row",
+          "description": "One new row in a table.",
+          "parameters": [
+            {
+              "name": "base",
+              "in": "path",
+              "description": "Starts with “app” in the address of your base.",
+              "schema": {
+                "type": "string",
+                "example": "appXXXXXXXXXXXXXX"
+              },
+              "required": true
+            },
+            {
+              "name": "table",
+              "in": "path",
+              "description": "Name of the table.",
+              "schema": {
+                "type": "string",
+                "example": "Orders"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fields": {
+                      "type": "object",
+                      "description": "One entry for each column.",
+                      "example": {
+                        "Name": "New order",
+                        "Status": "New"
+                      }
+                    },
+                    "typecast": {
+                      "type": "boolean",
+                      "description": "Turn text into dates, numbers and new choices where needed."
+                    }
+                  },
+                  "required": ["fields"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/{base}/{table}/{record}": {
+        "patch": {
+          "summary": "Change a row",
+          "description": "Columns you leave out stay as they are.",
+          "parameters": [
+            {
+              "name": "base",
+              "in": "path",
+              "description": "Starts with “app” in the address of your base.",
+              "schema": {
+                "type": "string",
+                "example": "appXXXXXXXXXXXXXX"
+              },
+              "required": true
+            },
+            {
+              "name": "table",
+              "in": "path",
+              "description": "Name of the table.",
+              "schema": {
+                "type": "string",
+                "example": "Orders"
+              },
+              "required": true
+            },
+            {
+              "name": "record",
+              "in": "path",
+              "description": "The “id” of the row. It starts with “rec”.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fields": {
+                      "type": "object",
+                      "description": "One entry for each column.",
+                      "example": {
+                        "Status": "Done"
+                      }
+                    }
+                  },
+                  "required": ["fields"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "wordpress",
+      "title": "WordPress",
+      "description": "Posts, pages and comments of your own WordPress website.",
+      "x-key-help": "In WordPress, open Users, Profile, then Application passwords, and add one. The user name is the one you sign in with.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "{site}/wp-json/wp/v2",
+        "variables": {
+          "site": {
+            "default": "",
+            "description": "Address of your website, such as https://www.example.com."
+          }
+        }
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "basic"
+        }
+      }
+    },
+    "paths": {
+      "/posts": {
+        "post": {
+          "summary": "Write a post",
+          "description": "A draft, unless you choose to publish it.",
+          "parameters": [],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "description": "The headline."
+                    },
+                    "content": {
+                      "type": "string",
+                      "description": "The text. HTML works too."
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "A draft waits for you in WordPress.",
+                      "default": "draft",
+                      "enum": ["draft", "publish", "pending", "private"]
+                    },
+                    "excerpt": {
+                      "type": "string",
+                      "description": "A short summary."
+                    }
+                  },
+                  "required": ["title", "content", "status"]
+                }
+              }
+            }
+          }
+        },
+        "get": {
+          "summary": "Read the latest posts",
+          "description": "Newest first.",
+          "parameters": [
+            {
+              "name": "search",
+              "in": "query",
+              "description": "Words in the post.",
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "per_page",
+              "in": "query",
+              "description": "How many posts, up to 100.",
+              "schema": {
+                "type": "integer",
+                "example": 10
+              }
+            },
+            {
+              "name": "after",
+              "in": "query",
+              "description": "Only posts after this moment.",
+              "schema": {
+                "type": "string",
+                "example": "2026-12-01T00:00:00"
+              }
+            }
+          ]
+        }
+      },
+      "/posts/{id}": {
+        "post": {
+          "summary": "Change a post",
+          "description": "Parts you leave out stay as they are.",
+          "parameters": [
+            {
+              "name": "id",
+              "in": "path",
+              "description": "The number of the post.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "description": "The headline."
+                    },
+                    "content": {
+                      "type": "string",
+                      "description": "The text. HTML works too."
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "Whether readers see it.",
+                      "enum": ["draft", "publish", "pending", "private"]
+                    }
+                  },
+                  "required": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "/comments": {
+        "get": {
+          "summary": "Read the latest comments",
+          "description": "Newest first.",
+          "parameters": [
+            {
+              "name": "status",
+              "in": "query",
+              "description": "Which comments.",
+              "schema": {
+                "type": "string",
+                "enum": ["approve", "hold"]
+              }
+            },
+            {
+              "name": "per_page",
+              "in": "query",
+              "description": "How many comments, up to 100.",
+              "schema": {
+                "type": "integer",
+                "example": 20
+              }
+            }
+          ]
+        }
+      },
+      "/pages": {
+        "post": {
+          "summary": "Write a page",
+          "description": "A draft, unless you choose to publish it.",
+          "parameters": [],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "description": "The headline."
+                    },
+                    "content": {
+                      "type": "string",
+                      "description": "The text. HTML works too."
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "A draft waits for you in WordPress.",
+                      "default": "draft",
+                      "enum": ["draft", "publish", "private"]
+                    }
+                  },
+                  "required": ["title", "content", "status"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "woocommerce",
+      "title": "WooCommerce",
+      "description": "Orders and products of your own WooCommerce shop.",
+      "x-key-help": "In WordPress, open WooCommerce, Settings, Advanced, REST API, and add a key. The user name is the consumer key, and the saved key is the consumer secret.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "{site}/wp-json/wc/v3",
+        "variables": {
+          "site": {
+            "default": "",
+            "description": "Address of your shop, such as https://shop.example.com."
+          }
+        }
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "basic"
+        }
+      }
+    },
+    "paths": {
+      "/orders": {
+        "get": {
+          "summary": "Read the latest orders",
+          "description": "Newest first.",
+          "parameters": [
+            {
+              "name": "status",
+              "in": "query",
+              "description": "Which orders.",
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "processing",
+                  "on-hold",
+                  "pending",
+                  "completed",
+                  "cancelled",
+                  "refunded",
+                  "failed"
+                ]
+              }
+            },
+            {
+              "name": "per_page",
+              "in": "query",
+              "description": "How many orders, up to 100.",
+              "schema": {
+                "type": "integer",
+                "example": 20
+              }
+            },
+            {
+              "name": "after",
+              "in": "query",
+              "description": "Only orders after this moment.",
+              "schema": {
+                "type": "string",
+                "example": "2026-12-01T00:00:00"
+              }
+            }
+          ]
+        }
+      },
+      "/products": {
+        "get": {
+          "summary": "Read the products",
+          "description": "With price and stock.",
+          "parameters": [
+            {
+              "name": "search",
+              "in": "query",
+              "description": "Words in the name.",
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "stock_status",
+              "in": "query",
+              "description": "Only products with this stock.",
+              "schema": {
+                "type": "string",
+                "enum": ["instock", "outofstock", "onbackorder"]
+              }
+            },
+            {
+              "name": "per_page",
+              "in": "query",
+              "description": "How many products, up to 100.",
+              "schema": {
+                "type": "integer",
+                "example": 50
+              }
+            }
+          ]
+        }
+      },
+      "/products/{id}": {
+        "put": {
+          "summary": "Change a product",
+          "description": "Parts you leave out stay as they are.",
+          "parameters": [
+            {
+              "name": "id",
+              "in": "path",
+              "description": "The number of the product.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "regular_price": {
+                      "type": "string",
+                      "description": "The price, such as 19.90."
+                    },
+                    "stock_quantity": {
+                      "type": "integer",
+                      "description": "How many you have."
+                    },
+                    "description": {
+                      "type": "string",
+                      "description": "The long text."
+                    },
+                    "short_description": {
+                      "type": "string",
+                      "description": "The text next to the price."
+                    }
+                  },
+                  "required": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "/orders/{id}/notes": {
+        "post": {
+          "summary": "Add a note to an order",
+          "description": "Only for you, unless the customer should get it.",
+          "parameters": [
+            {
+              "name": "id",
+              "in": "path",
+              "description": "The number of the order.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "note": {
+                      "type": "string",
+                      "description": "The text."
+                    },
+                    "customer_note": {
+                      "type": "boolean",
+                      "description": "Send it to the customer."
+                    }
+                  },
+                  "required": ["note"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "hubspot",
+      "title": "HubSpot",
+      "description": "Contacts, companies and deals in HubSpot.",
+      "x-key-help": "In HubSpot, open Settings, Integrations, Private apps, create one that can read and write contacts, and copy its access token.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.hubapi.com"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "bearer"
+        }
+      }
+    },
+    "paths": {
+      "/crm/v3/objects/contacts": {
+        "post": {
+          "summary": "Add a contact",
+          "description": "One new person.",
+          "parameters": [],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "properties": {
+                      "type": "object",
+                      "description": "",
+                      "properties": {
+                        "email": {
+                          "type": "string",
+                          "description": "Email address of the person.",
+                          "example": "ana@example.com"
+                        },
+                        "firstname": {
+                          "type": "string",
+                          "description": "First name."
+                        },
+                        "lastname": {
+                          "type": "string",
+                          "description": "Last name."
+                        },
+                        "phone": {
+                          "type": "string",
+                          "description": "Phone number."
+                        },
+                        "company": {
+                          "type": "string",
+                          "description": "Company."
+                        }
+                      },
+                      "required": ["email"]
+                    }
+                  },
+                  "required": ["properties"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/crm/v3/objects/contacts/search": {
+        "post": {
+          "summary": "Find contacts",
+          "description": "By name, email or phone number.",
+          "parameters": [],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "description": "What to look for.",
+                      "example": "ana@example.com"
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "description": "How many results, up to 100.",
+                      "example": 20
+                    }
+                  },
+                  "required": ["query"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/crm/v3/objects/contacts/{contact}": {
+        "patch": {
+          "summary": "Change a contact",
+          "description": "Parts you leave out stay as they are.",
+          "parameters": [
+            {
+              "name": "contact",
+              "in": "path",
+              "description": "Number of the contact, or the email address with “email” below.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "idProperty",
+              "in": "query",
+              "description": "Choose “email” when you use the email address.",
+              "schema": {
+                "type": "string",
+                "enum": ["email"]
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "properties": {
+                      "type": "object",
+                      "description": "What to change.",
+                      "example": {
+                        "phone": "+32 2 555 12 34"
+                      }
+                    }
+                  },
+                  "required": ["properties"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/crm/v3/objects/deals": {
+        "get": {
+          "summary": "Read the deals",
+          "description": "With name, amount and stage.",
+          "parameters": [
+            {
+              "name": "limit",
+              "in": "query",
+              "description": "How many deals, up to 100.",
+              "schema": {
+                "type": "integer",
+                "example": 50
+              }
+            },
+            {
+              "name": "properties",
+              "in": "query",
+              "description": "What you want of each deal, with commas.",
+              "schema": {
+                "type": "string",
+                "example": "dealname,amount,dealstage,closedate"
+              }
+            }
+          ]
+        },
+        "post": {
+          "summary": "Add a deal",
+          "description": "One new deal.",
+          "parameters": [],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "properties": {
+                      "type": "object",
+                      "description": "",
+                      "properties": {
+                        "dealname": {
+                          "type": "string",
+                          "description": "Name of the deal."
+                        },
+                        "amount": {
+                          "type": "string",
+                          "description": "The amount."
+                        },
+                        "dealstage": {
+                          "type": "string",
+                          "description": "The internal name of the stage."
+                        },
+                        "closedate": {
+                          "type": "string",
+                          "description": "Expected day.",
+                          "example": "2027-01-31"
+                        }
+                      },
+                      "required": ["dealname"]
+                    }
+                  },
+                  "required": ["properties"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "mailchimp",
+      "title": "Mailchimp",
+      "description": "Newsletters and the people who get them.",
+      "x-key-help": "In Mailchimp, open Profile, Extras, API keys, and create a key. Any text works as the user name.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://{server}.api.mailchimp.com/3.0",
+        "variables": {
+          "server": {
+            "default": "",
+            "description": "The last part of your key, such as us21."
+          }
+        }
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "basic"
+        }
+      }
+    },
+    "paths": {
+      "/lists": {
+        "get": {
+          "summary": "Read your audiences",
+          "description": "Name, id and number of people.",
+          "parameters": [
+            {
+              "name": "fields",
+              "in": "query",
+              "description": "What you want, with commas.",
+              "schema": {
+                "type": "string",
+                "example": "lists.id,lists.name,lists.stats.member_count"
+              }
+            }
+          ]
+        }
+      },
+      "/lists/{audience}/members/{email}": {
+        "put": {
+          "summary": "Add or change a person",
+          "description": "Someone who is on the list already is changed.",
+          "parameters": [
+            {
+              "name": "audience",
+              "in": "path",
+              "description": "Its id, from “Read your audiences”.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "email",
+              "in": "path",
+              "description": "Email address of the person.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "email_address": {
+                      "type": "string",
+                      "description": "The same email address.",
+                      "example": "ana@example.com"
+                    },
+                    "status_if_new": {
+                      "type": "string",
+                      "description": "“pending” asks the person to confirm first.",
+                      "default": "pending",
+                      "enum": ["pending", "subscribed"]
+                    },
+                    "merge_fields": {
+                      "type": "object",
+                      "description": "Name and more.",
+                      "example": {
+                        "FNAME": "Ana",
+                        "LNAME": "Silva"
+                      }
+                    }
+                  },
+                  "required": ["email_address", "status_if_new"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/reports": {
+        "get": {
+          "summary": "Read the results of your newsletters",
+          "description": "Opens and clicks, newest first.",
+          "parameters": [
+            {
+              "name": "count",
+              "in": "query",
+              "description": "How many newsletters.",
+              "schema": {
+                "type": "integer",
+                "example": 10
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "trello",
+      "title": "Trello",
+      "description": "Boards and cards in Trello.",
+      "x-key-help": "Get a key and a token at trello.com/power-ups/admin. Save this line as the key, with your own values: OAuth oauth_consumer_key=\"KEY\", oauth_token=\"TOKEN\"",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.trello.com/1"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "apiKey",
+          "in": "header",
+          "name": "Authorization"
+        }
+      }
+    },
+    "paths": {
+      "/cards": {
+        "post": {
+          "summary": "Add a card",
+          "description": "One new card in a list.",
+          "parameters": [
+            {
+              "name": "idList",
+              "in": "query",
+              "description": "The id of the list, from “Read the lists of a board”.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "name",
+              "in": "query",
+              "description": "Title of the card.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "desc",
+              "in": "query",
+              "description": "The text of the card.",
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "due",
+              "in": "query",
+              "description": "When it is due.",
+              "schema": {
+                "type": "string",
+                "example": "2027-01-15T12:00:00Z"
+              }
+            },
+            {
+              "name": "pos",
+              "in": "query",
+              "description": "Where in the list.",
+              "schema": {
+                "type": "string",
+                "enum": ["top", "bottom"]
+              }
+            }
+          ]
+        }
+      },
+      "/members/me/boards": {
+        "get": {
+          "summary": "Read your boards",
+          "description": "Names and ids.",
+          "parameters": [
+            {
+              "name": "fields",
+              "in": "query",
+              "description": "What you want, with commas.",
+              "schema": {
+                "type": "string",
+                "example": "name,url"
+              }
+            }
+          ]
+        }
+      },
+      "/boards/{board}/lists": {
+        "get": {
+          "summary": "Read the lists of a board",
+          "description": "Names and ids.",
+          "parameters": [
+            {
+              "name": "board",
+              "in": "path",
+              "description": "The 8 characters after /b/ in the address of the board.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ]
+        }
+      },
+      "/lists/{list}/cards": {
+        "get": {
+          "summary": "Read the cards of a list",
+          "description": "Title, text and date.",
+          "parameters": [
+            {
+              "name": "list",
+              "in": "path",
+              "description": "The id of the list.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ]
+        }
+      },
+      "/cards/{card}": {
+        "put": {
+          "summary": "Move or change a card",
+          "description": "Parts you leave out stay as they are.",
+          "parameters": [
+            {
+              "name": "card",
+              "in": "path",
+              "description": "The 8 characters after /c/ in the address of the card.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "idList",
+              "in": "query",
+              "description": "The id of the list to move it to.",
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "name",
+              "in": "query",
+              "description": "New title.",
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "desc",
+              "in": "query",
+              "description": "New text.",
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "closed",
+              "in": "query",
+              "description": "Put the card away.",
+              "schema": {
+                "type": "boolean"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "calendly",
+      "title": "Calendly",
+      "description": "Bookings in Calendly.",
+      "x-key-help": "In Calendly, open Integrations and apps, API and webhooks, and create a personal access token.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.calendly.com"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "bearer"
+        }
+      }
+    },
+    "paths": {
+      "/users/me": {
+        "get": {
+          "summary": "Get your own account",
+          "description": "You need its “uri” for the other actions.",
+          "parameters": []
+        }
+      },
+      "/scheduled_events": {
+        "get": {
+          "summary": "Read your bookings",
+          "description": "With time and place.",
+          "parameters": [
+            {
+              "name": "user",
+              "in": "query",
+              "description": "The “uri” from “Get your own account”.",
+              "schema": {
+                "type": "string",
+                "example": "https://api.calendly.com/users/AAAAAAAAAAAAAAAA"
+              },
+              "required": true
+            },
+            {
+              "name": "min_start_time",
+              "in": "query",
+              "description": "Only bookings after this moment.",
+              "schema": {
+                "type": "string",
+                "example": "2026-12-24T00:00:00Z"
+              }
+            },
+            {
+              "name": "status",
+              "in": "query",
+              "description": "Which bookings.",
+              "schema": {
+                "type": "string",
+                "enum": ["active", "canceled"]
+              }
+            },
+            {
+              "name": "count",
+              "in": "query",
+              "description": "How many bookings, up to 100.",
+              "schema": {
+                "type": "integer",
+                "example": 20
+              }
+            },
+            {
+              "name": "sort",
+              "in": "query",
+              "description": "The order.",
+              "schema": {
+                "type": "string",
+                "example": "start_time:asc"
+              }
+            }
+          ]
+        }
+      },
+      "/scheduled_events/{booking}/invitees": {
+        "get": {
+          "summary": "Read who booked",
+          "description": "Name, email and answers.",
+          "parameters": [
+            {
+              "name": "booking",
+              "in": "path",
+              "description": "The last part of the “uri” of the booking.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "typeform",
+      "title": "Typeform",
+      "description": "Answers to your forms.",
+      "x-key-help": "In Typeform, open your account, Personal tokens, and create one.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.typeform.com"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "bearer"
+        }
+      }
+    },
+    "paths": {
+      "/forms/{form}/responses": {
+        "get": {
+          "summary": "Read the answers to a form",
+          "description": "Newest first.",
+          "parameters": [
+            {
+              "name": "form",
+              "in": "path",
+              "description": "The part after /to/ in the address of the form.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "page_size",
+              "in": "query",
+              "description": "How many answers, up to 1000.",
+              "schema": {
+                "type": "integer",
+                "example": 25
+              }
+            },
+            {
+              "name": "since",
+              "in": "query",
+              "description": "Only answers after this moment.",
+              "schema": {
+                "type": "string",
+                "example": "2026-12-01T00:00:00"
+              }
+            }
+          ]
+        }
+      },
+      "/forms": {
+        "get": {
+          "summary": "Read your forms",
+          "description": "Names and ids.",
+          "parameters": [
+            {
+              "name": "search",
+              "in": "query",
+              "description": "Words in the title.",
+              "schema": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "youtube",
+      "title": "YouTube",
+      "description": "Numbers, videos and comments of any public channel.",
+      "x-key-help": "In the Google Cloud console, create a project, switch on “YouTube Data API v3”, then create an API key under Credentials. It is free up to a daily limit.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://www.googleapis.com/youtube/v3"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "apiKey",
+          "in": "query",
+          "name": "key"
+        }
+      }
+    },
+    "paths": {
+      "/channels": {
+        "get": {
+          "summary": "Get the numbers of a channel",
+          "description": "Subscribers, views and videos.",
+          "parameters": [
+            {
+              "name": "part",
+              "in": "query",
+              "description": "Which data you want, with commas.",
+              "schema": {
+                "type": "string",
+                "default": "snippet,statistics"
+              },
+              "required": true
+            },
+            {
+              "name": "forHandle",
+              "in": "query",
+              "description": "Name of the channel with @.",
+              "schema": {
+                "type": "string",
+                "example": "@YouTube"
+              }
+            },
+            {
+              "name": "id",
+              "in": "query",
+              "description": "Or its id, which starts with UC.",
+              "schema": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "/videos": {
+        "get": {
+          "summary": "Get the numbers of a video",
+          "description": "Views, likes and comments.",
+          "parameters": [
+            {
+              "name": "part",
+              "in": "query",
+              "description": "Which data you want, with commas.",
+              "schema": {
+                "type": "string",
+                "default": "snippet,statistics"
+              },
+              "required": true
+            },
+            {
+              "name": "id",
+              "in": "query",
+              "description": "The part after v= in the address. Several with commas.",
+              "schema": {
+                "type": "string",
+                "example": "dQw4w9WgXcQ"
+              },
+              "required": true
+            }
+          ]
+        }
+      },
+      "/commentThreads": {
+        "get": {
+          "summary": "Read the comments of a video",
+          "description": "Newest first.",
+          "parameters": [
+            {
+              "name": "part",
+              "in": "query",
+              "description": "Which data you want, with commas.",
+              "schema": {
+                "type": "string",
+                "default": "snippet"
+              },
+              "required": true
+            },
+            {
+              "name": "videoId",
+              "in": "query",
+              "description": "The part after v= in the address.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "order",
+              "in": "query",
+              "description": "The order.",
+              "schema": {
+                "type": "string",
+                "enum": ["time", "relevance"]
+              }
+            },
+            {
+              "name": "maxResults",
+              "in": "query",
+              "description": "How many comments, up to 100.",
+              "schema": {
+                "type": "integer",
+                "example": 50
+              }
+            }
+          ]
+        }
+      },
+      "/search": {
+        "get": {
+          "summary": "Search for videos",
+          "description": "Each search uses a large part of the free limit.",
+          "parameters": [
+            {
+              "name": "part",
+              "in": "query",
+              "description": "Which data you want, with commas.",
+              "schema": {
+                "type": "string",
+                "default": "snippet"
+              },
+              "required": true
+            },
+            {
+              "name": "q",
+              "in": "query",
+              "description": "What to look for.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "type",
+              "in": "query",
+              "description": "What to look for.",
+              "schema": {
+                "type": "string",
+                "enum": ["video", "channel", "playlist"]
+              }
+            },
+            {
+              "name": "order",
+              "in": "query",
+              "description": "The order.",
+              "schema": {
+                "type": "string",
+                "enum": ["relevance", "date", "viewCount", "rating"]
+              }
+            },
+            {
+              "name": "maxResults",
+              "in": "query",
+              "description": "How many results, up to 50.",
+              "schema": {
+                "type": "integer",
+                "example": 10
+              }
+            },
+            {
+              "name": "publishedAfter",
+              "in": "query",
+              "description": "Only after this moment.",
+              "schema": {
+                "type": "string",
+                "example": "2026-12-01T00:00:00Z"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "pexels",
+      "title": "Pexels",
+      "description": "Free photos and videos that you may use.",
+      "x-key-help": "Create a free account at pexels.com and ask for a key at pexels.com/api.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.pexels.com"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "apiKey",
+          "in": "header",
+          "name": "Authorization"
+        }
+      }
+    },
+    "paths": {
+      "/v1/search": {
+        "get": {
+          "summary": "Search for photos",
+          "description": "With the address of every photo and its photographer.",
+          "parameters": [
+            {
+              "name": "query",
+              "in": "query",
+              "description": "What the photo shows.",
+              "schema": {
+                "type": "string",
+                "example": "mountain lake"
+              },
+              "required": true
+            },
+            {
+              "name": "orientation",
+              "in": "query",
+              "description": "Its form.",
+              "schema": {
+                "type": "string",
+                "enum": ["landscape", "portrait", "square"]
+              }
+            },
+            {
+              "name": "per_page",
+              "in": "query",
+              "description": "How many photos, up to 80.",
+              "schema": {
+                "type": "integer",
+                "example": 10
+              }
+            }
+          ]
+        }
+      },
+      "/videos/search": {
+        "get": {
+          "summary": "Search for videos",
+          "description": "With the address of every video.",
+          "parameters": [
+            {
+              "name": "query",
+              "in": "query",
+              "description": "What the video shows.",
+              "schema": {
+                "type": "string",
+                "example": "waves"
+              },
+              "required": true
+            },
+            {
+              "name": "orientation",
+              "in": "query",
+              "description": "Its form.",
+              "schema": {
+                "type": "string",
+                "enum": ["landscape", "portrait", "square"]
+              }
+            },
+            {
+              "name": "per_page",
+              "in": "query",
+              "description": "How many videos, up to 80.",
+              "schema": {
+                "type": "integer",
+                "example": 10
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "deepl",
+      "title": "DeepL",
+      "description": "Translation into more than 30 languages.",
+      "x-key-help": "In DeepL, open your account, API keys. This is for a free key; it ends with :fx.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api-free.deepl.com/v2"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "apiKey",
+          "in": "header",
+          "name": "Authorization",
+          "x-prefix": "DeepL-Auth-Key"
+        }
+      }
+    },
+    "paths": {
+      "/translate": {
+        "post": {
+          "summary": "Translate a text",
+          "description": "Keeps the form of the text.",
+          "parameters": [],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "array",
+                      "description": "One text for each line.",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "target_lang": {
+                      "type": "string",
+                      "description": "Two letters of the language, such as FR, NL or EN-GB.",
+                      "example": "FR"
+                    },
+                    "source_lang": {
+                      "type": "string",
+                      "description": "Found by itself when empty."
+                    },
+                    "formality": {
+                      "type": "string",
+                      "description": "How polite.",
+                      "enum": ["default", "prefer_more", "prefer_less"]
+                    }
+                  },
+                  "required": ["text", "target_lang"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/usage": {
+        "get": {
+          "summary": "See how much you used",
+          "description": "Characters in this month.",
+          "parameters": []
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "home-assistant",
+      "title": "Home Assistant",
+      "description": "Lights, heating and sensors at home.",
+      "x-key-help": "In Home Assistant, open your profile, Security, and create a long-lived access token.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "{address}/api",
+        "variables": {
+          "address": {
+            "default": "",
+            "description": "Address of your Home Assistant. A key needs one that starts with https://."
+          }
+        }
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "bearer"
+        }
+      }
+    },
+    "paths": {
+      "/services/{group}/{action}": {
+        "post": {
+          "summary": "Switch or set something",
+          "description": "For example group “light” with action “turn_on”.",
+          "parameters": [
+            {
+              "name": "group",
+              "in": "path",
+              "description": "What kind of thing.",
+              "schema": {
+                "type": "string",
+                "example": "light"
+              },
+              "required": true
+            },
+            {
+              "name": "action",
+              "in": "path",
+              "description": "What to do.",
+              "schema": {
+                "type": "string",
+                "example": "turn_on"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "entity_id": {
+                      "type": "string",
+                      "description": "Its name in Home Assistant.",
+                      "example": "light.living_room"
+                    },
+                    "brightness_pct": {
+                      "type": "integer",
+                      "description": "Only for lights, from 0 to 100."
+                    },
+                    "temperature": {
+                      "type": "number",
+                      "description": "Only for heating."
+                    }
+                  },
+                  "required": ["entity_id"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/states/{entity}": {
+        "get": {
+          "summary": "Read a sensor",
+          "description": "Its value and since when.",
+          "parameters": [
+            {
+              "name": "entity",
+              "in": "path",
+              "description": "Its name in Home Assistant.",
+              "schema": {
+                "type": "string",
+                "example": "sensor.outside_temperature"
+              },
+              "required": true
+            }
+          ]
+        }
+      }
+    }
+  }
+]

@@ -312,7 +312,9 @@ import {
   MAX_KEYS,
   type KeyInfo,
 } from './keys';
+import { mockFindServices, mockOpenService, mockServiceAction } from './mock-services';
 import { mockWebAnswer } from './mock-web';
+import type { ActionForm, FoundActions, ServiceInfo } from './services';
 import { setupProblem, waitText } from './plain-steps';
 import type { WebAnswer, WebRequest } from './web-request';
 import { version as appVersion } from '../../package.json';
@@ -630,6 +632,11 @@ export interface Backend {
   deleteAlertChannel(id: string): Promise<void>;
   testAlertChannel(id: string): Promise<void>;
   /** Saved keys of online services: names and addresses, never a value. */
+  /** Online services by name: those that come with the app, then the public directory. */
+  findServices(query: string): Promise<ServiceInfo[]>;
+  /** What a service can do. `source` is the address of its description. */
+  openService(source: string, query: string): Promise<FoundActions>;
+  serviceAction(source: string, id: string): Promise<ActionForm>;
   listKeys(): Promise<KeyInfo[]>;
   /** Add or change one; null keeps its stored value. */
   saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo>;
@@ -1274,6 +1281,15 @@ class TauriBackend implements Backend {
   }
   testAlertChannel(id: string): Promise<void> {
     return this.invoke('test_alert_channel', { id });
+  }
+  findServices(query: string): Promise<ServiceInfo[]> {
+    return this.invoke('find_services', { query });
+  }
+  openService(source: string, query: string): Promise<FoundActions> {
+    return this.invoke('open_service', { source, query });
+  }
+  serviceAction(source: string, id: string): Promise<ActionForm> {
+    return this.invoke('service_action', { source, id });
   }
   listKeys(): Promise<KeyInfo[]> {
     return this.invoke('list_keys');
@@ -6071,6 +6087,18 @@ class MockBackend implements Backend {
   private keys(): KeyInfo[] {
     const stored: unknown = JSON.parse(this.settings.get(KEYS_SETTING) ?? '[]');
     return Array.isArray(stored) ? (stored as KeyInfo[]) : [];
+  }
+
+  async findServices(query: string): Promise<ServiceInfo[]> {
+    return mockFindServices(query);
+  }
+
+  async openService(source: string, query: string): Promise<FoundActions> {
+    return mockOpenService(source, query);
+  }
+
+  async serviceAction(source: string, id: string): Promise<ActionForm> {
+    return mockServiceAction(source, id);
   }
 
   async listKeys(): Promise<KeyInfo[]> {
