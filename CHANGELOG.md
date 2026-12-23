@@ -21,11 +21,14 @@ A release of fixes. There is nothing new to learn.
 - A step that runs a workflow no longer keeps an old result when a step before it runs
   again, after a correction or in a recovery.
 - A workflow started by another one uses the Git worktree of the nearest run above it,
-  also when a run in between has none.
+  also when a run in between has none. When it works in two repositories that each have a
+  worktree above, it stops with an explanation. It wrote to your own checkout of one.
+- The canvas shows the last results of a run that ended, also when a reply comes late or a
+  look fails.
 - A backup with a folder watcher from another system can be restored. One such watcher
   stopped the whole restore.
 - Cleaning up a worktree keeps finished packages, recordings and archives that Git
-  ignores.
+  ignores, also the ones under Cargo's `target` folder.
 - A schedule form says when a cron line is wrong, and keeps its day and time fields while
   you type a time that is not complete yet.
 - Paths given from a paired browser cannot start with a dash, which a program could read
@@ -36,7 +39,8 @@ A release of fixes. There is nothing new to learn.
 - On a slow line, a large reply gets the time it needs. It was cut off after ten seconds and sent
   again, and everything after it waited.
 - When the answer to an upload gets lost and you change the workflow meanwhile, the change
-  follows as the next version instead of a conflict.
+  follows as the next version instead of a conflict. A new workflow no longer gets a second
+  online copy then.
 - With no live connection, the computer asks the service less often while nothing happens. A
   paired browser does not look for news while its page is hidden.
 - **Connected devices** lists the approved browsers first, each with its name, when it was
@@ -47,10 +51,13 @@ A release of fixes. There is nothing new to learn.
   followed removed it.
 - When the alerts of this device or the shared reports cannot be read, the page says so and
   offers to try again.
+- **What browsers did here** never shows the activity of one browser under the name of
+  another.
 
 **macOS**
 
-- Orchevia opens on Macs where Safari is older than 16.4. The window could stay empty there.
+- Orchevia opens on Macs where Safari is older than 16.4. The window could stay empty there,
+  and before 15.4 some actions failed.
 - **Quit** in the menu bar and ⌘Q ask first while runs are running, like Quit in the tray.
 - Start at sign-in and in-app updates say when the app still runs from its disk image or
   the download folder, and ask you to move it to Applications.
@@ -62,6 +69,7 @@ A release of fixes. There is nothing new to learn.
 - Time asleep no longer counts toward the limit of a step or of an app, as on the other
   systems.
 - Install commands and sign-in hints work in PowerShell on a new computer, which blocks scripts.
+  Each has a button to copy it.
 - The links named `python` that only open the Microsoft Store no longer count as Python.
 - Long paths in Git worktrees work.
 - F5 and Ctrl+R no longer reload the window and lose what you typed.
