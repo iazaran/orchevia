@@ -177,7 +177,7 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.1.0** is a big step. Pair a phone with a QR code, get an alert when a run needs
+**Version 1.1** is a big step. Pair a phone with a QR code, get an alert when a run needs
 you, and approve it there. Drafts start from the apps, workflows and AI helpers you already
 have. A workflow can run other workflows, and each ticket can have its own Git worktree.
 Undo, history, backups, monthly budgets and `orchevia run` in a terminal are new too, with

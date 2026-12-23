@@ -14,12 +14,13 @@ export interface WhatsNewItem {
 }
 
 /**
- * What changed for people in this release, in their words. Home shows it only
- * while `version` is the running version, so a release without new notes
- * shows nothing rather than old news.
+ * The highlights of a minor version, in people's words. Home shows them while a
+ * version of it runs, so a minor version without new notes shows nothing rather
+ * than old news. A patch keeps them: it adds a line at most, and its fixes are in
+ * the changelog.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.1.0',
+  version: '1.1',
   items: [
     {
       id: 'approve-on-phone',
@@ -72,16 +73,18 @@ export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
   ],
 };
 
+const minor = (version: string): string => version.split('.').slice(0, 2).join('.');
+
 /**
- * Whether Home shows the notes: they belong to this version, were not closed
- * for it, and the person used an earlier version (a closed earlier note, or
- * runs already in history). A first start has setup instead.
+ * Whether Home shows the notes: they belong to this minor version, were not closed
+ * for it or a patch of it, and the person used an earlier version (a closed earlier
+ * note, or runs already in history). A first start has setup instead.
  */
 export function showWhatsNew(
   current: string,
   seen: string | null,
   hasHistory: boolean,
 ): boolean {
-  if (WHATS_NEW.version !== current || seen === current) return false;
-  return seen !== null || hasHistory;
+  if (WHATS_NEW.version !== minor(current)) return false;
+  return seen === null ? hasHistory : minor(seen) !== WHATS_NEW.version;
 }

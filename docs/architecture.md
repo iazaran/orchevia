@@ -287,8 +287,8 @@ attempt, duration_ms, structured_json, …)`,
   bundled through named imports so only the used glyphs ship); brands Simple Icons
   leaves out get their initials on their colour.
 - App-wide keys live in `lib/shortcuts.ts` (pure, tested) and the sheet ? opens
-  lists them from the same table. `lib/whats-new.ts` holds the release notes Home
-  shows once per version (`whatsNew.seen`).
+  lists them from the same table. `lib/whats-new.ts` holds the highlights of a minor
+  version, which Home shows once (`whatsNew.seen`). A patch adds a line there at most.
 - Runs uses the same stored results for **Timing** and step
   details. [File outputs](workflow-schema.md#run-outputs) are associated with
   the selected run. Preview and save operations recheck that association.

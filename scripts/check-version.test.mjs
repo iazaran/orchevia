@@ -68,15 +68,23 @@ test('version drift in an application manifest is rejected', () => {
   });
 });
 
-test('version drift in the desktop README is rejected', () => {
-  fixture((dir, check) => {
-    const path = join(dir, 'README.md');
-    writeFileSync(
-      path,
-      readFileSync(path, 'utf8').replace(`**Version ${version}**`, '**Version 0.3.2**'),
-    );
-    assert.notEqual(check().status, 0);
-  });
+test('the highlights name the minor version, also for a patch', () => {
+  const minor = version.replace(/\.\d+$/, '');
+  for (const [file, names] of [
+    ['README.md', (it) => `**Version ${it}**`],
+    ['src/lib/whats-new.ts', (it) => `version: '${it}'`],
+  ]) {
+    fixture((dir, check) => {
+      const path = join(dir, file);
+      const text = readFileSync(path, 'utf8');
+      assert.ok(text.includes(names(minor)), file);
+      assert.equal(check().status, 0);
+      for (const wrong of ['0.3', version]) {
+        writeFileSync(path, text.replace(names(minor), names(wrong)));
+        assert.match(check().stderr, /must name the minor version/);
+      }
+    });
+  }
 });
 
 test('version drift in either workspace lockfile package is rejected', () => {

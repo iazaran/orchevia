@@ -9,10 +9,6 @@ const versions = {
     read('crates/core/Cargo.toml'),
   )?.[1],
 };
-versions['README.md'] = /\*\*Version ([\d.]+)\*\*/.exec(read('README.md'))?.[1];
-versions['src/lib/whats-new.ts'] = /version: '([^']+)'/.exec(
-  read('src/lib/whats-new.ts'),
-)?.[1];
 const lockedPackages = read('Cargo.lock').split('[[package]]');
 for (const name of ['orchevia', 'orchevia-core']) {
   const locked = lockedPackages.find((entry) => entry.includes(`\nname = "${name}"\n`));
@@ -32,6 +28,16 @@ const crateLocked = (name) =>
   /^version = "(\d+\.\d+)\.\d+"/m.exec(
     lockedPackages.find((entry) => entry.includes(`\nname = "${name}"\n`)) ?? '',
   )?.[1];
+// The highlights belong to the minor version. A patch keeps them.
+const minor = version.split('.').slice(0, 2).join('.');
+const highlights = {
+  'README.md': /\*\*Version ([\d.]+)\*\*/.exec(read('README.md'))?.[1],
+  'src/lib/whats-new.ts': /version: '([^']+)'/.exec(read('src/lib/whats-new.ts'))?.[1],
+};
+for (const [path, value] of Object.entries(highlights)) {
+  if (value !== minor)
+    throw new Error(`${path}: ${String(value)} must name the minor version ${minor}`);
+}
 const manifest = JSON.parse(read('package.json'));
 const pairs = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })
   .map((name) =>
