@@ -78,7 +78,6 @@ describe('connecting an AI service', () => {
           name: 'Mail',
           command: 'mail',
           args: [],
-          env: [],
           enabled: true,
         },
       ],

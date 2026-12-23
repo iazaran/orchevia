@@ -23,6 +23,12 @@ All notable changes are recorded here, following
 - **Settings → Keys** keeps the keys of online services in the password store of your computer.
   Each key goes only to the websites you allow. Workflows, exports and backups hold only its
   name.
+- **Agents that need no program** ([guide](./docs/agents.md#agents-without-a-program)). Connect
+  Claude, GPT, Gemini, Mistral, OpenRouter and 14 more services with only a key, or use a model
+  on your own computer with Ollama or LM Studio. You choose what each one may do: files, web
+  pages, apps, or only answer.
+- One agent is enough to start: **General purpose** now does every kind of work that has no
+  agent of its own.
 - **30 more app setups** (123), all run by the companies themselves: Wix, Typeform, Jotform,
   Buffer, beehiiv, Evernote, Basecamp, PayPal, trivago, IFTTT and more.
 - **Search the public registry of apps (MCP)** from **New MCP server**, with thousands more.

@@ -1495,8 +1495,8 @@ fn sign_in(reader: &Reader<'_>, security: &Value, old: bool) -> Option<SignIn> {
     let asked = security.as_array().into_iter().flatten();
     let mut asked: Vec<_> = asked.filter_map(Value::as_object).collect();
     // One of two keys that belong together is no way to sign in.
-    if asked.iter().any(|way| keys_of(&reader, schemes, way) == 1) {
-        asked.retain(|way| keys_of(&reader, schemes, way) == 1);
+    if asked.iter().any(|way| keys_of(reader, schemes, way) == 1) {
+        asked.retain(|way| keys_of(reader, schemes, way) == 1);
     }
     let mut names: Vec<&String> = asked.iter().flat_map(|one| one.keys()).collect();
     if security.is_null() {

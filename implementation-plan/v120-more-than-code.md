@@ -27,6 +27,27 @@ turns a form into the request of a web step and back.
   service moved, the form steps back and the request stays as it was saved.
 - **A key is reused only** for the same description, address and way to sign in.
 
+## Agents without a program
+
+`direct.rs` (with `direct/wire.rs` and `direct/tools.rs`) talks to an AI service with a saved key,
+or to a model on this computer. Both sides read `src/lib/ai-services.json`.
+
+- **It looks like one more CLI.** The program is `orchevia:ai`, its only argument is the job in
+  JSON, and its events have the form of Claude Code. Limits, usage, checks, recovery and reports
+  need no second way. Rejected: a second kind of step, which every workflow, template and draft
+  would have to know.
+- **Three protocols:** Messages, Responses and Chat Completions. A question that a service
+  refuses for one field is asked again without that field.
+- **Tools are the permission.** A model gets only the tools of its profile, and each call is
+  checked again when it runs. There is no shell. Paths are resolved inside the opened folder,
+  links do not lead out, and files with keys are not readable.
+- **The key** is read at the start of a step, goes only to the hosts it is allowed for, and is
+  removed from every error and event.
+- **An unfinished answer fails the step.** A cut or refused answer must not reach the next step
+  as if it were done.
+- **General purpose is the last fallback of every role.** Before, code roles stayed empty. One
+  agent must be enough for a person who starts.
+
 ## Apps from the public registry
 
 `app_registry.rs` turns an entry of the official MCP registry into a command, arguments and the

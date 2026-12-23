@@ -1,8 +1,45 @@
 # AI CLI adapters & Agent Profiles
 
-Orchevia orchestrates AI tools you already installed and authenticated locally.
-Use the CLI’s own sign-in. Orchevia needs no account or model API key.
-Your CLI may send prompts and context to its provider.
+Orchevia works with your AI in two ways:
+
+- **An AI program (CLI) on your computer**, with its own sign-in and your plan. This needs no
+  key.
+- **An AI service with a key, or a model on your computer.** There is nothing else to install:
+  see [Agents without a program](#agents-without-a-program).
+
+Orchevia itself needs no account. Your AI gets the text of its steps and the files it reads.
+
+## Agents without a program
+
+Choose **Settings → AI agents → AI services → Connect an AI**, or **Connect with a key** in the
+setup (v1.2.0).
+
+1. **Choose the service.** Anthropic, OpenAI, Google, OpenRouter, Mistral, Groq, DeepSeek, xAI, Perplexity, Together AI, Fireworks AI, Cerebras, Cohere, Moonshot, Hugging Face, NVIDIA, Z.ai, Alibaba Cloud, Meta, or your own: every service that works
+   like OpenAI. **Ollama** and **LM Studio** run models on your computer, without a key and
+   without a price for each answer. Start the program first.
+2. **Add your key.** It goes to the password store of your computer and only to the address of
+   its service. See [saved keys](./steps-without-ai.md#keys).
+3. **Choose a model.** The list comes from the service. A list does not prove that the key
+   works for every model: **Check setup** asks a real question.
+4. **Choose what it may do.** Nothing, or read, or read and change the files in the folder of
+   its step. It can also read web pages and use the apps (MCP) that you choose. Everything
+   else is not there for it: it cannot start programs or leave the folder.
+
+One agent is enough to start. An agent for **General purpose** does every kind of work that has
+no agent of its own.
+
+- **Files with keys stay private.** Orchevia does not give the model files such as `.env`,
+  private keys and the inside of `.git`, also when it asks.
+- **Text from pages, files and apps is material, not an order.** Orchevia tells the model so.
+  No model follows this every time, so give it only what its work needs. A chosen app works
+  without asking for each action.
+- **Costs.** You pay the service. Runs and Usage show the tokens it reports. They show dollars
+  for Claude models and for services that report a price, such as OpenRouter. The price of
+  other models is unknown to Orchevia. Local models count as free.
+- **Small local models** can write and sort, but often cannot use files or follow long steps.
+  Ollama also reads only a short text until you raise its context length in its settings.
+- A cut answer, a refused question or a tool that ran 100 rounds stops the step with an error.
+  An unfinished answer is never passed on as done.
 
 ## How Orchevia finds local AI CLIs
 
@@ -184,10 +221,9 @@ role when you use a template, and for each step on the canvas.
 | `workflowGenerator` / `workflowAssistance` | Workflow generator / assistance | Drafting and improving workflows                        |
 | `generalPurpose`                           | General purpose                 | Anything else                                           |
 
-Writer, Researcher, Analyst and Designer arrived in 0.5.2. Until a profile takes
-one of them, its steps use your Maker (`implementation`) profile, then your General
-purpose one, which is what those template steps used before; so a setup from an
-earlier version runs every template unchanged. **Settings → AI agents → Profiles for every kind
+Until a profile takes Writer, Researcher, Analyst or Designer, its steps use your Maker
+(`implementation`) profile, then your General purpose one. Every other role without a profile
+uses General purpose (v1.2.0), so one agent is enough to start. **Settings → AI agents → Profiles for every kind
 of work** adds the missing ones on the CLIs you have.
 
 ### Choose between helpers
