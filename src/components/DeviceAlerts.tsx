@@ -81,17 +81,18 @@ function Controls({
   retry,
   act,
 }: ReturnType<typeof useDeviceAlerts>): React.JSX.Element | null {
-  if (state === null)
-    return issue === null ? null : (
-      <Notice inline variant="warn">
-        Could not read the alerts of this device. {issue}{' '}
-        <button type="button" className="btn btn-inline" onClick={retry}>
-          Try again
-        </button>
-      </Notice>
-    );
+  const unread = issue !== null && (
+    <Notice inline variant="warn">
+      Could not read the alerts of this device. {issue}{' '}
+      <button type="button" className="btn btn-inline" onClick={retry}>
+        Try again
+      </button>
+    </Notice>
+  );
+  if (state === null) return unread === false ? null : unread;
   return (
     <>
+      {unread}
       {state.blocked !== undefined && <p>{state.blocked}</p>}
       {!state.enabled && state.blocked === undefined && state.elsewhere !== undefined && (
         <p>

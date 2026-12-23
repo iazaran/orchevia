@@ -183,6 +183,16 @@ it('prevents edits and saves of snapshot definitions and ignores stale refreshes
         resolve = r;
       }),
   );
+  // The answer to an earlier look comes after the one to a later look.
+  const row = { nodeId: 'start' } as never;
+  const early = useAppStore.getState().refreshRunOverlay();
+  const answerEarly = resolve as (value: unknown[]) => void;
+  const late = useAppStore.getState().refreshRunOverlay();
+  (resolve as (value: unknown[]) => void)([row]);
+  await late;
+  answerEarly([]);
+  await early;
+  expect(useAppStore.getState().overlayResults).toEqual([row]);
   const refresh = useAppStore.getState().refreshRunOverlay();
   useAppStore.getState().selectWorkflow(wf.id);
   resolve([]);

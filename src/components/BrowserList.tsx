@@ -250,6 +250,9 @@ function Activity({ browsers }: { browsers: BrowserMember[] }): React.JSX.Elemen
           value={browser}
           onChange={(event) => {
             setBrowser(event.target.value);
+            // What is there belongs to the choice before.
+            setEntries(null);
+            setIssue('');
           }}
         >
           <option value="">All browsers</option>

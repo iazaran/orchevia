@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { DeviceAlerts } from '../lib/backend';
@@ -65,6 +65,24 @@ it('says when the state could not be read, and reads it again', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('button', { name: 'Turn off' })).toBeEnabled();
   expect(screen.queryByText(/The computer is busy/)).toBeNull();
+});
+
+it('says when it could not read again after the computer was away', async () => {
+  const alerts = device({ enabled: true });
+  render(<AlertsOnDevice alerts={alerts} />);
+  expect(await screen.findByRole('button', { name: 'Turn off' })).toBeEnabled();
+  vi.mocked(alerts.read).mockRejectedValueOnce(new Error('The computer is busy.'));
+  const connection = (online: boolean): void => {
+    act(() => {
+      useAppStore.setState({ pairedConnection: { online } });
+    });
+  };
+  connection(false);
+  connection(true);
+  expect(await screen.findByText(/The computer is busy/)).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.queryByText(/The computer is busy/)).toBeNull());
+  useAppStore.setState({ pairedConnection: null });
 });
 
 it('offers alerts once, keeps the sample at hand and stays closed', async () => {

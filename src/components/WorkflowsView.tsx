@@ -339,22 +339,23 @@ export function WorkflowsView(): React.JSX.Element {
     ['succeeded', 'failed', 'cancelled'].includes(overlayRun.status);
   useEffect(() => {
     if (overlayRunId === null) return;
+    let refreshed = Date.now();
     const refresh = (): void => {
-      void refreshRunOverlay().catch((err: unknown) =>
-        setRunMessage(errorMessage(err), 'error'),
+      refreshed = Date.now();
+      refreshRunOverlay().then(
+        () => {
+          if (overlayEnded) clearInterval(timer);
+        },
+        (err: unknown) => {
+          setRunMessage(errorMessage(err), 'error');
+        },
       );
     };
-    // The last results of a run that ended can be newer than the last look.
-    if (overlayEnded) {
-      refresh();
-      return;
-    }
-    let refreshed = 0;
     const timer = setInterval(() => {
-      if (!mayRefresh(refreshed)) return;
-      refreshed = Date.now();
-      refresh();
+      if (mayRefresh(refreshed)) refresh();
     }, 1500);
+    // The last results of a run that ended can be newer than the last look.
+    if (overlayEnded) refresh();
     return () => clearInterval(timer);
   }, [overlayRunId, overlayEnded, refreshRunOverlay, setRunMessage]);
   const [starting, setStarting] = useState(false);

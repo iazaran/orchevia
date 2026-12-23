@@ -446,6 +446,7 @@ describe('more AI CLIs', () => {
     expect(agentInstall('codex', 'linux')).toBe('npm install -g @openai/codex');
     for (const install of windows) expect(install).not.toMatch(/^(npm|npx) /);
     expect(installNeedsNode(agentInstall('codex', 'windows'))).toBe(true);
+    expect(installIsCommand(agentInstall('codex', 'windows'))).toBe(true);
     expect(installNeedsNode(agentInstall('codex', 'macos'))).toBe(true);
     expect(installNeedsNode(agentInstall('claude', 'windows'))).toBe(false);
     expect(agentSignIn('codex', 'windows')).toContain('`codex.cmd login`');
